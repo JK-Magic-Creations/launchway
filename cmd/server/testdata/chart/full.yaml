@@ -456,6 +456,7 @@ spec:
   loadBalancerClass: "io.cilium/l2-announcer"
   loadBalancerIP: "192.0.2.42"
   allocateLoadBalancerNodePorts: false
+  externalTrafficPolicy: Local
   selector:
     app.kubernetes.io/name: launchway
     app.kubernetes.io/instance: lw
@@ -609,6 +610,7 @@ spec:
             - "-keyring-file=/run/keys/keyring"
             - "-key-ref=primary"
             - "-public-origin=https://launchway.example.com"
+            - "-git-public-url=https://git.example.com"
             - "-web-dir=/srv/web"
             - "-web-headers-file=/srv/headers/security-headers.json"
             - "-blob-s3-endpoint=https://objects.example.com"
@@ -1060,6 +1062,7 @@ spec:
             - "-keyring-file=/run/keys/keyring"
             - "-key-ref=primary"
             - "-public-origin=https://launchway.example.com"
+            - "-git-public-url=https://git.example.com"
             - "-web-dir=/srv/web"
             - "-web-headers-file=/srv/headers/security-headers.json"
             - "-blob-s3-endpoint=https://objects.example.com"

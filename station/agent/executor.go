@@ -18,6 +18,9 @@ type Step struct {
 	Workspace string
 	Timeout   time.Duration
 	Secrets   []string
+	// Notes are lines the handler writes at the head of the step's log, for what the reader must know about how the step was made (a
+	// secret that was withheld, and what to grant). They hold names and instructions, never a value.
+	Notes []string
 }
 
 // Outcome is how a step's container ended. Exit is its exit status; OOM is true when the runtime killed it for memory, and TimedOut

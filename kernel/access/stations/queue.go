@@ -93,6 +93,9 @@ type Config struct {
 	Wake func(org, pool uuid.UUID, labels []string)
 	// ModuleKinds maps each kind of item a module declares to that module's name. A kind not in it is the kernel's.
 	ModuleKinds map[string]string
+	// Keys is the key service, for the read credentials of items (Units.MintReadIn, Queue.VerifyRead). Without it a read credential is
+	// neither made nor accepted.
+	Keys Keys
 }
 
 // Queue is the queue of station items of one server.
@@ -102,6 +105,7 @@ type Queue struct {
 	limits Limits
 	wake   func(org, pool uuid.UUID, labels []string)
 	kinds  map[string]string
+	keys   Keys
 }
 
 // Errors of the queue.
@@ -115,6 +119,8 @@ var (
 	ErrFence = errors.New("stations: the Station does not hold the item under that fence")
 	// ErrConflict: a finish repeated under the same fence with another outcome or code. The first stands.
 	ErrConflict = errors.New("stations: the item was finished with another result")
+	// ErrBegun: the item was begun by its module, so its work may have had effects: it is not handed back, and a begun item is begun once.
+	ErrBegun = errors.New("stations: the item was begun and is not handed back")
 	// ErrNotFound: there is no such item in the Organization.
 	ErrNotFound = errors.New("stations: no such item")
 	// ErrOutcome: a finish names an outcome other than succeeded or failed, or a code outside its pattern.
@@ -159,8 +165,8 @@ func LedgerKinds() []entry.Spec {
 		Kind: KindItemReleased, Explain: "A Station handed back an item it held: it is queued again at once, its claim not counted.",
 		Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}, {Name: "fence", Type: entry.FieldInt}},
 	}, {
-		Kind: KindItemsReleased, Explain: "The items a Station held were made claimable at once, as its revocation does; the next claim of each raises its fence.",
-		Fields: []entry.Field{{Name: "station", Type: entry.FieldUUID}, {Name: "items", Type: entry.FieldInt}},
+		Kind: KindItemsReleased, Explain: "The items a Station held were made claimable at once, as its revocation does; the next claim of each raises its fence. Those its module had begun were failed as lost instead.",
+		Fields: []entry.Field{{Name: "station", Type: entry.FieldUUID}, {Name: "items", Type: entry.FieldInt}, {Name: "failed", Type: entry.FieldInt}},
 	}, {
 		Kind: KindItemsSwept, Explain: "Finished items past their retention were removed.",
 		Fields: []entry.Field{{Name: "items", Type: entry.FieldInt}},
@@ -172,7 +178,7 @@ func New(cfg Config) (*Queue, error) {
 	if cfg.Clock == nil || cfg.Recorder == nil {
 		return nil, ErrConfig
 	}
-	return &Queue{clock: cfg.Clock, rec: cfg.Recorder, limits: cfg.Limits.withDefaults(), wake: cfg.Wake, kinds: maps.Clone(cfg.ModuleKinds)}, nil
+	return &Queue{clock: cfg.Clock, rec: cfg.Recorder, limits: cfg.Limits.withDefaults(), wake: cfg.Wake, kinds: maps.Clone(cfg.ModuleKinds), keys: cfg.Keys}, nil
 }
 
 // Limits are the settings the queue runs with.
@@ -400,26 +406,49 @@ func finishedBefore(row itemdb.GetItemRow, station uuid.UUID, fence int64, outco
 	return Finished{Replayed: true}, nil
 }
 
-// Release hands back an item the Station holds under fence: queued again from now, its claim not counted.
+// Release hands back an item the Station holds under fence: queued again from now, its claim not counted. An item its module began
+// (Units.BeginIn) is not handed back: ErrBegun.
 func (q *Queue) Release(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station, item uuid.UUID, fence int64) error {
 	n, err := itemdb.New(tx).ReleaseItem(ctx, itemdb.ReleaseItemParams{OrgID: scope.Organization().ID(), ID: item, Fence: fence, StationID: &station, Now: q.clock.Now()})
 	if err != nil {
 		return err
 	}
 	if n == 0 {
-		return ErrFence
+		return notReleased(ctx, tx, scope, station, item, fence)
 	}
 	return q.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindItemReleased, Target: entry.Ref{Kind: "station_item", ID: item}, Facts: map[string]any{"item": item, "fence": fence}})
+}
+
+// notReleased says why a release changed nothing: ErrBegun for an item the Station holds under that fence that its module began, and
+// ErrFence for every other cause.
+func notReleased(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station, item uuid.UUID, fence int64) error {
+	row, err := itemdb.New(tx).GetItem(ctx, itemdb.GetItemParams{OrgID: scope.Organization().ID(), ID: item})
+	if err != nil && !tenancy.IsNoRows(err) {
+		return err
+	}
+	if err == nil && row.State == "leased" && row.Fence == fence && row.StationID != nil && *row.StationID == station && row.BegunAt != nil {
+		return ErrBegun
+	}
+	return ErrFence
 }
 
 // ReleaseStation makes every item the Station holds claimable now, as its revocation does. Each claim counts; the next claim raises
 // the fence, so the Station's later writes are refused.
 func (q *Queue) ReleaseStation(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station uuid.UUID) (int64, error) {
-	n, err := itemdb.New(tx).ReleaseStationItems(ctx, itemdb.ReleaseStationItemsParams{OrgID: scope.Organization().ID(), StationID: &station, Now: q.clock.Now()})
-	if err != nil || n == 0 {
-		return n, err
+	// One statement: an item its module began is failed as lost with the code station_revoked and the module hears of it, and every
+	// other item the Station holds is made claimable; none escapes between the two.
+	states, err := itemdb.New(tx).ReleaseStationItems(ctx, itemdb.ReleaseStationItemsParams{OrgID: scope.Organization().ID(), StationID: &station, Now: q.clock.Now()})
+	if err != nil || len(states) == 0 {
+		return 0, err
 	}
-	return n, q.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindItemsReleased, Target: entry.Ref{Kind: "station", ID: station}, Facts: map[string]any{"station": station, "items": n}})
+	var failed int64
+	for _, s := range states {
+		if s == "failed" {
+			failed++
+		}
+	}
+	n := int64(len(states)) - failed
+	return int64(len(states)), q.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindItemsReleased, Target: entry.Ref{Kind: "station", ID: station}, Facts: map[string]any{"station": station, "items": n, "failed": failed}})
 }
 
 // State is an item as the code that queued it reads it.

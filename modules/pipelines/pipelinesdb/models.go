@@ -65,6 +65,24 @@ type PipelinesFlight struct {
 	StartedAt *time.Time
 	// class=operational
 	FinishedAt *time.Time
+	// class=operational; note=what the ref named when a Station read the definition: branch, tag or commit
+	RefKind *string
+	// class=operational; note=a code that says why a Flight ended failed before any step ran, such as definition_invalid
+	Cause *string
+	// class=operational; note=the problems of a definition that could not be planned, a JSON array of at most one hundred, with line and column, holding no value of any secret
+	Problems []byte
+	// class=operational; note=the id of the push event that started the Flight, none for a Flight a person or a service started
+	TriggerEvent *uuid.UUID
+	// class=operational; note=the commit a push moved the ref to, which the definition is read at
+	TriggerCommit *string
+	// class=operational; note=branch or tag, what the pushed ref is
+	TriggerRefKind *string
+	// class=operational; note=the paths the push changed, in order, or null when the server could not list them
+	TriggerChanged []string
+	// class=operational; note=the id of the push that started the Flight, the same for every ref of one push
+	TriggerPush *uuid.UUID
+	// class=operational; note=the number the push was given in its Organization, which orders it against another push to the same ref
+	TriggerPushOrder pgtype.Int8
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes
@@ -77,6 +95,16 @@ type PipelinesFlightCounter struct {
 	PipelineID uuid.UUID
 	// class=operational; note=the number of the next Flight, one more than the last one taken
 	NextNumber int64
+}
+
+// class=operational; about=how many grants each Organization holds against its limit
+type PipelinesGrantCount struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=the grants held
+	Held int64
 }
 
 // class=operational; about=how many pipelines each Organization holds against its limit
@@ -127,6 +155,54 @@ type PipelinesPipeline struct {
 	UpdatedAt time.Time
 	// class=operational; note=the pool of Stations that run the Flights of the pipeline, empty until one is named
 	PoolID *uuid.UUID
+	// class=operational; note=the id of the hosted repository whose pushes start the pipeline, none for a pipeline that only people start
+	RepositoryID *uuid.UUID
+	// class=operational; note=patterns on full ref names that a secret of the pipeline may be used on besides the default branch, none for the default branch only
+	SecretRefs []string
+}
+
+// class=operational; about=the pushes that started no Flight of a pipeline, one row for each, so that the skip is recorded once however often the job is delivered
+type PipelinesPushSkip struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	PipelineID uuid.UUID
+	// class=operational; note=the id of the signal of the push
+	EventID uuid.UUID
+	// class=operational
+	CreatedAt time.Time
+}
+
+// class=operational; about=the secret references a pipeline may use, as an administrator granted them, each to a repository or a pipeline
+type PipelinesSecretGrant struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=the name of the store a secret is kept in, never a value
+	Store string
+	// class=operational; note=the key of the secret in its store, or a prefix that ends in a slash and a star, never a value
+	KeyPattern string
+	// class=operational; note=the one field of the secret that is granted, empty for any
+	Field string
+	// class=operational; note=secret for a secret a step names, git for the credential that clones the repository
+	Use string
+	// class=operational; note=repository or pipeline
+	TargetKind string
+	// class=operational; note=the id of the repository or the pipeline the secret is granted to
+	TargetID uuid.UUID
+	// class=operational; note=for a grant to a repository, whether it covers every pipeline linked to it, now and later, which is a choice made out loud
+	AllowAnyPipeline bool
+	// class=operational; note=for a grant to a repository that is not for any pipeline, the definition paths of the pipelines it covers
+	DefinitionPaths []string
+	// class=operational; note=the kind of the principal that granted it
+	GrantedByKind string
+	// class=operational; note=the id of the principal that granted it
+	GrantedBy uuid.UUID
+	// class=operational
+	CreatedAt time.Time
 }
 
 // class=operational; about=the tries of the steps of a Flight, each with its status and how it ended

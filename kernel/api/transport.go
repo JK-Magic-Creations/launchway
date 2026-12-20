@@ -35,9 +35,24 @@ const (
 // repository the caller may not know; a real id and false on receive distinguish a reader who may not push. The unit is read-only.
 type TransportDecide func(ctx context.Context, u *work.Unit, name, operation string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error)
 
+// RefUpdate is one ref a receive acknowledged: the object ids it moved from and to, and the paths the move changed. Changed holds
+// them in order when ChangedKnown is set; when it is not (the ref is new or deleted, the change touched more files than the
+// server reads, or reading them took too long) the paths are unknown and Changed is empty: an unknown list is not an empty one.
+type RefUpdate struct {
+	Old, New     string
+	Changed      []string
+	ChangedKnown bool
+	// Held is which of the config's RecordPermissions the principal who pushed holds in the Organization; the same list for every ref
+	// of a push.
+	Held []string
+	// HeldUnknown says the Authorizer failed (it did not refuse) when what the pusher holds was asked, so Held is empty because it could
+	// not be read and not because the pusher holds none; a module that acts only as far as the pusher could have says so.
+	HeldUnknown bool
+}
+
 // TransportRecord records the refs a receive acknowledged, keyed by full ref name with old and new object ids. It runs in a
 // short write unit after streaming, in the name of the principal the transport authenticated.
-type TransportRecord func(ctx context.Context, u *work.Unit, repository uuid.UUID, updates map[string][2]string) error
+type TransportRecord func(ctx context.Context, u *work.Unit, repository uuid.UUID, updates map[string]RefUpdate) error
 
 // TransportAuthenticator is the one credential seam of a raw transport. It receives only the Authorization header, never a
 // cookie or the request body. A zero Principal and nil error mean anonymous. The implementation defines the credential format;
@@ -60,7 +75,7 @@ type TransportCall struct {
 	Denied bool
 	Caller string
 	Err    error
-	Record func(ctx context.Context, updates map[string][2]string) error
+	Record func(ctx context.Context, updates map[string]RefUpdate) error
 	// Resolve is non-nil while admission is still lazy. A backend invokes it only after its protocol, size, rate and pending
 	// checks, then uses the returned call. It runs authentication, Organization resolution and the decide unit under one deadline.
 	// It is reusable: each call resolves from scratch, with a new start bound.
@@ -111,6 +126,11 @@ type TransportConfig struct {
 	Prefixes []string
 	// Reserved says whether no Organization can hold a word; it is required with a prefix that is not empty.
 	Reserved func(word string) bool
+	// RecordPermissions are permissions the door asks the Authorizer about, for the principal who pushed and in the Organization of the
+	// push, when it records the push; the record is told which the pusher holds (RefUpdate.Held). A module whose work follows a push
+	// reads them to act only as far as the pusher could have acted. An Authorizer that fails (not a refusal) does not fail the record: the
+	// push is recorded holding none, with HeldUnknown set.
+	RecordPermissions []string
 }
 
 type transportDoor struct {
@@ -470,6 +490,7 @@ func (d *transportDoor) decide(request context.Context, method string, call *Tra
 				return err
 			}
 			repository, version, allowed, err := d.cfg.Decide(ctx, u, a.name, a.operation, authorize)
+			repository, version, allowed = who.limitRepository(repository, version, allowed)
 			if err == nil && allowed && repository == uuid.Nil {
 				err = errors.New("api: the transport decide allowed the zero repository id")
 			}
@@ -489,21 +510,46 @@ func (d *transportDoor) decide(request context.Context, method string, call *Tra
 		return
 	}
 	if call.Allowed && a.operation == TransportReceive && d.cfg.Record != nil && !who.IsZero() {
-		call.Record = d.recordFunc(org, call.Repository, *caller)
+		call.Record = d.recordFunc(org, call.Repository, *caller, who, method)
 	}
 }
 
 // recordFunc closes over values, never the decide unit. The role calls it under its server-life context after the request may
 // have ended; this function adds its own short deadline and synchronously commits before returning.
-func (d *transportDoor) recordFunc(org tenancy.Organization, repository uuid.UUID, caller door.Caller) func(context.Context, map[string][2]string) error {
-	return func(ctx context.Context, updates map[string][2]string) error {
+func (d *transportDoor) recordFunc(org tenancy.Organization, repository uuid.UUID, caller door.Caller, who Principal, method string) func(context.Context, map[string]RefUpdate) error {
+	return func(ctx context.Context, updates map[string]RefUpdate) error {
 		ctx, cancel := context.WithTimeout(ctx, d.cfg.RecordTimeout)
 		defer cancel()
+		// An Authorizer that fails (and does not refuse) does not lose the record of a push that is already on disk: it is recorded holding
+		// nothing, marked as not read, so that nothing acts for the pusher.
+		held, err := d.held(ctx, org, who, method)
+		for ref, u := range updates {
+			u.Held, u.HeldUnknown = held, err != nil
+			updates[ref] = u
+		}
 		return door.Org(ctx, d.cfg.Organizations.Scope(org), false, d.cfg.Recorder, door.Unit{Module: d.cfg.Module, Checker: d.cfg.Units, Clock: d.cfg.Clock}, &caller,
 			func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
 				return false, d.cfg.Record(ctx, u, repository, updates)
 			})
 	}
+}
+
+// held says which of the RecordPermissions the principal holds in the Organization. A principal that is nobody holds none.
+func (d *transportDoor) held(ctx context.Context, org tenancy.Organization, who Principal, method string) ([]string, error) {
+	out := []string{}
+	for _, permission := range d.cfg.RecordPermissions {
+		if who.IsZero() {
+			break
+		}
+		err := d.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: who, OperationID: "gitTransport", Method: method, Permission: permission, Safety: contract.SafetyChange, Organization: org})
+		switch {
+		case err == nil:
+			out = append(out, permission)
+		case !errors.Is(err, ErrDenied):
+			return []string{}, err
+		}
+	}
+	return out, nil
 }
 
 func transportCaller(who Principal, operation, method string) *door.Caller {

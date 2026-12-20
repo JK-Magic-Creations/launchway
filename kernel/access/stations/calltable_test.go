@@ -14,13 +14,15 @@ import (
 // itemCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb.
 func itemCalls() call.Table[itemdb.Queries] {
 	return call.Table[itemdb.Queries]{
-		Names: []string{"CancelItem", "ClaimItems", "EnqueueItem", "FinishItem", "GetItem", "NotifyLost", "ReleaseItem", "ReleaseStationItems", "RenewLease", "SweepFinished", "TouchSeen"},
+		Names: []string{"BeginItem", "CancelItem", "ClaimItems", "EnqueueItem", "FinishItem", "GetItem", "GetItemRead", "NotifyLost", "ReleaseItem", "ReleaseStationItems", "RenewLease", "SweepFinished", "TouchSeen"},
 		Calls: []call.Call[itemdb.Queries]{
+			{Name: "BeginItem", Run: runBeginItem},
 			{Name: "CancelItem", Run: runCancelItem},
 			{Name: "ClaimItems", Run: runClaimItems},
 			{Name: "EnqueueItem", Run: runEnqueueItem},
 			{Name: "FinishItem", Run: runFinishItem},
 			{Name: "GetItem", Run: runGetItem},
+			{Name: "GetItemRead", Run: runGetItemRead},
 			{Name: "NotifyLost", Run: runNotifyLost},
 			{Name: "ReleaseItem", Run: runReleaseItem},
 			{Name: "ReleaseStationItems", Run: runReleaseStationItems},
@@ -29,6 +31,17 @@ func itemCalls() call.Table[itemdb.Queries] {
 			{Name: "TouchSeen", Run: runTouchSeen},
 		},
 	}
+}
+
+func runBeginItem(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeitemdbBeginItemParams(v)
+	call.Tune(tune, "BeginItem", &a1)
+	collectitemdbBeginItemParams(&out.Given, a1)
+	r0, err := qr.BeginItem(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
 }
 
 func runCancelItem(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
@@ -73,6 +86,32 @@ func runFinishItem(ctx context.Context, qr *itemdb.Queries, v call.Values, tune 
 	return out
 }
 
+func runGetItemRead(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeitemdbGetItemReadParams(v)
+	call.Tune(tune, "GetItemRead", &a1)
+	collectitemdbGetItemReadParams(&out.Given, a1)
+	r0, err := qr.GetItemRead(ctx, a1)
+	out.Err = err
+	collectitemdbGetItemReadRow(&out.Returned, r0)
+	return out
+}
+func makeitemdbGetItemReadParams(v call.Values) itemdb.GetItemReadParams {
+	var out itemdb.GetItemReadParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+func collectitemdbGetItemReadParams(dst *[]string, v itemdb.GetItemReadParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+func collectitemdbGetItemReadRow(dst *[]string, v itemdb.GetItemReadRow) {
+	call.Text(dst, v.Topic)
+	call.Text(dst, v.State)
+	call.IDPtr(dst, v.StationID)
+}
+
 func runGetItem(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeitemdbGetItemParams(v)
@@ -113,7 +152,7 @@ func runReleaseStationItems(ctx context.Context, qr *itemdb.Queries, v call.Valu
 	collectitemdbReleaseStationItemsParams(&out.Given, a1)
 	r0, err := qr.ReleaseStationItems(ctx, a1)
 	out.Err = err
-	out.Number, out.HasNumber = r0, true
+	call.Each(&out.Returned, r0, func(dst *[]string, v string) { call.Text(dst, v) })
 	return out
 }
 
@@ -263,6 +302,21 @@ func collectitemdbGetItemRow(dst *[]string, v itemdb.GetItemRow) {
 	call.IDPtr(dst, v.StationID)
 	call.TextPtr(dst, v.Outcome)
 	call.TextPtr(dst, v.ResultCode)
+}
+
+func makeitemdbBeginItemParams(v call.Values) itemdb.BeginItemParams {
+	var out itemdb.BeginItemParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Fence = int64(100)
+	out.StationID = call.Ptr(v.ID())
+	return out
+}
+
+func collectitemdbBeginItemParams(dst *[]string, v itemdb.BeginItemParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.IDPtr(dst, v.StationID)
 }
 
 func makeitemdbReleaseItemParams(v call.Values) itemdb.ReleaseItemParams {

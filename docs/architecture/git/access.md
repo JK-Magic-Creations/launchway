@@ -86,7 +86,7 @@ The clone address over SSH is `git@host:organization/name.git` (or `ssh://git@ho
 - **Server.** The listener (`-git-ssh-listen`) presents a host key read from a file (`-git-ssh-host-key-file`). The server refuses to start when the file is missing, is not a private key, or can be read by other users, and never makes a key on its own in production (a development flag does). It accepts only the `git-upload-pack` and `git-receive-pack` commands for one repository address, and refuses a shell, a terminal, port forwarding, agent forwarding, subsystems and environment settings, except `GIT_PROTOCOL` for protocol version 2. A bare `ssh` login prints a one-line greeting and ends. Modern algorithms only. Connections are bounded per source address and per key, with a login grace time, an idle time and a maximum length, and a source that fails repeatedly, or that connects and leaves without signing in, is banned for a while. New connections are limited by rate per source, the key lookups one connection may cause and the sessions it may hold open are capped, and who a connection is travels with the connection itself. Failures are logged with the key's fingerprint and never with key material.
 - **Limits and records.** A fetch or push is held to the limits of the HTTPS door (fetch bytes, push bytes, command bytes, idle time, duration, the Git process shares and the rates per address and per caller). A push is recorded as for HTTPS, and its entry also names the way (`way`: `ssh`) and the fingerprint of the key.
 - **Difference from HTTPS.** Over HTTPS a push is held to a file before Git starts. Over SSH the commands are read and judged first, and the pack is then streamed to Git as it arrives, because the protocol has no end of input to wait for.
-- **Not built.** Deploy keys, key expiry, SSH certificates and `git-upload-archive`.
+- **Not built.** Key expiry for a person's key, SSH certificates and `git-upload-archive`. Deploy keys are built, below.
 
 The file may hold several private keys, one after the other, at most one of each type (Ed25519, ECDSA, RSA). The server presents every one, so a client that trusted any of them when the installation was hosted elsewhere keeps its trust after a move. The host key is shown to a person the first time they connect; they compare it with the fingerprint the installation publishes. The server logs the fingerprint at start.
 
@@ -95,7 +95,7 @@ The file may hold several private keys, one after the other, at most one of each
 | Credential | Scope |
 |---|---|
 | Personal SSH key | A person; last use shown to the hour. Weak key types refused. Built; optional expiry is planned. |
-| Deploy key | One repository; read-only unless push is allowed. |
+| Deploy key | An Organization's, for the repositories it names; read-only unless write was asked for; optional expiry. Built, see [Deploy keys](#deploy-keys). |
 | SSH certificate | Issued by the Organization's trusted authority; principals map to people. |
 | Personal token | Mandatory expiry, a role ceiling, created only from a browser session with a recent passkey, shown once; Project patterns, a repository list (read or write) and allowed source address ranges are planned. |
 | Repository credential | Minted by a repository administrator for one repository, read or write. |
@@ -104,6 +104,25 @@ The file may hold several private keys, one after the other, at most one of each
 | Agent credential | An agent identity narrowing a person's rights. |
 
 Administrators list and revoke every token. A credential helper and browser sign-in let the command line obtain short-lived tokens. A page lists who can reach a repository: people with roles, deploy keys, tokens, mirrors.
+
+### Deploy keys
+
+A deploy key is an SSH public key that belongs to an Organization, not to a person, so a program can clone with a key that does not expire and that reaches only the repositories it names. Nothing about a person's account stands behind it: it keeps working when the people who set it up leave, and it is never a person's key or token in disguise.
+
+- **What a key is.** A name, a SHA256 fingerprint, the ids of one to a hundred repositories of the Organization, an access level, and an optional end of life. The access level is `read` unless the request says `write`; write is never implied, and it obeys every rule a push obeys, as every writer does. Those rules are not built yet: branch protection and ref rules are planned, so until they exist a write key may push to every ref of its repositories, deletes and force pushes included. Prefer read-only keys, and make a write key only for a program that must push. A key has no end of life unless one is asked for. When it was last used is kept to the hour. A key of the same fingerprint cannot be a person's key and a deploy key, or two deploy keys, anywhere in the installation: the addition takes a lock on the fingerprint and looks at both tables, so two additions made at once cannot both succeed. A public key is no secret, so anyone who holds it can register it first as their own person key, and that blocks adding it as a deploy key; the key to add is one made for the program alone.
+- **Live repositories only.** Each repository must be a live repository of the Organization when the key is added: an id that is not, whether another Organization's, mistyped, purged or in the trash, is refused with the id named. A repository that goes to the trash later keeps its id in the set and the list marks it; the key reaches it again if it is restored.
+- **Repositories by id.** The set names repositories by their ids, so renaming a repository changes nothing about the key's access. A repository that is deleted answers as a missing one to everyone, the key included, and no repository outside the set is reachable: it is answered as a missing one, as are private repositories to a person who may not read them, and that holds for public repositories too.
+- **Who may add one.** A member whose role holds `deploy_keys.manage` (maintainer and Owner). Adding a key needs a person's session and a recent passkey assertion, as a person's SSH key does; a token never adds a key. Listing and removing need the permission only, so a program with a maintainer-level token can list and remove them. `POST`, `GET` and `DELETE` on `/v1/organizations/{organization}/deploy-keys` (and `/{key}`) are the API; the command line and the MCP server offer the same three operations as `addDeployKey`, `listDeployKeys` and `removeDeployKey`. Adding and removing are recorded in the Organization's ledger with the key's id and fingerprint, never the key.
+- **One decision.** The sign-in finds the key by its fingerprint, as it does a person's key, and the principal is the deploy key itself (the ledger's actor kind `deploy_key`). A fetch asks the Authorizer for `git.read` and a push for `git.push`, through the same function the HTTPS door and a person's key end in; the Authorizer holds the permission for a deploy key only in its own Organization, for the Git transport, and `git.push` only for a write key. The door then answers any repository outside the key's set as a missing one. The key is read again for every command, so a key that was removed, or has expired, since the connection signed in is refused at its next command; a transfer already running ends on its own. Deleting the Organization removes its keys.
+- **Not the key of a repository.** A deploy key names a set, so one key can serve several repositories of an Organization. A key cannot be shared between Organizations.
+
+#### Using a deploy key with a tool that deploys from Git
+
+1. On the machine that runs the tool, make a key pair for it alone, with no passphrase if the tool cannot enter one: `ssh-keygen -t ed25519 -N "" -C "deploy tool" -f deploy_key`. The private half never leaves that machine.
+2. Add the public half (`deploy_key.pub`) as a deploy key of the Organization, naming the repositories the tool reads, and leave the access level at `read`.
+3. Give the tool the private key and the clone address `ssh://git@host/organization/name.git` (or `git@host:organization/name.git`). Most GitOps tools take an SSH private key and a known-hosts entry for the repository.
+4. Give it the host key of the server as a known-hosts entry, taken from the fingerprint the installation publishes, so the tool checks whom it connects to (`ssh-keyscan -p PORT host` shows what the server presents; compare it with the published fingerprint before you trust it).
+5. To rotate a key, add a new one, point the tool at it, and remove the old one: the next command on any connection of the old key is refused. A key with no end of life keeps working until it is removed, so the tool has no token to renew.
 
 ### Service accounts and agents
 

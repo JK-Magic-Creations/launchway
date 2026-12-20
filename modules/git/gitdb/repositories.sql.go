@@ -156,6 +156,19 @@ func (q *Queries) EraseAliases(ctx context.Context, arg EraseAliasesParams) (int
 	return result.RowsAffected(), nil
 }
 
+const erasePushCounters = `-- name: ErasePushCounters :execrows
+DELETE FROM git.push_counters WHERE org_id = $1::uuid
+`
+
+// The push number of an Organization, for its deletion.
+func (q *Queries) ErasePushCounters(ctx context.Context, orgID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, erasePushCounters, orgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const eraseRepositories = `-- name: EraseRepositories :execrows
 DELETE FROM git.repositories
 WHERE git.repositories.org_id = $1::uuid AND git.repositories.id IN (
@@ -307,6 +320,37 @@ func (q *Queries) LiveByAlias(ctx context.Context, arg LiveByAliasParams) (GitRe
 	return i, err
 }
 
+const liveByID = `-- name: LiveByID :one
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'live'
+`
+
+type LiveByIDParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// The live repository of an id, read and not locked.
+func (q *Queries) LiveByID(ctx context.Context, arg LiveByIDParams) (GitRepository, error) {
+	row := q.db.QueryRow(ctx, liveByID, arg.OrgID, arg.ID)
+	var i GitRepository
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.Name,
+		&i.NameKey,
+		&i.Visibility,
+		&i.DefaultBranch,
+		&i.IsArchived,
+		&i.GitServerID,
+		&i.State,
+		&i.Version,
+		&i.TrashedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const liveByKey = `-- name: LiveByKey :one
 SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at FROM git.repositories WHERE org_id = $1 AND name_key = $2 AND state = 'live'
 `
@@ -398,6 +442,68 @@ func (q *Queries) LockTrashed(ctx context.Context, arg LockTrashedParams) (GitRe
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const nextPushOrder = `-- name: NextPushOrder :one
+INSERT INTO git.push_counters (org_id, id, last_order) VALUES ($1, $2, 1)
+ON CONFLICT (org_id) DO UPDATE SET last_order = git.push_counters.last_order + 1
+RETURNING last_order
+`
+
+type NextPushOrderParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// The number of the next push of the Organization, taken on its one row, which the push's transaction holds until it ends.
+func (q *Queries) NextPushOrder(ctx context.Context, arg NextPushOrderParams) (int64, error) {
+	row := q.db.QueryRow(ctx, nextPushOrder, arg.OrgID, arg.ID)
+	var last_order int64
+	err := row.Scan(&last_order)
+	return last_order, err
+}
+
+const platformRepositoriesBefore = `-- name: PlatformRepositoriesBefore :many
+SELECT r.id
+FROM git.repositories r JOIN git.servers s ON s.org_id = r.org_id AND s.id = r.git_server_id
+WHERE r.org_id = $1 AND s.run_by = 'platform' AND r.created_at < $2 AND r.id > $3
+ORDER BY r.id
+LIMIT $4
+`
+
+type PlatformRepositoriesBeforeParams struct {
+	OrgID    uuid.UUID
+	Before   time.Time
+	After    uuid.UUID
+	PageSize int32
+}
+
+// A page of the repositories of the Organization, live or in the trash, that live on the platform's Git server and were made before
+// a time, after an id, in id order: what the start's check looks for on disk. A repository made after the check began is not its
+// business: its directory is made by its own job.
+func (q *Queries) PlatformRepositoriesBefore(ctx context.Context, arg PlatformRepositoriesBeforeParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, platformRepositoriesBefore,
+		arg.OrgID,
+		arg.Before,
+		arg.After,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const purgeRepository = `-- name: PurgeRepository :execrows
@@ -506,6 +612,41 @@ func (q *Queries) RepositoryExists(ctx context.Context, arg RepositoryExistsPara
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const repositoryStatesOf = `-- name: RepositoryStatesOf :many
+SELECT id, state FROM git.repositories WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type RepositoryStatesOfParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+type RepositoryStatesOfRow struct {
+	ID    uuid.UUID
+	State string
+}
+
+// The state (live or trashed) of each of the given repositories of an Organization; an id that is gone has no row.
+func (q *Queries) RepositoryStatesOf(ctx context.Context, arg RepositoryStatesOfParams) ([]RepositoryStatesOfRow, error) {
+	rows, err := q.db.Query(ctx, repositoryStatesOf, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RepositoryStatesOfRow{}
+	for rows.Next() {
+		var i RepositoryStatesOfRow
+		if err := rows.Scan(&i.ID, &i.State); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const restoreRepository = `-- name: RestoreRepository :one

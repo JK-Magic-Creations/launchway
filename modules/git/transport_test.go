@@ -14,6 +14,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -28,7 +29,7 @@ func TestRecordTransportPreservesRefBytesInLedgerOrder(t *testing.T) {
 	nonUTF8 := prefix + "z\xff\xc3\x80\xfe"
 	longest := prefix + strings.Repeat(strings.Repeat("m", 200)+"/", 5) + strings.Repeat("x", 8)
 	ids := [2]string{strings.Repeat("0", 64), strings.Repeat("a", 64)}
-	updates := map[string][2]string{nonUTF8: ids, longest: ids, multibyte: ids}
+	updates := map[string]api.RefUpdate{nonUTF8: upd(ids), longest: upd(ids), multibyte: upd(ids)}
 	var h Hosting
 	if err := units.Do(t.Context(), scope, false, func(ctx context.Context, u *work.Unit) error {
 		return h.recordTransport(ctx, u, repository, updates)
@@ -95,7 +96,7 @@ func TestRecordTransportRejectsInvalidBatchesBeforeWriting(t *testing.T) {
 	var h Hosting
 	for _, tc := range cases {
 		t.Run(tc.label, func(t *testing.T) {
-			updates := map[string][2]string{"refs/heads/a": {old, next}, tc.name: tc.ids}
+			updates := map[string]api.RefUpdate{"refs/heads/a": {Old: old, New: next}, tc.name: upd(tc.ids)}
 			if err := units.Do(t.Context(), scope, false, func(ctx context.Context, u *work.Unit) error {
 				err := h.recordTransport(ctx, u, repository, updates)
 				if !errors.Is(err, tc.want) {
@@ -115,13 +116,14 @@ func TestRecordTransportRejectsInvalidBatchesBeforeWriting(t *testing.T) {
 
 func newTransportLedger(t *testing.T) (worktest.Units, *recordtest.MemoryRecorder, tenancy.Scope) {
 	t.Helper()
-	cell := wall.NewCell(t)
+	man := Module{}.Manifest()
+	cell, _ := wall.NewCellAt(t, wall.SourceOf(Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	scope := wall.NewOrganization(t, cell, "ref-audit")
 	rec := recordtest.Memory()
-	if err := rec.Registry().Declare(Name, Module{}.Manifest().Records...); err != nil {
+	if err := rec.Registry().Declare(Name, man.Records...); err != nil {
 		t.Fatal(err)
 	}
-	return worktest.Units{Module: Name, Recorder: rec, Checker: wall.Checker(t, cell)}, rec, scope
+	return worktest.Units{Module: Name, Recorder: rec, Checker: wall.Checker(t, cell, man.Bookkeeping...)}, rec, scope
 }
 
 // transportLedgerEntries are the push entries the committed units recorded, in the order they were recorded.
@@ -134,3 +136,6 @@ func transportLedgerEntries(rec *recordtest.MemoryRecorder) []entry.Row {
 	}
 	return rows
 }
+
+// upd is the update of a ref from the first object id to the second.
+func upd(ids [2]string) api.RefUpdate { return api.RefUpdate{Old: ids[0], New: ids[1]} }

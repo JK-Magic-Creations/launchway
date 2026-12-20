@@ -25,6 +25,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
@@ -221,7 +222,7 @@ func newDiskWorld(t *testing.T, o diskOptions) *diskWorld {
 	}
 	units := wall.Checker(t, cell)
 	srv, err := api.NewServer(t.Context(), api.Config{
-		Modules: started.API(), Units: units, Organizations: api.CellOrganizations(cell), Authenticator: diskAnyone{}, Authorizer: diskEverything{},
+		Modules: append(started.API(), diskStationPermission{}), Units: units, Organizations: api.CellOrganizations(cell), Authenticator: diskAnyone{}, Authorizer: diskEverything{},
 		Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), Logger: slog.New(slog.DiscardHandler),
 		CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)}, Recorder: rec, Crypt: keys, Ready: started.Ready(),
 	})
@@ -613,7 +614,7 @@ func TestTheTransportErasesWhatACrashLeftBeforeItGivesTheModuleItsStorage(t *tes
 	if err = link.Ensure(t.Context(), org, repo, "main"); !errors.Is(err, gitmodule.ErrDiskNotReady) {
 		t.Fatalf("the disk before it was given: %v", err)
 	}
-	if err = bindDisk(slog.New(slog.NewTextHandler(io.Discard, nil)), storage, link); err != nil {
+	if err = bindDisk(slog.New(slog.NewTextHandler(io.Discard, nil)), storage, link, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	// What was removed is kept for its retention (this one is young), and what a crash left half-built is erased.
@@ -625,13 +626,13 @@ func TestTheTransportErasesWhatACrashLeftBeforeItGivesTheModuleItsStorage(t *tes
 	if err = link.Ensure(t.Context(), org, repo, "main"); err != nil {
 		t.Errorf("the disk after it was given: %v", err)
 	}
-	if err = bindDisk(slog.New(slog.NewTextHandler(io.Discard, nil)), storage, link); !errors.Is(err, gitmodule.ErrDiskSet) {
+	if err = bindDisk(slog.New(slog.NewTextHandler(io.Discard, nil)), storage, link, nil, ""); !errors.Is(err, gitmodule.ErrDiskSet) {
 		t.Errorf("a second disk: %v", err)
 	}
 	if (gitArgs{}).newDisk() != nil || (gitArgs{listen: "127.0.0.1:0"}).newDisk() == nil {
 		t.Error("the link is made when, and only when, the transport is on")
 	}
-	if err = bindDisk(slog.New(slog.NewTextHandler(io.Discard, nil)), storage, nil); err != nil {
+	if err = bindDisk(slog.New(slog.NewTextHandler(io.Discard, nil)), storage, nil, nil, ""); err != nil {
 		t.Errorf("no link: %v", err)
 	}
 }
@@ -865,7 +866,7 @@ func TestAClockThatCannotBeTrustedKeepsTheRemovedAndNotTheServerFromStarting(t *
 			t.Fatal(err)
 		}
 		var log bytes.Buffer
-		if err = bindDisk(slog.New(slog.NewTextHandler(&log, nil)), storage, gitmodule.NewDiskLink()); err != nil {
+		if err = bindDisk(slog.New(slog.NewTextHandler(&log, nil)), storage, gitmodule.NewDiskLink(), nil, ""); err != nil {
 			t.Fatalf("%s: the server did not start: %v", name, err)
 		}
 		warned := strings.Contains(log.String(), "cannot be trusted")
@@ -890,3 +891,13 @@ func TestTheRemovedRetentionOfTheTransportIsAtLeastADay(t *testing.T) {
 		t.Errorf("the default retention: %v", err)
 	}
 }
+
+// diskStationPermission is the one thing of the identity part the module's Station routes need to be a valid contract: the permission
+// Stations hold, which the identity part declares in the server.
+type diskStationPermission struct{}
+
+func (diskStationPermission) Name() string { return "access" }
+func (diskStationPermission) Contract() contract.Fragment {
+	return contract.Fragment{Name: "access", Data: []byte("x-launchway-permissions:\n  stations.work:\n    description: \"Lets a Station work its pool.\"\n    held: station\n")}
+}
+func (diskStationPermission) Register(*api.Registry) error { return nil }

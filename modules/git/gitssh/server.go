@@ -283,6 +283,28 @@ func (s *Server) Wait(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// ErrNotAccepting is a listener that is not taking connections: Serve has not begun, or Close was called.
+var ErrNotAccepting = errors.New("gitssh: the listener is not accepting connections")
+
+// Ready says the listener is accepting connections. It reads the server's own state and opens no connection, so asking it as often as a
+// readiness probe does is no sign-in attempt of anyone and counts against nobody's allowance. It does not say whether the listener has room
+// for one more: a pod whose connections are all taken is busy, not broken, and a pod that went out of service for it would put its load on
+// the others (the same readiness list covers the API and the HTTPS transport). A refusal for want of room is the connection's own, and the
+// number of connections is the listener's to report as a metric.
+func (s *Server) Ready() error {
+	select {
+	case <-s.done:
+		return ErrNotAccepting
+	default:
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ln == nil {
+		return ErrNotAccepting
+	}
+	return nil
+}
+
 // Addr is the address the listener is on, or nil before Serve.
 func (s *Server) Addr() net.Addr {
 	s.mu.Lock()

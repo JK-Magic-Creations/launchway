@@ -58,12 +58,14 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `access create-service-account` | `createServiceAccount` | Make a service account or an agent | `service_accounts.manage` |
 | `access create-station-pool` | `createStationPool` | Make a pool of Stations | `stations.manage` |
 | `access disable-service-account <account>` | `disableServiceAccount` | Disable a service account | `service_accounts.manage` |
+| `access list-deploy-keys` | `listDeployKeys` | List the deploy keys of the Organization | `deploy_keys.manage` |
 | `access list-members` | `listMembers` | List the members of an Organization | `member.read` |
 | `access list-my-tokens` | `listMyTokens` | List the caller's API tokens | `tokens.manage` |
 | `access list-service-account-tokens <account>` | `listServiceAccountTokens` | List the API tokens of a service account | `service_accounts.read` |
 | `access list-service-accounts` | `listServiceAccounts` | List the service accounts of an Organization | `service_accounts.read` |
 | `access list-station-pools` | `listStationPools` | List the pools of Stations of an Organization | `stations.read` |
 | `access list-stations <pool>` | `listStations` | List the Stations of a pool | `stations.read` |
+| `access remove-deploy-key <key>` | `removeDeployKey` | Remove a deploy key of the Organization | `deploy_keys.manage` |
 | `access revoke-my-token <token>` | `revokeMyToken` | Revoke one of the caller's API tokens | `tokens.manage` |
 | `access revoke-service-account-token <account> <token>` | `revokeServiceAccountToken` | Revoke a token of a service account | `service_accounts.manage` |
 | `access revoke-station <station>` | `revokeStation` | Revoke a Station | `stations.manage` |
@@ -124,6 +126,34 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `git set-repository-visibility <repository>` | `gitSetRepositoryVisibility` | Set who may read a repository | `git.visibility` |
 | `git update-repository <repository>` | `gitUpdateRepository` | Change a repository | `git.admin` |
 
+### inventory
+
+| Command | Operation | What it does | Permission |
+|---|---|---|---|
+| `inventory archive-product <product>` | `inventoryArchiveProduct` | Archive a Product | `inventory.manage` |
+| `inventory clear-product-owner <product>` | `inventoryClearProductOwner` | Clear the owner of a Product | `inventory.configure` |
+| `inventory clear-project-owner <project>` | `inventoryClearProjectOwner` | Clear the owner of a Project | `inventory.configure` |
+| `inventory create-product` | `inventoryCreateProduct` | Make a Product | `inventory.manage` |
+| `inventory define-field-definition` | `inventoryDefineFieldDefinition` | Define a custom field | `inventory.configure` |
+| `inventory define-identifier-scheme` | `inventoryDefineIdentifierScheme` | Define an identifier scheme | `inventory.configure` |
+| `inventory get-level-names` | `inventoryGetLevelNames` | Read the names of the levels | `inventory.read` |
+| `inventory get-product <product>` | `inventoryGetProduct` | Read a Product | `inventory.read` |
+| `inventory get-project <project>` | `inventoryGetProject` | Read the facts of a Project | `inventory.read` |
+| `inventory list-field-definitions` | `inventoryListFieldDefinitions` | List the custom fields | `inventory.read` |
+| `inventory list-identifier-schemes` | `inventoryListIdentifierSchemes` | List the identifier schemes | `inventory.read` |
+| `inventory list-products` | `inventoryListProducts` | List the Products of an Organization | `inventory.read` |
+| `inventory list-projects` | `inventoryListProjects` | List the Projects of an Organization | `inventory.read` |
+| `inventory retire-field-definition <level> <key>` | `inventoryRetireFieldDefinition` | Retire a custom field | `inventory.configure` |
+| `inventory retire-identifier-scheme <scheme>` | `inventoryRetireIdentifierScheme` | Retire an identifier scheme | `inventory.configure` |
+| `inventory set-level-names` | `inventorySetLevelNames` | Name the levels | `inventory.configure` |
+| `inventory star-project <project>` | `inventoryStarProject` | Star a Project | `inventory.read` |
+| `inventory take-product-ownership <product>` | `inventoryTakeProductOwnership` | Take the ownership of a Product | `inventory.configure` |
+| `inventory take-project-ownership <project>` | `inventoryTakeProjectOwnership` | Take the ownership of a Project | `inventory.configure` |
+| `inventory unarchive-product <product>` | `inventoryUnarchiveProduct` | Take a Product out of the archive a Product | `inventory.manage` |
+| `inventory unstar-project <project>` | `inventoryUnstarProject` | Take the star off a Project | `inventory.read` |
+| `inventory update-product <product>` | `inventoryUpdateProduct` | Change a Product | `inventory.manage` |
+| `inventory update-project <project>` | `inventoryUpdateProject` | Change the facts of a Project | `inventory.manage` |
+
 ### ping
 
 | Command | Operation | What it does | Permission |
@@ -141,8 +171,10 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `pipelines create-pipeline` | `pipelinesCreatePipeline` | Make a pipeline | `pipelines.create` |
 | `pipelines get-pipeline <pipeline>` | `pipelinesGetPipeline` | Read a pipeline | `pipelines.read` |
 | `pipelines list-pipelines` | `pipelinesListPipelines` | List the pipelines of an Organization | `pipelines.read` |
+| `pipelines list-secret-grants` | `pipelinesListSecretGrants` | List the grants of secrets | `secrets.grant` |
 | `pipelines list-trash` | `pipelinesListTrash` | List the trash of pipelines | `pipelines.admin` |
 | `pipelines restore-pipeline <pipeline-id>` | `pipelinesRestorePipeline` | Restore a pipeline from the trash | `pipelines.admin` |
+| `pipelines revoke-secret-grant <grant-id>` | `pipelinesRevokeSecretGrant` | Take a grant of a secret away | `secrets.grant` |
 | `pipelines trash-pipeline <pipeline>` | `pipelinesTrashPipeline` | Move a pipeline to the trash | `pipelines.admin` |
 | `pipelines unarchive-pipeline <pipeline>` | `pipelinesUnarchivePipeline` | Take a pipeline out of the archive | `pipelines.admin` |
 | `pipelines update-pipeline <pipeline>` | `pipelinesUpdatePipeline` | Change a pipeline | `pipelines.admin` |
@@ -163,6 +195,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 
 | Operation | Why it has none |
 |---|---|
+| `addDeployKey` | the route does not take a bearer token |
 | `addMemberSSHKey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `beginOrganizationDeletion` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `changeMemberRole` | the route does not take a bearer token |
@@ -198,8 +231,16 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `getRoleReplica` | the route does not take a bearer token |
 | `getRoleSelf` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `getRoleServer` | the route does not take a bearer token |
+| `gitCreateMirror` | the route does not take a bearer token |
+| `gitDeleteMirror` | the route does not take a bearer token |
+| `gitFinishMirrorPush` | route of a Station, which signs its own requests |
+| `gitGetMirror` | the route does not take a bearer token |
+| `gitGetMirrorPush` | route of a Station, which signs its own requests |
+| `gitListMirrors` | the route does not take a bearer token |
 | `gitPurgeRepository` | the route does not take a bearer token |
 | `gitReconcileDisk` | the route does not take a bearer token |
+| `gitSyncMirror` | the route does not take a bearer token |
+| `gitUpdateMirror` | the route does not take a bearer token |
 | `issueInstallationRoleJoinCode` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `issueRoleJoinCode` | the route does not take a bearer token |
 | `issueStationJoinCode` | the route does not take a bearer token |
@@ -210,8 +251,8 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `listInstallationTrail` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listInstallationTrailKinds` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listMemberPasskeys` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
-| `listMemberSessions` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `listMemberSSHKeys` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
+| `listMemberSessions` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `listOperatorPasskeys` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listOperatorSessions` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listOrganizationOwners` | an operator's route outside every Organization: the command line makes no commands for these yet |
@@ -222,10 +263,17 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `ping` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `pingFinishStationEcho` | route of a Station, which signs its own requests |
 | `pingGetStationEcho` | route of a Station, which signs its own requests |
+| `pipelinesCreateSecretGrant` | the route does not take a bearer token |
+| `pipelinesFinishPlan` | route of a Station, which signs its own requests |
+| `pipelinesFinishStep` | route of a Station, which signs its own requests |
 | `pipelinesGetFlight` | the route does not take a bearer token |
+| `pipelinesHeldPlan` | route of a Station, which signs its own requests |
+| `pipelinesHeldStep` | route of a Station, which signs its own requests |
 | `pipelinesListFlightSteps` | the route does not take a bearer token |
 | `pipelinesListFlights` | the route does not take a bearer token |
 | `pipelinesPurgePipeline` | the route does not take a bearer token |
+| `pipelinesSetCredential` | the route does not take a bearer token |
+| `pipelinesSetSecretRefs` | the route does not take a bearer token |
 | `pipelinesStartFlight` | the route does not take a bearer token |
 | `reissueOwnerInvitation` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `rejectInstallationRoleReplica` | an operator's route outside every Organization: the command line makes no commands for these yet |

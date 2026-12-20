@@ -384,6 +384,9 @@ export default defineConfig({
             { text: "Images", link: '/architecture/machines/images' },
             { text: "Adopt and convert machines", link: '/architecture/machines/adopt' },
           ] },
+          { text: "Feature toggles (next)", collapsed: true, items: [
+            { text: "Toggle evaluation", link: '/architecture/toggles/' },
+          ] },
           { text: "Device management (next)", collapsed: true, items: [
             { text: "Device management", link: '/architecture/devices/' },
             { text: "Setup profiles", link: '/architecture/devices/setup-profiles' },

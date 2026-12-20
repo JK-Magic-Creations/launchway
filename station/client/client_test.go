@@ -375,3 +375,42 @@ func TestAJoinSendsItsPublicKeyAndProof(t *testing.T) {
 		t.Errorf("the join proof does not verify under the key sent: %v", derr)
 	}
 }
+
+func TestAModuleRouteIsSignedLikeAnyOtherAndStaysUnderTheOrganization(t *testing.T) {
+	s := newStation(t, func(w http.ResponseWriter, _ *http.Request) { reply(t, w, `{"replayed":false}`) })
+	body := []byte(`{"fence":3}`)
+	out, err := s.client.Module(t.Context(), http.MethodPut, "/flight-work/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80/step", body)
+	if err != nil || string(out) != `{"replayed":false}` {
+		t.Fatalf("%q, %v", out, err)
+	}
+	got := s.handler.last(t)
+	if got.method != http.MethodPut || got.path != "/v1/organizations/acme/flight-work/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80/step" || got.body != string(body) {
+		t.Fatalf("the request was %+v", got)
+	}
+	s.verify(t, got)
+	s.handler.mu.Lock()
+	before := len(s.handler.requests)
+	s.handler.mu.Unlock()
+	for _, tail := range []string{"", "x", "/a/../b", "/a//b", "/a/./b", "/a?x=1", "/a#f", "/a%2fb", "/a\\b", "/../v1/other", "/" + strings.Repeat("a", 600)} {
+		if _, err = s.client.Module(t.Context(), http.MethodPut, tail, body); !errors.Is(err, client.ErrModulePath) {
+			t.Errorf("%q: %v", tail, err)
+		}
+	}
+	if _, err = s.client.Module(t.Context(), http.MethodDelete, "/a", nil); !errors.Is(err, client.ErrModulePath) {
+		t.Errorf("a method that is not GET, PUT or POST: %v", err)
+	}
+	s.handler.mu.Lock()
+	defer s.handler.mu.Unlock()
+	if len(s.handler.requests) != before {
+		t.Fatalf("a refused path reached the server")
+	}
+}
+
+func TestAModuleAnswerOfALargeDefinitionIsRead(t *testing.T) {
+	big := strings.Repeat("x", 300<<10)
+	s := newStation(t, func(w http.ResponseWriter, _ *http.Request) { reply(t, w, big) })
+	out, err := s.client.Module(t.Context(), http.MethodPut, "/flight-work/x/step", []byte(`{}`))
+	if err != nil || len(out) != len(big) {
+		t.Fatalf("%d bytes, %v", len(out), err)
+	}
+}

@@ -173,6 +173,7 @@ func KernelTriggers() []string {
 	}
 	const all = "INSERT OR DELETE OR UPDATE"
 	return []string{
+		row("deploy_keys_recorded", "INSERT OR DELETE", "deploy_keys", "refuse_unrecorded"),
 		row("directory_keys_recorded", all, "directory_keys", "refuse_unrecorded"),
 		row("job_count_changes_bound", all, "job_count_changes", "job_orgs_bound"),
 		row("job_counts_bound", all, "job_counts", "job_orgs_bound"),
@@ -197,6 +198,7 @@ func KernelTriggers() []string {
 		row("record_entries_erasable", "DELETE", "record_entries", "ledger_erasable"),
 		row("record_private_erasable", "DELETE", "record_private", "ledger_erasable"),
 		row("reserved_slugs_recorded", all, "reserved_slugs", "refuse_unrecorded"),
+		"O CREATE TRIGGER storage_roots_owner_only BEFORE DELETE OR UPDATE ON kernel.storage_roots FOR EACH ROW EXECUTE FUNCTION kernel.storage_roots_owner_only()",
 		"O CREATE TRIGGER tokens_host_owner_only BEFORE INSERT OR DELETE OR UPDATE ON kernel.tokens FOR EACH ROW EXECUTE FUNCTION kernel.host_tokens_owner_only()",
 		"O " + RecordMark,
 	}

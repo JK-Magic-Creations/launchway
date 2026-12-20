@@ -59,9 +59,22 @@ func TestARequestThatWaitedForItsTurnIsNotServedFromARepositoryMadeAfterItWasDel
 	if err := h.srv.slots.waitUntilWaiting(t.Context(), 1); err != nil {
 		t.Fatal(err)
 	}
-	// The repository is deleted and made again under the same ids, with other content, while the request waits.
+	// The repository is deleted and made again under the same ids, with other content. The key of a deleted repository stays reserved
+	// until the requests that held it have given their leases back (Create answers ErrExists until then, by design), so the test waits for
+	// that, on the group the waiting request holds, and does not guess how long it takes.
+	h.storage.mu.Lock()
+	group := h.storage.leases[repoKey{org, repo}]
+	h.storage.mu.Unlock()
+	if group == nil {
+		t.Fatal("the waiting request holds no lease on the repository")
+	}
 	if err := h.storage.Delete(t.Context(), org, repo); err != nil {
 		t.Fatal(err)
+	}
+	select {
+	case <-group.drained:
+	case <-t.Context().Done():
+		t.Fatal("the waiting request never gave its lease back")
 	}
 	h.repository(org, repo, "second", policy{public: true})
 	close(block.release)

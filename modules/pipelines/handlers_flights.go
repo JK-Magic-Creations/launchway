@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
 )
@@ -34,6 +35,9 @@ type FlightBody struct {
 	Ref             string        `json:"ref"`
 	Commit          string        `json:"commit,omitempty"`
 	DefinitionID    string        `json:"definition_id,omitempty"`
+	RefKind         string        `json:"ref_kind,omitempty"`
+	Cause           string        `json:"cause,omitempty"`
+	Problems        []ProblemBody `json:"problems,omitempty"`
 	StartedBy       PrincipalBody `json:"started_by"`
 	CancelRequested bool          `json:"cancel_requested"`
 	CancelReason    string        `json:"cancel_reason,omitempty"`
@@ -41,6 +45,17 @@ type FlightBody struct {
 	CreatedAt       time.Time     `json:"created_at"`
 	StartedAt       *time.Time    `json:"started_at,omitempty"`
 	FinishedAt      *time.Time    `json:"finished_at,omitempty"`
+}
+
+// ProblemBody is one thing wrong with a definition, with where it is.
+type ProblemBody struct {
+	Severity   string `json:"severity"`
+	Code       string `json:"code"`
+	Line       int    `json:"line,omitempty"`
+	Column     int    `json:"column,omitempty"`
+	Path       string `json:"path,omitempty"`
+	Message    string `json:"message"`
+	Suggestion string `json:"suggestion,omitempty"`
 }
 
 // FlightPage is a page of Flights, newest first.
@@ -84,6 +99,12 @@ func flightBodyOf(f Flight) FlightBody {
 	if f.DefinitionID != uuid.Nil {
 		out.DefinitionID = f.DefinitionID.String()
 	}
+	out.RefKind, out.Cause = f.RefKind, f.Cause
+	for _, p := range f.Problems {
+		out.Problems = append(out.Problems, ProblemBody{
+			Severity: string(p.Severity), Code: string(p.Code), Line: p.Line, Column: p.Column, Path: p.Path, Message: p.Message, Suggestion: p.Suggestion,
+		})
+	}
 	return out
 }
 
@@ -114,6 +135,12 @@ func flightProblem(err error) error {
 	switch {
 	case errors.Is(err, ErrNoFlight):
 		return api.NewError("not_found", "There is no such Flight.")
+	case errors.Is(err, ErrNotHeld), errors.Is(err, stations.ErrFence), errors.Is(err, stations.ErrConflict):
+		return api.NewError("conflict", "The Station does not hold this item under that fence.")
+	case errors.Is(err, stations.ErrNotFound):
+		return api.NewError("not_found", "There is no such item.")
+	case errors.Is(err, stations.ErrOutcome):
+		return api.NewError("unprocessable", "The request cannot be applied.")
 	case errors.Is(err, ErrNoPool), errors.Is(err, ErrFlightLimit):
 		return api.NewError("unprocessable", sentence(err))
 	}
@@ -141,7 +168,8 @@ func (h *handlers) listFlights(ctx context.Context, call *api.OrgCall, _ api.Non
 			return FlightPage{}, api.ErrCursor
 		}
 	}
-	rows, err := h.ListFlights(ctx, call.Unit, call.Path("pipeline"), before, page.Fetch())
+	skipped, _ := call.Query("include_skipped")
+	rows, err := h.ListFlights(ctx, call.Unit, call.Path("pipeline"), before, page.Fetch(), skipped == "true")
 	if err != nil {
 		return FlightPage{}, flightProblem(err)
 	}

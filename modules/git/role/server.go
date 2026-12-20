@@ -574,6 +574,11 @@ func (s *Server) unservable(w http.ResponseWriter, c *call, err error) {
 		s.refuse(w, c, OutcomeNotFound, http.StatusNotFound, msgNotFound)
 		return
 	}
+	if errors.Is(err, ErrImportBusy) {
+		w.Header().Set("Retry-After", "30")
+		s.refuse(w, c, OutcomeBusy, http.StatusServiceUnavailable, "This repository is being imported and cannot be served until the import is over. Try again in a minute.")
+		return
+	}
 	s.log.Error("opening a repository", "organization", c.req.org, "repository", c.req.repo, "error", err)
 	s.refuse(w, c, OutcomeError, http.StatusInternalServerError, "This repository cannot be served right now. The server's log has the details.")
 }
@@ -675,6 +680,12 @@ func (s *Server) applyDecision(c *call, decision Decision) Decision {
 type RateLimited struct{ RetryAfter time.Duration }
 
 func (RateLimited) Error() string { return "role: the caller is over its limit" }
+
+// CredentialRefused is what an Authorizer returns when the credential a connection signed in with is no longer accepted (a key that was
+// removed, or has ended, since): the command is refused with a sentence, and logged as the refusal it is, not as a failure to check access.
+type CredentialRefused struct{}
+
+func (CredentialRefused) Error() string { return "role: the credential is no longer accepted" }
 
 // authFailed answers an Authorizer that failed, with no detail in the answer; one that says the caller is over its limit
 // (RateLimited) is answered 429 with Retry-After.

@@ -116,6 +116,9 @@ type Push struct {
 	// Caller is the Decision's Caller.
 	Caller  string
 	Updates []RefUpdate
+	// Changed holds, for the refs of Updates that moved from one commit to another, the paths the move changed, as far as the server
+	// could read them (see ChangedPaths); a ref it holds nothing for is one whose paths are unknown.
+	Changed map[string]ChangedPaths
 }
 
 // PushState says what is known of a push once Git has ended, from the status Git reported to the client. It is Git's report, read

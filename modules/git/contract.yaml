@@ -720,6 +720,451 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/repositories/{repository}/mirrors:
+    get:
+      operationId: gitListMirrors
+      summary: List the push mirrors of a repository
+      description: "Returns a page of the push mirrors of a repository, in the order of their ids, with a cursor for the next page. A mirror shows where the repository is pushed, which credential reference it uses (never the credential), the state of the copying, the last result code and the time of the last push."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.admin
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [id]
+        default-sort: id
+        default-limit: 50
+        max-limit: 100
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most mirrors a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list.
+          schema:
+            type: string
+            enum: [id]
+      responses:
+        "200":
+          description: A page of push mirrors.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitMirrorPage"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                    url: https://github.com/example/payments.git
+                    credential:
+                      store: vault
+                      key: mirrors/github
+                    pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
+                    interval_seconds: 0
+                    prune: off
+                    refs: [refs/heads/, refs/tags/, refs/notes/]
+                    enabled: true
+                    state: idle
+                    attempts: 0
+                    last_success_at: "2026-01-03T03:04:09Z"
+                    last_result: ok
+                    created_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: gitCreateMirror
+      summary: Make a push mirror
+      description: "Makes a push mirror of a live repository: every push to the repository is then copied to the address, by a Station of the pool, with a credential that the Station resolves in its own stores. The address is https with a public host and no user part; the credential is a reference (store and key), never a value. The first push is queued at once. A repository has a bounded number of mirrors. Send an Idempotency-Key to make a retry safe."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.push_mirror_created, git.push_mirror_queued, git.push_mirror_no_pool, access.station_item.queued]
+      x-launchway-error-codes: [unprocessable, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitMirrorSettings"
+            example:
+              url: https://github.com/example/payments.git
+              credential:
+                store: vault
+                key: mirrors/github
+              pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
+              refs: [refs/heads/, refs/tags/, refs/notes/]
+              enabled: true
+      responses:
+        "201":
+          description: The push mirror, with its first push queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitMirror"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                url: https://github.com/example/payments.git
+                credential:
+                  store: vault
+                  key: mirrors/github
+                pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
+                interval_seconds: 0
+                prune: off
+                refs: [refs/heads/, refs/tags/, refs/notes/]
+                enabled: true
+                state: idle
+                attempts: 0
+                last_success_at: "2026-01-03T03:04:09Z"
+                last_result: ok
+                created_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}:
+    get:
+      operationId: gitGetMirror
+      summary: Read a push mirror
+      description: "Returns a push mirror of a repository: its settings, its state, the result code of its last push and when it last pushed."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.admin
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitMirrorID"
+      responses:
+        "200":
+          description: The push mirror.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitMirror"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                url: https://github.com/example/payments.git
+                credential:
+                  store: vault
+                  key: mirrors/github
+                pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
+                interval_seconds: 0
+                prune: off
+                refs: [refs/heads/, refs/tags/, refs/notes/]
+                enabled: true
+                state: idle
+                attempts: 0
+                last_success_at: "2026-01-03T03:04:09Z"
+                last_result: ok
+                created_at: "2026-01-02T03:04:05Z"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: gitUpdateMirror
+      summary: Change a push mirror
+      description: "Replaces the settings of a push mirror. A change of the address, the credential reference, the pool or the refs, or enabling it, makes the target out of date and queues a push; disabling it takes back the push that is out. Send an Idempotency-Key to make a retry safe."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.push_mirror_changed, git.push_mirror_queued, git.push_mirror_no_pool, access.station_item.queued]
+      x-launchway-error-codes: [unprocessable, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitMirrorID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitMirrorSettings"
+            example:
+              url: https://github.com/example/payments.git
+              credential:
+                store: vault
+                key: mirrors/github
+              pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
+              refs: [refs/heads/, refs/tags/, refs/notes/]
+              enabled: false
+      responses:
+        "200":
+          description: The push mirror as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitMirror"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                url: https://github.com/example/payments.git
+                credential:
+                  store: vault
+                  key: mirrors/github
+                pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
+                interval_seconds: 0
+                prune: off
+                refs: [refs/heads/, refs/tags/, refs/notes/]
+                enabled: true
+                state: idle
+                attempts: 0
+                last_success_at: "2026-01-03T03:04:09Z"
+                last_result: ok
+                created_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+    delete:
+      operationId: gitDeleteMirror
+      summary: Remove a push mirror
+      description: "Removes a push mirror of a repository and takes back the push that is out. What the target already has stays there."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.admin
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: [git.push_mirror_deleted]
+      x-launchway-error-codes: [organization_suspended, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitMirrorID"
+      responses:
+        "200":
+          description: The mirror is removed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitMirrorRemoved"
+              example:
+                removed: true
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}/sync:
+    post:
+      operationId: gitSyncMirror
+      summary: Push a mirror now
+      description: "Marks a push mirror out of date and queues its push at once, whatever backoff it was waiting out. The answer is the mirror with its push queued; the result shows on the mirror when the Station reports it. A disabled mirror is refused. Send an Idempotency-Key to make a retry safe."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.push_mirror_queued, git.push_mirror_no_pool, access.station_item.queued]
+      x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitMirrorID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+            example: {}
+      responses:
+        "200":
+          description: The push mirror with its push queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitMirror"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                url: https://github.com/example/payments.git
+                credential:
+                  store: vault
+                  key: mirrors/github
+                pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
+                interval_seconds: 0
+                prune: off
+                refs: [refs/heads/, refs/tags/, refs/notes/]
+                enabled: true
+                state: idle
+                attempts: 0
+                last_success_at: "2026-01-03T03:04:09Z"
+                last_result: ok
+                created_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/mirror-pushes/{item}/held:
+    put:
+      operationId: gitGetMirrorPush
+      summary: Read a mirror push a Station holds
+      description: "Answers what a Station needs to push a mirror it holds under the fence it names: the name of the repository to read from this server, the address to push to, the reference to the credential (which the Station resolves in its own stores; this server never holds the value) and the refs to copy. It is a PUT, not a GET, because the Station is held for the read by a share lock on its row in the route's transaction. An item the Station does not hold under that fence, or whose mirror was changed, disabled or removed, is a conflict."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-credential: station
+      x-launchway-permission: stations.work
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: []
+      x-launchway-records-reason: "a Station taking the push it holds to run: it changes nothing the ledger keeps; the finish records the result"
+      x-launchway-error-codes: [conflict, organization_suspended]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - name: item
+          in: path
+          required: true
+          description: The id of the queue's item.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitMirrorPushFence"
+            example:
+              fence: 1
+      responses:
+        "200":
+          description: What to push.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitMirrorPushHeld"
+              example:
+                mirror: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                repository: payments
+                url: https://github.com/example/payments.git
+                credential:
+                  store: vault
+                  key: mirrors/github
+                refs: [refs/heads/, refs/tags/, refs/notes/]
+                attempt: 1
+                prune: false
+                allow_delete_all: false
+                allow_internal: false
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/organizations/{organization}/git/mirror-pushes/{item}/result:
+    put:
+      operationId: gitFinishMirrorPush
+      summary: Finish a mirror push a Station holds
+      description: "Ends the push of an item the calling Station holds under the fence it names, with its outcome and a result code, and records the result on the mirror: a push that succeeded brings the mirror to rest, a failure keeps the code and queues the push again after a backoff. The same finish sent again under the same fence changes nothing and answers replayed; another outcome or code under that fence, or an item the Station does not hold under that fence, is a conflict."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-credential: station
+      x-launchway-permission: stations.work
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.push_mirror_pushed, git.push_mirror_failed, git.push_mirror_no_source, git.push_mirror_queued, access.station_item.finished, access.station_item.queued]
+      x-launchway-error-codes: [conflict, unprocessable, organization_suspended]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - name: item
+          in: path
+          required: true
+          description: The id of the queue's item.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitMirrorPushResult"
+            example:
+              fence: 1
+              outcome: succeeded
+              code: ok
+      responses:
+        "200":
+          description: The push is finished.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitMirrorPushFinished"
+              example:
+                replayed: false
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
 components:
   parameters:
     GitRepositoryName:
@@ -736,6 +1181,16 @@ components:
       in: path
       required: true
       description: The id of the repository in the trash.
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+        pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    GitMirrorID:
+      name: mirror
+      in: path
+      required: true
+      description: The id of the push mirror.
       schema:
         type: string
         format: uuid
@@ -1001,3 +1456,225 @@ components:
           description: An old name of the repository, in any case.
           minLength: 1
           maxLength: 100
+    GitMirrorCredential:
+      type: object
+      description: Where a credential is kept, never the credential. A Station resolves it in its own stores.
+      additionalProperties: false
+      required: [store, key]
+      properties:
+        store:
+          type: string
+          description: The name of the store, lower case.
+          minLength: 1
+          maxLength: 64
+          pattern: "^[a-z][a-z0-9_-]{0,63}$"
+        key:
+          type: string
+          description: The key in the store.
+          minLength: 1
+          maxLength: 256
+        field:
+          type: string
+          description: "Not accepted yet: a Station sends a whole value of a store as a Git credential, so a field is refused. Leave it out."
+          maxLength: 128
+    GitMirrorSettings:
+      type: object
+      description: The settings of a push mirror.
+      additionalProperties: false
+      required: [url, credential, pool]
+      properties:
+        url:
+          type: string
+          description: "Where to push: an https address with a public host and no user part. An ssh address is refused, because a Station pushes over https only."
+          minLength: 1
+          maxLength: 256
+        credential:
+          $ref: "#/components/schemas/GitMirrorCredential"
+        pool:
+          type: string
+          format: uuid
+          description: The pool of Stations that pushes the mirror.
+        prune:
+          type: string
+          description: "Whether a push takes away the refs the source no longer has: off (the default), on, or on_even_if_all, which also lets it take away every ref under a prefix. A mirror never prunes on its first push."
+          enum: [off, on, on_even_if_all]
+        interval_seconds:
+          type: integer
+          description: "Push the mirror again this many seconds after its last push, whether or not anything was pushed to the repository: none, or from 60 seconds to 30 days. None when left out."
+          minimum: 0
+          maximum: 2592000
+        refs:
+          type: array
+          description: "The ref prefixes that are copied, each starting with refs/ and ending with a slash. Branches, tags and notes when left out."
+          maxItems: 16
+          items:
+            type: string
+            maxLength: 200
+        enabled:
+          type: boolean
+          description: Whether the mirror pushes. True when left out.
+        allow_internal:
+          type: boolean
+          description: "Lets the address be a name inside a network (a name with no dot, or ending in .internal, .local or .svc) or a private address. It is refused unless this is true, which needs a passkey asserted in the last five minutes (a request without one is answered step_up_required), and the Station that pushes must allow the host too (its --mirror-allow-host). Loopback and link-local addresses are always refused. False when left out."
+    GitMirror:
+      type: object
+      description: A push mirror of a repository and the state of its copying.
+      additionalProperties: false
+      required: [id, url, credential, pool, prune, interval_seconds, refs, enabled, state, attempts, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the push mirror.
+        url:
+          type: string
+          description: Where the repository is pushed.
+        credential:
+          $ref: "#/components/schemas/GitMirrorCredential"
+        pool:
+          type: string
+          format: uuid
+          description: The pool of Stations that pushes the mirror.
+        prune:
+          type: string
+          description: Whether a push takes away the refs the source no longer has.
+          enum: [off, on, on_even_if_all]
+        interval_seconds:
+          type: integer
+          description: Seconds between pushes without a push to the repository, zero for none.
+        refs:
+          type: array
+          description: The ref prefixes that are copied.
+          items:
+            type: string
+        enabled:
+          type: boolean
+          description: Whether the mirror pushes.
+        allow_internal:
+          type: boolean
+          description: Whether the address may be a name or a private address inside a network, chosen on purpose. Left out when false.
+        state:
+          type: string
+          description: idle when the target has what the repository has, due when it has not and the push waits, queued when a Station has the push, no_pool when its pool of Stations is gone and it waits for a person to give it another, no_source when the installation has no address to read the repository from.
+          enum: [idle, due, queued, no_pool, no_source]
+        attempts:
+          type: integer
+          description: How many pushes failed in a row.
+        next_due_at:
+          type: string
+          format: date-time
+          description: When the next push may be queued, while a failed push is waited out.
+        last_success_at:
+          type: string
+          format: date-time
+          description: When the last push succeeded.
+        last_result:
+          type: string
+          description: The result code the Station reported for the last push.
+          maxLength: 64
+        created_at:
+          type: string
+          format: date-time
+          description: When the mirror was made.
+    GitMirrorPage:
+      type: object
+      description: A page of push mirrors.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: The push mirrors of the page.
+          items:
+            $ref: "#/components/schemas/GitMirror"
+        next_cursor:
+          type: string
+          description: "The cursor of the next page; left out on the last."
+          maxLength: 1024
+    GitMirrorRemoved:
+      type: object
+      description: The answer of a removal.
+      additionalProperties: false
+      required: [removed]
+      properties:
+        removed:
+          type: boolean
+          description: True.
+    GitMirrorPushFence:
+      type: object
+      description: The fence of the Station's claim.
+      additionalProperties: false
+      required: [fence]
+      properties:
+        fence:
+          type: integer
+          format: int64
+          description: The fence of the claim.
+    GitMirrorPushHeld:
+      type: object
+      description: What a Station needs to push a mirror it holds.
+      additionalProperties: false
+      required: [mirror, repository, url, credential, refs, attempt, prune, allow_delete_all]
+      properties:
+        mirror:
+          type: string
+          format: uuid
+          description: The id of the push mirror.
+        repository:
+          type: string
+          description: The name of the repository to read from this server.
+        url:
+          type: string
+          description: Where to push.
+        credential:
+          $ref: "#/components/schemas/GitMirrorCredential"
+        refs:
+          type: array
+          description: The ref prefixes to copy.
+          items:
+            type: string
+        attempt:
+          type: integer
+          description: The attempt of the item.
+        prune:
+          type: boolean
+          description: Whether this push takes away the refs under the prefixes that the source no longer has. False on the first push of a mirror.
+        allow_internal:
+          type: boolean
+          description: "The mirror's recorded choice to push to a name or an address inside a network, made with a fresh passkey. The Station pushes to one only when its own list of hosts allows the host as well: both must agree."
+        allow_delete_all:
+          type: boolean
+          description: Whether this push may take away every ref under a prefix, which a mirror allows only with prune on_even_if_all.
+        source_url:
+          type: string
+          description: The address the Station reads the repository from, when the installation names one.
+        source_token:
+          type: string
+          description: "The credential the Station reads the repository with, over HTTPS, as the password of a Basic credential (any user name) or as a bearer token. It is made for this push: it reads this one repository and nothing else, and works only while the Station holds the item. It is a secret: keep it in memory, never write it to a file or a log."
+    GitMirrorPushResult:
+      type: object
+      description: How the push ended.
+      additionalProperties: false
+      required: [fence, outcome, code]
+      properties:
+        fence:
+          type: integer
+          format: int64
+          description: The fence of the claim.
+        outcome:
+          type: string
+          description: succeeded or failed.
+          enum: [succeeded, failed]
+        code:
+          type: string
+          description: A short result code; a message of the target is never given here.
+          maxLength: 64
+    GitMirrorPushFinished:
+      type: object
+      description: The answer of a finish.
+      additionalProperties: false
+      required: [replayed]
+      properties:
+        replayed:
+          type: boolean
+          description: True when the same finish was made before and nothing changed now.

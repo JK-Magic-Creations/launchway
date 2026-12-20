@@ -77,6 +77,7 @@ type DriverSizesRow struct {
 
 // How many Projects each filter given selects, each counted up to a bound from the index of its own kind, and -1 for a filter not
 // given: what the caller reads to walk the index of the filter that selects the fewest. At most bound entries are read for each.
+// SEAM(private-projects): when a Project can be private to some members, these counts must be of the Projects the person asking may see.
 func (q *Queries) DriverSizes(ctx context.Context, arg DriverSizesParams) (DriverSizesRow, error) {
 	row := q.db.QueryRow(ctx, driverSizes,
 		arg.HasStar,

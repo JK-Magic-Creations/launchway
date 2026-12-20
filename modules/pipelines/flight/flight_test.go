@@ -162,3 +162,27 @@ func TestEveryWaitReasonHasASentence(t *testing.T) {
 		t.Errorf("an unknown code: %q", got)
 	}
 }
+
+// A pending step is open when every step it needs succeeded, blocked as soon as one needed step ended without succeeding (failed,
+// skipped or canceled), and waiting otherwise: a step that needs nothing is open.
+func TestAPendingStepIsGatedByTheStepsItNeeds(t *testing.T) {
+	ok, bad := flight.StepSucceeded, flight.StepFailed
+	for _, c := range []struct {
+		name  string
+		needs []flight.StepStatus
+		want  flight.Gate
+	}{
+		{"nothing needed", nil, flight.GateOpen},
+		{"every need succeeded", []flight.StepStatus{ok, ok}, flight.GateOpen},
+		{"a need still pending", []flight.StepStatus{ok, flight.StepPending}, flight.GateWait},
+		{"a need queued, claimed or running", []flight.StepStatus{flight.StepQueued, flight.StepClaimed, flight.StepRunning}, flight.GateWait},
+		{"a need failed", []flight.StepStatus{ok, bad}, flight.GateBlocked},
+		{"a need skipped", []flight.StepStatus{flight.StepSkipped}, flight.GateBlocked},
+		{"a need canceled", []flight.StepStatus{flight.StepCanceled}, flight.GateBlocked},
+		{"a need failed while another still runs", []flight.StepStatus{flight.StepRunning, bad}, flight.GateBlocked},
+	} {
+		if got := flight.GateOf(c.needs); got != c.want {
+			t.Errorf("%s: gate %d, want %d", c.name, got, c.want)
+		}
+	}
+}

@@ -28,7 +28,7 @@ func applicationFunctions() []string {
 	return append(slices.Clone(migrationFunctions()), "count", "sum", "min", "max", "avg", "bool_and", "bool_or", "array_agg", "string_agg",
 		"jsonb_agg", "jsonb_build_object", "jsonb_build_array", "row_number", "rank", "dense_rank", "lag", "lead", "unnest", "array_length",
 		"cardinality", "date_part", "date_trunc", "make_interval", "to_char", "split_part", "replace", "concat", "round", "floor", "ceil",
-		"greatest", "least", "extract", "timezone", "sqlc.arg", "sqlc.narg", "sqlc.slice", "sqlc.embed")
+		"greatest", "least", "extract", "timezone", "sqlc.arg", "sqlc.narg", "sqlc.slice", "sqlc.embed", "pg_advisory_xact_lock", "hashtextextended")
 }
 
 // systemFunctions are what the queries of the data layer's own bookkeeping and of the migration check add: catalogue

@@ -54,7 +54,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, clk clock.Clo
 func usage(w io.Writer) int {
 	return say(w, exitUsage, `usage:
   station join --state-dir DIR --server URL --organization SLUG --join-code-file PATH|- [--rejoin]
-  station run --state-dir DIR [--max-items N] [--grace DURATION]
+  station run --state-dir DIR --executor container|kubernetes --work-dir DIR --git PATH [--max-items N] [--grace DURATION] [executor flags]
   station rotate-key --state-dir DIR
   station version
 

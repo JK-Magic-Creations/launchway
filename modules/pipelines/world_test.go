@@ -30,7 +30,7 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	started := moduletest.Start(t, pipelines.Module{})
+	started := moduletest.Start(t, pipelines.Module{}, gitStub{})
 	man := pipelines.Module{}.Manifest()
 	cell, _ := wall.NewCellWith(t, wall.Pool{Settings: started.Set},
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
@@ -39,7 +39,7 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	return &world{
-		r: pipelines.New(started.Set.Settings(pipelines.Name)), cell: cell,
+		r: pipelines.New(started.Set.Settings(pipelines.Name)).WithAuthorizer(&fakeAuth{denied: map[string]bool{}}), cell: cell,
 		a: wall.NewOrganization(t, cell, "pipelines-a"), b: wall.NewOrganization(t, cell, "pipelines-b"), rec: rec,
 		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell)},
 	}

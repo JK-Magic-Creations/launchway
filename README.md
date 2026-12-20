@@ -63,7 +63,7 @@ Of 32 parts of the platform, 17 are built, 10 are being built and 5 are planned.
 | [Records](docs/concepts/next/records.md) | Building | One record store seen as a dependency graph, an inventory and a change ledger. |
 | [Identity and access](docs/concepts/next/identity-and-access.md) | Building | People, Stations and automated agents under one permission system. |
 | [Pipelines](docs/concepts/next/pipelines.md) | Building | Pipelines are records of a Project; a person can start a Flight by hand and read it; running steps end to end, Clearances and Launches are not yet built. |
-| [Git hosting](docs/concepts/next/git-hosting.md) | Building | Built-in repositories with clone and fetch over HTTPS and SSH; pull requests and outside-host connections are not yet built. |
+| [Git hosting](docs/concepts/next/git-hosting.md) | Building | Built-in repositories with clone and fetch over HTTPS; push, pull requests, SSH and outside-host connections are not yet built. |
 | [Shared library and extensions](docs/concepts/next/library.md) | Planned | Steps and templates published by Git tag and pinned exactly; three ways to extend the platform. |
 | [Machines and images](docs/concepts/next/machines.md) | Planned | Delivery to virtual machines and servers in fleets, and images of every kind built once and rolled out by digest. |
 | [Device management](docs/concepts/next/devices.md) | Building | Phones, tablets, laptops and desktops enrolled as assets, configured by profiles, checked for compliance, with setup profiles that teach. |

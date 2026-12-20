@@ -58,7 +58,7 @@ func (noRecord) Record(context.Context, tenancy.Tx, tenancy.Scope, entry.Entry) 
 func New(t testing.TB, cell *wall.Cell, keys *crypt.Service, scope tenancy.Scope, kinds map[string]string) *Fixture {
 	t.Helper()
 	clk := clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	q, err := stations.New(stations.Config{Clock: clk, Recorder: noRecord{}, ModuleKinds: kinds})
+	q, err := stations.New(stations.Config{Clock: clk, Recorder: noRecord{}, ModuleKinds: kinds, Keys: keys})
 	must(t, err)
 	svc, err := access.New(access.Config{
 		Door: directory.New(cell), Keys: keys, Origin: "https://launchway.test", Cell: "test", Clock: clk, Pacer: wait.Real(),
@@ -91,6 +91,64 @@ func (f *Fixture) Provision(t testing.TB) (uuid.UUID, Station) {
 	}
 	return pool.ID, Station{ID: joined.Station, Key: key, Pool: pool.ID, TokenRef: uuid.NewSHA1(joined.Station, []byte("1")).String()}
 }
+
+// JoinPool joins one more Station to a pool that exists, with a join code of one use.
+func (f *Fixture) JoinPool(t testing.TB, pool uuid.UUID) Station {
+	t.Helper()
+	ctx := t.Context()
+	var code access.JoinCode
+	must(t, wall.InOrg(ctx, f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		var err error
+		code, err = f.svc.IssueJoinCode(ctx, tx, f.scope, pool, nil, 1, 0)
+		return err
+	}))
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	must(t, err)
+	joined, err := f.svc.Join(ctx, "203.0.113.8", code.Code, base64.RawURLEncoding.EncodeToString(pub), proof("join", code.Code, pub, key))
+	must(t, err)
+	return Station{ID: joined.Station, Key: key, Pool: pool, TokenRef: uuid.NewSHA1(joined.Station, []byte("1")).String()}
+}
+
+// Release hands an item the Station holds back to the queue, as the Station's release route does.
+func (f *Fixture) Release(t testing.TB, st Station, item uuid.UUID, fence int64) {
+	t.Helper()
+	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		return f.Queue.Release(ctx, tx, f.scope, st.ID, item, fence)
+	}))
+}
+
+// TryRelease is Release that answers the queue's error instead of failing the test.
+func (f *Fixture) TryRelease(t testing.TB, st Station, item uuid.UUID, fence int64) error {
+	t.Helper()
+	return wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		return f.Queue.Release(ctx, tx, f.scope, st.ID, item, fence)
+	})
+}
+
+// ReleaseStation does to the items the Station holds what its revocation does, and answers how many it released or failed.
+func (f *Fixture) ReleaseStation(t testing.TB, st Station) int64 {
+	t.Helper()
+	var n int64
+	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		var err error
+		n, err = f.Queue.ReleaseStation(ctx, tx, f.scope, st.ID)
+		return err
+	}))
+	return n
+}
+
+// Claim2 makes a claim as the Station and asks nothing of the result: the claim of a Station whose pool holds items with an ended lease
+// fails those as lost, whether or not it gets one.
+func (f *Fixture) Claim2(t testing.TB, st Station) {
+	t.Helper()
+	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := f.Queue.Claim(ctx, tx, f.scope, st.ID, 1)
+		return err
+	}))
+}
+
+// Advance moves the fixture's clock on, which ends the leases that have run out.
+func (f *Fixture) Advance(d time.Duration) { f.clk.Advance(d) }
 
 // Claim queues an item of the kind and subject for the Station's pool, with the labels given, and claims it as the Station: the item and
 // its fence. The Station's first claim of its pool must be that item, or the test fails.

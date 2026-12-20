@@ -492,3 +492,55 @@ func asker(n byte) uuid.UUID {
 	id[0], id[6], id[8], id[15] = n, 0x70, 0x80, n
 	return id
 }
+
+// Walk goes through every Organization of the cell in the order they were made, in every state, a page at a time, and leaves no
+// entry in the installation's trail, where List leaves one for each page.
+func TestWalkPagesThroughEveryOrganizationAndRecordsNothing(t *testing.T) {
+	c, operator, as := trailOfTwo(t)
+	_ = operator
+	made := 0
+	for after := uuid.Nil; ; made++ {
+		page, err := c.Walk(t.Context(), after, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Items) != 1 {
+			t.Fatalf("a page of %d", len(page.Items))
+		}
+		if page.Next == uuid.Nil {
+			break
+		}
+		after = page.Next
+	}
+	if made != 1 {
+		t.Errorf("walked %d pages of one over two Organizations", made+1)
+	}
+	listed := func() int {
+		page, err := c.ReadTrail(as, TrailQuery{Kind: reasonList, Months: wholeTrail(), Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(page.Entries)
+	}
+	before := listed()
+	if _, err := c.Walk(t.Context(), uuid.Nil, 100); err != nil {
+		t.Fatal(err)
+	}
+	if got := listed(); got != before {
+		t.Errorf("Walk left %d entries of listing in the trail", got-before)
+	}
+	if _, err := c.List(t.Context(), ListParams{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := listed(); got != before+1 {
+		t.Errorf("List left %d entries (the control for the check above), want 1", got-before)
+	}
+	o := mustCreate(t, c, "walked-away")
+	if _, err := c.stepWith(t.Context(), reasonSuspend, o.ID(), Deleting, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	all, err := c.Walk(t.Context(), uuid.Nil, 100)
+	if err != nil || len(all.Items) != 3 || all.Items[2].State() != Deleting {
+		t.Errorf("a walk over a deleting Organization: %d items, %v", len(all.Items), err)
+	}
+}

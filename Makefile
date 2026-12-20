@@ -66,7 +66,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn chart-check $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
+.PHONY: openbao-test test-runtime help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn chart-check $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry. The pipeline does not use this image yet.
@@ -208,6 +208,12 @@ real-store:
 judge-go-e2e: tools
 	go test -timeout $(GO_TEST_TIMEOUT) -count=1 ./tools/judge/e2e
 
+# The Station's Vault reader against a real OpenBao server (a throwaway container, by digest; cmd/server/openbao_test.go, build tag runtime).
+# Needs Podman or Docker. Not part of `test`: it is run on purpose, here and where a container can run.
+openbao-test:
+	@mkdir -p bin
+	LAUNCHWAY_TEST_OPENBAO="$$(sh scripts/ci/test-openbao.sh ensure)" go test -timeout $(GO_TEST_TIMEOUT) -tags runtime -run RealOpenBao -count=1 -race ./cmd/server; status=$$?; sh scripts/ci/test-openbao.sh down; exit $$status
+
 # The typed queries (sqlc) are generated from the .sql files beside their package, and the generated code is committed.
 # `make generate` rewrites it; this gate fails when the committed code differs from what the queries generate.
 # The call tables of the wall suite (tools/walltable) are generated from the same sqlc output, one for each module's queries
@@ -315,6 +321,9 @@ FUZZTIME ?= 30s
 fuzz:
 	go test -timeout $(GO_TEST_TIMEOUT) ./kernel/expression -run '^$$' -fuzz '^FuzzCheck$$' -fuzztime $(FUZZTIME)
 	go test -timeout $(GO_TEST_TIMEOUT) ./kernel/expression -run '^$$' -fuzz '^FuzzEval$$' -fuzztime $(FUZZTIME)
+	go test -timeout $(GO_TEST_TIMEOUT) ./modules/toggles/eval -run '^$$' -fuzz '^FuzzEvaluate$$' -fuzztime $(FUZZTIME)
+	go test -timeout $(GO_TEST_TIMEOUT) ./modules/toggles/eval -run '^$$' -fuzz '^FuzzCompareSemver$$' -fuzztime $(FUZZTIME)
+	go test -timeout $(GO_TEST_TIMEOUT) ./modules/toggles/eval -run '^$$' -fuzz '^FuzzBucket$$' -fuzztime $(FUZZTIME)
 
 # The periodic check of time for the expression package (not a gate, not part of make check): every bound of wall-clock
 # time in its tests is judged, and every function of its table is held to the time its charge allows (median of nine runs).
@@ -337,6 +346,10 @@ fuzz-crypt: tools
 
 # The long runs of the fuzz targets of the passkey readers (canonical CBOR and authenticator data). Not a gate, like fuzz-crypt: the
 # test gate runs their checks on their seeds and on a fixed set of mutations.
+# test-runtime runs the tests that need a container runtime (tag runtime): they fail, never skip, when no runtime socket answers.
+test-runtime: tools
+	$(PG) go test -timeout $(GO_TEST_TIMEOUT) -tags runtime -count=1 -race ./station/container ./cmd/server -run '^TestReal|^TestAStationRuns'
+
 fuzz-webauthn: tools
 	go test -timeout $(GO_TEST_TIMEOUT) -count=1 -run '^$$' -fuzz '^FuzzCBOR$$' -fuzztime=$(FUZZ_LONG) ./kernel/access/webauthn
 	go test -timeout $(GO_TEST_TIMEOUT) -count=1 -run '^$$' -fuzz '^FuzzAuthData$$' -fuzztime=$(FUZZ_LONG) ./kernel/access/webauthn

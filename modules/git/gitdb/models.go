@@ -24,6 +24,70 @@ type GitAlias struct {
 	CreatedAt time.Time
 }
 
+// class=operational; about=the number of the last push of each Organization, which numbers the next one
+type GitPushCounter struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=the number the last push was given
+	LastOrder int64
+}
+
+// class=operational; about=the places outside this server that every push to a repository is copied to
+type GitPushMirror struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	RepositoryID uuid.UUID
+	// class=operational; note=where to push, an https address, never holding a password or token
+	TargetUrl string
+	// class=operational; note=the name of the store a Station resolves the credential in, a reference, never a value
+	CredentialStore string
+	// class=operational; note=the key in that store, a reference, never a value
+	CredentialKey string
+	// class=operational; note=whether a push takes away the refs the source no longer has: off, on, or on even when that is every ref under a prefix
+	PruneMode string
+	// class=operational; note=the pool of Stations that does the push
+	PoolID uuid.UUID
+	// class=operational; note=milliseconds between pushes when nothing was pushed to the repository, zero for none
+	IntervalMs int64
+	// class=operational; note=the ref prefixes that are copied
+	RefsFilter []string
+	// class=operational
+	IsEnabled bool
+	// class=operational; note=whether the address may be a name or a private address inside a network, which a person chose on purpose with a fresh passkey, and the Station must allow the host too
+	AllowInternal bool
+	// class=operational
+	CreatedAt time.Time
+}
+
+// class=operational; about=the state of the copying of each push mirror
+type GitPushMirrorState struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	State string
+	// class=operational; note=counts the changes that make the target out of date
+	DueGen int64
+	// class=operational; note=the count the item out now brings the target to
+	QueuedGen int64
+	// class=operational; note=the Station item that is out, when state is queued
+	ItemID *uuid.UUID
+	// class=operational; note=failed pushes in a row
+	Attempts int32
+	// class=operational; note=when the next push may be queued
+	NextDueAt *time.Time
+	// class=operational
+	LastSuccessAt *time.Time
+	// class=operational; note=the result code the Station reported for the last push, never a message from the target
+	LastResult string
+}
+
 // class=operational; about=the repositories of an Organization that the platform hosts
 type GitRepository struct {
 	// class=operational

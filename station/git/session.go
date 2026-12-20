@@ -51,6 +51,7 @@ type pin struct {
 type target struct {
 	branch string
 	sha    string
+	kind   RefKind
 }
 
 // session builds the settings for a source. The credential is resolved here, and its value goes only into env, as the extraHeader of
@@ -60,29 +61,23 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 	if err != nil || u.User != nil || hasSecretQuery(u) {
 		return nil, ErrURL
 	}
-	s := &session{c: c, url: src.URL, argv: c.argv(src.AllowHTTP), auth: src.Auth.Credential != "", allowHTTP: src.AllowHTTP}
+	s := &session{c: c, url: src.URL, argv: c.argv(src.AllowHTTP), auth: src.Auth.Credential != "" || src.Auth.Token != "", allowHTTP: src.AllowHTTP}
 	if err = s.checkAddress(u, c.cfg.AllowLocal); err != nil {
 		return nil, err
 	}
-	if s.pins, err = parsePins(src.Pin); err != nil {
+	if err = s.checkPins(u, src); err != nil {
 		return nil, err
-	}
-	// A pinned source pins its own origin too: a pin for some other host leaves the origin to be resolved by git.
-	if len(s.pins) > 0 && !isLocal(u) && !s.pinned(u) {
-		return nil, ErrOriginNotPinned
-	}
-	if !isLocal(u) {
-		if s.submoduleHosts, err = submoduleHostList(u, src.SubmoduleHosts); err != nil {
-			return nil, err
-		}
 	}
 	// A redirect could carry the header to another host, or leave a pinned address for one that was never checked, or lead from https
 	// to http or to a private address, so git follows none.
 	cfg := []string{"http.followRedirects", "false"}
+	if c.cfg.CAFile != "" {
+		cfg = append(cfg, "http.sslCAInfo", c.cfg.CAFile)
+	}
 	allow, masked := "", []string(nil)
-	if src.Auth.Credential != "" {
+	if src.Auth.Credential != "" || src.Auth.Token != "" {
 		var credCfg []string
-		if allow, s.credPrefix, credCfg, masked, err = c.credentialSettings(ctx, src.Auth, u); err != nil {
+		if allow, s.credPrefix, credCfg, masked, err = c.authSettings(ctx, src.Auth, u); err != nil {
 			return nil, err
 		}
 		s.credHost, _ = hostPort(u)
@@ -135,6 +130,7 @@ func (c *Client) credentialSettings(ctx context.Context, auth Auth, u *url.URL) 
 	// not allowed never causes a read.
 	grant, err := c.cfg.Secrets.Resolve(ctx, secrets.Request{
 		Ref: secrets.Ref{Store: store, Key: key}, Use: secrets.UseGit, Host: want.host, Port: want.port, Path: path, Hosts: auth.Hosts,
+		Repository: auth.Repository, Branch: auth.Branch, Event: auth.Event,
 	})
 	if err != nil {
 		return "", "", nil, nil, credentialError(err, auth.Credential)
@@ -151,6 +147,55 @@ func (c *Client) credentialSettings(ctx context.Context, auth Auth, u *url.URL) 
 	// The header is scoped to the entry's address, prefix included, so git itself sends it only under that prefix: a submodule on the
 	// same host outside the prefix gets none.
 	return "https", scope, []string{"http.https://" + u.Host + scope + "/.extraHeader", header}, masked, nil
+}
+
+// checkPins reads the pins of a source and the hosts its submodules may be on, and refuses a pin that leaves the origin to be resolved by git.
+func (s *session) checkPins(u *url.URL, src Source) (err error) {
+	if s.pins, err = parsePins(src.Pin); err != nil {
+		return err
+	}
+	// A pinned source pins its own origin too: a pin for some other host leaves the origin to be resolved by git.
+	if len(s.pins) > 0 && !isLocal(u) && !s.pinned(u) {
+		return ErrOriginNotPinned
+	}
+	if !isLocal(u) {
+		s.submoduleHosts, err = submoduleHostList(u, src.SubmoduleHosts)
+	}
+	return err
+}
+
+// authSettings is the settings of the credential of a source, whether it is a reference to the Station's stores or a token the caller holds.
+func (c *Client) authSettings(ctx context.Context, auth Auth, u *url.URL) (allow, prefix string, cfg, masked []string, err error) {
+	if auth.Token != "" {
+		return c.tokenSettings(auth, u)
+	}
+	return c.credentialSettings(ctx, auth, u)
+}
+
+// tokenSettings is credentialSettings for a token the caller holds: there is no store to read and no list to check, so the header is scoped
+// to the address itself, its host and port and its path, and git sends it nowhere else. The value is one line of at least four characters,
+// as a stored one is, so it can be hidden in git's output.
+func (c *Client) tokenSettings(auth Auth, u *url.URL) (allow, prefix string, cfg, masked []string, err error) {
+	if u.Host == "" || u.Scheme != "https" || auth.Credential != "" {
+		return "", "", nil, nil, ErrURL
+	}
+	path, err := plainPath(u)
+	if err != nil {
+		return "", "", nil, nil, err
+	}
+	switch {
+	case path == "":
+		return "", "", nil, nil, ErrCredentialPath // a token is for one repository's address, never for a whole host
+	case auth.Token == "" || strings.ContainsAny(auth.Token, "\r\n\x00"):
+		return "", "", nil, nil, ErrNoCredential
+	case len(auth.Token) < 4:
+		return "", "", nil, nil, ErrShortCredential
+	}
+	header, masked, err := c.credential(auth, auth.Token)
+	if err != nil {
+		return "", "", nil, nil, err
+	}
+	return "https", path, []string{"http.https://" + u.Host + path + "/.extraHeader", header}, masked, nil
 }
 
 // credentialError turns the layer's answer into this package's errors. Every cause the layer gives carries no text from a store; the
@@ -564,7 +609,7 @@ type ref struct {
 // it is checked where it is fetched.
 func (s *session) resolve(ctx context.Context, want string) (target, error) {
 	if isSHA(want) {
-		return target{sha: want}, nil
+		return target{sha: want, kind: RefCommit}, nil
 	}
 	refs, err := s.listRefs(ctx)
 	if err != nil {
@@ -573,15 +618,19 @@ func (s *session) resolve(ctx context.Context, want string) (target, error) {
 	if want == "" {
 		for _, r := range refs {
 			if r.name == "HEAD" {
-				return target{sha: r.sha}, nil
+				return target{sha: r.sha, kind: RefBranch}, nil
 			}
 		}
 		return target{}, ErrNoRef
 	}
-	for _, name := range []string{"refs/heads/" + want, "refs/tags/" + want + "^{}", "refs/tags/" + want} {
+	for i, name := range []string{"refs/heads/" + want, "refs/tags/" + want + "^{}", "refs/tags/" + want} {
 		for _, r := range refs {
 			if r.name == name {
-				return target{branch: want, sha: r.sha}, nil
+				kind := RefTag
+				if i == 0 {
+					kind = RefBranch
+				}
+				return target{branch: want, sha: r.sha, kind: kind}, nil
 			}
 		}
 	}

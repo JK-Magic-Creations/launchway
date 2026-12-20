@@ -404,7 +404,9 @@ func makeRepository(t *testing.T, s *Storage, org, repo uuid.UUID, format string
 	}
 }
 
-func TestALeaseEndsWhenItsRepositoryIsDeletedAndDeleteWaitsForThoseThatHoldOne(t *testing.T) {
+// A delete ends the lease of every request that holds the repository, and returns without waiting for them: they keep their open files
+// until they end. An erasing delete (an Organization being deleted) waits for them, within its drain, before it erases the files.
+func TestALeaseEndsWhenItsRepositoryIsDeletedAndAnErasingDeleteWaitsForThoseThatHoldOne(t *testing.T) {
 	s := newStorage(t)
 	org, repo := newID(t), newID(t)
 	if err := s.Create(t.Context(), org, repo, "main"); err != nil {
@@ -417,21 +419,18 @@ func TestALeaseEndsWhenItsRepositoryIsDeletedAndDeleteWaitsForThoseThatHoldOne(t
 	if err = l.verify(); err != nil {
 		t.Fatalf("a fresh lease does not verify: %v", err)
 	}
-	deleted := make(chan error, 1)
-	go func() { deleted <- s.Delete(t.Context(), org, repo) }()
-	<-l.gone() // the delete ends the lease first
+	if err = s.Delete(t.Context(), org, repo); err != nil {
+		t.Fatalf("a delete waited for, or failed because of, a request that holds the repository: %v", err)
+	}
 	select {
-	case err = <-deleted:
-		t.Fatalf("Delete returned (%v) while a request still held the repository", err)
+	case <-l.gone():
 	default:
+		t.Fatal("the lease was not ended by the delete")
 	}
 	if err = l.verify(); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a lease on a deleted repository verified: %v", err)
 	}
 	l.release()
-	if err = <-deleted; err != nil {
-		t.Fatal(err)
-	}
 	// The same ids made again are another repository: the old lease is not valid for it.
 	if err = s.Create(t.Context(), org, repo, "main"); err != nil {
 		t.Fatal(err)
@@ -441,6 +440,23 @@ func TestALeaseEndsWhenItsRepositoryIsDeletedAndDeleteWaitsForThoseThatHoldOne(t
 	}
 	if n := len(s.leases); n != 0 {
 		t.Fatalf("%d lease groups are kept after every lease was given back", n)
+	}
+
+	held, err := s.acquire(org, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	erased := make(chan error, 1)
+	go func() { erased <- s.erase(t.Context(), org, repo) }()
+	<-held.gone() // the erasure ends the lease first
+	select {
+	case err = <-erased:
+		t.Fatalf("an erasing delete returned (%v) while a request still held the repository", err)
+	default:
+	}
+	held.release()
+	if err = <-erased; err != nil {
+		t.Fatal(err)
 	}
 }
 

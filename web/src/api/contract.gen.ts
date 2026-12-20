@@ -24,7 +24,16 @@ export interface Schemas {
   /** Who acted, by opaque ids, never by name. A person's id stays the same after the person is erased, and names no one. */
   readonly AuditActor: {
     /** What kind of party acted. */
-    readonly kind: "person" | "service" | "station" | "agent" | "system" | "operator" | "vendor" | "role";
+    readonly kind:
+      | "person"
+      | "service"
+      | "station"
+      | "agent"
+      | "system"
+      | "operator"
+      | "vendor"
+      | "role"
+      | "deploy_key";
     /** The person an agent or a service acted for, when there was one. */
     readonly on_behalf_of?: string;
     /** The id of the principal; left out for the system. */
@@ -205,6 +214,47 @@ export interface Schemas {
     /** Whether the Organization is deleted. */
     readonly done: boolean;
     readonly organization: Schemas["OrganizationInfo"];
+  };
+  /** A deploy key to register. */
+  readonly DeployKeyAdd: {
+    /** What to call the key, such as the tool that uses it; the key's own comment when left out. */
+    readonly name?: string;
+    /** read (the default) or write. Write must be asked for. */
+    readonly access?: "read" | "write";
+    /** When the key stops signing in; left out, it does not expire. */
+    readonly expires_at?: string;
+    /** The public key: one line of the OpenSSH format, as a .pub file holds it. */
+    readonly public_key: string;
+    /** The ids of the repositories the key may reach: at least one, at most a hundred. */
+    readonly repositories: readonly string[];
+  };
+  /** A deploy key of an Organization: never the key itself. */
+  readonly DeployKeyInfo: {
+    /** What the Organization called the key. */
+    readonly name: string;
+    /** The key's type, such as ssh-ed25519. */
+    readonly type: string;
+    /** What the key may do on its repositories: read (clone and fetch) or write (push as well). */
+    readonly access: "read" | "write";
+    /** When it was registered. */
+    readonly created_at: string;
+    /** When it stops signing in; left out for a key that does not expire. */
+    readonly expires_at?: string;
+    /** The SHA256 fingerprint of the public key, as ssh-keygen -l shows it. */
+    readonly fingerprint: string;
+    /** The key. */
+    readonly id: string;
+    /** When it last signed in, to the hour. */
+    readonly last_used_at?: string;
+    /** The ids of the repositories the key names; it reaches no other. */
+    readonly repositories: readonly string[];
+    /** Those of the repositories that are in the trash: the key reaches none of them until they are restored, and then reaches them again. */
+    readonly trashed_repositories: readonly string[];
+  };
+  /** Deploy keys. */
+  readonly DeployKeyList: {
+    /** The keys, oldest first. */
+    readonly keys: readonly Schemas["DeployKeyInfo"][];
   };
   /** A version of a profile assigned to a target. */
   readonly DevicesAssignment: {
@@ -558,6 +608,8 @@ export interface Schemas {
     readonly cancel_reason?: string;
     /** Whether a cancel was asked for. */
     readonly cancel_requested: boolean;
+    /** A code that says why the Flight ended failed before or without a step failing, such as definition_invalid or station_lost. Absent otherwise. */
+    readonly cause?: string;
     /** The commit the ref named when a Station read the definition. Absent before that. */
     readonly commit?: string;
     /** When the Flight was started. */
@@ -574,8 +626,12 @@ export interface Schemas {
     readonly number: number;
     /** The id of the pipeline the Flight runs. */
     readonly pipeline_id: string;
+    /** The problems of a definition that could not be planned, at most a hundred, with line and column. Absent otherwise. */
+    readonly problems?: readonly Schemas["FlightProblem"][];
     /** The branch, tag or commit the Flight was asked to run at, as given. */
     readonly ref: string;
+    /** What the ref named when a Station read the definition. Absent before that. */
+    readonly ref_kind?: "branch" | "tag" | "commit";
     /** When the first step began. Absent before that. */
     readonly started_at?: string;
     readonly started_by: Schemas["FlightPrincipal"];
@@ -599,6 +655,23 @@ export interface Schemas {
     readonly id: string;
     /** The kind of principal. */
     readonly kind: "person" | "service" | "agent" | "system" | "operator";
+  };
+  /** One thing wrong with a definition, and where. */
+  readonly FlightProblem: {
+    /** A code for the kind of problem. */
+    readonly code: string;
+    /** The column of the problem, from one. Absent when it is about the whole file. */
+    readonly column?: number;
+    /** The line of the problem in the file, from one. Absent when it is about the whole file. */
+    readonly line?: number;
+    /** What is wrong, in plain words. */
+    readonly message: string;
+    /** The key path of the value, such as steps.build.image. */
+    readonly path?: string;
+    /** Whether the problem stops the definition from being used. */
+    readonly severity: "error" | "warning";
+    /** What to write instead, when that is cheap to know. */
+    readonly suggestion?: string;
   };
   /** What a Flight is started with. */
   readonly FlightStart: {
@@ -638,6 +711,120 @@ export interface Schemas {
     readonly items: readonly Schemas["FlightStep"][];
     /** The cursor of the next page, absent on the last one. */
     readonly next_cursor?: string;
+  };
+  /** A push mirror of a repository and the state of its copying. */
+  readonly GitMirror: {
+    /** Whether the address may be a name or a private address inside a network, chosen on purpose. Left out when false. */
+    readonly allow_internal?: boolean;
+    /** How many pushes failed in a row. */
+    readonly attempts: number;
+    /** When the mirror was made. */
+    readonly created_at: string;
+    readonly credential: Schemas["GitMirrorCredential"];
+    /** Whether the mirror pushes. */
+    readonly enabled: boolean;
+    /** The id of the push mirror. */
+    readonly id: string;
+    /** Seconds between pushes without a push to the repository, zero for none. */
+    readonly interval_seconds: number;
+    /** The result code the Station reported for the last push. */
+    readonly last_result?: string;
+    /** When the last push succeeded. */
+    readonly last_success_at?: string;
+    /** When the next push may be queued, while a failed push is waited out. */
+    readonly next_due_at?: string;
+    /** The pool of Stations that pushes the mirror. */
+    readonly pool: string;
+    /** Whether a push takes away the refs the source no longer has. */
+    readonly prune: "off" | "on" | "on_even_if_all";
+    /** The ref prefixes that are copied. */
+    readonly refs: readonly string[];
+    /** idle when the target has what the repository has, due when it has not and the push waits, queued when a Station has the push, no_pool when its pool of Stations is gone and it waits for a person to give it another, no_source when the installation has no address to read the repository from. */
+    readonly state: "idle" | "due" | "queued" | "no_pool" | "no_source";
+    /** Where the repository is pushed. */
+    readonly url: string;
+  };
+  /** Where a credential is kept, never the credential. A Station resolves it in its own stores. */
+  readonly GitMirrorCredential: {
+    /** Not accepted yet: a Station sends a whole value of a store as a Git credential, so a field is refused. Leave it out. */
+    readonly field?: string;
+    /** The key in the store. */
+    readonly key: string;
+    /** The name of the store, lower case. */
+    readonly store: string;
+  };
+  /** A page of push mirrors. */
+  readonly GitMirrorPage: {
+    /** The push mirrors of the page. */
+    readonly items: readonly Schemas["GitMirror"][];
+    /** The cursor of the next page; left out on the last. */
+    readonly next_cursor?: string;
+  };
+  /** The fence of the Station's claim. */
+  readonly GitMirrorPushFence: {
+    /** The fence of the claim. */
+    readonly fence: number;
+  };
+  /** The answer of a finish. */
+  readonly GitMirrorPushFinished: {
+    /** True when the same finish was made before and nothing changed now. */
+    readonly replayed: boolean;
+  };
+  /** What a Station needs to push a mirror it holds. */
+  readonly GitMirrorPushHeld: {
+    /** Whether this push may take away every ref under a prefix, which a mirror allows only with prune on_even_if_all. */
+    readonly allow_delete_all: boolean;
+    /** The mirror's recorded choice to push to a name or an address inside a network, made with a fresh passkey. The Station pushes to one only when its own list of hosts allows the host as well: both must agree. */
+    readonly allow_internal?: boolean;
+    /** The attempt of the item. */
+    readonly attempt: number;
+    readonly credential: Schemas["GitMirrorCredential"];
+    /** The id of the push mirror. */
+    readonly mirror: string;
+    /** Whether this push takes away the refs under the prefixes that the source no longer has. False on the first push of a mirror. */
+    readonly prune: boolean;
+    /** The ref prefixes to copy. */
+    readonly refs: readonly string[];
+    /** The name of the repository to read from this server. */
+    readonly repository: string;
+    /** The credential the Station reads the repository with, over HTTPS, as the password of a Basic credential (any user name) or as a bearer token. It is made for this push: it reads this one repository and nothing else, and works only while the Station holds the item. It is a secret: keep it in memory, never write it to a file or a log. */
+    readonly source_token?: string;
+    /** The address the Station reads the repository from, when the installation names one. */
+    readonly source_url?: string;
+    /** Where to push. */
+    readonly url: string;
+  };
+  /** How the push ended. */
+  readonly GitMirrorPushResult: {
+    /** A short result code; a message of the target is never given here. */
+    readonly code: string;
+    /** The fence of the claim. */
+    readonly fence: number;
+    /** succeeded or failed. */
+    readonly outcome: "succeeded" | "failed";
+  };
+  /** The answer of a removal. */
+  readonly GitMirrorRemoved: {
+    /** True. */
+    readonly removed: boolean;
+  };
+  /** The settings of a push mirror. */
+  readonly GitMirrorSettings: {
+    /** Lets the address be a name inside a network (a name with no dot, or ending in .internal, .local or .svc) or a private address. It is refused unless this is true, which needs a passkey asserted in the last five minutes (a request without one is answered step_up_required), and the Station that pushes must allow the host too (its --mirror-allow-host). Loopback and link-local addresses are always refused. False when left out. */
+    readonly allow_internal?: boolean;
+    readonly credential: Schemas["GitMirrorCredential"];
+    /** Whether the mirror pushes. True when left out. */
+    readonly enabled?: boolean;
+    /** Push the mirror again this many seconds after its last push, whether or not anything was pushed to the repository: none, or from 60 seconds to 30 days. None when left out. */
+    readonly interval_seconds?: number;
+    /** The pool of Stations that pushes the mirror. */
+    readonly pool: string;
+    /** Whether a push takes away the refs the source no longer has: off (the default), on, or on_even_if_all, which also lets it take away every ref under a prefix. A mirror never prunes on its first push. */
+    readonly prune?: "off" | "on" | "on_even_if_all";
+    /** The ref prefixes that are copied, each starting with refs/ and ending with a slash. Branches, tags and notes when left out. */
+    readonly refs?: readonly string[];
+    /** Where to push: an https address with a public host and no user part. An ssh address is refused, because a Station pushes over https only. */
+    readonly url: string;
   };
   /** What a repository is made with. */
   readonly GitNewRepository: {
@@ -1070,8 +1257,10 @@ export interface Schemas {
   readonly InventoryProjectPage: {
     /** The Projects of the page. */
     readonly items: readonly Schemas["InventoryProject"][];
-    /** The cursor of the next page; absent on the last page. */
+    /** The cursor of the next page; absent on the last page. It is also present on a page that is short or empty when partial is true. */
     readonly next_cursor?: string;
+    /** True when the call looked at as many entries of the index it walks as its budget allows (the larger of 2,000 and ten for each row asked for) before the page was full, so the page is short and may be empty although the list is not over; next_cursor continues after the last entry looked at, and a client goes on until next_cursor is absent. */
+    readonly partial: boolean;
   };
   /** An identifier scheme. */
   readonly InventoryScheme: {
@@ -1315,29 +1504,38 @@ export interface Schemas {
     readonly id: string;
     /** The id of the pool of Stations that run the pipeline's Flights; absent until one is named. */
     readonly pool_id?: string;
+    /** The id of the hosted repository whose pushes start the pipeline's Flights; absent when none is linked. */
+    readonly repository_id?: string;
     /** The address of the repository, as given. */
     readonly repository_url: string;
+    /** The refs the pipeline's secrets may be used on besides the default branch. */
+    readonly secret_refs?: readonly string[];
     readonly settings: Schemas["PipelineSettings"];
     /** When the pipeline was last changed. */
     readonly updated_at: string;
   };
   /** The changes to make; a field left out is not changed. */
   readonly PipelineChange: {
-    /** The new credential reference, with the fields of a SecretReference. An empty object clears it. */
-    readonly credential?: {
-      readonly field?: string;
-      readonly key?: string;
-      readonly store?: string;
-    };
     /** The new default branch, without refs/heads/. */
     readonly default_branch?: string;
     /** The new path of the definition file. */
     readonly definition_path?: string;
     /** The id of the pool of Stations that run the pipeline's Flights; an empty string clears it. */
     readonly pool_id?: string;
+    /** The id of the hosted repository whose pushes start the pipeline; an empty string removes the link. */
+    readonly repository_id?: string;
     /** The new address of the repository. */
     readonly repository_url?: string;
     readonly settings?: Schemas["PipelineSettings"];
+  };
+  /** The credential reference that clones the repository. */
+  readonly PipelineCredential: {
+    /** The credential reference, with the fields of a SecretReference. An empty object clears it. */
+    readonly credential: {
+      readonly field?: string;
+      readonly key?: string;
+      readonly store?: string;
+    };
   };
   /** An empty body; the operation takes no fields. */
   readonly PipelineEmpty: Record<string, never>;
@@ -1352,6 +1550,8 @@ export interface Schemas {
     readonly definition_path?: string;
     /** The id of the pool of Stations that run the pipeline's Flights. A Flight cannot start until the pipeline names one. */
     readonly pool_id?: string;
+    /** The id of the hosted repository whose pushes start the pipeline's Flights (its branches, tags and paths come from the definition's on.push). Absent for a pipeline that only people start. */
+    readonly repository_id?: string;
     /** The address of the repository, https or ssh, kept as given. */
     readonly repository_url: string;
     readonly settings?: Schemas["PipelineSettings"];
@@ -1367,6 +1567,11 @@ export interface Schemas {
   readonly PipelinePurge: {
     /** The name of the pipeline, typed exactly as it is shown. */
     readonly confirm: string;
+  };
+  /** The refs a pipeline's secrets may be used on. */
+  readonly PipelineSecretRefs: {
+    /** Patterns on full ref names (refs/heads/release/*, refs/tags/v*) besides the default branch of the repository. Empty means the default branch only. */
+    readonly refs: readonly string[];
   };
   /** The settings of a pipeline. None are defined yet, so the object is empty. */
   readonly PipelineSettings: Record<string, never>;
@@ -1396,13 +1601,69 @@ export interface Schemas {
     readonly id: string;
     /** The id of the pool of Stations that run the pipeline's Flights; absent until one is named. */
     readonly pool_id?: string;
+    /** The id of the hosted repository whose pushes start the pipeline's Flights; absent when none is linked. */
+    readonly repository_id?: string;
     /** The address of the repository, as given. */
     readonly repository_url: string;
+    /** The refs the pipeline's secrets may be used on besides the default branch. */
+    readonly secret_refs?: readonly string[];
     readonly settings: Schemas["PipelineSettings"];
     /** When the pipeline was moved to the trash. */
     readonly trashed_at: string;
     /** When the pipeline was last changed. */
     readonly updated_at: string;
+  };
+  /** Where a credential is kept. It is a reference, never the value. */
+  readonly PlanCredentialRef: {
+    /** The field of the key, when the store holds several. */
+    readonly field?: string;
+    /** The key in the store. */
+    readonly key: string;
+    /** The store the key is in. */
+    readonly store: string;
+  };
+  /** The fence of a Station's claim of a plan item. */
+  readonly PlanFence: {
+    /** The fence the claim gave. */
+    readonly fence: number;
+  };
+  /** The answer of a report of plan work. */
+  readonly PlanFinished: {
+    /** True when the same report was made before and nothing changed now. */
+    readonly replayed: boolean;
+  };
+  /** What a Station reports of the plan work it held. */
+  readonly PlanResult: {
+    /** read with the outcome succeeded; with failed, why the file could not be read. */
+    readonly code: "read" | "no_ref" | "no_file" | "file_too_large" | "credential_refused" | "git_failed";
+    /** The full commit id the ref named. Present with the outcome succeeded. */
+    readonly commit?: string;
+    /** The text of the definition file, at most 256 KiB. Present with the outcome succeeded. */
+    readonly definition?: string;
+    /** The fence of the Station's claim. */
+    readonly fence: number;
+    /** Succeeded when the Station read the file, failed when it could not. */
+    readonly outcome: "succeeded" | "failed";
+    /** What the ref named. Present with the outcome succeeded. */
+    readonly ref_kind?: "branch" | "tag" | "commit";
+  };
+  /** Where the definition of a Flight is read from. */
+  readonly PlanWork: {
+    readonly credential?: Schemas["PlanCredentialRef"];
+    /** Present when the pipeline names a credential for the clone and none is given, because no grant of the use git covers it (no_grant) or because the pipeline's address is no longer its repository's own (unlinked). */
+    readonly credential_withheld?: "no_grant" | "unlinked";
+    /** The path of the definition file in the repository. */
+    readonly definition_path: string;
+    /** What started the Flight. */
+    readonly event: "push" | "manual";
+    /** The full name of the ref the Flight runs for, as for a step; empty while it is not known what a ref asked for by hand is. */
+    readonly flight_ref: string;
+    /** The branch, tag or commit the definition is read at; for a Flight a push started, the commit the push moved the ref to. */
+    readonly ref: string;
+    /** What the ref of the Flight is; absent when it is not known yet (a Flight started by hand at a name the Station has not read). */
+    readonly ref_kind?: "branch" | "tag" | "commit";
+    /** The address of the repository, as the pipeline names it. */
+    readonly repository_url: string;
   };
   /** The answer of ping. */
   readonly Pong: {
@@ -1712,6 +1973,57 @@ export interface Schemas {
     /** The keys, oldest first. */
     readonly keys: readonly Schemas["SSHKeyInfo"][];
   };
+  /** A grant of the use of a secret reference. It holds the name of a secret, never a value. */
+  readonly SecretGrant: {
+    /** Whether a grant to a repository covers every pipeline linked to it. */
+    readonly any_pipeline: boolean;
+    /** When the grant was made. */
+    readonly created_at: string;
+    /** The definition paths of the pipelines a grant to a repository covers, when it is not for any pipeline. */
+    readonly definition_paths: readonly string[];
+    /** The field that is granted; absent for any. */
+    readonly field?: string;
+    readonly granted_by: Schemas["FlightPrincipal"];
+    /** The id of the grant. */
+    readonly id: string;
+    /** The key, or the prefix that ends in /*. */
+    readonly key: string;
+    /** The name of the store. */
+    readonly store: string;
+    readonly target: Schemas["SecretGrantTarget"];
+    /** What the grant is for. */
+    readonly use: "secret" | "git";
+  };
+  /** What a grant is made with. */
+  readonly SecretGrantNew: {
+    /** For a grant to a repository, grant every pipeline linked to it, now and later. It is a choice made out loud and the trail shows it. When it is not set, the grant covers the definition paths below. */
+    readonly any_pipeline?: boolean;
+    /** For a grant to a repository that is not for any pipeline, the definition paths of the pipelines it covers. When none are given, the definition paths of the pipelines linked to the repository now. */
+    readonly definition_paths?: readonly string[];
+    /** The one field that is granted; any field when it is left out. */
+    readonly field?: string;
+    /** The key of the secret in its store, or a prefix that ends in /* to grant every key under it. */
+    readonly key: string;
+    /** The name of the store the secret is kept in. */
+    readonly store: string;
+    readonly target: Schemas["SecretGrantTarget"];
+    /** What the grant is for. secret, the default, is a secret a step names; git is the credential that clones the repository. */
+    readonly use?: "secret" | "git";
+  };
+  /** A page of grants. */
+  readonly SecretGrantPage: {
+    /** The grants of the page. */
+    readonly items: readonly Schemas["SecretGrant"][];
+    /** The cursor of the next page, absent on the last one. */
+    readonly next_cursor?: string;
+  };
+  /** What a grant is made to. */
+  readonly SecretGrantTarget: {
+    /** The id of the repository or the pipeline. */
+    readonly id: string;
+    /** A hosted repository, which covers the pipelines linked to it, or one pipeline. */
+    readonly kind: "repository" | "pipeline";
+  };
   /** A reference to a secret: the store, the key in it and the field. It is never the value of the secret. */
   readonly SecretReference: {
     /** The field of the key, when the store holds several values under it. */
@@ -1949,6 +2261,95 @@ export interface Schemas {
   readonly StepReason: {
     /** The reason, from a closed list. */
     readonly reason: "billing" | "abuse" | "security" | "legal" | "owner_request" | "maintenance" | "resolved";
+  };
+  /** What a Station reports of the step it held. */
+  readonly StepResult: {
+    /** ok with the outcome succeeded; with failed, why the step did not succeed. */
+    readonly code: "ok" | "script_exit" | "timeout" | "could_not_run" | "refused" | "secret_unavailable" | "other";
+    /** The exit code of the commands, when they ran. */
+    readonly exit_code?: number;
+    /** The fence of the Station's claim. */
+    readonly fence: number;
+    /** The digest of the image the step ran in. Required with the outcome succeeded. */
+    readonly image_digest?: string;
+    /** How the step ended. */
+    readonly outcome: "succeeded" | "failed";
+  };
+  /** Everything a Station needs to run one attempt of a step. */
+  readonly StepWork: {
+    /** The files to keep after the step. */
+    readonly artifacts: readonly {
+      readonly paths: readonly string[];
+      readonly name: string;
+    }[];
+    /** The attempt of the step, from one. */
+    readonly attempt: number;
+    /** How to clone. */
+    readonly checkout: {
+      /** The number of commits to fetch; zero for the whole history. */
+      readonly depth: number;
+      /** False when the definition turned the clone step off. */
+      readonly enabled: boolean;
+      /** Whether Git LFS files are fetched. */
+      readonly large_files: boolean;
+      /** The paths of a sparse checkout. */
+      readonly sparse: readonly string[];
+      /** Whether and how submodules are fetched. */
+      readonly submodules: "off" | "on" | "recursive";
+    };
+    /** The full commit id to check out, the one the definition was read at. */
+    readonly commit: string;
+    readonly credential?: Schemas["PlanCredentialRef"];
+    /** Present when the pipeline names a credential for the clone and none is given, because no grant of the use git covers it (no_grant) or because the pipeline's address is no longer its repository's own (unlinked). */
+    readonly credential_withheld?: "no_grant" | "unlinked";
+    /** The environment the author wrote, by name. These are text, not secrets. */
+    readonly env: readonly {
+      readonly name: string;
+      readonly value: string;
+    }[];
+    /** What started the Flight. */
+    readonly event: "push" | "manual";
+    /** The Flight the step belongs to. */
+    readonly flight: string;
+    /** For secrets_withheld no_grant, exactly which grant is missing and how it is made. */
+    readonly grant_hint?: string;
+    /** The image the step runs in. */
+    readonly image: {
+      /** The digest, when the reference carries one. */
+      readonly digest?: string;
+      /** The reference as written. A tag is pinned to a digest by the Station when the step starts. */
+      readonly ref: string;
+    };
+    /** The full name of the ref the Flight runs for (refs/heads/main for the branch main, refs/tags/v1 for a tag), or the commit id for a Flight at a commit; empty while the kind of a ref asked for by hand is not known yet. */
+    readonly ref: string;
+    /** What the ref is; absent only for a Flight started by hand whose ref the Station has not told apart. */
+    readonly ref_kind?: "branch" | "tag" | "commit";
+    /** The address of the repository to clone. */
+    readonly repository_url: string;
+    /** The commands, run with sh -e. */
+    readonly run: string;
+    /** The secrets the step reads, by the name of the variable, as references to resolve on the Station. */
+    readonly secrets: readonly {
+      readonly name: string;
+      readonly field?: string;
+      readonly key: string;
+      /** The patterns on full ref names the secret may be used on. A Station resolves the secret only when the ref of the step matches one of them, matching the whole name; a tag named main does not match refs/heads/main. */
+      readonly refs: readonly string[];
+      readonly store: string;
+    }[];
+    /** Why the step, which names secrets, was given none or only some. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline; withheld lists those it was given none of. Absent when the step was given its secrets. */
+    readonly secrets_withheld?: "unlinked" | "ref_not_allowed" | "no_grant";
+    /** The name of the step. */
+    readonly step: string;
+    /** How long the step may run. */
+    readonly timeout_seconds: number;
+    /** The secrets the step names and was given none of, when secrets_withheld says so. */
+    readonly withheld?: readonly {
+      readonly name: string;
+      readonly field?: string;
+      readonly key: string;
+      readonly store: string;
+    }[];
   };
   /** An API token in a list: never its text. */
   readonly TokenInfo: {
@@ -2745,6 +3146,49 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["AuditPrivate"];
   };
+  /** List the deploy keys of the Organization */
+  readonly listDeployKeys: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DeployKeyList"];
+  };
+  /** Add a deploy key to the Organization */
+  readonly addDeployKey: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DeployKeyAdd"];
+    readonly result: Schemas["DeployKeyInfo"];
+  };
+  /** Remove a deploy key of the Organization */
+  readonly removeDeployKey: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a deploy key. */
+      readonly key: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
   /** List the assignments */
   readonly devicesListAssignments: {
     readonly path: {
@@ -3238,6 +3682,58 @@ export interface Operations {
     readonly body: Schemas["EchoRequest"];
     readonly result: Schemas["Echo"];
   };
+  /** Read the plan work a Station holds */
+  readonly pipelinesHeldPlan: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the queue's item. */
+      readonly item: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["PlanFence"];
+    readonly result: Schemas["PlanWork"];
+  };
+  /** Report the definition a Station read */
+  readonly pipelinesFinishPlan: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the queue's item. */
+      readonly item: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["PlanResult"];
+    readonly result: Schemas["PlanFinished"];
+  };
+  /** Read the step work a Station holds */
+  readonly pipelinesHeldStep: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the queue's item. */
+      readonly item: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["PlanFence"];
+    readonly result: Schemas["StepWork"];
+  };
+  /** Report how a step ended */
+  readonly pipelinesFinishStep: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the queue's item. */
+      readonly item: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["StepResult"];
+    readonly result: Schemas["PlanFinished"];
+  };
   /** Read a Flight */
   readonly pipelinesGetFlight: {
     readonly path: {
@@ -3286,6 +3782,32 @@ export interface Operations {
     };
     readonly body: Schemas["GitReconcile"];
     readonly result: Schemas["GitReconcileQueued"];
+  };
+  /** Read a mirror push a Station holds */
+  readonly gitGetMirrorPush: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the queue's item. */
+      readonly item: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["GitMirrorPushFence"];
+    readonly result: Schemas["GitMirrorPushHeld"];
+  };
+  /** Finish a mirror push a Station holds */
+  readonly gitFinishMirrorPush: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the queue's item. */
+      readonly item: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["GitMirrorPushResult"];
+    readonly result: Schemas["GitMirrorPushFinished"];
   };
   /** List the repositories of an Organization */
   readonly gitListRepositories: {
@@ -3373,6 +3895,117 @@ export interface Operations {
     };
     readonly body: Schemas["GitRepositoryChange"];
     readonly result: Schemas["GitRepository"];
+  };
+  /** List the push mirrors of a repository */
+  readonly gitListMirrors: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most mirrors a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitMirrorPage"];
+  };
+  /** Make a push mirror */
+  readonly gitCreateMirror: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitMirrorSettings"];
+    readonly result: Schemas["GitMirror"];
+  };
+  /** Read a push mirror */
+  readonly gitGetMirror: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The id of the push mirror. */
+      readonly mirror: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitMirror"];
+  };
+  /** Remove a push mirror */
+  readonly gitDeleteMirror: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The id of the push mirror. */
+      readonly mirror: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: Schemas["GitMirrorRemoved"];
+  };
+  /** Change a push mirror */
+  readonly gitUpdateMirror: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The id of the push mirror. */
+      readonly mirror: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitMirrorSettings"];
+    readonly result: Schemas["GitMirror"];
+  };
+  /** Push a mirror now */
+  readonly gitSyncMirror: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The id of the push mirror. */
+      readonly mirror: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Record<string, never>;
+    readonly result: Schemas["GitMirror"];
   };
   /** Release an old name of a repository */
   readonly gitReleaseOldName: {
@@ -4134,6 +4767,24 @@ export interface Operations {
     readonly body: Schemas["PipelineEmpty"];
     readonly result: Schemas["Pipeline"];
   };
+  /** Name the credential that clones a pipeline's repository */
+  readonly pipelinesSetCredential: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the pipeline, in any case. */
+      readonly pipeline: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["PipelineCredential"];
+    readonly result: Schemas["Pipeline"];
+  };
   /** List the Flights of a pipeline */
   readonly pipelinesListFlights: {
     readonly path: {
@@ -4149,6 +4800,8 @@ export interface Operations {
       readonly limit?: number;
       /** The order of the list, newest first. */
       readonly sort?: "number";
+      /** Whether to list the Flights a push started that the definition did not want (cause not_triggered) or that a newer push to the same ref replaced (cause superseded); they are left out unless this is true. */
+      readonly include_skipped?: boolean;
     };
     readonly headers: Record<string, never>;
     readonly body: undefined;
@@ -4171,6 +4824,24 @@ export interface Operations {
     };
     readonly body: Schemas["FlightStart"];
     readonly result: Schemas["Flight"];
+  };
+  /** Name the refs a pipeline's secrets may be used on */
+  readonly pipelinesSetSecretRefs: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the pipeline, in any case. */
+      readonly pipeline: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["PipelineSecretRefs"];
+    readonly result: Schemas["Pipeline"];
   };
   /** Take a pipeline out of the archive */
   readonly pipelinesUnarchivePipeline: {
@@ -4526,6 +5197,58 @@ export interface Operations {
     };
     readonly body: Schemas["Empty"];
     readonly result: Schemas["RoleServer"];
+  };
+  /** List the grants of secrets */
+  readonly pipelinesListSecretGrants: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most grants a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["SecretGrantPage"];
+  };
+  /** Grant the use of a secret */
+  readonly pipelinesCreateSecretGrant: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["SecretGrantNew"];
+    readonly result: Schemas["SecretGrant"];
+  };
+  /** Take a grant of a secret away */
+  readonly pipelinesRevokeSecretGrant: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the grant. */
+      readonly grant_id: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: undefined;
+    readonly result: undefined;
   };
   /** List the service accounts of an Organization */
   readonly listServiceAccounts: {
@@ -5700,6 +6423,39 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 15000,
   },
+  listDeployKeys: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/deploy-keys",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  addDeployKey: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/deploy-keys",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  removeDeployKey: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/deploy-keys/{key}",
+    pathParams: ["organization", "key"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
   devicesListAssignments: {
     method: "GET",
     path: "/v1/organizations/{organization}/device-assignments",
@@ -6008,6 +6764,50 @@ export const operations = {
     idempotency: "optional",
     timeoutMs: 15000,
   },
+  pipelinesHeldPlan: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/flight-work/{item}/plan",
+    pathParams: ["organization", "item"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pipelinesFinishPlan: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/flight-work/{item}/plan-result",
+    pathParams: ["organization", "item"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pipelinesHeldStep: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/flight-work/{item}/step",
+    pathParams: ["organization", "item"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pipelinesFinishStep: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/flight-work/{item}/step-result",
+    pathParams: ["organization", "item"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
   pipelinesGetFlight: {
     method: "GET",
     path: "/v1/organizations/{organization}/flights/{flight}",
@@ -6039,6 +6839,28 @@ export const operations = {
     answer: "json",
     status: 202,
     idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitGetMirrorPush: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/git/mirror-pushes/{item}/held",
+    pathParams: ["organization", "item"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitFinishMirrorPush: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/git/mirror-pushes/{item}/result",
+    pathParams: ["organization", "item"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
     timeoutMs: 15000,
   },
   gitListRepositories: {
@@ -6091,6 +6913,72 @@ export const operations = {
     pathParams: ["organization", "repository"],
     queryParams: [],
     headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitListMirrors: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors",
+    pathParams: ["organization", "repository"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitCreateMirror: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors",
+    pathParams: ["organization", "repository"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitGetMirror: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}",
+    pathParams: ["organization", "repository", "mirror"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitDeleteMirror: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}",
+    pathParams: ["organization", "repository", "mirror"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitUpdateMirror: {
+    method: "PATCH",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}",
+    pathParams: ["organization", "repository", "mirror"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitSyncMirror: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}/sync",
+    pathParams: ["organization", "repository", "mirror"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -6560,11 +7448,22 @@ export const operations = {
     idempotency: "optional",
     timeoutMs: 15000,
   },
+  pipelinesSetCredential: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/pipelines/{pipeline}/credential",
+    pathParams: ["organization", "pipeline"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
   pipelinesListFlights: {
     method: "GET",
     path: "/v1/organizations/{organization}/pipelines/{pipeline}/flights",
     pathParams: ["organization", "pipeline"],
-    queryParams: ["cursor", "limit", "sort"],
+    queryParams: ["cursor", "limit", "sort", "include_skipped"],
     headerParams: [],
     answer: "json",
     status: 200,
@@ -6580,6 +7479,17 @@ export const operations = {
     answer: "json",
     status: 201,
     idempotency: "required",
+    timeoutMs: 15000,
+  },
+  pipelinesSetSecretRefs: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/pipelines/{pipeline}/secret-refs",
+    pathParams: ["organization", "pipeline"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
     timeoutMs: 15000,
   },
   pipelinesUnarchivePipeline: {
@@ -6810,6 +7720,39 @@ export const operations = {
     headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  pipelinesListSecretGrants: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/secret-grants",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pipelinesCreateSecretGrant: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/secret-grants",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  pipelinesRevokeSecretGrant: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/secret-grants/{grant_id}",
+    pathParams: ["organization", "grant_id"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "none",
+    status: 204,
     idempotency: "optional",
     timeoutMs: 15000,
   },

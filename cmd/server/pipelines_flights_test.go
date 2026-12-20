@@ -244,7 +244,7 @@ func (f flightsWorld) askedFor() {
 // The role table of the served contract gives the permission to start a Flight to a developer and above and never to a viewer, who
 // still reads, and the operation that starts a Flight asks for it.
 func TestAViewerCannotStartAFlight(t *testing.T) {
-	set, err := module.Load(modules(nil)...)
+	set, err := module.Load(modules(nil, "")...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,4 +315,127 @@ func TestACursorThatIsNotOneIsRefusedOnTheFlightLists(t *testing.T) {
 	}
 	f.r.stop()
 	<-f.r.done
+}
+
+// A fake Station takes a Flight from waiting for its definition to waiting for a Station with its steps made, through the module's own
+// routes on the real server: it claims the plan item, reads where the definition is (a credential reference, never a value), and reports
+// the commit and the text. The Flight then records the commit and the definition, the steps are listed with the roots queued, and the
+// step items are in the pool's queue.
+func TestAStationPlansAFlightThroughTheModulesRoutesOnTheRealServer(t *testing.T) {
+	f := startFlights(t)
+	st, pool := f.joined(f.r, "acme")
+	f.makePipeline(pool)
+	_, text := f.start(developer, "start-plan-1", ``)
+	started := f.decode(text)
+	status, claimed := st.claim(f.r, "?wait=0")
+	if status != 200 || len(claimed) != 1 || claimed[0].Kind != "pipelines.plan" {
+		t.Fatalf("claim: %d %+v", status, claimed)
+	}
+	base := "/v1/organizations/acme/flight-work/" + claimed[0].Item.String()
+	f.readPlanWork(st, base, claimed[0].Fence)
+	f.reportPlan(st, base, claimed[0].Fence)
+	f.readPlanned(started.ID)
+	status, claimed = st.claim(f.r, "?wait=0")
+	if status != 200 || len(claimed) != 1 || claimed[0].Kind != "pipelines.step" {
+		t.Errorf("the step item: %d %+v", status, claimed)
+	}
+	f.r.stop()
+	<-f.r.done
+}
+
+// readPlanWork is the Station's read of where the definition is, and a read under another fence.
+func (f flightsWorld) readPlanWork(st *program, base string, fence int64) {
+	f.t.Helper()
+	status, held := st.do(f.r, "PUT", base+"/plan", map[string]int64{"fence": fence})
+	if status != 200 || !strings.Contains(string(held), `"repository_url":"https://git.example.com/acme/payments.git"`) || !strings.Contains(string(held), `"ref":"main"`) {
+		f.t.Fatalf("the held plan: %d %s", status, held)
+	}
+	if status, _ = st.do(f.r, "PUT", base+"/plan", map[string]int64{"fence": fence + 1}); status != 409 {
+		f.t.Errorf("a read under another fence: %d", status)
+	}
+}
+
+// reportPlan is the Station's report of the commit and the text, and the same report again.
+func (f flightsWorld) reportPlan(st *program, base string, fence int64) {
+	f.t.Helper()
+	result := map[string]any{
+		"fence": fence, "outcome": "succeeded", "code": "read", "commit": strings.Repeat("ab", 20), "ref_kind": "branch",
+		"definition": "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  build: {run: make}\n  test: {run: make test, needs: build}\n",
+	}
+	if status, body := st.do(f.r, "PUT", base+"/plan-result", result); status != 200 || !strings.Contains(string(body), `"replayed":false`) {
+		f.t.Fatalf("the plan result: %d %s", status, body)
+	}
+	if status, body := st.do(f.r, "PUT", base+"/plan-result", result); status != 200 || !strings.Contains(string(body), `"replayed":true`) {
+		f.t.Errorf("the plan result again: %d %s", status, body)
+	}
+}
+
+// readPlanned reads the Flight and its steps after the report.
+func (f flightsWorld) readPlanned(id string) {
+	f.t.Helper()
+	_, flightText, _ := f.r.call("GET", "/v1/organizations/acme/flights/"+id, viewer, "")
+	for _, want := range []string{`"status":"queued"`, `"wait_reason":"no_station"`, `"commit":"` + strings.Repeat("ab", 20) + `"`, `"definition_id"`, `"ref_kind":"branch"`} {
+		if !strings.Contains(strings.ReplaceAll(flightText, " ", ""), want) {
+			f.t.Errorf("the Flight lacks %s: %s", want, flightText)
+		}
+	}
+	_, stepsText, _ := f.r.call("GET", "/v1/organizations/acme/flights/"+id+"/steps", viewer, "")
+	var steps struct {
+		Items []struct{ Step, Status string } `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(stepsText), &steps); err != nil || len(steps.Items) != 2 || steps.Items[0].Step != "build" || steps.Items[0].Status != "queued" || steps.Items[1].Status != "pending" {
+		f.t.Errorf("the steps: %v: %s", err, stepsText)
+	}
+}
+
+// A fake Station runs a three-step graph through the module's step routes on the real server: it reads each step, reports the first as
+// succeeded and the second as failed, and the third, which needed the second, is skipped; the Flight ends failed with the step's cause.
+func TestAStationRunsAGraphWithOneFailureToFailedWithTheRightSkips(t *testing.T) {
+	f := startFlights(t)
+	st, pool := f.joined(f.r, "acme")
+	f.makePipeline(pool)
+	_, text := f.start(developer, "start-run-1", ``)
+	started := f.decode(text)
+	status, claimed := st.claim(f.r, "?wait=0")
+	if status != 200 || len(claimed) != 1 {
+		t.Fatalf("claim: %d %+v", status, claimed)
+	}
+	base := "/v1/organizations/acme/flight-work/" + claimed[0].Item.String()
+	src := "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  build: {run: make}\n  test: {run: make test, needs: build}\n  ship: {run: make ship, needs: test}\n"
+	if status, body := st.do(f.r, "PUT", base+"/plan-result", map[string]any{"fence": claimed[0].Fence, "outcome": "succeeded", "code": "read",
+		"commit": strings.Repeat("cd", 20), "ref_kind": "branch", "definition": src}); status != 200 {
+		t.Fatalf("plan: %d %s", status, body)
+	}
+	f.runStep(st, "build", map[string]any{"outcome": "succeeded", "code": "ok", "image_digest": "sha256:" + strings.Repeat("0a", 32)})
+	f.runStep(st, "test", map[string]any{"outcome": "failed", "code": "script_exit", "exit_code": 2})
+	_, stepsText, _ := f.r.call("GET", "/v1/organizations/acme/flights/"+started.ID+"/steps", viewer, "")
+	for _, want := range []string{`"step":"ship"`, `"skip_kind":"upstream"`, `"cause":"script_exit"`, `"exit_code":2`} {
+		if !strings.Contains(strings.ReplaceAll(stepsText, " ", ""), want) {
+			t.Errorf("the steps lack %s: %s", want, stepsText)
+		}
+	}
+	_, flightText, _ := f.r.call("GET", "/v1/organizations/acme/flights/"+started.ID, viewer, "")
+	if flat := strings.ReplaceAll(flightText, " ", ""); !strings.Contains(flat, `"status":"failed"`) || !strings.Contains(flat, `"cause":"step_failed"`) {
+		t.Errorf("the Flight: %s", flightText)
+	}
+	f.r.stop()
+	<-f.r.done
+}
+
+// runStep claims the next step item, reads it, checks it is the step named, and reports the result.
+func (f flightsWorld) runStep(st *program, name string, result map[string]any) {
+	f.t.Helper()
+	status, claimed := st.claim(f.r, "?wait=0")
+	if status != 200 || len(claimed) != 1 || claimed[0].Kind != "pipelines.step" {
+		f.t.Fatalf("claim %s: %d %+v", name, status, claimed)
+	}
+	base := "/v1/organizations/acme/flight-work/" + claimed[0].Item.String()
+	status, held := st.do(f.r, "PUT", base+"/step", map[string]int64{"fence": claimed[0].Fence})
+	if status != 200 || !strings.Contains(string(held), `"step":"`+name+`"`) || !strings.Contains(string(held), strings.Repeat("cd", 20)) {
+		f.t.Fatalf("read %s: %d %s", name, status, held)
+	}
+	result["fence"] = claimed[0].Fence
+	if status, body := st.do(f.r, "PUT", base+"/step-result", result); status != 200 {
+		f.t.Fatalf("report %s: %d %s", name, status, body)
+	}
 }

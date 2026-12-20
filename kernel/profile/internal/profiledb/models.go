@@ -1005,6 +1005,40 @@ type KernelCeremony struct {
 	CreatedAt time.Time
 }
 
+// class=operational; about=the SSH public keys of an Organization, by which a program reaches the repositories the key names over SSH
+type KernelDeployKey struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	OrganizationID uuid.UUID
+	// class=operational; note=what the Organization called the key to tell its programs apart, such as the tool that uses it, never a person
+	Name string
+	// class=operational
+	KeyType string
+	// class=public; note=the SHA256 hash that names the key, the fingerprint ssh-keygen shows, of the public key, which is public too, unique among all SSH keys of the installation
+	KeySha256 string
+	// class=public; note=the public key in the OpenSSH format
+	PublicKey string
+	// class=operational; note=whether the key may push as well as fetch, which it may not unless that was asked for
+	AllowWrite bool
+	// class=operational; note=the member of the Organization who added the key, a random id
+	CreatedBy uuid.UUID
+	// class=operational
+	CreatedAt time.Time
+	// class=operational; note=when the key stops signing in, unset for a key that does not expire
+	ExpiresAt pgtype.Timestamptz
+	// class=operational; note=when the key last signed in, kept to the hour
+	LastUsedAt pgtype.Timestamptz
+}
+
+// class=operational; about=the repositories each deploy key may reach, by id
+type KernelDeployKeyRepository struct {
+	// class=operational
+	KeyID uuid.UUID
+	// class=operational
+	RepositoryID uuid.UUID
+}
+
 // class=secret; about=the wrapped keys that seal the values of the identity part, which belong to no Organization
 type KernelDirectoryKey struct {
 	// class=operational
@@ -3487,6 +3521,8 @@ type KernelStationItem struct {
 	FinishedAt pgtype.Timestamptz
 	// class=operational
 	LostNotifiedAt pgtype.Timestamptz
+	// class=operational
+	BegunAt pgtype.Timestamptz
 }
 
 // class=secret; about=the one-time codes a Station joins a pool with
@@ -3531,6 +3567,22 @@ type KernelStationSeen struct {
 	ID uuid.UUID
 	// class=operational
 	SeenAt time.Time
+}
+
+// class=operational; about=the id of the root directory one holder of one kind keeps its data on, the database half of the marker in the root
+type KernelStorageRoot struct {
+	// class=operational; note=the id written into the marker of the root
+	ID uuid.UUID
+	// class=operational; note=what the root holds, git or a blob placement
+	Holds string
+	// class=operational; note=the server or placement that keeps the disk
+	Holder string
+	// class=operational; note=data was put on the root, so it is never empty again unless an operator says so
+	HasData bool
+	// class=operational
+	CreatedAt time.Time
+	// class=operational; note=when an operator last made the database and the root agree
+	AdoptedAt pgtype.Timestamptz
 }
 
 // class=secret; about=the API tokens of an Organization, each held by a member or a service account

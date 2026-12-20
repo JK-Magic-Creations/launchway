@@ -45,6 +45,8 @@ type Set struct {
 	manifests []Manifest
 	// cell are the cell's values of the settings, by module and name, in their kept form (Configure).
 	cell map[string]map[string]string
+	// lookups are the functions modules bound for the lookups they declared, by kind.
+	lookups map[string]LookupFunc
 }
 
 // Load checks the manifests of the modules, one by one and together, and puts them in their order. It refuses (ErrManifest) a
@@ -74,7 +76,7 @@ func Load(mods ...Module) (*Set, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Set{}
+	s := &Set{lookups: map[string]LookupFunc{}}
 	for _, name := range order {
 		s.mods = append(s.mods, keep[name])
 		s.manifests = append(s.manifests, byName[name])
@@ -99,7 +101,7 @@ func checkManifest(m Manifest) error {
 	case (m.Migrations != nil || len(m.Blobs) > 0) && m.Participant == nil:
 		return bad("it keeps data of Organizations and has no part in their deletion (Participant)")
 	}
-	for _, check := range []func(Manifest) error{checkNeeds, checkMigrations, checkRecords, checkJobs, checkItems, checkBlobs, checkResources, checkSettings, checkBookkeeping, checkSealed, checkHealth} {
+	for _, check := range []func(Manifest) error{checkNeeds, checkMigrations, checkRecords, checkJobs, checkSignals, checkLookups, checkItems, checkBlobs, checkResources, checkSettings, checkBookkeeping, checkSealed, checkHealth} {
 		if err := check(m); err != nil {
 			return fmt.Errorf("%w: module %s: %w", ErrManifest, m.Name, err)
 		}
@@ -312,6 +314,9 @@ func (s *Set) checkTogether() error {
 		if err := r.Declare(m.Name, m.Records...); err != nil {
 			return fmt.Errorf("%w: module %s: %w", ErrManifest, m.Name, err)
 		}
+	}
+	if err := s.checkSubscriptions(); err != nil {
+		return err
 	}
 	if _, err := contract.Merge(api.CoreContract(), s.Fragments()...); err != nil {
 		return fmt.Errorf("%w: the contract: %w", ErrManifest, err)

@@ -37,6 +37,8 @@ type sshArgs struct {
 	generate bool
 	// access is what a key is checked against; serve gives it the identity part.
 	access sshAccess
+	// ready, when set, is told the SSH server once it exists, for the readiness check.
+	ready *sshReadiness
 }
 
 func (a *sshArgs) register(fs *flag.FlagSet) {
@@ -73,7 +75,7 @@ func loopbackAddress(address string) bool {
 // sshAccess is what the door asks of the identity part.
 type sshAccess interface {
 	SSHKeyOwnerOf(ctx context.Context, fingerprint string) (access.SSHKeyOwner, error)
-	UsedSSHKey(ctx context.Context, key uuid.UUID) error
+	UsedSSHKey(ctx context.Context, owner access.SSHKeyOwner) error
 	SSHPrincipal(ctx context.Context, owner access.SSHKeyOwner, org uuid.UUID) (api.Principal, error)
 }
 
@@ -87,6 +89,8 @@ type sshHandler struct {
 	door   api.TransportResolver
 	srv    *role.Server
 	log    *slog.Logger
+	// gate is the check of the storage at start: nothing is served over SSH until it is open, as nothing is served over HTTP.
+	gate *verifyGate
 }
 
 func (h sshHandler) Authenticate(ctx context.Context, key ssh.PublicKey, _ netip.Addr) (gitssh.Identity, error) {
@@ -102,7 +106,7 @@ func (h sshHandler) Used(ctx context.Context, id gitssh.Identity, _ netip.Addr) 
 	if !ok {
 		return
 	}
-	if err := h.access.UsedSSHKey(ctx, owner.Key); err != nil {
+	if err := h.access.UsedSSHKey(ctx, owner); err != nil {
 		h.log.Warn("noting that an SSH key was used", "error", err)
 	}
 }
@@ -121,6 +125,10 @@ func (h sshHandler) Serve(ctx context.Context, s gitssh.Session, c gitssh.Comman
 			h.log.Debug("ssh: telling the person", "error", err)
 		}
 	}
+	if h.gate != nil && !h.gate.isOpen() {
+		say("Storage not verified: the Git storage is being checked against the records, or failed its check, and serves nothing yet.")
+		return 1
+	}
 	operation := api.TransportFetch
 	if c.Service == gitssh.ReceivePack {
 		operation = api.TransportReceive
@@ -131,7 +139,12 @@ func (h sshHandler) Serve(ctx context.Context, s gitssh.Session, c gitssh.Comman
 		return 1
 	}
 	call, err := h.door.ResolveNamed(c.Organization, c.Repository, operation, func(ctx context.Context, org uuid.UUID) (api.Principal, error) {
-		return h.access.SSHPrincipal(ctx, owner, org)
+		who, perr := h.access.SSHPrincipal(ctx, owner, org)
+		if errors.Is(perr, access.ErrSSHKeyUnknown) {
+			// A key removed or ended since the connection signed in: the credential is refused, as a revoked token is.
+			return who, fmt.Errorf("%w: %w", api.ErrUnauthenticated, perr)
+		}
+		return who, perr
 	})
 	if err != nil {
 		say("The repository address is not one this server serves. It is organization/name.git.")
@@ -143,7 +156,7 @@ func (h sshHandler) Serve(ctx context.Context, s gitssh.Session, c gitssh.Comman
 }
 
 // startSSH serves Git over SSH on the listener the arguments name, until the stop it returns is called.
-func startSSH(base context.Context, log *slog.Logger, clk clock.Clock, a sshArgs, srv *role.Server, handler any) (func(context.Context) error, error) {
+func startSSH(base context.Context, log *slog.Logger, clk clock.Clock, a sshArgs, srv *role.Server, handler any, gate *verifyGate) (func(context.Context) error, error) {
 	if a.listen == "" {
 		return func(context.Context) error { return nil }, nil
 	}
@@ -155,7 +168,7 @@ func startSSH(base context.Context, log *slog.Logger, clk clock.Clock, a sshArgs
 	if err != nil {
 		return nil, err
 	}
-	server, err := gitssh.New(gitssh.Config{HostKeys: signers, Handler: sshHandler{access: a.access, door: door, srv: srv, log: log}, Log: log, Clock: clk})
+	server, err := gitssh.New(gitssh.Config{HostKeys: signers, Handler: sshHandler{access: a.access, door: door, srv: srv, log: log, gate: gate}, Log: log, Clock: clk})
 	if err != nil {
 		return nil, err
 	}
@@ -166,6 +179,7 @@ func startSSH(base context.Context, log *slog.Logger, clk clock.Clock, a sshArgs
 	}
 	life, end := context.WithCancel(base)
 	task := spawn.Go(life, "git ssh listener", func(ctx context.Context) error { return server.Serve(ctx, ln) })
+	a.ready.set(server)
 	log.LogAttrs(life, slog.LevelInfo, "Git over SSH listens", slog.String("address", ln.Addr().String()), slog.Any("host_keys", gitssh.Fingerprints(signers)))
 	return func(ctx context.Context) error {
 		// The listener stops taking connections and the ones running finish, until ctx ends; what is left is then cut.

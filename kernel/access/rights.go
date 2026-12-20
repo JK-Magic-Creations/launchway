@@ -231,6 +231,12 @@ func readServiceRole(ctx context.Context, tx tenancy.Tx, org, account uuid.UUID)
 //     can answer, the request is refused as unavailable, never allowed.
 func (s *Service) Authorize(ctx context.Context, req api.AuthzRequest) error {
 	p := req.Principal
+	if p.Kind == entry.ActorDeployKey {
+		return s.authorizeDeployKey(ctx, p, req)
+	}
+	if p.Kind == entry.ActorItem {
+		return authorizeItem(p, req)
+	}
 	if role, err := s.authorizeRole(ctx, p, req); role {
 		return err
 	}
