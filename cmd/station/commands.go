@@ -279,46 +279,55 @@ func readJoinCode(path string, stdin io.Reader) (string, error) {
 }
 
 // runCommand takes work from the server and runs the handlers registered for it, until the program is asked to stop.
+// runFlags are the flags of the run command that are its own: the others belong to the Flights and the mirrors it serves.
+type runFlags struct {
+	maxItems                int
+	grace                   time.Duration
+	storesFile, ceilingFile string
+	noSecrets               bool
+	gitCA                   string
+}
+
+func addRunFlags(fs *flag.FlagSet, r *runFlags) {
+	fs.StringVar(&r.gitCA, "git-ca-file", "", "a PEM file of certificate authorities, added to the system's, that the Station's Git trusts over HTTPS (for this server and for hosts with a private authority); readable only by its owner; verification cannot be turned off")
+	fs.IntVar(&r.maxItems, "max-items", 1, "how many items run at once, from 1 to 32")
+	fs.DurationVar(&r.grace, "grace", 30*time.Second, "how long running handlers may go on after the program is asked to stop")
+	fs.StringVar(&r.storesFile, "secret-stores", "", "a JSON file that names the stores this Station reads secrets from, readable only by its owner")
+	fs.StringVar(&r.ceilingFile, "ceiling", "", "a JSON file that limits which stores, keys and destinations this Station will ever read, whatever the server allows; needs --secret-stores")
+	fs.BoolVar(&r.noSecrets, "no-secrets", false, "say that this Station reads no secrets for its steps: without it, --secret-stores and --ceiling are required")
+}
+
 func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	var c common
-	var maxItems int
-	var grace time.Duration
-	var storesFile, ceilingFile string
-	var noSecrets bool
+	var r runFlags
 	var ff flightFlags
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	addCommon(fs, &c)
 	addFlightFlags(fs, &ff)
 	mf := addMirrorFlags(fs)
-	var gitCA string
-	fs.StringVar(&gitCA, "git-ca-file", "", "a PEM file of certificate authorities, added to the system's, that the Station's Git trusts over HTTPS (for this server and for hosts with a private authority); readable only by its owner; verification cannot be turned off")
-	fs.IntVar(&maxItems, "max-items", 1, "how many items run at once, from 1 to 32")
-	fs.DurationVar(&grace, "grace", 30*time.Second, "how long running handlers may go on after the program is asked to stop")
-	fs.StringVar(&storesFile, "secret-stores", "", "a JSON file that names the stores this Station reads secrets from, readable only by its owner")
-	fs.StringVar(&ceilingFile, "ceiling", "", "a JSON file that limits which stores, keys and destinations this Station will ever read, whatever the server allows; needs --secret-stores")
-	fs.BoolVar(&noSecrets, "no-secrets", false, "say that this Station reads no secrets for its steps: without it, --secret-stores and --ceiling are required")
+	addRunFlags(fs, &r)
 	if code := parse("run", fs, args, stderr); code != exitOK {
 		return code
 	}
 	if code := c.needState(stderr); code != exitOK {
 		return code
 	}
-	if fault := firstFault(runFlagFault(maxItems, storesFile, ceilingFile, noSecrets), ff.fault(), mf.fault()); fault != "" {
+	if fault := firstFault(runFlagFault(r.maxItems, r.storesFile, r.ceilingFile, r.noSecrets), ff.fault(), mf.fault()); fault != "" {
 		return say(stderr, exitUsage, "station run: %s\n", fault)
 	}
 	log, err := c.logger(stderr)
 	if err != nil {
 		return failed(stderr, err)
 	}
-	layer, err := openSecrets(storesFile, ceilingFile, log, clk)
+	layer, err := openSecrets(r.storesFile, r.ceilingFile, log, clk)
 	if err != nil {
 		return failed(stderr, err)
 	}
-	a, id, err := c.newAgent(layer, maxItems, grace, log, clk)
+	a, id, err := c.newAgent(layer, r.maxItems, r.grace, log, clk)
 	if err != nil {
 		return failed(stderr, err)
 	}
-	if err = c.gitTrust(gitCA, &ff, mf); err != nil {
+	if err = c.gitTrust(r.gitCA, &ff, mf); err != nil {
 		return failed(stderr, err)
 	}
 	root, cancelRoot := context.WithCancel(context.Background())
@@ -329,7 +338,7 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if err = registerMirror(a, *mf, layer, log); err != nil {
 		return failed(stderr, err)
 	}
-	log.Info("running", "station", id.Station.String(), "max_items", maxItems, "executor", ff.executor)
+	log.Info("running", "station", id.Station.String(), "max_items", r.maxItems, "executor", ff.executor)
 	if err := runUntilStopped(a, log); err != nil {
 		if errors.Is(err, client.ErrRefused) {
 			return refused(stderr)
