@@ -326,7 +326,8 @@ func (c *lastCache) put(k lastKey, v lastVal) {
 	c.m[k] = v
 }
 
-var lastRounds = []int{50, 200, 750, 3000}
+// lastRounds are the sizes of the rounds of the walk that finds the last commits, each a Git process.
+func lastRounds() []int { return []int{50, 200, 750, 3000} }
 
 // addLast sets the last commit of each entry, from the cache or by walking the directory's history within the bounds.
 func (r reader) addLast(ctx context.Context, t *gitview.Tree, commit, dir string) {
@@ -367,7 +368,7 @@ func (r reader) lastCommits(ctx context.Context, commit, dir string, names []str
 	if pathspec == "" {
 		pathspec = "."
 	}
-	for _, round := range lastRounds {
+	for _, round := range lastRounds() {
 		if seen >= r.lim.LastWalk || len(found) == len(want) {
 			break
 		}
