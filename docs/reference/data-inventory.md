@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-91 tables and 864 columns.
+91 tables and 868 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 825 |
+| operational | 829 |
 | public | 4 |
 
 ## Tables
@@ -859,6 +859,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_items` | `created_at` | operational | clear | - | - | - |
 | `kernel.station_items` | `finished_at` | operational | clear | - | - | - |
 | `kernel.station_items` | `lost_notified_at` | operational | clear | - | - | - |
+| `kernel.station_items` | `begun_at` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `id` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `pool_id` | operational | clear | - | - | - |
@@ -951,6 +952,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | `created_at` | operational | clear | - | - | - |
 | `pipelines.flights` | `started_at` | operational | clear | - | - | when the first step began |
 | `pipelines.flights` | `finished_at` | operational | clear | - | - | - |
+| `pipelines.flights` | `ref_kind` | operational | clear | - | - | what the ref named when a Station read the definition: branch, tag or commit |
+| `pipelines.flights` | `cause` | operational | clear | - | - | a code that says why a Flight ended failed before any step ran, such as definition_invalid |
+| `pipelines.flights` | `problems` | operational | clear | - | - | the problems of a definition that could not be planned, a JSON array of at most one hundred, with line and column, holding no value of any secret |
 | `pipelines.org_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.org_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.org_counts` | `held` | operational | clear | - | - | the pipelines held, the trash included until each is removed for good |
