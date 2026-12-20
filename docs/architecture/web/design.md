@@ -50,7 +50,7 @@ The rules are written once, here. A rule is worth having only if something fails
 | WD-30 | Color is a token. No hexadecimal, `rgb`, `hsl` or named color outside `tokens.css`. No inline style, no `!important`. | gates `web-design`, `web-lint` |
 | WD-31 | One accent (`signal`) marks what can be acted on. Green is only for healthy or passed, red only for failed, amber only for waiting, hold or warning. | checklist |
 | WD-32 | Meaning is never carried by color alone: a word or an icon goes with it. | browser gate `web-e2e` (axe), checklist |
-| WD-33 | Text and controls meet WCAG 2.2 AA contrast in both themes. Dark and light are both first class. | browser gate `web-e2e` (axe, both themes) |
+| WD-33 | Text and controls meet the Web Content Accessibility Guidelines 2.2 contrast requirements at level AA in both themes. Dark and light are both first class. | browser gate `web-e2e` (axe, both themes) |
 
 ## Hierarchy and states
 
