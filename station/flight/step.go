@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+	"github.com/jk-magic-creations/launchway-kernel/station/client"
 	"github.com/jk-magic-creations/launchway-kernel/station/git"
 	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
 )
@@ -25,6 +26,8 @@ import (
 type StepHandler struct {
 	Git    Git
 	Caller CallerOf
+	// Backoff is the wait between tries of a report; nil doubles from a second to half a minute.
+	Backoff Backoff
 	// Workspaces is the directory the step's workspace is made in, named after the item; the inner handler uses the same one.
 	Workspaces string
 	inner      *agent.StepHandler
@@ -79,7 +82,7 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 	}
 	var work stepWork
 	if err = call(ctx, c, w.Item, "step", fenceBody{Fence: w.Fence}, &work); err != nil {
-		return agent.Result{}, fmt.Errorf("flight: reading the step work: %w", err)
+		return readFailed(err)
 	}
 	workspace := filepath.Join(h.Workspaces, w.Item.String())
 	// The workspace goes after the result is accepted, whether it was or not: a Station keeps no checkout of work it has finished with.
@@ -98,8 +101,10 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 		out = resultOf(inner, herr)
 	}
 	out.Fence = w.Fence
-	if err = call(ctx, c, w.Item, "step-result", out, nil); err != nil {
-		return agent.Result{Started: true}, fmt.Errorf("flight: reporting the step: %w", err)
+	if err = report(ctx, c, w.Item, "step-result", out, h.Backoff); err != nil {
+		// The generic finish does not take a module's item, so whatever the agent does next, it must not try it: a lost lease leaves the
+		// item to its lease, and a final answer of the server is its own decision.
+		return agent.Result{Started: true, Reported: ctx.Err() == nil}, fmt.Errorf("flight: reporting the step: %w", err)
 	}
 	return agent.Result{Outcome: out.Outcome, Code: out.Code, Reported: true, Digest: out.ImageDigest}, nil
 }
@@ -116,7 +121,10 @@ func (h *StepHandler) prepare(ctx context.Context, w agent.Work, work stepWork, 
 	if strings.TrimSpace(work.Run) == "" || work.Image.Ref == "" {
 		return agent.Step{}, stepCouldNotRun
 	}
-	run := secrets.Request{Repository: repositoryName(work.RepositoryURL)}
+	run := secrets.Request{Repository: repositoryName(work.RepositoryURL), Event: work.Event}
+	if work.RefKind == "branch" {
+		run.Branch = work.Ref
+	}
 	step := agent.Step{Image: work.Image.Ref, Commands: []string{work.Run}, Timeout: time.Duration(work.TimeoutSeconds) * time.Second}
 	for _, e := range work.Env {
 		if !envName.MatchString(e.Name) || strings.ContainsRune(e.Value, 0) {
@@ -206,4 +214,15 @@ func resultOf(r agent.Result, err error) stepResult {
 		out.Outcome, out.Code = outcomeFailed, stepOther
 	}
 	return out
+}
+
+// readFailed is the result of a read of the step that failed. A server that answered refused the read, so it knows what it decided and
+// nothing is written; one that could not be reached may not have heard it, and the item is handed back, which the server refuses if the
+// read did arrive and begun the step (the lease then ends it).
+func readFailed(err error) (agent.Result, error) {
+	var answer *client.Error
+	if errors.As(err, &answer) {
+		return agent.Result{Reported: true}, fmt.Errorf("flight: reading the step work: %w", err)
+	}
+	return agent.Result{Release: true}, fmt.Errorf("flight: reading the step work: %w", err)
 }

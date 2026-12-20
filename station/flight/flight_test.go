@@ -40,6 +40,8 @@ type fakeModule struct {
 	plan    string
 	step    string
 	failure map[string]error // the route part that fails, by its last segment
+	// sequence is the answers of a route part, one for each request in turn (nil is an answer that works); after it the part works.
+	sequence map[string][]error
 }
 
 func (f *fakeModule) Module(_ context.Context, method, tail string, body []byte) ([]byte, error) {
@@ -49,6 +51,12 @@ func (f *fakeModule) Module(_ context.Context, method, tail string, body []byte)
 	part := tail[strings.LastIndex(tail, "/")+1:]
 	if err := f.failure[part]; err != nil {
 		return nil, err
+	}
+	if seq := f.sequence[part]; len(seq) > 0 {
+		f.sequence[part] = seq[1:]
+		if seq[0] != nil {
+			return nil, seq[0]
+		}
 	}
 	switch part {
 	case "plan":
@@ -291,7 +299,12 @@ func newRig(t *testing.T, mutate func(*stepWork), run func(io.Writer, agent.Step
 
 func (r *rig) layer() *secrets.Layer {
 	r.t.Helper()
-	ceiling, err := secrets.NewCeiling([]secrets.Rule{{Stores: []string{"inline"}, Keys: []string{"*"}, Uses: []secrets.Use{secrets.UseEnv}}})
+	return r.layerFor(secrets.Rule{Stores: []string{"inline"}, Keys: []string{"*"}, Uses: []secrets.Use{secrets.UseEnv}})
+}
+
+func (r *rig) layerFor(rule secrets.Rule) *secrets.Layer {
+	r.t.Helper()
+	ceiling, err := secrets.NewCeiling([]secrets.Rule{rule})
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -487,5 +500,90 @@ func checkRun(t *testing.T, r *rig, w agent.Work) {
 	}
 	if _, serr := os.Stat(filepath.Join(r.dirs.ws, w.Item.String())); !errors.Is(serr, os.ErrNotExist) {
 		t.Fatalf("the workspace stays after the result: %v", serr)
+	}
+}
+
+// quick is a backoff that does not wait.
+func quick(int) time.Duration { return 0 }
+
+func TestAStepResultTheServerCouldNotTakeIsSentAgainUntilItIsTaken(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.h.Backoff = quick
+	r.m.sequence = map[string][]error{"step-result": {&client.Error{Status: http.StatusServiceUnavailable}, errors.New("connection reset"), nil}}
+	res, sent, err := r.handle(work(t, 1))
+	if err != nil || !res.Reported || sent.Outcome != "succeeded" {
+		t.Fatalf("%+v, %+v, %v", res, sent, err)
+	}
+	if got := r.m.parts(); len(got) != 4 || got[3] != "step-result" {
+		t.Fatalf("the calls were %v: want the read and three sends", got)
+	}
+}
+
+func TestAStepResultTheServerAnswersFinallyIsNotSentAgain(t *testing.T) {
+	for _, status := range []int{http.StatusConflict, http.StatusNotFound, http.StatusUnauthorized} {
+		r := newRig(t, nil, nil)
+		r.h.Backoff = quick
+		r.m.failure = map[string]error{"step-result": &client.Error{Status: status}}
+		res, err := r.h.Handle(t.Context(), work(t, 1))
+		if err == nil || len(r.m.parts()) != 2 || !res.Reported {
+			t.Errorf("%d: %+v, %v, calls %v: want one send, an error, and no generic finish", status, res, err, r.m.parts())
+		}
+	}
+}
+
+func TestAStepResultIsNotSentAgainOnceTheLeaseIsLost(t *testing.T) {
+	r := newRig(t, nil, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	r.h.Backoff = func(int) time.Duration { cancel(); return 0 }
+	r.m.failure = map[string]error{"step-result": &client.Error{Status: http.StatusServiceUnavailable}}
+	res, err := r.h.Handle(ctx, work(t, 1))
+	if err == nil || !res.Started || res.Reported || len(r.m.parts()) != 2 {
+		t.Fatalf("%+v, %v, calls %v: want the item left to its lease after one send", res, err, r.m.parts())
+	}
+}
+
+func TestAPlanResultIsSentAgainToo(t *testing.T) {
+	m := &fakeModule{plan: planJSON, sequence: map[string][]error{"plan-result": {&client.Error{Status: http.StatusBadGateway}, nil}}}
+	res, err := (&PlanHandler{Git: &fakeGit{}, Caller: callerOfModule(m), Backoff: quick}).Handle(t.Context(), work(t, 1))
+	if err != nil || !res.Reported || len(m.parts()) != 3 {
+		t.Fatalf("%+v, %v, calls %v", res, err, m.parts())
+	}
+}
+
+func TestAFailedReadOfTheStepIsHandedBackOnlyWhenTheServerMayNotHaveHeardIt(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.m.failure = map[string]error{"step": errors.New("connection reset")}
+	if res, err := r.h.Handle(t.Context(), work(t, 1)); err == nil || !res.Release || res.Started || res.Reported {
+		t.Errorf("a read that did not reach the server: %+v, %v", res, err)
+	}
+	r.m.failure = map[string]error{"step": &client.Error{Status: http.StatusConflict}}
+	if res, err := r.h.Handle(t.Context(), work(t, 1)); err == nil || res.Release || !res.Reported {
+		t.Errorf("a read the server refused: %+v, %v", res, err)
+	}
+}
+
+func TestACeilingRuleByBranchAndEventMatchesTheRunTheServerNamed(t *testing.T) {
+	rule := secrets.Rule{Stores: []string{"inline"}, Keys: []string{"*"}, Uses: []secrets.Use{secrets.UseEnv},
+		Repositories: []string{"acme/payments"}, Branches: []string{"main"}, Events: []string{secrets.EventPush}}
+	for name, c := range map[string]struct {
+		mutate func(*stepWork)
+		code   string
+	}{
+		"a push to main":        {func(w *stepWork) { w.Ref, w.RefKind, w.Event = "main", "branch", "push" }, "ok"},
+		"another branch":        {func(w *stepWork) { w.Ref, w.RefKind, w.Event = "dev", "branch", "push" }, "secret_unavailable"},
+		"a tag of that name":    {func(w *stepWork) { w.Ref, w.RefKind, w.Event = "main", "tag", "push" }, "secret_unavailable"},
+		"another event":         {func(w *stepWork) { w.Ref, w.RefKind, w.Event = "main", "branch", "manual" }, "secret_unavailable"},
+		"nothing said of a run": {func(*stepWork) {}, "secret_unavailable"},
+	} {
+		r := newRig(t, func(w *stepWork) {
+			w.Secrets = []secretWork{{Name: "DEPLOY_KEY", Store: "inline", Key: "deploy"}}
+			c.mutate(w)
+		}, nil)
+		w := work(t, 1)
+		w.Secrets = r.layerFor(rule)
+		_, sent, err := r.handle(w)
+		if err != nil || sent.Code != c.code {
+			t.Errorf("%s: %+v, %v; want %s", name, sent, err, c.code)
+		}
 	}
 }

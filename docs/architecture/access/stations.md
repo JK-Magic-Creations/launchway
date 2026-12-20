@@ -179,3 +179,14 @@ This version runs no work: it has no executor, so an item it claims is handed ba
 A unit of work that changes a walled table must record an entry, or the table must be declared bookkeeping. `kernel.station_seen` and `kernel.station_items` are declared, because a claim recorded in the ledger would write an entry for each claim of each Station, thousands a second. The declaration is for the whole table, so the queue's code records every write of it other than a claim and a renewal, and STN-27 pins that.
 
 `kernel.station_claim_assertions` is declared too, because the sweep removes its rows in a unit of work and a row of it records that a request was seen, not a change.
+
+## Isolation limits of a step's container (open items)
+
+The container executor runs a step with no privileges, but three limits are known and not yet closed. They are listed so that nobody reads the sandbox as stronger than it is.
+
+**SELinux labelling is turned off for the step's container** (`label=disable`), so the workspace can be read on a system that labels home directories. On a host where SELinux separates containers from each other and from the host, a step therefore gets none of that separation. The fix is to label the workspace for the container (a private label on the mount) and keep the separation on; it is planned, not built.
+
+**A step's container is on the runtime's bridge network, which can reach the Station's local network.** A step can open connections to any address the host can route to, including machines on the same LAN that the Station's own egress rules would refuse. The fix is a network of its own with the addresses of the local network blocked, or no network for steps that declare none; it is planned, not built.
+
+**A step's secrets are given to the container as environment variables, so they are visible to anyone who can inspect the container through the runtime's API** while the step runs, and to a process of the step that reads its own environment. The output is masked, but the environment is not. The fix is to hand secrets to the step through a file in memory that only the step's user reads, deleted when the step ends; it is planned, not built.
+

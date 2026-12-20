@@ -70,8 +70,13 @@ type stepWork struct {
 	RepositoryURL string         `json:"repository_url"`
 	Credential    *credentialRef `json:"credential,omitempty"`
 	Commit        string         `json:"commit"`
-	Checkout      checkoutWork   `json:"checkout"`
-	Image         struct {
+	// Ref and RefKind say what the Flight was started for, and Event what started it, when the module says so. A rule of the Station's
+	// ceiling limited by branch or event matches only a branch and an event it was told of.
+	Ref      string       `json:"ref,omitempty"`
+	RefKind  string       `json:"ref_kind,omitempty"`
+	Event    string       `json:"event,omitempty"`
+	Checkout checkoutWork `json:"checkout"`
+	Image    struct {
 		Ref    string `json:"ref"`
 		Digest string `json:"digest,omitempty"`
 	} `json:"image"`

@@ -777,3 +777,21 @@ func TestAnItemWhoseWorkBeganIsNotHandedBackWhenTheProgramStops(t *testing.T) {
 		}
 	}
 }
+
+func TestAHandlerThatFailedBeforeTheServerBeganTheWorkAsksForTheItemToBeHandedBack(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	srv := &fakeServer{script: [][]client.Item{{item(clk, "test.step")}}}
+	a := newAgent(t, srv, clk, Config{})
+	a.Register("test.step", handle(func(context.Context, Work) (Result, error) { return Result{Release: true}, errors.New("no answer") }))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := runAgent(ctx, a)
+	until(t, "the hand-back", func() bool { _, _, rel := srv.counts(); return rel == 1 })
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, f, _ := srv.counts(); f != 0 {
+		t.Fatalf("the item was finished %d times", f)
+	}
+}
