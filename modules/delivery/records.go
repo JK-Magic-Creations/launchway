@@ -25,9 +25,9 @@ const (
 	KindEnvironmentDeleted    entry.Kind = "delivery.environment_deleted"
 	KindEnvironmentsOrdered   entry.Kind = "delivery.environments_ordered"
 	KindProtectionChanged     entry.Kind = "delivery.protection_changed"
-	KindTierCreated           entry.Kind = "delivery.tier_created"
-	KindTierChanged           entry.Kind = "delivery.tier_changed"
-	KindTierDeleted           entry.Kind = "delivery.tier_deleted"
+	KindStageCreated          entry.Kind = "delivery.tier_created"
+	KindStageChanged          entry.Kind = "delivery.tier_changed"
+	KindStageDeleted          entry.Kind = "delivery.tier_deleted"
 	KindFreezeCreated         entry.Kind = "delivery.freeze_created"
 	KindFreezeLifted          entry.Kind = "delivery.freeze_lifted"
 )
@@ -35,7 +35,7 @@ const (
 // The kinds of target of the entries.
 const (
 	TargetEnvironment = "delivery.environment"
-	TargetTier        = "delivery.tier"
+	TargetStage       = "delivery.tier"
 	TargetFreeze      = "delivery.freeze"
 )
 
@@ -46,7 +46,7 @@ const SignalEnvironmentChanged = "delivery.environment_changed"
 // The settings of the module: its limits, which an Organization may be given its own value of.
 const (
 	SettingMaxEnvironments = "max_environments_per_org"
-	SettingMaxTiers        = "max_tiers_per_org"
+	SettingMaxStages       = "max_tiers_per_org"
 	SettingMaxFreezes      = "max_open_freezes_per_org"
 )
 
@@ -63,9 +63,9 @@ func kinds() []entry.Spec {
 		{Kind: KindEnvironmentsOrdered, Explain: "The order environments are promoted through was set.", Fields: []entry.Field{{Name: "count", Type: entry.FieldInt}}},
 		{Kind: KindProtectionChanged, Explain: "A protection setting of an environment was changed: its tier, change setting, approvals, self-approval, emergency rollback or window.",
 			Fields: []entry.Field{field, value("from"), value("to"), {Name: "weaker", Type: entry.FieldBool}}},
-		{Kind: KindTierCreated, Explain: "A tier was defined.", Fields: []entry.Field{value("key"), {Name: "production_like", Type: entry.FieldBool}}},
-		{Kind: KindTierChanged, Explain: "A tier was changed.", Fields: []entry.Field{value("key"), field, {Name: "weaker", Type: entry.FieldBool}}},
-		{Kind: KindTierDeleted, Explain: "A tier that no environment named was removed.", Fields: []entry.Field{value("key")}},
+		{Kind: KindStageCreated, Explain: "A tier was defined.", Fields: []entry.Field{value("key"), {Name: "production_like", Type: entry.FieldBool}}},
+		{Kind: KindStageChanged, Explain: "A tier was changed.", Fields: []entry.Field{value("key"), field, {Name: "weaker", Type: entry.FieldBool}}},
+		{Kind: KindStageDeleted, Explain: "A tier that no environment named was removed.", Fields: []entry.Field{value("key")}},
 		{Kind: KindFreezeCreated, Explain: "A freeze was set: no launch to the environment, or to any, in the period.",
 			Fields: []entry.Field{value("environment"), {Name: "starts_at", Type: entry.FieldTime}, {Name: "ends_at", Type: entry.FieldTime}}},
 		{Kind: KindFreezeLifted, Explain: "A freeze was lifted before its end.", Fields: []entry.Field{value("environment")}},
@@ -88,7 +88,7 @@ type Environment struct {
 	ID                uuid.UUID
 	Name              string
 	Description       string
-	Tier              string
+	Stage             string
 	Place             int
 	ChangeMode        string
 	Protected         *bool
@@ -104,7 +104,7 @@ type Environment struct {
 
 func fromRow(r deliverydb.DeliveryEnvironment) Environment {
 	e := Environment{
-		ID: r.ID, Name: r.Name, Description: r.Description, Tier: r.Tier, Place: int(r.Place), MinApprovals: int(r.MinApprovals),
+		ID: r.ID, Name: r.Name, Description: r.Description, Stage: r.Stage, Place: int(r.Place), MinApprovals: int(r.MinApprovals),
 		SelfApproval: r.SelfApproval, EmergencyRollback: r.EmergencyRollback, Archived: r.IsArchived, Version: r.Version,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
@@ -124,6 +124,9 @@ func fromRow(r deliverydb.DeliveryEnvironment) Environment {
 }
 
 func targetOf(kind string, id uuid.UUID) entry.Ref { return entry.Ref{Kind: kind, ID: id} }
+
+// int32Of is a number the module has bounded, as the column's type.
+func int32Of(n int) int32 { return int32(min(max(n, 0), 1<<30)) }
 
 func nullable(s string) *string {
 	if s == "" {
@@ -165,11 +168,11 @@ func (r *Records) lockQuota(ctx context.Context, u *work.Unit, q *deliverydb.Que
 
 // tierMeaning is whether a tier is production-like: the Organization's own tier of the key, else the built-in one. ok is false when
 // there is no such tier.
-func tierMeaning(ctx context.Context, q *deliverydb.Queries, org uuid.UUID, key string) (productionLike, ok bool, err error) {
-	row, err := q.TierByKey(ctx, deliverydb.TierByKeyParams{OrgID: org, Key: key})
+func stageMeaning(ctx context.Context, q *deliverydb.Queries, org uuid.UUID, key string) (productionLike, ok bool, err error) {
+	row, err := q.StageByKey(ctx, deliverydb.StageByKeyParams{OrgID: org, Key: key})
 	switch {
 	case err == nil:
-		return row.ProductionLike, true, nil
+		return row.IsProductionLike, true, nil
 	case !tenancy.IsNoRows(err):
 		return false, false, err
 	}
@@ -179,12 +182,12 @@ func tierMeaning(ctx context.Context, q *deliverydb.Queries, org uuid.UUID, key 
 	return false, false, nil
 }
 
-// NewEnvironment is what an environment is made with. An empty Tier is read from the name (TierOf). The change setting and
+// NewEnvironment is what an environment is made with. An empty Tier is read from the name (StageOf). The change setting and
 // protection follow the tier unless given.
 type NewEnvironment struct {
 	Name              string
 	Description       string
-	Tier              string
+	Stage             string
 	ChangeMode        string
 	Protected         *bool
 	MinApprovals      int
@@ -194,8 +197,8 @@ type NewEnvironment struct {
 }
 
 func (in *NewEnvironment) defaults() {
-	if in.Tier == "" {
-		in.Tier = TierOf(in.Name)
+	if in.Stage == "" {
+		in.Stage = StageOf(in.Name)
 	}
 	if in.MinApprovals == 0 {
 		in.MinApprovals = 1
@@ -234,15 +237,15 @@ func validSettings(mode string, approvals int, self, emergency string) error {
 // at a time, so the limit is never passed by two at once.
 func (r *Records) Create(ctx context.Context, u *work.Unit, in NewEnvironment) (Environment, error) {
 	in.defaults()
-	if err := firstError(validName(in.Name), validDescription(in.Description), validTierKey(in.Tier),
+	if err := firstError(validName(in.Name), validDescription(in.Description), validStageKey(in.Stage),
 		validSettings(in.ChangeMode, in.MinApprovals, in.SelfApproval, in.EmergencyRollback), in.Window.Check()); err != nil {
 		return Environment{}, err
 	}
 	q, org := deliverydb.New(u.Tx()), u.Organization()
-	if _, ok, err := tierMeaning(ctx, q, org, in.Tier); err != nil {
+	if _, ok, err := stageMeaning(ctx, q, org, in.Stage); err != nil {
 		return Environment{}, err
 	} else if !ok {
-		return Environment{}, refuse(ErrInvalid, fmt.Sprintf("there is no tier %q: define it, or use dev, test, staging or production", in.Tier))
+		return Environment{}, refuse(ErrInvalid, fmt.Sprintf("there is no tier %q: define it, or use dev, test, staging or production", in.Stage))
 	}
 	if _, err := q.EnvironmentByKey(ctx, deliverydb.EnvironmentByKeyParams{OrgID: org, NameKey: nameKey(in.Name)}); err == nil {
 		return Environment{}, refuse(ErrTaken, fmt.Sprintf("another environment is named %q", in.Name))
@@ -287,8 +290,8 @@ func (r *Records) insert(ctx context.Context, u *work.Unit, q *deliverydb.Querie
 		return Environment{}, err
 	}
 	row, err := q.CreateEnvironment(ctx, deliverydb.CreateEnvironmentParams{
-		OrgID: org, ID: id, Name: in.Name, NameKey: nameKey(in.Name), Description: in.Description, Tier: in.Tier, Place: place,
-		ChangeMode: nullable(in.ChangeMode), Protection: protectionText(in.Protected), MinApprovals: int32(in.MinApprovals),
+		OrgID: org, ID: id, Name: in.Name, NameKey: nameKey(in.Name), Description: in.Description, Stage: in.Stage, Place: place,
+		ChangeMode: nullable(in.ChangeMode), Protection: protectionText(in.Protected), MinApprovals: int32Of(in.MinApprovals),
 		SelfApproval: in.SelfApproval, EmergencyRollback: in.EmergencyRollback, WindowSpec: spec,
 	})
 	if err != nil {
@@ -298,7 +301,7 @@ func (r *Records) insert(ctx context.Context, u *work.Unit, q *deliverydb.Querie
 		return Environment{}, err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindEnvironmentCreated, Target: targetOf(TargetEnvironment, id),
-		Facts: map[string]any{"name": in.Name, "tier": in.Tier}}); err != nil {
+		Facts: map[string]any{"name": in.Name, "tier": in.Stage}}); err != nil {
 		return Environment{}, err
 	}
 	return fromRow(row), r.notify(ctx, u, in.Name, "created")
@@ -306,13 +309,13 @@ func (r *Records) insert(ctx context.Context, u *work.Unit, q *deliverydb.Querie
 
 // Ensure finds the environment of a name, or makes it with the tier read from its name when there is none. created says it was made.
 // A caller that may only read does not call it: making an environment is the caller's to do.
-func (r *Records) Ensure(ctx context.Context, u *work.Unit, name, tier string) (e Environment, created bool, err error) {
+func (r *Records) Ensure(ctx context.Context, u *work.Unit, name, stage string) (e Environment, created bool, err error) {
 	if found, ferr := r.Find(ctx, u, name); ferr == nil {
 		return found, false, nil
 	} else if !isNotFound(ferr) {
 		return Environment{}, false, ferr
 	}
-	e, err = r.Create(ctx, u, NewEnvironment{Name: name, Tier: tier})
+	e, err = r.Create(ctx, u, NewEnvironment{Name: name, Stage: stage})
 	return e, err == nil, err
 }
 
@@ -349,7 +352,7 @@ func (*Records) List(ctx context.Context, u *work.Unit, afterPlace int32, afterK
 
 // Meaning is whether the environment's tier is production-like.
 func (*Records) Meaning(ctx context.Context, u *work.Unit, e Environment) (bool, error) {
-	pl, ok, err := tierMeaning(ctx, deliverydb.New(u.Tx()), u.Organization(), e.Tier)
+	pl, ok, err := stageMeaning(ctx, deliverydb.New(u.Tx()), u.Organization(), e.Stage)
 	if err != nil {
 		return false, err
 	}
@@ -378,8 +381,8 @@ func save(ctx context.Context, q *deliverydb.Queries, org uuid.UUID, version int
 		return Environment{}, err
 	}
 	row, err := q.UpdateEnvironment(ctx, deliverydb.UpdateEnvironmentParams{
-		OrgID: org, ID: e.ID, Version: version, Description: e.Description, Tier: e.Tier, ChangeMode: nullable(e.ChangeMode),
-		Protection: protectionText(e.Protected), MinApprovals: int32(e.MinApprovals),
+		OrgID: org, ID: e.ID, Version: version, Description: e.Description, Stage: e.Stage, ChangeMode: nullable(e.ChangeMode),
+		Protection: protectionText(e.Protected), MinApprovals: int32Of(e.MinApprovals),
 		SelfApproval: e.SelfApproval, EmergencyRollback: e.EmergencyRollback, WindowSpec: spec, IsArchived: e.Archived,
 	})
 	if tenancy.IsNoRows(err) {
@@ -470,7 +473,7 @@ func (r *Records) Order(ctx context.Context, u *work.Unit, names []string) error
 	if err != nil {
 		return err
 	}
-	all, err := q.AllEnvironments(ctx, deliverydb.AllEnvironmentsParams{OrgID: org, Most: int32(min(most, 100000))})
+	all, err := q.AllEnvironments(ctx, deliverydb.AllEnvironmentsParams{OrgID: org, Most: int32Of(int(min(most, 100000)))})
 	if err != nil {
 		return err
 	}
@@ -491,7 +494,7 @@ func (r *Records) Order(ctx context.Context, u *work.Unit, names []string) error
 		if int(e.Place) == place {
 			continue
 		}
-		if _, err = q.SetPlace(ctx, deliverydb.SetPlaceParams{OrgID: org, ID: e.ID, Place: int32(place)}); err != nil {
+		if _, err = q.SetPlace(ctx, deliverydb.SetPlaceParams{OrgID: org, ID: e.ID, Place: int32Of(place)}); err != nil {
 			return err
 		}
 	}
@@ -504,7 +507,7 @@ func (r *Records) Order(ctx context.Context, u *work.Unit, names []string) error
 func parseUUID(s string) (uuid.UUID, error) { return uuid.Parse(s) }
 
 // environmentNames reads the names of the environments the freezes name, by id.
-func (h *handlers) environmentNames(ctx context.Context, call *api.OrgCall, fs []Freeze) (map[uuid.UUID]string, error) {
+func environmentNames(ctx context.Context, call *api.OrgCall, fs []Freeze) (map[uuid.UUID]string, error) {
 	out := map[uuid.UUID]string{}
 	q, org := deliverydb.New(call.Unit.Tx()), call.Unit.Organization()
 	for _, f := range fs {

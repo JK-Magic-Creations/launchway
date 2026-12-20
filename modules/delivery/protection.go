@@ -15,16 +15,16 @@ import (
 
 // The values of the protection settings that follow the tier.
 const (
-	FollowTier = "tier"
-	Protected  = "protected"
-	Open       = "open"
+	FollowStage = "tier"
+	Protected   = "protected"
+	Open        = "open"
 )
 
 // ProtectionChange is a change of the protection settings of an environment: each field that is not nil is the new value.
 // ChangeMode is none, record, required or "tier" (follow the tier). Protection is "protected", "open" or "tier". A Window that is a
 // pointer to a nil Window removes the window.
 type ProtectionChange struct {
-	Tier              *string
+	Stage             *string
 	ChangeMode        *string
 	Protection        *string
 	MinApprovals      *int
@@ -44,7 +44,7 @@ func (r *Records) Protect(ctx context.Context, u *work.Unit, id uuid.UUID, versi
 	}
 	cur := fromRow(row)
 	meaning := func(key string) (bool, error) {
-		pl, ok, merr := tierMeaning(ctx, q, org, key)
+		pl, ok, merr := stageMeaning(ctx, q, org, key)
 		if merr == nil && !ok {
 			return false, refuse(ErrInvalid, fmt.Sprintf("there is no tier %q: define it, or use dev, test, staging or production", key))
 		}
@@ -79,77 +79,123 @@ type fieldChange struct {
 	weaker          bool
 }
 
+// protector applies a ProtectionChange to an environment field by field and keeps the changes it makes.
+type protector struct {
+	e   Environment
+	out []fieldChange
+}
+
+func (p *protector) add(field, from, to string, weaker bool) {
+	if from != to {
+		p.out = append(p.out, fieldChange{field, from, to, weaker})
+	}
+}
+
 // applyProtection checks a change against an environment and returns the environment as it would be and the changes it makes.
 // meaning says whether a tier is production-like, and fails for a tier that does not exist. Whether a change of the change setting or
 // of protection weakens what applies is read from the settings that apply before and after, so that leaving the tier to follow, or
 // moving to a tier that is not production-like, is told apart from a change that keeps what applies.
 func applyProtection(e Environment, c ProtectionChange, meaning func(string) (bool, error)) (Environment, []fieldChange, error) {
-	before := e
-	var out []fieldChange
-	add := func(field, from, to string, weaker bool) {
-		if from != to {
-			out = append(out, fieldChange{field, from, to, weaker})
-		}
-	}
-	if c.Tier != nil && *c.Tier != e.Tier {
-		if err := validTierKey(*c.Tier); err != nil {
-			return e, nil, err
-		}
-		was, err := meaning(e.Tier)
+	p := &protector{e: e}
+	for _, err := range []error{p.stage(c.Stage, meaning), p.changeMode(c.ChangeMode), p.protection(c.Protection)} {
 		if err != nil {
 			return e, nil, err
 		}
-		now, err := meaning(*c.Tier)
-		if err != nil {
-			return e, nil, err
-		}
-		add("tier", e.Tier, *c.Tier, was && !now)
-		e.Tier = *c.Tier
 	}
-	if c.ChangeMode != nil {
-		mode := *c.ChangeMode
-		if mode == FollowTier {
-			mode = ""
-		}
-		add("change", orTier(e.ChangeMode), orTier(mode), false)
-		e.ChangeMode = mode
+	p.approvals(c.MinApprovals)
+	p.selfApproval(c.SelfApproval)
+	p.emergencyRollback(c.EmergencyRollback)
+	p.window(c.Window)
+	out, err := weakenedSettings(e, p.e, p.out, meaning)
+	return p.e, out, err
+}
+
+func (p *protector) stage(key *string, meaning func(string) (bool, error)) error {
+	if key == nil || *key == p.e.Stage {
+		return nil
 	}
-	if c.Protection != nil {
-		p, err := protectionOf(*c.Protection)
-		if err != nil {
-			return e, nil, err
-		}
-		add("protection", protectionText(e.Protected), protectionText(p), false)
-		e.Protected = p
+	if err := validStageKey(*key); err != nil {
+		return err
 	}
-	if c.MinApprovals != nil {
-		add("approvals", strconv.Itoa(e.MinApprovals), strconv.Itoa(*c.MinApprovals), *c.MinApprovals < e.MinApprovals)
-		e.MinApprovals = *c.MinApprovals
+	was, err := meaning(p.e.Stage)
+	if err != nil {
+		return err
 	}
-	if c.SelfApproval != nil {
-		add("self_approval", e.SelfApproval, *c.SelfApproval, *c.SelfApproval == Allow && e.SelfApproval != Allow)
-		e.SelfApproval = *c.SelfApproval
+	now, err := meaning(*key)
+	if err != nil {
+		return err
 	}
-	if c.EmergencyRollback != nil {
-		add("emergency_rollback", e.EmergencyRollback, *c.EmergencyRollback, *c.EmergencyRollback == Allow && e.EmergencyRollback != Allow)
-		e.EmergencyRollback = *c.EmergencyRollback
+	p.add("tier", p.e.Stage, *key, was && !now)
+	p.e.Stage = *key
+	return nil
+}
+
+func (p *protector) changeMode(mode *string) error {
+	if mode == nil {
+		return nil
 	}
-	if c.Window != nil {
-		was, now := windowText(e.Window), windowText(*c.Window)
-		add("window", was, now, *c.Window == nil || (e.Window != nil && now != was))
-		e.Window = *c.Window
+	m := *mode
+	if m == FollowStage {
+		m = ""
 	}
-	out, err := weakenedSettings(before, e, out, meaning)
-	return e, out, err
+	p.add("change", orStage(p.e.ChangeMode), orStage(m), false)
+	p.e.ChangeMode = m
+	return nil
+}
+
+func (p *protector) protection(text *string) error {
+	if text == nil {
+		return nil
+	}
+	prot, err := protectionOf(*text)
+	if err != nil {
+		return err
+	}
+	p.add("protection", protectionText(p.e.Protected), protectionText(prot), false)
+	p.e.Protected = prot
+	return nil
+}
+
+func (p *protector) approvals(n *int) {
+	if n == nil {
+		return
+	}
+	p.add("approvals", strconv.Itoa(p.e.MinApprovals), strconv.Itoa(*n), *n < p.e.MinApprovals)
+	p.e.MinApprovals = *n
+}
+
+func (p *protector) selfApproval(v *string) {
+	if v == nil {
+		return
+	}
+	p.add("self_approval", p.e.SelfApproval, *v, *v == Allow && p.e.SelfApproval != Allow)
+	p.e.SelfApproval = *v
+}
+
+func (p *protector) emergencyRollback(v *string) {
+	if v == nil {
+		return
+	}
+	p.add("emergency_rollback", p.e.EmergencyRollback, *v, *v == Allow && p.e.EmergencyRollback != Allow)
+	p.e.EmergencyRollback = *v
+}
+
+func (p *protector) window(w **Window) {
+	if w == nil {
+		return
+	}
+	was, now := windowText(p.e.Window), windowText(*w)
+	p.add("window", was, now, *w == nil || (p.e.Window != nil && now != was))
+	p.e.Window = *w
 }
 
 // weakenedSettings marks the changes of the change setting and of protection that lower what applies to the environment.
 func weakenedSettings(before, after Environment, changes []fieldChange, meaning func(string) (bool, error)) ([]fieldChange, error) {
-	was, err := meaning(before.Tier)
+	was, err := meaning(before.Stage)
 	if err != nil {
 		return nil, err
 	}
-	now, err := meaning(after.Tier)
+	now, err := meaning(after.Stage)
 	if err != nil {
 		return nil, err
 	}
@@ -165,9 +211,9 @@ func weakenedSettings(before, after Environment, changes []fieldChange, meaning 
 	return changes, nil
 }
 
-func orTier(s string) string {
+func orStage(s string) string {
 	if s == "" {
-		return FollowTier
+		return FollowStage
 	}
 	return s
 }
@@ -185,7 +231,7 @@ func modeRank(m string) int {
 
 func protectionOf(s string) (*bool, error) {
 	switch s {
-	case FollowTier:
+	case FollowStage:
 		return nil, nil
 	case Protected:
 		t := true
@@ -200,7 +246,7 @@ func protectionOf(s string) (*bool, error) {
 func protectionText(p *bool) string {
 	switch {
 	case p == nil:
-		return FollowTier
+		return FollowStage
 	case *p:
 		return Protected
 	}

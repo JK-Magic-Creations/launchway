@@ -61,12 +61,12 @@ func TestProtectionChangesAreRecordedWithWhatTheyWeaken(t *testing.T) {
 		{delivery.ProtectionChange{EmergencyRollback: ptr(delivery.RequireApproval)}, "emergency_rollback", "allow", "require_approval", false},
 		{delivery.ProtectionChange{ChangeMode: ptr(delivery.ModeRecord)}, "change", "tier", "record", true},
 		{delivery.ProtectionChange{ChangeMode: ptr(delivery.ModeRequired)}, "change", "record", "required", false},
-		{delivery.ProtectionChange{ChangeMode: ptr(delivery.FollowTier)}, "change", "required", "tier", false},
+		{delivery.ProtectionChange{ChangeMode: ptr(delivery.FollowStage)}, "change", "required", "tier", false},
 		{delivery.ProtectionChange{Protection: ptr(delivery.Open)}, "protection", "tier", "open", true},
 		{delivery.ProtectionChange{Protection: ptr(delivery.Protected)}, "protection", "open", "protected", false},
-		{delivery.ProtectionChange{Protection: ptr(delivery.FollowTier)}, "protection", "protected", "tier", false},
-		{delivery.ProtectionChange{Tier: ptr("staging")}, "tier", "production", "staging", true},
-		{delivery.ProtectionChange{Tier: ptr("production")}, "tier", "staging", "production", false},
+		{delivery.ProtectionChange{Protection: ptr(delivery.FollowStage)}, "protection", "protected", "tier", false},
+		{delivery.ProtectionChange{Stage: ptr("staging")}, "tier", "production", "staging", true},
+		{delivery.ProtectionChange{Stage: ptr("production")}, "tier", "staging", "production", false},
 		{delivery.ProtectionChange{Window: ptr(&delivery.Window{From: "09:00", To: "16:00"})}, "window", "none", `{"from":"09:00","to":"16:00"}`, false},
 		{delivery.ProtectionChange{Window: ptr(&delivery.Window{From: "08:00", To: "17:00"})}, "window", `{"from":"09:00","to":"16:00"}`, `{"from":"08:00","to":"17:00"}`, true},
 		{delivery.ProtectionChange{Window: ptr((*delivery.Window)(nil))}, "window", `{"from":"08:00","to":"17:00"}`, "none", true},
@@ -90,8 +90,8 @@ func TestProtectionRefusesWhatCannotWorkAndChangesNothingForANoOp(t *testing.T) 
 	w := newWorld(t)
 	e := w.mustCreate(t, w.a, "prod")
 	for name, c := range map[string]delivery.ProtectionChange{
-		"a tier that is not defined": {Tier: ptr("uat")},
-		"a bad tier key":             {Tier: ptr("Not A Key")},
+		"a tier that is not defined": {Stage: ptr("uat")},
+		"a bad tier key":             {Stage: ptr("Not A Key")},
 		"a bad change setting":       {ChangeMode: ptr("always")},
 		"a bad protection":           {Protection: ptr("maybe")},
 		"approvals past the limit":   {MinApprovals: ptr(11)},
@@ -110,7 +110,7 @@ func TestProtectionRefusesWhatCannotWorkAndChangesNothingForANoOp(t *testing.T) 
 	if _, err := w.protect(t, w.a, uuid.New(), 1, delivery.ProtectionChange{MinApprovals: ptr(2)}); !errors.Is(err, delivery.ErrNotFound) {
 		t.Errorf("an unknown id: %v", err)
 	}
-	same, err := w.protect(t, w.a, e.ID, e.Version, delivery.ProtectionChange{MinApprovals: ptr(1), SelfApproval: ptr(delivery.Inherit), Tier: ptr("production")})
+	same, err := w.protect(t, w.a, e.ID, e.Version, delivery.ProtectionChange{MinApprovals: ptr(1), SelfApproval: ptr(delivery.Inherit), Stage: ptr("production")})
 	if err != nil || same.Version != e.Version || len(w.protections(t)) != 0 {
 		t.Errorf("a change to what it already is: %+v %v %v", same, err, w.protections(t))
 	}
@@ -122,7 +122,7 @@ func TestProtectionRefusesWhatCannotWorkAndChangesNothingForANoOp(t *testing.T) 
 	}
 }
 
-func TestATierMeaningIsWhatRulesKeyOn(t *testing.T) {
+func TestAStageMeaningIsWhatRulesKeyOn(t *testing.T) {
 	w := newWorld(t)
 	prod := w.mustCreate(t, w.a, "prod")
 	meaning := func(e delivery.Environment) bool {
@@ -143,7 +143,7 @@ func TestATierMeaningIsWhatRulesKeyOn(t *testing.T) {
 	}
 	// The Organization's own tier of the key replaces the meaning, and an environment follows it.
 	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
-		_, err := w.r.CreateTier(ctx, u, "production", "Production", false)
+		_, err := w.r.CreateStage(ctx, u, "production", "Production", false)
 		return err
 	}); err != nil {
 		t.Fatal(err)

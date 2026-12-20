@@ -31,7 +31,7 @@ type EnvironmentBody struct {
 	ID                string        `json:"id"`
 	Name              string        `json:"name"`
 	Description       string        `json:"description"`
-	Tier              string        `json:"tier"`
+	Stage             string        `json:"tier"`
 	Order             int           `json:"order"`
 	Change            string        `json:"change"`
 	Protection        string        `json:"protection"`
@@ -55,7 +55,7 @@ type EnvironmentPage struct {
 type NewEnvironmentBody struct {
 	Name              string  `json:"name"`
 	Description       string  `json:"description,omitempty"`
-	Tier              string  `json:"tier,omitempty"`
+	Stage             string  `json:"tier,omitempty"`
 	Change            string  `json:"change,omitempty"`
 	Protection        string  `json:"protection,omitempty"`
 	MinApprovals      int     `json:"min_approvals,omitempty"`
@@ -66,8 +66,8 @@ type NewEnvironmentBody struct {
 
 // EnsureBody is the body of deliveryEnsureEnvironment.
 type EnsureBody struct {
-	Name string `json:"name"`
-	Tier string `json:"tier,omitempty"`
+	Name  string `json:"name"`
+	Stage string `json:"tier,omitempty"`
 }
 
 // ChangeBody is the body of deliveryUpdateEnvironment.
@@ -77,7 +77,7 @@ type ChangeBody struct {
 
 // ProtectionBody is the body of deliveryProtectEnvironment. RemoveWindow removes the window.
 type ProtectionBody struct {
-	Tier              *string `json:"tier,omitempty"`
+	Stage             *string `json:"tier,omitempty"`
 	Change            *string `json:"change,omitempty"`
 	Protection        *string `json:"protection,omitempty"`
 	MinApprovals      *int    `json:"min_approvals,omitempty"`
@@ -131,8 +131,8 @@ type NewFreezeBody struct {
 	EndsAt      time.Time `json:"ends_at"`
 }
 
-// TierBody is a tier as the API shows it.
-type TierBody struct {
+// StageBody is a tier as the API shows it.
+type StageBody struct {
 	Key            string    `json:"key"`
 	Label          string    `json:"label"`
 	ProductionLike bool      `json:"production_like"`
@@ -141,22 +141,22 @@ type TierBody struct {
 	UpdatedAt      time.Time `json:"updated_at,omitzero"`
 }
 
-// TierPage is a page of the tiers the Organization defined, with the built-in tiers it has not replaced.
-type TierPage struct {
-	Items      []TierBody `json:"items"`
-	BuiltIn    []TierBody `json:"built_in"`
-	NextCursor *string    `json:"next_cursor,omitempty"`
+// StagePage is a page of the tiers the Organization defined, with the built-in tiers it has not replaced.
+type StagePage struct {
+	Items      []StageBody `json:"items"`
+	BuiltIn    []StageBody `json:"built_in"`
+	NextCursor *string     `json:"next_cursor,omitempty"`
 }
 
-// NewTierBody is the body of deliveryCreateTier.
-type NewTierBody struct {
+// NewStageBody is the body of deliveryCreateTier.
+type NewStageBody struct {
 	Key            string `json:"key"`
 	Label          string `json:"label"`
 	ProductionLike bool   `json:"production_like"`
 }
 
-// TierChangeBody is the body of deliveryUpdateTier.
-type TierChangeBody struct {
+// StageChangeBody is the body of deliveryUpdateTier.
+type StageChangeBody struct {
 	Label          *string `json:"label,omitempty"`
 	ProductionLike *bool   `json:"production_like,omitempty"`
 }
@@ -176,11 +176,11 @@ type AdmissionBody struct {
 
 func etagOf(e Environment) string { return api.ETagOf(e.ID.String(), strconv.FormatInt(e.Version, 10)) }
 
-func tierETag(t Tier) string { return api.ETagOf(t.ID.String(), strconv.FormatInt(t.Version, 10)) }
+func stageETag(t Stage) string { return api.ETagOf(t.ID.String(), strconv.FormatInt(t.Version, 10)) }
 
 func bodyOf(e Environment, eff Effective) EnvironmentBody {
 	return EnvironmentBody{
-		ID: e.ID.String(), Name: e.Name, Description: e.Description, Tier: e.Tier, Order: e.Place, Change: orTier(e.ChangeMode),
+		ID: e.ID.String(), Name: e.Name, Description: e.Description, Stage: e.Stage, Order: e.Place, Change: orStage(e.ChangeMode),
 		Protection: protectionText(e.Protected), MinApprovals: e.MinApprovals, SelfApproval: e.SelfApproval, EmergencyRollback: e.EmergencyRollback,
 		Window: e.Window, Archived: e.Archived, CreatedAt: e.CreatedAt.UTC(), UpdatedAt: e.UpdatedAt.UTC(),
 		Effective: EffectiveBody{ProductionLike: eff.ProductionLike, Change: eff.ChangeMode, ChangeInherited: eff.ChangeInherited,
@@ -276,9 +276,9 @@ func (h *handlers) listEnvironments(ctx context.Context, call *api.OrgCall, _ ap
 }
 
 func (h *handlers) createEnvironment(ctx context.Context, call *api.OrgCall, in NewEnvironmentBody) (EnvironmentBody, error) {
-	n := NewEnvironment{Name: in.Name, Description: in.Description, Tier: in.Tier, ChangeMode: in.Change, MinApprovals: in.MinApprovals,
+	n := NewEnvironment{Name: in.Name, Description: in.Description, Stage: in.Stage, ChangeMode: in.Change, MinApprovals: in.MinApprovals,
 		SelfApproval: in.SelfApproval, EmergencyRollback: in.EmergencyRollback, Window: in.Window}
-	if in.Change == FollowTier {
+	if in.Change == FollowStage {
 		n.ChangeMode = ""
 	}
 	if in.Protection != "" {
@@ -299,7 +299,7 @@ func (h *handlers) createEnvironment(ctx context.Context, call *api.OrgCall, in 
 }
 
 func (h *handlers) ensureEnvironment(ctx context.Context, call *api.OrgCall, in EnsureBody) (EnvironmentBody, error) {
-	e, created, err := h.Ensure(ctx, call.Unit, in.Name, in.Tier)
+	e, created, err := h.Ensure(ctx, call.Unit, in.Name, in.Stage)
 	if err != nil {
 		return EnvironmentBody{}, problem(err)
 	}
@@ -361,7 +361,7 @@ func (h *handlers) protectEnvironment(ctx context.Context, call *api.OrgCall, in
 	if err != nil {
 		return EnvironmentBody{}, err
 	}
-	c := ProtectionChange{Tier: in.Tier, ChangeMode: in.Change, Protection: in.Protection, MinApprovals: in.MinApprovals,
+	c := ProtectionChange{Stage: in.Stage, ChangeMode: in.Change, Protection: in.Protection, MinApprovals: in.MinApprovals,
 		SelfApproval: in.SelfApproval, EmergencyRollback: in.EmergencyRollback}
 	switch {
 	case in.RemoveWindow && in.Window != nil:
@@ -396,7 +396,7 @@ func (h *handlers) orderEnvironments(ctx context.Context, call *api.OrgCall, in 
 	if err := h.Order(ctx, call.Unit, in.Names); err != nil {
 		return OrderBodyOut{}, problem(err)
 	}
-	return OrderBodyOut{Names: in.Names}, nil
+	return OrderBodyOut(in), nil
 }
 
 func (h *handlers) checkEnvironment(ctx context.Context, call *api.OrgCall, _ api.None) (AdmissionBody, error) {

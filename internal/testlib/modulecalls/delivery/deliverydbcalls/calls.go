@@ -12,38 +12,38 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/delivery/deliverydb.
 func Calls() call.Table[deliverydb.Queries] {
 	return call.Table[deliverydb.Queries]{
-		Names: []string{"AllEnvironments", "CountEnvironments", "CountEnvironmentsOfTier", "CountOpenFreezes", "CountTiers", "CreateEnvironment", "CreateFreeze", "CreateTier", "DeleteEnvironment", "DeleteTier", "EnvironmentByID", "EnvironmentByKey", "EraseEnvironments", "EraseFreezes", "EraseQuotaLocks", "EraseTiers", "FreezesInForce", "LiftFreeze", "ListEnvironments", "ListFreezes", "ListTiers", "LockEnvironment", "LockFreeze", "LockQuota", "LockTier", "NextPlace", "SetPlace", "TierByKey", "UpdateEnvironment", "UpdateTier"},
+		Names: []string{"AllEnvironments", "CountEnvironments", "CountEnvironmentsOfStage", "CountOpenFreezes", "CountStages", "CreateEnvironment", "CreateFreeze", "CreateStage", "DeleteEnvironment", "DeleteStage", "EnvironmentByID", "EnvironmentByKey", "EraseEnvironments", "EraseFreezes", "EraseQuotaLocks", "EraseStages", "FreezesInForce", "LiftFreeze", "ListEnvironments", "ListFreezes", "ListStages", "LockEnvironment", "LockFreeze", "LockQuota", "LockStage", "NextPlace", "SetPlace", "StageByKey", "UpdateEnvironment", "UpdateStage"},
 		Calls: []call.Call[deliverydb.Queries]{
 			{Name: "AllEnvironments", Run: runAllEnvironments},
 			{Name: "CountEnvironments", Run: runCountEnvironments},
-			{Name: "CountEnvironmentsOfTier", Run: runCountEnvironmentsOfTier},
+			{Name: "CountEnvironmentsOfStage", Run: runCountEnvironmentsOfStage},
 			{Name: "CountOpenFreezes", Run: runCountOpenFreezes},
-			{Name: "CountTiers", Run: runCountTiers},
+			{Name: "CountStages", Run: runCountStages},
 			{Name: "CreateEnvironment", Run: runCreateEnvironment},
 			{Name: "CreateFreeze", Run: runCreateFreeze},
-			{Name: "CreateTier", Run: runCreateTier},
+			{Name: "CreateStage", Run: runCreateStage},
 			{Name: "DeleteEnvironment", Run: runDeleteEnvironment},
-			{Name: "DeleteTier", Run: runDeleteTier},
+			{Name: "DeleteStage", Run: runDeleteStage},
 			{Name: "EnvironmentByID", Run: runEnvironmentByID},
 			{Name: "EnvironmentByKey", Run: runEnvironmentByKey},
 			{Name: "EraseEnvironments", Run: runEraseEnvironments},
 			{Name: "EraseFreezes", Run: runEraseFreezes},
 			{Name: "EraseQuotaLocks", Run: runEraseQuotaLocks},
-			{Name: "EraseTiers", Run: runEraseTiers},
+			{Name: "EraseStages", Run: runEraseStages},
 			{Name: "FreezesInForce", Run: runFreezesInForce},
 			{Name: "LiftFreeze", Run: runLiftFreeze},
 			{Name: "ListEnvironments", Run: runListEnvironments},
 			{Name: "ListFreezes", Run: runListFreezes, Unsupported: []string{"deliverydb.ListFreezesParams"}},
-			{Name: "ListTiers", Run: runListTiers},
+			{Name: "ListStages", Run: runListStages},
 			{Name: "LockEnvironment", Run: runLockEnvironment},
 			{Name: "LockFreeze", Run: runLockFreeze},
 			{Name: "LockQuota", Run: runLockQuota},
-			{Name: "LockTier", Run: runLockTier},
+			{Name: "LockStage", Run: runLockStage},
 			{Name: "NextPlace", Run: runNextPlace},
 			{Name: "SetPlace", Run: runSetPlace},
-			{Name: "TierByKey", Run: runTierByKey},
+			{Name: "StageByKey", Run: runStageByKey},
 			{Name: "UpdateEnvironment", Run: runUpdateEnvironment},
-			{Name: "UpdateTier", Run: runUpdateTier},
+			{Name: "UpdateStage", Run: runUpdateStage},
 		},
 	}
 }
@@ -70,12 +70,12 @@ func runCountEnvironments(ctx context.Context, qr *deliverydb.Queries, v call.Va
 	return out
 }
 
-func runCountEnvironmentsOfTier(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runCountEnvironmentsOfStage(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := makedeliverydbCountEnvironmentsOfTierParams(v)
-	call.Tune(tune, "CountEnvironmentsOfTier", &a1)
-	collectdeliverydbCountEnvironmentsOfTierParams(&out.Given, a1)
-	r0, err := qr.CountEnvironmentsOfTier(ctx, a1)
+	a1 := makedeliverydbCountEnvironmentsOfStageParams(v)
+	call.Tune(tune, "CountEnvironmentsOfStage", &a1)
+	collectdeliverydbCountEnvironmentsOfStageParams(&out.Given, a1)
+	r0, err := qr.CountEnvironmentsOfStage(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out
@@ -92,12 +92,12 @@ func runCountOpenFreezes(ctx context.Context, qr *deliverydb.Queries, v call.Val
 	return out
 }
 
-func runCountTiers(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runCountStages(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := v.ID()
-	call.Tune(tune, "CountTiers", &a1)
+	call.Tune(tune, "CountStages", &a1)
 	call.ID(&out.Given, a1)
-	r0, err := qr.CountTiers(ctx, a1)
+	r0, err := qr.CountStages(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out
@@ -125,14 +125,14 @@ func runCreateFreeze(ctx context.Context, qr *deliverydb.Queries, v call.Values,
 	return out
 }
 
-func runCreateTier(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runCreateStage(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := makedeliverydbCreateTierParams(v)
-	call.Tune(tune, "CreateTier", &a1)
-	collectdeliverydbCreateTierParams(&out.Given, a1)
-	r0, err := qr.CreateTier(ctx, a1)
+	a1 := makedeliverydbCreateStageParams(v)
+	call.Tune(tune, "CreateStage", &a1)
+	collectdeliverydbCreateStageParams(&out.Given, a1)
+	r0, err := qr.CreateStage(ctx, a1)
 	out.Err = err
-	collectdeliverydbDeliveryTier(&out.Returned, r0)
+	collectdeliverydbDeliveryStage(&out.Returned, r0)
 	return out
 }
 
@@ -147,12 +147,12 @@ func runDeleteEnvironment(ctx context.Context, qr *deliverydb.Queries, v call.Va
 	return out
 }
 
-func runDeleteTier(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runDeleteStage(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := makedeliverydbDeleteTierParams(v)
-	call.Tune(tune, "DeleteTier", &a1)
-	collectdeliverydbDeleteTierParams(&out.Given, a1)
-	r0, err := qr.DeleteTier(ctx, a1)
+	a1 := makedeliverydbDeleteStageParams(v)
+	call.Tune(tune, "DeleteStage", &a1)
+	collectdeliverydbDeleteStageParams(&out.Given, a1)
+	r0, err := qr.DeleteStage(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out
@@ -213,12 +213,12 @@ func runEraseQuotaLocks(ctx context.Context, qr *deliverydb.Queries, v call.Valu
 	return out
 }
 
-func runEraseTiers(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runEraseStages(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := makedeliverydbEraseTiersParams(v)
-	call.Tune(tune, "EraseTiers", &a1)
-	collectdeliverydbEraseTiersParams(&out.Given, a1)
-	r0, err := qr.EraseTiers(ctx, a1)
+	a1 := makedeliverydbEraseStagesParams(v)
+	call.Tune(tune, "EraseStages", &a1)
+	collectdeliverydbEraseStagesParams(&out.Given, a1)
+	r0, err := qr.EraseStages(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out
@@ -268,14 +268,14 @@ func runListFreezes(ctx context.Context, qr *deliverydb.Queries, v call.Values, 
 	return out
 }
 
-func runListTiers(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runListStages(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := makedeliverydbListTiersParams(v)
-	call.Tune(tune, "ListTiers", &a1)
-	collectdeliverydbListTiersParams(&out.Given, a1)
-	r0, err := qr.ListTiers(ctx, a1)
+	a1 := makedeliverydbListStagesParams(v)
+	call.Tune(tune, "ListStages", &a1)
+	collectdeliverydbListStagesParams(&out.Given, a1)
+	r0, err := qr.ListStages(ctx, a1)
 	out.Err = err
-	call.Each(&out.Returned, r0, collectdeliverydbDeliveryTier)
+	call.Each(&out.Returned, r0, collectdeliverydbDeliveryStage)
 	return out
 }
 
@@ -312,14 +312,14 @@ func runLockQuota(ctx context.Context, qr *deliverydb.Queries, v call.Values, tu
 	return out
 }
 
-func runLockTier(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runLockStage(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := makedeliverydbLockTierParams(v)
-	call.Tune(tune, "LockTier", &a1)
-	collectdeliverydbLockTierParams(&out.Given, a1)
-	r0, err := qr.LockTier(ctx, a1)
+	a1 := makedeliverydbLockStageParams(v)
+	call.Tune(tune, "LockStage", &a1)
+	collectdeliverydbLockStageParams(&out.Given, a1)
+	r0, err := qr.LockStage(ctx, a1)
 	out.Err = err
-	collectdeliverydbDeliveryTier(&out.Returned, r0)
+	collectdeliverydbDeliveryStage(&out.Returned, r0)
 	return out
 }
 
@@ -345,14 +345,14 @@ func runSetPlace(ctx context.Context, qr *deliverydb.Queries, v call.Values, tun
 	return out
 }
 
-func runTierByKey(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runStageByKey(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := makedeliverydbTierByKeyParams(v)
-	call.Tune(tune, "TierByKey", &a1)
-	collectdeliverydbTierByKeyParams(&out.Given, a1)
-	r0, err := qr.TierByKey(ctx, a1)
+	a1 := makedeliverydbStageByKeyParams(v)
+	call.Tune(tune, "StageByKey", &a1)
+	collectdeliverydbStageByKeyParams(&out.Given, a1)
+	r0, err := qr.StageByKey(ctx, a1)
 	out.Err = err
-	collectdeliverydbDeliveryTier(&out.Returned, r0)
+	collectdeliverydbDeliveryStage(&out.Returned, r0)
 	return out
 }
 
@@ -367,14 +367,14 @@ func runUpdateEnvironment(ctx context.Context, qr *deliverydb.Queries, v call.Va
 	return out
 }
 
-func runUpdateTier(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runUpdateStage(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := makedeliverydbUpdateTierParams(v)
-	call.Tune(tune, "UpdateTier", &a1)
-	collectdeliverydbUpdateTierParams(&out.Given, a1)
-	r0, err := qr.UpdateTier(ctx, a1)
+	a1 := makedeliverydbUpdateStageParams(v)
+	call.Tune(tune, "UpdateStage", &a1)
+	collectdeliverydbUpdateStageParams(&out.Given, a1)
+	r0, err := qr.UpdateStage(ctx, a1)
 	out.Err = err
-	collectdeliverydbDeliveryTier(&out.Returned, r0)
+	collectdeliverydbDeliveryStage(&out.Returned, r0)
 	return out
 }
 
@@ -395,7 +395,7 @@ func collectdeliverydbDeliveryEnvironment(dst *[]string, v deliverydb.DeliveryEn
 	call.Text(dst, v.Name)
 	call.Bytes(dst, v.NameKey)
 	call.Text(dst, v.Description)
-	call.Text(dst, v.Tier)
+	call.Text(dst, v.Stage)
 	call.TextPtr(dst, v.ChangeMode)
 	call.Text(dst, v.Protection)
 	call.Text(dst, v.SelfApproval)
@@ -403,16 +403,16 @@ func collectdeliverydbDeliveryEnvironment(dst *[]string, v deliverydb.DeliveryEn
 	call.Bytes(dst, v.WindowSpec)
 }
 
-func makedeliverydbCountEnvironmentsOfTierParams(v call.Values) deliverydb.CountEnvironmentsOfTierParams {
-	var out deliverydb.CountEnvironmentsOfTierParams
+func makedeliverydbCountEnvironmentsOfStageParams(v call.Values) deliverydb.CountEnvironmentsOfStageParams {
+	var out deliverydb.CountEnvironmentsOfStageParams
 	out.OrgID = v.OrgID()
-	out.Tier = v.Text()
+	out.Stage = v.Text()
 	return out
 }
 
-func collectdeliverydbCountEnvironmentsOfTierParams(dst *[]string, v deliverydb.CountEnvironmentsOfTierParams) {
+func collectdeliverydbCountEnvironmentsOfStageParams(dst *[]string, v deliverydb.CountEnvironmentsOfStageParams) {
 	call.ID(dst, v.OrgID)
-	call.Text(dst, v.Tier)
+	call.Text(dst, v.Stage)
 }
 
 func makedeliverydbCountOpenFreezesParams(v call.Values) deliverydb.CountOpenFreezesParams {
@@ -432,7 +432,7 @@ func makedeliverydbCreateEnvironmentParams(v call.Values) deliverydb.CreateEnvir
 	out.Name = v.Text()
 	out.NameKey = []byte(nil)
 	out.Description = v.Text()
-	out.Tier = v.Text()
+	out.Stage = v.Text()
 	out.Place = int32(100)
 	out.ChangeMode = call.Ptr(v.Text())
 	out.Protection = v.Text()
@@ -449,7 +449,7 @@ func collectdeliverydbCreateEnvironmentParams(dst *[]string, v deliverydb.Create
 	call.Text(dst, v.Name)
 	call.Bytes(dst, v.NameKey)
 	call.Text(dst, v.Description)
-	call.Text(dst, v.Tier)
+	call.Text(dst, v.Stage)
 	call.TextPtr(dst, v.ChangeMode)
 	call.Text(dst, v.Protection)
 	call.Text(dst, v.SelfApproval)
@@ -480,8 +480,8 @@ func collectdeliverydbDeliveryFreeze(dst *[]string, v deliverydb.DeliveryFreeze)
 	call.Text(dst, v.Reason)
 }
 
-func makedeliverydbCreateTierParams(v call.Values) deliverydb.CreateTierParams {
-	var out deliverydb.CreateTierParams
+func makedeliverydbCreateStageParams(v call.Values) deliverydb.CreateStageParams {
+	var out deliverydb.CreateStageParams
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	out.Key = v.Text()
@@ -489,14 +489,14 @@ func makedeliverydbCreateTierParams(v call.Values) deliverydb.CreateTierParams {
 	return out
 }
 
-func collectdeliverydbCreateTierParams(dst *[]string, v deliverydb.CreateTierParams) {
+func collectdeliverydbCreateStageParams(dst *[]string, v deliverydb.CreateStageParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 	call.Text(dst, v.Key)
 	call.Text(dst, v.Label)
 }
 
-func collectdeliverydbDeliveryTier(dst *[]string, v deliverydb.DeliveryTier) {
+func collectdeliverydbDeliveryStage(dst *[]string, v deliverydb.DeliveryStage) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 	call.Text(dst, v.Key)
@@ -515,14 +515,14 @@ func collectdeliverydbDeleteEnvironmentParams(dst *[]string, v deliverydb.Delete
 	call.ID(dst, v.ID)
 }
 
-func makedeliverydbDeleteTierParams(v call.Values) deliverydb.DeleteTierParams {
-	var out deliverydb.DeleteTierParams
+func makedeliverydbDeleteStageParams(v call.Values) deliverydb.DeleteStageParams {
+	var out deliverydb.DeleteStageParams
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	return out
 }
 
-func collectdeliverydbDeleteTierParams(dst *[]string, v deliverydb.DeleteTierParams) {
+func collectdeliverydbDeleteStageParams(dst *[]string, v deliverydb.DeleteStageParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 }
@@ -573,14 +573,14 @@ func collectdeliverydbEraseFreezesParams(dst *[]string, v deliverydb.EraseFreeze
 	call.ID(dst, v.OrgID)
 }
 
-func makedeliverydbEraseTiersParams(v call.Values) deliverydb.EraseTiersParams {
-	var out deliverydb.EraseTiersParams
+func makedeliverydbEraseStagesParams(v call.Values) deliverydb.EraseStagesParams {
+	var out deliverydb.EraseStagesParams
 	out.OrgID = v.OrgID()
 	out.Batch = int32(100)
 	return out
 }
 
-func collectdeliverydbEraseTiersParams(dst *[]string, v deliverydb.EraseTiersParams) {
+func collectdeliverydbEraseStagesParams(dst *[]string, v deliverydb.EraseStagesParams) {
 	call.ID(dst, v.OrgID)
 }
 
@@ -629,15 +629,15 @@ func collectdeliverydbListFreezesParams(dst *[]string, v deliverydb.ListFreezesP
 	call.ID(dst, v.AfterID)
 }
 
-func makedeliverydbListTiersParams(v call.Values) deliverydb.ListTiersParams {
-	var out deliverydb.ListTiersParams
+func makedeliverydbListStagesParams(v call.Values) deliverydb.ListStagesParams {
+	var out deliverydb.ListStagesParams
 	out.OrgID = v.OrgID()
 	out.After = v.Text()
 	out.PageSize = int32(100)
 	return out
 }
 
-func collectdeliverydbListTiersParams(dst *[]string, v deliverydb.ListTiersParams) {
+func collectdeliverydbListStagesParams(dst *[]string, v deliverydb.ListStagesParams) {
 	call.ID(dst, v.OrgID)
 	call.Text(dst, v.After)
 }
@@ -680,14 +680,14 @@ func collectdeliverydbLockQuotaParams(dst *[]string, v deliverydb.LockQuotaParam
 	call.Text(dst, v.Kind)
 }
 
-func makedeliverydbLockTierParams(v call.Values) deliverydb.LockTierParams {
-	var out deliverydb.LockTierParams
+func makedeliverydbLockStageParams(v call.Values) deliverydb.LockStageParams {
+	var out deliverydb.LockStageParams
 	out.OrgID = v.OrgID()
 	out.Key = v.Text()
 	return out
 }
 
-func collectdeliverydbLockTierParams(dst *[]string, v deliverydb.LockTierParams) {
+func collectdeliverydbLockStageParams(dst *[]string, v deliverydb.LockStageParams) {
 	call.ID(dst, v.OrgID)
 	call.Text(dst, v.Key)
 }
@@ -705,14 +705,14 @@ func collectdeliverydbSetPlaceParams(dst *[]string, v deliverydb.SetPlaceParams)
 	call.ID(dst, v.ID)
 }
 
-func makedeliverydbTierByKeyParams(v call.Values) deliverydb.TierByKeyParams {
-	var out deliverydb.TierByKeyParams
+func makedeliverydbStageByKeyParams(v call.Values) deliverydb.StageByKeyParams {
+	var out deliverydb.StageByKeyParams
 	out.OrgID = v.OrgID()
 	out.Key = v.Text()
 	return out
 }
 
-func collectdeliverydbTierByKeyParams(dst *[]string, v deliverydb.TierByKeyParams) {
+func collectdeliverydbStageByKeyParams(dst *[]string, v deliverydb.StageByKeyParams) {
 	call.ID(dst, v.OrgID)
 	call.Text(dst, v.Key)
 }
@@ -720,7 +720,7 @@ func collectdeliverydbTierByKeyParams(dst *[]string, v deliverydb.TierByKeyParam
 func makedeliverydbUpdateEnvironmentParams(v call.Values) deliverydb.UpdateEnvironmentParams {
 	var out deliverydb.UpdateEnvironmentParams
 	out.Description = v.Text()
-	out.Tier = v.Text()
+	out.Stage = v.Text()
 	out.ChangeMode = call.Ptr(v.Text())
 	out.Protection = v.Text()
 	out.MinApprovals = int32(100)
@@ -735,7 +735,7 @@ func makedeliverydbUpdateEnvironmentParams(v call.Values) deliverydb.UpdateEnvir
 
 func collectdeliverydbUpdateEnvironmentParams(dst *[]string, v deliverydb.UpdateEnvironmentParams) {
 	call.Text(dst, v.Description)
-	call.Text(dst, v.Tier)
+	call.Text(dst, v.Stage)
 	call.TextPtr(dst, v.ChangeMode)
 	call.Text(dst, v.Protection)
 	call.Text(dst, v.SelfApproval)
@@ -745,8 +745,8 @@ func collectdeliverydbUpdateEnvironmentParams(dst *[]string, v deliverydb.Update
 	call.ID(dst, v.ID)
 }
 
-func makedeliverydbUpdateTierParams(v call.Values) deliverydb.UpdateTierParams {
-	var out deliverydb.UpdateTierParams
+func makedeliverydbUpdateStageParams(v call.Values) deliverydb.UpdateStageParams {
+	var out deliverydb.UpdateStageParams
 	out.Label = v.Text()
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
@@ -754,7 +754,7 @@ func makedeliverydbUpdateTierParams(v call.Values) deliverydb.UpdateTierParams {
 	return out
 }
 
-func collectdeliverydbUpdateTierParams(dst *[]string, v deliverydb.UpdateTierParams) {
+func collectdeliverydbUpdateStageParams(dst *[]string, v deliverydb.UpdateStageParams) {
 	call.Text(dst, v.Label)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)

@@ -23,11 +23,11 @@ func TestTheWallSuitePassesTheDeliveryModule(t *testing.T) {
 		New:        func(tx tenancy.Tx) *deliverydb.Queries { return deliverydb.New(tx) },
 		Calls:      deliverydbcalls.Calls(),
 		Seed: func(ctx context.Context, q *deliverydb.Queries, org uuid.UUID, tag string) error {
-			if _, err := q.CreateTier(ctx, deliverydb.CreateTierParams{OrgID: org, ID: uuid.New(), Key: tag + "-tier", Label: "Tier"}); err != nil {
+			if _, err := q.CreateStage(ctx, deliverydb.CreateStageParams{OrgID: org, ID: uuid.New(), Key: tag + "-tier", Label: "Tier"}); err != nil {
 				return err
 			}
 			env, err := q.CreateEnvironment(ctx, deliverydb.CreateEnvironmentParams{
-				OrgID: org, ID: uuid.New(), Name: tag + "-env", NameKey: []byte(tag + "-env"), Tier: "dev", Protection: "tier", MinApprovals: 1, SelfApproval: "inherit", EmergencyRollback: "inherit",
+				OrgID: org, ID: uuid.New(), Name: tag + "-env", NameKey: []byte(tag + "-env"), Stage: "dev", Protection: "tier", MinApprovals: 1, SelfApproval: "inherit", EmergencyRollback: "inherit",
 			})
 			if err != nil {
 				return err
@@ -43,21 +43,21 @@ func TestTheWallSuitePassesTheDeliveryModule(t *testing.T) {
 			// The values the tables' checks hold a row to; the suite's own values are not ones the module can have.
 			switch p := params.(type) {
 			case *deliverydb.CreateEnvironmentParams:
-				p.Name, p.NameKey, p.Description, p.Tier, p.Place = "tuned", []byte("tuned"), "", "dev", 0
+				p.Name, p.NameKey, p.Description, p.Stage, p.Place = "tuned", []byte("tuned"), "", "dev", 0
 				p.ChangeMode, p.Protection, p.MinApprovals, p.SelfApproval, p.EmergencyRollback, p.WindowSpec = nil, "tier", 1, "inherit", "inherit", nil
 			case *deliverydb.UpdateEnvironmentParams:
-				p.Description, p.Tier, p.ChangeMode, p.Protection, p.MinApprovals = "", "dev", nil, "tier", 1
+				p.Description, p.Stage, p.ChangeMode, p.Protection, p.MinApprovals = "", "dev", nil, "tier", 1
 				p.SelfApproval, p.EmergencyRollback, p.WindowSpec = "inherit", "inherit", nil
 			case *deliverydb.SetPlaceParams:
 				p.Place = 0
-			case *deliverydb.CreateTierParams:
+			case *deliverydb.CreateStageParams:
 				p.Key, p.Label = "tuned", "Tuned"
-			case *deliverydb.UpdateTierParams:
+			case *deliverydb.UpdateStageParams:
 				p.Label = "Tuned"
 			case *deliverydb.CreateFreezeParams:
 				p.EnvironmentID, p.Reason, p.StartsAt, p.EndsAt = nil, "tuned", time.Now(), time.Now().Add(time.Hour)
 			case *deliverydb.LockQuotaParams:
-				p.Kind = "tiers"
+				p.Kind = "stages"
 			}
 		},
 	})

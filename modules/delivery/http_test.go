@@ -168,242 +168,247 @@ func nested(body map[string]any, key string) map[string]any {
 	return v
 }
 
-// The routes answer with the status and the ETag the contract names: a creation is 201 with its location, a read carries the version,
-// a change needs If-Match and refuses a stale one, and a second environment of the same name in any case is a conflict.
-func TestTheEnvironmentRoutesAnswerAsTheContractNames(t *testing.T) {
+// builtIn is the built-in tiers of a page of tiers.
+func builtIn(body map[string]any) []any {
+	v, ok := body["built_in"].([]any)
+	if !ok {
+		return nil
+	}
+	return v
+}
+
+// item is the i-th item of a page, as an object.
+func item(body map[string]any, i int) map[string]any {
+	all := listed(body)
+	if i >= len(all) {
+		return map[string]any{}
+	}
+	v, ok := all[i].(map[string]any)
+	if !ok {
+		return map[string]any{}
+	}
+	return v
+}
+
+// is says whether the field of the body holds the value.
+func is(body map[string]any, key string, want any) bool { return body[key] == want }
+
+func (s *server) status(t *testing.T, want int, what, method, path, body string, header ...string) answer {
+	t.Helper()
+	got := s.call(t, method, path, body, header...)
+	if got.status != want {
+		t.Errorf("%s: %d %v, want %d", what, got.status, got.body, want)
+	}
+	return got
+}
+
+func (s *server) statusAs(t *testing.T, token string, want int, what, method, path, body string, header ...string) answer {
+	t.Helper()
+	got := s.callAs(t, token, method, path, body, header...)
+	if got.status != want {
+		t.Errorf("%s: %d %v, want %d", what, got.status, got.body, want)
+	}
+	return got
+}
+
+const windowBody = `{"name":"production","window":{"days":["mon","tue"],"from":"09:00","to":"16:00","zone":"Europe/Berlin"}}`
+
+// The routes answer with the status and the ETag the contract names: a creation is 201 with its location and the effective settings of
+// its tier, a read carries the version, and a second environment of the same name in any case is a conflict.
+func TestTheCreateAndReadRoutesAnswerAsTheContractNames(t *testing.T) {
 	s := newServer(t)
-	if got := s.call(t, "GET", "/environments", ""); got.status != 200 || len(listed(got.body)) != 0 {
-		t.Fatalf("an Organization with none: %d %v", got.status, got.body)
+	if got := s.status(t, 200, "an Organization with none", "GET", "/environments", ""); len(listed(got.body)) != 0 {
+		t.Fatalf("an Organization with none lists %v", got.body)
 	}
-	created := s.call(t, "POST", "/environments", `{"name":"production","window":{"days":["mon","tue"],"from":"09:00","to":"16:00","zone":"Europe/Berlin"}}`)
+	created := s.status(t, 201, "create", "POST", "/environments", windowBody)
 	eff := nested(created.body, "effective")
-	if created.status != 201 || created.etag == "" || !strings.HasSuffix(created.location, "/delivery/environments/production") ||
-		created.body["tier"] != "production" || eff["production_like"] != true || eff["change"] != "required" || eff["protected"] != true {
-		t.Fatalf("create: %d %v %q", created.status, created.body, created.location)
+	if created.etag == "" || !strings.HasSuffix(created.location, "/delivery/environments/production") || !is(created.body, "tier", "production") {
+		t.Errorf("create: %v %q", created.body, created.location)
 	}
-	if got := s.call(t, "POST", "/environments", `{"name":"PRODUCTION"}`); got.status != 409 {
-		t.Errorf("a second production: %d %v", got.status, got.body)
+	if !is(eff, "production_like", true) || !is(eff, "change", "required") || !is(eff, "protected", true) {
+		t.Errorf("effective settings of production: %v", eff)
 	}
-	if got := s.call(t, "POST", "/environments", `{"name":"ensure"}`); got.status != 422 {
-		t.Errorf("a reserved name: %d", got.status)
+	s.status(t, 409, "a second production in another case", "POST", "/environments", `{"name":"PRODUCTION"}`)
+	s.status(t, 422, "a reserved name", "POST", "/environments", `{"name":"ensure"}`)
+	s.status(t, 400, "a field the contract lacks", "POST", "/environments", `{"name":"x","extra":1}`)
+	read := s.status(t, 200, "read", "GET", "/environments/Production", "")
+	if read.etag != created.etag {
+		t.Errorf("etag %q, want %q", read.etag, created.etag)
 	}
-	if got := s.call(t, "POST", "/environments", `{"name":"x","extra":1}`); got.status != 400 {
-		t.Errorf("a field the contract lacks: %d", got.status)
-	}
-	read := s.call(t, "GET", "/environments/Production", "")
-	if read.status != 200 || read.etag != created.etag {
-		t.Errorf("read: %d etag %q", read.status, read.etag)
-	}
-	if got := s.call(t, "GET", "/environments/nope", ""); got.status != 404 {
-		t.Errorf("an unknown environment: %d", got.status)
-	}
+	s.status(t, 404, "an unknown environment", "GET", "/environments/nope", "")
+}
+
+func TestAChangeNeedsTheVersionItWasMadeAgainst(t *testing.T) {
+	s := newServer(t)
+	created := s.status(t, 201, "create", "POST", "/environments", `{"name":"production"}`)
 	body := `{"description":"live traffic"}`
-	if got := s.call(t, "PATCH", "/environments/production", body); got.status != 428 {
-		t.Errorf("a change with no If-Match: %d", got.status)
-	}
-	if got := s.call(t, "PATCH", "/environments/production", body, "If-Match", `"stale"`); got.status != 412 {
-		t.Errorf("a change with a stale If-Match: %d", got.status)
-	}
-	changed := s.call(t, "PATCH", "/environments/production", body, "If-Match", created.etag)
-	if changed.status != 200 || changed.body["description"] != "live traffic" || changed.etag == created.etag {
-		t.Errorf("change: %d %v", changed.status, changed.body)
+	s.status(t, 428, "a change with no If-Match", "PATCH", "/environments/production", body)
+	s.status(t, 412, "a change with a stale If-Match", "PATCH", "/environments/production", body, "If-Match", `"stale"`)
+	changed := s.status(t, 200, "change", "PATCH", "/environments/production", body, "If-Match", created.etag)
+	if !is(changed.body, "description", "live traffic") || changed.etag == created.etag {
+		t.Errorf("change: %v", changed.body)
 	}
 }
 
 func TestEnsureFindsOrMakesAndNeedsThePermissionToMake(t *testing.T) {
 	s := newServer(t)
-	made := s.call(t, "POST", "/environments/ensure", `{"name":"qa-1"}`)
-	if made.status != 201 || made.body["tier"] != "test" || made.location == "" {
-		t.Fatalf("ensure that makes: %d %v", made.status, made.body)
+	made := s.status(t, 201, "ensure that makes", "POST", "/environments/ensure", `{"name":"qa-1"}`)
+	if !is(made.body, "tier", "test") || made.location == "" {
+		t.Errorf("ensure that makes: %v", made.body)
 	}
-	found := s.call(t, "POST", "/environments/ensure", `{"name":"QA-1","tier":"production"}`)
-	if found.status != 200 || found.body["id"] != made.body["id"] || found.body["tier"] != "test" {
-		t.Errorf("ensure that finds: %d %v", found.status, found.body)
+	found := s.status(t, 200, "ensure that finds", "POST", "/environments/ensure", `{"name":"QA-1","tier":"production"}`)
+	if found.body["id"] != made.body["id"] || !is(found.body, "tier", "test") {
+		t.Errorf("ensure that finds: %v", found.body)
 	}
-	if got := s.callAs(t, "viewer", "POST", "/environments/ensure", `{"name":"qa-2"}`); got.status != 404 {
-		t.Errorf("ensure by a viewer: %d", got.status)
-	}
-	if got := s.callAs(t, "viewer", "GET", "/environments/qa-2", ""); got.status != 404 {
-		t.Errorf("the refused ensure made nothing: %d", got.status)
-	}
-	if got := s.callAs(t, "viewer", "GET", "/environments/qa-1", ""); got.status != 200 {
-		t.Errorf("a viewer reads: %d", got.status)
-	}
+	s.statusAs(t, "viewer", 404, "ensure by a viewer", "POST", "/environments/ensure", `{"name":"qa-2"}`)
+	s.statusAs(t, "viewer", 404, "the refused ensure made nothing", "GET", "/environments/qa-2", "")
+	s.statusAs(t, "viewer", 200, "a viewer reads", "GET", "/environments/qa-1", "")
 }
 
 func TestProtectionNeedsTheOwnerAndMovesTheEffectiveSettings(t *testing.T) {
 	s := newServer(t)
-	created := s.call(t, "POST", "/environments", `{"name":"prod"}`)
+	created := s.status(t, 201, "create", "POST", "/environments", `{"name":"prod"}`)
 	body := `{"change":"record","protection":"open","min_approvals":2,"self_approval":"deny","window":{"days":["sat"],"outside":"refuse"}}`
-	if got := s.callAs(t, "maintainer", "PUT", "/environments/prod/protection", body, "If-Match", created.etag); got.status != 404 {
-		t.Errorf("a maintainer changes protection, which is refused as not found: %d", got.status)
-	}
-	if got := s.call(t, "PUT", "/environments/prod/protection", body); got.status != 428 {
-		t.Errorf("no If-Match: %d", got.status)
-	}
-	if got := s.call(t, "PUT", "/environments/prod/protection", `{"window":{"days":["sat"]},"remove_window":true}`, "If-Match", created.etag); got.status != 422 {
-		t.Errorf("a window and its removal: %d", got.status)
-	}
-	if got := s.call(t, "PUT", "/environments/prod/protection", `{"tier":"uat"}`, "If-Match", created.etag); got.status != 422 {
-		t.Errorf("a tier that is not defined: %d", got.status)
-	}
-	set := s.call(t, "PUT", "/environments/prod/protection", body, "If-Match", created.etag)
+	s.statusAs(t, "maintainer", 404, "a maintainer changes protection", "PUT", "/environments/prod/protection", body, "If-Match", created.etag)
+	s.status(t, 428, "no If-Match", "PUT", "/environments/prod/protection", body)
+	s.status(t, 422, "a window and its removal", "PUT", "/environments/prod/protection", `{"window":{"days":["sat"]},"remove_window":true}`, "If-Match", created.etag)
+	s.status(t, 422, "a tier that is not defined", "PUT", "/environments/prod/protection", `{"tier":"uat"}`, "If-Match", created.etag)
+	set := s.status(t, 200, "protect", "PUT", "/environments/prod/protection", body, "If-Match", created.etag)
 	eff := nested(set.body, "effective")
-	if set.status != 200 || set.body["change"] != "record" || set.body["protection"] != "open" || eff["change"] != "record" || eff["protected"] != false ||
-		eff["change_inherited"] != false || set.body["min_approvals"] != float64(2) || nested(set.body, "window")["outside"] != "refuse" {
-		t.Fatalf("protect: %d %v", set.status, set.body)
+	if !is(set.body, "change", "record") || !is(set.body, "protection", "open") || !is(set.body, "min_approvals", float64(2)) || !is(nested(set.body, "window"), "outside", "refuse") {
+		t.Errorf("protect: %v", set.body)
 	}
-	cleared := s.call(t, "PUT", "/environments/prod/protection", `{"remove_window":true,"change":"tier","protection":"tier"}`, "If-Match", set.etag)
+	if !is(eff, "change", "record") || !is(eff, "protected", false) || !is(eff, "change_inherited", false) {
+		t.Errorf("effective after protect: %v", eff)
+	}
+	cleared := s.status(t, 200, "remove the window and follow the tier", "PUT", "/environments/prod/protection", `{"remove_window":true,"change":"tier","protection":"tier"}`, "If-Match", set.etag)
 	eff = nested(cleared.body, "effective")
-	if cleared.status != 200 || cleared.body["window"] != nil || eff["change"] != "required" || eff["protected"] != true {
-		t.Errorf("remove the window and follow the tier: %d %v", cleared.status, cleared.body)
+	if cleared.body["window"] != nil || !is(eff, "change", "required") || !is(eff, "protected", true) {
+		t.Errorf("after following the tier: %v", cleared.body)
 	}
 }
 
-func TestArchiveOrderRemoveAndCheckRoutes(t *testing.T) {
+func TestTheOrderAndThePagesOfTheList(t *testing.T) {
 	s := newServer(t)
 	for _, n := range []string{"dev", "stg", "prod"} {
-		s.call(t, "POST", "/environments", `{"name":"`+n+`"}`)
+		s.status(t, 201, "create "+n, "POST", "/environments", `{"name":"`+n+`"}`)
 	}
-	ordered := s.call(t, "POST", "/environments/order", `{"names":["prod","dev","stg"]}`)
-	if ordered.status != 200 || len(ordered.body["names"].([]any)) != 3 {
-		t.Fatalf("order: %d %v", ordered.status, ordered.body)
+	ordered := s.status(t, 200, "order", "POST", "/environments/order", `{"names":["prod","dev","stg"]}`)
+	if names, ok := ordered.body["names"].([]any); !ok || len(names) != 3 {
+		t.Errorf("order: %v", ordered.body)
 	}
-	if got := s.call(t, "POST", "/environments/order", `{"names":["prod","dev"]}`); got.status != 422 {
-		t.Errorf("an order that leaves one out: %d", got.status)
+	s.status(t, 422, "an order that leaves one out", "POST", "/environments/order", `{"names":["prod","dev"]}`)
+	page := s.status(t, 200, "the first page", "GET", "/environments?limit=2", "")
+	if len(listed(page.body)) != 2 || text(page.body, "next_cursor") == "" || !is(item(page.body, 0), "name", "prod") {
+		t.Fatalf("the first page: %v", page.body)
 	}
-	page := s.call(t, "GET", "/environments?limit=2", "")
-	if page.status != 200 || len(listed(page.body)) != 2 || text(page.body, "next_cursor") == "" || text(listed(page.body)[0].(map[string]any), "name") != "prod" {
-		t.Fatalf("the first page: %d %v", page.status, page.body)
-	}
-	rest := s.call(t, "GET", "/environments?limit=2&cursor="+text(page.body, "next_cursor"), "")
-	if rest.status != 200 || len(listed(rest.body)) != 1 || text(listed(rest.body)[0].(map[string]any), "name") != "stg" {
-		t.Errorf("the second page: %d %v", rest.status, rest.body)
-	}
-	dev := s.call(t, "GET", "/environments/dev", "")
-	if got := s.call(t, "POST", "/environments/dev/remove", `{"confirm":"dev"}`, "If-Match", dev.etag); got.status != 409 {
-		t.Errorf("remove before archive: %d", got.status)
-	}
-	archived := s.call(t, "POST", "/environments/dev/archive", "{}", "If-Match", dev.etag)
-	if archived.status != 200 || archived.body["archived"] != true {
-		t.Fatalf("archive: %d %v", archived.status, archived.body)
-	}
-	check := s.call(t, "GET", "/environments/dev/admission", "")
-	if check.status != 200 || check.body["state"] != "refused" || check.body["reason"] != "archived" {
-		t.Errorf("an archived environment: %d %v", check.status, check.body)
-	}
-	if got := s.call(t, "POST", "/environments/dev/remove", `{"confirm":"nope"}`, "If-Match", archived.etag); got.status != 422 {
-		t.Errorf("remove with the wrong name: %d", got.status)
-	}
-	if got := s.callAs(t, "maintainer", "POST", "/environments/dev/remove", `{"confirm":"dev"}`, "If-Match", archived.etag); got.status != 404 {
-		t.Errorf("a maintainer removes: %d", got.status)
-	}
-	unarchived := s.call(t, "POST", "/environments/dev/unarchive", "{}", "If-Match", archived.etag)
-	if unarchived.status != 200 || unarchived.body["archived"] != false {
-		t.Errorf("unarchive: %d %v", unarchived.status, unarchived.body)
-	}
-	again := s.call(t, "POST", "/environments/dev/archive", "{}", "If-Match", unarchived.etag)
-	if got := s.call(t, "POST", "/environments/dev/remove", `{"confirm":"dev"}`, "If-Match", again.etag); got.status != 204 {
-		t.Errorf("remove: %d", got.status)
-	}
-	if got := s.call(t, "GET", "/environments/dev", ""); got.status != 404 {
-		t.Errorf("after the removal: %d", got.status)
+	rest := s.status(t, 200, "the second page", "GET", "/environments?limit=2&cursor="+text(page.body, "next_cursor"), "")
+	if len(listed(rest.body)) != 1 || !is(item(rest.body, 0), "name", "stg") {
+		t.Errorf("the second page: %v", rest.body)
 	}
 }
 
-func TestTierRoutes(t *testing.T) {
+func TestArchiveAndRemoveRoutes(t *testing.T) {
 	s := newServer(t)
-	empty := s.call(t, "GET", "/tiers", "")
-	built, _ := empty.body["built_in"].([]any)
-	if empty.status != 200 || len(listed(empty.body)) != 0 || len(built) != 4 {
-		t.Fatalf("no tiers defined: %d %v", empty.status, empty.body)
+	dev := s.status(t, 201, "create", "POST", "/environments", `{"name":"dev"}`)
+	s.status(t, 409, "remove before archive", "POST", "/environments/dev/remove", `{"confirm":"dev"}`, "If-Match", dev.etag)
+	archived := s.status(t, 200, "archive", "POST", "/environments/dev/archive", "{}", "If-Match", dev.etag)
+	if !is(archived.body, "archived", true) {
+		t.Fatalf("archive: %v", archived.body)
 	}
-	created := s.call(t, "POST", "/tiers", `{"key":"uat","label":"User acceptance","production_like":false}`)
-	if created.status != 201 || created.etag == "" || created.body["built_in"] != false {
-		t.Fatalf("create: %d %v", created.status, created.body)
+	check := s.status(t, 200, "an archived environment", "GET", "/environments/dev/admission", "")
+	if !is(check.body, "state", "refused") || !is(check.body, "reason", "archived") {
+		t.Errorf("an archived environment: %v", check.body)
 	}
-	if got := s.call(t, "POST", "/tiers", `{"key":"uat","label":"again","production_like":true}`); got.status != 409 {
-		t.Errorf("the same key: %d", got.status)
+	s.status(t, 422, "remove with the wrong name", "POST", "/environments/dev/remove", `{"confirm":"nope"}`, "If-Match", archived.etag)
+	s.statusAs(t, "maintainer", 404, "a maintainer removes", "POST", "/environments/dev/remove", `{"confirm":"dev"}`, "If-Match", archived.etag)
+	unarchived := s.status(t, 200, "unarchive", "POST", "/environments/dev/unarchive", "{}", "If-Match", archived.etag)
+	if !is(unarchived.body, "archived", false) {
+		t.Errorf("unarchive: %v", unarchived.body)
 	}
-	s.call(t, "POST", "/tiers", `{"key":"production","label":"Prod","production_like":true}`)
-	listing := s.call(t, "GET", "/tiers", "")
-	built, _ = listing.body["built_in"].([]any)
-	if len(listed(listing.body)) != 2 || len(built) != 3 {
-		t.Errorf("the replaced built-in tier is not listed twice: %d %v", len(listed(listing.body)), listing.body)
+	again := s.status(t, 200, "archive again", "POST", "/environments/dev/archive", "{}", "If-Match", unarchived.etag)
+	s.status(t, 204, "remove", "POST", "/environments/dev/remove", `{"confirm":"dev"}`, "If-Match", again.etag)
+	s.status(t, 404, "after the removal", "GET", "/environments/dev", "")
+}
+
+func TestTierRoutesDefineAndChange(t *testing.T) {
+	s := newServer(t)
+	empty := s.status(t, 200, "no tiers defined", "GET", "/tiers", "")
+	if len(listed(empty.body)) != 0 || len(builtIn(empty.body)) != 4 {
+		t.Fatalf("no tiers defined: %v", empty.body)
 	}
-	if got := s.call(t, "PATCH", "/tiers/uat", `{"label":"UAT"}`); got.status != 428 {
-		t.Errorf("a change with no If-Match: %d", got.status)
+	created := s.status(t, 201, "create", "POST", "/tiers", `{"key":"uat","label":"User acceptance","production_like":false}`)
+	if created.etag == "" || !is(created.body, "built_in", false) {
+		t.Fatalf("create: %v", created.body)
 	}
-	if got := s.callAs(t, "maintainer", "PATCH", "/tiers/uat", `{"label":"UAT"}`, "If-Match", created.etag); got.status != 404 {
-		t.Errorf("a maintainer changes a tier: %d", got.status)
+	s.status(t, 409, "the same key", "POST", "/tiers", `{"key":"uat","label":"again","production_like":true}`)
+	s.status(t, 201, "replace a built-in tier", "POST", "/tiers", `{"key":"production","label":"Prod","production_like":true}`)
+	listing := s.status(t, 200, "list", "GET", "/tiers", "")
+	if len(listed(listing.body)) != 2 || len(builtIn(listing.body)) != 3 {
+		t.Errorf("a replaced built-in tier is not listed twice: %d %v", len(listed(listing.body)), listing.body)
 	}
-	changed := s.call(t, "PATCH", "/tiers/uat", `{"label":"UAT","production_like":true}`, "If-Match", created.etag)
-	if changed.status != 200 || changed.body["label"] != "UAT" || changed.body["production_like"] != true {
-		t.Errorf("change: %d %v", changed.status, changed.body)
-	}
-	s.call(t, "POST", "/environments", `{"name":"uat-1","tier":"uat"}`)
-	if got := s.call(t, "DELETE", "/tiers/uat", "", "If-Match", changed.etag); got.status != 409 {
-		t.Errorf("a tier in use: %d", got.status)
-	}
-	if got := s.call(t, "DELETE", "/tiers/nope", "", "If-Match", changed.etag); got.status != 404 {
-		t.Errorf("an unknown tier: %d", got.status)
-	}
-	other := s.call(t, "POST", "/tiers", `{"key":"scratch","label":"Scratch","production_like":false}`)
-	if got := s.call(t, "DELETE", "/tiers/scratch", "", "If-Match", other.etag); got.status != 204 {
-		t.Errorf("remove: %d", got.status)
+	s.status(t, 428, "a change with no If-Match", "PATCH", "/tiers/uat", `{"label":"UAT"}`)
+	s.statusAs(t, "maintainer", 404, "a maintainer changes a tier", "PATCH", "/tiers/uat", `{"label":"UAT"}`, "If-Match", created.etag)
+	changed := s.status(t, 200, "change", "PATCH", "/tiers/uat", `{"label":"UAT","production_like":true}`, "If-Match", created.etag)
+	if !is(changed.body, "label", "UAT") || !is(changed.body, "production_like", true) {
+		t.Errorf("change: %v", changed.body)
 	}
 }
 
-func TestFreezeRoutesAndTheCheckThatReadsThem(t *testing.T) {
+func TestTierRoutesRemove(t *testing.T) {
 	s := newServer(t)
-	s.call(t, "POST", "/environments", `{"name":"prod"}`)
-	body := `{"environment":"prod","reason":"Year-end freeze","starts_at":"2026-01-01T00:00:00Z","ends_at":"2026-01-09T00:00:00Z"}`
-	created := s.call(t, "POST", "/freezes", body)
-	if created.status != 201 || created.body["state"] != "active" || created.body["environment"] != "prod" {
-		t.Fatalf("create: %d %v", created.status, created.body)
+	used := s.status(t, 201, "create", "POST", "/tiers", `{"key":"uat","label":"UAT","production_like":false}`)
+	s.status(t, 201, "an environment in it", "POST", "/environments", `{"name":"uat-1","tier":"uat"}`)
+	s.status(t, 409, "a tier in use", "DELETE", "/tiers/uat", "", "If-Match", used.etag)
+	s.status(t, 404, "an unknown tier", "DELETE", "/tiers/nope", "", "If-Match", used.etag)
+	other := s.status(t, 201, "create another", "POST", "/tiers", `{"key":"scratch","label":"Scratch","production_like":false}`)
+	s.status(t, 204, "remove", "DELETE", "/tiers/scratch", "", "If-Match", other.etag)
+}
+
+const yearEnd = `{"environment":"prod","reason":"Year-end freeze","starts_at":"2026-01-01T00:00:00Z","ends_at":"2026-01-09T00:00:00Z"}`
+
+func TestFreezeRoutesSetAndList(t *testing.T) {
+	s := newServer(t)
+	s.status(t, 201, "create prod", "POST", "/environments", `{"name":"prod"}`)
+	created := s.status(t, 201, "set a freeze", "POST", "/freezes", yearEnd)
+	if !is(created.body, "state", "active") || !is(created.body, "environment", "prod") {
+		t.Fatalf("create: %v", created.body)
 	}
-	if got := s.callAs(t, "viewer", "POST", "/freezes", body); got.status != 404 {
-		t.Errorf("a viewer sets a freeze: %d", got.status)
+	s.statusAs(t, "viewer", 404, "a viewer sets a freeze", "POST", "/freezes", yearEnd)
+	s.status(t, 422, "ends before it starts", "POST", "/freezes", `{"reason":"x","starts_at":"2026-01-09T00:00:00Z","ends_at":"2026-01-01T00:00:00Z"}`)
+	s.status(t, 404, "an environment that is not there", "POST", "/freezes", `{"environment":"nope","reason":"x","starts_at":"2026-01-01T00:00:00Z","ends_at":"2026-01-09T00:00:00Z"}`)
+	listing := s.status(t, 200, "list", "GET", "/freezes?environment=prod&state=current", "")
+	if len(listed(listing.body)) != 1 {
+		t.Errorf("list: %v", listing.body)
 	}
-	if got := s.call(t, "POST", "/freezes", `{"reason":"x","starts_at":"2026-01-09T00:00:00Z","ends_at":"2026-01-01T00:00:00Z"}`); got.status != 422 {
-		t.Errorf("ends before it starts: %d", got.status)
+}
+
+func TestTheCheckReadsFreezesAndTheLiftOpensAgain(t *testing.T) {
+	s := newServer(t)
+	s.status(t, 201, "create prod", "POST", "/environments", `{"name":"prod"}`)
+	created := s.status(t, 201, "set a freeze", "POST", "/freezes", yearEnd)
+	check := s.status(t, 200, "check in the freeze", "GET", "/environments/prod/admission", "")
+	if !is(check.body, "state", "refused") || !is(check.body, "reason", "frozen") || !is(nested(check.body, "freeze"), "reason", "Year-end freeze") {
+		t.Errorf("check in the freeze: %v", check.body)
 	}
-	if got := s.call(t, "POST", "/freezes", `{"environment":"nope","reason":"x","starts_at":"2026-01-01T00:00:00Z","ends_at":"2026-01-09T00:00:00Z"}`); got.status != 404 {
-		t.Errorf("an environment that is not there: %d", got.status)
+	if got := s.status(t, 200, "check for a rollback", "GET", "/environments/prod/admission?purpose=rollback", ""); !is(got.body, "state", "open") || !is(got.body, "exempt", true) {
+		t.Errorf("check for a rollback: %v", got.body)
 	}
-	check := s.call(t, "GET", "/environments/prod/admission", "")
-	frozen := nested(check.body, "freeze")
-	if check.status != 200 || check.body["state"] != "refused" || check.body["reason"] != "frozen" || frozen["reason"] != "Year-end freeze" {
-		t.Errorf("check in the freeze: %d %v", check.status, check.body)
-	}
-	if got := s.call(t, "GET", "/environments/prod/admission?purpose=rollback", ""); got.body["state"] != "open" || got.body["exempt"] != true {
-		t.Errorf("check for a rollback: %d %v", got.status, got.body)
-	}
-	if got := s.call(t, "GET", "/environments/prod/admission?at=2026-02-01T00:00:00Z", ""); got.body["state"] != "open" {
+	if got := s.status(t, 200, "check after the freeze", "GET", "/environments/prod/admission?at=2026-02-01T00:00:00Z", ""); !is(got.body, "state", "open") {
 		t.Errorf("check after the freeze: %v", got.body)
 	}
 	if got := s.call(t, "GET", "/environments/prod/admission?at=yesterday", ""); got.status != 400 && got.status != 422 {
 		t.Errorf("check at a time that is not one: %d", got.status)
 	}
-	listing := s.call(t, "GET", "/freezes?environment=prod&state=current", "")
-	if listing.status != 200 || len(listed(listing.body)) != 1 {
-		t.Errorf("list: %d %v", listing.status, listing.body)
-	}
 	id := text(created.body, "id")
-	if got := s.callAs(t, "maintainer", "POST", "/freezes/"+id+"/lift", "{}"); got.status != 404 {
-		t.Errorf("a maintainer lifts a freeze: %d", got.status)
+	s.statusAs(t, "maintainer", 404, "a maintainer lifts a freeze", "POST", "/freezes/"+id+"/lift", "{}")
+	lifted := s.status(t, 200, "lift", "POST", "/freezes/"+id+"/lift", "{}")
+	if !is(lifted.body, "state", "lifted") {
+		t.Errorf("lift: %v", lifted.body)
 	}
-	lifted := s.call(t, "POST", "/freezes/"+id+"/lift", "{}")
-	if lifted.status != 200 || lifted.body["state"] != "lifted" {
-		t.Errorf("lift: %d %v", lifted.status, lifted.body)
-	}
-	if got := s.call(t, "POST", "/freezes/"+id+"/lift", "{}"); got.status != 409 {
-		t.Errorf("lift twice: %d", got.status)
-	}
-	if got := s.call(t, "POST", "/freezes/"+uuid.NewString()+"/lift", "{}"); got.status != 404 {
-		t.Errorf("lift an unknown freeze: %d", got.status)
-	}
-	if got := s.call(t, "GET", "/environments/prod/admission", ""); got.body["state"] != "open" {
+	s.status(t, 409, "lift twice", "POST", "/freezes/"+id+"/lift", "{}")
+	s.status(t, 404, "lift an unknown freeze", "POST", "/freezes/"+uuid.NewString()+"/lift", "{}")
+	if got := s.status(t, 200, "check after the lift", "GET", "/environments/prod/admission", ""); !is(got.body, "state", "open") {
 		t.Errorf("check after the lift: %v", got.body)
 	}
 }

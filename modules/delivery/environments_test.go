@@ -33,7 +33,7 @@ func TestAnOrganizationStartsWithNoEnvironmentsAndAnyOneMayBeMadeOnDemand(t *tes
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if !created || createdAgain || made.ID != again.ID || made.Tier != delivery.TierProduction {
+	if !created || createdAgain || made.ID != again.ID || made.Stage != delivery.StageProduction {
 		t.Errorf("ensure: made %+v (%v), again %+v (%v)", made, created, again, createdAgain)
 	}
 	if got := w.kinds(); !slices.Equal(got, []string{"delivery.environment_created"}) {
@@ -48,7 +48,7 @@ func TestAnOrganizationStartsWithNoEnvironmentsAndAnyOneMayBeMadeOnDemand(t *tes
 	}
 }
 
-func TestEnvironmentsAreMadeInOrderWithTheirTierReadFromTheName(t *testing.T) {
+func TestEnvironmentsAreMadeInOrderWithTheirStageReadFromTheName(t *testing.T) {
 	w := newWorld(t)
 	for _, n := range []string{"dev", "qa-1", "stg", "prod"} {
 		w.mustCreate(t, w.a, n)
@@ -59,7 +59,7 @@ func TestEnvironmentsAreMadeInOrderWithTheirTierReadFromTheName(t *testing.T) {
 		all, err := w.r.List(ctx, u, -1, nil, 100)
 		for _, e := range all {
 			places = append(places, e.Place)
-			if e.Tier != want[e.Name] || e.MinApprovals != 1 || e.SelfApproval != delivery.Inherit || e.EmergencyRollback != delivery.Inherit || e.Version != 1 {
+			if e.Stage != want[e.Name] || e.MinApprovals != 1 || e.SelfApproval != delivery.Inherit || e.EmergencyRollback != delivery.Inherit || e.Version != 1 {
 				t.Errorf("%+v", e)
 			}
 		}
@@ -78,13 +78,20 @@ func TestEnvironmentsAreMadeInOrderWithTheirTierReadFromTheName(t *testing.T) {
 		t.Errorf("the other Organization holds %v", got)
 	}
 	w.mustCreate(t, w.b, "prod")
-	// A page is cut at its size and resumed after its last environment.
+}
+
+// A page is cut at its size and resumed after its last environment.
+func TestAPageOfEnvironmentsIsCutAndResumed(t *testing.T) {
+	w := newWorld(t)
+	for _, n := range []string{"dev", "qa-1", "stg", "prod"} {
+		w.mustCreate(t, w.a, n)
+	}
 	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
 		first, err := w.r.List(ctx, u, -1, nil, 2)
 		if err != nil || len(first) != 2 {
 			t.Fatalf("first page %v %v", first, err)
 		}
-		rest, err := w.r.List(ctx, u, int32(first[1].Place), []byte(strings.ToLower(first[1].Name)), 10)
+		rest, err := w.r.List(ctx, u, int32(min(max(first[1].Place, 0), 1<<30)), []byte(strings.ToLower(first[1].Name)), 10)
 		if len(rest) != 2 || rest[0].Name != "stg" {
 			t.Errorf("second page %v", rest)
 		}
@@ -106,8 +113,8 @@ func TestEnvironmentValuesAreChecked(t *testing.T) {
 		"a reserved name":            {Name: "ensure"},
 		"another reserved name":      {Name: "order"},
 		"a description too long":     {Name: "e1", Description: strings.Repeat("d", 501)},
-		"a tier that is not defined": {Name: "e2", Tier: "uat"},
-		"a bad tier key":             {Name: "e3", Tier: "Not A Key"},
+		"a tier that is not defined": {Name: "e2", Stage: "uat"},
+		"a bad tier key":             {Name: "e3", Stage: "Not A Key"},
 		"a bad change setting":       {Name: "e4", ChangeMode: "always"},
 		"approvals past the limit":   {Name: "e5", MinApprovals: delivery.MaxApprovals + 1},
 		"negative approvals":         {Name: "e5b", MinApprovals: -1},

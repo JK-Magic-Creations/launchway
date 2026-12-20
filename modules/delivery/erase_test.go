@@ -21,7 +21,7 @@ func (w *world) fill(t *testing.T, scope tenancy.Scope) {
 	}
 	err := w.do(t, scope, false, func(ctx context.Context, u *work.Unit) error {
 		for _, k := range []string{"uat", "sandbox"} {
-			if _, err := w.r.CreateTier(ctx, u, k, k, false); err != nil {
+			if _, err := w.r.CreateStage(ctx, u, k, k, false); err != nil {
 				return err
 			}
 		}
@@ -51,11 +51,11 @@ func (w *world) holdings(t *testing.T, scope tenancy.Scope) map[string]int {
 			return err
 		}
 		out["environments"] = len(envs)
-		tiers, err := w.r.ListTiers(ctx, u, "", 100)
+		stages, err := w.r.ListStages(ctx, u, "", 100)
 		if err != nil {
 			return err
 		}
-		out["tiers"] = len(tiers)
+		out["stages"] = len(stages)
 		freezes, err := w.r.ListFreezes(ctx, u, "", false, delivery.FirstFreezePage(), 100)
 		out["freezes"] = len(freezes)
 		return err
@@ -71,7 +71,7 @@ func (w *world) holdings(t *testing.T, scope tenancy.Scope) map[string]int {
 func TestTheModuleErasesWhatItKeepsOfADeletedOrganization(t *testing.T) {
 	w := newWorld(t)
 	w.fill(t, w.b)
-	want := map[string]int{"environments": 520, "tiers": 2, "freezes": 2}
+	want := map[string]int{"environments": 520, "stages": 2, "freezes": 2}
 	if kept := w.holdings(t, w.b); !maps.Equal(kept, want) {
 		t.Fatalf("the Organization that stays holds %v, want %v", kept, want)
 	}

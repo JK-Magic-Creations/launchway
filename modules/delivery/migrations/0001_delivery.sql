@@ -1,44 +1,44 @@
--- The delivery records of an Organization: the tiers it names, its environments in the order a change is promoted through them, and
--- the freezes on them. An Organization starts with none of these: the four built-in tiers (dev, test, staging, production) exist in
--- the code, and an environment is made by a person or by the first thing that names it. A tier is a name the Organization chooses with one
--- fixed meaning, production-like or not, which is what rules key on; an environment names its tier by key. A freeze is kept after it
+-- The delivery records of an Organization: the stages it names, its environments in the order a change is promoted through them, and
+-- the freezes on them. An Organization starts with none of these: the four built-in stages (dev, test, staging, production) exist in
+-- the code, and an environment is made by a person or by the first thing that names it. A stage is a name the Organization chooses with one
+-- fixed meaning, production-like or not, which is what rules key on; an environment names its stage by key. A freeze is kept after it
 -- ends or is lifted, so the history of what was frozen when stays in the Organization's records.
 
--- The tiers an Organization defines. A tier of the same key as a built-in one replaces the built-in meaning. The key is the
--- name by which an environment refers to the tier.
-CREATE TABLE delivery.tiers (
+-- The stages an Organization defines. A stage of the same key as a built-in one replaces the built-in meaning. The key is the
+-- name by which an environment refers to the stage.
+CREATE TABLE delivery.stages (
     org_id uuid NOT NULL,
     id uuid NOT NULL,
     key text NOT NULL,
     label text NOT NULL,
-    production_like boolean NOT NULL,
+    is_production_like boolean NOT NULL,
     version bigint NOT NULL DEFAULT 1,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
-    CONSTRAINT tiers_pkey PRIMARY KEY (org_id, id),
-    CONSTRAINT tiers_key_check CHECK (length(key) BETWEEN 1 AND 40),
-    CONSTRAINT tiers_label_check CHECK (length(label) BETWEEN 1 AND 80),
-    CONSTRAINT tiers_version_check CHECK (version > 0)
+    CONSTRAINT stages_pkey PRIMARY KEY (org_id, id),
+    CONSTRAINT stages_key_check CHECK (length(key) BETWEEN 1 AND 40),
+    CONSTRAINT stages_label_check CHECK (length(label) BETWEEN 1 AND 80),
+    CONSTRAINT stages_version_check CHECK (version > 0)
 );
 
--- One tier of each key in an Organization.
-CREATE UNIQUE INDEX tiers_org_id_key_key ON delivery.tiers (org_id, key);
+-- One stage of each key in an Organization.
+CREATE UNIQUE INDEX stages_org_id_key_key ON delivery.stages (org_id, key);
 
-SELECT kernel.wall('delivery.tiers');
+SELECT kernel.wall('delivery.stages');
 
-COMMENT ON TABLE delivery.tiers IS 'class=operational; about=the tiers an Organization names, each with whether it is production-like';
-COMMENT ON COLUMN delivery.tiers.org_id IS 'class=operational';
-COMMENT ON COLUMN delivery.tiers.id IS 'class=operational';
-COMMENT ON COLUMN delivery.tiers.key IS 'class=operational; note=lower-case letters, digits, dash and underscore';
-COMMENT ON COLUMN delivery.tiers.label IS 'class=operational; note=the name shown to people';
-COMMENT ON COLUMN delivery.tiers.production_like IS 'class=operational; note=whether the rules that guard production apply to environments of the tier';
-COMMENT ON COLUMN delivery.tiers.version IS 'class=operational';
-COMMENT ON COLUMN delivery.tiers.created_at IS 'class=operational';
-COMMENT ON COLUMN delivery.tiers.updated_at IS 'class=operational';
+COMMENT ON TABLE delivery.stages IS 'class=operational; about=the stages an Organization names, each with whether it is production-like';
+COMMENT ON COLUMN delivery.stages.org_id IS 'class=operational';
+COMMENT ON COLUMN delivery.stages.id IS 'class=operational';
+COMMENT ON COLUMN delivery.stages.key IS 'class=operational; note=lower-case letters, digits, dash and underscore';
+COMMENT ON COLUMN delivery.stages.label IS 'class=operational; note=the name shown to people';
+COMMENT ON COLUMN delivery.stages.is_production_like IS 'class=operational; note=whether the rules that guard production apply to environments of the stage';
+COMMENT ON COLUMN delivery.stages.version IS 'class=operational';
+COMMENT ON COLUMN delivery.stages.created_at IS 'class=operational';
+COMMENT ON COLUMN delivery.stages.updated_at IS 'class=operational';
 
 -- The environments of an Organization. The name is unique among them in any case, kept as bytes in lower case so order does not depend on the
 -- database's collation. place is the position in the order a change is promoted through (low first); the server keeps the places
--- dense. change_mode is null and protection is tier while the environment follows its tier: production-like tiers ask for a change record that
+-- dense. change_mode is null and protection is tier while the environment follows its stage: production-like stages ask for a change record that
 -- waits for its Clearance, and are protected; the others do neither. window is the typed window, when launches are allowed.
 CREATE TABLE delivery.environments (
     org_id uuid NOT NULL,
@@ -46,7 +46,7 @@ CREATE TABLE delivery.environments (
     name text NOT NULL,
     name_key bytea NOT NULL,
     description text NOT NULL DEFAULT '',
-    tier text NOT NULL,
+    stage text NOT NULL,
     place integer NOT NULL,
     change_mode text,
     protection text NOT NULL DEFAULT 'tier',
@@ -62,7 +62,7 @@ CREATE TABLE delivery.environments (
     CONSTRAINT environments_name_check CHECK (length(name) BETWEEN 1 AND 64),
     CONSTRAINT environments_name_key_check CHECK (octet_length(name_key) BETWEEN 1 AND 64),
     CONSTRAINT environments_description_check CHECK (length(description) <= 500),
-    CONSTRAINT environments_tier_check CHECK (length(tier) BETWEEN 1 AND 40),
+    CONSTRAINT environments_stage_check CHECK (length(stage) BETWEEN 1 AND 40),
     CONSTRAINT environments_place_check CHECK (place >= 0),
     CONSTRAINT environments_protection_check CHECK (protection IN ('tier', 'protected', 'open')),
     CONSTRAINT environments_change_mode_check CHECK (change_mode IS NULL OR change_mode IN ('none', 'record', 'required')),
@@ -80,16 +80,16 @@ CREATE INDEX environments_org_id_place_idx ON delivery.environments (org_id, pla
 
 SELECT kernel.wall('delivery.environments');
 
-COMMENT ON TABLE delivery.environments IS 'class=operational; about=the environments of an Organization in promotion order, with their tier, change setting, protection and window';
+COMMENT ON TABLE delivery.environments IS 'class=operational; about=the environments of an Organization in promotion order, with their stage, change setting, protection and window';
 COMMENT ON COLUMN delivery.environments.org_id IS 'class=operational';
 COMMENT ON COLUMN delivery.environments.id IS 'class=operational';
 COMMENT ON COLUMN delivery.environments.name IS 'class=operational; note=a slug of the Organization: letters, digits, dot, dash and underscore';
 COMMENT ON COLUMN delivery.environments.name_key IS 'class=operational; note=the name in lower case, as bytes';
 COMMENT ON COLUMN delivery.environments.description IS 'class=operational';
-COMMENT ON COLUMN delivery.environments.tier IS 'class=operational; note=the key of a tier of the Organization or a built-in one';
+COMMENT ON COLUMN delivery.environments.stage IS 'class=operational; note=the key of a stage of the Organization or a built-in one';
 COMMENT ON COLUMN delivery.environments.place IS 'class=operational; note=the place in the order a change is promoted through';
-COMMENT ON COLUMN delivery.environments.change_mode IS 'class=operational; note=none, record or required, and empty follows the tier';
-COMMENT ON COLUMN delivery.environments.protection IS 'class=operational; note=tier follows the tier, protected and open say so';
+COMMENT ON COLUMN delivery.environments.change_mode IS 'class=operational; note=none, record or required, and empty follows the stage';
+COMMENT ON COLUMN delivery.environments.protection IS 'class=operational; note=the word tier follows the stage of the environment, protected and open say so';
 COMMENT ON COLUMN delivery.environments.min_approvals IS 'class=operational; note=the fewest different people who must approve a launch here when it is protected';
 COMMENT ON COLUMN delivery.environments.self_approval IS 'class=operational; note=inherit, allow or deny: whether the person who asked may approve their own launch';
 COMMENT ON COLUMN delivery.environments.emergency_rollback IS 'class=operational; note=inherit, allow or require_approval';
@@ -131,14 +131,14 @@ COMMENT ON COLUMN delivery.freezes.ends_at IS 'class=operational';
 COMMENT ON COLUMN delivery.freezes.lifted_at IS 'class=operational; note=when the freeze was lifted before its end, empty otherwise';
 COMMENT ON COLUMN delivery.freezes.created_at IS 'class=operational';
 
--- One row for each kind of thing an Organization holds a limit on (environments, tiers, freezes). A creation locks its row before it
+-- One row for each kind of thing an Organization holds a limit on (environments, stages, freezes). A creation locks its row before it
 -- counts, so two creations at once cannot both take the last place.
 CREATE TABLE delivery.quota_locks (
     org_id uuid NOT NULL,
     id uuid NOT NULL,
     kind text NOT NULL,
     CONSTRAINT quota_locks_pkey PRIMARY KEY (org_id, id),
-    CONSTRAINT quota_locks_kind_check CHECK (kind IN ('environments', 'tiers', 'freezes'))
+    CONSTRAINT quota_locks_kind_check CHECK (kind IN ('environments', 'stages', 'freezes'))
 );
 
 CREATE UNIQUE INDEX quota_locks_org_id_kind_key ON delivery.quota_locks (org_id, kind);

@@ -9,40 +9,40 @@ import (
 
 // The built-in tiers. An Organization may define a tier of any of these keys to give it another meaning.
 const (
-	TierDev        = "dev"
-	TierTest       = "test"
-	TierStaging    = "staging"
-	TierProduction = "production"
+	StageDev        = "dev"
+	StageTest       = "test"
+	StageStaging    = "staging"
+	StageProduction = "production"
 )
 
-// BuiltInTier is a tier that exists without being defined.
-type BuiltInTier struct {
+// BuiltInStage is a tier that exists without being defined.
+type BuiltInStage struct {
 	Key, Label     string
 	ProductionLike bool
 }
 
-// BuiltInTiers lists the tiers every Organization has until it defines a tier of the same key, from the most open to the most
+// BuiltInStages lists the tiers every Organization has until it defines a tier of the same key, from the most open to the most
 // protected.
-func BuiltInTiers() []BuiltInTier {
-	return []BuiltInTier{
-		{TierDev, "Development", false},
-		{TierTest, "Test", false},
-		{TierStaging, "Staging", false},
-		{TierProduction, "Production", true},
+func BuiltInStages() []BuiltInStage {
+	return []BuiltInStage{
+		{StageDev, "Development", false},
+		{StageTest, "Test", false},
+		{StageStaging, "Staging", false},
+		{StageProduction, "Production", true},
 	}
 }
 
-func builtIn(key string) (BuiltInTier, bool) {
-	for _, t := range BuiltInTiers() {
+func builtIn(key string) (BuiltInStage, bool) {
+	for _, t := range BuiltInStages() {
 		if t.Key == key {
 			return t, true
 		}
 	}
-	return BuiltInTier{}, false
+	return BuiltInStage{}, false
 }
 
-// Tier is a tier an Organization defined.
-type Tier struct {
+// Stage is a tier an Organization defined: a name it chose with the one meaning that matters, production-like or not.
+type Stage struct {
 	ID             uuid.UUID
 	Key            string
 	Label          string
@@ -52,10 +52,10 @@ type Tier struct {
 	UpdatedAt      time.Time
 }
 
-// TierOf reads the tier an environment is in from its name, when nobody said: production for production, prod and live; staging for
+// StageOf reads the tier an environment is in from its name, when nobody said: production for production, prod and live; staging for
 // staging, stage, stg, preprod and uat; test for test, qa and testing; dev for everything else. The word may be the whole name or
 // one part of it split by dashes.
-func TierOf(name string) string {
+func StageOf(name string) string {
 	n := strings.ToLower(name)
 	has := func(words ...string) bool {
 		for _, w := range words {
@@ -67,11 +67,11 @@ func TierOf(name string) string {
 	}
 	switch {
 	case has("production", "prod", "live"):
-		return TierProduction
+		return StageProduction
 	case has("staging", "stage", "stg", "preprod", "uat"):
-		return TierStaging
+		return StageStaging
 	case has("test", "qa", "testing"):
-		return TierTest
+		return StageTest
 	}
-	return TierDev
+	return StageDev
 }

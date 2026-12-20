@@ -18,7 +18,8 @@ type Window struct {
 
 const maxZoneBytes = 64
 
-var dayNames = [...]string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}
+// dayNames are the days of the week as a window writes them, from Sunday as time.Weekday counts.
+func dayNames() [7]string { return [7]string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"} }
 
 // compiled is a window read once: the days as a set, the times as minutes, the zone loaded.
 type compiled struct {
@@ -91,7 +92,7 @@ func clip(s string) string {
 
 func dayIndex(d string) int {
 	d = strings.ToLower(strings.TrimSpace(d))
-	for i, n := range dayNames {
+	for i, n := range dayNames() {
 		if d == n || (len(d) > 3 && strings.HasPrefix(d, n)) {
 			return i
 		}

@@ -235,7 +235,11 @@ func TestFreezesAreListedNewestEndFirstAndFilteredByState(t *testing.T) {
 	if current := list("", true, delivery.FirstFreezePage(), 10); len(current) != 2 {
 		t.Errorf("current: %+v", current)
 	}
-	if err = w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
+}
+
+func TestFreezesOfAnEnvironmentThatIsNotThereAreNotListed(t *testing.T) {
+	w := newWorld(t)
+	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
 		_, lerr := w.r.ListFreezes(ctx, u, "nope", false, delivery.FirstFreezePage(), 10)
 		return lerr
 	}); !errors.Is(err, delivery.ErrNotFound) {

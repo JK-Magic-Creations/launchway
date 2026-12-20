@@ -44,7 +44,7 @@ func (Module) Manifest() module.Manifest {
 		Settings: []module.Setting{
 			{Name: SettingMaxEnvironments, Explain: "How many environments an Organization may hold, the archived ones included.", Class: blob.ClassOperational,
 				Type: module.SettingInt, Default: "500", Min: 1, Max: 5000, Organization: true},
-			{Name: SettingMaxTiers, Explain: "How many tiers an Organization may define.", Class: blob.ClassOperational,
+			{Name: SettingMaxStages, Explain: "How many tiers an Organization may define.", Class: blob.ClassOperational,
 				Type: module.SettingInt, Default: "50", Min: 1, Max: 500, Organization: true},
 			{Name: SettingMaxFreezes, Explain: "How many freezes that have not ended or been lifted an Organization may hold.", Class: blob.ClassOperational,
 				Type: module.SettingInt, Default: "200", Min: 1, Max: 5000, Organization: true},
@@ -69,10 +69,10 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "deliveryDeleteEnvironment", h.deleteEnvironment),
 		api.HandleOrg(r, "deliveryOrderEnvironments", h.orderEnvironments),
 		api.HandleOrg(r, "deliveryCheckEnvironment", h.checkEnvironment),
-		api.HandleOrg(r, "deliveryListTiers", h.listTiers),
-		api.HandleOrg(r, "deliveryCreateTier", h.createTier),
-		api.HandleOrg(r, "deliveryUpdateTier", h.updateTier),
-		api.HandleOrg(r, "deliveryDeleteTier", h.deleteTier),
+		api.HandleOrg(r, "deliveryListTiers", h.listStages),
+		api.HandleOrg(r, "deliveryCreateTier", h.createStage),
+		api.HandleOrg(r, "deliveryUpdateTier", h.updateStage),
+		api.HandleOrg(r, "deliveryDeleteTier", h.deleteStage),
 		api.HandleOrg(r, "deliveryListFreezes", h.listFreezes),
 		api.HandleOrg(r, "deliveryCreateFreeze", h.createFreeze),
 		api.HandleOrg(r, "deliveryLiftFreeze", h.liftFreeze),
@@ -96,7 +96,7 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 				return q.EraseEnvironments(ctx, deliverydb.EraseEnvironmentsParams{OrgID: org, Batch: eraseBatch})
 			},
 			func() (int64, error) {
-				return q.EraseTiers(ctx, deliverydb.EraseTiersParams{OrgID: org, Batch: eraseBatch})
+				return q.EraseStages(ctx, deliverydb.EraseStagesParams{OrgID: org, Batch: eraseBatch})
 			},
 		} {
 			n, eraseErr := erase()

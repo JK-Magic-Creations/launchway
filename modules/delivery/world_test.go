@@ -3,7 +3,6 @@ package delivery_test
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -107,5 +106,3 @@ func (w *world) kinds() []string {
 }
 
 func ptr[T any](v T) *T { return &v }
-
-var noon = time.Date(2026, 1, 7, 12, 0, 0, 0, time.UTC) // a Wednesday

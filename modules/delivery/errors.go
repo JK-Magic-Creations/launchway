@@ -52,8 +52,8 @@ func detailOf(err error) string {
 // The bounds of the values; the migration keeps the same ones, so a value the module accepts always fits its row.
 const (
 	nameBound        = 64
-	tierKeyBound     = 40
-	tierLabelBound   = 80
+	stageKeyBound    = 40
+	stageLabelBound  = 80
 	descriptionBound = 500
 	reasonBound      = 300
 	// MaxApprovals is the most approvals an environment may ask for.
@@ -61,8 +61,8 @@ const (
 )
 
 var (
-	namePattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	tierKeyPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+	namePattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	stageKeyPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 )
 
 func validName(s string) error {
@@ -86,16 +86,16 @@ func validDescription(s string) error {
 	return nil
 }
 
-func validTierKey(s string) error {
-	if len(s) == 0 || len(s) > tierKeyBound || !tierKeyPattern.MatchString(s) {
-		return refuse(ErrInvalid, fmt.Sprintf("a tier's key is lower-case letters, digits, '-' and '_', starting with a letter or digit, at most %d characters", tierKeyBound))
+func validStageKey(s string) error {
+	if len(s) == 0 || len(s) > stageKeyBound || !stageKeyPattern.MatchString(s) {
+		return refuse(ErrInvalid, fmt.Sprintf("a tier's key is lower-case letters, digits, '-' and '_', starting with a letter or digit, at most %d characters", stageKeyBound))
 	}
 	return nil
 }
 
 func validLabel(s string) error {
-	if strings.TrimSpace(s) == "" || len(s) > tierLabelBound {
-		return refuse(ErrInvalid, fmt.Sprintf("a tier's label is 1 to %d characters", tierLabelBound))
+	if strings.TrimSpace(s) == "" || len(s) > stageLabelBound {
+		return refuse(ErrInvalid, fmt.Sprintf("a tier's label is 1 to %d characters", stageLabelBound))
 	}
 	return nil
 }

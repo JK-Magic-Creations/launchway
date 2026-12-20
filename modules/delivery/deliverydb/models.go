@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// class=operational; about=the environments of an Organization in promotion order, with their tier, change setting, protection and window
+// class=operational; about=the environments of an Organization in promotion order, with their stage, change setting, protection and window
 type DeliveryEnvironment struct {
 	// class=operational
 	OrgID uuid.UUID
@@ -22,13 +22,13 @@ type DeliveryEnvironment struct {
 	NameKey []byte
 	// class=operational
 	Description string
-	// class=operational; note=the key of a tier of the Organization or a built-in one
-	Tier string
+	// class=operational; note=the key of a stage of the Organization or a built-in one
+	Stage string
 	// class=operational; note=the place in the order a change is promoted through
 	Place int32
-	// class=operational; note=none, record or required, and empty follows the tier
+	// class=operational; note=none, record or required, and empty follows the stage
 	ChangeMode *string
-	// class=operational; note=tier follows the tier, protected and open say so
+	// class=operational; note=the word tier follows the stage of the environment, protected and open say so
 	Protection string
 	// class=operational; note=the fewest different people who must approve a launch here when it is protected
 	MinApprovals int32
@@ -78,8 +78,8 @@ type DeliveryQuotaLock struct {
 	Kind string
 }
 
-// class=operational; about=the tiers an Organization names, each with whether it is production-like
-type DeliveryTier struct {
+// class=operational; about=the stages an Organization names, each with whether it is production-like
+type DeliveryStage struct {
 	// class=operational
 	OrgID uuid.UUID
 	// class=operational
@@ -88,8 +88,8 @@ type DeliveryTier struct {
 	Key string
 	// class=operational; note=the name shown to people
 	Label string
-	// class=operational; note=whether the rules that guard production apply to environments of the tier
-	ProductionLike bool
+	// class=operational; note=whether the rules that guard production apply to environments of the stage
+	IsProductionLike bool
 	// class=operational
 	Version int64
 	// class=operational

@@ -15,9 +15,9 @@ SELECT (COALESCE(max(place), -1) + 1)::int FROM delivery.environments WHERE org_
 
 -- name: CreateEnvironment :one
 -- A new environment. A name another environment holds, in any case, is refused by the unique index.
-INSERT INTO delivery.environments (org_id, id, name, name_key, description, tier, place, change_mode, protection, min_approvals,
+INSERT INTO delivery.environments (org_id, id, name, name_key, description, stage, place, change_mode, protection, min_approvals,
     self_approval, emergency_rollback, window_spec, created_at, updated_at)
-VALUES (@org_id, @id, @name, @name_key, @description, @tier, @place, sqlc.narg('change_mode'), @protection, @min_approvals,
+VALUES (@org_id, @id, @name, @name_key, @description, @stage, @place, sqlc.narg('change_mode'), @protection, @min_approvals,
     @self_approval, @emergency_rollback, sqlc.narg('window_spec')::jsonb, now(), now())
 RETURNING *;
 
@@ -32,7 +32,7 @@ SELECT * FROM delivery.environments WHERE org_id = @org_id AND id = @id FOR UPDA
 -- name: UpdateEnvironment :one
 -- The new values of an environment, at the version that was read; no row when the version moved.
 UPDATE delivery.environments
-SET description = @description, tier = @tier, change_mode = sqlc.narg('change_mode'), protection = @protection,
+SET description = @description, stage = @stage, change_mode = sqlc.narg('change_mode'), protection = @protection,
     min_approvals = @min_approvals, self_approval = @self_approval, emergency_rollback = @emergency_rollback,
     window_spec = sqlc.narg('window_spec')::jsonb, is_archived = @is_archived, version = version + 1, updated_at = now()
 WHERE org_id = @org_id AND id = @id AND version = @version
@@ -57,9 +57,9 @@ LIMIT @page_size::int;
 -- Every environment of the Organization in promotion order, for a change of the order; the limit is the Organization's setting.
 SELECT * FROM delivery.environments WHERE org_id = @org_id ORDER BY place, name_key LIMIT @most::int;
 
--- name: CountEnvironmentsOfTier :one
--- How many environments name a tier.
-SELECT count(*) FROM delivery.environments WHERE org_id = @org_id AND tier = @tier;
+-- name: CountEnvironmentsOfStage :one
+-- How many environments name a stage.
+SELECT count(*) FROM delivery.environments WHERE org_id = @org_id AND stage = @stage;
 
 -- name: EraseEnvironments :execrows
 -- A batch of an Organization's environments, for its deletion; their freezes go with them.

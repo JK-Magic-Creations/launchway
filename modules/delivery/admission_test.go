@@ -10,7 +10,7 @@ import (
 )
 
 func env(w *delivery.Window) delivery.Environment {
-	return delivery.Environment{ID: uuid.New(), Name: "production", Tier: "production", Window: w}
+	return delivery.Environment{ID: uuid.New(), Name: "production", Stage: "production", Window: w}
 }
 
 func freeze(from, to time.Time, reason string) delivery.Freeze {
@@ -89,7 +89,7 @@ func TestAdmitFreezesArchiveAndRollback(t *testing.T) {
 	}
 }
 
-func TestEffectiveSettingsFollowTheTierUnlessSet(t *testing.T) {
+func TestEffectiveSettingsFollowTheStageUnlessSet(t *testing.T) {
 	yes, no := true, false
 	cases := []struct {
 		name      string
@@ -113,14 +113,14 @@ func TestEffectiveSettingsFollowTheTierUnlessSet(t *testing.T) {
 	}
 }
 
-func TestTierOfReadsTheName(t *testing.T) {
+func TestStageOfReadsTheName(t *testing.T) {
 	for name, want := range map[string]string{
 		"production": "production", "prod": "production", "live": "production", "eu-prod": "production", "prod-eu": "production", "eu-prod-1": "production",
 		"staging": "staging", "stg": "staging", "uat": "staging", "preprod": "staging", "Stage": "staging",
 		"test": "test", "qa": "test", "testing": "test", "team-qa": "test",
 		"dev": "dev", "sandbox": "dev", "production2": "dev", "reproduce": "dev", "": "dev", "protest": "dev",
 	} {
-		if got := delivery.TierOf(name); got != want {
+		if got := delivery.StageOf(name); got != want {
 			t.Errorf("TierOf(%q) = %s, want %s", name, got, want)
 		}
 	}
