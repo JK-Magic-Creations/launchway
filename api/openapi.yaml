@@ -5695,6 +5695,7 @@ paths:
       x-launchway-records:
         - git.push_mirror_pushed
         - git.push_mirror_failed
+        - git.push_mirror_no_source
         - git.push_mirror_queued
         - access.station_item.finished
         - access.station_item.queued
@@ -6128,6 +6129,8 @@ paths:
                   - refs/notes/
                 state: idle
                 url: https://github.com/example/payments.git
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
         "403":
           $ref: '#/components/responses/Suspended'
         "404":
@@ -6139,6 +6142,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-error-codes:
         - unprocessable
+        - step_up_required
         - organization_suspended
         - idempotency_key_reuse
         - not_found
@@ -6290,6 +6294,8 @@ paths:
                   - refs/notes/
                 state: idle
                 url: https://github.com/example/payments.git
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
         "403":
           $ref: '#/components/responses/Suspended'
         "404":
@@ -6303,6 +6309,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-error-codes:
         - unprocessable
+        - step_up_required
         - organization_suspended
         - idempotency_key_reuse
         - not_found
@@ -13183,6 +13190,9 @@ components:
       type: object
       additionalProperties: false
       properties:
+        allow_internal:
+          description: Whether the address may be a name or a private address inside a network, chosen on purpose. Left out when false.
+          type: boolean
         attempts:
           description: How many pushes failed in a row.
           type: integer
@@ -13231,13 +13241,14 @@ components:
           items:
             type: string
         state:
-          description: idle when the target has what the repository has, due when it has not and the push waits, queued when a Station has the push, no_pool when its pool of Stations is gone and it waits for a person to give it another.
+          description: idle when the target has what the repository has, due when it has not and the push waits, queued when a Station has the push, no_pool when its pool of Stations is gone and it waits for a person to give it another, no_source when the installation has no address to read the repository from.
           type: string
           enum:
             - idle
             - due
             - queued
             - no_pool
+            - no_source
         url:
           description: Where the repository is pushed.
           type: string
@@ -13388,6 +13399,9 @@ components:
       type: object
       additionalProperties: false
       properties:
+        allow_internal:
+          description: Lets the address be a name inside a network (a name with no dot, or ending in .internal, .local or .svc) or a private address. It is refused unless this is true, which needs a passkey asserted in the last five minutes (a request without one is answered step_up_required), and the Station that pushes must allow the host too (its --mirror-allow-host). Loopback and link-local addresses are always refused. False when left out.
+          type: boolean
         credential:
           $ref: '#/components/schemas/GitMirrorCredential'
         enabled:

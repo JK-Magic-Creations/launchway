@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -176,5 +177,60 @@ func TestTheSweepRemovesOnlyTheDirectoriesOfCutShortCopies(t *testing.T) {
 	}
 	if !slicesContains(names, "fetch-keep") || slicesContains(names, "mirror-abc") || slicesContains(names, "mirror-def") {
 		t.Errorf("after the sweep: %v", names)
+	}
+}
+
+// beforePush runs a function just before the first push command of the runner it wraps: a moment at which the target can move.
+type beforePush struct {
+	next Runner
+	do   func()
+	done bool
+}
+
+func (b *beforePush) Run(ctx context.Context, c Command) error {
+	if !b.done && slices.Contains(c.Args, "push") {
+		b.done = true
+		b.do()
+	}
+	return b.next.Run(ctx, c)
+}
+
+// A push is forced only against the refs the target had when it was asked: a target that moved in between, as when another copy by a
+// Station that held the item after this one got there first, is not overwritten, and the push fails.
+func TestMirrorDoesNotOverwriteATargetThatMovedSinceItWasListed(t *testing.T) {
+	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
+	target := newTarget(t)
+	ctx := context.Background()
+	first := newClient(t, execRunner{}, nil)
+	if err := first.Mirror(ctx, Source{URL: fileURL(origin)}, Source{URL: fileURL(target)}, MirrorOptions{Prefixes: []string{"refs/heads/"}}); err != nil {
+		t.Fatal(err)
+	}
+	// The source moves on, and the target is moved by someone else after the Station listed it and before it pushes.
+	work := t.TempDir()
+	gitIn(t, work, "init", "--quiet")
+	commitIn(t, work, map[string]string{"b.txt": "newer\n"}, "newer")
+	gitIn(t, work, "push", "--quiet", "--force", origin, "HEAD:refs/heads/main")
+	other := t.TempDir()
+	gitIn(t, other, "init", "--quiet")
+	commitIn(t, other, map[string]string{"c.txt": "someone else\n"}, "someone else")
+	mover := filepath.Join(t.TempDir(), "mover.git")
+	gitIn(t, t.TempDir(), "init", "--quiet", "--bare", mover)
+	gitIn(t, other, "push", "--quiet", "--force", mover, "HEAD:refs/heads/mover") // the object the target is moved to
+	moved := false
+	racing := newClient(t, &beforePush{next: execRunner{}, do: func() {
+		gitIn(t, target, "fetch", "--quiet", mover, "refs/heads/mover")
+		gitIn(t, target, "update-ref", "refs/heads/main", "FETCH_HEAD")
+		moved = true
+	}}, nil)
+	err := racing.Mirror(ctx, Source{URL: fileURL(origin)}, Source{URL: fileURL(target)}, MirrorOptions{Prefixes: []string{"refs/heads/"}})
+	if !moved {
+		t.Fatal("the target was not moved before the push")
+	}
+	var ce *CommandError
+	if !errors.As(err, &ce) {
+		t.Fatalf("a push over a target that moved: %v, want the push to fail", err)
+	}
+	if got := refsOf(t, target); strings.Contains(got, strings.TrimSpace(gitIn(t, origin, "rev-parse", "refs/heads/main"))) {
+		t.Errorf("the target was overwritten: %s", got)
 	}
 }

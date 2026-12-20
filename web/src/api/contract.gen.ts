@@ -737,8 +737,8 @@ export interface Schemas {
     readonly prune: "off" | "on" | "on_even_if_all";
     /** The ref prefixes that are copied. */
     readonly refs: readonly string[];
-    /** idle when the target has what the repository has, due when it has not and the push waits, queued when a Station has the push. */
-    readonly state: "idle" | "due" | "queued";
+    /** idle when the target has what the repository has, due when it has not and the push waits, queued when a Station has the push, no_pool when its pool of Stations is gone and it waits for a person to give it another. */
+    readonly state: "idle" | "due" | "queued" | "no_pool";
     /** Where the repository is pushed. */
     readonly url: string;
   };

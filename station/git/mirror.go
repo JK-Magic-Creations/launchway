@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -66,24 +67,77 @@ func (c *Client) Mirror(ctx context.Context, from, to Source, o MirrorOptions) (
 	if _, err = src.git(ctx, dir, networkTimeout, fetch...); err != nil {
 		return err
 	}
-	have, err := localRefCounts(ctx, src, dir, o.Prefixes)
+	names, err := localRefNames(ctx, src, dir, o.Prefixes)
 	if err != nil {
 		return err
 	}
+	have := countUnder(o.Prefixes, names)
 	if total(have) == 0 {
 		return ErrSourceEmpty
 	}
+	// The target is asked for its refs once, and the push is forced only against what it answered: a ref that has moved since (another
+	// push, a Station that was slower than the one that replaced it) is not overwritten blindly, and the push fails.
+	theirs, err := remoteRefs(ctx, dst, dir, o.Prefixes)
+	if err != nil {
+		return err
+	}
+	return pushMirror(ctx, dst, dir, o, mirrorState{specs: specs, names: names, have: have, theirs: theirs})
+}
+
+// mirrorState is what a copy knows when it comes to push: the refspecs, the refs of the source and how many there are under each prefix,
+// and the refs of the target as it was asked.
+type mirrorState struct {
+	specs, names []string
+	have         map[string]int
+	theirs       map[string]string
+}
+
+// pushMirror makes the push of a copy: refused when it would take away every ref the target has under a prefix (unless allowed), forced
+// only against the refs the target was listed with, and not made at all when the context (the lease on the item) is over.
+func pushMirror(ctx context.Context, dst *session, dir string, o MirrorOptions, m mirrorState) error {
 	if o.Prune && !o.AllowDeleteAll {
-		if err = checkNoneAreAllTaken(ctx, dst, dir, o.Prefixes, have); err != nil {
+		if err := checkNoneAreAllTaken(o.Prefixes, m.have, m.theirs); err != nil {
 			return err
 		}
 	}
-	push := []string{"push", "--quiet", "--force"}
+	if len(m.theirs)+len(m.names) > maxMirrorRefs {
+		return fmt.Errorf("%w: more than %d refs", ErrMirrorRefs, maxMirrorRefs)
+	}
+	if err := ctx.Err(); err != nil {
+		return err // the lease on the item is gone, or the Station is stopping: nothing is pushed
+	}
+	push := append([]string{"push", "--quiet"}, leases(m.names, m.theirs)...)
 	if o.Prune {
 		push = append(push, "--prune")
 	}
-	_, err = dst.git(ctx, dir, networkTimeout, append(append(push, "--", dst.url), specs...)...)
+	// The refspecs of the push do not start with "+": Git skips the lease check of a forced refspec, and the lease is what forces here.
+	pushSpecs := make([]string, len(m.specs))
+	for i, sp := range m.specs {
+		pushSpecs[i] = strings.TrimPrefix(sp, "+")
+	}
+	_, err := dst.git(ctx, dir, networkTimeout, append(append(push, "--", dst.url), pushSpecs...)...)
 	return err
+}
+
+// maxMirrorRefs is the most refs (the source's and the target's together) one copy leases, as each takes an argument of the push.
+const maxMirrorRefs = 8000
+
+// leases is the --force-with-lease of each ref the push may change: the id the target had when it was asked, or none for a ref it did not
+// have. A ref that the target has and the source lacks is leased too, for a push that prunes.
+func leases(local []string, theirs map[string]string) []string {
+	seen := make(map[string]bool, len(local)+len(theirs))
+	var out []string
+	for _, name := range local {
+		seen[name] = true
+		out = append(out, "--force-with-lease="+name+":"+theirs[name])
+	}
+	for name, id := range theirs {
+		if !seen[name] {
+			out = append(out, "--force-with-lease="+name+":"+id)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // mirrorScratch is the prefix of the names of the temporary directories of a copy; SweepMirrorScratch removes what a stopped Station
@@ -109,8 +163,8 @@ func (c *Client) SweepMirrorScratch() error {
 	return errors.Join(errs...)
 }
 
-// localRefCounts counts the refs the scratch repository holds under each prefix.
-func localRefCounts(ctx context.Context, s *session, dir string, prefixes []string) (map[string]int, error) {
+// localRefNames are the refs the scratch repository holds under the prefixes.
+func localRefNames(ctx context.Context, s *session, dir string, prefixes []string) ([]string, error) {
 	args := []string{"for-each-ref", "--format=%(refname)"}
 	for _, p := range prefixes {
 		args = append(args, strings.TrimSuffix(p, "/"))
@@ -119,25 +173,34 @@ func localRefCounts(ctx context.Context, s *session, dir string, prefixes []stri
 	if err != nil {
 		return nil, err
 	}
-	return countUnder(prefixes, strings.Fields(string(out))), nil
+	return strings.Fields(string(out)), nil
 }
 
-// checkNoneAreAllTaken refuses a push that would take away every ref the target has under a prefix: the target is asked for its refs, and
-// a prefix under which it has some and the source has none is the refusal.
-func checkNoneAreAllTaken(ctx context.Context, dst *session, dir string, prefixes []string, have map[string]int) error {
+// remoteRefs asks the target for its refs under the prefixes: their names and ids.
+func remoteRefs(ctx context.Context, dst *session, dir string, prefixes []string) (map[string]string, error) {
 	args := []string{"ls-remote", "--refs", "--", dst.url}
 	for _, p := range prefixes {
 		args = append(args, p+"*")
 	}
 	out, err := dst.git(ctx, dir, networkTimeout, args...)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	var names []string
+	refs := map[string]string{}
 	for _, line := range bytes.Split(out, []byte("\n")) {
-		if _, name, ok := strings.Cut(string(line), "\t"); ok {
-			names = append(names, strings.TrimSpace(name))
+		if id, name, ok := strings.Cut(string(line), "\t"); ok {
+			refs[strings.TrimSpace(name)] = strings.TrimSpace(id)
 		}
+	}
+	return refs, nil
+}
+
+// checkNoneAreAllTaken refuses a push that would take away every ref the target has under a prefix: a prefix under which the target has
+// some and the source has none is the refusal.
+func checkNoneAreAllTaken(prefixes []string, have map[string]int, theirs map[string]string) error {
+	names := make([]string, 0, len(theirs))
+	for name := range theirs {
+		names = append(names, name)
 	}
 	for p, n := range countUnder(prefixes, names) {
 		if n > 0 && have[p] == 0 {

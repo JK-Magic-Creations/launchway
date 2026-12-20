@@ -799,7 +799,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-safety: change
       x-launchway-records: [git.push_mirror_created, git.push_mirror_queued, git.push_mirror_no_pool, access.station_item.queued]
-      x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      x-launchway-error-codes: [unprocessable, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -842,6 +842,8 @@ paths:
                 last_success_at: "2026-01-03T03:04:09Z"
                 last_result: ok
                 created_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Suspended"
         "404":
@@ -904,7 +906,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-safety: change
       x-launchway-records: [git.push_mirror_changed, git.push_mirror_queued, git.push_mirror_no_pool, access.station_item.queued]
-      x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      x-launchway-error-codes: [unprocessable, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -948,6 +950,8 @@ paths:
                 last_success_at: "2026-01-03T03:04:09Z"
                 last_result: ok
                 created_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Suspended"
         "404":
@@ -1120,7 +1124,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: change
-      x-launchway-records: [git.push_mirror_pushed, git.push_mirror_failed, git.push_mirror_queued, access.station_item.finished, access.station_item.queued]
+      x-launchway-records: [git.push_mirror_pushed, git.push_mirror_failed, git.push_mirror_no_source, git.push_mirror_queued, access.station_item.finished, access.station_item.queued]
       x-launchway-error-codes: [conflict, unprocessable, organization_suspended]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -1508,6 +1512,9 @@ components:
         enabled:
           type: boolean
           description: Whether the mirror pushes. True when left out.
+        allow_internal:
+          type: boolean
+          description: "Lets the address be a name inside a network (a name with no dot, or ending in .internal, .local or .svc) or a private address. It is refused unless this is true, which needs a passkey asserted in the last five minutes (a request without one is answered step_up_required), and the Station that pushes must allow the host too (its --mirror-allow-host). Loopback and link-local addresses are always refused. False when left out."
     GitMirror:
       type: object
       description: A push mirror of a repository and the state of its copying.
@@ -1542,10 +1549,13 @@ components:
         enabled:
           type: boolean
           description: Whether the mirror pushes.
+        allow_internal:
+          type: boolean
+          description: Whether the address may be a name or a private address inside a network, chosen on purpose. Left out when false.
         state:
           type: string
-          description: idle when the target has what the repository has, due when it has not and the push waits, queued when a Station has the push, no_pool when its pool of Stations is gone and it waits for a person to give it another.
-          enum: [idle, due, queued, no_pool]
+          description: idle when the target has what the repository has, due when it has not and the push waits, queued when a Station has the push, no_pool when its pool of Stations is gone and it waits for a person to give it another, no_source when the installation has no address to read the repository from.
+          enum: [idle, due, queued, no_pool, no_source]
         attempts:
           type: integer
           description: How many pushes failed in a row.

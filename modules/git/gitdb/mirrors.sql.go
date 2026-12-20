@@ -31,11 +31,11 @@ func (q *Queries) CountMirrors(ctx context.Context, arg CountMirrorsParams) (int
 
 const createMirror = `-- name: CreateMirror :one
 INSERT INTO git.push_mirrors (org_id, id, repository_id, target_url, credential_store, credential_key, prune_mode, pool_id, interval_ms, refs_filter,
-    is_enabled, created_at)
+    is_enabled, allow_internal, created_at)
 SELECT $1, $2, r.id, $3, $4, $5, $6, $7, $8::bigint, $9::text[],
-    $10, $11::timestamptz
-FROM git.repositories r WHERE r.org_id = $1 AND r.id = $12 AND r.state = 'live'
-RETURNING org_id, id, repository_id, target_url, credential_store, credential_key, prune_mode, pool_id, interval_ms, refs_filter, is_enabled, created_at
+    $10, $11, $12::timestamptz
+FROM git.repositories r WHERE r.org_id = $1 AND r.id = $13 AND r.state = 'live'
+RETURNING org_id, id, repository_id, target_url, credential_store, credential_key, prune_mode, pool_id, interval_ms, refs_filter, is_enabled, allow_internal, created_at
 `
 
 type CreateMirrorParams struct {
@@ -49,6 +49,7 @@ type CreateMirrorParams struct {
 	IntervalMs      int64
 	RefsFilter      []string
 	IsEnabled       bool
+	AllowInternal   bool
 	Now             time.Time
 	RepositoryID    uuid.UUID
 }
@@ -66,6 +67,7 @@ func (q *Queries) CreateMirror(ctx context.Context, arg CreateMirrorParams) (Git
 		arg.IntervalMs,
 		arg.RefsFilter,
 		arg.IsEnabled,
+		arg.AllowInternal,
 		arg.Now,
 		arg.RepositoryID,
 	)
@@ -82,6 +84,7 @@ func (q *Queries) CreateMirror(ctx context.Context, arg CreateMirrorParams) (Git
 		&i.IntervalMs,
 		&i.RefsFilter,
 		&i.IsEnabled,
+		&i.AllowInternal,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -156,7 +159,7 @@ func (q *Queries) DisableMirror(ctx context.Context, arg DisableMirrorParams) (i
 }
 
 const listMirrors = `-- name: ListMirrors :many
-SELECT org_id, id, repository_id, target_url, credential_store, credential_key, prune_mode, pool_id, interval_ms, refs_filter, is_enabled, created_at FROM git.push_mirrors WHERE org_id = $1 AND repository_id = $2 AND id > $3::uuid ORDER BY id LIMIT $4
+SELECT org_id, id, repository_id, target_url, credential_store, credential_key, prune_mode, pool_id, interval_ms, refs_filter, is_enabled, allow_internal, created_at FROM git.push_mirrors WHERE org_id = $1 AND repository_id = $2 AND id > $3::uuid ORDER BY id LIMIT $4
 `
 
 type ListMirrorsParams struct {
@@ -193,6 +196,7 @@ func (q *Queries) ListMirrors(ctx context.Context, arg ListMirrorsParams) ([]Git
 			&i.IntervalMs,
 			&i.RefsFilter,
 			&i.IsEnabled,
+			&i.AllowInternal,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -206,7 +210,7 @@ func (q *Queries) ListMirrors(ctx context.Context, arg ListMirrorsParams) ([]Git
 }
 
 const lockMirror = `-- name: LockMirror :one
-SELECT org_id, id, repository_id, target_url, credential_store, credential_key, prune_mode, pool_id, interval_ms, refs_filter, is_enabled, created_at FROM git.push_mirrors WHERE org_id = $1 AND id = $2 FOR UPDATE
+SELECT org_id, id, repository_id, target_url, credential_store, credential_key, prune_mode, pool_id, interval_ms, refs_filter, is_enabled, allow_internal, created_at FROM git.push_mirrors WHERE org_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LockMirrorParams struct {
@@ -230,13 +234,14 @@ func (q *Queries) LockMirror(ctx context.Context, arg LockMirrorParams) (GitPush
 		&i.IntervalMs,
 		&i.RefsFilter,
 		&i.IsEnabled,
+		&i.AllowInternal,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const lockRepositoryMirrors = `-- name: LockRepositoryMirrors :many
-SELECT org_id, id, repository_id, target_url, credential_store, credential_key, prune_mode, pool_id, interval_ms, refs_filter, is_enabled, created_at FROM git.push_mirrors WHERE org_id = $1 AND repository_id = $2 AND is_enabled ORDER BY id FOR UPDATE
+SELECT org_id, id, repository_id, target_url, credential_store, credential_key, prune_mode, pool_id, interval_ms, refs_filter, is_enabled, allow_internal, created_at FROM git.push_mirrors WHERE org_id = $1 AND repository_id = $2 AND is_enabled ORDER BY id FOR UPDATE
 `
 
 type LockRepositoryMirrorsParams struct {
@@ -267,6 +272,7 @@ func (q *Queries) LockRepositoryMirrors(ctx context.Context, arg LockRepositoryM
 			&i.IntervalMs,
 			&i.RefsFilter,
 			&i.IsEnabled,
+			&i.AllowInternal,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -316,7 +322,7 @@ func (q *Queries) MarkMirrorDue(ctx context.Context, arg MarkMirrorDueParams) (G
 const markMirrorsDue = `-- name: MarkMirrorsDue :many
 UPDATE git.push_mirror_states s
 SET due_gen = s.due_gen + 1,
-    state = CASE WHEN s.state IN ('queued', 'no_pool') THEN s.state ELSE 'due' END,
+    state = CASE WHEN s.state IN ('queued', 'no_pool', 'no_source') THEN s.state ELSE 'due' END,
     next_due_at = CASE WHEN s.state = 'idle' THEN $1::timestamptz ELSE s.next_due_at END
 FROM git.push_mirrors m
 WHERE m.org_id = $2 AND m.repository_id = $3 AND m.is_enabled AND s.org_id = m.org_id AND s.id = m.id
@@ -330,7 +336,8 @@ type MarkMirrorsDueParams struct {
 }
 
 // A change reached the repository: every enabled mirror of it is out of date. A mirror at rest is due now; one waiting out a backoff
-// keeps its time, one with an item out is due again when the item ends, and one with no pool stays so until a person changes it.
+// keeps its time, one with an item out is due again when the item ends, and one with no pool or no source stays so until a person
+// changes it or asks for a push.
 func (q *Queries) MarkMirrorsDue(ctx context.Context, arg MarkMirrorsDueParams) ([]GitPushMirrorState, error) {
 	rows, err := q.db.Query(ctx, markMirrorsDue, arg.Now, arg.OrgID, arg.RepositoryID)
 	if err != nil {
@@ -363,7 +370,7 @@ func (q *Queries) MarkMirrorsDue(ctx context.Context, arg MarkMirrorsDueParams) 
 }
 
 const mirrorByID = `-- name: MirrorByID :one
-SELECT org_id, id, repository_id, target_url, credential_store, credential_key, prune_mode, pool_id, interval_ms, refs_filter, is_enabled, created_at FROM git.push_mirrors WHERE org_id = $1 AND repository_id = $2 AND id = $3
+SELECT org_id, id, repository_id, target_url, credential_store, credential_key, prune_mode, pool_id, interval_ms, refs_filter, is_enabled, allow_internal, created_at FROM git.push_mirrors WHERE org_id = $1 AND repository_id = $2 AND id = $3
 `
 
 type MirrorByIDParams struct {
@@ -388,7 +395,38 @@ func (q *Queries) MirrorByID(ctx context.Context, arg MirrorByIDParams) (GitPush
 		&i.IntervalMs,
 		&i.RefsFilter,
 		&i.IsEnabled,
+		&i.AllowInternal,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const mirrorNewTarget = `-- name: MirrorNewTarget :one
+UPDATE git.push_mirror_states SET last_success_at = NULL WHERE org_id = $1 AND id = $2
+RETURNING org_id, id, state, due_gen, queued_gen, item_id, attempts, next_due_at, last_success_at, last_result
+`
+
+type MirrorNewTargetParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// The mirror pushes somewhere else, or other refs: nothing is known of what the new target holds, so the last success is forgotten and
+// the first push to it never prunes.
+func (q *Queries) MirrorNewTarget(ctx context.Context, arg MirrorNewTargetParams) (GitPushMirrorState, error) {
+	row := q.db.QueryRow(ctx, mirrorNewTarget, arg.OrgID, arg.ID)
+	var i GitPushMirrorState
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.State,
+		&i.DueGen,
+		&i.QueuedGen,
+		&i.ItemID,
+		&i.Attempts,
+		&i.NextDueAt,
+		&i.LastSuccessAt,
+		&i.LastResult,
 	)
 	return i, err
 }
@@ -408,6 +446,39 @@ type MirrorNoPoolParams struct {
 // A due mirror whose pool of Stations is gone: it rests with the result no_pool, holds no item and waits for a person.
 func (q *Queries) MirrorNoPool(ctx context.Context, arg MirrorNoPoolParams) (GitPushMirrorState, error) {
 	row := q.db.QueryRow(ctx, mirrorNoPool, arg.OrgID, arg.ID)
+	var i GitPushMirrorState
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.State,
+		&i.DueGen,
+		&i.QueuedGen,
+		&i.ItemID,
+		&i.Attempts,
+		&i.NextDueAt,
+		&i.LastSuccessAt,
+		&i.LastResult,
+	)
+	return i, err
+}
+
+const mirrorNoSource = `-- name: MirrorNoSource :one
+UPDATE git.push_mirror_states
+SET state = 'no_source', item_id = NULL, next_due_at = NULL, last_result = 'no_source'
+WHERE org_id = $1 AND id = $2 AND item_id = $3
+RETURNING org_id, id, state, due_gen, queued_gen, item_id, attempts, next_due_at, last_success_at, last_result
+`
+
+type MirrorNoSourceParams struct {
+	OrgID  uuid.UUID
+	ID     uuid.UUID
+	ItemID *uuid.UUID
+}
+
+// The item of a mirror ended with the result no_source, which no retry changes: the mirror rests with no item until it is changed or
+// pushed on purpose.
+func (q *Queries) MirrorNoSource(ctx context.Context, arg MirrorNoSourceParams) (GitPushMirrorState, error) {
+	row := q.db.QueryRow(ctx, mirrorNoSource, arg.OrgID, arg.ID, arg.ItemID)
 	var i GitPushMirrorState
 	err := row.Scan(
 		&i.OrgID,
@@ -662,9 +733,9 @@ func (q *Queries) QueueMirror(ctx context.Context, arg QueueMirrorParams) (GitPu
 const updateMirror = `-- name: UpdateMirror :one
 UPDATE git.push_mirrors
 SET target_url = $1, credential_store = $2, credential_key = $3, prune_mode = $4,
-    pool_id = $5, interval_ms = $6::bigint, refs_filter = $7::text[], is_enabled = $8
-WHERE org_id = $9 AND id = $10
-RETURNING org_id, id, repository_id, target_url, credential_store, credential_key, prune_mode, pool_id, interval_ms, refs_filter, is_enabled, created_at
+    pool_id = $5, interval_ms = $6::bigint, refs_filter = $7::text[], is_enabled = $8, allow_internal = $9
+WHERE org_id = $10 AND id = $11
+RETURNING org_id, id, repository_id, target_url, credential_store, credential_key, prune_mode, pool_id, interval_ms, refs_filter, is_enabled, allow_internal, created_at
 `
 
 type UpdateMirrorParams struct {
@@ -676,6 +747,7 @@ type UpdateMirrorParams struct {
 	IntervalMs      int64
 	RefsFilter      []string
 	IsEnabled       bool
+	AllowInternal   bool
 	OrgID           uuid.UUID
 	ID              uuid.UUID
 }
@@ -691,6 +763,7 @@ func (q *Queries) UpdateMirror(ctx context.Context, arg UpdateMirrorParams) (Git
 		arg.IntervalMs,
 		arg.RefsFilter,
 		arg.IsEnabled,
+		arg.AllowInternal,
 		arg.OrgID,
 		arg.ID,
 	)
@@ -707,6 +780,7 @@ func (q *Queries) UpdateMirror(ctx context.Context, arg UpdateMirrorParams) (Git
 		&i.IntervalMs,
 		&i.RefsFilter,
 		&i.IsEnabled,
+		&i.AllowInternal,
 		&i.CreatedAt,
 	)
 	return i, err

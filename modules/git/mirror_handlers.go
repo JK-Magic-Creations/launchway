@@ -27,6 +27,7 @@ type MirrorBody struct {
 	IntervalSecs  int64          `json:"interval_seconds"`
 	Refs          []string       `json:"refs"`
 	Enabled       bool           `json:"enabled"`
+	AllowInternal bool           `json:"allow_internal,omitempty"`
 	State         string         `json:"state"`
 	Attempts      int            `json:"attempts"`
 	NextDueAt     *time.Time     `json:"next_due_at,omitempty"`
@@ -50,6 +51,8 @@ type MirrorSettingsBody struct {
 	IntervalSecs int64          `json:"interval_seconds,omitempty"`
 	Refs         []string       `json:"refs,omitempty"`
 	Enabled      *bool          `json:"enabled,omitempty"`
+	// AllowInternal is the choice to push to a name or private address inside a network; it needs a passkey asserted in the last 5 minutes.
+	AllowInternal bool `json:"allow_internal,omitempty"`
 }
 
 // MirrorRemoved is the answer of the removal of a mirror.
@@ -102,7 +105,7 @@ func mirrorBodyOf(m Mirror) MirrorBody {
 		return &v
 	}
 	return MirrorBody{
-		ID: m.ID.String(), URL: m.URL, Credential: m.Credential, Pool: m.Pool.String(), Prune: m.Prune, IntervalSecs: m.IntervalSecs, Refs: m.Refs, Enabled: m.Enabled, State: m.State, Attempts: m.Attempts,
+		ID: m.ID.String(), URL: m.URL, Credential: m.Credential, Pool: m.Pool.String(), Prune: m.Prune, IntervalSecs: m.IntervalSecs, Refs: m.Refs, Enabled: m.Enabled, AllowInternal: m.AllowInternal, State: m.State, Attempts: m.Attempts,
 		NextDueAt: utc(m.NextDueAt), LastSuccessAt: utc(m.LastSuccessAt), LastResult: m.LastResult,
 		CreatedAt: m.CreatedAt.UTC(),
 	}
@@ -117,7 +120,7 @@ func settingsOf(in MirrorSettingsBody) (MirrorSettings, error) {
 	if in.Enabled != nil {
 		enabled = *in.Enabled
 	}
-	return MirrorSettings{URL: in.URL, Credential: in.Credential, Pool: pool, Prune: in.Prune, IntervalSecs: in.IntervalSecs, Refs: in.Refs, Enabled: enabled}, nil
+	return MirrorSettings{URL: in.URL, Credential: in.Credential, Pool: pool, Prune: in.Prune, IntervalSecs: in.IntervalSecs, Refs: in.Refs, Enabled: enabled, AllowInternal: in.AllowInternal}, nil
 }
 
 func mirrorProblem(err error) error {
@@ -170,11 +173,30 @@ func (h *Hosting) createMirror(ctx context.Context, call *api.OrgCall, in Mirror
 	if err != nil {
 		return MirrorBody{}, problem(err)
 	}
+	if err = freshPasskey(call, s.AllowInternal); err != nil {
+		return MirrorBody{}, err
+	}
 	m, err := h.CreateMirror(ctx, call.Unit, r.ID, s)
 	if err != nil {
 		return MirrorBody{}, mirrorProblem(err)
 	}
 	return mirrorBodyOf(m), nil
+}
+
+// stepUpSeconds is how recent the caller's last passkey assertion must be for a choice that widens what a mirror may reach.
+const stepUpSeconds = 300
+
+// freshPasskey refuses a widening choice (needed true) from a caller whose last passkey assertion is older than five minutes, or that has
+// none, as the contract's step-up does for a whole operation: here only the request that makes the choice needs it.
+func freshPasskey(call *api.OrgCall, needed bool) error {
+	if !needed {
+		return nil
+	}
+	age := call.Now().Sub(call.Principal.AuthTime)
+	if call.Principal.AuthTime.IsZero() || age < 0 || age > stepUpSeconds*time.Second {
+		return api.NewError("step_up_required", "Use your passkey again, then repeat the request.")
+	}
+	return nil
 }
 
 func (h *Hosting) getMirror(ctx context.Context, call *api.OrgCall, _ api.None) (MirrorBody, error) {
@@ -205,6 +227,9 @@ func (h *Hosting) updateMirror(ctx context.Context, call *api.OrgCall, in Mirror
 	s, err := settingsOf(in)
 	if err != nil {
 		return MirrorBody{}, problem(err)
+	}
+	if err = freshPasskey(call, s.AllowInternal); err != nil {
+		return MirrorBody{}, err
 	}
 	m, err := h.UpdateMirror(ctx, call.Unit, r.ID, id, s)
 	if err != nil {
@@ -283,7 +308,17 @@ func (h *Hosting) held(ctx context.Context, u *work.Unit, item uuid.UUID, fence 
 	if err != nil {
 		return MirrorPushHeld{}, stationItemError(err)
 	}
-	return h.describePush(ctx, u, item, held)
+	out, err := h.describePush(ctx, u, item, held)
+	if err != nil {
+		return MirrorPushHeld{}, err
+	}
+	// The Station has read what to push, so the push may have effects from here: the item is begun, which is never handed back to
+	// another Station when its lease ends (it is failed as lost and the mirror is pushed again after the backoff). A second read of the
+	// same Station under the same fence finds it begun already, which is no reason to refuse it.
+	if err = h.stations.BeginIn(ctx, u, u.Actor().Ref, item, fence); err != nil && !errors.Is(err, stations.ErrBegun) {
+		return MirrorPushHeld{}, stationItemError(err)
+	}
+	return out, nil
 }
 
 func (h *Hosting) describePush(ctx context.Context, u *work.Unit, item uuid.UUID, held stations.Held) (MirrorPushHeld, error) {

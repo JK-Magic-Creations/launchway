@@ -1,9 +1,9 @@
 -- name: CreateMirror :one
 -- A new push mirror of a live repository.
 INSERT INTO git.push_mirrors (org_id, id, repository_id, target_url, credential_store, credential_key, prune_mode, pool_id, interval_ms, refs_filter,
-    is_enabled, created_at)
+    is_enabled, allow_internal, created_at)
 SELECT @org_id, @id, r.id, @target_url, @credential_store, @credential_key, @prune_mode, @pool_id, @interval_ms::bigint, @refs_filter::text[],
-    @is_enabled, @now::timestamptz
+    @is_enabled, @allow_internal, @now::timestamptz
 FROM git.repositories r WHERE r.org_id = @org_id AND r.id = @repository_id AND r.state = 'live'
 RETURNING *;
 
@@ -38,7 +38,7 @@ SELECT * FROM git.push_mirrors WHERE org_id = @org_id AND repository_id = @repos
 -- The settings of a push mirror.
 UPDATE git.push_mirrors
 SET target_url = @target_url, credential_store = @credential_store, credential_key = @credential_key, prune_mode = @prune_mode,
-    pool_id = @pool_id, interval_ms = @interval_ms::bigint, refs_filter = @refs_filter::text[], is_enabled = @is_enabled
+    pool_id = @pool_id, interval_ms = @interval_ms::bigint, refs_filter = @refs_filter::text[], is_enabled = @is_enabled, allow_internal = @allow_internal
 WHERE org_id = @org_id AND id = @id
 RETURNING *;
 
@@ -60,10 +60,11 @@ SELECT * FROM git.push_mirror_states WHERE org_id = @org_id AND id = ANY(@ids::u
 
 -- name: MarkMirrorsDue :many
 -- A change reached the repository: every enabled mirror of it is out of date. A mirror at rest is due now; one waiting out a backoff
--- keeps its time, one with an item out is due again when the item ends, and one with no pool stays so until a person changes it.
+-- keeps its time, one with an item out is due again when the item ends, and one with no pool or no source stays so until a person
+-- changes it or asks for a push.
 UPDATE git.push_mirror_states s
 SET due_gen = s.due_gen + 1,
-    state = CASE WHEN s.state IN ('queued', 'no_pool') THEN s.state ELSE 'due' END,
+    state = CASE WHEN s.state IN ('queued', 'no_pool', 'no_source') THEN s.state ELSE 'due' END,
     next_due_at = CASE WHEN s.state = 'idle' THEN @now::timestamptz ELSE s.next_due_at END
 FROM git.push_mirrors m
 WHERE m.org_id = @org_id AND m.repository_id = @repository_id AND m.is_enabled AND s.org_id = m.org_id AND s.id = m.id
@@ -76,6 +77,20 @@ SET due_gen = due_gen + 1,
     state = CASE WHEN state = 'queued' THEN 'queued' ELSE 'due' END,
     next_due_at = CASE WHEN state = 'queued' THEN next_due_at ELSE @now::timestamptz END
 WHERE org_id = @org_id AND id = @id
+RETURNING *;
+
+-- name: MirrorNewTarget :one
+-- The mirror pushes somewhere else, or other refs: nothing is known of what the new target holds, so the last success is forgotten and
+-- the first push to it never prunes.
+UPDATE git.push_mirror_states SET last_success_at = NULL WHERE org_id = @org_id AND id = @id
+RETURNING *;
+
+-- name: MirrorNoSource :one
+-- The item of a mirror ended with the result no_source, which no retry changes: the mirror rests with no item until it is changed or
+-- pushed on purpose.
+UPDATE git.push_mirror_states
+SET state = 'no_source', item_id = NULL, next_due_at = NULL, last_result = 'no_source'
+WHERE org_id = @org_id AND id = @id AND item_id = @item_id
 RETURNING *;
 
 -- name: MirrorNoPool :one

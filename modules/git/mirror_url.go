@@ -17,7 +17,7 @@ var numberForm = regexp.MustCompile(`^(0x[0-9a-f]*|[0-9]+)(\.(0x[0-9a-f]*|[0-9]+
 // written as the user (https://ghp_xxx@host/o/r) would be kept in the record, shown by the API and written to the ledger, none of
 // which may hold a credential; the credential is the reference the mirror names. The host must be a public name or address (see
 // validTargetHost). The Station that pushes resolves the name and checks every address it got, and pins the one it checked.
-func validMirrorURL(raw string) error {
+func validMirrorURL(raw string, internal bool) error {
 	bad := func(why string) error { return refuse(ErrInvalid, fmt.Sprintf("the address of a mirror %s", why)) }
 	switch {
 	case raw == "" || len(raw) > 256:
@@ -36,18 +36,21 @@ func validMirrorURL(raw string) error {
 	case u.RawQuery != "" || u.Fragment != "":
 		return bad("holds a query or a fragment")
 	}
-	return validTargetHost(u.Hostname())
+	return validTargetHost(u.Hostname(), internal)
 }
 
-// validTargetHost refuses a host that is the installation's own side of the network: a literal address of a range that is not public,
+// validTargetHost (with internal false) refuses a host that is the installation's own side of the network: a literal address of a range that is not public,
 // a number written in a form other than four decimal parts, a name with no dot, and the names a cluster or a network gives itself.
-func validTargetHost(host string) error {
+func validTargetHost(host string, internal bool) error {
 	bad := func(why string) error { return refuse(ErrInvalid, fmt.Sprintf("the host of a mirror %s", why)) }
 	h := strings.ToLower(strings.TrimSuffix(host, "."))
 	if strings.HasPrefix(h, "-") {
 		return bad("starts with '-'")
 	}
 	if ip, err := netip.ParseAddr(h); err == nil {
+		if internal && ip.IsPrivate() {
+			return nil // a private address, chosen on purpose; loopback, link-local and the rest stay refused
+		}
 		if blockedAddress(ip) {
 			return bad("is an address that is not public: loopback, link-local, private, shared, reserved, multicast, or one that embeds another")
 		}
@@ -55,6 +58,9 @@ func validTargetHost(host string) error {
 	}
 	if numberForm.MatchString(h) || strings.HasPrefix(h, "0x") {
 		return bad("is a number that is not four decimal parts: a resolver may read it as an address of this installation's side of the network")
+	}
+	if internal {
+		return nil // a name inside a network, chosen on purpose
 	}
 	if !strings.Contains(h, ".") {
 		return bad("is a name with no dot, which names a host inside a cluster or a network")

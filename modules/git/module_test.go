@@ -115,7 +115,10 @@ type everything struct{}
 
 func (everything) Authorize(context.Context, api.AuthzRequest) error { return nil }
 
-func newServerWorld(t *testing.T) *serverWorld {
+func newServerWorld(t *testing.T) *serverWorld { return newServerWorldTuned(t) }
+
+// newServerWorldTuned is newServerWorld with changes to the server's configuration.
+func newServerWorldTuned(t *testing.T, tune ...func(*api.Config)) *serverWorld {
 	t.Helper()
 	started := moduletest.Start(t, git.RecordsOnly(git.Module{}))
 	keys := crypttest.New(t)
@@ -136,6 +139,9 @@ func newServerWorld(t *testing.T) *serverWorld {
 		CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)}, Recorder: rec, Crypt: keys, Ready: started.Ready(),
 	}
 	withStationPermission(&cfg)
+	for _, f := range tune {
+		f(&cfg)
+	}
 	srv, err := api.NewServer(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)

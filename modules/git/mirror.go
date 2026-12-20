@@ -50,6 +50,7 @@ const (
 	KindMirrorPushed   entry.Kind = "git.push_mirror_pushed"
 	KindMirrorFailed   entry.Kind = "git.push_mirror_failed"
 	KindMirrorNoPool   entry.Kind = "git.push_mirror_no_pool"
+	KindMirrorNoSource entry.Kind = "git.push_mirror_no_source"
 )
 
 // The states of a push mirror.
@@ -59,6 +60,8 @@ const (
 	MirrorQueued = "queued"
 	// MirrorNoPool is a mirror whose pool of Stations is gone: it waits for a person to give it another pool, and is not queued for ever.
 	MirrorNoPool = "no_pool"
+	// MirrorNoSource is a mirror that cannot be pushed because the installation has no address to read the repository from.
+	MirrorNoSource = "no_source"
 )
 
 // The values of a mirror's prune setting.
@@ -91,6 +94,7 @@ type Mirror struct {
 	IntervalSecs  int64
 	Refs          []string
 	Enabled       bool
+	AllowInternal bool
 	State         string
 	Attempts      int
 	NextDueAt     *time.Time
@@ -112,12 +116,15 @@ type MirrorSettings struct {
 	IntervalSecs int64
 	Refs         []string
 	Enabled      bool
+	// AllowInternal lets the address be a name inside a network (no dot, .internal, .local, .svc) or a private address, which is refused
+	// unless a person chose it on purpose. The Station that pushes must allow the host as well: the two agree or nothing is pushed.
+	AllowInternal bool
 }
 
 func mirrorOf(set gitdb.GitPushMirror, st gitdb.GitPushMirrorState) Mirror {
 	return Mirror{
 		ID: set.ID, Repository: set.RepositoryID, URL: set.TargetUrl, Credential: keys.SecretRef{Store: set.CredentialStore, Key: set.CredentialKey}, Prune: set.PruneMode,
-		Pool: set.PoolID, IntervalSecs: set.IntervalMs / 1000, Refs: set.RefsFilter, Enabled: set.IsEnabled, State: st.State, Attempts: int(st.Attempts), NextDueAt: st.NextDueAt,
+		Pool: set.PoolID, IntervalSecs: set.IntervalMs / 1000, Refs: set.RefsFilter, Enabled: set.IsEnabled, AllowInternal: set.AllowInternal, State: st.State, Attempts: int(st.Attempts), NextDueAt: st.NextDueAt,
 		LastSuccessAt: st.LastSuccessAt, LastResult: st.LastResult, CreatedAt: set.CreatedAt,
 	}
 }
@@ -144,7 +151,7 @@ var (
 )
 
 func validMirrorSettings(s MirrorSettings) (MirrorSettings, error) {
-	if err := validMirrorURL(s.URL); err != nil {
+	if err := validMirrorURL(s.URL, s.AllowInternal); err != nil {
 		return s, err
 	}
 	if err := validCredential(s.Credential); err != nil {
@@ -234,7 +241,7 @@ func (h *Hosting) CreateMirror(ctx context.Context, u *work.Unit, repo uuid.UUID
 	}
 	set, err := q.CreateMirror(ctx, gitdb.CreateMirrorParams{
 		OrgID: u.Organization(), ID: id, RepositoryID: repo, TargetUrl: in.URL, CredentialStore: in.Credential.Store, CredentialKey: in.Credential.Key,
-		PruneMode: in.Prune, PoolID: in.Pool, IntervalMs: in.IntervalSecs * 1000, RefsFilter: in.Refs, IsEnabled: in.Enabled, Now: u.Now(),
+		PruneMode: in.Prune, PoolID: in.Pool, IntervalMs: in.IntervalSecs * 1000, RefsFilter: in.Refs, IsEnabled: in.Enabled, AllowInternal: in.AllowInternal, Now: u.Now(),
 	})
 	if err != nil {
 		return Mirror{}, err
@@ -244,7 +251,7 @@ func (h *Hosting) CreateMirror(ctx context.Context, u *work.Unit, repo uuid.UUID
 		return Mirror{}, err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindMirrorCreated, Target: mirrorTarget(id), Facts: map[string]any{
-		"repository": repo, "url": in.URL, "store": in.Credential.Store, "pool": in.Pool, "prune": in.Prune,
+		"repository": repo, "url": in.URL, "store": in.Credential.Store, "pool": in.Pool, "prune": in.Prune, "allow_internal": in.AllowInternal,
 	}}); err != nil {
 		return Mirror{}, err
 	}
@@ -263,7 +270,7 @@ func (h *Hosting) CreateMirror(ctx context.Context, u *work.Unit, repo uuid.UUID
 func mirrorUpdate(u *work.Unit, id uuid.UUID, in MirrorSettings) gitdb.UpdateMirrorParams {
 	return gitdb.UpdateMirrorParams{
 		OrgID: u.Organization(), ID: id, TargetUrl: in.URL, CredentialStore: in.Credential.Store, CredentialKey: in.Credential.Key,
-		PruneMode: in.Prune, PoolID: in.Pool, IntervalMs: in.IntervalSecs * 1000, RefsFilter: in.Refs, IsEnabled: in.Enabled,
+		PruneMode: in.Prune, PoolID: in.Pool, IntervalMs: in.IntervalSecs * 1000, RefsFilter: in.Refs, IsEnabled: in.Enabled, AllowInternal: in.AllowInternal,
 	}
 }
 
@@ -343,7 +350,7 @@ func (h *Hosting) UpdateMirror(ctx context.Context, u *work.Unit, repo, id uuid.
 		return Mirror{}, err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindMirrorChanged, Target: mirrorTarget(id), Facts: map[string]any{
-		"url": in.URL, "store": in.Credential.Store, "pool": in.Pool, "enabled": in.Enabled, "prune": in.Prune,
+		"url": in.URL, "store": in.Credential.Store, "pool": in.Pool, "enabled": in.Enabled, "prune": in.Prune, "allow_internal": in.AllowInternal,
 	}}); err != nil {
 		return Mirror{}, err
 	}
@@ -355,6 +362,12 @@ func (h *Hosting) UpdateMirror(ctx context.Context, u *work.Unit, repo, id uuid.
 		// An item out was made for the old address, credential or pool: it is taken back and a new one is queued for the new.
 		if old.st.ItemID != nil {
 			if _, err = h.takeBack(ctx, u, old.st); err != nil {
+				return Mirror{}, err
+			}
+		}
+		if old.set.TargetUrl != in.URL || strings.Join(old.set.RefsFilter, " ") != strings.Join(in.Refs, " ") {
+			// A new target, or other refs, has never been pushed to by this mirror: its first push does not prune, whatever the old one did.
+			if _, err = q.MirrorNewTarget(ctx, gitdb.MirrorNewTargetParams{OrgID: u.Organization(), ID: id}); err != nil {
 				return Mirror{}, err
 			}
 		}
@@ -540,6 +553,9 @@ func (h *Hosting) finishMirror(ctx context.Context, u *work.Unit, mirror, item u
 		return nil
 	}
 	if outcome != stations.OutcomeSucceeded {
+		if code == mirrorCodeNoSource {
+			return h.noSource(ctx, u, cur)
+		}
 		return h.pushFailed(ctx, u, cur, code)
 	}
 	st, err := q.MirrorPushed(ctx, gitdb.MirrorPushedParams{OrgID: u.Organization(), ID: mirror, ItemID: &item, Result: code, Now: u.Now()})
@@ -553,6 +569,23 @@ func (h *Hosting) finishMirror(ctx context.Context, u *work.Unit, mirror, item u
 		return err
 	}
 	return h.scheduleResync(ctx, u, set)
+}
+
+// mirrorCodeNoSource is the result code of a Station that was told of no address to read the repository from: the installation has
+// none configured, which no retry changes.
+const mirrorCodeNoSource = "no_source"
+
+// noSource puts a mirror whose push cannot ever be made, for want of a source to read, to rest in the state no_source and records that
+// once. It is not retried: the hour of a backoff only repeats the failure, and a push to the repository does not queue it again. A
+// person's change of the mirror, or its push now, makes it due again, which is what to do once the installation has a source.
+func (*Hosting) noSource(ctx context.Context, u *work.Unit, cur gitdb.GitPushMirrorState) error {
+	st, err := gitdb.New(u.Tx()).MirrorNoSource(ctx, gitdb.MirrorNoSourceParams{OrgID: u.Organization(), ID: cur.ID, ItemID: cur.ItemID})
+	if err != nil {
+		return err
+	}
+	return u.Record(ctx, entry.Entry{Kind: KindMirrorNoSource, Target: mirrorTarget(st.ID), Facts: map[string]any{
+		"item": *cur.ItemID, "reason": "the installation has no address to read repositories from",
+	}})
 }
 
 // pushFailed keeps the code of a push that failed, waits out the backoff and queues the retry job for when it is over.

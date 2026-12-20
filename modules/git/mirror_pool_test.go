@@ -3,11 +3,15 @@ package git_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
 )
@@ -73,4 +77,138 @@ func countKind(kinds []string, kind string) int {
 		}
 	}
 	return n
+}
+
+// held is what the Station is told of the push it holds next.
+func (w *mirrorWorld) held(t *testing.T) (git.MirrorPushHeld, uuid.UUID, int64) {
+	t.Helper()
+	item, fence := w.claim(t)
+	var held git.MirrorPushHeld
+	if err := w.asStation(t, func(ctx context.Context, u *work.Unit) (err error) {
+		held, err = w.h.Held(ctx, u, item, fence)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return held, item, fence
+}
+
+// A mirror that prunes has pruned only a target it pushed to before: a change of its address or its refs makes the next push the first to
+// the new target, which never prunes.
+func TestAChangedTargetOrRefsIsNotPrunedOnItsFirstPush(t *testing.T) {
+	for name, change := range map[string]func(*git.MirrorSettings){
+		"address": func(s *git.MirrorSettings) { s.URL = "https://github.com/example/other.git" },
+		"refs":    func(s *git.MirrorSettings) { s.Refs = []string{"refs/heads/"} },
+	} {
+		w := newMirrorWorld(t)
+		s := w.settings()
+		s.Prune = git.PruneOn
+		m := w.create(t, s)
+		_, item, fence := w.held(t)
+		w.finish(t, item, fence, stations.OutcomeSucceeded, "ok")
+		w.do(t, func(ctx context.Context, u *work.Unit) error {
+			_, err := w.h.SyncMirror(ctx, u, w.repo.ID, m.ID)
+			return err
+		})
+		again, item, fence := w.held(t)
+		if !again.Prune {
+			t.Fatalf("%s: the second push of an unchanged mirror does not prune", name)
+		}
+		w.finish(t, item, fence, stations.OutcomeSucceeded, "ok")
+		changed := s
+		change(&changed)
+		w.do(t, func(ctx context.Context, u *work.Unit) error {
+			_, err := w.h.UpdateMirror(ctx, u, w.repo.ID, m.ID, changed)
+			return err
+		})
+		var held git.MirrorPushHeld
+		held, item, fence = w.held(t)
+		if held.Prune {
+			t.Errorf("%s: the first push to the new target prunes", name)
+		}
+		w.finish(t, item, fence, stations.OutcomeSucceeded, "ok")
+		w.do(t, func(ctx context.Context, u *work.Unit) error {
+			_, err := w.h.SyncMirror(ctx, u, w.repo.ID, m.ID)
+			return err
+		})
+		if held, _, _ := w.held(t); !held.Prune {
+			t.Errorf("%s: the second push to the new target does not prune", name)
+		}
+	}
+}
+
+// A push that can never be made, because the installation has no address to read the repository from, is not retried every hour for ever:
+// the mirror rests, the reason is recorded once, and a person's push on purpose is what makes it due again.
+func TestAMirrorThatHasNoSourceRestsAndRecordsItOnce(t *testing.T) {
+	w := newMirrorWorld(t)
+	m := w.create(t, w.settings())
+	item, fence := w.claim(t)
+	w.finish(t, item, fence, stations.OutcomeFailed, "no_source")
+	got := w.read(t, m.ID)
+	if got.State != git.MirrorNoSource || got.LastResult != "no_source" || got.NextDueAt != nil || got.Attempts != 0 {
+		t.Fatalf("after the result no_source: %+v", got)
+	}
+	if w.jobs.has(git.KindMirrorRetry) {
+		t.Error("a retry was queued for a push that no retry can make")
+	}
+	w.push(t) // a push to the repository does not queue it again: the Station would only say the same
+	if again := w.read(t, m.ID); again.State != git.MirrorNoSource {
+		t.Errorf("after a push to the repository: %+v", again)
+	}
+	if n := countKind(w.kindsOf("git.push_mirror_no_source"), "git.push_mirror_no_source"); n != 1 {
+		t.Errorf("the reason was recorded %d times, want once", n)
+	}
+}
+
+// A Station that has read what to push has begun the item: it is never handed back to another Station, so a Station that lost its lease
+// cannot be followed by one that pushes older refs over newer ones.
+func TestTheItemOfAMirrorIsBegunWhenTheStationReadsIt(t *testing.T) {
+	w := newMirrorWorld(t)
+	w.create(t, w.settings())
+	_, item, fence := w.held(t)
+	if err := w.fx.TryRelease(t, w.st, item, fence); !errors.Is(err, stations.ErrBegun) {
+		t.Errorf("handing back an item that was read: %v, want ErrBegun", err)
+	}
+	var again git.MirrorPushHeld
+	if err := w.asStation(t, func(ctx context.Context, u *work.Unit) (err error) {
+		again, err = w.h.Held(ctx, u, item, fence)
+		return err
+	}); err != nil || again.Mirror == "" {
+		t.Errorf("a second read of the same item under the same fence: %+v %v", again, err)
+	}
+}
+
+// freshWhenAsked is an authenticator whose caller has asserted a passkey just now when the request says so.
+type freshWhenAsked struct{}
+
+func (freshWhenAsked) Authenticate(ctx context.Context, r *http.Request) (api.Principal, error) {
+	p, err := anyone{}.Authenticate(ctx, r)
+	if err == nil && r.Header.Get("X-Test-Fresh") == "yes" {
+		p.AuthTime = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(-time.Minute) // a minute before the clock of the test server
+	}
+	return p, err
+}
+
+// A name or a private address inside a network is refused as a target unless a person chose it on purpose, with a passkey asserted in the
+// last five minutes; loopback and link-local addresses are refused whatever was chosen.
+func TestAMirrorMayPushInsideANetworkOnlyOnPurposeAndWithAFreshPasskey(t *testing.T) {
+	w := newServerWorldTuned(t, func(c *api.Config) { c.Authenticator = freshWhenAsked{} })
+	expect(t, "create a repository", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
+	pool := uuid.NewString()
+	body := func(url string, internal bool) string {
+		return fmt.Sprintf(`{"url":%q,"credential":{"store":"vault","key":"k"},"pool":%q,"allow_internal":%v}`, url, pool, internal)
+	}
+	const inside = "https://git.corp.internal/o/r.git"
+	post := func(b string, h ...string) answer {
+		return w.call(t, "POST", "/repositories/payments/mirrors", b, append([]string{"Idempotency-Key", key()}, h...)...)
+	}
+	expect(t, "an internal name, not chosen", post(body(inside, false)), 422)
+	if a := post(body(inside, true)); a.status != 401 || fmt.Sprint(a.body["code"]) != "step_up_required" {
+		t.Errorf("chosen with no fresh passkey: %d %v, want 401 step_up_required", a.status, a.body)
+	}
+	expect(t, "chosen with a fresh passkey", post(body(inside, true), "X-Test-Fresh", "yes"), 201, "allow_internal", "true", "url", inside)
+	expect(t, "a private address, chosen", post(body("https://10.1.2.3/o/r.git", true), "X-Test-Fresh", "yes"), 201)
+	expect(t, "loopback, chosen", post(body("https://127.0.0.1/o/r.git", true), "X-Test-Fresh", "yes"), 422)
+	expect(t, "link-local, chosen", post(body("https://169.254.169.254/o/r.git", true), "X-Test-Fresh", "yes"), 422)
+	expect(t, "a public name needs no choice", post(body("https://github.com/o/r.git", false)), 201)
 }

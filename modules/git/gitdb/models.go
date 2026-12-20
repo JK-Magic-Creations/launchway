@@ -42,7 +42,7 @@ type GitPushMirror struct {
 	ID uuid.UUID
 	// class=operational
 	RepositoryID uuid.UUID
-	// class=operational; note=where to push, https or ssh, never holding a password or token
+	// class=operational; note=where to push, an https address, never holding a password or token
 	TargetUrl string
 	// class=operational; note=the name of the store a Station resolves the credential in, a reference, never a value
 	CredentialStore string
@@ -58,6 +58,8 @@ type GitPushMirror struct {
 	RefsFilter []string
 	// class=operational
 	IsEnabled bool
+	// class=operational; note=whether the address may be a name or a private address inside a network, which a person chose on purpose with a fresh passkey, and the Station must allow the host too
+	AllowInternal bool
 	// class=operational
 	CreatedAt time.Time
 }

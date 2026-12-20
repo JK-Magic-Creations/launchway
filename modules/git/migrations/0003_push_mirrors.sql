@@ -18,6 +18,7 @@ CREATE TABLE git.push_mirrors (
     interval_ms bigint NOT NULL DEFAULT 0,
     refs_filter text[] NOT NULL,
     is_enabled boolean NOT NULL DEFAULT true,
+    allow_internal boolean NOT NULL DEFAULT false,
     created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT push_mirrors_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT push_mirrors_repository_fkey FOREIGN KEY (org_id, repository_id) REFERENCES git.repositories (org_id, id)
@@ -48,7 +49,7 @@ CREATE TABLE git.push_mirror_states (
     CONSTRAINT push_mirror_states_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT push_mirror_states_mirror_fkey FOREIGN KEY (org_id, id) REFERENCES git.push_mirrors (org_id, id)
         ON DELETE CASCADE ON UPDATE CASCADE,
-    CONSTRAINT push_mirror_states_state_check CHECK (state IN ('idle', 'due', 'queued', 'no_pool')),
+    CONSTRAINT push_mirror_states_state_check CHECK (state IN ('idle', 'due', 'queued', 'no_pool', 'no_source')),
     CONSTRAINT push_mirror_states_attempts_check CHECK (attempts >= 0),
     CONSTRAINT push_mirror_states_last_result_check CHECK (length(last_result) <= 64),
     CONSTRAINT push_mirror_states_queued_check CHECK ((state = 'queued') = (item_id IS NOT NULL))
@@ -61,7 +62,7 @@ COMMENT ON TABLE git.push_mirrors IS 'class=operational; about=the places outsid
 COMMENT ON COLUMN git.push_mirrors.org_id IS 'class=operational';
 COMMENT ON COLUMN git.push_mirrors.id IS 'class=operational';
 COMMENT ON COLUMN git.push_mirrors.repository_id IS 'class=operational';
-COMMENT ON COLUMN git.push_mirrors.target_url IS 'class=operational; note=where to push, https or ssh, never holding a password or token';
+COMMENT ON COLUMN git.push_mirrors.target_url IS 'class=operational; note=where to push, an https address, never holding a password or token';
 COMMENT ON COLUMN git.push_mirrors.credential_store IS 'class=operational; note=the name of the store a Station resolves the credential in, a reference, never a value';
 COMMENT ON COLUMN git.push_mirrors.credential_key IS 'class=operational; note=the key in that store, a reference, never a value';
 COMMENT ON COLUMN git.push_mirrors.prune_mode IS 'class=operational; note=whether a push takes away the refs the source no longer has: off, on, or on even when that is every ref under a prefix';
@@ -69,6 +70,7 @@ COMMENT ON COLUMN git.push_mirrors.pool_id IS 'class=operational; note=the pool 
 COMMENT ON COLUMN git.push_mirrors.interval_ms IS 'class=operational; note=milliseconds between pushes when nothing was pushed to the repository, zero for none';
 COMMENT ON COLUMN git.push_mirrors.refs_filter IS 'class=operational; note=the ref prefixes that are copied';
 COMMENT ON COLUMN git.push_mirrors.is_enabled IS 'class=operational';
+COMMENT ON COLUMN git.push_mirrors.allow_internal IS 'class=operational; note=whether the address may be a name or a private address inside a network, which a person chose on purpose with a fresh passkey, and the Station must allow the host too';
 COMMENT ON COLUMN git.push_mirrors.created_at IS 'class=operational';
 COMMENT ON TABLE git.push_mirror_states IS 'class=operational; about=the state of the copying of each push mirror';
 COMMENT ON COLUMN git.push_mirror_states.org_id IS 'class=operational';
