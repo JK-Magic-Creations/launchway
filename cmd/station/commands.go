@@ -300,13 +300,7 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if code := c.needState(stderr); code != exitOK {
 		return code
 	}
-	if fault := runFlagFault(maxItems, storesFile, ceilingFile, noSecrets); fault != "" {
-		return say(stderr, exitUsage, "station run: %s\n", fault)
-	}
-	if fault := ff.fault(); fault != "" {
-		return say(stderr, exitUsage, "station run: %s\n", fault)
-	}
-	if fault := mf.fault(); fault != "" {
+	if fault := firstFault(runFlagFault(maxItems, storesFile, ceilingFile, noSecrets), ff.fault(), mf.fault()); fault != "" {
 		return say(stderr, exitUsage, "station run: %s\n", fault)
 	}
 	log, err := c.logger(stderr)
@@ -362,6 +356,16 @@ func (c common) newAgent(layer *secrets.Layer, maxItems int, grace time.Duration
 		Server: cl, Client: cl, Secrets: layer, Clock: clk, Slots: maxItems, Grace: grace, Pacer: wait.Real(), Log: log,
 	})
 	return a, id, err
+}
+
+// firstFault is the first of the faults of the flags that is not empty, or "" when none is.
+func firstFault(faults ...string) string {
+	for _, f := range faults {
+		if f != "" {
+			return f
+		}
+	}
+	return ""
 }
 
 // runFlagFault says what is wrong with the flags of run, or "" when nothing is.
