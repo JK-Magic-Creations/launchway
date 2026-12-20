@@ -21,6 +21,8 @@ type mirrorFlags struct {
 	// allowHosts are the hosts, comma separated, whose addresses may be in a range that is not public: the operator names the in-house
 	// Git hosts a mirror may be pushed to. It is empty by default.
 	allowHosts string
+	// caFile is the bundle of certificate authorities the Git of mirror pushes verifies HTTPS servers with.
+	caFile string
 }
 
 // addMirrorFlags registers the flags of mirror pushes on fs.
@@ -53,7 +55,7 @@ func registerMirror(a *agent.Agent, f mirrorFlags, layer *secrets.Layer, log *sl
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	gc, err := git.New(ctx, git.Config{Runner: gitRunner{}, Program: f.gitProgram, Scratch: filepath.Join(f.workDir, "mirror"), Secrets: layer})
+	gc, err := git.New(ctx, git.Config{Runner: gitRunner{}, Program: f.gitProgram, Scratch: filepath.Join(f.workDir, "mirror"), Secrets: layer, CAFile: f.caFile})
 	if err != nil {
 		return fmt.Errorf("the git client of mirror pushes: %w", err)
 	}

@@ -1,6 +1,13 @@
 package main
 
-import "testing"
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/station/git"
+)
 
 // The flags of mirror pushes go together, and the handler is registered only when they are given.
 func TestTheFlagsOfMirrorPushesGoTogether(t *testing.T) {
@@ -30,5 +37,28 @@ func TestTheAllowedHostsAreAListInLowerCase(t *testing.T) {
 	}
 	if got := splitHosts(""); len(got) != 0 {
 		t.Errorf("hosts of none: %v", got)
+	}
+}
+
+// --git-ca-file makes one bundle in the state directory for both Git clients, and a file that another user can read stops the Station.
+func TestAGitCAFileIsGivenToBothGitClientsAndMustBeTheOwnersAlone(t *testing.T) {
+	dir := t.TempDir()
+	c := common{stateDir: dir}
+	var ff flightFlags
+	var mf mirrorFlags
+	if err := c.gitTrust("", &ff, &mf); err != nil || ff.caFile != "" || mf.caFile != "" {
+		t.Fatalf("with no file: %v %q %q", err, ff.caFile, mf.caFile)
+	}
+	open := filepath.Join(dir, "ca.pem")
+	if err := os.WriteFile(open, []byte("not a certificate"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loose := os.FileMode(0o600)
+	loose |= loose >> 3 // the group may read and write it too
+	if err := os.Chmod(open, loose); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.gitTrust(open, &ff, &mf); !errors.Is(err, git.ErrCAFile) || ff.caFile != "" || mf.caFile != "" {
+		t.Errorf("a file another user can read: %v %q", err, ff.caFile)
 	}
 }

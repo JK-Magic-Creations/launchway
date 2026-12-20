@@ -71,6 +71,9 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 	// A redirect could carry the header to another host, or leave a pinned address for one that was never checked, or lead from https
 	// to http or to a private address, so git follows none.
 	cfg := []string{"http.followRedirects", "false"}
+	if c.cfg.CAFile != "" {
+		cfg = append(cfg, "http.sslCAInfo", c.cfg.CAFile)
+	}
 	allow, masked := "", []string(nil)
 	if src.Auth.Credential != "" || src.Auth.Token != "" {
 		var credCfg []string
