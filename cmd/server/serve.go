@@ -41,6 +41,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/delivery"
 	"github.com/jk-magic-creations/launchway-kernel/modules/devices"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
@@ -213,7 +214,7 @@ func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
 // disk is the link to the disk of the Git transport, which the Git module is made with when the transport is on and the server
 // serves; nil for every other use of the set, which keeps no repositories on disk.
 func modules(disk *git.DiskLink) []module.Module {
-	return []module.Module{devices.Module{}, git.Module{Disk: disk}, ping.Module{}, pipelines.Module{}}
+	return []module.Module{delivery.Module{}, devices.Module{}, git.Module{Disk: disk}, ping.Module{}, pipelines.Module{}}
 }
 
 // sourcesOf are the modules' migrations as the data layer's runner takes them: one source for each module that has tables, named

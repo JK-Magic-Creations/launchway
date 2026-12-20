@@ -78,6 +78,29 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `audit list-audit-kinds` | `listAuditKinds` | List the kinds of entry of the audit trail | `audit.read` |
 | `audit list-audit-trail` | `listAuditTrail` | Search the audit trail of an Organization | `audit.read` |
 
+### delivery
+
+| Command | Operation | What it does | Permission |
+|---|---|---|---|
+| `delivery archive-environment <environment>` | `deliveryArchiveEnvironment` | Archive an environment | `delivery.admin` |
+| `delivery check-environment <environment>` | `deliveryCheckEnvironment` | Check whether a launch to an environment may go | `delivery.read` |
+| `delivery create-environment` | `deliveryCreateEnvironment` | Make an environment | `delivery.create` |
+| `delivery create-freeze` | `deliveryCreateFreeze` | Set a freeze | `delivery.admin` |
+| `delivery create-tier` | `deliveryCreateTier` | Define a tier | `delivery.admin` |
+| `delivery delete-environment <environment>` | `deliveryDeleteEnvironment` | Remove an archived environment for good | `delivery.protect` |
+| `delivery delete-tier <tier>` | `deliveryDeleteTier` | Remove a tier | `delivery.protect` |
+| `delivery ensure-environment` | `deliveryEnsureEnvironment` | Find an environment, or make it if the caller may | `delivery.create` |
+| `delivery get-environment <environment>` | `deliveryGetEnvironment` | Read an environment | `delivery.read` |
+| `delivery lift-freeze <freeze>` | `deliveryLiftFreeze` | Lift a freeze | `delivery.protect` |
+| `delivery list-environments` | `deliveryListEnvironments` | List the environments of an Organization | `delivery.read` |
+| `delivery list-freezes` | `deliveryListFreezes` | List the freezes of an Organization | `delivery.read` |
+| `delivery list-tiers` | `deliveryListTiers` | List the tiers of an Organization | `delivery.read` |
+| `delivery order-environments` | `deliveryOrderEnvironments` | Set the promotion order of the environments | `delivery.admin` |
+| `delivery protect-environment <environment>` | `deliveryProtectEnvironment` | Change the protection of an environment | `delivery.protect` |
+| `delivery unarchive-environment <environment>` | `deliveryUnarchiveEnvironment` | Take out of the archive an environment | `delivery.admin` |
+| `delivery update-environment <environment>` | `deliveryUpdateEnvironment` | Change the description of an environment | `delivery.admin` |
+| `delivery update-tier <tier>` | `deliveryUpdateTier` | Change a tier | `delivery.protect` |
+
 ### devices
 
 | Command | Operation | What it does | Permission |
