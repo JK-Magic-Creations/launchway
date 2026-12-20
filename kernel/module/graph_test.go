@@ -14,11 +14,7 @@ import (
 // graphOf is the graph of a set of modules, made as the server makes it.
 func graphOf(t *testing.T, set *module.Set) *graph.Graph {
 	t.Helper()
-	reg, err := set.GraphRegistry(module.KernelGraph())
-	if err != nil {
-		t.Fatal(err)
-	}
-	g, err := graph.New(reg, graph.Settings{})
+	g, err := set.NewGraph(graph.Settings{})
 	if err != nil {
 		t.Fatal(err)
 	}

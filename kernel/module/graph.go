@@ -148,3 +148,17 @@ func doorsFor(d Deps, man Manifest) (*sealer.Units, *graph.Units, error) {
 	doors, err := graphFor(d.Graph, man)
 	return forms, doors, err
 }
+
+// NewGraph is the software graph of the set: the catalog of the kernel's parts' kinds and the modules' (GraphRegistry), with the
+// settings given (a setting left at zero is its default).
+func (s *Set) NewGraph(set graph.Settings) (*graph.Graph, error) {
+	reg, err := s.GraphRegistry(KernelGraph())
+	if err != nil {
+		return nil, err
+	}
+	g, err := graph.New(reg, set)
+	if err != nil {
+		return nil, fmt.Errorf("the graph: %w", err)
+	}
+	return g, nil
+}

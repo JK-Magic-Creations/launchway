@@ -3,6 +3,7 @@
 package moduletest
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"testing"
@@ -25,25 +26,31 @@ type Started struct {
 // Start loads the modules and starts them, and fails the test when either is refused.
 func Start(t testing.TB, mods ...module.Module) Started {
 	t.Helper()
-	set, err := module.Load(mods...)
+	started, err := Try(t.Context(), mods...)
 	if err != nil {
 		t.Fatal(err)
+	}
+	return started
+}
+
+// Try loads the modules and starts them as the server does, with the software graph of their kinds, and returns the error when
+// either is refused: for a test of what the kernel refuses.
+func Try(ctx context.Context, mods ...module.Module) (Started, error) {
+	set, err := module.Load(mods...)
+	if err != nil {
+		return Started{}, err
 	}
 	reg := operate.NewRegistry()
 	deps := Deps()
 	deps.Jobs = jobs.RegistryOf(reg)
-	kinds, err := set.GraphRegistry(module.KernelGraph())
+	if deps.Graph, err = set.NewGraph(graph.Settings{}); err != nil {
+		return Started{}, err
+	}
+	started, err := set.Start(ctx, deps)
 	if err != nil {
-		t.Fatal(err)
+		return Started{}, err
 	}
-	if deps.Graph, err = graph.New(kinds, graph.Settings{}); err != nil {
-		t.Fatal(err)
-	}
-	started, err := set.Start(t.Context(), deps)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return Started{Started: started, Set: set, Jobs: reg}
+	return Started{Started: started, Set: set, Jobs: reg}, nil
 }
 
 // Deps is what the server hands the modules it starts, for a test: a registry of kinds of job of its own, a fake clock that

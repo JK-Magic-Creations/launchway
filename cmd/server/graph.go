@@ -12,11 +12,7 @@ import (
 
 // graphPart builds the software graph from the kinds the kernel's parts and the modules declare, with the default limits.
 func graphPart(set *module.Set) (*graph.Graph, error) {
-	reg, err := set.GraphRegistry(module.KernelGraph())
-	if err != nil {
-		return nil, fmt.Errorf("the graph's kinds: %w", err)
-	}
-	g, err := graph.New(reg, graph.Settings{})
+	g, err := set.NewGraph(graph.Settings{})
 	if err != nil {
 		return nil, fmt.Errorf("the graph: %w", err)
 	}
