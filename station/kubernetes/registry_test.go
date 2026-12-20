@@ -162,3 +162,16 @@ func challengeServer(t *testing.T, challenge string) *httptest.Server {
 	t.Cleanup(srv.Close)
 	return srv
 }
+
+func TestPullTellsWhatToDoWhenTheRegistryCannotBeReached(t *testing.T) {
+	srv := registryServer(t, []byte(`{}`), false)
+	e := pullFrom(t, srv)
+	srv.Close()
+	_, err := e.Pull(t.Context(), "registry.test/team/app:1.0")
+	if !errors.Is(err, ErrPull) {
+		t.Fatalf("error %v: want ErrPull", err)
+	}
+	if !errors.Is(err, ErrRegistryUnreachable) {
+		t.Errorf("error %v: want ErrRegistryUnreachable, which tells what to do", err)
+	}
+}

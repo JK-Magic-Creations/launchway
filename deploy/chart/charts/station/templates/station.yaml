@@ -1,6 +1,6 @@
 {{- $v := .Values -}}
 {{- $name := include "station.fullname" . -}}
-{{- $cfg := or $v.secretStores.enabled $v.join.enabled -}}
+{{- $cfg := or $v.secretStores.enabled $v.join.enabled $v.ca.configMap.name -}}
 # The Station: one pod for each replica, each with a volume of its own for its identity and private key.
 apiVersion: apps/v1
 kind: StatefulSet
@@ -80,6 +80,10 @@ spec:
               {{- if $v.join.enabled }}
               install -m 0600 /run/secrets/station/join-code /run/station-join/join-code
               {{- end }}
+              {{- if $v.ca.configMap.name }}
+              # The program refuses a certificate authority file that others can read (station/git/trust.go), and a ConfigMap is mounted 0444.
+              install -m 0600 /run/ca-src/{{ $v.ca.configMap.key }} /run/station/cfg/{{ $v.ca.configMap.key }}
+              {{- end }}
           securityContext:
             {{- include "station.containerSecurityContext" . | nindent 12 }}
           resources:
@@ -98,6 +102,11 @@ spec:
             {{- if $v.join.enabled }}
             - name: join
               mountPath: /run/station-join
+            {{- end }}
+            {{- if $v.ca.configMap.name }}
+            - name: ca
+              mountPath: /run/ca-src
+              readOnly: true
             {{- end }}
         {{- end }}
         {{- if $v.join.enabled }}
@@ -142,6 +151,7 @@ spec:
             - {{ printf "--log-format=%s" $v.logFormat | quote }}
             {{- if $v.ca.configMap.name }}
             - {{ printf "--ca-file=/etc/station/ca/%s" $v.ca.configMap.key | quote }}
+            - {{ printf "--git-ca-file=/run/station/cfg/%s" $v.ca.configMap.key | quote }}
             {{- end }}
             - "--executor=kubernetes"
             - {{ printf "--namespace=%s" (include "station.executorNamespace" .) | quote }}

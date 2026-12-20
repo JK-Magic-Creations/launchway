@@ -813,6 +813,16 @@ spec:
               protocol: TCP
             - port: "6443"
               protocol: TCP
+    # Cilium gives the API server, the host and the nodes identities of their own, and a CIDR rule does not match them unless the
+    # cluster runs with policy-cidr-match-mode=nodes. The entity names the API server whatever the setting; the CIDR rule above stays.
+    - toEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+            - port: "6443"
+              protocol: TCP
 
 ---
 # Source: launchway/charts/station/templates/steps-networkpolicy.yaml

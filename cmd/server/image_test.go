@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"fmt"
 	"io/fs"
 	"os"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	station "github.com/jk-magic-creations/launchway-kernel/station/git"
 )
 
 // The image definitions under deploy/images and the files under deploy: what is built, from what, and that the paths they name exist.
@@ -63,14 +65,49 @@ func TestTheServerImageRunsAsAUserThatIsNotRoot(t *testing.T) {
 	}
 }
 
-func TestTheStationImageRunsAsTheUserTheChartNamesAndHoldsGit(t *testing.T) {
+func TestTheStationImageRunsAsTheUserTheChartNamesOnAnEmptyBase(t *testing.T) {
 	text := string(repoFile(t, "deploy/images/station/Containerfile"))
 	last := text[strings.LastIndex(text, "\nFROM "):]
+	if !strings.HasPrefix(last, "\nFROM scratch\n") {
+		t.Error("the last stage is not an empty base: the image holds no shell and no package manager")
+	}
 	if !strings.Contains(last, "\nUSER 10001:10001\n") {
 		t.Error("the last stage does not run as 10001:10001, the user podSecurity of the Station chart names")
 	}
-	if !strings.Contains(last, "\nENTRYPOINT [\"/usr/local/bin/station\"]\n") || !strings.Contains(last, "git=${GIT_VERSION}") {
-		t.Error("the last stage does not hold the station program as its entry point and a git at an exact version")
+	if !strings.Contains(last, "\nENTRYPOINT [\"/usr/local/bin/station\"]\n") {
+		t.Error("the last stage does not hold the station program as its entry point")
+	}
+}
+
+// The git of the Station image: every package of its closure is named at an exact version, and git is no older than the Station
+// accepts (station/git.MinVersion). The build itself fails on a package apk would add that is not on the list.
+func TestTheStationImagePinsGitAndEveryPackageItNeeds(t *testing.T) {
+	text := string(repoFile(t, "deploy/images/station/Containerfile"))
+	m := regexp.MustCompile(`(?m)^ARG PACKAGES="([^"]+)"$`).FindStringSubmatch(text)
+	if m == nil {
+		t.Fatal("no ARG PACKAGES in the Station image's definition")
+	}
+	pin := regexp.MustCompile(`^[a-z0-9][a-z0-9._+-]*=[0-9][A-Za-z0-9._+~-]*-r[0-9]+$`)
+	have := map[string]string{}
+	for _, p := range strings.Fields(m[1]) {
+		if !pin.MatchString(p) {
+			t.Errorf("%s is not a package at an exact version (name=version-rN)", p)
+		}
+		name, version, _ := strings.Cut(p, "=")
+		have[name] = version
+	}
+	for _, name := range []string{"git", "musl", "ca-certificates-bundle", "libcurl", "libssl3", "libcrypto3", "zlib"} {
+		if have[name] == "" {
+			t.Errorf("%s is not in the closure the image pins", name)
+		}
+	}
+	oldest := station.MinVersion()
+	var got [3]int
+	if _, err := fmt.Sscanf(have["git"], "%d.%d.%d-r", &got[0], &got[1], &got[2]); err != nil {
+		t.Fatalf("the version of git %q: %v", have["git"], err)
+	}
+	if got[0] < oldest[0] || (got[0] == oldest[0] && (got[1] < oldest[1] || (got[1] == oldest[1] && got[2] < oldest[2]))) {
+		t.Errorf("git %v is older than the %v the Station refuses to run below", got, oldest)
 	}
 }
 

@@ -29,6 +29,15 @@ const maxManifest = 4 << 20
 const manifestAccept = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, " +
 	"application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
 
+// ErrRegistryUnreachable says the registry could not be asked for the digest of a tag, and what to do about it: the Station's own traffic
+// rule may not reach the registry. It is wrapped in ErrPull.
+var ErrRegistryUnreachable = errors.New("the Station could not ask the registry for the digest of the image's tag: name the step image by digest, or allow the Station to reach the registry")
+
+// pullFault is the error of a registry that could not be asked.
+func pullFault(image string, err error) error {
+	return fmt.Errorf("%w: %s: %w: %w", ErrPull, image, ErrRegistryUnreachable, err)
+}
+
 // Pull returns the digest of the image's manifest, as "sha256:" and the hash. An image given with a digest is that digest.
 func (e *Executor) Pull(ctx context.Context, image string) (string, error) {
 	name, ref, err := splitImage(image)
@@ -45,7 +54,7 @@ func (e *Executor) Pull(ctx context.Context, image string) (string, error) {
 	}
 	token, err := e.anonymousToken(ctx, base, repo)
 	if err != nil {
-		return "", fmt.Errorf("%w: %s: %w", ErrPull, image, err)
+		return "", pullFault(image, err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v2/"+repo+"/manifests/"+url.PathEscape(ref), nil)
 	if err != nil {
@@ -57,7 +66,7 @@ func (e *Executor) Pull(ctx context.Context, image string) (string, error) {
 	}
 	resp, err := e.registry.Do(ctx, req)
 	if err != nil {
-		return "", fmt.Errorf("%w: %s: the registry: %w", ErrPull, image, err)
+		return "", pullFault(image, err)
 	}
 	body, err := readBounded(resp)
 	if err != nil {

@@ -23,8 +23,8 @@ ca:
   configMap: {name: "", key: ca.pem}
 
 # The join code is a Secret you made. The program joins once and keeps its identity and key in the state volume: the code is used up
-# by the first start. Set join.enabled to false for every later release, or the join step refuses the volume that already holds an
-# identity. (A join that does nothing when the Station has joined is planned in the station program.)
+# by the first start. `station join` is safe to repeat: a Station that has joined does nothing and succeeds, without reading the code, so
+# this can stay true (the Secret must exist while it is). Set it to false once every replica has joined to be rid of the Secret.
 join:
   enabled: true
   codeSecret: {name: "", key: join-code}
@@ -51,7 +51,8 @@ work:
   size: 2Gi
 
 # Secret stores and the ceiling that limits them (--secret-stores and --ceiling of the station program). Off, the chart passes
-# --no-secrets: the Station says that the steps it runs read no secret, and the program refuses to run steps without one or the other.
+# --no-secrets: the Station says that the steps it runs read no secret, and it does not resolve the Git credential of a repository
+# either, so a private repository cannot be cloned. Turn this on to clone one (with a ceiling rule whose uses holds git).
 # The store file is a Secret you made (JSON; it may hold the secrets themselves, kind inline, or name directories, kind file). The chart
 # copies it owner-only (mode 0600, the Station's user, in a directory of mode 0700), as the Station requires, and renders the ceiling.
 secretStores:
@@ -66,7 +67,7 @@ secretStores:
 # These settings name the rights the executor needs: a Role in the step namespace alone, and the pod's service account token.
 executor:
   kubernetes:
-    enabled: false
+    enabled: true
     # The namespace the step pods are made in: required, a namespace for steps alone. The chart refuses an empty name, a namespace of the
     # cluster (kube-system, kube-public, kube-node-lease, default, anything starting kube-), this release's own namespace (a Station
     # that may create pods where the platform runs could mount any Secret there) and any in forbiddenNamespaces. The Role and its
