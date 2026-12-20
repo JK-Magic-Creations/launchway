@@ -53,7 +53,7 @@ Of 32 parts of the platform, 17 are built, 10 are being built and 5 are planned.
 | [Pipelines](next/pipelines.md) | Building | Pipelines are records of a Project; a person can start a Flight by hand and read it; running steps end to end, Clearances and Launches are not yet built. |
 | [Git hosting](next/git-hosting.md) | Building | Built-in repositories with clone and fetch over HTTPS; push, pull requests, SSH and outside-host connections are not yet built. |
 | [Device management](next/devices.md) | Building | Phones, tablets, laptops and desktops enrolled as assets, configured by profiles, checked for compliance, with setup profiles that teach. |
-| [Vault and secrets](next/vault.md) | Building | A Station resolves a secret reference at the moment of use and hides the value, in several encodings, from everything it writes; entries, bindings and connectors are planned. |
+| [Vault and secrets](next/vault.md) | Building | A Station resolves a secret reference at the moment of use and hides the value, in several encodings, from everything it writes; the vault module keeps entries, and connectors to a secret manager and to Kubernetes secrets are built; naming an entry in a pipeline, bindings and the platform store are planned. |
 | [Install and operations](next/operations.md) | Building | A Helm chart installs the server, the Git role and a Station; backups proven by a restore drill, upgrades and support bundles are planned. |
 | [Command line, MCP server and skills](next/interfaces.md) | Building | One command for each operation of the contract, a tools endpoint for agents, and a safety mark that keeps decisions with people; skills and streams are planned. |
 

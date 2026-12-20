@@ -173,7 +173,7 @@
       "name": "Vault and secrets",
       "page": "concepts/next/vault.md",
       "status": "building",
-      "sentence": "A Station resolves a secret reference at the moment of use and hides the value, in several encodings, from everything it writes; entries, bindings and connectors are planned.",
+      "sentence": "A Station resolves a secret reference at the moment of use and hides the value, in several encodings, from everything it writes; the vault module keeps entries, and connectors to a secret manager and to Kubernetes secrets are built; naming an entry in a pipeline, bindings and the platform store are planned.",
       "provides": "Station-side secret resolution with store files and a ceiling, and a masker for multi-line, base64, hex and percent forms; entries, bindings and connectors planned."
     },
     {
