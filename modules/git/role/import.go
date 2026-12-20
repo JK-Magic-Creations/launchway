@@ -189,8 +189,12 @@ func (w importWork) run(in ImportInput) (ImportReport, error) {
 		if err = w.run1(nil, nil, nil, "symbolic-ref", "HEAD", in.Head); err != nil {
 			return rep, fmt.Errorf("role: point HEAD at %s: %w", in.Head, err)
 		}
-		if got, herr := w.head(); herr != nil || got != in.Head {
-			return rep, fmt.Errorf("%w: HEAD is %q after it was set to %q: %w", ErrImportMismatch, got, in.Head, herr)
+		got, herr := w.head()
+		if herr != nil {
+			return rep, herr
+		}
+		if got != in.Head {
+			return rep, fmt.Errorf("%w: HEAD is %q after it was set to %q", ErrImportMismatch, got, in.Head)
 		}
 	}
 	return rep, nil
