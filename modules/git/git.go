@@ -137,6 +137,7 @@ func (m Module) Manifest() module.Manifest {
 		Migrations: &module.Migrations{FS: migrations},
 		Contract:   contractYAML,
 		Records:    kinds(),
+		Sealed:     []module.SealedColumn{{Table: "git.pull_requests", Column: "body_sealed"}},
 		Lookups:    []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}},
 		Signals:    []module.SignalKind{{Kind: SignalRemoved, Explain: "A repository was removed for good: its id, so that what is linked to it can let go."}, {Kind: SignalRefUpdated, Explain: "A push moved a ref of a repository: the repository, the full ref, the commits it moved from and to and the paths the move changed (or that they are unknown)."}},
 		Jobs: []module.JobKind{

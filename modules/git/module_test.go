@@ -51,13 +51,20 @@ func TestTheWallSuitePassesTheGitModule(t *testing.T) {
 				return err
 			}
 			for _, name := range []string{tag + "-one", tag + "-two"} {
+				id := uuid.New()
+				if strings.HasSuffix(name, "-one") {
+					id = anchorRepo(org)
+				}
 				r, err := q.CreateRepository(ctx, gitdb.CreateRepositoryParams{
-					OrgID: org, ID: uuid.New(), Name: name, NameKey: []byte(name), Visibility: "private", DefaultBranch: "main", GitServerID: server.ID,
+					OrgID: org, ID: id, Name: name, NameKey: []byte(name), Visibility: "private", DefaultBranch: "main", GitServerID: server.ID,
 				})
 				if err != nil {
 					return err
 				}
 				if err = seedMirror(ctx, q, org, r.ID, strings.HasSuffix(name, "-one")); err != nil {
+					return err
+				}
+				if err = seedPull(ctx, q, org, r.ID); err != nil {
 					return err
 				}
 				old := []byte(name + "-old")
@@ -91,6 +98,14 @@ func tuneGitParams(params any) {
 		p.TargetUrl, p.CredentialStore, p.CredentialKey, p.PruneMode, p.RefsFilter = "https://example.org/a.git", "vault", "k", "off", []string{"refs/heads/"}
 	case *gitdb.CreateMirrorStateParams:
 		p.ID = stateless(p.OrgID)
+	case *gitdb.InsertPullRequestParams:
+		p.RepositoryID, p.Number = anchorRepo(p.OrgID), 9000
+		p.Title, p.SourceBranch, p.TargetBranch, p.Head, p.Base, p.AuthorActorKind = "tuned", "topic", "main", sha, sha, "person"
+	case *gitdb.InsertPullRevisionParams:
+		p.PullRequestID, p.Seq = anchorPull(p.OrgID), 9000
+		p.Head, p.Base, p.ActorKind = sha, sha, "person"
+	case *gitdb.TakePullNumberParams:
+		p.RepositoryID = anchorRepo(p.OrgID)
 	case *gitdb.UpdateMirrorParams:
 		p.TargetUrl, p.CredentialStore, p.CredentialKey, p.PruneMode, p.RefsFilter = "https://example.org/a.git", "vault", "k", "off", []string{"refs/heads/"}
 	}
@@ -494,3 +509,31 @@ func seedMirror(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID, pend
 
 // stateless is the id of the mirror of an Organization that the wall suite's seed leaves without a state.
 func stateless(org uuid.UUID) uuid.UUID { return uuid.NewSHA1(org, []byte("stateless")) }
+
+// sha is a commit id the tables' checks accept.
+const sha = "0123456789abcdef0123456789abcdef01234567"
+
+// seedPull gives a repository a pull request with a revision.
+func seedPull(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID) error {
+	n, err := q.TakePullNumber(ctx, gitdb.TakePullNumberParams{OrgID: org, ID: uuid.New(), RepositoryID: repo})
+	if err != nil {
+		return err
+	}
+	id := uuid.New()
+	if repo == anchorRepo(org) {
+		id = anchorPull(org)
+	}
+	if _, err = q.InsertPullRequest(ctx, gitdb.InsertPullRequestParams{
+		OrgID: org, ID: id, RepositoryID: repo, Number: n, Title: "seed", BodySealed: crypttest.Envelope(), SourceBranch: "topic", TargetBranch: "main",
+		Head: sha, Base: sha, MergeBase: sha, AuthorActorKind: "person", AuthorPrincipal: uuid.New(), Now: time.Now(),
+	}); err != nil {
+		return err
+	}
+	return q.InsertPullRevision(ctx, gitdb.InsertPullRevisionParams{
+		OrgID: org, ID: uuid.New(), PullRequestID: id, Seq: 1, Head: sha, Base: sha, ActorKind: "person", Actor: uuid.New(), Now: time.Now(),
+	})
+}
+
+// anchorRepo and anchorPull are the ids of the repository and the pull request of an Organization that the wall suite's calls point at.
+func anchorRepo(org uuid.UUID) uuid.UUID { return uuid.NewSHA1(org, []byte("pull-repository")) }
+func anchorPull(org uuid.UUID) uuid.UUID { return uuid.NewSHA1(org, []byte("pull-request")) }

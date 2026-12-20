@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
 // class=operational; about=the old names that still lead to a renamed repository
@@ -20,6 +22,100 @@ type GitAlias struct {
 	RepositoryID uuid.UUID
 	// class=operational; note=an old name of the repository in lower case, as bytes
 	NameKey []byte
+	// class=operational
+	CreatedAt time.Time
+}
+
+// class=operational; about=the next pull request number of each repository
+type GitPullCounter struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	RepositoryID uuid.UUID
+	// class=operational
+	NextNumber int32
+}
+
+// class=secret; about=the pull requests of a repository: a proposed change from one branch to another, and where it stands
+type GitPullRequest struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	RepositoryID uuid.UUID
+	// class=operational; note=the number in the repository, which people name a pull request by
+	Number int32
+	// class=operational; note=open, queued, merged or closed, a draft is a mark on an open one
+	State string
+	// class=operational
+	IsDraft bool
+	// class=operational; note=a label for people to read, as a repository name is, kept in the clear so a list can be found by it, no secret
+	Title string
+	// class=secret; enc=sealed; purpose=the description the author wrote; retention=row-lifetime; note=a customer wrote it, so it is held as the strictest class a module may seal into, Markdown, sealed under the Organization key with the row id as the row
+	BodySealed crypt.Sealed
+	// class=operational; note=a branch name, as in the Git ref
+	SourceBranch string
+	// class=operational; note=a branch name, as in the Git ref
+	TargetBranch string
+	// class=operational; note=the commit at the tip of the source branch at the latest revision
+	Head string
+	// class=operational; note=the commit at the tip of the target branch at the latest revision
+	Base string
+	// class=operational
+	MergeBase string
+	// class=operational; note=the commit a merge made, empty until merged
+	MergeCommit string
+	// class=operational
+	MergeMethod string
+	// class=operational; note=the id of the principal that merged, never a name
+	MergedBy *uuid.UUID
+	// class=operational; note=the id of the principal that closed, never a name
+	ClosedBy *uuid.UUID
+	// class=operational; note=the kind of actor that opened it, so a pull request an agent wrote is marked (GIT-30)
+	AuthorActorKind string
+	// class=operational; note=the id of the principal that opened it, never a name
+	AuthorPrincipal uuid.UUID
+	// class=operational; note=the id of the person an agent acted for, whose approval then does not count
+	AuthorOnBehalfOf *uuid.UUID
+	// class=operational; note=the number of the pull request this one reverts, 0 for none
+	RevertsNumber int32
+	// class=operational
+	RevisionCount int32
+	// class=operational; note=counts the changes, for the etag
+	Version int64
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	UpdatedAt time.Time
+	// class=operational
+	MergedAt *time.Time
+	// class=operational
+	ClosedAt *time.Time
+}
+
+// class=operational; about=the head and base of a pull request at each push, kept when a branch is force pushed
+type GitPullRevision struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	PullRequestID uuid.UUID
+	// class=operational
+	Seq int32
+	// class=operational
+	Head string
+	// class=operational
+	Base string
+	// class=operational; note=the new head did not contain the old one
+	IsForced bool
+	// class=operational
+	ActorKind string
+	// class=operational; note=the id of the principal that pushed, never a name
+	Actor uuid.UUID
 	// class=operational
 	CreatedAt time.Time
 }

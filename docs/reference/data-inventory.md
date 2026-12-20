@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-100 tables and 942 columns.
+103 tables and 983 columns.
 
 | Class | Columns |
 |---|---|
-| secret | 12 |
+| secret | 13 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 901 |
+| operational | 941 |
 | public | 6 |
 
 ## Tables
@@ -38,6 +38,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `devices.profiles` | operational | the configuration profiles of an Organization, each a name for a series of immutable versions |
 | `devices.targets` | operational | the targets of an Organization: names for the devices a rule over facts picks |
 | `git.aliases` | operational | the old names that still lead to a renamed repository |
+| `git.pull_counters` | operational | the next pull request number of each repository |
+| `git.pull_requests` | secret | the pull requests of a repository: a proposed change from one branch to another, and where it stands |
+| `git.pull_revisions` | operational | the head and base of a pull request at each push, kept when a branch is force pushed |
 | `git.push_counters` | operational | the number of the last push of each Organization, which numbers the next one |
 | `git.push_mirror_states` | operational | the state of the copying of each push mirror |
 | `git.push_mirrors` | operational | the places outside this server that every push to a repository is copied to |
@@ -222,6 +225,47 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.aliases` | `repository_id` | operational | clear | - | - | - |
 | `git.aliases` | `name_key` | operational | clear | - | - | an old name of the repository in lower case, as bytes |
 | `git.aliases` | `created_at` | operational | clear | - | - | - |
+| `git.pull_counters` | `org_id` | operational | clear | - | - | - |
+| `git.pull_counters` | `id` | operational | clear | - | - | - |
+| `git.pull_counters` | `repository_id` | operational | clear | - | - | - |
+| `git.pull_counters` | `next_number` | operational | clear | - | - | - |
+| `git.pull_requests` | `org_id` | operational | clear | - | - | - |
+| `git.pull_requests` | `id` | operational | clear | - | - | - |
+| `git.pull_requests` | `repository_id` | operational | clear | - | - | - |
+| `git.pull_requests` | `number` | operational | clear | - | - | the number in the repository, which people name a pull request by |
+| `git.pull_requests` | `state` | operational | clear | - | - | open, queued, merged or closed, a draft is a mark on an open one |
+| `git.pull_requests` | `is_draft` | operational | clear | - | - | - |
+| `git.pull_requests` | `title` | operational | clear | - | - | a label for people to read, as a repository name is, kept in the clear so a list can be found by it, no secret |
+| `git.pull_requests` | `body_sealed` | secret | sealed | the description the author wrote | `row-lifetime` | a customer wrote it, so it is held as the strictest class a module may seal into, Markdown, sealed under the Organization key with the row id as the row |
+| `git.pull_requests` | `source_branch` | operational | clear | - | - | a branch name, as in the Git ref |
+| `git.pull_requests` | `target_branch` | operational | clear | - | - | a branch name, as in the Git ref |
+| `git.pull_requests` | `head` | operational | clear | - | - | the commit at the tip of the source branch at the latest revision |
+| `git.pull_requests` | `base` | operational | clear | - | - | the commit at the tip of the target branch at the latest revision |
+| `git.pull_requests` | `merge_base` | operational | clear | - | - | - |
+| `git.pull_requests` | `merge_commit` | operational | clear | - | - | the commit a merge made, empty until merged |
+| `git.pull_requests` | `merge_method` | operational | clear | - | - | - |
+| `git.pull_requests` | `merged_by` | operational | clear | - | - | the id of the principal that merged, never a name |
+| `git.pull_requests` | `closed_by` | operational | clear | - | - | the id of the principal that closed, never a name |
+| `git.pull_requests` | `author_actor_kind` | operational | clear | - | - | the kind of actor that opened it, so a pull request an agent wrote is marked (GIT-30) |
+| `git.pull_requests` | `author_principal` | operational | clear | - | - | the id of the principal that opened it, never a name |
+| `git.pull_requests` | `author_on_behalf_of` | operational | clear | - | - | the id of the person an agent acted for, whose approval then does not count |
+| `git.pull_requests` | `reverts_number` | operational | clear | - | - | the number of the pull request this one reverts, 0 for none |
+| `git.pull_requests` | `revision_count` | operational | clear | - | - | - |
+| `git.pull_requests` | `version` | operational | clear | - | - | counts the changes, for the etag |
+| `git.pull_requests` | `created_at` | operational | clear | - | - | - |
+| `git.pull_requests` | `updated_at` | operational | clear | - | - | - |
+| `git.pull_requests` | `merged_at` | operational | clear | - | - | - |
+| `git.pull_requests` | `closed_at` | operational | clear | - | - | - |
+| `git.pull_revisions` | `org_id` | operational | clear | - | - | - |
+| `git.pull_revisions` | `id` | operational | clear | - | - | - |
+| `git.pull_revisions` | `pull_request_id` | operational | clear | - | - | - |
+| `git.pull_revisions` | `seq` | operational | clear | - | - | - |
+| `git.pull_revisions` | `head` | operational | clear | - | - | - |
+| `git.pull_revisions` | `base` | operational | clear | - | - | - |
+| `git.pull_revisions` | `is_forced` | operational | clear | - | - | the new head did not contain the old one |
+| `git.pull_revisions` | `actor_kind` | operational | clear | - | - | - |
+| `git.pull_revisions` | `actor` | operational | clear | - | - | the id of the principal that pushed, never a name |
+| `git.pull_revisions` | `created_at` | operational | clear | - | - | - |
 | `git.push_counters` | `org_id` | operational | clear | - | - | - |
 | `git.push_counters` | `id` | operational | clear | - | - | - |
 | `git.push_counters` | `last_order` | operational | clear | - | - | the number the last push was given |
