@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -86,3 +87,6 @@ func (*Hosting) LockMirror(ctx context.Context, u *work.Unit, repo, id uuid.UUID
 	_, err := lockMirror(ctx, u, repo, id)
 	return err
 }
+
+// MirrorJobKey is the key of a retry or a resync job of a mirror for a moment.
+func MirrorJobKey(kind string, id uuid.UUID, at time.Time) string { return mirrorJobKey(kind, id, at) }

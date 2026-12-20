@@ -95,6 +95,8 @@ func kinds() []entry.Spec {
 		{Kind: KindMirrorChanged, Explain: "The settings of a push mirror were changed.",
 			Fields: []entry.Field{{Name: "url", Type: entry.FieldString, Max: 256}, {Name: "store", Type: entry.FieldString, Max: 64}, {Name: "pool", Type: entry.FieldUUID}, {Name: "enabled", Type: entry.FieldBool}}},
 		{Kind: KindMirrorDeleted, Explain: "A push mirror was removed.", Fields: []entry.Field{{Name: "repository", Type: entry.FieldUUID}}},
+		{Kind: KindMirrorDisabled, Explain: "A push mirror was turned off by the module, with the reason: its repository went to the trash.",
+			Fields: []entry.Field{{Name: "reason", Type: entry.FieldString, Max: 64}}},
 		{Kind: KindMirrorQueued, Explain: "The push of a mirror was queued for the Stations of its pool.",
 			Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}, {Name: "repository", Type: entry.FieldUUID}, {Name: "attempt", Type: entry.FieldInt}}},
 		{Kind: KindMirrorPushed, Explain: "A Station pushed a mirror and reported that it did.",

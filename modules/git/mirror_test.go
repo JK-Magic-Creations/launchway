@@ -39,7 +39,9 @@ type mirrorWorld struct {
 	repo  git.Repository
 }
 
-func newMirrorWorld(t *testing.T) *mirrorWorld {
+func newMirrorWorld(t *testing.T) *mirrorWorld { return newMirrorWorldWith(t, git.Config{}) }
+
+func newMirrorWorldWith(t *testing.T, cfg git.Config) *mirrorWorld {
 	t.Helper()
 	man := git.Module{}.Manifest()
 	k := crypttest.New(t)
@@ -47,7 +49,7 @@ func newMirrorWorld(t *testing.T) *mirrorWorld {
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	scope := wall.NewOrganization(t, cell, "git-mirrors")
 	crypttest.Provision(t, k, scope)
-	h, q := onDisk(t, git.Config{})
+	h, q := onDisk(t, cfg)
 	rec := recordtest.Memory()
 	if err := rec.Registry().Declare(man.Name, man.Records...); err != nil {
 		t.Fatal(err)
@@ -92,7 +94,7 @@ func (w *mirrorWorld) asStation(t *testing.T, fn func(ctx context.Context, u *wo
 }
 
 func (w *mirrorWorld) settings() git.MirrorSettings {
-	return git.MirrorSettings{URL: "https://github.com/example/payments.git", Credential: keys.SecretRef{Store: "vault", Key: "mirrors/github", Field: "token"}, Pool: w.pool, Enabled: true}
+	return git.MirrorSettings{URL: "https://github.com/example/payments.git", Credential: keys.SecretRef{Store: "vault", Key: "mirrors/github"}, Pool: w.pool, Enabled: true}
 }
 
 func (w *mirrorWorld) create(t *testing.T, s git.MirrorSettings) git.Mirror {
@@ -320,16 +322,16 @@ func (w *mirrorWorld) failUntilBounded(t *testing.T, id uuid.UUID) {
 func TestALostItemFailsThePushAndItIsTriedAgain(t *testing.T) {
 	w := newMirrorWorld(t)
 	m := w.create(t, w.settings())
-	_, fence := w.claim(t)
-	stale, err := json.Marshal(map[string]any{"v": 1, "kind": git.KindMirrorPush, "subject": m.ID, "attempt": 1, "fence": fence + 5})
+	item, fence := w.claim(t)
+	stale, err := json.Marshal(map[string]any{"v": 1, "item": uuid.New(), "kind": git.KindMirrorPush, "subject": m.ID, "attempt": 1, "fence": fence})
 	if err != nil {
 		t.Fatal(err)
 	}
 	w.do(t, func(ctx context.Context, u *work.Unit) error { return w.h.LostMirror(ctx, u, stale) })
 	if got := w.read(t, m.ID); got.State != git.MirrorQueued {
-		t.Fatalf("the loss of another fence changed the mirror: %+v", got)
+		t.Fatalf("the loss of another item changed the mirror: %+v", got)
 	}
-	raw, err := json.Marshal(map[string]any{"v": 1, "kind": git.KindMirrorPush, "subject": m.ID, "attempt": 1, "fence": fence})
+	raw, err := json.Marshal(map[string]any{"v": 1, "item": item, "kind": git.KindMirrorPush, "subject": m.ID, "attempt": 1, "fence": fence})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +420,18 @@ func TestAMirrorIsRefusedWhatItCannotPush(t *testing.T) {
 	w := newMirrorWorld(t)
 	for name, mutate := range map[string]func(*git.MirrorSettings){
 		"a token as the user of https":   func(s *git.MirrorSettings) { s.URL = "https://ghp_abc123@github.com/o/r.git" },
-		"a password in ssh":              func(s *git.MirrorSettings) { s.URL = "ssh://git:secret@github.com/o/r.git" },
+		"an ssh address":                 func(s *git.MirrorSettings) { s.URL = "ssh://git@github.com/o/r.git" },
+		"git's short ssh form":           func(s *git.MirrorSettings) { s.URL = "git@github.com:o/r.git" },
+		"a field of a credential":        func(s *git.MirrorSettings) { s.Credential.Field = "token" },
+		"a hex address":                  func(s *git.MirrorSettings) { s.URL = "https://0x7f.0.0.1/o/r.git" },
+		"an octal address":               func(s *git.MirrorSettings) { s.URL = "https://0177.0.0.1/o/r.git" },
+		"a whole number address":         func(s *git.MirrorSettings) { s.URL = "https://2130706433/o/r.git" },
+		"a shared address (CGNAT)":       func(s *git.MirrorSettings) { s.URL = "https://100.64.0.1/o/r.git" },
+		"this network":                   func(s *git.MirrorSettings) { s.URL = "https://0.0.0.0/o/r.git" },
+		"a multicast address":            func(s *git.MirrorSettings) { s.URL = "https://224.0.0.1/o/r.git" },
+		"a nat64 address":                func(s *git.MirrorSettings) { s.URL = "https://[64:ff9b::7f00:1]/o/r.git" },
+		"an ipv4-mapped address":         func(s *git.MirrorSettings) { s.URL = "https://[::ffff:127.0.0.1]/o/r.git" },
+		"an ipv4-compatible address":     func(s *git.MirrorSettings) { s.URL = "https://[::7f00:1]/o/r.git" },
 		"a loopback address":             func(s *git.MirrorSettings) { s.URL = "https://127.0.0.1/o/r.git" },
 		"a loopback address in ipv6":     func(s *git.MirrorSettings) { s.URL = "https://[::1]/o/r.git" },
 		"a private address":              func(s *git.MirrorSettings) { s.URL = "https://10.0.0.5/o/r.git" },
@@ -452,7 +465,7 @@ func TestAMirrorIsRefusedWhatItCannotPush(t *testing.T) {
 			t.Errorf("%s: %v, want ErrInvalid", name, err)
 		}
 	}
-	for _, ok := range []string{"git@github.com:example/payments.git", "ssh://git@github.com/example/payments.git", "ssh://deploy@github.com/example/p.git"} {
+	for _, ok := range []string{"https://github.com/example/payments.git", "https://gitlab.example.org:8443/group/sub/payments.git", "https://[2606:4700::1]/o/r.git"} {
 		s := w.settings()
 		s.URL = ok
 		w.create(t, s)
@@ -517,7 +530,7 @@ func TestTheMirrorOperationsAnswerAsTheContractSays(t *testing.T) {
 	w := newServerWorld(t)
 	expect(t, "create a repository", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
 	pool := uuid.NewString()
-	body := `{"url":"https://github.com/example/payments.git","credential":{"store":"vault","key":"mirrors/github","field":"token"},"pool":"` + pool + `"}`
+	body := `{"url":"https://github.com/example/payments.git","credential":{"store":"vault","key":"mirrors/github"},"pool":"` + pool + `"}`
 	made := w.call(t, "POST", "/repositories/payments/mirrors", body, "Idempotency-Key", key())
 	expect(t, "make a mirror", made, 201, "state", "due", "enabled", "true", "pool", pool, "url", "https://github.com/example/payments.git")
 	id := fmt.Sprint(made.body["id"])
@@ -595,24 +608,25 @@ func TestAPushAndAChangeOfTheSameMirrorDoNotDeadlock(t *testing.T) {
 	item, fence := w.claim(t)
 	w.finish(t, item, fence, stations.OutcomeSucceeded, "ok")
 	held := make(chan struct{})
-	errs := make(chan error, 2)
-	go func() {
-		errs <- w.try(t, func(ctx context.Context, u *work.Unit) error {
-			if err := w.h.LockMirror(ctx, u, w.repo.ID, m.ID); err != nil {
-				return err
-			}
-			close(held)
-			time.Sleep(500 * time.Millisecond)
-			_, err := w.h.SyncMirror(ctx, u, w.repo.ID, m.ID)
+	changeAndSync := func(ctx context.Context, u *work.Unit) error {
+		if err := w.h.LockMirror(ctx, u, w.repo.ID, m.ID); err != nil {
 			return err
-		})
-	}()
+		}
+		close(held)
+		// The push is given time to reach the lock; a unit that held its own lock and waited for the push's would be ended by the database.
+		waiting, stop := context.WithTimeout(ctx, 500*time.Millisecond)
+		defer stop()
+		<-waiting.Done()
+		_, err := w.h.SyncMirror(ctx, u, w.repo.ID, m.ID)
+		return err
+	}
+	recordPush := func(ctx context.Context, u *work.Unit) error {
+		return w.h.RecordTransport(ctx, u, w.repo.ID, map[string][2]string{"refs/heads/main": {strings.Repeat("0", 40), strings.Repeat("a", 40)}})
+	}
+	errs := make(chan error, 2)
+	w.async(t, errs, changeAndSync)
 	<-held
-	go func() {
-		errs <- w.try(t, func(ctx context.Context, u *work.Unit) error {
-			return w.h.RecordTransport(ctx, u, w.repo.ID, map[string][2]string{"refs/heads/main": {strings.Repeat("0", 40), strings.Repeat("a", 40)}})
-		})
-	}()
+	w.async(t, errs, recordPush)
 	for range 2 {
 		if err := <-errs; err != nil {
 			t.Errorf("a unit ended: %v", err)
@@ -660,4 +674,162 @@ func (w *mirrorWorld) resync(t *testing.T, id uuid.UUID) {
 		t.Fatal(err)
 	}
 	w.do(t, func(ctx context.Context, u *work.Unit) error { return w.h.ResyncMirror(ctx, u, raw) })
+}
+
+// With a source configured, a Station is told where to read the repository (this installation's address, the Organization and the
+// repository) and which credential reference to read it with; with none, it is told nothing of a source.
+func TestAStationIsToldWhereToReadTheRepository(t *testing.T) {
+	for _, source := range []string{"", "https://git.example.com/"} {
+		w := newMirrorWorldWith(t, git.Config{MirrorSourceURL: source, MirrorSourceCredential: keys.SecretRef{Store: "file", Key: "readonly"}})
+		w.create(t, w.settings())
+		item, fence := w.claim(t)
+		var held git.MirrorPushHeld
+		if err := w.asStation(t, func(ctx context.Context, u *work.Unit) (err error) {
+			held, err = w.h.Held(ctx, u, item, fence)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case source == "" && (held.SourceURL != "" || held.SourceCredential != nil):
+			t.Errorf("a source with none configured: %+v", held)
+		case source != "" && (held.SourceURL != "https://git.example.com/git-mirrors/payments.git" || held.SourceCredential == nil || held.SourceCredential.Key != "readonly"):
+			t.Errorf("the source: %+v", held)
+		}
+	}
+	for _, bad := range []git.Config{{MirrorSourceURL: "http://git.example.com"}, {MirrorSourceURL: "https://user@git.example.com"}, {MirrorSourceURL: "https://git.example.com/x"},
+		{MirrorSourceURL: "https://git.example.com", MirrorSourceCredential: keys.SecretRef{Store: "file", Key: "k", Field: "f"}}} {
+		if _, err := git.New(bad); err == nil {
+			t.Errorf("a source of %+v was accepted", bad)
+		}
+	}
+}
+
+// async runs fn as a unit of its own, in the background, and sends its error to errs.
+func (w *mirrorWorld) async(t *testing.T, errs chan<- error, fn func(ctx context.Context, u *work.Unit) error) {
+	t.Helper()
+	go func() { errs <- w.try(t, fn) }()
+}
+
+// A repository that goes to the trash turns its mirrors off: the item out is taken back, the mirror is at rest and disabled, the entry
+// says why, and a restore does not turn it on again.
+func TestAMirrorOfARepositoryInTheTrashIsTurnedOffWithTheReason(t *testing.T) {
+	w := newMirrorWorld(t)
+	m := w.create(t, w.settings())
+	item, fence := w.claim(t)
+	trashed := w.repo
+	w.do(t, func(ctx context.Context, u *work.Unit) (err error) {
+		trashed, err = w.h.Trash(ctx, u, trashed.ID, trashed.Version)
+		return err
+	})
+	got := w.read(t, m.ID)
+	if got.Enabled || got.State != git.MirrorIdle {
+		t.Fatalf("the mirror of a repository in the trash: %+v", got)
+	}
+	if k := w.kindsOf("git.push_mirror_disabled"); len(k) != 1 || !strings.Contains(w.lastFacts(t, "git.push_mirror_disabled"), git.ReasonTrashed) {
+		t.Errorf("the entries: %v", k)
+	}
+	if err := w.asStation(t, func(ctx context.Context, u *work.Unit) error { _, err := w.h.Held(ctx, u, item, fence); return err }); err == nil {
+		t.Error("a Station still held the item of a mirror whose repository is in the trash")
+	}
+	w.do(t, func(ctx context.Context, u *work.Unit) (err error) {
+		_, err = w.h.Restore(ctx, u, trashed.ID, trashed.Version, "")
+		return err
+	})
+	if got = w.read(t, m.ID); got.Enabled {
+		t.Errorf("a restore turned the mirror on: %+v", got)
+	}
+}
+
+func (w *mirrorWorld) lastFacts(t *testing.T, kind string) string {
+	t.Helper()
+	out := ""
+	for _, e := range w.rec.Entries() {
+		if string(e.Kind) == kind {
+			out = string(e.Facts)
+		}
+	}
+	return out
+}
+
+// A change of the address, the credential, the pool or the refs while an item is out takes that item back and queues another, so the
+// push that runs is the push of the new settings.
+func TestAChangeOfTheTargetWhileAnItemIsOutRequeuesIt(t *testing.T) {
+	w := newMirrorWorld(t)
+	m := w.create(t, w.settings())
+	item, fence := w.claim(t)
+	next := w.settings()
+	next.URL = "https://gitlab.example.org/example/payments.git"
+	w.do(t, func(ctx context.Context, u *work.Unit) (err error) {
+		_, err = w.h.UpdateMirror(ctx, u, w.repo.ID, m.ID, next)
+		return err
+	})
+	got := w.read(t, m.ID)
+	if got.State != git.MirrorQueued || got.URL != next.URL {
+		t.Fatalf("the mirror after the change: %+v", got)
+	}
+	if err := w.asStation(t, func(ctx context.Context, u *work.Unit) error { _, err := w.h.Held(ctx, u, item, fence); return err }); err == nil {
+		t.Error("a Station still held the item made for the old address")
+	}
+	again, againFence := w.claim(t)
+	if again == item {
+		t.Error("the new push is the old item")
+	}
+	var held git.MirrorPushHeld
+	if err := w.asStation(t, func(ctx context.Context, u *work.Unit) (err error) {
+		held, err = w.h.Held(ctx, u, again, againFence)
+		return err
+	}); err != nil || held.URL != next.URL {
+		t.Errorf("what the new item says: %+v %v", held, err)
+	}
+}
+
+// The finish of a Station and a change of the same mirror take the mirror's row before the item's, so neither is ended as the victim of a
+// deadlock: the finish waits for the change, and finds its item taken back.
+func TestAFinishAndAChangeOfTheSameMirrorDoNotDeadlock(t *testing.T) {
+	w := newMirrorWorld(t)
+	m := w.create(t, w.settings())
+	item, fence := w.claim(t)
+	held := make(chan struct{})
+	off := w.settings()
+	off.Enabled = false
+	change := func(ctx context.Context, u *work.Unit) error {
+		if err := w.h.LockMirror(ctx, u, w.repo.ID, m.ID); err != nil {
+			return err
+		}
+		close(held)
+		waiting, stop := context.WithTimeout(ctx, 500*time.Millisecond)
+		defer stop()
+		<-waiting.Done()
+		_, err := w.h.UpdateMirror(ctx, u, w.repo.ID, m.ID, off)
+		return err
+	}
+	finish := func(ctx context.Context, u *work.Unit) error {
+		_, err := w.h.Finished(ctx, u, item, git.MirrorPushResult{Fence: fence, Outcome: stations.OutcomeSucceeded, Code: "ok"})
+		return err
+	}
+	errs := make(chan error, 2)
+	w.async(t, errs, change)
+	<-held
+	stationCtx := actortest.Station(t.Context(), w.st.ID, w.st.TokenRef, uuid.New())
+	go func() { errs <- w.units.Do(stationCtx, w.scope, false, finish) }()
+	for range 2 {
+		if err := <-errs; err != nil && strings.Contains(err.Error(), "deadlock") {
+			t.Errorf("a unit was ended by the database: %v", err)
+		}
+	}
+}
+
+// The key of a retry or a resync job names the moment, so a later schedule does not keep a shorter one from being queued.
+func TestTheKeyOfAMirrorJobNamesTheMoment(t *testing.T) {
+	id, at := uuid.New(), time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	if git.MirrorJobKey("retry", id, at) != git.MirrorJobKey("retry", id, at.Add(500*time.Millisecond)) {
+		t.Error("two moments in one second have two keys")
+	}
+	if git.MirrorJobKey("retry", id, at) == git.MirrorJobKey("retry", id, at.Add(time.Minute)) {
+		t.Error("a minute later has the same key")
+	}
+	if git.MirrorJobKey("retry", id, at) == git.MirrorJobKey("resync", id, at) {
+		t.Error("a retry and a resync have one key")
+	}
 }

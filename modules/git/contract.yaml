@@ -772,7 +772,6 @@ paths:
                     credential:
                       store: vault
                       key: mirrors/github
-                      field: token
                     pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
                     interval_seconds: 0
                     refs: [refs/heads/, refs/tags/, refs/notes/]
@@ -789,7 +788,7 @@ paths:
     post:
       operationId: gitCreateMirror
       summary: Make a push mirror
-      description: "Makes a push mirror of a live repository: every push to the repository is then copied to the address, by a Station of the pool, with a credential that the Station resolves in its own stores. The address is https or ssh and holds no password; the credential is a reference (store, key and field), never a value. The first push is queued at once. A repository has a bounded number of mirrors. Send an Idempotency-Key to make a retry safe."
+      description: "Makes a push mirror of a live repository: every push to the repository is then copied to the address, by a Station of the pool, with a credential that the Station resolves in its own stores. The address is https with a public host and no user part; the credential is a reference (store and key), never a value. The first push is queued at once. A repository has a bounded number of mirrors. Send an Idempotency-Key to make a retry safe."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -816,7 +815,6 @@ paths:
               credential:
                 store: vault
                 key: mirrors/github
-                field: token
               pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
               refs: [refs/heads/, refs/tags/, refs/notes/]
               enabled: true
@@ -833,7 +831,6 @@ paths:
                 credential:
                   store: vault
                   key: mirrors/github
-                  field: token
                 pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
                 interval_seconds: 0
                 refs: [refs/heads/, refs/tags/, refs/notes/]
@@ -880,7 +877,6 @@ paths:
                 credential:
                   store: vault
                   key: mirrors/github
-                  field: token
                 pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
                 interval_seconds: 0
                 refs: [refs/heads/, refs/tags/, refs/notes/]
@@ -923,7 +919,6 @@ paths:
               credential:
                 store: vault
                 key: mirrors/github
-                field: token
               pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
               refs: [refs/heads/, refs/tags/, refs/notes/]
               enabled: false
@@ -940,7 +935,6 @@ paths:
                 credential:
                   store: vault
                   key: mirrors/github
-                  field: token
                 pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
                 interval_seconds: 0
                 refs: [refs/heads/, refs/tags/, refs/notes/]
@@ -1032,7 +1026,6 @@ paths:
                 credential:
                   store: vault
                   key: mirrors/github
-                  field: token
                 pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
                 interval_seconds: 0
                 refs: [refs/heads/, refs/tags/, refs/notes/]
@@ -1096,7 +1089,6 @@ paths:
                 credential:
                   store: vault
                   key: mirrors/github
-                  field: token
                 refs: [refs/heads/, refs/tags/, refs/notes/]
                 attempt: 1
         "400":
@@ -1471,7 +1463,7 @@ components:
           maxLength: 256
         field:
           type: string
-          description: The field under the key, when the store holds several values under it.
+          description: "Not accepted yet: a Station sends a whole value of a store as a Git credential, so a field is refused. Leave it out."
           maxLength: 128
     GitMirrorSettings:
       type: object
@@ -1481,7 +1473,7 @@ components:
       properties:
         url:
           type: string
-          description: Where to push, an https or ssh address or Git's short ssh form. It holds no password or token.
+          description: "Where to push: an https address with a public host and no user part. An ssh address is refused, because a Station pushes over https only."
           minLength: 1
           maxLength: 256
         credential:
@@ -1618,6 +1610,11 @@ components:
         attempt:
           type: integer
           description: The attempt of the item.
+        source_url:
+          type: string
+          description: The address the Station reads the repository from, when the installation names one.
+        source_credential:
+          $ref: "#/components/schemas/GitMirrorCredential"
     GitMirrorPushResult:
       type: object
       description: How the push ended.

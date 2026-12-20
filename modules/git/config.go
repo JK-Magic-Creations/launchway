@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
 
@@ -42,6 +44,13 @@ type Config struct {
 	// MirrorBackoff is how long a push mirror waits after its first failed push; each failure in a row doubles it, up to
 	// MirrorBackoffMax.
 	MirrorBackoff, MirrorBackoffMax time.Duration
+	// MirrorSourceURL is the address a Station reads a repository from to push it to a mirror: the public address of this installation's Git
+	// transport, https, with no user part ("https://git.example.com"). The repository is read at it as /{organization}/{repository}.git.
+	// Empty means no mirror can be pushed: a Station is told there is no source.
+	MirrorSourceURL string
+	// MirrorSourceCredential is the reference to the read credential the Station resolves in its own stores to read the repository, until
+	// a credential bound to one repository and one item exists (it does not yet). It is a reference, never a value.
+	MirrorSourceCredential keys.SecretRef
 }
 
 // DefaultConfig is the Config of a module made with none.
@@ -100,6 +109,9 @@ func (c Config) check() error {
 	if c.OldNameDays < 0 {
 		errs = append(errs, fmt.Errorf("git: OldNameDays is zero (never) or more, not %d", c.OldNameDays))
 	}
+	if err := checkMirrorSource(c); err != nil {
+		errs = append(errs, err)
+	}
 	if c.MaxMirrors < 1 || c.MaxMirrors > 64 {
 		errs = append(errs, fmt.Errorf("git: MaxMirrors is from 1 to 64, not %d", c.MaxMirrors))
 	}
@@ -157,3 +169,19 @@ func (h *Hosting) ValidName(s string) error { return validName(s, h.cfg.MaxNameL
 
 // ValidBranch says whether a default branch is allowed, and what is wrong with it when it is not.
 func (h *Hosting) ValidBranch(s string) error { return validBranch(s, h.cfg.MaxBranchLength) }
+
+// checkMirrorSource holds the address a Station reads from to an https address with no user part and a plain host, and its credential
+// reference to the form a credential reference has.
+func checkMirrorSource(c Config) error {
+	if c.MirrorSourceURL == "" {
+		return nil
+	}
+	u, err := url.Parse(c.MirrorSourceURL)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" && u.Path != "/" {
+		return fmt.Errorf("git: MirrorSourceURL is an https address with a host only, not %q", c.MirrorSourceURL)
+	}
+	if c.MirrorSourceCredential.Field != "" || validCredential(c.MirrorSourceCredential) != nil {
+		return errors.New("git: MirrorSourceCredential is a store and a key, with no field")
+	}
+	return nil
+}

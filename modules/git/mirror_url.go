@@ -8,18 +8,15 @@ import (
 	"strings"
 )
 
-var (
-	scpURL      = regexp.MustCompile(`^([A-Za-z0-9._-]{1,64})@([A-Za-z0-9][A-Za-z0-9.-]{0,253}):[A-Za-z0-9._~/-]{1,200}$`)
-	numericHost = regexp.MustCompile(`^[0-9.]+$`)
-)
+// numberForm matches a host written as numbers in any of the forms a resolver reads as an address: decimal, octal (a leading zero) and
+// hexadecimal parts, with or without dots (0x7f.0.0.1, 017700000001, 2130706433, 127.1).
+var numberForm = regexp.MustCompile(`^(0x[0-9a-f]*|[0-9]+)(\.(0x[0-9a-f]*|[0-9]+))*$`)
 
-// validMirrorURL checks where a mirror pushes: an https address, an ssh address, or Git's short ssh form. An https address has no user
-// part at all, because a token written as the user name (https://ghp_xxx@host/o/r) would be kept in the record, shown by the API
-// and written to the ledger, none of which may hold a credential; the credential is the reference the mirror names. An ssh address
-// may name the account (git@github.com) and never a password. The host must be a public name or address: a literal loopback,
-// link-local, private or unspecified address, a name with no dot (a cluster's own short names), a name under .svc, .cluster.local,
-// .local, .internal or .localhost, and a host that starts with '-' are refused, so a mirror cannot be pointed at the installation's
-// own services. The Station that pushes resolves the name, and checks the address it got again.
+// validMirrorURL checks where a mirror pushes: an https address with no user part and a host that is public. Only https is served
+// by a Station today, so an ssh address and Git's short ssh form are refused here and not left to be tried again for ever. A token
+// written as the user (https://ghp_xxx@host/o/r) would be kept in the record, shown by the API and written to the ledger, none of
+// which may hold a credential; the credential is the reference the mirror names. The host must be a public name or address (see
+// validTargetHost). The Station that pushes resolves the name and checks every address it got, and pins the one it checked.
 func validMirrorURL(raw string) error {
 	bad := func(why string) error { return refuse(ErrInvalid, fmt.Sprintf("the address of a mirror %s", why)) }
 	switch {
@@ -30,28 +27,20 @@ func validMirrorURL(raw string) error {
 	case strings.HasPrefix(raw, "-"):
 		return bad("starts with '-'")
 	}
-	if m := scpURL.FindStringSubmatch(raw); m != nil {
-		return validTargetHost(m[2])
-	}
 	u, err := url.Parse(raw)
 	switch {
-	case err != nil || u.Hostname() == "":
-		return bad("is not an https or ssh address")
-	case u.Scheme != "https" && u.Scheme != "ssh":
-		return bad("is not an https or ssh address")
+	case err != nil || u.Hostname() == "" || u.Scheme != "https":
+		return bad("is not an https address: a Station pushes only to https addresses")
+	case u.User != nil:
+		return bad("holds a user part: an https address has none, and the credential is the reference the mirror names")
 	case u.RawQuery != "" || u.Fragment != "":
 		return bad("holds a query or a fragment")
-	case u.User != nil && u.Scheme == "https":
-		return bad("holds a user part: an https address has none, and the credential is the reference the mirror names")
-	case u.User != nil:
-		if _, has := u.User.Password(); has {
-			return bad("holds a password: give the credential as a reference to a store")
-		}
 	}
 	return validTargetHost(u.Hostname())
 }
 
-// validTargetHost refuses a host that is the installation's own side of the network.
+// validTargetHost refuses a host that is the installation's own side of the network: a literal address of a range that is not public,
+// a number written in a form other than four decimal parts, a name with no dot, and the names a cluster or a network gives itself.
 func validTargetHost(host string) error {
 	bad := func(why string) error { return refuse(ErrInvalid, fmt.Sprintf("the host of a mirror %s", why)) }
 	h := strings.ToLower(strings.TrimSuffix(host, "."))
@@ -59,14 +48,13 @@ func validTargetHost(host string) error {
 		return bad("starts with '-'")
 	}
 	if ip, err := netip.ParseAddr(h); err == nil {
-		ip = ip.Unmap()
-		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
-			return bad("is a loopback, link-local, private or unspecified address")
+		if blockedAddress(ip) {
+			return bad("is an address that is not public: loopback, link-local, private, shared, reserved, multicast, or one that embeds another")
 		}
 		return nil
 	}
-	if numericHost.MatchString(h) {
-		return bad("is a number that is not a full IP address")
+	if numberForm.MatchString(h) || strings.HasPrefix(h, "0x") {
+		return bad("is a number that is not four decimal parts: a resolver may read it as an address of this installation's side of the network")
 	}
 	if !strings.Contains(h, ".") {
 		return bad("is a name with no dot, which names a host inside a cluster or a network")
@@ -77,4 +65,30 @@ func validTargetHost(host string) error {
 		}
 	}
 	return nil
+}
+
+// blockedPrefixes are the ranges besides those netip names that are not public: this network, shared address space (CGNAT), the
+// protocol and benchmark ranges, the documentation ranges, reserved and broadcast, NAT64, the old IPv4-compatible form and 6to4.
+var blockedPrefixes = func() []netip.Prefix {
+	var out []netip.Prefix
+	for _, p := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
+		"64:ff9b::/96", "64:ff9b:1::/48", "::/96", "2002::/16", "2001:db8::/32", "100::/64"} {
+		out = append(out, netip.MustParsePrefix(p))
+	}
+	return out
+}()
+
+// blockedAddress says whether an address is one a mirror may not be pushed to. An IPv4 address written in IPv6 (::ffff:a.b.c.d) is
+// judged as the IPv4 address.
+func blockedAddress(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+		return true
+	}
+	for _, p := range blockedPrefixes {
+		if p.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }

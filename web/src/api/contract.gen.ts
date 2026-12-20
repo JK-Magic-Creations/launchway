@@ -712,6 +712,105 @@ export interface Schemas {
     /** The cursor of the next page, absent on the last one. */
     readonly next_cursor?: string;
   };
+  /** A push mirror of a repository and the state of its copying. */
+  readonly GitMirror: {
+    /** How many pushes failed in a row. */
+    readonly attempts: number;
+    /** When the mirror was made. */
+    readonly created_at: string;
+    readonly credential: Schemas["GitMirrorCredential"];
+    /** Whether the mirror pushes. */
+    readonly enabled: boolean;
+    /** The id of the push mirror. */
+    readonly id: string;
+    /** Seconds between pushes without a push to the repository, zero for none. */
+    readonly interval_seconds: number;
+    /** The result code the Station reported for the last push. */
+    readonly last_result?: string;
+    /** When the last push succeeded. */
+    readonly last_success_at?: string;
+    /** When the next push may be queued, while a failed push is waited out. */
+    readonly next_due_at?: string;
+    /** The pool of Stations that pushes the mirror. */
+    readonly pool: string;
+    /** The ref prefixes that are copied. */
+    readonly refs: readonly string[];
+    /** idle when the target has what the repository has, due when it has not and the push waits, queued when a Station has the push. */
+    readonly state: "idle" | "due" | "queued";
+    /** Where the repository is pushed. */
+    readonly url: string;
+  };
+  /** Where a credential is kept, never the credential. A Station resolves it in its own stores. */
+  readonly GitMirrorCredential: {
+    /** Not accepted yet: a Station sends a whole value of a store as a Git credential, so a field is refused. Leave it out. */
+    readonly field?: string;
+    /** The key in the store. */
+    readonly key: string;
+    /** The name of the store, lower case. */
+    readonly store: string;
+  };
+  /** A page of push mirrors. */
+  readonly GitMirrorPage: {
+    /** The push mirrors of the page. */
+    readonly items: readonly Schemas["GitMirror"][];
+    /** The cursor of the next page; left out on the last. */
+    readonly next_cursor?: string;
+  };
+  /** The fence of the Station's claim. */
+  readonly GitMirrorPushFence: {
+    /** The fence of the claim. */
+    readonly fence: number;
+  };
+  /** The answer of a finish. */
+  readonly GitMirrorPushFinished: {
+    /** True when the same finish was made before and nothing changed now. */
+    readonly replayed: boolean;
+  };
+  /** What a Station needs to push a mirror it holds. */
+  readonly GitMirrorPushHeld: {
+    /** The attempt of the item. */
+    readonly attempt: number;
+    readonly credential: Schemas["GitMirrorCredential"];
+    /** The id of the push mirror. */
+    readonly mirror: string;
+    /** The ref prefixes to copy. */
+    readonly refs: readonly string[];
+    /** The name of the repository to read from this server. */
+    readonly repository: string;
+    readonly source_credential?: Schemas["GitMirrorCredential"];
+    /** The address the Station reads the repository from, when the installation names one. */
+    readonly source_url?: string;
+    /** Where to push. */
+    readonly url: string;
+  };
+  /** How the push ended. */
+  readonly GitMirrorPushResult: {
+    /** A short result code; a message of the target is never given here. */
+    readonly code: string;
+    /** The fence of the claim. */
+    readonly fence: number;
+    /** succeeded or failed. */
+    readonly outcome: "succeeded" | "failed";
+  };
+  /** The answer of a removal. */
+  readonly GitMirrorRemoved: {
+    /** True. */
+    readonly removed: boolean;
+  };
+  /** The settings of a push mirror. */
+  readonly GitMirrorSettings: {
+    readonly credential: Schemas["GitMirrorCredential"];
+    /** Whether the mirror pushes. True when left out. */
+    readonly enabled?: boolean;
+    /** Push the mirror again this many seconds after its last push, whether or not anything was pushed to the repository: none, or from 60 seconds to 30 days. None when left out. */
+    readonly interval_seconds?: number;
+    /** The pool of Stations that pushes the mirror. */
+    readonly pool: string;
+    /** The ref prefixes that are copied, each starting with refs/ and ending with a slash. Branches, tags and notes when left out. */
+    readonly refs?: readonly string[];
+    /** Where to push: an https address with a public host and no user part. An ssh address is refused, because a Station pushes over https only. */
+    readonly url: string;
+  };
   /** What a repository is made with. */
   readonly GitNewRepository: {
     /** The name, the last segment of the clone address. Letters, digits, dot, dash and underscore, starting with a letter or digit. */
@@ -3368,6 +3467,32 @@ export interface Operations {
     readonly body: Schemas["GitReconcile"];
     readonly result: Schemas["GitReconcileQueued"];
   };
+  /** Read a mirror push a Station holds */
+  readonly gitGetMirrorPush: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the queue's item. */
+      readonly item: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["GitMirrorPushFence"];
+    readonly result: Schemas["GitMirrorPushHeld"];
+  };
+  /** Finish a mirror push a Station holds */
+  readonly gitFinishMirrorPush: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the queue's item. */
+      readonly item: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["GitMirrorPushResult"];
+    readonly result: Schemas["GitMirrorPushFinished"];
+  };
   /** List the repositories of an Organization */
   readonly gitListRepositories: {
     readonly path: {
@@ -3454,6 +3579,117 @@ export interface Operations {
     };
     readonly body: Schemas["GitRepositoryChange"];
     readonly result: Schemas["GitRepository"];
+  };
+  /** List the push mirrors of a repository */
+  readonly gitListMirrors: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most mirrors a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitMirrorPage"];
+  };
+  /** Make a push mirror */
+  readonly gitCreateMirror: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitMirrorSettings"];
+    readonly result: Schemas["GitMirror"];
+  };
+  /** Read a push mirror */
+  readonly gitGetMirror: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The id of the push mirror. */
+      readonly mirror: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitMirror"];
+  };
+  /** Remove a push mirror */
+  readonly gitDeleteMirror: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The id of the push mirror. */
+      readonly mirror: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: Schemas["GitMirrorRemoved"];
+  };
+  /** Change a push mirror */
+  readonly gitUpdateMirror: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The id of the push mirror. */
+      readonly mirror: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitMirrorSettings"];
+    readonly result: Schemas["GitMirror"];
+  };
+  /** Push a mirror now */
+  readonly gitSyncMirror: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The id of the push mirror. */
+      readonly mirror: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Record<string, never>;
+    readonly result: Schemas["GitMirror"];
   };
   /** Release an old name of a repository */
   readonly gitReleaseOldName: {
@@ -5858,6 +6094,28 @@ export const operations = {
     idempotency: "optional",
     timeoutMs: 15000,
   },
+  gitGetMirrorPush: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/git/mirror-pushes/{item}/held",
+    pathParams: ["organization", "item"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitFinishMirrorPush: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/git/mirror-pushes/{item}/result",
+    pathParams: ["organization", "item"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
   gitListRepositories: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories",
@@ -5908,6 +6166,72 @@ export const operations = {
     pathParams: ["organization", "repository"],
     queryParams: [],
     headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitListMirrors: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors",
+    pathParams: ["organization", "repository"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitCreateMirror: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors",
+    pathParams: ["organization", "repository"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitGetMirror: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}",
+    pathParams: ["organization", "repository", "mirror"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitDeleteMirror: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}",
+    pathParams: ["organization", "repository", "mirror"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitUpdateMirror: {
+    method: "PATCH",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}",
+    pathParams: ["organization", "repository", "mirror"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitSyncMirror: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}/sync",
+    pathParams: ["organization", "repository", "mirror"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",

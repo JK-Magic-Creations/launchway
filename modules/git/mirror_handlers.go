@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,7 +23,7 @@ type MirrorBody struct {
 	URL           string         `json:"url"`
 	Credential    keys.SecretRef `json:"credential"`
 	Pool          string         `json:"pool"`
-	IntervalSecs  int            `json:"interval_seconds"`
+	IntervalSecs  int64          `json:"interval_seconds"`
 	Refs          []string       `json:"refs"`
 	Enabled       bool           `json:"enabled"`
 	State         string         `json:"state"`
@@ -44,7 +45,7 @@ type MirrorSettingsBody struct {
 	URL          string         `json:"url"`
 	Credential   keys.SecretRef `json:"credential"`
 	Pool         string         `json:"pool"`
-	IntervalSecs int            `json:"interval_seconds,omitempty"`
+	IntervalSecs int64          `json:"interval_seconds,omitempty"`
 	Refs         []string       `json:"refs,omitempty"`
 	Enabled      *bool          `json:"enabled,omitempty"`
 }
@@ -68,6 +69,10 @@ type MirrorPushHeld struct {
 	Credential keys.SecretRef `json:"credential"`
 	Refs       []string       `json:"refs"`
 	Attempt    int            `json:"attempt"`
+	// SourceURL is where the Station reads the repository from, and SourceCredential the reference to the credential it reads it with.
+	// Both are empty when the installation has no source configured.
+	SourceURL        string          `json:"source_url,omitempty"`
+	SourceCredential *keys.SecretRef `json:"source_credential,omitempty"`
 }
 
 // MirrorPushResult is the body of a Station's finish of a mirror push.
@@ -275,7 +280,7 @@ func (h *Hosting) held(ctx context.Context, u *work.Unit, item uuid.UUID, fence 
 	return h.describePush(ctx, u, item, held)
 }
 
-func (*Hosting) describePush(ctx context.Context, u *work.Unit, item uuid.UUID, held stations.Held) (MirrorPushHeld, error) {
+func (h *Hosting) describePush(ctx context.Context, u *work.Unit, item uuid.UUID, held stations.Held) (MirrorPushHeld, error) {
 	gone := api.NewError("conflict", "The Station does not hold this item under that fence.")
 	row, err := lockMirrorByID(ctx, u, held.Subject)
 	if err != nil {
@@ -292,7 +297,12 @@ func (*Hosting) describePush(ctx context.Context, u *work.Unit, item uuid.UUID, 
 		return MirrorPushHeld{}, err
 	}
 	m := row.mirror()
-	return MirrorPushHeld{Mirror: m.ID.String(), Repository: name, URL: m.URL, Credential: m.Credential, Refs: m.Refs, Attempt: held.Attempt}, nil
+	out := MirrorPushHeld{Mirror: m.ID.String(), Repository: name, URL: m.URL, Credential: m.Credential, Refs: m.Refs, Attempt: held.Attempt}
+	if base := h.cfg.MirrorSourceURL; base != "" {
+		cred := h.cfg.MirrorSourceCredential
+		out.SourceURL, out.SourceCredential = strings.TrimRight(base, "/")+"/"+u.Slug()+"/"+name+".git", &cred
+	}
+	return out, nil
 }
 
 // finishMirrorPush is a Station's finish of the push it holds: the queue ends the item once, and the mirror takes the result in the
@@ -309,16 +319,21 @@ func (h *Hosting) finished(ctx context.Context, u *work.Unit, item uuid.UUID, in
 	if h.stations == nil {
 		return MirrorPushFinished{}, api.NewError("not_found", "There is no such item.")
 	}
+	// The mirror's row is locked before the item's, as every change of a mirror locks them: the item says which mirror it is for, read
+	// without a lock, and the lock on the item follows the lock on the mirror.
+	st, err := h.stations.StateIn(ctx, u, item)
+	if err != nil {
+		return MirrorPushFinished{}, stationItemError(err)
+	}
+	if _, err = lockMirrorByID(ctx, u, st.Subject); err != nil {
+		return MirrorPushFinished{}, err
+	}
 	done, err := h.stations.FinishIn(ctx, u, u.Actor().Ref, item, in.Fence, in.Outcome, in.Code)
 	if err != nil {
 		return MirrorPushFinished{}, stationItemError(err)
 	}
 	if done.Replayed {
 		return MirrorPushFinished{Replayed: true}, nil
-	}
-	st, err := h.stations.StateIn(ctx, u, item)
-	if err != nil {
-		return MirrorPushFinished{}, stationItemError(err)
 	}
 	return MirrorPushFinished{}, h.finishMirror(ctx, u, st.Subject, item, in.Outcome, in.Code)
 }

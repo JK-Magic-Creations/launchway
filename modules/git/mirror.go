@@ -42,12 +42,13 @@ const (
 
 // The kinds of entry of push mirrors.
 const (
-	KindMirrorCreated entry.Kind = "git.push_mirror_created"
-	KindMirrorChanged entry.Kind = "git.push_mirror_changed"
-	KindMirrorDeleted entry.Kind = "git.push_mirror_deleted"
-	KindMirrorQueued  entry.Kind = "git.push_mirror_queued"
-	KindMirrorPushed  entry.Kind = "git.push_mirror_pushed"
-	KindMirrorFailed  entry.Kind = "git.push_mirror_failed"
+	KindMirrorCreated  entry.Kind = "git.push_mirror_created"
+	KindMirrorChanged  entry.Kind = "git.push_mirror_changed"
+	KindMirrorDeleted  entry.Kind = "git.push_mirror_deleted"
+	KindMirrorDisabled entry.Kind = "git.push_mirror_disabled"
+	KindMirrorQueued   entry.Kind = "git.push_mirror_queued"
+	KindMirrorPushed   entry.Kind = "git.push_mirror_pushed"
+	KindMirrorFailed   entry.Kind = "git.push_mirror_failed"
 )
 
 // The states of a push mirror.
@@ -56,6 +57,9 @@ const (
 	MirrorDue    = "due"
 	MirrorQueued = "queued"
 )
+
+// ReasonTrashed is the reason a mirror was turned off when its repository went to the trash.
+const ReasonTrashed = "repository_trashed"
 
 // CodeMirrorLost is the result code of a mirror's item the queue lost: no Station finished it within its attempts.
 const CodeMirrorLost = "lost"
@@ -72,7 +76,7 @@ type Mirror struct {
 	URL            string
 	Credential     keys.SecretRef
 	Pool           uuid.UUID
-	IntervalSecs   int
+	IntervalSecs   int64
 	Refs           []string
 	Enabled        bool
 	State          string
@@ -90,7 +94,7 @@ type MirrorSettings struct {
 	Pool       uuid.UUID
 	// IntervalSecs pushes the mirror again this many seconds after its last push, whether or not anything was pushed to the repository; zero
 	// pushes only when a push is recorded.
-	IntervalSecs int
+	IntervalSecs int64
 	Refs         []string
 	Enabled      bool
 }
@@ -98,7 +102,7 @@ type MirrorSettings struct {
 func mirrorOf(set gitdb.GitPushMirror, st gitdb.GitPushMirrorState) Mirror {
 	return Mirror{
 		ID: set.ID, Repository: set.RepositoryID, URL: set.TargetUrl, Credential: keys.SecretRef{Store: set.CredentialStore, Key: set.CredentialKey, Field: set.CredentialField},
-		Pool: set.PoolID, IntervalSecs: int(set.IntervalSecs), Refs: set.RefsFilter, Enabled: set.IsEnabled, State: st.State, Attempts: int(st.Attempts), NextDueAt: st.NextDueAt,
+		Pool: set.PoolID, IntervalSecs: set.IntervalMs / 1000, Refs: set.RefsFilter, Enabled: set.IsEnabled, State: st.State, Attempts: int(st.Attempts), NextDueAt: st.NextDueAt,
 		LastSuccessAt: st.LastSuccessAt, LastResult: st.LastResult, CreatedAt: set.CreatedAt,
 	}
 }
@@ -147,10 +151,10 @@ func validCredential(c keys.SecretRef) error {
 	switch {
 	case !storeName.MatchString(c.Store):
 		return refuse(ErrInvalid, "the store of a credential is a lower-case name (letters, digits, '_' and '-')")
+	case c.Field != "":
+		return refuse(ErrInvalid, "a credential of a mirror is a whole value of a store: a Station cannot send a field of one as a Git credential")
 	case c.Key == "" || len(c.Key) > 256 || hasControls.MatchString(c.Key):
 		return refuse(ErrInvalid, "the key of a credential is 1 to 256 characters with no space or control character")
-	case len(c.Field) > 128 || hasControls.MatchString(c.Field):
-		return refuse(ErrInvalid, "the field of a credential is at most 128 characters with no space or control character")
 	}
 	return nil
 }
@@ -195,7 +199,7 @@ func (h *Hosting) CreateMirror(ctx context.Context, u *work.Unit, repo uuid.UUID
 	}
 	set, err := q.CreateMirror(ctx, gitdb.CreateMirrorParams{
 		OrgID: u.Organization(), ID: id, RepositoryID: repo, TargetUrl: in.URL, CredentialStore: in.Credential.Store, CredentialKey: in.Credential.Key,
-		CredentialField: in.Credential.Field, PoolID: in.Pool, IntervalSecs: int32(in.IntervalSecs), RefsFilter: in.Refs, IsEnabled: in.Enabled, Now: u.Now(),
+		CredentialField: in.Credential.Field, PoolID: in.Pool, IntervalMs: in.IntervalSecs * 1000, RefsFilter: in.Refs, IsEnabled: in.Enabled, Now: u.Now(),
 	})
 	if err != nil {
 		return Mirror{}, err
@@ -224,7 +228,7 @@ func (h *Hosting) CreateMirror(ctx context.Context, u *work.Unit, repo uuid.UUID
 func mirrorUpdate(u *work.Unit, id uuid.UUID, in MirrorSettings) gitdb.UpdateMirrorParams {
 	return gitdb.UpdateMirrorParams{
 		OrgID: u.Organization(), ID: id, TargetUrl: in.URL, CredentialStore: in.Credential.Store, CredentialKey: in.Credential.Key,
-		CredentialField: in.Credential.Field, PoolID: in.Pool, IntervalSecs: int32(in.IntervalSecs), RefsFilter: in.Refs, IsEnabled: in.Enabled,
+		CredentialField: in.Credential.Field, PoolID: in.Pool, IntervalMs: in.IntervalSecs * 1000, RefsFilter: in.Refs, IsEnabled: in.Enabled,
 	}
 }
 
@@ -310,9 +314,14 @@ func (h *Hosting) UpdateMirror(ctx context.Context, u *work.Unit, repo, id uuid.
 	case !in.Enabled:
 		row.st, err = h.takeBack(ctx, u, old.st)
 	case movesTarget(old.set, in):
+		// An item out was made for the old address, credential or pool: it is taken back and a new one is queued for the new.
+		if old.st.ItemID != nil {
+			if _, err = h.takeBack(ctx, u, old.st); err != nil {
+				return Mirror{}, err
+			}
+		}
 		row.st, err = q.MarkMirrorDue(ctx, gitdb.MarkMirrorDueParams{OrgID: u.Organization(), ID: id, Now: u.Now()})
 		if err == nil {
-			// An item out was made for the old settings; it ends as it ends, and the mirror is due once more when it does.
 			row, err = h.dispatch(ctx, u, row)
 		}
 	}
@@ -524,18 +533,21 @@ func (h *Hosting) enqueueRetry(ctx context.Context, u *work.Unit, id uuid.UUID, 
 	if h.jobs == nil {
 		return nil
 	}
-	_, err := h.jobs.EnqueueFor(ctx, u, KindMirrorRetry, mirrorTask{Mirror: id.String()}, jobs.Delay(wait), jobs.DedupKey("git.mirror-retry:"+id.String()))
+	// The key names the time, so a retry for a shorter wait than one still queued is queued as well, and the one that comes first runs.
+	key := mirrorJobKey("retry", id, u.Now().Add(wait))
+	_, err := h.jobs.EnqueueFor(ctx, u, KindMirrorRetry, mirrorTask{Mirror: id.String()}, jobs.Delay(wait), jobs.DedupKey(key))
 	return err
 }
 
 // scheduleResync queues the job that pushes a mirror again after its interval, when it has one and is enabled. It is queued when the
 // mirror is made or changed and each time a push of it succeeds, so the chain goes on as long as the mirror does.
 func (h *Hosting) scheduleResync(ctx context.Context, u *work.Unit, set gitdb.GitPushMirror) error {
-	if h.jobs == nil || set.IntervalSecs == 0 || !set.IsEnabled {
+	if h.jobs == nil || set.IntervalMs == 0 || !set.IsEnabled {
 		return nil
 	}
-	_, err := h.jobs.EnqueueFor(ctx, u, KindMirrorResync, mirrorTask{Mirror: set.ID.String()}, jobs.Delay(time.Duration(set.IntervalSecs)*time.Second),
-		jobs.DedupKey("git.mirror-resync:"+set.ID.String()))
+	wait := time.Duration(set.IntervalMs) * time.Millisecond
+	key := mirrorJobKey("resync", set.ID, u.Now().Add(wait))
+	_, err := h.jobs.EnqueueFor(ctx, u, KindMirrorResync, mirrorTask{Mirror: set.ID.String()}, jobs.Delay(wait), jobs.DedupKey(key))
 	return err
 }
 
@@ -551,7 +563,7 @@ func (h *Hosting) resyncMirror(ctx context.Context, u *work.Unit, raw []byte) er
 		return fmt.Errorf("git: the mirror resync names no mirror: %q", t.Mirror)
 	}
 	row, err := lockMirrorByID(ctx, u, id)
-	if err != nil || row.set.ID == uuid.Nil || row.set.IntervalSecs == 0 || !row.set.IsEnabled {
+	if err != nil || row.set.ID == uuid.Nil || row.set.IntervalMs == 0 || !row.set.IsEnabled {
 		return err
 	}
 	if row.st.State != MirrorIdle {
@@ -584,6 +596,7 @@ func lockMirrorByID(ctx context.Context, u *work.Unit, id uuid.UUID) (mirrorRow,
 // mirrorLost is the payload the kernel hands a job for an item that was lost.
 type mirrorLost struct {
 	Version int       `json:"v"`
+	Item    uuid.UUID `json:"item"`
 	Kind    string    `json:"kind"`
 	Subject uuid.UUID `json:"subject"`
 	Attempt int       `json:"attempt"`
@@ -606,17 +619,42 @@ func (h *Hosting) lostMirror(ctx context.Context, u *work.Unit, raw []byte) erro
 	if err != nil || row.st.ItemID == nil {
 		return err
 	}
-	// The payload names the fence and the attempt of the loss, not the item: the loss is this mirror's only when the item it holds
-	// now is the one that was lost, so a mirror that has gone on to another item is left alone.
-	st, err := h.stations.StateIn(ctx, u, *row.st.ItemID)
-	if err != nil {
-		if errors.Is(err, stations.ErrNotFound) {
-			return nil
-		}
-		return err
-	}
-	if st.Fence != in.Fence || st.Attempts != in.Attempt {
+	// The loss is this mirror's only when the item it holds now is the one that was lost, so a mirror that has gone on to another item
+	// (it was changed, or pushed now) is left alone.
+	if in.Item != *row.st.ItemID {
 		return nil
 	}
 	return h.finishMirror(ctx, u, in.Subject, *row.st.ItemID, stations.OutcomeFailed, CodeMirrorLost)
+}
+
+// disableMirrors turns off the enabled mirrors of a repository for the reason, in the unit: each has its item taken back and comes to
+// rest, and the entry says why. It takes the locks in the order every change of a mirror does.
+func (h *Hosting) disableMirrors(ctx context.Context, u *work.Unit, repo uuid.UUID, reason string) error {
+	q := gitdb.New(u.Tx())
+	sets, err := q.LockRepositoryMirrors(ctx, gitdb.LockRepositoryMirrorsParams{OrgID: u.Organization(), RepositoryID: repo})
+	if err != nil {
+		return err
+	}
+	for _, set := range sets {
+		st, err := q.MirrorState(ctx, gitdb.MirrorStateParams{OrgID: u.Organization(), ID: set.ID})
+		if err != nil {
+			return err
+		}
+		if _, err = q.DisableMirror(ctx, gitdb.DisableMirrorParams{OrgID: u.Organization(), ID: set.ID}); err != nil {
+			return err
+		}
+		if _, err = h.takeBack(ctx, u, st); err != nil {
+			return err
+		}
+		if err = u.Record(ctx, entry.Entry{Kind: KindMirrorDisabled, Target: mirrorTarget(set.ID), Facts: map[string]any{"reason": reason}}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// mirrorJobKey is the key that keeps one job of a kind for a mirror for one moment: a job for another moment has another key, so a
+// schedule that is shorter than one already queued is queued as well and the one that comes first runs.
+func mirrorJobKey(kind string, id uuid.UUID, at time.Time) string {
+	return fmt.Sprintf("git.mirror-%s:%s:%d", kind, id, at.Unix())
 }
