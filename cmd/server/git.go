@@ -268,7 +268,7 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 		return nil, rollback(fmt.Errorf("the Git transport: %w", err))
 	}
 	hs := &http.Server{Handler: gate.wrap(gitRoutes(handler, clk, log, network)), ReadHeaderTimeout: gitHeaderTimeout, ErrorLog: serverErrorLog(log)}
-	stopSSH, err := startSSH(base, log, clk, g.ssh, srv, handler)
+	stopSSH, err := startSSH(base, log, clk, g.ssh, srv, handler, gate)
 	if err != nil {
 		return nil, rollback(fmt.Errorf("the Git transport: %w", err))
 	}
