@@ -90,9 +90,14 @@ type Server struct {
 	realm         string
 	network       Network
 	slots         *limiter
-	requests      activity
-	callbacks     activity
-	audits        activity
+	// reads is the share of the slots the read operations may take, and lasts holds what is known of the last commit of the entries of
+	// a directory.
+	reads     *limiter
+	orgReads  *limiter
+	lasts     *lastCache
+	requests  activity
+	callbacks activity
+	audits    activity
 }
 
 // NewServer makes a Server.
@@ -111,7 +116,7 @@ func NewServer(c Config) (*Server, error) {
 		c.AuditContext = c.Context
 	}
 	s := &Server{pushes: make(chan *pushJob), life: c.Context, stopped: c.Context.Done(), auditLife: c.AuditContext, noticeTimeout: notifyTimeout, storage: c.Storage, auth: c.Authorizer, notify: c.Notifier, gate: c.Gate, observe: c.Observer, clock: c.Clock,
-		pacer: c.Pacer, log: c.Logger, limits: limits, realm: c.Realm, network: c.Network, slots: newLimiter(limits, c.Clock)}
+		pacer: c.Pacer, log: c.Logger, limits: limits, realm: c.Realm, network: c.Network, slots: newLimiter(limits, c.Clock), reads: newReadLimiter(limits, c.Clock), orgReads: newOrgLimiter(limits, c.Clock), lasts: newLastCache()}
 	for range limits.MaxConcurrent {
 		s.workers = append(s.workers, spawn.Go(c.Context, "git push worker", func(ctx context.Context) error { return s.worker(ctx) }))
 	}

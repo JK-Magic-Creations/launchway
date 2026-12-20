@@ -25,6 +25,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -123,7 +124,13 @@ func newServerWorld(t *testing.T) *serverWorld { return newServerWorldTuned(t) }
 // newServerWorldTuned is newServerWorld with changes to the server's configuration.
 func newServerWorldTuned(t *testing.T, tune ...func(*api.Config)) *serverWorld {
 	t.Helper()
-	started := moduletest.Start(t, git.RecordsOnly(git.Module{}))
+	return newServerWorldWith(t, git.RecordsOnly(git.Module{}), tune...)
+}
+
+// newServerWorldWith is newServerWorld with the module given, for the tests that start it another way.
+func newServerWorldWith(t *testing.T, mod module.Module, tune ...func(*api.Config)) *serverWorld {
+	t.Helper()
+	started := moduletest.Start(t, mod)
 	keys := crypttest.New(t)
 	participants := append([]tenancy.Participant{keys.Participant()}, started.Set.Participants(clock.NewFake(time.Now()))...)
 	man := git.Module{}.Manifest()
@@ -198,6 +205,26 @@ func (w *serverWorld) call(t *testing.T, method, path, body string, header ...st
 		}
 	}
 	return out
+}
+
+// callIn is call for the Organization given, for a request with no body.
+func (w *serverWorld) callIn(t *testing.T, org, method, path string) answer {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, w.ts.URL+"/v1/organizations/"+org+"/git"+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer x")
+	res, err := w.ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if cerr := res.Body.Close(); cerr != nil {
+			t.Error(cerr)
+		}
+	}()
+	return answer{status: res.StatusCode}
 }
 
 func (w *serverWorld) kinds() []entry.Kind {

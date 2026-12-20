@@ -434,6 +434,8 @@ func prepareAnswer(w http.ResponseWriter, out *streamWriter, req request, protoc
 // and nothing unknown is not told.
 func (s *Server) notifyPush(j *pushJob, res PushResult) {
 	c := j.c
+	// Whatever the push came to, refs of the repository may have moved: what the reads remember of it is no longer known to be true.
+	s.lasts.forgetRepo(c.req.org.String() + "/" + c.req.repo.String())
 	notify := c.notify
 	if notify == nil {
 		notify = s.notify

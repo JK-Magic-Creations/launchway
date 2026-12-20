@@ -322,6 +322,14 @@ func agentSafeties() []string {
 	return []string{contract.SafetyRead, contract.SafetyChange, contract.SafetyDestructive}
 }
 
+// Reaches says whether the credential may reach the repository: a deploy key reaches the repositories it names, an item credential the one
+// it was made for, and every other kind of caller is not narrowed here. A route of a module that reads a repository asks it before it
+// answers, so a credential limited to some repositories reads no other, and is answered as for one that is not there.
+func (p Principal) Reaches(repository uuid.UUID) bool {
+	_, _, ok := p.limitRepository(repository, 0, true)
+	return ok
+}
+
 // limitRepository narrows the decision of the module to what the credential may reach: a deploy key reaches the repositories it names, an item
 // credential the one it was made for, and no other, and any other repository, a public one too, is answered as one that is not there (the zero id, not allowed). Every other
 // kind of caller is not narrowed.

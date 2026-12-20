@@ -33,6 +33,19 @@ func gitDoorFactory(p *parts, authz api.Authorizer, clk clock.Clock, log *slog.L
 	}
 }
 
+// bindBrowser gives the Git module the server that reads repositories (the role's Server) before the door is made, so the module's read
+// operations have something to ask once the transport is up.
+func bindBrowser(disk *gitmodule.DiskLink, next func(*role.Server) (http.Handler, error)) func(*role.Server) (http.Handler, error) {
+	return func(srv *role.Server) (http.Handler, error) {
+		if disk != nil {
+			if err := disk.SetBrowser(srv); err != nil {
+				return nil, err
+			}
+		}
+		return next(srv)
+	}
+}
+
 type gitDoorParts struct {
 	started *module.Started
 	cell    *admin.Cell

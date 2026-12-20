@@ -175,6 +175,28 @@ The Station checks the address of the mirror itself, as the server's check canno
 
 Built: the records and the API, command line and MCP operations to make, list, read, change, push now and remove a mirror, the trigger on a recorded push, the interval, the state machine with its retry and backoff, the Station routes, the entries, and the Station's handler and the copy it runs. Not built: a read credential bound to one repository and one item for the Station to read with (the installation names one reference, `MirrorSourceCredential`, which the Station resolves in its own stores and which reads every repository it is allowed, until that credential exists), a check that the pool of a mirror is a pool of the Organization (a module cannot read the kernel's table of pools), the Station's call to a module's route (the client method for it arrives with the pipeline work on the Station), pushes over ssh, pull mirrors, and publishing releases to a mirror's host.
 
+### Reading a repository
+
+Seven read operations answer what a repository page shows: the refs (branches or tags, by name, with the commit each ends at, and for a branch how far it is ahead of and behind the default branch), the log of a ref, one commit with the files it changed, a directory at a ref, a file at a ref, the comparison of two refs and the blame of a file. All need `git.read`, are of safety `read`, record nothing, and have an API, a command-line and an MCP face from the contract. A repository of another Organization is not found, as it is not by the transport.
+
+Each read is one or a few Git processes run by the Git role with the same hardened invocation as a fetch (fixed environment, no hooks, no pager, no lazy fetch, `--literal-pathspecs`). A ref, a commit id and a path are checked before Git sees them: no leading dash, no range, no revision expression, no pattern, no `.git` part, no path that leaves the repository; each follows `--end-of-options` or `--`. Nothing walks a whole history or a whole tree: every answer stops at a bound and says that it did.
+
+| Read | Bound (default) | When it is reached |
+|---|---|---|
+| A Git command | 10 seconds, 8 MiB of output | The read is refused as too large |
+| A page of refs | 100 refs; ahead and behind counted up to 1000 commits and within 5 seconds | `counts_bounded` is true and the numbers are at least these; a branch not counted in time has -1 |
+| A log | 100 commits a page; a page starts no deeper than 50000 commits | The read is refused, and says to give a path or a newer commit |
+| A commit, a comparison | 300 files; 250 commits of a comparison | `files_truncated`, `commits_truncated` |
+| A directory | 5000 entries; the last commit of each entry found within 4000 commits and 6 seconds | `truncated`, `last_bounded` |
+| A file | 512 KiB (a patch 256 KiB) | `truncated`; a binary file over the bound has no content |
+| A blame | A file of 1 MiB; 500 lines an answer | The read is refused; the answer gives the lines it holds |
+
+Pages of a log are read from the commit the first page was read from, with how many commits to skip, both in the cursor, so a branch that moves does not shift a page. The last commit of the entries of a directory never changes for a directory at a commit, so it is kept in a cache of 512 directories (by repository, commit and directory) and read again at no cost.
+
+A read takes two slots: one of the share of the reads (a quarter of the server's concurrent requests, and 2 for one caller) and then one of the slots that fetches and pushes use. Reads can therefore fill their own share and never every slot, and a server that is serving as many transfers as it will refuses a read as busy, with a retry hint.
+
+Built: the seven operations. Not built: a download of a file as a stream with its own content type (the contract has no bytes class yet, so a file is given in the answer up to its bound, as text or base64, and a larger file cannot be had), a read that holds no transaction while Git runs (a route of the API runs in its unit, so a read holds a short read-only transaction for the length of its Git command, which the time bound keeps short), the overview and the status of a branch (they need pipelines, scans and coverage), search, rendering Markdown on the server (the page renders it) and an archive download. An archive would be a `git archive` of a ref streamed through the same bytes class, with the same bounds and slot, and a cap on the size of the repository it serves.
+
 ### Push path
 
 1. **Connect.** Smart HTTP or SSH. The plain-HTTP "dumb" protocol is refused. A token in a URL is refused. Basic authentication over plain HTTP is refused except on loopback.

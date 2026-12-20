@@ -712,6 +712,178 @@ export interface Schemas {
     /** The cursor of the next page, absent on the last one. */
     readonly next_cursor?: string;
   };
+  /** The blame of a range of lines of a file. */
+  readonly GitBlame: {
+    /** The commit read. */
+    readonly commit: string;
+    /** The commits the lines point at. */
+    readonly commits: readonly Schemas["GitBlameCommit"][];
+    /** The first line given. */
+    readonly from: number;
+    /** The lines. */
+    readonly lines: readonly Schemas["GitBlameLine"][];
+    /** The path. */
+    readonly path: string;
+    /** The last line given. */
+    readonly to: number;
+    /** The lines in the file. */
+    readonly total: number;
+  };
+  /** A commit the lines of a blame point at. */
+  readonly GitBlameCommit: {
+    /** When it was authored. */
+    readonly at: string;
+    /** The name of the author. */
+    readonly author: string;
+    /** The commit id. */
+    readonly id: string;
+    /** The path of the file in that commit. */
+    readonly path: string;
+    /** The commit before this change. */
+    readonly previous?: string;
+    /** The first line of its message. */
+    readonly subject: string;
+  };
+  /** A line and the commit that last changed it. */
+  readonly GitBlameLine: {
+    /** The commit that last changed it. */
+    readonly commit: string;
+    /** The line number at this commit. */
+    readonly n: number;
+    /** The line number in that commit. */
+    readonly origin: number;
+    /** The text of the line. */
+    readonly text: string;
+  };
+  /** A file at a commit. */
+  readonly GitBlob: {
+    /** Whether the file is not text. */
+    readonly binary: boolean;
+    /** The commit read. */
+    readonly commit: string;
+    /** The content. */
+    readonly content?: string;
+    /** How content is written. */
+    readonly encoding?: "utf8" | "base64";
+    /** The object id. */
+    readonly id: string;
+    /** What it is. */
+    readonly kind: "file" | "symlink" | "submodule";
+    /** The Git mode. */
+    readonly mode: string;
+    /** The path. */
+    readonly path: string;
+    /** The size in bytes. */
+    readonly size: number;
+    /** True when the content stops at the bound or is absent because of it. */
+    readonly truncated: boolean;
+  };
+  /** One commit with its message and the files it changed. */
+  readonly GitCommit: {
+    /** Lines added in the files listed. */
+    readonly additions: number;
+    /** The name of the author. */
+    readonly author: string;
+    /** When it was authored. */
+    readonly authored_at: string;
+    /** When it was committed. */
+    readonly committed_at: string;
+    /** The name of the committer. */
+    readonly committer: string;
+    /** Lines removed in the files listed. */
+    readonly deletions: number;
+    /** The files changed against the first parent. */
+    readonly files: readonly Schemas["GitFileChange"][];
+    /** True when there are more files than are listed. */
+    readonly files_truncated: boolean;
+    /** The commit id. */
+    readonly id: string;
+    /** The whole message. */
+    readonly message: string;
+    /** The ids of the parents. */
+    readonly parents: readonly string[];
+    readonly signature: Schemas["GitSignature"];
+    /** The first line of the message. */
+    readonly subject: string;
+  };
+  /** A commit of a log. */
+  readonly GitCommitEntry: {
+    /** The name of the author. */
+    readonly author: string;
+    /** When it was authored. */
+    readonly authored_at: string;
+    /** When it was committed. */
+    readonly committed_at: string;
+    /** The name of the committer. */
+    readonly committer: string;
+    /** The commit id. */
+    readonly id: string;
+    /** The ids of the parents, the first parent first. */
+    readonly parents: readonly string[];
+    /** The first line of the message. */
+    readonly subject: string;
+  };
+  /** A page of a log. */
+  readonly GitCommitPage: {
+    /** The commits of the page. */
+    readonly items: readonly Schemas["GitCommitEntry"][];
+    /** The cursor of the next page; left out on the last. */
+    readonly next_cursor?: string;
+  };
+  /** A commit as a list shows it. */
+  readonly GitCommitSummary: {
+    /** The name of the author. */
+    readonly author: string;
+    /** When it was authored. */
+    readonly authored_at: string;
+    /** The commit id. */
+    readonly id: string;
+    /** The first line of the message. */
+    readonly subject: string;
+  };
+  /** The difference between two refs. */
+  readonly GitCompare: {
+    /** Lines added in the files listed. */
+    readonly additions: number;
+    /** Commits the head has that the base lacks. */
+    readonly ahead: number;
+    /** The commit of the base. */
+    readonly base: string;
+    /** Commits the base has that the head lacks. */
+    readonly behind: number;
+    /** The commits of the head that the base lacks, newest first. */
+    readonly commits: readonly Schemas["GitCommitEntry"][];
+    /** True when there are more commits than are listed. */
+    readonly commits_truncated: boolean;
+    /** True when the counts stopped at a bound and are at least these numbers. */
+    readonly counts_bounded: boolean;
+    /** Lines removed in the files listed. */
+    readonly deletions: number;
+    /** The files changed from the common commit to the head. */
+    readonly files: readonly Schemas["GitFileChange"][];
+    /** True when there are more files than are listed. */
+    readonly files_truncated: boolean;
+    /** The commit of the head. */
+    readonly head: string;
+    /** The commit they have in common; left out when there is none. */
+    readonly merge_base?: string;
+    readonly patch?: Schemas["GitPatch"];
+  };
+  /** A file a commit or a comparison changed. */
+  readonly GitFileChange: {
+    /** Lines added; 0 for a binary file. */
+    readonly additions: number;
+    /** Whether the file is binary. */
+    readonly binary: boolean;
+    /** Lines removed; 0 for a binary file. */
+    readonly deletions: number;
+    /** Where a renamed or copied file was. */
+    readonly old_path?: string;
+    /** The path. */
+    readonly path: string;
+    /** A added, M modified, D deleted, R renamed, C copied, T type changed. */
+    readonly status: string;
+  };
   /** A push mirror of a repository and the state of its copying. */
   readonly GitMirror: {
     /** Whether the address may be a name or a private address inside a network, chosen on purpose. Left out when false. */
@@ -842,6 +1014,17 @@ export interface Schemas {
     /** The name of the Git server, unique in the Organization in any case. */
     readonly name: string;
   };
+  /** The change to one file, as a patch. */
+  readonly GitPatch: {
+    /** True for a binary file, which has no patch. */
+    readonly binary: boolean;
+    /** The path. */
+    readonly path: string;
+    /** The patch. */
+    readonly text?: string;
+    /** True when the patch stops at the bound. */
+    readonly truncated: boolean;
+  };
   /** The confirmation of a removal for good. */
   readonly GitPurge: {
     /** The name of the repository, typed exactly as it is shown. */
@@ -853,6 +1036,33 @@ export interface Schemas {
   readonly GitReconcileQueued: {
     /** True when the pass is queued; it has not run yet. */
     readonly queued: boolean;
+  };
+  /** A branch or a tag with the commit it ends at. */
+  readonly GitRef: {
+    /** The name without refs/heads/ or refs/tags/. */
+    readonly name: string;
+    /** Commits the branch has that the base lacks; -1 when not counted. */
+    readonly ahead: number;
+    /** Whether a tag has a message of its own. */
+    readonly annotated: boolean;
+    /** Commits the base has that the branch lacks; -1 when not counted. */
+    readonly behind: number;
+    /** True when the counts stopped at a bound and are at least these numbers. */
+    readonly counts_bounded: boolean;
+    /** Whether this is the default branch. */
+    readonly is_default: boolean;
+    /** branch or tag. */
+    readonly kind: "branch" | "tag";
+    /** The first line of the message of an annotated tag. */
+    readonly tag_message?: string;
+    readonly tip: Schemas["GitCommitSummary"];
+  };
+  /** A page of refs. */
+  readonly GitRefPage: {
+    /** The refs of the page. */
+    readonly items: readonly Schemas["GitRef"][];
+    /** The cursor of the next page; left out on the last. */
+    readonly next_cursor?: string;
   };
   /** The old name to release. */
   readonly GitReleaseOldName: {
@@ -926,6 +1136,13 @@ export interface Schemas {
     /** The cursor of the next page; left out on the last. */
     readonly next_cursor?: string;
   };
+  /** What a commit says of its signature. It is not checked. */
+  readonly GitSignature: {
+    /** openpgp, ssh or x509 when present. */
+    readonly kind?: string;
+    /** Whether the commit carries a signature. */
+    readonly present: boolean;
+  };
   /** A page of the trash. */
   readonly GitTrashPage: {
     /** The repositories of the page. */
@@ -955,6 +1172,37 @@ export interface Schemas {
     readonly updated_at: string;
     /** Who may read the repository. */
     readonly visibility: "private" | "internal" | "public";
+  };
+  /** A directory at a commit. */
+  readonly GitTree: {
+    /** The commit read. */
+    readonly commit: string;
+    /** The entries, directories first. */
+    readonly entries: readonly Schemas["GitTreeEntry"][];
+    /** The tree id. */
+    readonly id: string;
+    /** True when the last commit of some entries was not found within the bound. */
+    readonly last_bounded: boolean;
+    /** The directory; empty for the root. */
+    readonly path: string;
+    /** True when the directory has more entries than are listed. */
+    readonly truncated: boolean;
+  };
+  /** An entry of a directory. */
+  readonly GitTreeEntry: {
+    /** The name. */
+    readonly name: string;
+    /** The object id. */
+    readonly id: string;
+    /** What the entry is. */
+    readonly kind: "file" | "dir" | "symlink" | "submodule";
+    readonly last_commit?: Schemas["GitCommitSummary"];
+    /** The Git mode. */
+    readonly mode: string;
+    /** The path from the root. */
+    readonly path: string;
+    /** The size of a file in bytes; 0 for the rest. */
+    readonly size: number;
   };
   /** The answer of a health or readiness check. */
   readonly Health: {
@@ -3618,6 +3866,105 @@ export interface Operations {
     readonly body: Schemas["GitRepositoryChange"];
     readonly result: Schemas["GitRepository"];
   };
+  /** Blame a file */
+  readonly gitGetBlame: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: {
+      /** A branch, a tag or a commit id. The default branch when left out. */
+      readonly ref?: string;
+      /** The path of the file. */
+      readonly path: string;
+      /** The first line, from 1. */
+      readonly from?: number;
+      /** The last line. */
+      readonly to?: number;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitBlame"];
+  };
+  /** Read a file of a repository */
+  readonly gitGetBlob: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: {
+      /** A branch, a tag or a commit id. The default branch when left out. */
+      readonly ref?: string;
+      /** The path of the file. */
+      readonly path: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitBlob"];
+  };
+  /** List the commits of a ref */
+  readonly gitListCommits: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: {
+      /** A branch, a tag or a commit id. The default branch when left out. */
+      readonly ref?: string;
+      /** Keep the commits that changed this path. */
+      readonly path?: string;
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most commits a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "history";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitCommitPage"];
+  };
+  /** Read a commit */
+  readonly gitGetCommit: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** A commit id, or a branch or tag name. */
+      readonly commit: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitCommit"];
+  };
+  /** Compare two refs */
+  readonly gitCompare: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: {
+      /** The base: a branch, a tag or a commit id. The default branch when left out. */
+      readonly base?: string;
+      /** The head: a branch, a tag or a commit id. */
+      readonly head: string;
+      /** A file whose patch is wanted. */
+      readonly path?: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitCompare"];
+  };
   /** List the push mirrors of a repository */
   readonly gitListMirrors: {
     readonly path: {
@@ -3729,6 +4076,32 @@ export interface Operations {
     readonly body: Record<string, never>;
     readonly result: Schemas["GitMirror"];
   };
+  /** List the branches or tags of a repository */
+  readonly gitListRefs: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: {
+      /** branch or tag. branch when left out. */
+      readonly kind?: "branch" | "tag";
+      /** Keep the refs whose name holds this text, in any case. */
+      readonly q?: string;
+      /** The branch ahead and behind are counted against. The default branch when left out. */
+      readonly base?: string;
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most refs a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "name";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitRefPage"];
+  };
   /** Release an old name of a repository */
   readonly gitReleaseOldName: {
     readonly path: {
@@ -3748,6 +4121,26 @@ export interface Operations {
     };
     readonly body: Schemas["GitReleaseOldName"];
     readonly result: Schemas["GitRepository"];
+  };
+  /** List a directory of a repository */
+  readonly gitListTree: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: {
+      /** A branch, a tag or a commit id. The default branch when left out. */
+      readonly ref?: string;
+      /** The directory. The root when left out. */
+      readonly path?: string;
+      /** true to find the last commit of each entry. */
+      readonly last_commits?: "true" | "false";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitTree"];
   };
   /** Set who may read a repository */
   readonly gitSetRepositoryVisibility: {
@@ -6251,6 +6644,61 @@ export const operations = {
     idempotency: "optional",
     timeoutMs: 15000,
   },
+  gitGetBlame: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/blame",
+    pathParams: ["organization", "repository"],
+    queryParams: ["ref", "path", "from", "to"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitGetBlob: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/blob",
+    pathParams: ["organization", "repository"],
+    queryParams: ["ref", "path"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitListCommits: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/commits",
+    pathParams: ["organization", "repository"],
+    queryParams: ["ref", "path", "cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitGetCommit: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/commits/{commit}",
+    pathParams: ["organization", "repository", "commit"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitCompare: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/compare",
+    pathParams: ["organization", "repository"],
+    queryParams: ["base", "head", "path"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
   gitListMirrors: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors",
@@ -6317,6 +6765,17 @@ export const operations = {
     idempotency: "optional",
     timeoutMs: 15000,
   },
+  gitListRefs: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/refs",
+    pathParams: ["organization", "repository"],
+    queryParams: ["kind", "q", "base", "cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
   gitReleaseOldName: {
     method: "POST",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/release-old-name",
@@ -6326,6 +6785,17 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitListTree: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/tree",
+    pathParams: ["organization", "repository"],
+    queryParams: ["ref", "path", "last_commits"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
     timeoutMs: 15000,
   },
   gitSetRepositoryVisibility: {
