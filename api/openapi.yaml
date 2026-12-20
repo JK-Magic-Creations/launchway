@@ -3360,7 +3360,7 @@ paths:
                     change: tier
                     created_at: "2026-01-02T03:04:05Z"
                     effective:
-                      change: required
+                      change: record
                       change_inherited: true
                       production_like: true
                       protected: true
@@ -3449,7 +3449,7 @@ paths:
                 change: tier
                 created_at: "2026-01-02T03:04:05Z"
                 effective:
-                  change: required
+                  change: record
                   change_inherited: true
                   production_like: true
                   protected: true
@@ -3530,7 +3530,7 @@ paths:
                 change: tier
                 created_at: "2026-01-02T03:04:05Z"
                 effective:
-                  change: required
+                  change: record
                   change_inherited: true
                   production_like: true
                   protected: true
@@ -3567,7 +3567,7 @@ paths:
                 change: tier
                 created_at: "2026-01-02T03:04:05Z"
                 effective:
-                  change: required
+                  change: record
                   change_inherited: true
                   production_like: true
                   protected: true
@@ -3691,7 +3691,7 @@ paths:
                 change: tier
                 created_at: "2026-01-02T03:04:05Z"
                 effective:
-                  change: required
+                  change: record
                   change_inherited: true
                   production_like: true
                   protected: true
@@ -3761,7 +3761,7 @@ paths:
                 change: tier
                 created_at: "2026-01-02T03:04:05Z"
                 effective:
-                  change: required
+                  change: record
                   change_inherited: true
                   production_like: true
                   protected: true
@@ -3856,7 +3856,7 @@ paths:
                   change: tier
                   created_at: "2026-01-02T03:04:05Z"
                   effective:
-                    change: required
+                    change: record
                     change_inherited: true
                     production_like: true
                     protected: true
@@ -3932,7 +3932,7 @@ paths:
                 change: tier
                 created_at: "2026-01-02T03:04:05Z"
                 effective:
-                  change: required
+                  change: record
                   change_inherited: true
                   production_like: true
                   protected: true
@@ -4018,7 +4018,7 @@ paths:
                 change: tier
                 created_at: "2026-01-02T03:04:05Z"
                 effective:
-                  change: required
+                  change: record
                   change_inherited: true
                   production_like: true
                   protected: true
@@ -4157,7 +4157,7 @@ paths:
                 change: tier
                 created_at: "2026-01-02T03:04:05Z"
                 effective:
-                  change: required
+                  change: record
                   change_inherited: true
                   production_like: true
                   protected: true
