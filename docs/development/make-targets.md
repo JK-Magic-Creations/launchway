@@ -99,7 +99,7 @@ The gate tools `doccheck`, `covercheck`, `lintfilter`, `protect` and `walltable`
 
 ## Web gates
 
-The first eight are in `GATES` before `test`; `web-e2e` is in `BROWSER_GATES`, which `make check-browser` runs and the judge does not. Each runs `sh scripts/web/gate.sh NAME` and nothing else. `make tools` installs what they run with (target `web-tools`: the pinned Node.js and the locked packages, into `bin/tools/web`). See [Web gates](gates/web-gates.md).
+The first nine are in `GATES` before `test`; `web-e2e` is in `BROWSER_GATES`, which `make check-browser` runs and the judge does not. Each runs `sh scripts/web/gate.sh NAME` and nothing else. `make tools` installs what they run with (target `web-tools`: the pinned Node.js and the locked packages, into `bin/tools/web`). See [Web gates](gates/web-gates.md).
 
 | Target | What it does |
 |---|---|
@@ -107,6 +107,7 @@ The first eight are in `GATES` before `test`; `web-e2e` is in `BROWSER_GATES`, w
 | `web-lint` | The linter, with its accessibility rules, and the refusal of any comment that switches a check off. |
 | `web-types` | The strict type check. |
 | `web-unused` | Files and exports nothing uses. |
+| `web-design` | The design rules a program can check: no color outside the tokens, no raw spacing, radius or shadow length, the grid spans, no other vendor's product name, U.S. spelling. |
 | `web-test` | The unit tests, with the coverage floor for every file. |
 | `web-build` | The production build, what it holds, the security policy, and a report of the size of each file. |
 | `web-dependencies` | Exact versions, the registry, hashes and licenses of the packages. Offline. |

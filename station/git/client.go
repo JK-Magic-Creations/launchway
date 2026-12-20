@@ -103,6 +103,9 @@ type Config struct {
 	// AllowLocal lets an origin be a local repository, as a plain path or a file:// address. Off, such an origin is refused before git
 	// runs. Production leaves it off.
 	AllowLocal bool
+	// CAFile is the absolute path of a PEM bundle of certificate authorities Git verifies HTTPS servers with: made by TrustBundle, so it holds
+	// the system's as well as the Station owner's. Empty leaves Git with the system's alone. There is no setting that turns verification off.
+	CAFile string
 }
 
 // Client materializes repositories and reads files from them. It is safe for concurrent use.

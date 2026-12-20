@@ -1,0 +1,84 @@
+/* Pipelines: the parts of the list page. The editor, the runway and the run's log are in editor.surface.css. */
+.pl-list > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.pl-main,
+.pl-cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--sp-half);
+}
+
+.pl-name {
+  font-weight: 700;
+}
+
+.pl-sub {
+  color: var(--ink-3);
+  font-family: var(--font);
+  font-size: var(--fs-small);
+}
+
+.pl-main .pl-sub {
+  font-family: var(--mono);
+}
+
+.strip {
+  display: flex;
+  gap: var(--sp-half);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.strip-item {
+  display: flex;
+  flex: 0 0 14px;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  border-radius: var(--r0);
+  background: var(--line);
+  color: var(--on-signal);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Each result has a mark as well as a fill, so that they differ without color: a tick, a cross, a dot, a pause. */
+.strip-item.strip-passed::after {
+  content: "✓";
+}
+
+.strip-item.strip-failed::after {
+  content: "✕";
+  color: var(--bad-ink);
+}
+
+.strip-item.strip-running::after {
+  content: "●";
+}
+
+.strip-item.strip-waiting::after {
+  content: "‖";
+}
+
+.strip-item.strip-passed {
+  background: var(--ok);
+}
+
+.strip-item.strip-failed {
+  outline: 2px solid var(--bad);
+  outline-offset: -2px;
+  background: var(--bad-wash);
+}
+
+.strip-item.strip-running {
+  background: var(--signal);
+}
+
+.strip-item.strip-waiting {
+  background: var(--warn-ink);
+}

@@ -1,0 +1,9 @@
+main {
+  padding: 0 40px;
+}
+
+#far {
+  width: 10%;
+  margin-top: 640px;
+  margin-left: 84%;
+}

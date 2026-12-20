@@ -97,9 +97,7 @@ describe("the audit trail of an Organization", () => {
     expect(await screen.findByText("2 shown: the whole list.")).toBeTruthy();
     expect(trailCalls(sent)).toEqual([`${trail}?limit=50`, `${trail}?cursor=c1&limit=50`]);
     const nav = screen.getByRole("navigation", { name: "Main" });
-    const link = within(nav).getByRole("link", { name: "Audit trail" });
-    expect(link.getAttribute("aria-current")).toBe("page");
-    expect(link.getAttribute("href")).toBe("/o/acme/trail");
+    expect(within(nav).getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
   });
 
   it("opens an entry to every field it has, and shows its private fields as sealed, never their values", async () => {
@@ -301,9 +299,9 @@ describe("the audit trail of an Organization", () => {
     asPerson("/o/beta/members", { "GET /v1/organizations/beta/members?limit=50": problem(404, "not_found") });
     await screen.findByRole("heading", { level: 2, name: "No Organization with this slug is open to you" });
     const nav = screen.getByRole("navigation", { name: "Main" });
-    const link = within(nav).getByRole("link", { name: "Audit trail" });
+    fireEvent.click(within(nav).getByRole("link", { name: "Settings" }));
+    const link = await screen.findByRole("link", { name: /^Audit trail/ });
     expect(link.getAttribute("href")).toBe("/organization?open=trail");
-    expect(link.getAttribute("aria-current")).toBeNull();
   });
 
   it("says no Organization has a slug that cannot be one", async () => {
@@ -390,7 +388,7 @@ describe("the installation's trail", () => {
       `${installation}?organization=${org}&limit=50`,
     ]);
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: "Installation trail" }).getAttribute("aria-current")).toBe("page");
+    expect(within(nav).getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
   });
 
   it("says when the operator may not read it", async () => {

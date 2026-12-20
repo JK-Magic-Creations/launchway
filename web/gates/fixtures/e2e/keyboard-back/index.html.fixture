@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture</title>
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Fixture</h1>
+      <button id="c" type="button">C</button>
+      <button id="a" type="button">A</button>
+      <button id="b" type="button">B</button>
+    </main>
+  </body>
+</html>

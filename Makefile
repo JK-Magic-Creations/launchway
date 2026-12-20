@@ -18,7 +18,7 @@ export GOTOOLCHAIN := $(or $(shell sh scripts/ci/toolchain.sh print),$(error no 
 # One explicit limit for every `go test` of a gate: a hang still fails, but not at a ten-minute default that a loaded machine can reach.
 GO_TEST_TIMEOUT := 30m
 # The web-* gates check the web application under web/; each one is a program in web/gates.
-GATES := fmt vet tidy generated arch lint lint-shell docs vulncheck licenses secrets web-format web-lint web-types web-unused web-test web-build web-dependencies web-audit test
+GATES := fmt vet tidy generated arch lint lint-shell docs vulncheck licenses secrets web-format web-lint web-types web-unused web-design web-test web-build web-dependencies web-audit test
 # The gates that need a browser. They are not in GATES, which the judge runs in an image without one; the pipeline runs each in a
 # blocking step of its own, in the pinned browser image, and the test step waits for it (tools/archtest pins both). Locally,
 # `make check-browser` runs them where a browser is present.
@@ -288,6 +288,9 @@ web-types:
 
 web-unused:
 	sh scripts/web/gate.sh unused
+
+web-design:
+	sh scripts/web/gate.sh design
 
 web-test:
 	sh scripts/web/gate.sh test

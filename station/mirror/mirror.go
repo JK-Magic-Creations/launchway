@@ -81,7 +81,7 @@ type pushWork struct {
 	Mirror         string        `json:"mirror"`
 	Repository     string        `json:"repository"`
 	URL            string        `json:"url"`
-	Credential     credentialRef `json:"credential"`
+	Credential     credentialRef `json:"credential_ref"`
 	Refs           []string      `json:"refs"`
 	Attempt        int           `json:"attempt"`
 	Prune          bool          `json:"prune"`
@@ -96,7 +96,7 @@ type pushWork struct {
 type pushResult struct {
 	Fence   int64  `json:"fence"`
 	Outcome string `json:"outcome"`
-	Code    string `json:"code"`
+	Code    string `json:"result"`
 }
 
 // Handle asks the server what to push, pushes it and reports. A push that fails is a result with a code, which the server retries after

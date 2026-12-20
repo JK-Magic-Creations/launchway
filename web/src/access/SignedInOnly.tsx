@@ -4,7 +4,7 @@ import { Button } from "../kit/Button.tsx";
 import { ErrorState } from "../kit/ErrorState.tsx";
 import { navigate } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
-import { PageHeader } from "../kit/PageHeader.tsx";
+import { Page } from "../kit/layout.tsx";
 import { memberSession } from "./memberSession.ts";
 import { signInAddress } from "./returnPath.ts";
 import { operatorSession } from "./session.ts";
@@ -39,7 +39,7 @@ export function SignedInOnly({
   }
   return (
     <>
-      <PageHeader title={title} />
+      <Page title={title} />
       {session.state === "failed" ? (
         <ErrorState
           error={session.error}

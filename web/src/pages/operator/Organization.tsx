@@ -18,12 +18,12 @@ import { useAction } from "../../app/useAction.ts";
 import { useRead } from "../../app/useRead.ts";
 import { Button } from "../../kit/Button.tsx";
 import { EmptyState } from "../../kit/EmptyState.tsx";
-import { FocusHere } from "../../kit/FocusHere.tsx";
 import { ErrorState } from "../../kit/ErrorState.tsx";
+import { FocusHere } from "../../kit/FocusHere.tsx";
 import { Link } from "../../kit/Link.tsx";
 import { Loading } from "../../kit/Loading.tsx";
 import { Notice } from "../../kit/Notice.tsx";
-import { PageHeader } from "../../kit/PageHeader.tsx";
+import { Focal, Page } from "../../kit/layout.tsx";
 import { type Choice, SelectField } from "../../kit/SelectField.tsx";
 import { TextField } from "../../kit/TextField.tsx";
 import { Time } from "../../kit/Time.tsx";
@@ -394,18 +394,19 @@ function Loaded({ first }: { readonly first: Info }) {
   };
   const live = organization.state === "active" || organization.state === "suspended";
   return (
-    <>
-      <PageHeader
-        title={organization.slug}
-        lead="An Organization of this installation: you see its slug, state and times, never its name, members or content."
-        help="Suspending stops its members from changing anything until it is resumed. Deleting ends every session at once and removes everything it kept, with no undo. Every step needs your passkey from the last five minutes and is recorded in the installation's trail; the Organization's ledger records its suspension, resumption and invitations."
-      />
+    <Page
+      title={organization.slug}
+      lead="An Organization of this installation: you see its slug, state and times, never its name, members or content."
+      help="Suspending stops its members from changing anything until it is resumed. Deleting ends every session at once and removes everything it kept, with no undo. Every step needs your passkey from the last five minutes and is recorded in the installation's trail; the Organization's ledger records its suspension, resumption and invitations."
+    >
       {notice === null ? null : (
         <Notice tone="ok" onDismiss={() => setNotice(null)} focus={true}>
           {notice}
         </Notice>
       )}
-      <Summary organization={organization} />
+      <Focal>
+        <Summary organization={organization} />
+      </Focal>
       {live ? (
         <>
           <Step
@@ -428,7 +429,7 @@ function Loaded({ first }: { readonly first: Info }) {
       ) : (
         <Deletion organization={organization} />
       )}
-    </>
+    </Page>
   );
 }
 
@@ -469,13 +470,12 @@ function ReadOnce({ id }: { readonly id: string }) {
 
 function Missing({ children }: { readonly children: ReactNode }) {
   return (
-    <>
-      <PageHeader title="Organization" />
+    <Page title="Organization">
       {children}
       <p>
         <Link to="/operator/organizations">Back to the Organizations</Link>
       </p>
-    </>
+    </Page>
   );
 }
 

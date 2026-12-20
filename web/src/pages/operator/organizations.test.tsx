@@ -53,7 +53,7 @@ describe("the Organizations page", () => {
       "GET /v1/operator/organizations?limit=50",
       `GET /v1/operator/organizations?after=${orgId}&limit=50`,
     ]);
-    expect(screen.getByRole("link", { name: "Organizations" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
   });
 
   it("shows only the state chosen, and says when none is in it", async () => {
@@ -121,7 +121,7 @@ describe("the page that creates an Organization", () => {
   it("suggests the slug from the name, creates it with the safety header and a key, and hands over the invitation", async () => {
     const sent = open("/operator/organizations/new", { "POST /v1/operator/organizations": created(true) });
     await screen.findByRole("heading", { level: 1, name: "Create an Organization" });
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Acme" } });
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Acme" } });
     expect((screen.getByLabelText("Slug") as HTMLInputElement).value).toBe("acme");
     fill("Acme");
     expect(await screen.findByRole("heading", { name: "acme is created" })).toBeTruthy();

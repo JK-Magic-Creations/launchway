@@ -540,15 +540,15 @@ func TestTheMirrorOperationsAnswerAsTheContractSays(t *testing.T) {
 	w := newServerWorld(t)
 	expect(t, "create a repository", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
 	pool := uuid.NewString()
-	body := `{"url":"https://github.com/example/payments.git","credential":{"store":"vault","key":"mirrors/github"},"pool":"` + pool + `"}`
+	body := `{"url":"https://github.com/example/payments.git","credential_ref":{"store":"vault","key":"mirrors/github"},"pool":"` + pool + `"}`
 	made := w.call(t, "POST", "/repositories/payments/mirrors", body, "Idempotency-Key", key())
 	expect(t, "make a mirror", made, 201, "state", "due", "enabled", "true", "pool", pool, "url", "https://github.com/example/payments.git")
 	id := fmt.Sprint(made.body["id"])
-	if cred := object(t, made.body["credential"]); cred["key"] != "mirrors/github" || cred["store"] != "vault" {
+	if cred := object(t, made.body["credential_ref"]); cred["key"] != "mirrors/github" || cred["store"] != "vault" {
 		t.Errorf("the credential reference: %v", cred)
 	}
 	expect(t, "a password in the address", w.call(t, "POST", "/repositories/payments/mirrors",
-		`{"url":"https://u:p@github.com/a/b.git","credential":{"store":"vault","key":"k"},"pool":"`+pool+`"}`, "Idempotency-Key", key()), 422)
+		`{"url":"https://u:p@github.com/a/b.git","credential_ref":{"store":"vault","key":"k"},"pool":"`+pool+`"}`, "Idempotency-Key", key()), 422)
 	expect(t, "a mirror of a repository that is not there", w.call(t, "POST", "/repositories/nothing/mirrors", body, "Idempotency-Key", key()), 404)
 	list := w.call(t, "GET", "/repositories/payments/mirrors", "")
 	expect(t, "list", list, 200)
@@ -557,7 +557,7 @@ func TestTheMirrorOperationsAnswerAsTheContractSays(t *testing.T) {
 	}
 	expect(t, "read", w.call(t, "GET", "/repositories/payments/mirrors/"+id, ""), 200, "id", id)
 	expect(t, "read one that is not there", w.call(t, "GET", "/repositories/payments/mirrors/"+uuid.NewString(), ""), 404)
-	off := `{"url":"https://github.com/example/payments.git","credential":{"store":"vault","key":"mirrors/github"},"pool":"` + pool + `","enabled":false}`
+	off := `{"url":"https://github.com/example/payments.git","credential_ref":{"store":"vault","key":"mirrors/github"},"pool":"` + pool + `","enabled":false}`
 	expect(t, "disable", w.call(t, "PATCH", "/repositories/payments/mirrors/"+id, off, "Idempotency-Key", key()), 200, "enabled", "false", "state", "idle")
 	expect(t, "push now of a disabled mirror", w.call(t, "POST", "/repositories/payments/mirrors/"+id+"/sync", "", "Idempotency-Key", key()), 422)
 	expect(t, "remove", w.call(t, "DELETE", "/repositories/payments/mirrors/"+id, ""), 200, "removed", "true")
@@ -687,8 +687,8 @@ func (w *mirrorWorld) resync(t *testing.T, id uuid.UUID) {
 }
 
 // With no source configured a Station is told nothing of one. With one, it is told where to read the repository and given the read credential
-// made for this push; a queue that has no key service cannot make one, and the answer is then a refusal, never a push with no credential
-// (the whole of it, with a real key service, is proved through the real server in cmd/server).
+// made for this push: the same text each time it reads under the same fence, never in an entry, and the Station that does not hold the item
+// cannot read it (the credential's checks at the Git door are proved in kernel/access).
 func TestAStationIsToldWhereToReadTheRepository(t *testing.T) {
 	w := newMirrorWorld(t)
 	w.create(t, w.settings())
@@ -706,12 +706,28 @@ func TestAStationIsToldWhereToReadTheRepository(t *testing.T) {
 	withSource := newMirrorWorldWith(t, git.Config{MirrorSourceURL: "https://git.example.com/"})
 	withSource.create(t, withSource.settings())
 	item, fence = withSource.claim(t)
-	err := withSource.asStation(t, func(ctx context.Context, u *work.Unit) error {
-		_, err := withSource.h.Held(ctx, u, item, fence)
-		return err
-	})
-	if !errors.Is(err, stations.ErrConfig) {
-		t.Errorf("a source, and no key service to make the credential with: %v, want ErrConfig", err)
+	read := func() git.MirrorPushHeld {
+		var h git.MirrorPushHeld
+		if err := withSource.asStation(t, func(ctx context.Context, u *work.Unit) (err error) {
+			h, err = withSource.h.Held(ctx, u, item, fence)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	first := read()
+	const textLen = 4 + 3*32 + 16 + 66
+	if first.SourceURL != "https://git.example.com/git-mirrors/payments.git" || !strings.HasPrefix(first.SourceToken, "lwj_") || len(first.SourceToken) != textLen {
+		t.Fatalf("the source: %+v", first)
+	}
+	if again := read(); again.SourceToken != first.SourceToken {
+		t.Error("a second read under the same fence gave another credential")
+	}
+	for _, e := range withSource.rec.Entries() {
+		if strings.Contains(string(e.Facts), first.SourceToken) {
+			t.Errorf("an entry of %s holds the credential", e.Kind)
+		}
 	}
 	for _, bad := range []git.Config{{MirrorSourceURL: "http://git.example.com"}, {MirrorSourceURL: "https://user@git.example.com"}, {MirrorSourceURL: "https://git.example.com/x"}} {
 		if _, err := git.New(bad); err == nil {

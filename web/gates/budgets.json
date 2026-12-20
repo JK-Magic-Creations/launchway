@@ -1,0 +1,10 @@
+{
+  "comment": "The budgets of the production bundle (WD-70), in gzipped bytes, and the most requests a page makes while it opens (WD-71): the document, its scripts and style sheets, and the reads of its data. A budget is raised only with a reason in the change that raises it; a page with a number of its own under requests.pages names why in the change.",
+  "script": 150000,
+  "style": 12000,
+  "total": 175000,
+  "requests": {
+    "default": 12,
+    "pages": {}
+  }
+}
