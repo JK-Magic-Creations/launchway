@@ -210,6 +210,15 @@ func (h *Hosting) lookupRepository(ctx context.Context, u *work.Unit, id uuid.UU
 		return module.Found{}, false, err
 	}
 	found := module.Found{Name: row.Name, DefaultBranch: row.DefaultBranch}
+	rules, err := h.refRulesOf(ctx, u, row.ID)
+	if err != nil {
+		return module.Found{}, false, err
+	}
+	for _, r := range rules {
+		if !r.AllowDelete || !r.AllowForce || !r.AllowDirect {
+			found.ProtectedRefs = append(found.ProtectedRefs, r.Pattern)
+		}
+	}
 	if h.cfg.CloneBase != "" {
 		found.Address = strings.TrimSuffix(h.cfg.CloneBase, "/") + "/" + u.Slug() + "/" + row.Name
 	}

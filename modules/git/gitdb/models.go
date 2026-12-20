@@ -88,6 +88,36 @@ type GitPushMirrorState struct {
 	LastResult string
 }
 
+// class=operational; about=the rules of the refs of a repository and of the Organization, by pattern of full ref names
+type GitRefRule struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=the repository the rule is of, none for a rule of the Organization
+	RepositoryID *uuid.UUID
+	// class=operational; note=the full ref names the rule covers
+	Pattern string
+	// class=operational
+	AllowDelete bool
+	// class=operational
+	AllowForce bool
+	// class=operational
+	AllowDirect bool
+	// class=operational
+	AllowCreate bool
+	// class=operational; note=who may make a ref the rule covers although creation is not allowed, by id
+	CreatorIds []uuid.UUID
+	// class=operational; note=who may do what the rule forbids, by id, and every use is recorded with the reason
+	BypassIds []uuid.UUID
+	// class=operational; note=why those may bypass the rule, shown with every use
+	BypassReason string
+	// class=operational; note=made with the repository for its default branch, not by a person
+	IsDefault bool
+	// class=operational
+	CreatedAt time.Time
+}
+
 // class=operational; about=the repositories of an Organization that the platform hosts
 type GitRepository struct {
 	// class=operational

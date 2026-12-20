@@ -1,0 +1,295 @@
+package git
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/refs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/refrule"
+)
+
+// The rules of the refs of a repository, and of the Organization's repositories: what may be done to the refs a pattern names (deleted,
+// forced, pushed to directly, created), and who may bypass each rule, recorded with who and why. A rule of a repository only adds to the
+// Organization's: a ref is held to the strictest of every rule that covers it (see refrule). They are judged where a push is: before Git runs
+// (names), and by Git itself for the update that is not a fast-forward.
+
+// TargetRefRule is the kind of target of an entry about a rule of refs.
+const TargetRefRule = "git.ref_rule"
+
+// The kinds of entry of the rules of refs.
+const (
+	KindRefRuleCreated  entry.Kind = "git.ref_rule_created"
+	KindRefRuleChanged  entry.Kind = "git.ref_rule_changed"
+	KindRefRuleDeleted  entry.Kind = "git.ref_rule_deleted"
+	KindRefRuleBypassed entry.Kind = "git.ref_rule_bypassed"
+)
+
+// ErrRefRuleNotFound is a rule that is not there.
+var ErrRefRuleNotFound = errors.New("git: no such rule of refs")
+
+// ErrRefRuleBound is a place that holds as many rules as it may.
+var ErrRefRuleBound = errors.New("git: the place holds as many rules of refs as it may")
+
+// RefRule is a rule of refs as the module keeps it. Repository is the zero id for a rule of the Organization.
+type RefRule struct {
+	ID, Repository uuid.UUID
+	Pattern        string
+	// AllowDelete, AllowForce, AllowDirect and AllowCreate say what may be done to the refs the pattern covers (false forbids it).
+	AllowDelete, AllowForce, AllowDirect, AllowCreate bool
+	Creators, Bypass                                  []uuid.UUID
+	BypassReason                                      string
+	// Default says the rule was made with the repository, for its default branch, and not by a person.
+	Default   bool
+	CreatedAt time.Time
+}
+
+// RefRuleSettings are what a person gives a rule.
+type RefRuleSettings struct {
+	Pattern                                           string
+	AllowDelete, AllowForce, AllowDirect, AllowCreate bool
+	Creators, Bypass                                  []uuid.UUID
+	BypassReason                                      string
+	// RequireLinearHistory and RequireSignedCommits are choices the module cannot hold a push to yet: the objects of a push are not read
+	// before its refs move, and no signature is verified. A rule that asks for either is refused, never taken and then not kept.
+	RequireLinearHistory, RequireSignedCommits bool
+}
+
+// MaxRefRules is the most rules one repository holds, and the most the Organization holds.
+const MaxRefRules = refrule.MaxRules
+
+func ruleOf(r gitdb.GitRefRule) RefRule {
+	out := RefRule{ID: r.ID, Pattern: r.Pattern, AllowDelete: r.AllowDelete, AllowForce: r.AllowForce, AllowDirect: r.AllowDirect, AllowCreate: r.AllowCreate,
+		Creators: r.CreatorIds, Bypass: r.BypassIds, BypassReason: r.BypassReason, Default: r.IsDefault, CreatedAt: r.CreatedAt}
+	if r.RepositoryID != nil {
+		out.Repository = *r.RepositoryID
+	}
+	return out
+}
+
+// scope is the place of a rule: a repository, or the Organization when the id is zero.
+func scopeOf(repo uuid.UUID) *uuid.UUID {
+	if repo == uuid.Nil {
+		return nil
+	}
+	return &repo
+}
+
+func (r RefRule) judged() refrule.Rule {
+	scope := refrule.ScopeRepository
+	if r.Repository == uuid.Nil {
+		scope = refrule.ScopeOrganization
+	}
+	return refrule.Rule{ID: r.ID, Scope: scope, Pattern: r.Pattern, AllowDelete: r.AllowDelete, AllowForce: r.AllowForce, AllowDirect: r.AllowDirect,
+		AllowCreate: r.AllowCreate, Creators: r.Creators, Bypass: r.Bypass, BypassReason: r.BypassReason}
+}
+
+func validRefRule(in RefRuleSettings) (RefRuleSettings, error) {
+	if err := refs.ValidPattern(in.Pattern); err != nil {
+		return in, refuse(ErrInvalid, err.Error())
+	}
+	if in.RequireLinearHistory || in.RequireSignedCommits {
+		return in, refuse(ErrNotAvailable, "a rule cannot require a linear history or signed commits yet: this server does not read the objects of a push before its refs move, and it verifies no signature, so it will not say it holds a push to what it cannot check")
+	}
+	if len(in.Creators) > refrule.MaxPeople || len(in.Bypass) > refrule.MaxPeople {
+		return in, refuse(ErrInvalid, fmt.Sprintf("a rule names at most %d who may create and %d who may bypass", refrule.MaxPeople, refrule.MaxPeople))
+	}
+	if len(in.Bypass) > 0 && (in.BypassReason == "" || len(in.BypassReason) > refrule.MaxReasons) {
+		return in, refuse(ErrInvalid, fmt.Sprintf("those who may bypass a rule need a reason of 1 to %d characters, which is recorded with every use", refrule.MaxReasons))
+	}
+	if len(in.Bypass) == 0 && in.BypassReason != "" {
+		return in, refuse(ErrInvalid, "a reason for a bypass is given only with those who may bypass")
+	}
+	if slices.Contains(in.Creators, uuid.Nil) || slices.Contains(in.Bypass, uuid.Nil) {
+		return in, refuse(ErrInvalid, "those who may create or bypass are named by id")
+	}
+	in.Creators, in.Bypass = uniqueIDs(in.Creators), uniqueIDs(in.Bypass)
+	return in, nil
+}
+
+func uniqueIDs(ids []uuid.UUID) []uuid.UUID {
+	out := make([]uuid.UUID, 0, len(ids))
+	for _, id := range ids {
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func ruleFacts(r RefRule) map[string]any {
+	facts := map[string]any{"pattern": r.Pattern, "scope": "organization", "allow_delete": r.AllowDelete, "allow_force": r.AllowForce, "allow_direct": r.AllowDirect,
+		"allow_create": r.AllowCreate, "creators": int64(len(r.Creators)), "bypassers": int64(len(r.Bypass)), "default": r.Default}
+	if r.Repository != uuid.Nil {
+		facts["scope"], facts["repository"] = "repository", r.Repository
+	}
+	return facts
+}
+
+// RefRules is a page of the rules of a repository (or of the Organization, for the zero id), in the order of their ids, after a cursor.
+func (*Hosting) RefRules(ctx context.Context, u *work.Unit, repo, after uuid.UUID, size int32) ([]RefRule, error) {
+	rows, err := gitdb.New(u.Tx()).ListRefRules(ctx, gitdb.ListRefRulesParams{OrgID: u.Organization(), RepositoryID: scopeOf(repo), After: after, Size: size})
+	out := make([]RefRule, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, ruleOf(r))
+	}
+	return out, err
+}
+
+// RefRule is one rule of a repository (or of the Organization).
+func (*Hosting) RefRule(ctx context.Context, u *work.Unit, repo, id uuid.UUID) (RefRule, error) {
+	r, err := gitdb.New(u.Tx()).RefRuleByID(ctx, gitdb.RefRuleByIDParams{OrgID: u.Organization(), ID: id, RepositoryID: scopeOf(repo)})
+	if tenancy.IsNoRows(err) {
+		return RefRule{}, ErrRefRuleNotFound
+	}
+	return ruleOf(r), err
+}
+
+// CreateRefRule makes a rule of a live repository, or of the Organization for the zero id. It is the record of who made it and what it says.
+func (h *Hosting) CreateRefRule(ctx context.Context, u *work.Unit, repo uuid.UUID, in RefRuleSettings) (RefRule, error) {
+	in, err := validRefRule(in)
+	if err != nil {
+		return RefRule{}, err
+	}
+	q := gitdb.New(u.Tx())
+	if repo != uuid.Nil {
+		if _, err = q.LockLive(ctx, gitdb.LockLiveParams{OrgID: u.Organization(), ID: repo}); err != nil {
+			if tenancy.IsNoRows(err) {
+				return RefRule{}, ErrNotFound
+			}
+			return RefRule{}, err
+		}
+	}
+	n, err := q.LockRefRules(ctx, gitdb.LockRefRulesParams{OrgID: u.Organization(), RepositoryID: scopeOf(repo)})
+	if err != nil {
+		return RefRule{}, err
+	}
+	if n >= int64(MaxRefRules) {
+		return RefRule{}, refuse(ErrRefRuleBound, fmt.Sprintf("a repository, and the Organization, holds at most %d rules of refs", MaxRefRules))
+	}
+	return h.insertRefRule(ctx, u, q, repo, in, false)
+}
+
+func (*Hosting) insertRefRule(ctx context.Context, u *work.Unit, q *gitdb.Queries, repo uuid.UUID, in RefRuleSettings, isDefault bool) (RefRule, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return RefRule{}, err
+	}
+	row, err := q.CreateRefRule(ctx, gitdb.CreateRefRuleParams{OrgID: u.Organization(), ID: id, RepositoryID: scopeOf(repo), Pattern: in.Pattern, AllowDelete: in.AllowDelete,
+		AllowForce: in.AllowForce, AllowDirect: in.AllowDirect, AllowCreate: in.AllowCreate, CreatorIds: in.Creators, BypassIds: in.Bypass, BypassReason: in.BypassReason,
+		IsDefault: isDefault, Now: u.Now()})
+	if err != nil {
+		return RefRule{}, taken(err, "a rule of this place already covers that pattern")
+	}
+	r := ruleOf(row)
+	return r, u.Record(ctx, entry.Entry{Kind: KindRefRuleCreated, Target: entry.Ref{Kind: TargetRefRule, ID: r.ID}, Facts: ruleFacts(r)})
+}
+
+// UpdateRefRule changes a rule; a rule a person changes is no longer the default one.
+func (*Hosting) UpdateRefRule(ctx context.Context, u *work.Unit, repo, id uuid.UUID, in RefRuleSettings) (RefRule, error) {
+	in, err := validRefRule(in)
+	if err != nil {
+		return RefRule{}, err
+	}
+	row, err := gitdb.New(u.Tx()).UpdateRefRule(ctx, gitdb.UpdateRefRuleParams{OrgID: u.Organization(), ID: id, RepositoryID: scopeOf(repo), Pattern: in.Pattern,
+		AllowDelete: in.AllowDelete, AllowForce: in.AllowForce, AllowDirect: in.AllowDirect, AllowCreate: in.AllowCreate, CreatorIds: in.Creators, BypassIds: in.Bypass,
+		BypassReason: in.BypassReason})
+	if tenancy.IsNoRows(err) {
+		return RefRule{}, ErrRefRuleNotFound
+	}
+	if err != nil {
+		return RefRule{}, taken(err, "a rule of this place already covers that pattern")
+	}
+	r := ruleOf(row)
+	return r, u.Record(ctx, entry.Entry{Kind: KindRefRuleChanged, Target: entry.Ref{Kind: TargetRefRule, ID: r.ID}, Facts: ruleFacts(r)})
+}
+
+// DeleteRefRule removes a rule.
+func (*Hosting) DeleteRefRule(ctx context.Context, u *work.Unit, repo, id uuid.UUID) error {
+	old, err := gitdb.New(u.Tx()).RefRuleByID(ctx, gitdb.RefRuleByIDParams{OrgID: u.Organization(), ID: id, RepositoryID: scopeOf(repo)})
+	if tenancy.IsNoRows(err) {
+		return ErrRefRuleNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if _, err = gitdb.New(u.Tx()).DeleteRefRule(ctx, gitdb.DeleteRefRuleParams{OrgID: u.Organization(), ID: id, RepositoryID: scopeOf(repo)}); err != nil {
+		return err
+	}
+	return u.Record(ctx, entry.Entry{Kind: KindRefRuleDeleted, Target: entry.Ref{Kind: TargetRefRule, ID: id}, Facts: ruleFacts(ruleOf(old))})
+}
+
+// refRulesOf are the rules that can cover a ref of the repository: the Organization's and its own. A repository whose rules cannot be
+// read has no answer, and what asks (the gate of a push) refuses.
+func (*Hosting) refRulesOf(ctx context.Context, u *work.Unit, repo uuid.UUID) ([]RefRule, error) {
+	rows, err := gitdb.New(u.Tx()).RefRulesOf(ctx, gitdb.RefRulesOfParams{OrgID: u.Organization(), RepositoryID: repo})
+	out := make([]RefRule, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, ruleOf(r))
+	}
+	return out, err
+}
+
+// RefRuleView is what applies to one ref and why: the rules that cover it, whichever place they are of, and what they come to.
+type RefRuleView struct {
+	Ref   string
+	Rules []RefRule
+	// Protected says a rule that covers the ref forbids a direct push, a deletion or a forced update of it.
+	Protected bool
+}
+
+// EffectiveRefRules says which rules cover the ref of a repository, and whether it is protected.
+func (h *Hosting) EffectiveRefRules(ctx context.Context, u *work.Unit, repo uuid.UUID, ref string) (RefRuleView, error) {
+	if err := refs.ValidRef(ref); err != nil {
+		return RefRuleView{}, refuse(ErrInvalid, err.Error())
+	}
+	all, err := h.refRulesOf(ctx, u, repo)
+	if err != nil {
+		return RefRuleView{}, err
+	}
+	view := RefRuleView{Ref: ref, Rules: []RefRule{}}
+	judged := make([]refrule.Rule, 0, len(all))
+	for _, r := range all {
+		if refs.Match(r.Pattern, ref) {
+			view.Rules = append(view.Rules, r)
+		}
+		judged = append(judged, r.judged())
+	}
+	view.Protected = refrule.Protected(judged, ref)
+	return view, nil
+}
+
+// defaultRefRule makes the rule of the default branch of a new repository: no deletion and no forced update, which an administrator can
+// change or remove. A branch whose name is not a plain one gets none, and the storage's own floor still holds for it.
+func (h *Hosting) defaultRefRule(ctx context.Context, u *work.Unit, q *gitdb.Queries, repo uuid.UUID, branch string) error {
+	pattern := "refs/heads/" + branch
+	if refs.ValidPattern(pattern) != nil || containsPatternSyntax(branch) {
+		return nil
+	}
+	_, err := h.insertRefRule(ctx, u, q, repo, RefRuleSettings{Pattern: pattern, AllowDelete: false, AllowForce: false, AllowDirect: true, AllowCreate: true}, true)
+	return err
+}
+
+func containsPatternSyntax(s string) bool {
+	for _, r := range s {
+		if r == '*' {
+			return true
+		}
+	}
+	return false
+}
+
+// refRuleFields are the facts every entry of a rule of refs holds.
+func refRuleFields() []entry.Field {
+	return []entry.Field{{Name: "pattern", Type: entry.FieldString, Max: 200}, {Name: "scope", Type: entry.FieldString, Max: 16}, {Name: "repository", Type: entry.FieldUUID},
+		{Name: "allow_delete", Type: entry.FieldBool}, {Name: "allow_force", Type: entry.FieldBool}, {Name: "allow_direct", Type: entry.FieldBool}, {Name: "allow_create", Type: entry.FieldBool},
+		{Name: "creators", Type: entry.FieldInt}, {Name: "bypassers", Type: entry.FieldInt}, {Name: "default", Type: entry.FieldBool}}
+}

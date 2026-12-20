@@ -12,7 +12,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb.
 func Calls() call.Table[gitdb.Queries] {
 	return call.Table[gitdb.Queries]{
-		Names: []string{"AddAlias", "AliasByKey", "CountMirrors", "CreateDefaultServer", "CreateMirror", "CreateMirrorState", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "DeleteMirror", "DisableMirror", "EraseAliases", "ErasePushCounters", "EraseRepositories", "EraseServers", "ListLive", "ListMirrors", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockLive", "LockMirror", "LockRepositoryMirrors", "LockTrashed", "MarkMirrorDue", "MarkMirrorsDue", "MirrorByID", "MirrorNewTarget", "MirrorNoPool", "MirrorNoSource", "MirrorPushFailed", "MirrorPushed", "MirrorRepositoryName", "MirrorRest", "MirrorState", "MirrorStates", "NextPushOrder", "PlatformRepositoriesBefore", "PurgeRepository", "QueueMirror", "ReconcilePage", "ReleaseAlias", "RepositoryExists", "RepositoryStatesOf", "RestoreRepository", "SearchLive", "ServerByID", "TrashRepository", "UpdateMirror", "UpdateRepository"},
+		Names: []string{"AddAlias", "AliasByKey", "CountMirrors", "CreateDefaultServer", "CreateMirror", "CreateMirrorState", "CreateRefRule", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "DeleteMirror", "DeleteRefRule", "DisableMirror", "EraseAliases", "ErasePushCounters", "EraseRepositories", "EraseServers", "ListLive", "ListMirrors", "ListRefRules", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockLive", "LockMirror", "LockRefRules", "LockRepositoryMirrors", "LockTrashed", "MarkMirrorDue", "MarkMirrorsDue", "MirrorByID", "MirrorNewTarget", "MirrorNoPool", "MirrorNoSource", "MirrorPushFailed", "MirrorPushed", "MirrorRepositoryName", "MirrorRest", "MirrorState", "MirrorStates", "NextPushOrder", "PlatformRepositoriesBefore", "PurgeRepository", "QueueMirror", "ReconcilePage", "RefRuleByID", "RefRulesOf", "ReleaseAlias", "RepositoryExists", "RepositoryStatesOf", "RestoreRepository", "SearchLive", "ServerByID", "TrashRepository", "UpdateMirror", "UpdateRefRule", "UpdateRepository"},
 		Calls: []call.Call[gitdb.Queries]{
 			{Name: "AddAlias", Run: runAddAlias},
 			{Name: "AliasByKey", Run: runAliasByKey},
@@ -20,11 +20,13 @@ func Calls() call.Table[gitdb.Queries] {
 			{Name: "CreateDefaultServer", Run: runCreateDefaultServer},
 			{Name: "CreateMirror", Run: runCreateMirror},
 			{Name: "CreateMirrorState", Run: runCreateMirrorState},
+			{Name: "CreateRefRule", Run: runCreateRefRule},
 			{Name: "CreateRepository", Run: runCreateRepository},
 			{Name: "CreateServer", Run: runCreateServer},
 			{Name: "DefaultServer", Run: runDefaultServer},
 			{Name: "DeleteAlias", Run: runDeleteAlias},
 			{Name: "DeleteMirror", Run: runDeleteMirror},
+			{Name: "DeleteRefRule", Run: runDeleteRefRule},
 			{Name: "DisableMirror", Run: runDisableMirror},
 			{Name: "EraseAliases", Run: runEraseAliases},
 			{Name: "ErasePushCounters", Run: runErasePushCounters},
@@ -32,6 +34,7 @@ func Calls() call.Table[gitdb.Queries] {
 			{Name: "EraseServers", Run: runEraseServers},
 			{Name: "ListLive", Run: runListLive},
 			{Name: "ListMirrors", Run: runListMirrors},
+			{Name: "ListRefRules", Run: runListRefRules},
 			{Name: "ListServers", Run: runListServers},
 			{Name: "ListTrashed", Run: runListTrashed},
 			{Name: "LiveByAlias", Run: runLiveByAlias},
@@ -39,6 +42,7 @@ func Calls() call.Table[gitdb.Queries] {
 			{Name: "LiveByKey", Run: runLiveByKey},
 			{Name: "LockLive", Run: runLockLive},
 			{Name: "LockMirror", Run: runLockMirror},
+			{Name: "LockRefRules", Run: runLockRefRules},
 			{Name: "LockRepositoryMirrors", Run: runLockRepositoryMirrors},
 			{Name: "LockTrashed", Run: runLockTrashed},
 			{Name: "MarkMirrorDue", Run: runMarkMirrorDue},
@@ -58,6 +62,8 @@ func Calls() call.Table[gitdb.Queries] {
 			{Name: "PurgeRepository", Run: runPurgeRepository},
 			{Name: "QueueMirror", Run: runQueueMirror},
 			{Name: "ReconcilePage", Run: runReconcilePage},
+			{Name: "RefRuleByID", Run: runRefRuleByID},
+			{Name: "RefRulesOf", Run: runRefRulesOf},
 			{Name: "ReleaseAlias", Run: runReleaseAlias},
 			{Name: "RepositoryExists", Run: runRepositoryExists},
 			{Name: "RepositoryStatesOf", Run: runRepositoryStatesOf},
@@ -66,6 +72,7 @@ func Calls() call.Table[gitdb.Queries] {
 			{Name: "ServerByID", Run: runServerByID},
 			{Name: "TrashRepository", Run: runTrashRepository},
 			{Name: "UpdateMirror", Run: runUpdateMirror},
+			{Name: "UpdateRefRule", Run: runUpdateRefRule},
 			{Name: "UpdateRepository", Run: runUpdateRepository},
 		},
 	}
@@ -135,6 +142,17 @@ func runCreateMirrorState(ctx context.Context, qr *gitdb.Queries, v call.Values,
 	return out
 }
 
+func runCreateRefRule(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbCreateRefRuleParams(v)
+	call.Tune(tune, "CreateRefRule", &a1)
+	collectgitdbCreateRefRuleParams(&out.Given, a1)
+	r0, err := qr.CreateRefRule(ctx, a1)
+	out.Err = err
+	collectgitdbGitRefRule(&out.Returned, r0)
+	return out
+}
+
 func runCreateRepository(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makegitdbCreateRepositoryParams(v)
@@ -185,6 +203,17 @@ func runDeleteMirror(ctx context.Context, qr *gitdb.Queries, v call.Values, tune
 	call.Tune(tune, "DeleteMirror", &a1)
 	collectgitdbDeleteMirrorParams(&out.Given, a1)
 	r0, err := qr.DeleteMirror(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runDeleteRefRule(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbDeleteRefRuleParams(v)
+	call.Tune(tune, "DeleteRefRule", &a1)
+	collectgitdbDeleteRefRuleParams(&out.Given, a1)
+	r0, err := qr.DeleteRefRule(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out
@@ -267,6 +296,17 @@ func runListMirrors(ctx context.Context, qr *gitdb.Queries, v call.Values, tune 
 	return out
 }
 
+func runListRefRules(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbListRefRulesParams(v)
+	call.Tune(tune, "ListRefRules", &a1)
+	collectgitdbListRefRulesParams(&out.Given, a1)
+	r0, err := qr.ListRefRules(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectgitdbGitRefRule)
+	return out
+}
+
 func runListServers(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makegitdbListServersParams(v)
@@ -341,6 +381,17 @@ func runLockMirror(ctx context.Context, qr *gitdb.Queries, v call.Values, tune c
 	r0, err := qr.LockMirror(ctx, a1)
 	out.Err = err
 	collectgitdbGitPushMirror(&out.Returned, r0)
+	return out
+}
+
+func runLockRefRules(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbLockRefRulesParams(v)
+	call.Tune(tune, "LockRefRules", &a1)
+	collectgitdbLockRefRulesParams(&out.Given, a1)
+	r0, err := qr.LockRefRules(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
 	return out
 }
 
@@ -553,6 +604,28 @@ func runReconcilePage(ctx context.Context, qr *gitdb.Queries, v call.Values, tun
 	return out
 }
 
+func runRefRuleByID(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbRefRuleByIDParams(v)
+	call.Tune(tune, "RefRuleByID", &a1)
+	collectgitdbRefRuleByIDParams(&out.Given, a1)
+	r0, err := qr.RefRuleByID(ctx, a1)
+	out.Err = err
+	collectgitdbGitRefRule(&out.Returned, r0)
+	return out
+}
+
+func runRefRulesOf(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbRefRulesOfParams(v)
+	call.Tune(tune, "RefRulesOf", &a1)
+	collectgitdbRefRulesOfParams(&out.Given, a1)
+	r0, err := qr.RefRulesOf(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectgitdbGitRefRule)
+	return out
+}
+
 func runReleaseAlias(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makegitdbReleaseAliasParams(v)
@@ -638,6 +711,17 @@ func runUpdateMirror(ctx context.Context, qr *gitdb.Queries, v call.Values, tune
 	r0, err := qr.UpdateMirror(ctx, a1)
 	out.Err = err
 	collectgitdbGitPushMirror(&out.Returned, r0)
+	return out
+}
+
+func runUpdateRefRule(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbUpdateRefRuleParams(v)
+	call.Tune(tune, "UpdateRefRule", &a1)
+	collectgitdbUpdateRefRuleParams(&out.Given, a1)
+	r0, err := qr.UpdateRefRule(ctx, a1)
+	out.Err = err
+	collectgitdbGitRefRule(&out.Returned, r0)
 	return out
 }
 
@@ -782,6 +866,38 @@ func collectgitdbGitPushMirrorState(dst *[]string, v gitdb.GitPushMirrorState) {
 	call.Text(dst, v.LastResult)
 }
 
+func makegitdbCreateRefRuleParams(v call.Values) gitdb.CreateRefRuleParams {
+	var out gitdb.CreateRefRuleParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.RepositoryID = call.Ptr(v.ID())
+	out.Pattern = v.Text()
+	out.CreatorIds = v.IDs()
+	out.BypassIds = v.IDs()
+	out.BypassReason = v.Text()
+	return out
+}
+
+func collectgitdbCreateRefRuleParams(dst *[]string, v gitdb.CreateRefRuleParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.IDPtr(dst, v.RepositoryID)
+	call.Text(dst, v.Pattern)
+	call.IDs(dst, v.CreatorIds)
+	call.IDs(dst, v.BypassIds)
+	call.Text(dst, v.BypassReason)
+}
+
+func collectgitdbGitRefRule(dst *[]string, v gitdb.GitRefRule) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.IDPtr(dst, v.RepositoryID)
+	call.Text(dst, v.Pattern)
+	call.IDs(dst, v.CreatorIds)
+	call.IDs(dst, v.BypassIds)
+	call.Text(dst, v.BypassReason)
+}
+
 func makegitdbCreateRepositoryParams(v call.Values) gitdb.CreateRepositoryParams {
 	var out gitdb.CreateRepositoryParams
 	out.ID = v.ID()
@@ -861,6 +977,20 @@ func collectgitdbDeleteMirrorParams(dst *[]string, v gitdb.DeleteMirrorParams) {
 	call.ID(dst, v.ID)
 }
 
+func makegitdbDeleteRefRuleParams(v call.Values) gitdb.DeleteRefRuleParams {
+	var out gitdb.DeleteRefRuleParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.RepositoryID = call.Ptr(v.ID())
+	return out
+}
+
+func collectgitdbDeleteRefRuleParams(dst *[]string, v gitdb.DeleteRefRuleParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.IDPtr(dst, v.RepositoryID)
+}
+
 func makegitdbDisableMirrorParams(v call.Values) gitdb.DisableMirrorParams {
 	var out gitdb.DisableMirrorParams
 	out.OrgID = v.OrgID()
@@ -931,6 +1061,21 @@ func makegitdbListMirrorsParams(v call.Values) gitdb.ListMirrorsParams {
 func collectgitdbListMirrorsParams(dst *[]string, v gitdb.ListMirrorsParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.RepositoryID)
+	call.ID(dst, v.After)
+}
+
+func makegitdbListRefRulesParams(v call.Values) gitdb.ListRefRulesParams {
+	var out gitdb.ListRefRulesParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = call.Ptr(v.ID())
+	out.After = v.ID()
+	out.Size = int32(100)
+	return out
+}
+
+func collectgitdbListRefRulesParams(dst *[]string, v gitdb.ListRefRulesParams) {
+	call.ID(dst, v.OrgID)
+	call.IDPtr(dst, v.RepositoryID)
 	call.ID(dst, v.After)
 }
 
@@ -1018,6 +1163,18 @@ func makegitdbLockMirrorParams(v call.Values) gitdb.LockMirrorParams {
 func collectgitdbLockMirrorParams(dst *[]string, v gitdb.LockMirrorParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func makegitdbLockRefRulesParams(v call.Values) gitdb.LockRefRulesParams {
+	var out gitdb.LockRefRulesParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = call.Ptr(v.ID())
+	return out
+}
+
+func collectgitdbLockRefRulesParams(dst *[]string, v gitdb.LockRefRulesParams) {
+	call.ID(dst, v.OrgID)
+	call.IDPtr(dst, v.RepositoryID)
 }
 
 func makegitdbLockRepositoryMirrorsParams(v call.Values) gitdb.LockRepositoryMirrorsParams {
@@ -1270,6 +1427,32 @@ func collectgitdbReconcilePageRow(dst *[]string, v gitdb.ReconcilePageRow) {
 	call.Text(dst, v.DefaultBranch)
 }
 
+func makegitdbRefRuleByIDParams(v call.Values) gitdb.RefRuleByIDParams {
+	var out gitdb.RefRuleByIDParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.RepositoryID = call.Ptr(v.ID())
+	return out
+}
+
+func collectgitdbRefRuleByIDParams(dst *[]string, v gitdb.RefRuleByIDParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.IDPtr(dst, v.RepositoryID)
+}
+
+func makegitdbRefRulesOfParams(v call.Values) gitdb.RefRulesOfParams {
+	var out gitdb.RefRulesOfParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
+	return out
+}
+
+func collectgitdbRefRulesOfParams(dst *[]string, v gitdb.RefRulesOfParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
+}
+
 func makegitdbReleaseAliasParams(v call.Values) gitdb.ReleaseAliasParams {
 	var out gitdb.ReleaseAliasParams
 	out.OrgID = v.OrgID()
@@ -1394,6 +1577,28 @@ func collectgitdbUpdateMirrorParams(dst *[]string, v gitdb.UpdateMirrorParams) {
 	call.Texts(dst, v.RefsFilter)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func makegitdbUpdateRefRuleParams(v call.Values) gitdb.UpdateRefRuleParams {
+	var out gitdb.UpdateRefRuleParams
+	out.Pattern = v.Text()
+	out.CreatorIds = v.IDs()
+	out.BypassIds = v.IDs()
+	out.BypassReason = v.Text()
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.RepositoryID = call.Ptr(v.ID())
+	return out
+}
+
+func collectgitdbUpdateRefRuleParams(dst *[]string, v gitdb.UpdateRefRuleParams) {
+	call.Text(dst, v.Pattern)
+	call.IDs(dst, v.CreatorIds)
+	call.IDs(dst, v.BypassIds)
+	call.Text(dst, v.BypassReason)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.IDPtr(dst, v.RepositoryID)
 }
 
 func makegitdbUpdateRepositoryParams(v call.Values) gitdb.UpdateRepositoryParams {

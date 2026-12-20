@@ -1,0 +1,155 @@
+package refrule
+
+import (
+	"slices"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/refs"
+)
+
+// The two places a rule can come from.
+const (
+	ScopeOrganization = "organization"
+	ScopeRepository   = "repository"
+)
+
+// Bounds on the rules of a place.
+const (
+	MaxRules   = 100
+	MaxPeople  = 50
+	MaxReasons = 200
+)
+
+// Rule is what may be done to the refs a pattern covers. A ref no rule covers is free of rules.
+type Rule struct {
+	ID    uuid.UUID
+	Scope string
+	// Pattern covers full ref names (see ValidPattern).
+	Pattern string
+	// AllowDelete, AllowForce, AllowDirect and AllowCreate say what may be done: false forbids it. AllowForce is the update that is not
+	// a fast-forward; AllowDirect is a push of any change to the ref, so a ref that does not allow it changes only by a move the server
+	// makes itself (a merge it was asked to make, for instance); AllowCreate is the making of a ref the pattern covers.
+	AllowDelete, AllowForce, AllowDirect, AllowCreate bool
+	// Creators may make a ref the rule covers although AllowCreate is false.
+	Creators []uuid.UUID
+	// Bypass are the people, service accounts, agents and deploy keys that may do what the rule forbids, by their ids, and Reason says
+	// why they may; every use is recorded with who and the reason.
+	Bypass       []uuid.UUID
+	BypassReason string
+}
+
+// Actor is who pushes: the id the credential names, and the person it acts for, when it acts for one.
+type Actor struct{ ID, OnBehalfOf uuid.UUID }
+
+func (a Actor) in(ids []uuid.UUID) bool {
+	return (a.ID != uuid.Nil && slices.Contains(ids, a.ID)) || (a.OnBehalfOf != uuid.Nil && slices.Contains(ids, a.OnBehalfOf))
+}
+
+// Change is one ref a push moves.
+type Change struct {
+	Ref string
+	// Created and Deleted say the push makes or removes the ref; neither is an update.
+	Created, Deleted bool
+	// ServerMove says the server makes the move itself, as a merge it was asked for: the one change a ref that does not allow a direct
+	// push takes.
+	ServerMove bool
+}
+
+// What a rule forbade.
+const (
+	KindDelete = "delete"
+	KindDirect = "direct"
+	KindCreate = "create"
+	KindForce  = "force"
+)
+
+// Use is a rule's forbidding of a change, and whether the actor bypassed it.
+type Use struct {
+	Rule     uuid.UUID
+	Scope    string
+	Pattern  string
+	Kind     string
+	Bypassed bool
+	Reason   string
+}
+
+// Verdict is what the rules say of one change.
+type Verdict struct {
+	Ref string
+	// Refused are the rules that forbid the change and were not bypassed, each with what it forbade.
+	Refused []Use
+	// Bypassed are the rules that forbid the change and were bypassed; each is recorded.
+	Bypassed []Use
+	// NeedsFastForward says the change is an update that a rule forbids to force, so it is allowed only if it is a fast-forward: that is
+	// known when the objects of the push are, which is Git's to say.
+	NeedsFastForward bool
+}
+
+// Allowed says nothing refuses the change before the objects are looked at.
+func (v Verdict) Allowed() bool { return len(v.Refused) == 0 }
+
+// Covering are the rules that cover the ref, in the order given.
+func Covering(rules []Rule, ref string) []Rule {
+	var out []Rule
+	for _, r := range rules {
+		if refs.Match(r.Pattern, ref) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// Judge holds one change to every rule that covers its ref. A ref is held to the strictest of them: each rule that forbids what the
+// change does refuses it, unless the actor is in that rule's bypass.
+func Judge(rules []Rule, who Actor, ch Change) Verdict {
+	v := Verdict{Ref: ch.Ref}
+	for _, r := range Covering(rules, ch.Ref) {
+		for _, kind := range forbidden(r, who, ch) {
+			use := Use{Rule: r.ID, Scope: r.Scope, Pattern: r.Pattern, Kind: kind}
+			if who.in(r.Bypass) {
+				use.Bypassed, use.Reason = true, r.BypassReason
+				v.Bypassed = append(v.Bypassed, use)
+				continue
+			}
+			if kind == KindForce {
+				v.NeedsFastForward = true
+				continue
+			}
+			v.Refused = append(v.Refused, use)
+		}
+	}
+	return v
+}
+
+// forbidden are the kinds of change the rule forbids that the change is.
+func forbidden(r Rule, who Actor, ch Change) []string {
+	var out []string
+	switch {
+	case ch.Deleted:
+		if !r.AllowDelete {
+			out = append(out, KindDelete)
+		}
+	case ch.Created:
+		if !r.AllowCreate && !who.in(r.Creators) {
+			out = append(out, KindCreate)
+		}
+	case !r.AllowForce:
+		out = append(out, KindForce)
+	}
+	if !r.AllowDirect && !ch.ServerMove {
+		out = append(out, KindDirect)
+	}
+	return out
+}
+
+// Protected says whether any rule covers the ref and forbids a direct push, a deletion or a forced update of it: the answer other
+// modules ask to decide, for instance, which refs may be given secrets.
+func Protected(rules []Rule, ref string) bool {
+	for _, r := range Covering(rules, ref) {
+		if !r.AllowDelete || !r.AllowForce || !r.AllowDirect {
+			return true
+		}
+	}
+	return false
+}

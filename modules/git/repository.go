@@ -169,10 +169,13 @@ func (h *Hosting) Create(ctx context.Context, u *work.Unit, in NewRepository) (R
 	if err = h.wantDisk(ctx, u, server, id, wantPresent, in.DefaultBranch); err != nil {
 		return Repository{}, err
 	}
-	err = u.Record(ctx, entry.Entry{Kind: KindCreated, Target: target(id), Facts: map[string]any{
+	if err = u.Record(ctx, entry.Entry{Kind: KindCreated, Target: target(id), Facts: map[string]any{
 		"name": in.Name, "visibility": string(in.Visibility), "default_branch": in.DefaultBranch, "git_server": server.ID.String(),
-	}})
-	return fromRow(row), err
+	}}); err != nil {
+		return Repository{}, err
+	}
+	// The default branch is protected from the start (no deletion, no forced update); an administrator can change or remove the rule.
+	return fromRow(row), h.defaultRefRule(ctx, u, q, id, in.DefaultBranch)
 }
 
 // takeName lets the repository self (the zero id for a new one) take a name: it refuses a name a live repository holds, and a
