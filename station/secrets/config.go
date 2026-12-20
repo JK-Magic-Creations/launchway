@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -62,6 +63,8 @@ type storeEntry struct {
 	RoleIDFile    string   `json:"role_id_file"`
 	SecretIDFile  string   `json:"secret_id_file"`
 	AuthPath      string   `json:"auth_path"`
+	// kubernetes: the Secrets this store may read, each namespace/name.
+	Secrets []string `json:"secrets"`
 }
 
 // ceilingFile is the JSON of a Station's ceiling file.
@@ -124,6 +127,8 @@ type StoreOptions struct {
 
 	// reserved is the variables the stores of the file log in with (a Vault's token_env): no env store reads them.
 	reserved []string
+	// kubeCA is where the Pod's API certificate authority is, for a test; empty is DefaultKubernetesCAFile.
+	kubeCA string
 }
 
 // LoadStores reads the Station's store file and opens its readers by name. The file may be read only by its owner. A kind is "file"
@@ -188,6 +193,8 @@ func openStore(s storeEntry, opts StoreOptions) (Reader, error) {
 		return EnvReader{Prefix: s.Prefix, Lookup: opts.Lookup, Reserved: opts.reserved}, nil
 	case "vault":
 		return openVault(s, opts)
+	case "kubernetes":
+		return openKubernetes(s, opts)
 	}
 	return nil, errors.New("a kind this Station cannot read")
 }
@@ -197,13 +204,14 @@ func fieldsOutsideKind(s storeEntry) string {
 	set := map[string]bool{
 		"dir": s.Dir != "", "values": len(s.Values) != 0, "prefix": s.Prefix != "",
 		"address": s.Address != "", "mount": s.Mount != "", "kv_version": s.KVVersion != 0, "namespace": s.Namespace != "", "ca_file": s.CAFile != "",
-		"allow_networks": len(s.AllowNetworks) != 0, "token_file": s.TokenFile != "", "token_env": s.TokenEnv != "", "role": s.Role != "",
+		"allow_networks": len(s.AllowNetworks) != 0, "secrets": len(s.Secrets) != 0, "token_file": s.TokenFile != "", "token_env": s.TokenEnv != "", "role": s.Role != "",
 		"jwt_file": s.JWTFile != "", "role_id_file": s.RoleIDFile != "", "secret_id_file": s.SecretIDFile != "", "auth_path": s.AuthPath != "",
 	}
 	takes := map[string][]string{
-		"file":   {"dir"},
-		"inline": {"values"},
-		"env":    {"prefix"},
+		"file":       {"dir"},
+		"inline":     {"values"},
+		"env":        {"prefix"},
+		"kubernetes": {"address", "ca_file", "allow_networks", "token_file", "secrets"},
 		"vault": {"address", "mount", "kv_version", "namespace", "ca_file", "allow_networks", "token_file", "token_env", "role", "jwt_file",
 			"role_id_file", "secret_id_file", "auth_path"},
 	}
@@ -215,13 +223,14 @@ func fieldsOutsideKind(s storeEntry) string {
 	return ""
 }
 
-// openVault makes the Vault reader of a store: its HTTP client has the Station's egress guard, which refuses private, loopback and
-// link-local addresses unless the store names the networks it may reach (allow_networks), and the certificate authority it names.
-func openVault(s storeEntry, opts StoreOptions) (Reader, error) {
+// storeClient makes the HTTP client of a store that is reached over the network: it has the Station's egress guard, which refuses
+// private, loopback and link-local addresses unless the store names the networks it may reach (allow_networks), and it trusts the
+// certificate authority the store names, besides the system's.
+func storeClient(s storeEntry, caFile string) (*httpclient.Client, error) {
 	// A store is asked at one address and never sent on to another: a redirect would carry its token with it.
 	hopts := []httpclient.Option{httpclient.WithMaxRedirects(0)}
-	if s.CAFile != "" {
-		pem, err := os.ReadFile(filepath.Clean(s.CAFile))
+	if caFile != "" {
+		pem, err := os.ReadFile(filepath.Clean(caFile))
 		if err != nil {
 			return nil, errors.New("ca_file cannot be read")
 		}
@@ -237,6 +246,29 @@ func openVault(s storeEntry, opts StoreOptions) (Reader, error) {
 	client, err := httpclient.New(vaultTimeout, hopts...)
 	if err != nil {
 		return nil, errors.New("the HTTP client cannot be made")
+	}
+	return client, nil
+}
+
+// openKubernetes makes the reader of a store of Kubernetes Secrets. With no address it is the in-cluster API, trusted by the
+// certificate authority every pod is given.
+func openKubernetes(s storeEntry, opts StoreOptions) (Reader, error) {
+	ca := s.CAFile
+	if ca == "" && s.Address == "" {
+		ca = cmp.Or(opts.kubeCA, DefaultKubernetesCAFile)
+	}
+	client, err := storeClient(s, ca)
+	if err != nil {
+		return nil, err
+	}
+	return NewKubernetesReader(KubernetesConfig{Address: s.Address, TokenFile: s.TokenFile, Secrets: s.Secrets, Client: client})
+}
+
+// openVault makes the Vault reader of a store.
+func openVault(s storeEntry, opts StoreOptions) (Reader, error) {
+	client, err := storeClient(s, s.CAFile)
+	if err != nil {
+		return nil, err
 	}
 	return NewVaultReader(VaultConfig{
 		Address: s.Address, Mount: s.Mount, KVVersion: s.KVVersion, Namespace: s.Namespace, Client: client, Lookup: opts.Lookup, Clock: opts.Clock,
