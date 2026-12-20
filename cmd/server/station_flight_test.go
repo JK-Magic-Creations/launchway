@@ -26,15 +26,6 @@ import (
 // The tests here run a pipeline on a real server with a real Station and a real container runtime, and are built with the tag runtime
 // (see station/container/runtime_test.go for how to start the runtime). They fail when no runtime answers.
 
-// testLog writes what the Station logs to the test's log.
-type testLog struct{ t *testing.T }
-
-func (l testLog) Write(p []byte) (int, error) {
-	l.t.Helper()
-	l.t.Log(strings.TrimRight(string(p), "\n"))
-	return len(p), nil
-}
-
 // pipelineAddress is the address the pipeline of these tests names; the Station's Git runner reads it from a local repository, since the
 // test has no host of that name.
 const pipelineAddress = "https://git.example.com/acme/payments.git"
