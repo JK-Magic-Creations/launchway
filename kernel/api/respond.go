@@ -32,6 +32,11 @@ type response struct {
 	streamed bool
 	// later makes the answer after the unit of the call has ended (Later).
 	later func(ctx context.Context) (*response, error)
+	// file is a file that was opened and is written by the server itself, and sent is how many bytes of it went out.
+	file *opened
+	sent int64
+	// contentRange is the Content-Range of a 416, which says how long the file is.
+	contentRange string
 }
 
 type problemBody struct {
@@ -67,7 +72,11 @@ func (s *Server) problem(rq *reqState, e *Error) *response {
 	if err != nil {
 		body = []byte(`{"type":"urn:launchway:problem:internal_error","title":"Something went wrong","status":500,"code":"internal_error"}`)
 	}
-	return &response{status: spec.Status, body: body, media: "application/problem+json", retryAfter: e.retryAfter, problem: e}
+	resp := &response{status: spec.Status, body: body, media: "application/problem+json", retryAfter: e.retryAfter, problem: e}
+	if e.rangeTotal > 0 {
+		resp.contentRange = "bytes */" + strconv.FormatInt(e.rangeTotal-1, 10)
+	}
+	return resp
 }
 
 func containsString(list []string, s string) bool {
@@ -120,6 +129,9 @@ func (resp *response) write(w http.ResponseWriter, rq *reqState, fixed []contrac
 		h.Add("Set-Cookie", c)
 	}
 	resp.setNotes(h, rq)
+	if resp.contentRange != "" {
+		h.Set("Content-Range", resp.contentRange)
+	}
 	hasBody := resp.status != http.StatusNoContent && resp.status != http.StatusNotModified && len(resp.body) > 0
 	if hasBody {
 		h.Set("Content-Type", resp.media)

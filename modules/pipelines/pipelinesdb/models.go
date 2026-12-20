@@ -11,6 +11,34 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// class=operational; about=the named sets of files a step attempt kept, each one stored object with the list of its files
+type PipelinesArtifact struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	FlightID uuid.UUID
+	// class=operational; note=the attempt that kept the artifact
+	AttemptID uuid.UUID
+	// class=operational; note=the name of the step, as the attempt names it
+	Step string
+	// class=operational; note=the number of the attempt
+	Attempt int32
+	// class=operational; note=the name the definition gave the set of files
+	Name string
+	// class=operational; note=the stored object that holds the files
+	ObjectID uuid.UUID
+	// class=operational; note=how many files the artifact holds
+	Files int32
+	// class=operational; note=how many bytes the stored object holds, as the blob part counted them
+	Bytes int64
+	// class=operational; note=the paths, sizes, SHA-256 and modes of the files, as the Station listed them
+	Manifest []byte
+	// class=operational
+	CreatedAt time.Time
+}
+
 // class=operational; about=the definitions Flights were planned from, each kept once
 type PipelinesDefinition struct {
 	// class=operational
@@ -171,4 +199,10 @@ type PipelinesStepAttempt struct {
 	StartedAt *time.Time
 	// class=operational
 	FinishedAt *time.Time
+	// class=operational; note=how many bytes the log of the attempt holds, set when its result is accepted
+	LogBytes pgtype.Int8
+	// class=operational; note=true when the Station ended the log, false when it did not and the log is kept as far as it went
+	LogComplete pgtype.Bool
+	// class=operational; note=how many named artifacts the attempt kept
+	ArtifactCount int32
 }

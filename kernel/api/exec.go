@@ -131,6 +131,15 @@ func (p *pipe) invoke(ctx context.Context, oc *OrgCall, call *Call) (*response, 
 	if err != nil {
 		return nil, err
 	}
+	if f, isFile := value.(File); isFile && p.rt.bind.file {
+		return &response{later: func(ctx context.Context) (*response, error) {
+			o, oerr := p.openFile(ctx, f)
+			if oerr != nil {
+				return nil, oerr
+			}
+			return &response{status: o.status, file: o}, nil
+		}}, nil
+	}
 	if call.later != nil {
 		return &response{later: func(ctx context.Context) (*response, error) {
 			after, aerr := call.later(ctx)

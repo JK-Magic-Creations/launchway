@@ -38,6 +38,7 @@ type BlobParts interface {
 	Commit(ctx context.Context, scope tenancy.Scope, id uuid.UUID) (blob.Object, error)
 	GetSession(ctx context.Context, scope tenancy.Scope, id uuid.UUID) (blob.Session, error)
 	Abort(ctx context.Context, scope tenancy.Scope, id uuid.UUID) error
+	Unlink(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID, h blob.Holder) error
 }
 
 // Write is an object a Station may write for an item of a kind, as the module declared it.

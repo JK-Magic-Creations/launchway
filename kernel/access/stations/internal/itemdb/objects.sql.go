@@ -156,6 +156,52 @@ func (q *Queries) ListObjectsOfFence(ctx context.Context, arg ListObjectsOfFence
 	return items, nil
 }
 
+const listObjectsOfItem = `-- name: ListObjectsOfItem :many
+SELECT name, object_id, fence, growing, committed_at FROM kernel.station_objects
+WHERE org_id = $1 AND item_id = $2 ORDER BY fence, name LIMIT $3
+`
+
+type ListObjectsOfItemParams struct {
+	OrgID    uuid.UUID
+	ItemID   uuid.UUID
+	RowLimit int32
+}
+
+type ListObjectsOfItemRow struct {
+	Name        string
+	ObjectID    uuid.UUID
+	Fence       int64
+	Growing     bool
+	CommittedAt *time.Time
+}
+
+// Every object an item has, under any fence, oldest fence first: the module lets go of those of the fences it did not accept.
+func (q *Queries) ListObjectsOfItem(ctx context.Context, arg ListObjectsOfItemParams) ([]ListObjectsOfItemRow, error) {
+	rows, err := q.db.Query(ctx, listObjectsOfItem, arg.OrgID, arg.ItemID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListObjectsOfItemRow{}
+	for rows.Next() {
+		var i ListObjectsOfItemRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.ObjectID,
+			&i.Fence,
+			&i.Growing,
+			&i.CommittedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markObjectCommitted = `-- name: MarkObjectCommitted :execrows
 UPDATE kernel.station_objects SET committed_at = $1
 WHERE org_id = $2 AND item_id = $3 AND name = $4 AND fence = $5 AND committed_at IS NULL

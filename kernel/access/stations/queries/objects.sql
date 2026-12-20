@@ -26,3 +26,8 @@ DELETE FROM kernel.station_objects o WHERE (o.org_id, o.item_id, o.name, o.fence
     WHERE s.org_id = @org_id AND NOT EXISTS (SELECT 1 FROM kernel.station_items i WHERE i.org_id = s.org_id AND i.id = s.item_id)
     LIMIT @batch
 );
+
+-- name: ListObjectsOfItem :many
+-- Every object an item has, under any fence, oldest fence first: the module lets go of those of the fences it did not accept.
+SELECT name, object_id, fence, growing, committed_at FROM kernel.station_objects
+WHERE org_id = @org_id AND item_id = @item_id ORDER BY fence, name LIMIT @row_limit;

@@ -34,6 +34,9 @@ type Operation struct {
 	Responses map[int]Response
 	// List is set for an operation that returns a page of a list.
 	List *ListSpec
+	// BytesAnswer says the operation gives a file, not JSON (x-launchway-answer: bytes): its success answer is bytes, in one of the
+	// two safe media types, with a Content-Length, and it may be asked for a range of them (a Range header) and is answered 206.
+	BytesAnswer bool
 	// Stream is set for a long-lived streaming operation (x-launchway-stream); nil for an ordinary request and response.
 	Stream *StreamSpec
 	// Ceremony names the step of a passkey ceremony the operation is (x-launchway-ceremony): one of CeremonySteps, the only
@@ -156,6 +159,9 @@ type Response struct {
 	Problem bool
 	// Events says the response is a stream of events (text/event-stream); Schema then describes the text.
 	Events bool
+	// Media is the one media type of a response that gives bytes (application/octet-stream or text/plain), for an operation that
+	// says x-launchway-answer: bytes; empty for every other response. Such a response has no schema.
+	Media string
 }
 
 // ListSpec says how an operation pages a list: the sorts it offers and the bounds of a page.
@@ -280,6 +286,7 @@ func (d *Document) readOperation(method, path string, item, raw node) (Operation
 	op.Bearer = getBool(raw, bearerKey)
 	op.IssuesCredential = getBool(raw, issuesKey)
 	readMarks(&op, raw)
+	op.BytesAnswer = getString(raw, answerKey) == bodyBytes
 	op.RoleStanding, op.ReplayGate = getString(raw, "x-launchway-role-standing"), getString(raw, "x-launchway-replay-gate")
 	if op.Scope == "organization" && op.Auth == "required" && op.Credential == "" {
 		op.Credential = CredentialPerson
@@ -341,6 +348,11 @@ func (d *Document) readResponses(op *Operation, responses node) error {
 		}
 		if media := getNode(content, "text/event-stream"); media != nil {
 			r.Events, r.Schema, r.Examples = true, getNode(media, "schema"), examplesOf(media)
+		}
+		for _, m := range AnswerMedia() {
+			if getNode(content, m) != nil && r.Schema == nil {
+				r.Media = m
+			}
 		}
 		if media := getNode(content, "application/problem+json"); media != nil {
 			r.Problem, r.Schema, r.Examples = true, getNode(media, "schema"), examplesOf(media)

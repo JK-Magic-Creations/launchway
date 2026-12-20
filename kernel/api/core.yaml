@@ -146,6 +146,12 @@ x-launchway-errors:
       The request body is larger than the route class allows.
     universal: true
 
+  range_not_satisfiable:
+    status: 416
+    title: The range cannot be given
+    description: >-
+      The Range header of a request for a file asks for bytes the file does not have: it starts at or after the end. The Content-Range header of the answer says how long the file is.
+
   unsupported_media_type:
     status: 415
     title: The content type is not supported

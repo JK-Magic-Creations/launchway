@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-94 tables and 887 columns.
+96 tables and 911 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 846 |
+| operational | 870 |
 | public | 6 |
 
 ## Tables
@@ -118,6 +118,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.tokens` | secret | the API tokens of an Organization, each held by a member or a service account |
 | `ping.echoes` | operational | the echoes an Organization asked the ping module for, without their messages |
 | `ping.station_echoes` | operational | the echoes an Organization queued for the Stations of a pool, with how each ended |
+| `pipelines.artifacts` | operational | the named sets of files a step attempt kept, each one stored object with the list of its files |
 | `pipelines.definitions` | operational | the definitions Flights were planned from, each kept once |
 | `pipelines.flight_counters` | operational | the number the next Flight of each pipeline takes |
 | `pipelines.flights` | operational | the Flights of a pipeline: one run at a ref, its status and why it waits |
@@ -956,6 +957,18 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `ping.station_echoes` | `result_code` | operational | clear | - | - | the result code the Station reported, never text it read |
 | `ping.station_echoes` | `created_at` | operational | clear | - | - | - |
 | `ping.station_echoes` | `finished_at` | operational | clear | - | - | - |
+| `pipelines.artifacts` | `org_id` | operational | clear | - | - | - |
+| `pipelines.artifacts` | `id` | operational | clear | - | - | - |
+| `pipelines.artifacts` | `flight_id` | operational | clear | - | - | - |
+| `pipelines.artifacts` | `attempt_id` | operational | clear | - | - | the attempt that kept the artifact |
+| `pipelines.artifacts` | `step` | operational | clear | - | - | the name of the step, as the attempt names it |
+| `pipelines.artifacts` | `attempt` | operational | clear | - | - | the number of the attempt |
+| `pipelines.artifacts` | `name` | operational | clear | - | - | the name the definition gave the set of files |
+| `pipelines.artifacts` | `object_id` | operational | clear | - | - | the stored object that holds the files |
+| `pipelines.artifacts` | `files` | operational | clear | - | - | how many files the artifact holds |
+| `pipelines.artifacts` | `bytes` | operational | clear | - | - | how many bytes the stored object holds, as the blob part counted them |
+| `pipelines.artifacts` | `manifest` | operational | clear | - | - | the paths, sizes, SHA-256 and modes of the files, as the Station listed them |
+| `pipelines.artifacts` | `created_at` | operational | clear | - | - | - |
 | `pipelines.definitions` | `org_id` | operational | clear | - | - | - |
 | `pipelines.definitions` | `id` | operational | clear | - | - | - |
 | `pipelines.definitions` | `sha256` | operational | clear | - | - | the SHA-256 of the canonical JSON of the definition |
@@ -1025,6 +1038,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_attempts` | `created_at` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `started_at` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `finished_at` | operational | clear | - | - | - |
+| `pipelines.step_attempts` | `log_bytes` | operational | clear | - | - | how many bytes the log of the attempt holds, set when its result is accepted |
+| `pipelines.step_attempts` | `log_complete` | operational | clear | - | - | true when the Station ended the log, false when it did not and the log is kept as far as it went |
+| `pipelines.step_attempts` | `artifact_count` | operational | clear | - | - | how many named artifacts the attempt kept |
 
 ## Stores of objects
 

@@ -85,11 +85,11 @@ type invoker func(ctx context.Context, call *OrgCall, body []byte, hasBody bool)
 
 // binding is a handler as the server keeps it, with what is needed to prove it agrees with the contract.
 type binding struct {
-	// raw says the handler takes the body as Bytes (HandlePartBytes).
-	raw    bool
-	module string
-	scope  string
-	run    invoker
+	// raw says the handler takes the body as Bytes (HandlePartBytes), and file that it answers with a File (HandleOrgFile).
+	raw, file bool
+	module    string
+	scope     string
+	run       invoker
 	// stream is set for the handler of a streaming operation; serve is then the handler and run, checkIn and checkOut are nil.
 	stream bool
 	serve  func(ctx context.Context, call *StreamCall, st *Stream) error
@@ -361,6 +361,9 @@ func checkBinding(op contract.Operation, b *binding) []*Mismatch {
 	}
 	if b.stream != (op.Stream != nil) {
 		return append(out, &Mismatch{Kind: MismatchStream, Operation: op.ID})
+	}
+	if b.file != op.BytesAnswer {
+		out = append(out, &Mismatch{Kind: MismatchResponseExample, Operation: op.ID, Err: errors.New("the handler and the contract disagree on whether the answer is a file")})
 	}
 	if b.raw != (op.Body != nil && op.Body.Raw) {
 		out = append(out, &Mismatch{Kind: MismatchRequestExample, Operation: op.ID, Err: errors.New("the handler and the contract disagree on whether the body is bytes")})

@@ -7,6 +7,7 @@ import (
 )
 
 func (l *linter) body(id string, op Operation) {
+	l.bytesAnswer(id, op)
 	if l.bytesBody(id, op) {
 		return
 	}
@@ -47,8 +48,8 @@ func (l *linter) bytesBody(id string, op Operation) bool {
 	if getString(raw, bodyKey) != "" && !marked {
 		l.add(id, "request-body", "%s says %q, and the only value is %q", bodyKey, getString(raw, bodyKey), bodyBytes)
 	}
-	if op.Class == BytesClass != marked {
-		l.add(id, "request-body", "the class %s and the mark %s: %s", BytesClass, bodyKey, "an operation has both or neither")
+	if op.Class == BytesClass != (marked || op.BytesAnswer) {
+		l.add(id, "request-body", "the class %s goes with the mark %s or the mark %s, and each of them with the class", BytesClass, bodyKey, answerKey)
 	}
 	if !marked {
 		return false
@@ -79,6 +80,39 @@ func (l *linter) bytesBody(id string, op Operation) bool {
 		l.add(id, "request-body", "an operation of bytes declares the required header %s, the SHA-256 of the bytes", BytesHeader)
 	}
 	return true
+}
+
+// bytesAnswer holds the operations that answer with a file (x-launchway-answer: bytes): a GET in the class bytes whose success is 200,
+// and 206 for a range, each of one media type of AnswerMedia and no other, with no schema; it may take a Range header; a file is
+// never given for a method that changes something. Every other operation answers JSON, and says no mark.
+func (l *linter) bytesAnswer(id string, op Operation) {
+	raw := l.doc.rawOperation(op)
+	if v := getString(raw, answerKey); v != "" && v != bodyBytes {
+		l.add(id, "answer", "%s says %q, and the only value is %q", answerKey, v, bodyBytes)
+	}
+	for status, r := range op.Responses {
+		if r.Media != "" && !op.BytesAnswer {
+			l.add(id, "answer", "response %d gives %s, which an operation says with %s: %s", status, r.Media, answerKey, bodyBytes)
+		}
+	}
+	if !op.BytesAnswer {
+		return
+	}
+	if op.Method != "GET" {
+		l.add(id, "answer", "an operation that answers with a file is a GET")
+	}
+	for _, status := range []int{200, 206} {
+		r, ok := op.Responses[status]
+		switch {
+		case !ok && status == 200:
+			l.add(id, "answer", "an operation that answers with a file answers 200")
+		case ok && (r.Media == "" || r.Events || r.Problem):
+			l.add(id, "answer", "response %d of an operation that answers with a file is one of %s, with no schema", status, strings.Join(AnswerMedia(), ", "))
+		}
+	}
+	if r, ok := op.Responses[206]; ok && r.Media != op.Responses[200].Media {
+		l.add(id, "answer", "response 206 is of the media type of response 200")
+	}
 }
 
 // closedObjects requires every object schema reachable from s to say additionalProperties: false.
@@ -154,7 +188,7 @@ func (l *linter) responses(id string, op Operation) {
 			l.add(id, "responses", "response %d must be application/problem+json", status)
 		}
 		if r.Schema == nil {
-			if status < 300 && status != 204 && status != 304 && (status != 202 || !op.NoUnit) {
+			if status < 300 && status != 204 && status != 304 && r.Media == "" && (status != 202 || !op.NoUnit) {
 				l.add(id, "responses", "response %d needs a schema (204 is the one with no body, and 202 on the one operation that has no unit)", status)
 			}
 			continue
