@@ -118,6 +118,8 @@ func (m Module) Manifest() module.Manifest {
 		Migrations: &module.Migrations{FS: migrations},
 		Contract:   contractYAML,
 		Records:    kinds(),
+		Lookups:    []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}},
+		Signals:    []module.SignalKind{{Kind: SignalRemoved, Explain: "A repository was removed for good: its id, so that what is linked to it can let go."}, {Kind: SignalRefUpdated, Explain: "A push moved a ref of a repository: the repository, the full ref, the commits it moved from and to and the paths the move changed (or that they are unknown)."}},
 		Jobs: []module.JobKind{
 			{Kind: KindDiskSync, Long: true,
 				Explain: "Brings one repository on disk to what its record says: makes it for a new repository, removes it for a purged one."},
@@ -146,6 +148,10 @@ func (m Module) start(kit *module.Kit, recordsOnly bool) error {
 			return errors.New("git: the module keeps repositories on disk and the server gave it no job queue")
 		}
 		h.disk, h.jobs, h.log = m.Disk, kit.Jobs(), kit.Logger()
+	}
+	h.signals = kit.Signals()
+	if err = kit.Lookup(LookupRepository, h.lookupRepository); err != nil {
+		return err
 	}
 	r := kit.API()
 	return errors.Join(
@@ -220,8 +226,12 @@ func (p participant) eraseRows(ctx context.Context, e *work.Erasure) (done bool,
 		}
 		// Every repository is gone, so no row names a Git server any longer.
 		servers, serr := q.EraseServers(ctx, gitdb.EraseServersParams{OrgID: e.Organization(), Batch: p.batch})
+		if serr != nil {
+			return serr
+		}
+		_, cerr := q.ErasePushCounters(ctx, e.Organization())
 		done = aliases < int64(p.batch) && servers < int64(p.batch)
-		return serr
+		return cerr
 	})
 	return done, err
 }

@@ -12,10 +12,28 @@ ON CONFLICT (org_id, pipeline_id) DO UPDATE SET next_number = pipelines.flight_c
 RETURNING (next_number - 1)::bigint AS number;
 
 -- name: CountOpenFlights :one
--- How many Flights of a pipeline are not final, counted up to most and no further.
+-- How many Flights of a pipeline are not final, counted up to most and no further. A Flight a push started that still waits for its
+-- definition to be read is not counted: it has not been wanted yet.
 SELECT count(*)::bigint AS open FROM (
-    SELECT 1 FROM pipelines.flights WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND status IN ('queued', 'running') LIMIT @most::int
+    SELECT 1 FROM pipelines.flights WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND status IN ('queued', 'running')
+        AND NOT (trigger_event IS NOT NULL AND definition_id IS NULL) LIMIT @most::int
 ) AS held;
+
+-- name: CountWaitingPushes :one
+-- How many Flights that pushes to a repository started wait for their definition to be read, in all the pipelines linked to it, counted
+-- up to most and no further.
+SELECT count(*)::bigint AS waiting FROM (
+    SELECT 1 FROM pipelines.flights f JOIN pipelines.pipelines p ON p.org_id = f.org_id AND p.id = f.pipeline_id
+    WHERE f.org_id = @org_id AND p.repository_id = @repository_id AND f.status = 'queued' AND f.trigger_event IS NOT NULL AND f.definition_id IS NULL
+    LIMIT @most::int
+) AS held;
+
+-- name: LockWaitingPushes :many
+-- The Flights of a pipeline that a push to the same ref started and that still wait for their definition, locked: a newer push replaces them.
+SELECT * FROM pipelines.flights
+WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND ref = @ref AND trigger_ref_kind = @trigger_ref_kind::text
+    AND status = 'queued' AND trigger_event IS NOT NULL AND definition_id IS NULL
+FOR UPDATE;
 
 -- name: InsertFlight :one
 -- A new Flight, queued and waiting for its definition: no row when there is no such pipeline.
@@ -23,6 +41,27 @@ INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_rea
 SELECT p.org_id, @id, p.id, @number, 'queued', @wait_reason, @ref, @started_by_kind, @started_by, @deadline_at, now()
 FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
 RETURNING *;
+
+-- name: InsertTriggeredFlight :one
+-- A new Flight that a push started, queued and waiting for its definition, with what the push told: the event, the commit, the kind of
+-- the ref and the changed paths (null when unknown). No row when there is no such pipeline; the one event starts one Flight of a pipeline.
+INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_reason, ref, ref_kind, started_by_kind, started_by, deadline_at, created_at,
+    trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order)
+SELECT p.org_id, @id, p.id, @number, 'queued', @wait_reason, @ref, @trigger_ref_kind::text, @started_by_kind, @started_by, @deadline_at, now(),
+    @trigger_event, @trigger_commit, @trigger_ref_kind::text, sqlc.narg('trigger_changed')::text[], @trigger_push, @trigger_push_order
+FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
+RETURNING *;
+
+-- name: TriggeredFlight :one
+-- The Flight a push event started in a pipeline, when it did.
+SELECT id FROM pipelines.flights WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND trigger_event = @trigger_event;
+
+-- name: LivePipelinesOfRepository :many
+-- The live, unarchived pipelines linked to a hosted repository, oldest first, at most most of them.
+SELECT * FROM pipelines.pipelines
+WHERE org_id = @org_id AND repository_id = @repository_id AND state = 'live' AND NOT is_archived
+ORDER BY created_at, id
+LIMIT @most::int;
 
 -- name: KeepDefinition :one
 -- The row of a definition, made when no row of the Organization holds its SHA-256 yet and kept as it is when one does; its id either way.
@@ -44,8 +83,10 @@ SELECT * FROM pipelines.flights WHERE org_id = @org_id AND id = @id;
 
 -- name: ListFlights :many
 -- A page of the Flights of a pipeline, newest first, those with a number below the last one seen (the largest number for the first page).
+-- A Flight a push started and the definition did not want (not_triggered), or a newer push replaced (superseded), is left out unless asked for.
 SELECT * FROM pipelines.flights
 WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND number < @before::bigint
+  AND (@include_skipped::bool OR cause IS NULL OR cause NOT IN ('not_triggered', 'superseded'))
 ORDER BY number DESC
 LIMIT @page_size::int;
 
@@ -174,3 +215,9 @@ SET status = @status, exit_code = sqlc.narg('exit_code')::int, image_reference =
     finished_at = now()
 WHERE org_id = @org_id AND id = @id AND (status = 'running' OR (@status::text <> 'succeeded' AND status IN ('queued', 'claimed')))
 RETURNING *;
+
+-- name: InsertPushSkip :execrows
+-- Keeps that a push started no Flight of a pipeline; no row changes when it was kept before, or when there is no such pipeline.
+INSERT INTO pipelines.push_skips (org_id, id, pipeline_id, event_id)
+SELECT p.org_id, @id, p.id, @event_id FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
+ON CONFLICT (org_id, pipeline_id, event_id) DO NOTHING;

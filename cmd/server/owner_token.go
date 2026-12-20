@@ -125,7 +125,7 @@ func hostPartsOn(ctx context.Context, pool *data.Pool, a serveArgs, w wiring, er
 		clk = clock.Real()
 	}
 	log := slog.New(observe.Scrub(slog.NewJSONHandler(errOut, nil)))
-	set, err := module.Load(modules(nil)...)
+	set, err := module.Load(modules(nil, "")...)
 	if err != nil {
 		return hostParts{}, fmt.Errorf("the modules: %w", err)
 	}

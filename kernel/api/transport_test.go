@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"testing"
 	"time"
 
@@ -76,8 +77,8 @@ func transportPermissionMatches(req api.AuthzRequest, principal api.Principal, o
 	return req.Principal == principal && req.Permission == "git.push" && req.Organization.ID() == org
 }
 
-func transportRecordMatches(id uuid.UUID, repository uuid.UUID, updates map[string][2]string) bool {
-	return id == repository && updates["refs/heads/main"] == [2]string{"old", "new"}
+func transportRecordMatches(id uuid.UUID, repository uuid.UUID, updates map[string]api.RefUpdate) bool {
+	return id == repository && updates["refs/heads/main"].Old == "old" && updates["refs/heads/main"].New == "new"
 }
 
 func TestTheTransportDoorEndsTheDecideUnitBeforeStreamingAndRecordsInAnotherUnit(t *testing.T) {
@@ -91,7 +92,7 @@ func TestTheTransportDoorEndsTheDecideUnitBeforeStreamingAndRecordsInAnotherUnit
 		call = call.Resolve(t.Context())
 		unitEnded = errors.Is(unit.Err(), work.ErrUnitEnded)
 		validCall = transportCallMatches(call, repository)
-		recordErr = call.Record(t.Context(), map[string][2]string{"refs/heads/main": {"old", "new"}})
+		recordErr = call.Record(t.Context(), map[string]api.RefUpdate{"refs/heads/main": {Old: "old", New: "new"}})
 		out.WriteHeader(http.StatusOK)
 	})
 	cfg := w.config(backend)
@@ -109,7 +110,7 @@ func TestTheTransportDoorEndsTheDecideUnitBeforeStreamingAndRecordsInAnotherUnit
 		validNames = name == "open" && operation == api.TransportReceive
 		return repository, 7, true, authorize(ctx, "git.push")
 	}
-	cfg.Record = func(ctx context.Context, u *work.Unit, id uuid.UUID, updates map[string][2]string) error {
+	cfg.Record = func(ctx context.Context, u *work.Unit, id uuid.UUID, updates map[string]api.RefUpdate) error {
 		validRecord = transportRecordMatches(id, repository, updates)
 		return u.Record(ctx, entry.Entry{Kind: "example.push_recorded", Target: entry.Ref{Kind: "example.repository", ID: id}, Facts: map[string]any{"ref": "refs/heads/main"}})
 	}
@@ -510,5 +511,106 @@ func TestTheTransportNeverAsksItsAuthorizerAboutAnAnonymousCaller(t *testing.T) 
 	transportGet(handler, "198.51.100.4:5000", http.Header{"Authorization": {"test-only-not-a-secret"}})
 	if asked != 0 {
 		t.Errorf("the Authorizer was asked %d times about an anonymous caller", asked)
+	}
+}
+
+// The record of a push is told which of the permissions the config names the pusher holds, and nobody holds none: a permission the
+// Authorizer refuses is not held, and one it fails on fails the record.
+func TestThePushRecordIsToldWhichPermissionsThePusherHolds(t *testing.T) {
+	for name, c := range map[string]struct {
+		allow []string
+		want  []string
+	}{
+		"holds both": {[]string{"pipelines.run", "git.push", "other.read"}, []string{"pipelines.run", "other.read"}},
+		"holds one":  {[]string{"git.push", "other.read"}, []string{"other.read"}},
+		"holds none": {[]string{"git.push"}, []string{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newTransportWorld(t)
+			repository := uuid.New()
+			principal := api.Principal{ID: uuid.New(), Kind: entry.ActorPerson, Via: entry.ViaToken}
+			var got []string
+			backend := transportBackendFunc(func(out http.ResponseWriter, _ *http.Request, call api.TransportCall) {
+				call = call.Resolve(t.Context())
+				if err := call.Record(t.Context(), map[string]api.RefUpdate{"refs/heads/main": {Old: "old", New: "new"}, "refs/tags/v1": {Old: "a", New: "b"}}); err != nil {
+					t.Errorf("the record: %v", err)
+				}
+				out.WriteHeader(http.StatusOK)
+			})
+			cfg := w.config(backend)
+			cfg.PushEnabled = true
+			cfg.RecordPermissions = []string{"pipelines.run", "other.read"}
+			cfg.Authenticator = transportAuthnFunc(func(context.Context, string) (api.Principal, error) { return principal, nil })
+			cfg.Authorizer = transportAuthzFunc(func(_ context.Context, req api.AuthzRequest) error {
+				if slices.Contains(c.allow, req.Permission) {
+					return nil
+				}
+				return api.ErrDenied
+			})
+			cfg.Decide = func(ctx context.Context, _ *work.Unit, _, _ string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
+				return repository, 7, true, authorize(ctx, "git.push")
+			}
+			cfg.Record = func(_ context.Context, _ *work.Unit, _ uuid.UUID, updates map[string]api.RefUpdate) error {
+				for _, u := range updates {
+					got = u.Held
+				}
+				return nil
+			}
+			handler, err := api.NewTransport(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/git/acme/open.git/git-receive-pack", nil)
+			req.Header.Set("Authorization", "test-only-not-a-secret")
+			handler.ServeHTTP(httptest.NewRecorder(), req)
+			if !slices.Equal(got, c.want) {
+				t.Errorf("held %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// An Authorizer that fails, and does not refuse, when what the pusher holds is asked does not lose the record of a push that is on disk:
+// the push is recorded holding nothing, marked as not read.
+func TestAPushIsRecordedWhenWhatThePusherHoldsCannotBeRead(t *testing.T) {
+	w := newTransportWorld(t)
+	repository := uuid.New()
+	principal := api.Principal{ID: uuid.New(), Kind: entry.ActorPerson, Via: entry.ViaToken}
+	var recorded []api.RefUpdate
+	backend := transportBackendFunc(func(out http.ResponseWriter, _ *http.Request, call api.TransportCall) {
+		call = call.Resolve(t.Context())
+		if err := call.Record(t.Context(), map[string]api.RefUpdate{"refs/heads/main": {Old: "old", New: "new"}}); err != nil {
+			t.Errorf("the record was lost: %v", err)
+		}
+		out.WriteHeader(http.StatusOK)
+	})
+	cfg := w.config(backend)
+	cfg.PushEnabled = true
+	cfg.RecordPermissions = []string{"pipelines.run"}
+	cfg.Authenticator = transportAuthnFunc(func(context.Context, string) (api.Principal, error) { return principal, nil })
+	cfg.Authorizer = transportAuthzFunc(func(_ context.Context, req api.AuthzRequest) error {
+		if req.Permission == "pipelines.run" {
+			return errors.New("the authorizer is busy")
+		}
+		return nil
+	})
+	cfg.Decide = func(ctx context.Context, _ *work.Unit, _, _ string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
+		return repository, 7, true, authorize(ctx, "git.push")
+	}
+	cfg.Record = func(_ context.Context, _ *work.Unit, _ uuid.UUID, updates map[string]api.RefUpdate) error {
+		for _, u := range updates {
+			recorded = append(recorded, u)
+		}
+		return nil
+	}
+	handler, err := api.NewTransport(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/git/acme/open.git/git-receive-pack", nil)
+	req.Header.Set("Authorization", "test-only-not-a-secret")
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+	if len(recorded) != 1 || len(recorded[0].Held) != 0 || !recorded[0].HeldUnknown {
+		t.Errorf("what was recorded: %+v", recorded)
 	}
 }

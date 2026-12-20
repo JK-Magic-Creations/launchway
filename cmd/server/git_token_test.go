@@ -104,7 +104,7 @@ func newGitTokenWorld(t *testing.T) *gitTokenWorld {
 	w := &gitTokenWorld{root: privateRoot(t), binary: testlib.NeedTool(t, "git")}
 	s := newSetup(t)
 	w.addr = freeAddress(t)
-	s.args = append(s.args, "-git-listen", w.addr, "-git-root", w.root, "-git-binary", w.binary)
+	s.args = append(s.args, "-git-listen", w.addr, "-git-root", w.root, "-git-binary", w.binary, "-git-public-url", publicGitURL)
 	var mu sync.Mutex
 	logs := &lockedBuffer{}
 	ctx, stop := context.WithCancel(t.Context())

@@ -212,8 +212,8 @@ func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
 //
 // disk is the link to the disk of the Git transport, which the Git module is made with when the transport is on and the server
 // serves; nil for every other use of the set, which keeps no repositories on disk.
-func modules(disk *git.DiskLink) []module.Module {
-	return []module.Module{devices.Module{}, git.Module{Disk: disk}, ping.Module{}, pipelines.Module{}}
+func modules(disk *git.DiskLink, cloneBase string) []module.Module {
+	return []module.Module{devices.Module{}, git.Module{Disk: disk, Config: git.Config{CloneBase: cloneBase}}, ping.Module{}, pipelines.Module{}}
 }
 
 // sourcesOf are the modules' migrations as the data layer's runner takes them: one source for each module that has tables, named
@@ -232,7 +232,7 @@ func sourcesOf(set *module.Set) []data.Source {
 
 // servedSources loads the modules the server serves and returns their migration sources.
 func servedSources() ([]data.Source, error) {
-	set, err := module.Load(modules(nil)...)
+	set, err := module.Load(modules(nil, "")...)
 	if err != nil {
 		return nil, fmt.Errorf("the modules: %w", err)
 	}
@@ -348,7 +348,7 @@ func servedContract(set *module.Set) (*contract.Document, error) {
 }
 
 func printContract(out, errOut io.Writer) int {
-	set, err := module.Load(modules(nil)...)
+	set, err := module.Load(modules(nil, "")...)
 	if err != nil {
 		return fail(errOut, "server: modules", err)
 	}
@@ -410,6 +410,8 @@ func participants(keys *crypt.Service, store tenancy.Participant) []tenancy.Part
 
 // parts are the pieces of the server that serve builds from the configuration, before it listens.
 type parts struct {
+	// authz is the Authorizer as the modules were given it; the server sets it once the door has one.
+	authz *module.LateAuthorizer
 	// pool is the application's database pool, for the parts that check what the database says before they serve.
 	pool    *data.Pool
 	cell    *admin.Cell
@@ -511,7 +513,8 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, err
 	}
-	started, err := set.Start(ctx, module.Deps{Jobs: jobs.RegistryOf(jobReg), Queue: fwd.late.Units(), Clock: clk, Logger: log, Projects: places.Units(), Stations: sp.units, Crypt: keys})
+	askable := &module.LateAuthorizer{}
+	started, err := set.Start(ctx, module.Deps{Jobs: jobs.RegistryOf(jobReg), Queue: fwd.late.Units(), Clock: clk, Logger: log, Projects: places.Units(), Stations: sp.units, Crypt: keys, Authorizer: askable, Organizations: api.CellOrganizations(cell)})
 	if err != nil {
 		return nil, err
 	}
@@ -527,7 +530,7 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 		return nil, err
 	}
 	return &parts{cell: cell, keys: keys, ring: ring, keyRef: crypt.KeyRef(a.keyRef), rec: rec, reg: reg, queue: queue, blob: svc, units: units, set: set,
-		started: started, access: ids, orgs: ops, stations: sp, places: places}, nil
+		started: started, access: ids, orgs: ops, stations: sp, places: places, authz: askable}, nil
 }
 
 // jobRegistry makes the registry of the jobs the queue runs: those of registerJobs and the more the wiring adds.
@@ -640,8 +643,8 @@ func checkedSchema(ctx context.Context, log *slog.Logger, pool *data.Pool, set *
 // configuredModules loads the modules the server serves and gives them the cell's values of their settings, from the command
 // line (-setting module.name=value): a module or a setting the server does not have, or a value its declaration does not take,
 // refuses the start before anything is opened.
-func configuredModules(values map[string]string, disk *git.DiskLink) (*module.Set, error) {
-	set, err := module.Load(modules(disk)...)
+func configuredModules(values map[string]string, disk *git.DiskLink, cloneBase string) (*module.Set, error) {
+	set, err := module.Load(modules(disk, cloneBase)...)
 	if err != nil {
 		return nil, fmt.Errorf("the modules: %w", err)
 	}
@@ -654,7 +657,7 @@ func configuredModules(values map[string]string, disk *git.DiskLink) (*module.Se
 // loadInputs reads what the server is made from before it opens a connection: the modules with the cell's values of their
 // settings, the web application and the blob stores.
 func loadInputs(a serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *site, *blob.Stores, error) {
-	set, err := configuredModules(a.more.settings, a.more.git.disk)
+	set, err := configuredModules(a.more.settings, a.more.git.disk, a.more.git.publicURL)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -708,6 +711,9 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	}
 	ready := append([]api.ReadyCheck{{Name: "stopping", Check: stop.check}}, readyChecks(pool, erase, schema, p)...)
 	authn, authz := w.hooks(p.access)
+	if err = p.authz.Set(authz); err != nil { // the modules ask what the door would answer
+		return err
+	}
 	srv, err := api.NewServer(base, api.Config{
 		Modules: append(p.started.API(), trailModule, p.orgs, p.places), Units: p.units, Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
 		Recorder: p.rec, Crypt: p.keys, Jobs: jobs.QueueOf(p.queue), Web: web, MCP: mcp.New(a.more.mcp.options(mcp.Options{Clock: clk, Origins: []string{a.origin}})),

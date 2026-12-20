@@ -43,7 +43,8 @@ func (q *Queries) CountFlightHoldings(ctx context.Context, orgID uuid.UUID) (Cou
 
 const countOpenFlights = `-- name: CountOpenFlights :one
 SELECT count(*)::bigint AS open FROM (
-    SELECT 1 FROM pipelines.flights WHERE org_id = $1 AND pipeline_id = $2 AND status IN ('queued', 'running') LIMIT $3::int
+    SELECT 1 FROM pipelines.flights WHERE org_id = $1 AND pipeline_id = $2 AND status IN ('queued', 'running')
+        AND NOT (trigger_event IS NOT NULL AND definition_id IS NULL) LIMIT $3::int
 ) AS held
 `
 
@@ -53,12 +54,36 @@ type CountOpenFlightsParams struct {
 	Most       int32
 }
 
-// How many Flights of a pipeline are not final, counted up to most and no further.
+// How many Flights of a pipeline are not final, counted up to most and no further. A Flight a push started that still waits for its
+// definition to be read is not counted: it has not been wanted yet.
 func (q *Queries) CountOpenFlights(ctx context.Context, arg CountOpenFlightsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countOpenFlights, arg.OrgID, arg.PipelineID, arg.Most)
 	var open int64
 	err := row.Scan(&open)
 	return open, err
+}
+
+const countWaitingPushes = `-- name: CountWaitingPushes :one
+SELECT count(*)::bigint AS waiting FROM (
+    SELECT 1 FROM pipelines.flights f JOIN pipelines.pipelines p ON p.org_id = f.org_id AND p.id = f.pipeline_id
+    WHERE f.org_id = $1 AND p.repository_id = $2 AND f.status = 'queued' AND f.trigger_event IS NOT NULL AND f.definition_id IS NULL
+    LIMIT $3::int
+) AS held
+`
+
+type CountWaitingPushesParams struct {
+	OrgID        uuid.UUID
+	RepositoryID *uuid.UUID
+	Most         int32
+}
+
+// How many Flights that pushes to a repository started wait for their definition to be read, in all the pipelines linked to it, counted
+// up to most and no further.
+func (q *Queries) CountWaitingPushes(ctx context.Context, arg CountWaitingPushesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countWaitingPushes, arg.OrgID, arg.RepositoryID, arg.Most)
+	var waiting int64
+	err := row.Scan(&waiting)
+	return waiting, err
 }
 
 const endFlight = `-- name: EndFlight :one
@@ -67,7 +92,7 @@ SET status = $1, wait_reason = NULL, cause = $2, problems = $3::jsonb,
     revision = COALESCE($4, revision), ref_kind = COALESCE($5, ref_kind),
     finished_at = now(), version = version + 1
 WHERE org_id = $6 AND id = $7 AND status IN ('queued', 'running')
-RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems
+RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order
 `
 
 type EndFlightParams struct {
@@ -115,6 +140,12 @@ func (q *Queries) EndFlight(ctx context.Context, arg EndFlightParams) (Pipelines
 		&i.RefKind,
 		&i.Cause,
 		&i.Problems,
+		&i.TriggerEvent,
+		&i.TriggerCommit,
+		&i.TriggerRefKind,
+		&i.TriggerChanged,
+		&i.TriggerPush,
+		&i.TriggerPushOrder,
 	)
 	return i, err
 }
@@ -317,7 +348,7 @@ func (q *Queries) GetDefinition(ctx context.Context, arg GetDefinitionParams) (P
 }
 
 const getFlight = `-- name: GetFlight :one
-SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems FROM pipelines.flights WHERE org_id = $1 AND id = $2
+SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order FROM pipelines.flights WHERE org_id = $1 AND id = $2
 `
 
 type GetFlightParams struct {
@@ -351,12 +382,18 @@ func (q *Queries) GetFlight(ctx context.Context, arg GetFlightParams) (Pipelines
 		&i.RefKind,
 		&i.Cause,
 		&i.Problems,
+		&i.TriggerEvent,
+		&i.TriggerCommit,
+		&i.TriggerRefKind,
+		&i.TriggerChanged,
+		&i.TriggerPush,
+		&i.TriggerPushOrder,
 	)
 	return i, err
 }
 
 const getPipelineByID = `-- name: GetPipelineByID :one
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id FROM pipelines.pipelines WHERE org_id = $1 AND id = $2
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs FROM pipelines.pipelines WHERE org_id = $1 AND id = $2
 `
 
 type GetPipelineByIDParams struct {
@@ -387,6 +424,8 @@ func (q *Queries) GetPipelineByID(ctx context.Context, arg GetPipelineByIDParams
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PoolID,
+		&i.RepositoryID,
+		&i.SecretRefs,
 	)
 	return i, err
 }
@@ -430,7 +469,7 @@ const insertFlight = `-- name: InsertFlight :one
 INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_reason, ref, started_by_kind, started_by, deadline_at, created_at)
 SELECT p.org_id, $1, p.id, $2, 'queued', $3, $4, $5, $6, $7, now()
 FROM pipelines.pipelines p WHERE p.org_id = $8 AND p.id = $9
-RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems
+RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order
 `
 
 type InsertFlightParams struct {
@@ -481,8 +520,41 @@ func (q *Queries) InsertFlight(ctx context.Context, arg InsertFlightParams) (Pip
 		&i.RefKind,
 		&i.Cause,
 		&i.Problems,
+		&i.TriggerEvent,
+		&i.TriggerCommit,
+		&i.TriggerRefKind,
+		&i.TriggerChanged,
+		&i.TriggerPush,
+		&i.TriggerPushOrder,
 	)
 	return i, err
+}
+
+const insertPushSkip = `-- name: InsertPushSkip :execrows
+INSERT INTO pipelines.push_skips (org_id, id, pipeline_id, event_id)
+SELECT p.org_id, $1, p.id, $2 FROM pipelines.pipelines p WHERE p.org_id = $3 AND p.id = $4
+ON CONFLICT (org_id, pipeline_id, event_id) DO NOTHING
+`
+
+type InsertPushSkipParams struct {
+	ID         uuid.UUID
+	EventID    uuid.UUID
+	OrgID      uuid.UUID
+	PipelineID uuid.UUID
+}
+
+// Keeps that a push started no Flight of a pipeline; no row changes when it was kept before, or when there is no such pipeline.
+func (q *Queries) InsertPushSkip(ctx context.Context, arg InsertPushSkipParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertPushSkip,
+		arg.ID,
+		arg.EventID,
+		arg.OrgID,
+		arg.PipelineID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const insertStepAttempt = `-- name: InsertStepAttempt :one
@@ -532,6 +604,86 @@ func (q *Queries) InsertStepAttempt(ctx context.Context, arg InsertStepAttemptPa
 		&i.CreatedAt,
 		&i.StartedAt,
 		&i.FinishedAt,
+	)
+	return i, err
+}
+
+const insertTriggeredFlight = `-- name: InsertTriggeredFlight :one
+INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_reason, ref, ref_kind, started_by_kind, started_by, deadline_at, created_at,
+    trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order)
+SELECT p.org_id, $1, p.id, $2, 'queued', $3, $4, $5::text, $6, $7, $8, now(),
+    $9, $10, $5::text, $11::text[], $12, $13
+FROM pipelines.pipelines p WHERE p.org_id = $14 AND p.id = $15
+RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order
+`
+
+type InsertTriggeredFlightParams struct {
+	ID               uuid.UUID
+	Number           int64
+	WaitReason       *string
+	Ref              string
+	TriggerRefKind   string
+	StartedByKind    string
+	StartedBy        uuid.UUID
+	DeadlineAt       time.Time
+	TriggerEvent     *uuid.UUID
+	TriggerCommit    *string
+	TriggerChanged   []string
+	TriggerPush      *uuid.UUID
+	TriggerPushOrder pgtype.Int8
+	OrgID            uuid.UUID
+	PipelineID       uuid.UUID
+}
+
+// A new Flight that a push started, queued and waiting for its definition, with what the push told: the event, the commit, the kind of
+// the ref and the changed paths (null when unknown). No row when there is no such pipeline; the one event starts one Flight of a pipeline.
+func (q *Queries) InsertTriggeredFlight(ctx context.Context, arg InsertTriggeredFlightParams) (PipelinesFlight, error) {
+	row := q.db.QueryRow(ctx, insertTriggeredFlight,
+		arg.ID,
+		arg.Number,
+		arg.WaitReason,
+		arg.Ref,
+		arg.TriggerRefKind,
+		arg.StartedByKind,
+		arg.StartedBy,
+		arg.DeadlineAt,
+		arg.TriggerEvent,
+		arg.TriggerCommit,
+		arg.TriggerChanged,
+		arg.TriggerPush,
+		arg.TriggerPushOrder,
+		arg.OrgID,
+		arg.PipelineID,
+	)
+	var i PipelinesFlight
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.PipelineID,
+		&i.Number,
+		&i.Status,
+		&i.WaitReason,
+		&i.Ref,
+		&i.Revision,
+		&i.DefinitionID,
+		&i.StartedByKind,
+		&i.StartedBy,
+		&i.IsCancelRequested,
+		&i.CancelReason,
+		&i.DeadlineAt,
+		&i.Version,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.RefKind,
+		&i.Cause,
+		&i.Problems,
+		&i.TriggerEvent,
+		&i.TriggerCommit,
+		&i.TriggerRefKind,
+		&i.TriggerChanged,
+		&i.TriggerPush,
+		&i.TriggerPushOrder,
 	)
 	return i, err
 }
@@ -678,25 +830,29 @@ func (q *Queries) ListFlightSteps(ctx context.Context, arg ListFlightStepsParams
 }
 
 const listFlights = `-- name: ListFlights :many
-SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems FROM pipelines.flights
+SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order FROM pipelines.flights
 WHERE org_id = $1 AND pipeline_id = $2 AND number < $3::bigint
+  AND ($4::bool OR cause IS NULL OR cause NOT IN ('not_triggered', 'superseded'))
 ORDER BY number DESC
-LIMIT $4::int
+LIMIT $5::int
 `
 
 type ListFlightsParams struct {
-	OrgID      uuid.UUID
-	PipelineID uuid.UUID
-	Before     int64
-	PageSize   int32
+	OrgID          uuid.UUID
+	PipelineID     uuid.UUID
+	Before         int64
+	IncludeSkipped bool
+	PageSize       int32
 }
 
 // A page of the Flights of a pipeline, newest first, those with a number below the last one seen (the largest number for the first page).
+// A Flight a push started and the definition did not want (not_triggered), or a newer push replaced (superseded), is left out unless asked for.
 func (q *Queries) ListFlights(ctx context.Context, arg ListFlightsParams) ([]PipelinesFlight, error) {
 	rows, err := q.db.Query(ctx, listFlights,
 		arg.OrgID,
 		arg.PipelineID,
 		arg.Before,
+		arg.IncludeSkipped,
 		arg.PageSize,
 	)
 	if err != nil {
@@ -728,6 +884,67 @@ func (q *Queries) ListFlights(ctx context.Context, arg ListFlightsParams) ([]Pip
 			&i.RefKind,
 			&i.Cause,
 			&i.Problems,
+			&i.TriggerEvent,
+			&i.TriggerCommit,
+			&i.TriggerRefKind,
+			&i.TriggerChanged,
+			&i.TriggerPush,
+			&i.TriggerPushOrder,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const livePipelinesOfRepository = `-- name: LivePipelinesOfRepository :many
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs FROM pipelines.pipelines
+WHERE org_id = $1 AND repository_id = $2 AND state = 'live' AND NOT is_archived
+ORDER BY created_at, id
+LIMIT $3::int
+`
+
+type LivePipelinesOfRepositoryParams struct {
+	OrgID        uuid.UUID
+	RepositoryID *uuid.UUID
+	Most         int32
+}
+
+// The live, unarchived pipelines linked to a hosted repository, oldest first, at most most of them.
+func (q *Queries) LivePipelinesOfRepository(ctx context.Context, arg LivePipelinesOfRepositoryParams) ([]PipelinesPipeline, error) {
+	rows, err := q.db.Query(ctx, livePipelinesOfRepository, arg.OrgID, arg.RepositoryID, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PipelinesPipeline{}
+	for rows.Next() {
+		var i PipelinesPipeline
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.Name,
+			&i.NameKey,
+			&i.RepositoryUrl,
+			&i.CredentialStore,
+			&i.CredentialKey,
+			&i.CredentialField,
+			&i.DefaultBranch,
+			&i.DefinitionPath,
+			&i.Settings,
+			&i.IsArchived,
+			&i.State,
+			&i.Version,
+			&i.TrashedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.PoolID,
+			&i.RepositoryID,
+			&i.SecretRefs,
 		); err != nil {
 			return nil, err
 		}
@@ -740,7 +957,7 @@ func (q *Queries) ListFlights(ctx context.Context, arg ListFlightsParams) ([]Pip
 }
 
 const lockFlight = `-- name: LockFlight :one
-SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems FROM pipelines.flights WHERE org_id = $1 AND id = $2 FOR UPDATE
+SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order FROM pipelines.flights WHERE org_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LockFlightParams struct {
@@ -774,12 +991,18 @@ func (q *Queries) LockFlight(ctx context.Context, arg LockFlightParams) (Pipelin
 		&i.RefKind,
 		&i.Cause,
 		&i.Problems,
+		&i.TriggerEvent,
+		&i.TriggerCommit,
+		&i.TriggerRefKind,
+		&i.TriggerChanged,
+		&i.TriggerPush,
+		&i.TriggerPushOrder,
 	)
 	return i, err
 }
 
 const lockLiveShared = `-- name: LockLiveShared :one
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'live' FOR SHARE
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'live' FOR SHARE
 `
 
 type LockLiveSharedParams struct {
@@ -811,15 +1034,85 @@ func (q *Queries) LockLiveShared(ctx context.Context, arg LockLiveSharedParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PoolID,
+		&i.RepositoryID,
+		&i.SecretRefs,
 	)
 	return i, err
+}
+
+const lockWaitingPushes = `-- name: LockWaitingPushes :many
+SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order FROM pipelines.flights
+WHERE org_id = $1 AND pipeline_id = $2 AND ref = $3 AND trigger_ref_kind = $4::text
+    AND status = 'queued' AND trigger_event IS NOT NULL AND definition_id IS NULL
+FOR UPDATE
+`
+
+type LockWaitingPushesParams struct {
+	OrgID          uuid.UUID
+	PipelineID     uuid.UUID
+	Ref            string
+	TriggerRefKind string
+}
+
+// The Flights of a pipeline that a push to the same ref started and that still wait for their definition, locked: a newer push replaces them.
+func (q *Queries) LockWaitingPushes(ctx context.Context, arg LockWaitingPushesParams) ([]PipelinesFlight, error) {
+	rows, err := q.db.Query(ctx, lockWaitingPushes,
+		arg.OrgID,
+		arg.PipelineID,
+		arg.Ref,
+		arg.TriggerRefKind,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PipelinesFlight{}
+	for rows.Next() {
+		var i PipelinesFlight
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.PipelineID,
+			&i.Number,
+			&i.Status,
+			&i.WaitReason,
+			&i.Ref,
+			&i.Revision,
+			&i.DefinitionID,
+			&i.StartedByKind,
+			&i.StartedBy,
+			&i.IsCancelRequested,
+			&i.CancelReason,
+			&i.DeadlineAt,
+			&i.Version,
+			&i.CreatedAt,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.RefKind,
+			&i.Cause,
+			&i.Problems,
+			&i.TriggerEvent,
+			&i.TriggerCommit,
+			&i.TriggerRefKind,
+			&i.TriggerChanged,
+			&i.TriggerPush,
+			&i.TriggerPushOrder,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const planFlight = `-- name: PlanFlight :one
 UPDATE pipelines.flights
 SET revision = $1, ref_kind = $2, definition_id = $3, wait_reason = $4, version = version + 1
 WHERE org_id = $5 AND id = $6 AND status = 'queued'
-RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems
+RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order
 `
 
 type PlanFlightParams struct {
@@ -865,6 +1158,12 @@ func (q *Queries) PlanFlight(ctx context.Context, arg PlanFlightParams) (Pipelin
 		&i.RefKind,
 		&i.Cause,
 		&i.Problems,
+		&i.TriggerEvent,
+		&i.TriggerCommit,
+		&i.TriggerRefKind,
+		&i.TriggerChanged,
+		&i.TriggerPush,
+		&i.TriggerPushOrder,
 	)
 	return i, err
 }
@@ -949,7 +1248,7 @@ func (q *Queries) SkipStepAttempt(ctx context.Context, arg SkipStepAttemptParams
 const startFlight = `-- name: StartFlight :one
 UPDATE pipelines.flights SET status = 'running', wait_reason = NULL, started_at = now(), version = version + 1
 WHERE org_id = $1 AND id = $2 AND status = 'queued'
-RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems
+RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order
 `
 
 type StartFlightParams struct {
@@ -983,6 +1282,12 @@ func (q *Queries) StartFlight(ctx context.Context, arg StartFlightParams) (Pipel
 		&i.RefKind,
 		&i.Cause,
 		&i.Problems,
+		&i.TriggerEvent,
+		&i.TriggerCommit,
+		&i.TriggerRefKind,
+		&i.TriggerChanged,
+		&i.TriggerPush,
+		&i.TriggerPushOrder,
 	)
 	return i, err
 }
@@ -1046,4 +1351,22 @@ func (q *Queries) TakeFlightNumber(ctx context.Context, arg TakeFlightNumberPara
 	var number int64
 	err := row.Scan(&number)
 	return number, err
+}
+
+const triggeredFlight = `-- name: TriggeredFlight :one
+SELECT id FROM pipelines.flights WHERE org_id = $1 AND pipeline_id = $2 AND trigger_event = $3
+`
+
+type TriggeredFlightParams struct {
+	OrgID        uuid.UUID
+	PipelineID   uuid.UUID
+	TriggerEvent *uuid.UUID
+}
+
+// The Flight a push event started in a pipeline, when it did.
+func (q *Queries) TriggeredFlight(ctx context.Context, arg TriggeredFlightParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, triggeredFlight, arg.OrgID, arg.PipelineID, arg.TriggerEvent)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
