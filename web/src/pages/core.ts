@@ -1,39 +1,75 @@
+import { membersAddress, trailAddress } from "../access/memberSession.ts";
 import { definePages } from "../app/define.ts";
-import { About } from "./About.tsx";
-import { Explorer } from "./explorer/Explorer.tsx";
-import { OperationPage } from "./explorer/OperationPage.tsx";
+import {
+  LazyAbout,
+  LazyExplorer,
+  LazyInstallationTrail,
+  LazyOperationPage,
+  LazyOperatorAccount,
+  LazyOperatorOrganization,
+  LazyOrganizationTrail,
+} from "../app/lazyPages.tsx";
+import { pipelineListPages, pipelineSamplePages } from "../pipelines/pages.ts";
+import { projectSamplePages } from "../projects/pages.ts";
+import { repositoryListPages, repositorySamplePages } from "../repositories/pages.ts";
 import { Home } from "./Home.tsx";
 import { Join } from "./Join.tsx";
+import { DeployKeys } from "./keys/DeployKeys.tsx";
+import { SshKeys } from "./keys/SshKeys.tsx";
+import { learnListPages, learnSamplePages } from "./learn/pages.ts";
 import { OrganizationSignIn } from "./OrganizationSignIn.tsx";
-import { Account } from "./operator/Account.tsx";
 import { CreateOrganization } from "./operator/NewOrganization.tsx";
-import { Organization } from "./operator/Organization.tsx";
 import { Organizations } from "./operator/Organizations.tsx";
-import { Trail as InstallationTrail } from "./operator/Trail.tsx";
 import { Account as MemberAccount } from "./organization/Account.tsx";
 import { Members } from "./organization/Members.tsx";
 import { Open } from "./organization/Open.tsx";
-import { Trail } from "./organization/Trail.tsx";
 import { Recover } from "./Recover.tsx";
+import { Settings } from "./Settings.tsx";
 import { Setup } from "./Setup.tsx";
 import { SignIn } from "./SignIn.tsx";
 
-/** The pages of the application. */
+/** The pages of the application. The Projects pages are in it only when the build shows sample data: no operation of the server
+ * gives their content yet. */
 export const pages = definePages([
   { path: "/", title: "Home", component: Home, nav: { label: "Home", icon: "home", order: 10 } },
-  {
-    path: "/installation",
-    title: "This installation",
-    component: About,
-    nav: { label: "This installation", icon: "info", order: 20 },
-  },
+  // The test of the flag is written out in each place, not called, so that a build without it can see the sample pages are never
+  // there and leaves them, and what only they use (the editor, the YAML reader), out of the bundle.
+  ...(import.meta.env.VITE_SAMPLE_DATA === "1" ? projectSamplePages : []),
+  ...repositoryListPages,
+  ...(import.meta.env.VITE_SAMPLE_DATA === "1" ? repositorySamplePages : []),
+  ...pipelineListPages,
+  ...(import.meta.env.VITE_SAMPLE_DATA === "1" ? pipelineSamplePages : []),
+  ...learnListPages,
+  ...(import.meta.env.VITE_SAMPLE_DATA === "1" ? learnSamplePages : []),
   {
     path: "/api-explorer",
     title: "API explorer",
-    component: Explorer,
-    nav: { label: "API explorer", icon: "code", order: 30 },
+    component: LazyExplorer,
+    nav: { label: "API", icon: "code", order: 60 },
   },
-  { path: "/api-explorer/:operation", title: "API operation", component: OperationPage },
+  {
+    path: "/api-explorer/:operation",
+    title: "API operation",
+    component: LazyOperationPage,
+  },
+  {
+    path: "/settings",
+    title: "Settings",
+    component: Settings,
+    nav: { label: "Settings", icon: "gear", order: 90, below: true },
+  },
+  {
+    path: "/installation",
+    title: "This installation",
+    component: LazyAbout,
+    settings: {
+      section: "installation",
+      label: "This installation",
+      icon: "info",
+      description: "What this server offers, from the contract it serves.",
+      order: 10,
+    },
+  },
   { path: "/sign-in", title: "Sign in", component: SignIn },
   { path: "/setup", title: "Set up with a host code", component: Setup },
   { path: "/organization/sign-in", title: "Sign in to an Organization", component: OrganizationSignIn },
@@ -44,7 +80,13 @@ export const pages = definePages([
     title: "Organizations",
     component: Organizations,
     access: "operator",
-    nav: { label: "Organizations", icon: "building", order: 10, section: "operator" },
+    settings: {
+      section: "installation",
+      label: "Organizations",
+      icon: "building",
+      description: "Make an Organization, and suspend, resume or delete one.",
+      order: 20,
+    },
   },
   {
     path: "/operator/organizations/new",
@@ -52,29 +94,104 @@ export const pages = definePages([
     component: CreateOrganization,
     access: "operator",
   },
-  { path: "/operator/organizations/:id", title: "Organization", component: Organization, access: "operator" },
+  {
+    path: "/operator/organizations/:id",
+    title: "Organization",
+    component: LazyOperatorOrganization,
+    access: "operator",
+  },
   {
     path: "/operator/trail",
     title: "Installation trail",
-    component: InstallationTrail,
+    component: LazyInstallationTrail,
     access: "operator",
-    nav: { label: "Installation trail", icon: "trail", order: 15, section: "operator" },
+    settings: {
+      section: "installation",
+      label: "Installation trail",
+      icon: "trail",
+      description: "What the operator and the servers did, in order.",
+      order: 30,
+    },
   },
   {
     path: "/operator/account",
     title: "Your account",
-    component: Account,
+    component: LazyOperatorAccount,
     access: "operator",
-    nav: { label: "Your operator account", icon: "key", order: 20, section: "operator" },
+    settings: {
+      section: "installation",
+      label: "Your operator account",
+      icon: "key",
+      description: "Your passkeys and the places you are signed in as the operator.",
+      order: 40,
+    },
   },
   { path: "/organization", title: "Open your Organization", component: Open, access: "member" },
-  { path: "/o/:slug/members", title: "Members", component: Members, access: "member" },
-  { path: "/o/:slug/trail", title: "Audit trail", component: Trail, access: "member" },
+  {
+    path: "/o/:slug/members",
+    title: "Members",
+    component: Members,
+    access: "member",
+    settings: {
+      section: "organization",
+      label: "Members",
+      icon: "people",
+      description: "Who belongs to the Organization, and who is an Owner.",
+      order: 10,
+      address: membersAddress,
+    },
+  },
+  {
+    path: "/o/:slug/trail",
+    title: "Audit trail",
+    component: LazyOrganizationTrail,
+    access: "member",
+    settings: {
+      section: "organization",
+      label: "Audit trail",
+      icon: "trail",
+      description: "What happened in the Organization, who did it and when.",
+      order: 20,
+      address: trailAddress,
+    },
+  },
+  {
+    path: "/account/ssh-keys",
+    title: "SSH keys",
+    component: SshKeys,
+    access: "member",
+    settings: {
+      section: "organization",
+      label: "SSH keys",
+      icon: "key",
+      description: "The keys you push and pull with over SSH.",
+      order: 31,
+    },
+  },
+  {
+    path: "/deploy-keys",
+    title: "Deploy keys",
+    component: DeployKeys,
+    access: "member",
+    settings: {
+      section: "organization",
+      label: "Deploy keys",
+      icon: "link",
+      description: "Keys for programs that clone named repositories, read only by default.",
+      order: 21,
+    },
+  },
   {
     path: "/account",
     title: "Your account",
     component: MemberAccount,
     access: "member",
-    nav: { label: "Your account in the Organization", icon: "key", order: 20, section: "organization" },
+    settings: {
+      section: "organization",
+      label: "Your account",
+      icon: "key",
+      description: "Your passkeys, your SSH keys and the places you are signed in.",
+      order: 30,
+    },
   },
 ]);

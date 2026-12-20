@@ -1,0 +1,1 @@
+export const x = <Card span={7} title="x" />;

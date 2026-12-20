@@ -1140,7 +1140,7 @@ export interface Schemas {
     readonly attempts: number;
     /** When the mirror was made. */
     readonly created_at: string;
-    readonly credential: Schemas["GitMirrorCredential"];
+    readonly credential_ref: Schemas["GitMirrorCredential"];
     /** Whether the mirror pushes. */
     readonly enabled: boolean;
     /** The id of the push mirror. */
@@ -1198,7 +1198,7 @@ export interface Schemas {
     readonly allow_internal?: boolean;
     /** The attempt of the item. */
     readonly attempt: number;
-    readonly credential: Schemas["GitMirrorCredential"];
+    readonly credential_ref: Schemas["GitMirrorCredential"];
     /** The id of the push mirror. */
     readonly mirror: string;
     /** Whether this push takes away the refs under the prefixes that the source no longer has. False on the first push of a mirror. */
@@ -1216,12 +1216,12 @@ export interface Schemas {
   };
   /** How the push ended. */
   readonly GitMirrorPushResult: {
-    /** A short result code; a message of the target is never given here. */
-    readonly code: string;
     /** The fence of the claim. */
     readonly fence: number;
     /** succeeded or failed. */
     readonly outcome: "succeeded" | "failed";
+    /** A short result code; a message of the target is never given here. */
+    readonly result: string;
   };
   /** The answer of a removal. */
   readonly GitMirrorRemoved: {
@@ -1232,7 +1232,7 @@ export interface Schemas {
   readonly GitMirrorSettings: {
     /** Lets the address be a name inside a network (a name with no dot, or ending in .internal, .local or .svc) or a private address. It is refused unless this is true, which needs a passkey asserted in the last five minutes (a request without one is answered step_up_required), and the Station that pushes must allow the host too (its --mirror-allow-host). Loopback and link-local addresses are always refused. False when left out. */
     readonly allow_internal?: boolean;
-    readonly credential: Schemas["GitMirrorCredential"];
+    readonly credential_ref: Schemas["GitMirrorCredential"];
     /** Whether the mirror pushes. True when left out. */
     readonly enabled?: boolean;
     /** Push the mirror again this many seconds after its last push, whether or not anything was pushed to the repository: none, or from 60 seconds to 30 days. None when left out. */

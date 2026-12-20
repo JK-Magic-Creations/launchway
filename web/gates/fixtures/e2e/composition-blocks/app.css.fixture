@@ -1,0 +1,12 @@
+main {
+  padding: 0 40px;
+}
+
+#focal {
+  width: 66%;
+}
+
+.c {
+  width: 30%;
+  height: 30px;
+}

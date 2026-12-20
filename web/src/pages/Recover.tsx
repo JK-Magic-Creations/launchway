@@ -7,7 +7,7 @@ import { useCeremony } from "../access/useCeremony.ts";
 import { Button } from "../kit/Button.tsx";
 import { Icon } from "../kit/Icon.tsx";
 import { Link, navigate } from "../kit/Link.tsx";
-import { PageHeader } from "../kit/PageHeader.tsx";
+import { Page } from "../kit/layout.tsx";
 import { type Secret, SecretField } from "../kit/SecretField.tsx";
 import { PasskeyError, passkeysAvailable } from "../webauthn/passkeys.ts";
 
@@ -93,10 +93,10 @@ export function Recover() {
 
   const at = ceremony.stopped?.at;
   return (
-    <div className="auth">
+    <div className="auth" data-kit="focal" data-focal="" data-weight="focal">
       <div className="auth-head">
         <Icon name="logo" large={true} />
-        <PageHeader
+        <Page
           title="Recover access with a host code"
           lead="Lost every passkey? Paste the recovery code printed for you on the server's host."
         />

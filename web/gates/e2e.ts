@@ -21,11 +21,14 @@
 import { generateKeyPairSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { type Browser, chromium, type Locator, type Page } from "playwright-core";
+import type { Browser, Locator, Page } from "playwright-core";
 import { parse } from "yaml";
 import { bundle } from "./bundle.ts";
 import { contractPath, fixture, gate, scratch } from "./lib.ts";
+import { compare, type Snapshot } from "./layout.ts";
+import { coverage, differences, judge, keyboard, launch, open, overBudget, seen } from "./pagecheck.ts";
 import { type Scenario, serve } from "./serve.ts";
+import { walkPages } from "./walk.ts";
 
 const axeSource = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const wcag = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -118,10 +121,17 @@ async function inspect(browser: Browser, origin: string, start: readonly string[
   return { findings, seen };
 }
 
-async function opened(browser: Browser, origin: string, path: string): Promise<{ page: Page; w: Watch }> {
+// opened opens a page in a browser of its own. expected are the addresses whose failing answer the scenario asked for: a browser with no
+// session is told so by the two questions the application asks first, who is signed in as the operator and as a person.
+async function opened(
+  browser: Browser,
+  origin: string,
+  path: string,
+  expected: readonly string[] = [],
+): Promise<{ page: Page; w: Watch }> {
   const context = await browser.newContext();
   const page = await context.newPage();
-  const w: Watch = { findings: [], expected: ["/v1/ready"] };
+  const w: Watch = { findings: [], expected: ["/v1/ready", ...expected] };
   watch(page, origin, w);
   await page.goto(origin + path);
   await settle(page);
@@ -133,9 +143,9 @@ async function text(page: Page, selector: string): Promise<string> {
 }
 
 // behavior checks what the shell does, beyond what every page must not do.
-async function behavior(browser: Browser, origin: string): Promise<string[]> {
+async function behavior(browser: Browser, origin: string, expected: readonly string[] = []): Promise<string[]> {
   const out: string[] = [];
-  const { page, w } = await opened(browser, origin, "/");
+  const { page, w } = await opened(browser, origin, "/", expected);
   if (!(await text(page, ".summary")).includes("running and ready")) {
     out.push("Home does not say the server is running and ready");
   }
@@ -147,15 +157,19 @@ async function behavior(browser: Browser, origin: string): Promise<string[]> {
   if ((await page.evaluate(() => document.activeElement?.tagName)) !== "MAIN") {
     out.push("the skip link does not move the focus to the content");
   }
-  await page.getByRole("link", { name: "This installation" }).first().click();
-  await page.waitForURL(`${origin}/installation`);
+  await page.getByRole("link", { name: "API" }).first().click();
+  await page.waitForURL(`${origin}/api-explorer`);
+  // The explorer is loaded when first opened: its heading is awaited, and the focus is judged once it is there.
+  await page.getByRole("heading", { level: 1, name: "API explorer" }).waitFor();
   await settle(page);
   if ((await page.evaluate(() => document.activeElement?.tagName)) !== "H1") {
     out.push("after a move to another page the focus is not on its heading");
   }
-  if (!(await page.title()).startsWith("This installation")) {
+  if (!(await page.title()).startsWith("API explorer")) {
     out.push("the tab's title does not follow the page");
   }
+  await page.goto(`${origin}/installation`);
+  await settle(page);
   if ((await page.locator("tbody tr").count()) === 0) {
     out.push("This installation lists no operation of the contract");
   }
@@ -164,7 +178,7 @@ async function behavior(browser: Browser, origin: string): Promise<string[]> {
     out.push("a filter that matches nothing does not say so");
   }
   out.push(...w.findings);
-  const unknown = await opened(browser, origin, "/no/such/page");
+  const unknown = await opened(browser, origin, "/no/such/page", expected);
   if ((await text(unknown.page, "h1")) !== "Page not found") {
     out.push("an unknown address does not show the page for it");
   }
@@ -172,12 +186,23 @@ async function behavior(browser: Browser, origin: string): Promise<string[]> {
   return out;
 }
 
+// signedOutBehavior runs the checks of the shell as a browser with no session: its Home is the state of the server.
+async function signedOutBehavior(browser: Browser, server: Awaited<ReturnType<typeof serve>>): Promise<string[]> {
+  server.answer(nobody);
+  try {
+    return await behavior(browser, server.url, [me, memberMe]);
+  } finally {
+    server.answer({});
+  }
+}
+
 // notReady checks a refused request: the server answers readiness with its 503 example.
 async function notReady(browser: Browser, dist: string): Promise<string[]> {
-  const server = await serve(dist, { getReadiness: 503 } satisfies Scenario);
+  // A browser with no session: its Home is the state of the server.
+  const server = await serve(dist, { ...nobody, getReadiness: 503 } satisfies Scenario);
   try {
     const out: string[] = [];
-    const { page, w } = await opened(browser, server.url, "/");
+    const { page, w } = await opened(browser, server.url, "/", [me, memberMe]);
     if (!(await text(page, ".summary")).includes("not ready")) {
       out.push("Home does not say the server is not ready when readiness answers 503");
     }
@@ -188,22 +213,6 @@ async function notReady(browser: Browser, dist: string): Promise<string[]> {
     return out;
   } finally {
     await server.close();
-  }
-}
-
-async function launch(args: readonly string[] = [], channel?: string): Promise<Browser> {
-  const executablePath = process.env.WEB_CHROME;
-  try {
-    return await chromium.launch(
-      executablePath === undefined
-        ? { args: [...args], ...(channel === undefined ? {} : { channel }) }
-        : { executablePath, args: [...args] },
-    );
-  } catch (err) {
-    console.error(
-      `web-e2e: no browser could be started (${String(err).split("\n")[0]}). Set WEB_CHROME to a Chromium or Chrome, or provide the browser of playwright-core ${createRequire(import.meta.url)("playwright-core/package.json").version}; this gate downloads nothing.`,
-    );
-    process.exit(1);
   }
 }
 
@@ -343,6 +352,11 @@ async function arrives(page: Page, origin: string, address: string, out: string[
 
 async function press(page: Page, name: string | RegExp): Promise<void> {
   await page.getByRole("button", { name }).first().click();
+}
+
+// submit presses the button of a form by its exact name: the top bar's search button is named "Search or jump to…", and it comes first.
+async function submit(page: Page, name: string): Promise<void> {
+  await page.getByRole("button", { name, exact: true }).click();
 }
 
 const signedOut: Scenario = { getOperatorMe: "unauthenticated" };
@@ -821,7 +835,7 @@ function trailFlows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
         if (!(await page.getByRole("combobox", { name: "Kind" }).isDisabled())) {
           out.push("leaves the kind on while the actor is typed");
         }
-        await press(page, "Search");
+        await submit(page, "Search");
         await arrives(page, origin, `/o/acme/trail?actor=${ex.actor}`, out);
         await sees(page.locator("h2:focus", { hasText: "Entries" }), "the focus on the results after the search", out);
         const sealed = page.getByRole("listitem").filter({ hasText: "api.call" });
@@ -833,7 +847,7 @@ function trailFlows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
         await arrives(page, origin, "/o/acme/trail", out);
         await sees(page.locator("h2:focus", { hasText: "Entries" }), "the focus on the results once cleared", out);
         await page.getByRole("combobox", { name: "Kind" }).selectOption("api.denied_count");
-        await press(page, "Search");
+        await submit(page, "Search");
         await arrives(page, origin, "/o/acme/trail?kind=api.denied_count", out);
         await sees(page.getByRole("alert").filter({ hasText: "This search is not ready yet" }), "why", out);
       },
@@ -1286,7 +1300,64 @@ async function fixturePage(browser: Browser, name: string): Promise<string[]> {
   }
 }
 
+// compositionOf opens a fixture page at 1440 x 900 and judges its first screen with the focal element it names.
+async function compositionOf(
+  browser: Browser,
+  name: string,
+  focal: string,
+  action: string | null = null,
+): Promise<string[]> {
+  const server = await serve(fixture(name));
+  try {
+    const o = await open(browser, server.url, "/", { width: 1440, height: 900, scheme: "light" });
+    const first = await seen(o.page, focal, action);
+    await o.close();
+    return judge(name, first, focal, action);
+  } finally {
+    await server.close();
+  }
+}
+
+async function keyboardOf(browser: Browser, name: string): Promise<string[]> {
+  const server = await serve(fixture(name));
+  try {
+    const o = await open(browser, server.url, "/", { width: 1440, height: 900, scheme: "light" });
+    const found = await keyboard(o.page, name);
+    await o.close();
+    return found;
+  } finally {
+    await server.close();
+  }
+}
+
+const sampleBlock = (cols: string, x: number): Snapshot => ({
+  viewport: [1440, 900],
+  entries: [
+    {
+      id: "card:My recent runs",
+      kind: "card",
+      box: [x, 0, 100, 100],
+      cols,
+      weight: "supporting",
+      level: 2,
+      size: "fs-small",
+      ink: "ink-2 on sheet",
+      contrast: 7,
+    },
+  ],
+});
+
 const browser = await launch();
+if (process.env.WEB_LAYOUTS === "update") {
+  // The one command that replaces the layouts after a change that was meant: `WEB_LAYOUTS=update sh scripts/web/gate.sh e2e`.
+  // It draws every page, writes web/gates/layouts/*.json and runs nothing else; the change is reviewed as a diff of those files.
+  const found = await walkPages(browser, { update: true });
+  await browser.close();
+  console.log(
+    `web-e2e: the layouts are replaced; ${found.length} other finding(s) of the pages:\n  ${found.join("\n  ")}`,
+  );
+  process.exit(0);
+}
 try {
   await gate(
     "web-e2e",
@@ -1312,6 +1383,71 @@ try {
         want: /another origin|Content Security Policy/,
       },
       { name: "a clean page", findings: () => fixturePage(browser, "e2e/clean"), want: null },
+      {
+        name: "a block that moved to other columns",
+        findings: () => compare("Home", sampleBlock("9-12", 900), sampleBlock("7-12", 700)),
+        want: /Home: card 'My recent runs' moved from column 9-12 to 7-12/,
+      },
+      {
+        name: "a layout that is the same, to the grid",
+        findings: () => compare("Home", sampleBlock("9-12", 900), sampleBlock("9-12", 904)),
+        want: null,
+      },
+      {
+        name: "a focal element off the thirds lines and below the top two thirds",
+        findings: () => compositionOf(browser, "e2e/composition-off", "#far"),
+        want: /not on a thirds line/,
+      },
+      {
+        name: "a second element with the weight of the focal one",
+        findings: () => compositionOf(browser, "e2e/composition-two", "#one"),
+        want: /2 elements of the first screen have focal weight/,
+      },
+      {
+        name: "a primary action that is not in the top right third",
+        findings: () => compositionOf(browser, "e2e/composition-action", "#focal", "#act"),
+        want: /the primary action #act is not in the top right third/,
+      },
+      {
+        name: "a first screen of more than seven blocks",
+        findings: () => compositionOf(browser, "e2e/composition-blocks", "#focal"),
+        want: /holds 9 blocks, more than 7/,
+      },
+      {
+        name: "a focal element that is not on the first screen",
+        findings: () => compositionOf(browser, "e2e/composition-hidden", "#focal"),
+        want: /not fully visible without scrolling/,
+      },
+      {
+        name: "a control the keyboard cannot reach",
+        findings: () => keyboardOf(browser, "e2e/keyboard-unreachable"),
+        want: /cannot be reached by keyboard/,
+      },
+      {
+        name: "a keyboard order that goes back up the page",
+        findings: () => keyboardOf(browser, "e2e/keyboard-back"),
+        want: /the keyboard goes back up the page/,
+      },
+      {
+        name: "a page with no baseline",
+        findings: () => differences("/new", undefined, {}),
+        want: /it has no baseline/,
+      },
+      {
+        name: "a routed page the browser gate does not walk",
+        findings: () => coverage(["/"], ["/", "/new"]),
+        want: /\/new: a routed page that the browser gate does not walk/,
+      },
+      {
+        name: "a control with a tabindex above zero",
+        findings: () => keyboardOf(browser, "e2e/keyboard-tabindex"),
+        want: /tabindex above zero/,
+      },
+      {
+        name: "a page that makes more requests than its budget",
+        findings: () => overBudget("/ at 1440x900", "/", 41, { default: 40, pages: {} }),
+        want: /41 requests while it opened, over its budget of 40/,
+      },
       {
         name: "a scenario the contract does not declare",
         findings: refusedScenario,
@@ -1386,7 +1522,17 @@ try {
       const built = await bundle(scratch("e2e-dist"));
       const server = await serve(built.dist);
       try {
-        const walked = await inspect(browser, server.url, ["/", "/no/such/page", "/o/acme/members"]);
+        const walked = await inspect(browser, server.url, [
+          "/",
+          "/no/such/page",
+          "/o/acme/members",
+          "/repositories",
+          "/pipelines",
+          "/learn",
+          "/settings",
+          "/account/ssh-keys",
+          "/deploy-keys",
+        ]);
         console.log(`web-e2e: walked ${[...walked.seen].join(", ")} in ${views.length} views each`);
         server.answer(nobody);
         const out = await inspect(
@@ -1400,9 +1546,10 @@ try {
         return [
           ...walked.findings,
           ...out.findings.map((f) => `signed out: ${f}`),
-          ...(await behavior(browser, server.url)),
+          ...(await signedOutBehavior(browser, server)),
           ...(await notReady(browser, built.dist)),
           ...(await ceremonies(built.dist)),
+          ...(await walkPages(browser, { update: false })),
           ...server.refused.map((r) => `the test server refused a request: ${r}`),
         ];
       } finally {

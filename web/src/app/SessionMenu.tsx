@@ -116,12 +116,7 @@ export function SessionMenu({ path }: { readonly path: string }) {
           </p>
           <SignOut who={["operator"]} label={asMember ? "Sign out as the operator" : "Sign out"} />
         </div>
-      ) : (
-        <Link to="/sign-in" current={path === "/sign-in"}>
-          <Icon name="user" />
-          <span>Sign in</span>
-        </Link>
-      )}
+      ) : null}
       {asMember ? (
         <div className="side-identity">
           <p className="side-who">
@@ -132,7 +127,14 @@ export function SessionMenu({ path }: { readonly path: string }) {
           </p>
           <SignOut who={["member"]} label={asOperator ? `Sign out of ${slug ?? "the Organization"}` : "Sign out"} />
         </div>
-      ) : (
+      ) : null}
+      {asOperator ? null : (
+        <Link to="/sign-in" current={path === "/sign-in"}>
+          <Icon name="user" />
+          <span>Sign in</span>
+        </Link>
+      )}
+      {asMember ? null : (
         <Link to="/organization/sign-in" current={path === "/organization/sign-in"}>
           <Icon name="building" />
           <span>Sign in to an Organization</span>

@@ -89,12 +89,12 @@ describe("register", () => {
     const auth = fakeAuthenticator();
     const stop = new AbortController();
     stop.abort();
-    expect((await failureOf(register(creation, stop.signal))).reason).toBe("cancelled");
+    expect((await failureOf(register(creation, stop.signal))).reason).toBe("canceled");
     expect(auth.created).toHaveLength(0);
   });
 
   it.each([
-    ["AbortError", "cancelled"],
+    ["AbortError", "canceled"],
     ["NotAllowedError", "not_allowed"],
     ["NotSupportedError", "no_authenticator"],
     ["ConstraintError", "no_authenticator"],
@@ -189,7 +189,7 @@ describe("assert", () => {
 describe("passkeyWords", () => {
   it.each([
     "unsupported",
-    "cancelled",
+    "canceled",
     "not_allowed",
     "timed_out",
     "no_authenticator",

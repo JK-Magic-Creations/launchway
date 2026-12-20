@@ -7131,7 +7131,7 @@ paths:
                 allow_delete_all: false
                 allow_internal: false
                 attempt: 1
-                credential:
+                credential_ref:
                   key: mirrors/github
                   store: vault
                 mirror: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
@@ -7158,10 +7158,11 @@ paths:
         - conflict
         - organization_suspended
       x-launchway-idempotency: none
+      x-launchway-issues-credential: true
       x-launchway-permission: stations.work
       x-launchway-records: []
       x-launchway-records-reason: 'a Station taking the push it holds to run: it changes nothing the ledger keeps; the finish records the result'
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/mirror-pushes/{item}/result:
     put:
@@ -7186,9 +7187,9 @@ paths:
             schema:
               $ref: '#/components/schemas/GitMirrorPushResult'
             example:
-              code: ok
               fence: 1
               outcome: succeeded
+              result: ok
       responses:
         "200":
           description: The push is finished.
@@ -7929,7 +7930,7 @@ paths:
                 items:
                   - attempts: 0
                     created_at: "2026-01-02T03:04:05Z"
-                    credential:
+                    credential_ref:
                       key: mirrors/github
                       store: vault
                     enabled: true
@@ -7983,7 +7984,7 @@ paths:
             schema:
               $ref: '#/components/schemas/GitMirrorSettings'
             example:
-              credential:
+              credential_ref:
                 key: mirrors/github
                 store: vault
               enabled: true
@@ -8003,7 +8004,7 @@ paths:
               example:
                 attempts: 0
                 created_at: "2026-01-02T03:04:05Z"
-                credential:
+                credential_ref:
                   key: mirrors/github
                   store: vault
                 enabled: true
@@ -8102,7 +8103,7 @@ paths:
               example:
                 attempts: 0
                 created_at: "2026-01-02T03:04:05Z"
-                credential:
+                credential_ref:
                   key: mirrors/github
                   store: vault
                 enabled: true
@@ -8148,7 +8149,7 @@ paths:
             schema:
               $ref: '#/components/schemas/GitMirrorSettings'
             example:
-              credential:
+              credential_ref:
                 key: mirrors/github
                 store: vault
               enabled: false
@@ -8168,7 +8169,7 @@ paths:
               example:
                 attempts: 0
                 created_at: "2026-01-02T03:04:05Z"
-                credential:
+                credential_ref:
                   key: mirrors/github
                   store: vault
                 enabled: true
@@ -8243,7 +8244,7 @@ paths:
               example:
                 attempts: 0
                 created_at: "2026-01-02T03:04:05Z"
-                credential:
+                credential_ref:
                   key: mirrors/github
                   store: vault
                 enabled: true
@@ -18156,7 +18157,7 @@ components:
       required:
         - id
         - url
-        - credential
+        - credential_ref
         - pool
         - prune
         - interval_seconds
@@ -18178,7 +18179,7 @@ components:
           description: When the mirror was made.
           type: string
           format: date-time
-        credential:
+        credential_ref:
           $ref: '#/components/schemas/GitMirrorCredential'
         enabled:
           description: Whether the mirror pushes.
@@ -18296,7 +18297,7 @@ components:
         - mirror
         - repository
         - url
-        - credential
+        - credential_ref
         - refs
         - attempt
         - prune
@@ -18313,7 +18314,7 @@ components:
         attempt:
           description: The attempt of the item.
           type: integer
-        credential:
+        credential_ref:
           $ref: '#/components/schemas/GitMirrorCredential'
         mirror:
           description: The id of the push mirror.
@@ -18344,14 +18345,10 @@ components:
       required:
         - fence
         - outcome
-        - code
+        - result
       type: object
       additionalProperties: false
       properties:
-        code:
-          description: A short result code; a message of the target is never given here.
-          type: string
-          maxLength: 64
         fence:
           description: The fence of the claim.
           type: integer
@@ -18362,6 +18359,10 @@ components:
           enum:
             - succeeded
             - failed
+        result:
+          description: A short result code; a message of the target is never given here.
+          type: string
+          maxLength: 64
     GitMirrorRemoved:
       description: The answer of a removal.
       required:
@@ -18376,7 +18377,7 @@ components:
       description: The settings of a push mirror.
       required:
         - url
-        - credential
+        - credential_ref
         - pool
       type: object
       additionalProperties: false
@@ -18384,7 +18385,7 @@ components:
         allow_internal:
           description: Lets the address be a name inside a network (a name with no dot, or ending in .internal, .local or .svc) or a private address. It is refused unless this is true, which needs a passkey asserted in the last five minutes (a request without one is answered step_up_required), and the Station that pushes must allow the host too (its --mirror-allow-host). Loopback and link-local addresses are always refused. False when left out.
           type: boolean
-        credential:
+        credential_ref:
           $ref: '#/components/schemas/GitMirrorCredential'
         enabled:
           description: Whether the mirror pushes. True when left out.

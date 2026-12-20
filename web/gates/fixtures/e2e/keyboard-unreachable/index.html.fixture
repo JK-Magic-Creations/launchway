@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture</title>
+    
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <h1>Fixture</h1>
+      <button type="button">First</button>
+      <div id="trap" tabindex="0">A control that gives the focus away</div>
+    </main>
+  </body>
+</html>

@@ -362,6 +362,7 @@ export default defineConfig({
           { text: "Web application", collapsed: true, items: [
             { text: "Web application", link: '/architecture/web/' },
             { text: "Web security", link: '/architecture/web/security' },
+            { text: "Web design rules", link: '/architecture/web/design' },
           ] },
           { text: "Pipelines (next)", collapsed: true, items: [
             { text: "Pipelines", link: '/architecture/pipelines/' },

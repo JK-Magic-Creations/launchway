@@ -1,0 +1,1 @@
+document.querySelector("#trap").addEventListener("focus", (e) => e.target.blur());

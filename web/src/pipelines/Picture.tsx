@@ -1,0 +1,292 @@
+import { type DragEvent, Fragment, type ReactNode, useState } from "react";
+import { Icon } from "../kit/Icon.tsx";
+import type { Block, Definition, Step, StepKind, StepRef } from "./definition.ts";
+import type { Place } from "./edit.ts";
+import type { StepResult } from "./model.ts";
+import { schemas } from "./schema.ts";
+
+const kinds = Object.values(schemas);
+
+const stateWords: Readonly<Record<StepResult["state"], string>> = {
+  ok: "Passed",
+  failed: "Failed",
+  skipped: "Skipped",
+  running: "Running",
+  waiting: "Waiting",
+};
+
+type Editing = {
+  readonly onMove: (from: StepRef, to: Place) => void;
+  readonly onAdd: (kind: StepKind, to: Place) => void;
+};
+
+/** A hold is a step that stops the runway until something allows it: an approval, or a gate the project put there. */
+function isHold(step: Step): boolean {
+  return step.kind === "approval" || (step.fromProject && step.kind === "scan");
+}
+
+/** refFrom reads the step that was dragged; anything else dropped here, from another page or program, is not one. */
+function refFrom(e: DragEvent): StepRef | null {
+  try {
+    const v: unknown = JSON.parse(e.dataTransfer.getData("text/plain"));
+    return typeof v === "object" && v !== null && "block" in v && typeof v.block === "number" ? (v as StepRef) : null;
+  } catch {
+    return null;
+  }
+}
+
+function same(a: StepRef | null, b: StepRef): boolean {
+  return a !== null && a.block === b.block && a.sub === b.sub;
+}
+
+/** uniqueIds names each of a list of names once, even when a name is there twice. */
+function uniqueIds(names: readonly string[]): readonly string[] {
+  const seen = new Map<string, number>();
+  return names.map((name) => {
+    const n = (seen.get(name) ?? 0) + 1;
+    seen.set(name, n);
+    return `${name}#${n}`;
+  });
+}
+
+/** rowState is how one row of the runway stands in a run: failed if any step failed, running or waiting if one is, passed when all
+ * are, and skipped when they were not reached. */
+function rowState(results: readonly StepResult[] | undefined, block: number): StepResult["state"] | "" {
+  const mine = results?.filter((r) => r.block === block) ?? [];
+  const has = (s: StepResult["state"]) => mine.some((r) => r.state === s);
+  const order = ["failed", "running", "waiting", "skipped"] as const;
+  return mine.length === 0 ? "" : (order.find(has) ?? "ok");
+}
+
+function Gap({
+  at,
+  lit,
+  editing,
+}: {
+  readonly at: number;
+  readonly lit: boolean;
+  readonly editing: Editing | undefined;
+}) {
+  const [open, setOpen] = useState(false);
+  const line = <span className={lit ? "rw-line lit" : "rw-line"} aria-hidden="true" />;
+  if (editing === undefined) {
+    return <div className="rw-gap">{line}</div>;
+  }
+  const drop = (e: DragEvent) => {
+    e.preventDefault();
+    const from = refFrom(e);
+    if (from !== null) {
+      editing.onMove(from, { before: at });
+    }
+  };
+  return (
+    <div className="rw-gap">
+      {line}
+      <button
+        type="button"
+        className="rw-plus"
+        aria-label="Add a step here"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={drop}
+      >
+        <Icon name="plus" />
+      </button>
+      {open ? (
+        <ul className="rw-kinds" aria-label="Kinds of step">
+          {kinds.map((k) => (
+            <li key={k.kind}>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  editing.onAdd(k.kind, { before: at });
+                }}
+              >
+                {k.title}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function labelOf(step: Step, fresh: boolean, result: StepResult | undefined): string {
+  if (result !== undefined) {
+    return result.state === "skipped" || result.state === "waiting"
+      ? result.note
+      : `${stateWords[result.state]} · ${result.note}`;
+  }
+  return [step.when, step.fromProject ? "From the project" : null, fresh ? "New" : null]
+    .filter((l): l is string => l !== null)
+    .join(" · ");
+}
+
+function Marker({
+  step,
+  ref_,
+  block,
+  selected,
+  fresh,
+  result,
+  onSelect,
+  editing,
+}: {
+  readonly step: Step;
+  readonly ref_: StepRef;
+  readonly block: number;
+  readonly selected: StepRef | null;
+  readonly fresh: boolean;
+  readonly result: StepResult | undefined;
+  readonly onSelect: ((ref: StepRef) => void) | undefined;
+  readonly editing: Editing | undefined;
+}) {
+  const hold = isHold(step);
+  const classes = [
+    "rw-marker",
+    hold ? "hold" : "",
+    result?.state ?? "",
+    same(selected, ref_) ? "sel" : "",
+    fresh ? "new" : "",
+  ]
+    .filter((c) => c !== "")
+    .join(" ");
+  const label = labelOf(step, fresh, result);
+  const body: ReactNode = (
+    <>
+      <span className="rw-name">
+        {hold ? <Icon name="shield" /> : null}
+        {hold ? `Hold · ${step.name}` : step.name}
+      </span>
+      {label === "" ? null : <span className="rw-label">{label}</span>}
+    </>
+  );
+  if (onSelect === undefined) {
+    return <div className={classes}>{body}</div>;
+  }
+  return (
+    <button
+      type="button"
+      className={classes}
+      aria-pressed={same(selected, ref_)}
+      draggable={editing !== undefined}
+      onClick={() => onSelect(ref_)}
+      onDragStart={(e) => e.dataTransfer.setData("text/plain", JSON.stringify(ref_))}
+      onDragOver={(e) => {
+        if (editing !== undefined) {
+          e.preventDefault();
+        }
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        const from = refFrom(e);
+        if (from !== null) {
+          editing?.onMove(from, { into: block });
+        }
+      }}
+    >
+      {body}
+    </button>
+  );
+}
+
+type Shared = {
+  readonly selected: StepRef | null;
+  readonly isNew: (s: Step) => boolean;
+  readonly results: readonly StepResult[] | undefined;
+  readonly onSelect: ((ref: StepRef) => void) | undefined;
+  readonly editing: Editing | undefined;
+};
+
+function Row({
+  block,
+  index,
+  state,
+  shared,
+}: {
+  readonly block: Block;
+  readonly index: number;
+  readonly state: string;
+  readonly shared: Shared;
+}) {
+  const ids = uniqueIds(block.steps.map((s) => s.name));
+  const markers = block.steps.map((s, i) => (
+    <Marker
+      key={ids[i]}
+      step={s}
+      ref_={block.together ? { block: index, sub: i } : { block: index }}
+      block={index}
+      selected={shared.selected}
+      fresh={shared.isNew(s)}
+      result={shared.results?.find((r) => r.block === index && r.name === s.name)}
+      onSelect={shared.onSelect}
+      editing={shared.editing}
+    />
+  ));
+  return (
+    <div className={`rw-row ${state === "" ? "" : `is-${state}`}`.trim()}>
+      <span className={state === "ok" ? "rw-line lit" : "rw-line"} aria-hidden="true" />
+      {block.together ? (
+        <fieldset className="rw-together">
+          <legend className="rw-label">Together</legend>
+          <div className="rw-across">{markers}</div>
+        </fieldset>
+      ) : (
+        markers
+      )}
+    </div>
+  );
+}
+
+/** Picture is the pipeline as a runway, drawn from its parsed definition: two edge lines, a dashed centerline, threshold stripes at the
+ * start, each step a marker on the centerline, steps that run together side by side across it, a hold (an approval or a gate from the
+ * project) as a band across the whole width, and lift-off at the end. Nothing about where a thing goes is written down by hand. In a
+ * run the centerline is lit up to the last step that passed. With editing, markers can be dragged to another place or onto another
+ * marker to run together with it, and a "+" between steps adds one. */
+export function Picture({
+  definition,
+  selected = null,
+  isNew = () => false,
+  results,
+  onSelect,
+  editing,
+  focal = true,
+}: {
+  readonly focal?: boolean;
+  readonly definition: Definition;
+  readonly selected?: StepRef | null;
+  readonly isNew?: (s: Step) => boolean;
+  readonly results?: readonly StepResult[];
+  readonly onSelect?: (ref: StepRef) => void;
+  readonly editing?: Editing;
+}) {
+  const shared: Shared = { selected, isNew, results, onSelect, editing };
+  const states = definition.blocks.map((_, i) => rowState(results, i));
+  const ids = uniqueIds(definition.blocks.map((b) => b.steps.map((s) => s.name).join("|")));
+  const lastLit = states.lastIndexOf("ok");
+  return (
+    <section
+      className={results === undefined ? "runway" : "runway live"}
+      aria-label={`Runway of ${definition.name}`}
+      {...(focal ? { "data-kit": "focal", "data-weight": "focal", "data-focal": "" } : {})}
+    >
+      <div className="rw-threshold" aria-hidden="true" />
+      <p className="rw-start">
+        {definition.starts.length === 0
+          ? "Starts when asked"
+          : `Starts on ${definition.starts.join(", ").replaceAll("_", " ")}`}
+      </p>
+      {definition.blocks.map((b, i) => (
+        <Fragment key={ids[i]}>
+          <Gap at={i} lit={i === 0 ? states[0] !== "" : states[i - 1] === "ok"} editing={editing} />
+          <Row block={b} index={i} state={states[i] ?? ""} shared={shared} />
+        </Fragment>
+      ))}
+      <Gap at={definition.blocks.length} lit={lastLit === definition.blocks.length - 1} editing={editing} />
+      <p className="rw-end">Lift-off</p>
+    </section>
+  );
+}
