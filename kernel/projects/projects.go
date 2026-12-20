@@ -143,6 +143,10 @@ type Config struct {
 	HookBatch int
 	// HookTimeout is how long each statement of a hook call may run, and (a margin later) the call itself (DefaultHookTimeout).
 	HookTimeout time.Duration
+	// SettleDelay is how long after the walk of the catch-up (of the graph, or of a module's hooks) reached its end the job looks
+	// again at the Projects made since the walk began, which a build still running during a rollout may have made without telling
+	// it (DefaultSettleDelay).
+	SettleDelay time.Duration
 	// Graph, when set, is the software graph the part writes each Project and each resource's home into, in the transaction of the
 	// change (see graphwrite.go). Nil writes none.
 	Graph *graph.Graph
@@ -157,6 +161,8 @@ const (
 	DefaultAliasLimit   = 10000
 	DefaultSubtreeLimit = 1000
 	DefaultPageLimit    = 1000
+	// DefaultSettleDelay is longer than a rollout of the server takes.
+	DefaultSettleDelay = 10 * time.Minute
 )
 
 // Service is the part on one server.
@@ -192,6 +198,15 @@ func New(cfg Config) (*Service, error) {
 	}
 	if lim.HookTimeout == 0 {
 		lim.HookTimeout = DefaultHookTimeout
+	}
+	if lim.SettleDelay == 0 {
+		lim.SettleDelay = DefaultSettleDelay
+	}
+	if lim.SettleDelay < 0 {
+		return nil, fmt.Errorf("%w: the settle delay is below zero", ErrConfig)
+	}
+	if slices.ContainsFunc(cfg.Hooks, func(h NamedHooks) bool { return h.Module == graphMark }) {
+		return nil, fmt.Errorf("%w: %s is the name of the mark of the graph, not of a module", ErrConfig, graphMark)
 	}
 	if lim.HookTimeout < 0 {
 		return nil, fmt.Errorf("%w: the hook timeout is below zero", ErrConfig)

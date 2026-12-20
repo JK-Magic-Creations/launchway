@@ -54,13 +54,13 @@ type world struct {
 	units worktest.Units
 }
 
-func newWorld(t *testing.T, set graph.Settings) *world {
+func newWorld(t *testing.T, set graph.Settings, opts ...func(*world) graph.Option) *world {
 	t.Helper()
-	return newWorldWith(t, set, wall.Pool{})
+	return newWorldWith(t, set, wall.Pool{}, opts...)
 }
 
 // newWorldWith is newWorld on a pool of the size given.
-func newWorldWith(t *testing.T, set graph.Settings, pool wall.Pool) *world {
+func newWorldWith(t *testing.T, set graph.Settings, pool wall.Pool, opts ...func(*world) graph.Option) *world {
 	t.Helper()
 	cell, url := wall.NewCellWith(t, pool)
 	w := &world{t: t, cell: cell, url: url, a: wall.NewOrganization(t, cell, "org-a"), b: wall.NewOrganization(t, cell, "org-b"), door: recordtest.Memory()}
@@ -73,7 +73,11 @@ func newWorldWith(t *testing.T, set graph.Settings, pool wall.Pool) *world {
 	if err := reg.Seal(); err != nil {
 		t.Fatal(err)
 	}
-	g, err := graph.New(reg, set)
+	var options []graph.Option
+	for _, o := range opts {
+		options = append(options, o(w))
+	}
+	g, err := graph.New(reg, set, options...)
 	if err != nil {
 		t.Fatal(err)
 	}

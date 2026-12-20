@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-101 tables and 949 columns.
+101 tables and 951 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 908 |
+| operational | 910 |
 | public | 6 |
 
 ## Tables
@@ -766,6 +766,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.project_hook_marks` | `after_id` | operational | clear | - | - | the id of the last Project the module was told of, in the order of ids |
 | `kernel.project_hook_marks` | `is_done` | operational | clear | - | - | - |
 | `kernel.project_hook_marks` | `updated_at` | operational | clear | - | - | - |
+| `kernel.project_hook_marks` | `began_at` | operational | clear | - | - | when the catch-up of the module began: the second look reads the Projects made since |
+| `kernel.project_hook_marks` | `is_settled` | operational | clear | - | - | the second look at the Projects made since the catch-up began is done |
 | `kernel.project_settings` | `org_id` | operational | clear | - | - | - |
 | `kernel.project_settings` | `id` | operational | clear | - | - | - |
 | `kernel.project_settings` | `max_depth` | operational | clear | - | - | - |

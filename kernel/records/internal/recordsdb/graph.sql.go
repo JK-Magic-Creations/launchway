@@ -469,12 +469,13 @@ CROSS JOIN (SELECT unnest($2::text[]) AS kind) AS k
 JOIN LATERAL (
     SELECT x.org_id, x.id, x.kind_name, x.from_id, x.to_id, x.props, x.how, x.writer, x.operation, x.request, x.begun_at, x.ended_at, x.ended_request, x.spans FROM kernel.graph_edges AS x
     WHERE x.org_id = $3 AND x.to_id = f.node_id AND x.kind_name = k.kind AND x.ended_at > $4::timestamptz
-    LIMIT $5::int
+        AND (coalesce(cardinality($5::text[]), 0) = 0 OR EXISTS (SELECT 1 FROM kernel.graph_nodes AS a WHERE a.org_id = $3 AND a.node_id = x.from_id AND a.kind_name = ANY ($5::text[])))
+    LIMIT $6::int
 ) AS e ON true
 JOIN LATERAL (
     SELECT m.kind_name, m.key, m.ended_at < 'infinity'::timestamptz AS gone FROM kernel.graph_nodes AS m WHERE m.org_id = $3 AND m.node_id = e.from_id ORDER BY m.ended_at DESC LIMIT 1
 ) AS n ON true
-LIMIT $5::int
+LIMIT $6::int
 `
 
 type GraphFrontierInParams struct {
@@ -482,6 +483,7 @@ type GraphFrontierInParams struct {
 	Kinds   []string
 	OrgID   uuid.UUID
 	At      time.Time
+	Allowed []string
 	Most    int32
 }
 
@@ -510,6 +512,7 @@ func (q *Queries) GraphFrontierIn(ctx context.Context, arg GraphFrontierInParams
 		arg.Kinds,
 		arg.OrgID,
 		arg.At,
+		arg.Allowed,
 		arg.Most,
 	)
 	if err != nil {
@@ -554,12 +557,13 @@ CROSS JOIN (SELECT unnest($2::text[]) AS kind) AS k
 JOIN LATERAL (
     SELECT x.org_id, x.id, x.kind_name, x.from_id, x.to_id, x.props, x.how, x.writer, x.operation, x.request, x.begun_at, x.ended_at, x.ended_request, x.spans FROM kernel.graph_edges AS x
     WHERE x.org_id = $3 AND x.from_id = f.node_id AND x.kind_name = k.kind AND x.ended_at > $4::timestamptz
-    LIMIT $5::int
+        AND (coalesce(cardinality($5::text[]), 0) = 0 OR EXISTS (SELECT 1 FROM kernel.graph_nodes AS a WHERE a.org_id = $3 AND a.node_id = x.to_id AND a.kind_name = ANY ($5::text[])))
+    LIMIT $6::int
 ) AS e ON true
 JOIN LATERAL (
     SELECT m.kind_name, m.key, m.ended_at < 'infinity'::timestamptz AS gone FROM kernel.graph_nodes AS m WHERE m.org_id = $3 AND m.node_id = e.to_id ORDER BY m.ended_at DESC LIMIT 1
 ) AS n ON true
-LIMIT $5::int
+LIMIT $6::int
 `
 
 type GraphFrontierOutParams struct {
@@ -567,6 +571,7 @@ type GraphFrontierOutParams struct {
 	Kinds   []string
 	OrgID   uuid.UUID
 	At      time.Time
+	Allowed []string
 	Most    int32
 }
 
@@ -589,13 +594,15 @@ type GraphFrontierOutRow struct {
 }
 
 // One step of a walk: the edges of the kinds given out of the nodes given that end after a time (hold now, with the time far
-// ahead), at most @most of them (the program drops those begun after the time and counts them against the walk's budget), each pair of node and kind a walk of graph_edges_org_id_from_id_kind_name_ended_at_to_id_key.
+// ahead), at most @most of them (when @allowed is not empty, only the edges whose far node is of one of those kinds: the others are
+// left out before the limit, so a node the reader may not see takes none of its budget) (the program drops those begun after the time and counts them against the walk's budget), each pair of node and kind a walk of graph_edges_org_id_from_id_kind_name_ended_at_to_id_key.
 func (q *Queries) GraphFrontierOut(ctx context.Context, arg GraphFrontierOutParams) ([]GraphFrontierOutRow, error) {
 	rows, err := q.db.Query(ctx, graphFrontierOut,
 		arg.NodeIds,
 		arg.Kinds,
 		arg.OrgID,
 		arg.At,
+		arg.Allowed,
 		arg.Most,
 	)
 	if err != nil {

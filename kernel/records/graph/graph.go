@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"math"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -64,9 +67,11 @@ type Settings struct {
 	// MaxEndedByRemove is the most edges the removal of the nodes of one write ends.
 	MaxEndedByRemove int
 	// ReopenGap is how long an edge may have been gone and be written again with the same properties and how for its last span to
-	// hold again, with no row added: the graph does not keep a gap shorter than this. MaxEdgeSpans is the most spans one edge (a kind
-	// and its two ends) may have; a write past it is refused (ErrTooManySpans).
-	ReopenGap    time.Duration
+	// hold again, with no row added: the graph does not keep a gap shorter than this. Nil is the default (Defaults, one minute); a
+	// pointer to zero (Gap(0)) is never to reopen, so every gap is a span of its own; a negative gap, or one past an hour, is
+	// refused (ErrNotReady). It is a pointer because the zero value of a duration cannot say both "unset" and "none".
+	ReopenGap *time.Duration
+	// MaxEdgeSpans is the most spans one edge (a kind and its two ends) may have; a write past it is refused (ErrTooManySpans).
 	MaxEdgeSpans int
 	// Page is the items of a page of a read that asks for none; MaxPage the most it may ask for.
 	Page, MaxPage int
@@ -83,9 +88,12 @@ const (
 	CeilingPropsBytes = 8192
 )
 
+// Gap is a ReopenGap of d, for Settings.ReopenGap: Gap(0) keeps every gap.
+func Gap(d time.Duration) *time.Duration { return &d }
+
 // Defaults are the settings a server has unless its configuration says otherwise.
 func Defaults() Settings {
-	return Settings{MaxBatch: 1000, MaxKeyBytes: CeilingKeyBytes, MaxPropsBytes: 5120, MaxStringBytes: 1024, MaxEndedByRemove: 10000, ReopenGap: time.Minute, MaxEdgeSpans: 1000,
+	return Settings{MaxBatch: 1000, MaxKeyBytes: CeilingKeyBytes, MaxPropsBytes: 5120, MaxStringBytes: 1024, MaxEndedByRemove: 10000, ReopenGap: Gap(time.Minute), MaxEdgeSpans: 1000,
 		Page: 100, MaxPage: 1000, WalkDepth: 8, MaxWalkDepth: 64, WalkRows: 2000, MaxWalkRows: 50000, WalkTime: 5 * time.Second, MaxWalkTime: time.Minute}
 }
 
@@ -106,8 +114,10 @@ func (s Settings) withDefaults() Settings {
 	if s.MaxEdgeSpans == 0 {
 		s.MaxEdgeSpans = d.MaxEdgeSpans
 	}
-	if s.ReopenGap == 0 {
+	if s.ReopenGap == nil {
 		s.ReopenGap = d.ReopenGap
+	} else {
+		s.ReopenGap = Gap(*s.ReopenGap) // the settings own their gap: the caller's pointer is not kept
 	}
 	if s.WalkTime == 0 {
 		s.WalkTime = d.WalkTime
@@ -132,7 +142,7 @@ func (s Settings) validReads() bool {
 func (s Settings) validWrites() bool {
 	return s.MaxBatch >= 1 && s.MaxBatch <= 100000 && s.MaxKeyBytes >= 1 && s.MaxKeyBytes <= CeilingKeyBytes &&
 		s.MaxPropsBytes >= 2 && s.MaxPropsBytes <= CeilingPropsBytes && s.MaxStringBytes >= 1 && s.MaxStringBytes <= s.MaxPropsBytes &&
-		s.MaxEndedByRemove >= 0 && s.MaxEndedByRemove <= 1000000 && s.MaxEdgeSpans >= 1 && s.MaxEdgeSpans <= 1000000 && s.ReopenGap > 0 && s.ReopenGap <= time.Hour
+		s.MaxEndedByRemove >= 0 && s.MaxEndedByRemove <= 1000000 && s.MaxEdgeSpans >= 1 && s.MaxEdgeSpans <= 1000000 && s.ReopenGap != nil && *s.ReopenGap >= 0 && *s.ReopenGap <= time.Hour
 }
 
 // Graph is the software graph's part of the records store: the write path, and the reads.
@@ -140,15 +150,25 @@ type Graph struct {
 	reg *Registry
 	set Settings
 	ids func() (uuid.UUID, error)
+	// log, trail, refused, slots and pending are the report of an edge refused for too many spans (refusal.go).
+	log     *slog.Logger
+	trail   *Trail
+	refused atomic.Int64
+	slots   chan struct{}
+	pending sync.WaitGroup
 }
 
 // New makes the graph on a sealed catalog of kinds, with the settings given (a setting left at zero is its default).
-func New(reg *Registry, set Settings) (*Graph, error) {
+func New(reg *Registry, set Settings, opts ...Option) (*Graph, error) {
 	set = set.withDefaults()
 	if reg == nil || !reg.isSealed() || !set.valid() {
 		return nil, ErrNotReady
 	}
-	return &Graph{reg: reg, set: set, ids: uuid.NewV7}, nil
+	g := &Graph{reg: reg, set: set, ids: uuid.NewV7, log: slog.Default(), slots: make(chan struct{}, refusalsInFlight)}
+	for _, o := range opts {
+		o(g)
+	}
+	return g, nil
 }
 
 // Settings are the graph's limits.
@@ -327,11 +347,13 @@ func (g *Graph) writeEdges(ctx context.Context, q *recordsdb.Queries, org uuid.U
 	if r.EdgesEnded, err = q.EndChangedEdges(ctx, recordsdb.EndChangedEdgesParams{OrgID: org, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows, Writer: writer, Request: call.Request}); err != nil {
 		return err
 	}
-	reopened, err := q.ReopenEdges(ctx, recordsdb.ReopenEdgesParams{OrgID: org, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows, GapSeconds: g.set.ReopenGap.Seconds()})
-	if err != nil {
-		return err
+	var reopened int64
+	if gap := *g.set.ReopenGap; gap > 0 { // a gap of none keeps every gap: nothing is reopened
+		if reopened, err = q.ReopenEdges(ctx, recordsdb.ReopenEdgesParams{OrgID: org, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows, GapSeconds: gap.Seconds()}); err != nil {
+			return err
+		}
 	}
-	if err = g.refuseTooManySpans(ctx, q, org, p); err != nil {
+	if err = g.refuseTooManySpans(ctx, q, org, writer, p); err != nil {
 		return err
 	}
 	if r.EdgesBegun, err = q.InsertEdges(ctx, recordsdb.InsertEdgesParams{OrgID: org, Writer: writer, Operation: call.Operation, Request: call.Request,
@@ -342,9 +364,9 @@ func (g *Graph) writeEdges(ctx context.Context, q *recordsdb.Queries, org uuid.U
 	return nil
 }
 
-// refuseTooManySpans refuses a batch that would begin a span of an edge that already has the most spans it may: the edge is named in
+// refuseTooManySpans (and counts, logs and records it: see refuse) refuses a batch that would begin a span of an edge that already has the most spans it may: the edge is named in
 // the error, so a writer that makes an edge flap is told which, and nothing is written (the caller's transaction ends with the error).
-func (g *Graph) refuseTooManySpans(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, p *prepared) error {
+func (g *Graph) refuseTooManySpans(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, p *prepared) error {
 	most, err := int32Of(g.set.MaxEdgeSpans)
 	if err != nil {
 		return err
@@ -354,6 +376,7 @@ func (g *Graph) refuseTooManySpans(ctx context.Context, q *recordsdb.Queries, or
 		return err
 	}
 	if len(kinds) > 0 {
+		g.refuse(ctx, org, writer, kinds[0])
 		return fmt.Errorf("%w: an edge of kind %s has had %d spans, the most it may", ErrTooManySpans, kinds[0], g.set.MaxEdgeSpans)
 	}
 	return nil

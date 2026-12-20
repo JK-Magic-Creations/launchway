@@ -561,3 +561,30 @@ func TestWhatModulesWroteThroughTheirDoorsIsErasedWithTheirOrganization(t *testi
 		}
 	}
 }
+
+// An edge to a node of a kind the module does not read is left out by the statement of the walk, before its rows are counted: a node
+// with many of them takes none of the walk's budget, and the edge the module may follow is reached whatever the others are.
+func TestAWalkLeavesTheEdgesToHiddenKindsOutBeforeItCountsRows(t *testing.T) {
+	w := newDoorWorld(t, graph.Settings{})
+	var releases []graph.Node
+	var hidden []graph.Edge
+	for _, k := range []string{"r0", "r1", "r2", "r3", "r4", "r5"} {
+		releases = append(releases, graph.Node{Ref: graph.Ref{Kind: "ship.release", Key: k}, How: graph.Declared})
+		hidden = append(hidden, graph.Edge{Kind: "notes.relates", From: repo("src"), To: graph.Ref{Kind: "ship.release", Key: k}, How: graph.Observed})
+	}
+	w.mustWrite("ship", graph.Batch{Nodes: releases})
+	w.mustWrite("notes", graph.Batch{Nodes: repoNodes("src", "dst"), Edges: hidden})
+	w.mustWrite("notes", graph.Batch{Edges: []graph.Edge{{Kind: "notes.relates", From: repo("src"), To: repo("dst"), How: graph.Observed}}})
+	report(t, w.check("docs", func(ctx context.Context, u *work.Unit, d *graph.Units, fail failer) {
+		got, err := d.WalkIn(ctx, u, graph.WalkQuery{From: repo("src"), Kinds: []string{"notes.relates"}, Direction: graph.Out, Budget: graph.Budget{Depth: 1, Rows: 2}})
+		if err != nil || len(got.Reached) != 1 || got.Reached[0].Node != repo("dst") || got.Cut != graph.CutNone {
+			fail("the walk of a module that does not read releases, with room for two rows: %+v, %v", got, err)
+		}
+	}))
+	report(t, w.check("notes", func(ctx context.Context, u *work.Unit, d *graph.Units, fail failer) {
+		got, err := d.WalkIn(ctx, u, graph.WalkQuery{From: repo("src"), Kinds: []string{"notes.relates"}, Direction: graph.Out, Budget: graph.Budget{Depth: 1, Rows: 100}})
+		if err != nil || len(got.Reached) != 7 {
+			fail("the walk of a module that reads them all: %d reached, %v", len(got.Reached), err)
+		}
+	}))
+}

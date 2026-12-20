@@ -3,10 +3,12 @@ package data_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
@@ -256,4 +258,76 @@ func TestATransactionLentForOneCallIsBoundedAndClosedAfterIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// stalling is a transaction whose clean-up statements (the rollback and the release of a savepoint) stall until their context ends,
+// as a connection that does not answer would: it records whether the context of the statement had a deadline.
+type stalling struct {
+	data.DBTX
+	deadlines chan bool
+}
+
+func (s stalling) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	if strings.HasPrefix(sql, "ROLLBACK TO SAVEPOINT") {
+		_, has := ctx.Deadline()
+		s.deadlines <- has
+		select {
+		case <-ctx.Done():
+			return pgconn.CommandTag{}, ctx.Err()
+		case <-time.After(30 * time.Second):
+			return pgconn.CommandTag{}, errors.New("the rollback stalled for good: it had no deadline")
+		}
+	}
+	return s.DBTX.Exec(ctx, sql, args...)
+}
+
+// The rollback of a lent call that failed runs detached from the caller's context (a caller that gave up still gets its savepoint
+// undone) and is bounded: a rollback that stalls ends at the grace with a deadline error instead of holding the transaction.
+func TestTheRollbackOfALentCallIsDetachedAndBounded(t *testing.T) {
+	w := newHoldWorld(t)
+	err := w.do(func(ctx context.Context, u *work.Unit) error {
+		caller, giveUp := context.WithCancel(ctx)
+		s := stalling{DBTX: u.Tx(), deadlines: make(chan bool, 1)}
+		start := time.Now()
+		err := data.LendWithGrace(caller, s, time.Second, 200*time.Millisecond, func(context.Context, data.DBTX) error {
+			giveUp() // the caller gives up while the call runs
+			return errors.New("the hook failed")
+		})
+		if has := <-s.deadlines; !has {
+			t.Error("the rollback ran without a deadline")
+		}
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("a rollback that stalled: %v", err)
+		}
+		if took := time.Since(start); took > 5*time.Second {
+			t.Errorf("the stalled rollback held the call for %v", took)
+		}
+		return errors.New("end the unit")
+	})
+	if err == nil {
+		t.Fatal("the unit committed")
+	}
+}
+
+// The release of a read's hold is bounded the same way, whatever context the caller hands it.
+func TestTheReleaseOfAReadsHoldIsBounded(t *testing.T) {
+	w := newHoldWorld(t)
+	_ = w.do(func(ctx context.Context, u *work.Unit) error {
+		s := stalling{DBTX: u.Tx(), deadlines: make(chan bool, 2)}
+		_, release, err := data.HoldToIndexesBriefly(ctx, s, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- release(context.Background()) }()
+		select {
+		case err = <-done:
+			if !errors.Is(err, context.DeadlineExceeded) || !<-s.deadlines {
+				t.Errorf("a release that stalled: %v", err)
+			}
+		case <-time.After(data.DetachGrace + 5*time.Second):
+			t.Error("the release of the hold was not bounded")
+		}
+		return errors.New("end the unit")
+	})
 }

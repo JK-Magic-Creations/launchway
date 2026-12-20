@@ -89,12 +89,19 @@ func (s *Service) RegisterJobs(reg *jobs.Registry, every time.Duration) error {
 	return nil
 }
 
-// backfillJob is the handler of the job. It takes the structure lock of the Organization first (the default Project's row, which every
-// change to the Projects takes), so no Project is made, renamed, moved, archived or deleted while it reads and writes: what it writes
-// is what is there, and a deletion cannot be undone by it. It writes every Project into the graph, as the part writes them (a Project
-// already there with the same properties changes nothing), pages by id (a Project that is renamed keeps its id); it tells each module
-// whose hooks are new to the Organization (no mark, or one that is not done) of a page of the Projects that exist, as Created does,
-// and moves its mark; it records what it did, and ends the schedule when no module is left to catch up.
+// backfillJob is the handler of the job. Each run does ONE page (backfillPage Projects) of work for ONE teller (the graph, or one
+// module's hooks), in its own transaction: it takes the structure lock of the Organization (the default Project's row, which every
+// change to the Projects takes) for that one page and gives it back when the run commits, so a create, a rename or a move waits for
+// at most one page of work however many Projects the Organization has, and never for the whole backfill. The work it has done is
+// kept in a mark (the table project_hook_marks, one row for the graph and one for each module): a run that fails rolls back its own
+// page and the next one goes on from the mark; what is done is never written again. The schedule is the queue of the pages: a run
+// that left work leaves its schedule, which runs again at its period.
+//
+// A teller goes through three states. It catches up: pages by id from the start, the graph written with each Project (a Project
+// already there with the same properties changes nothing) and the module told of each (Created). Then it waits the settle delay
+// (Config.SettleDelay) from the end of the walk. Then it looks again, by page, at the Projects made since the catch-up began, which
+// a build still running during a rollout may have made without telling it, with an id below the mark that the walk had passed. Only
+// when every teller has done all three does the job end its schedule.
 func (s *Service) backfillJob(ctx context.Context, u *work.Unit, _ []byte) error {
 	if s.graph == nil && len(s.hooks) == 0 {
 		return jobs.ErrStopSchedule
@@ -104,20 +111,60 @@ func (s *Service) backfillJob(ctx context.Context, u *work.Unit, _ []byte) error
 		return err
 	}
 	q := projectsdb.New(k.Tx)
-	if _, err = lock(ctx, q, k.Scope.Organization().ID(), DefaultID(k.Scope.Organization().ID())); err != nil {
+	org := k.Scope.Organization().ID()
+	if _, err = lock(ctx, q, org, DefaultID(org)); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return jobs.ErrStopSchedule // an Organization with no default Project has no Project: the first change makes both
 		}
 		return err
 	}
-	if err = s.backfillGraph(ctx, u, k, q); err != nil {
+	marks, err := q.ListHookMarks(ctx, projectsdb.ListHookMarksParams{OrgID: org, RowLimit: maxHookMarks})
+	if err != nil {
 		return err
 	}
-	pending, err := s.catchUp(ctx, u, k, q)
-	if err != nil || pending {
-		return err
+	waiting, now := false, s.now()
+	for _, t := range s.tellers() {
+		var m projectsdb.ListHookMarksRow
+		if i := slices.IndexFunc(marks, func(m projectsdb.ListHookMarksRow) bool { return m.Module == t.mark }); i >= 0 {
+			m = marks[i]
+		}
+		switch {
+		case m.IsSettled:
+			continue
+		case !m.IsDone:
+			return s.tellPage(ctx, u, k, q, t, m, false)
+		case m.AfterID == uuid.Nil && now.Before(m.UpdatedAt.Add(s.lim.SettleDelay)):
+			waiting = true // the walk ended a moment ago: the second look waits for the builds of a rollout to finish
+		default:
+			return s.tellPage(ctx, u, k, q, t, m, true)
+		}
+	}
+	if waiting {
+		return nil
 	}
 	return jobs.ErrStopSchedule
+}
+
+// teller is what is told of the Projects of an Organization that were there before it: the graph, or one module's hooks.
+type teller struct {
+	// mark is the name its mark is kept under: the module's name, or graphMark.
+	mark  string
+	hooks *NamedHooks
+}
+
+// graphMark is the name the mark of the graph is kept under: the part refuses (ErrConfig) the hooks of a module of that name.
+const graphMark = "projects_graph"
+
+// tellers are the graph (when there is one), then the modules' hooks in the order of their names.
+func (s *Service) tellers() []teller {
+	var out []teller
+	if s.graph != nil {
+		out = append(out, teller{mark: graphMark})
+	}
+	for i := range s.hooks {
+		out = append(out, teller{mark: s.hooks[i].Module, hooks: &s.hooks[i]})
+	}
+	return out
 }
 
 // page reads the Projects after an id, in the order of ids.
@@ -126,84 +173,56 @@ func (s *Service) page(ctx context.Context, q *projectsdb.Queries, org, after uu
 	return convert(got, func(r projectsdb.ListProjectsAfterIDRow) row { return row(r) }), err
 }
 
-// backfillGraph writes every Project of the Organization into the graph, a page at a time.
-func (s *Service) backfillGraph(ctx context.Context, u *work.Unit, k work.Kernel, q *projectsdb.Queries) error {
-	if s.graph == nil {
-		return nil
+// pageFor reads the page of Projects a teller is to be told of next: after its mark by id, and, in the second look, only those made
+// since its catch-up began.
+func (s *Service) pageFor(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, m projectsdb.ListHookMarksRow, second bool) ([]row, error) {
+	if !second {
+		return s.page(ctx, q, org, m.AfterID, backfillPage)
 	}
-	written, changed, after := int64(0), false, uuid.Nil
-	for {
-		rows, err := s.page(ctx, q, k.Scope.Organization().ID(), after, backfillPage)
-		if err != nil {
-			return err
-		}
-		if len(rows) == 0 {
-			break
-		}
+	got, err := q.ListProjectsSinceAfterID(ctx, projectsdb.ListProjectsSinceAfterIDParams{OrgID: org, Since: m.BeganAt, After: m.AfterID, RowLimit: s.limit(backfillPage)})
+	return convert(got, func(r projectsdb.ListProjectsSinceAfterIDRow) row { return row(r) }), err
+}
+
+// tellPage tells a teller of one page of Projects (the catch-up, or the second look), moves its mark and records what it did. The
+// mark moves in the same transaction as the page: a page that fails leaves the mark where it was.
+func (s *Service) tellPage(ctx context.Context, u *work.Unit, k work.Kernel, q *projectsdb.Queries, t teller, m projectsdb.ListHookMarksRow, second bool) error {
+	org := k.Scope.Organization().ID()
+	rows, err := s.pageFor(ctx, q, org, m, second)
+	if err != nil {
+		return err
+	}
+	after := m.AfterID
+	if t.hooks == nil {
 		b := graph.Batch{Nodes: make([]graph.Node, 0, len(rows))}
 		for _, r := range rows {
 			b.Nodes = append(b.Nodes, graphProject{id: r.ID, name: r.Name, path: string(r.Path), archived: r.State == StateArchived}.node())
 		}
-		c, err := s.graphWriteChanged(ctx, k.Tx, k.Scope, b)
-		if err != nil {
+		if err = s.graphWrite(ctx, k.Tx, k.Scope, b); err != nil {
 			return err
 		}
-		changed, written, after = changed || c, written+int64(len(rows)), rows[len(rows)-1].ID
-	}
-	if !changed {
-		return nil
-	}
-	return u.Record(ctx, entry.Entry{Kind: KindGraphBackfilled, Target: entry.Ref{Kind: "projects.settings", ID: u.Organization()}, Outcome: entry.Succeeded,
-		Facts: map[string]any{"projects": written}})
-}
-
-// catchUp tells each module whose hooks have not been told of the Organization's Projects of one page of them (Created), and moves
-// the module's mark; it says whether any module has more to be told. A module's hook may hear of a Project twice (it was told as the
-// Project was made and again here), so Created is for hooks that set what they keep to what the Project is, never add to it.
-func (s *Service) catchUp(ctx context.Context, u *work.Unit, k work.Kernel, q *projectsdb.Queries) (pending bool, err error) {
-	if len(s.hooks) == 0 {
-		return false, nil
-	}
-	org := k.Scope.Organization().ID()
-	marks, err := q.ListHookMarks(ctx, projectsdb.ListHookMarksParams{OrgID: org, RowLimit: maxHookMarks})
-	if err != nil {
-		return false, err
-	}
-	for _, h := range s.hooks {
-		i := slices.IndexFunc(marks, func(m projectsdb.ListHookMarksRow) bool { return m.Module == h.Module })
-		var mark projectsdb.ListHookMarksRow
-		if i >= 0 {
-			mark = marks[i]
+	} else {
+		for _, r := range rows {
+			if err = s.createdFor(ctx, k.Tx, *t.hooks, org, r.ID, string(r.Path)); err != nil {
+				return err
+			}
 		}
-		if mark.IsDone {
-			continue
-		}
-		more, perr := s.tellModule(ctx, u, k, q, h, mark.AfterID)
-		if perr != nil {
-			return false, perr
-		}
-		pending = pending || more
 	}
-	return pending, nil
-}
-
-// tellModule tells one module of the page of Projects after its mark, moves the mark and records it; it says whether more follow.
-func (s *Service) tellModule(ctx context.Context, u *work.Unit, k work.Kernel, q *projectsdb.Queries, h NamedHooks, after uuid.UUID) (bool, error) {
-	org := k.Scope.Organization().ID()
-	rows, err := s.page(ctx, q, org, after, backfillPage)
-	if err != nil {
-		return false, err
-	}
-	for _, r := range rows {
-		if err = s.createdFor(ctx, k.Tx, h, org, r.ID, string(r.Path)); err != nil {
-			return false, err
-		}
-		after = r.ID
+	if len(rows) > 0 {
+		after = rows[len(rows)-1].ID
 	}
 	more := len(rows) >= int(s.limit(backfillPage))
-	if err = q.UpsertHookMark(ctx, projectsdb.UpsertHookMarkParams{OrgID: org, ID: uuid.NewSHA1(org, []byte(h.Module)), Module: h.Module, AfterID: after, IsDone: !more, Now: s.now()}); err != nil {
-		return false, err
+	done, settled := m.IsDone || !more, second && !more
+	if !second && !more {
+		after = uuid.Nil // the walk is over: the second look starts from the beginning of the Projects made since
 	}
-	return more, u.Record(ctx, entry.Entry{Kind: KindHooksCaughtUp, Target: entry.Ref{Kind: "projects.settings", ID: u.Organization()}, Outcome: entry.Succeeded,
-		Facts: map[string]any{"module": h.Module, "projects": int64(len(rows))}})
+	if err = q.UpsertHookMark(ctx, projectsdb.UpsertHookMarkParams{OrgID: org, ID: uuid.NewSHA1(org, []byte(t.mark)), Module: t.mark, AfterID: after,
+		IsDone: done, IsSettled: settled, Now: s.now()}); err != nil {
+		return err
+	}
+	facts := map[string]any{"projects": int64(len(rows))}
+	kind := KindGraphBackfilled
+	if t.hooks != nil {
+		kind, facts["module"] = KindHooksCaughtUp, t.mark
+	}
+	return u.Record(ctx, entry.Entry{Kind: kind, Target: entry.Ref{Kind: "projects.settings", ID: u.Organization()}, Outcome: entry.Succeeded, Facts: facts})
 }

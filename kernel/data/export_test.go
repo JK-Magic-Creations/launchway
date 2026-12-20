@@ -2,6 +2,7 @@ package data
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -30,3 +31,8 @@ func CreatedTriggers(sql string) []string { return createdTriggers(sql) }
 
 // FunctionBody is the body the SQL of a migration gives kernel.name, as the start-up check reads it.
 func FunctionBody(sql, name string) (string, bool) { return functionBody(sql, name) }
+
+// LendWithGrace is Lend with the grace of its detached rollback given.
+func LendWithGrace(ctx context.Context, tx DBTX, timeout, grace time.Duration, call func(context.Context, DBTX) error) error {
+	return lend(ctx, tx, timeout, grace, call)
+}

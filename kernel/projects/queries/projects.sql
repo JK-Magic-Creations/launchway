@@ -24,6 +24,12 @@ INSERT INTO kernel.projects (org_id, id, parent_id, name, path, ancestors, depth
 VALUES (@org_id, @id, NULL, @name, @path, @ancestors::uuid[], 1, true, @now::timestamptz, @now::timestamptz)
 ON CONFLICT DO NOTHING;
 
+-- name: ListProjectsSinceAfterID :many
+-- The Projects of the Organization made at or after a time, after an id, in the order of their ids: at most row_limit. The second look
+-- of the catch-up reads the Projects made since it began, which an id order alone did not show it.
+SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
+FROM kernel.projects WHERE org_id = @org_id AND created_at >= @since::timestamptz AND id > @after ORDER BY id LIMIT @row_limit;
+
 -- name: ListProjectsAfterID :many
 -- The Projects of the Organization after an id, in the order of their ids: at most row_limit. A Project that is renamed or moved
 -- keeps its id, so a walk by id sees each Project once whatever happens to its path.
@@ -182,10 +188,11 @@ SELECT id, state FROM kernel.projects WHERE org_id = @org_id AND id = ANY (@ids:
 
 -- name: ListHookMarks :many
 -- How far each module's hooks have been told of the Organization's existing Projects: at most one row for each module.
-SELECT module, after_id, is_done FROM kernel.project_hook_marks WHERE org_id = @org_id ORDER BY module LIMIT @row_limit;
+SELECT module, after_id, is_done, is_settled, began_at, updated_at FROM kernel.project_hook_marks WHERE org_id = @org_id ORDER BY module LIMIT @row_limit;
 
 -- name: UpsertHookMark :exec
--- Moves a module's mark: the last Project it was told of, and whether it has been told of them all.
-INSERT INTO kernel.project_hook_marks (org_id, id, module, after_id, is_done, updated_at)
-VALUES (@org_id, @id, @module, @after_id, @is_done, @now::timestamptz)
-ON CONFLICT (org_id, module) DO UPDATE SET after_id = excluded.after_id, is_done = excluded.is_done, updated_at = excluded.updated_at;
+-- Moves a module's mark: the last Project it was told of, whether it has been told of them all, and whether the second look is done.
+-- began_at is set by the first write and never moved.
+INSERT INTO kernel.project_hook_marks (org_id, id, module, after_id, is_done, is_settled, began_at, updated_at)
+VALUES (@org_id, @id, @module, @after_id, @is_done, @is_settled, @now::timestamptz, @now::timestamptz)
+ON CONFLICT (org_id, module) DO UPDATE SET after_id = excluded.after_id, is_done = excluded.is_done, is_settled = excluded.is_settled, updated_at = excluded.updated_at;

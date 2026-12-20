@@ -1,11 +1,17 @@
 package graph_test
 
 import (
+	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
 // seedDepends writes the two repositories and the edge between them, ends the edge, and writes it again as the test asks.
@@ -44,7 +50,7 @@ func TestAnEdgeThatComesBackWithinTheGapIsReopenedAndNoRowIsAdded(t *testing.T) 
 
 // An edge that comes back after the gap, or with other properties, is a new span: history is kept where it says something.
 func TestAnEdgeThatComesBackAfterTheGapOrChangedIsANewSpan(t *testing.T) {
-	late := newWorld(t, graph.Settings{ReopenGap: time.Nanosecond})
+	late := newWorld(t, graph.Settings{ReopenGap: graph.Gap(0)})
 	late.seedDepends()
 	late.endDepends()
 	late.backAgain()
@@ -62,7 +68,7 @@ func TestAnEdgeThatComesBackAfterTheGapOrChangedIsANewSpan(t *testing.T) {
 
 // An edge that has had the most spans it may is refused, by name, and nothing of the batch is kept.
 func TestAnEdgeAtItsMostSpansIsRefusedAndNothingOfTheBatchIsKept(t *testing.T) {
-	w := newWorld(t, graph.Settings{ReopenGap: time.Nanosecond, MaxEdgeSpans: 3})
+	w := newWorld(t, graph.Settings{ReopenGap: graph.Gap(0), MaxEdgeSpans: 3})
 	w.seedDepends()
 	for range 2 {
 		w.endDepends()
@@ -79,4 +85,141 @@ func TestAnEdgeAtItsMostSpansIsRefusedAndNothingOfTheBatchIsKept(t *testing.T) {
 	if n := len(w.spans(w.a, true)); n != 3 {
 		t.Errorf("the edge has %d spans after the refusal, want the 3 it had", n)
 	}
+}
+
+// A gap of none keeps every gap: an edge that comes back at once is a span of its own, however soon, and the unset gap is the default
+// (the edge that comes back at once is reopened).
+func TestAGapOfNoneKeepsEveryGapAndAnUnsetGapIsTheDefault(t *testing.T) {
+	none := newWorld(t, graph.Settings{ReopenGap: graph.Gap(0)})
+	none.seedDepends()
+	none.endDepends()
+	none.backAgain()
+	none.endDepends()
+	none.backAgain()
+	if n := len(none.spans(none.a, true)); n != 3 {
+		t.Errorf("an edge that went and came back twice with a gap of none has %d spans, want 3", n)
+	}
+	unset := newWorld(t, graph.Settings{})
+	if g := unset.g.Settings().ReopenGap; g == nil || *g != time.Minute {
+		t.Errorf("the unset gap is %v, want a minute", g)
+	}
+	unset.seedDepends()
+	unset.endDepends()
+	unset.backAgain()
+	if n := len(unset.spans(unset.a, true)); n != 1 {
+		t.Errorf("an edge that came back at once with the default gap has %d spans, want 1", n)
+	}
+}
+
+// A gap below zero or above an hour is refused when the graph is made, and the caller's pointer is not kept.
+func TestAGapBelowZeroOrPastAnHourIsRefused(t *testing.T) {
+	reg := graph.NewRegistry()
+	if err := reg.Seal(); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []time.Duration{-time.Second, time.Hour + time.Nanosecond} {
+		if _, err := graph.New(reg, graph.Settings{ReopenGap: graph.Gap(d)}); !errors.Is(err, graph.ErrNotReady) {
+			t.Errorf("a gap of %v: %v", d, err)
+		}
+	}
+	mine := time.Minute
+	g, err := graph.New(reg, graph.Settings{ReopenGap: &mine})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine = 0
+	if got := *g.Settings().ReopenGap; got != time.Minute {
+		t.Errorf("the graph kept the caller's pointer: the gap became %v", got)
+	}
+}
+
+// A refused edge is counted, logged by Organization, owner and kind of edge (and by no value), and recorded in a transaction of its
+// own that stays when the caller's transaction ends with the error.
+func TestAnEdgeRefusedForTooManySpansIsCountedLoggedAndRecordedApart(t *testing.T) {
+	var logged strings.Builder
+	log := slog.New(slog.NewTextHandler(&logged, nil))
+	w := newWorld(t, graph.Settings{ReopenGap: graph.Gap(0), MaxEdgeSpans: 2}, func(w *world) graph.Option {
+		if err := graph.DeclareKinds(w.door.Registry()); err != nil {
+			t.Fatal(err)
+		}
+		return func(g *graph.Graph) {
+			graph.WithLogger(log)(g)
+			graph.WithTrail(graph.Trail{Context: t.Context(), Door: memoryDoor{w: w}, Recorder: w.door})(g)
+		}
+	})
+	w.seedDepends()
+	w.endDepends()
+	w.backAgain()
+	w.endDepends()
+	for range 2 { // the relation stays refused: each write of it is refused the same way
+		if _, err := w.write(w.a, graph.Batch{Edges: []graph.Edge{dependsEdge("a", "b")}}); !errors.Is(err, graph.ErrTooManySpans) {
+			t.Fatalf("a third span of an edge: %v", err)
+		}
+	}
+	if err := w.g.Drain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := w.g.SpansRefused(); n != 2 {
+		t.Errorf("the counter says %d refusals, want 2", n)
+	}
+	for _, want := range []string{"organization=" + w.a.Organization().ID().String(), "owner=notes", "edge_kind=notes.depends_on"} {
+		if !strings.Contains(logged.String(), want) {
+			t.Errorf("the log lacks %s: %s", want, logged.String())
+		}
+	}
+	var rows int
+	for _, r := range w.door.Entries() {
+		if r.Kind == graph.KindRefused {
+			rows++
+		}
+	}
+	if rows != 2 {
+		t.Errorf("the ledger holds %d entries of the refusal, want 2: the caller's unit rolled back and the record is its own (log: %s)", rows, logged.String())
+	}
+	if n := len(w.spans(w.a, true)); n != 2 {
+		t.Errorf("the edge has %d spans after the refusals, want the 2 it had", n)
+	}
+}
+
+// A refusal whose record cannot be written is logged and does not fail the caller's error; the records waiting at once are bounded, and
+// a graph with no trail only counts and logs.
+func TestARefusalThatCannotBeRecordedIsLoggedAndOneWithoutATrailOnlyCounts(t *testing.T) {
+	var logged strings.Builder
+	log := slog.New(slog.NewTextHandler(&logged, nil))
+	w := newWorld(t, graph.Settings{ReopenGap: graph.Gap(0), MaxEdgeSpans: 1}, func(w *world) graph.Option {
+		return func(g *graph.Graph) {
+			graph.WithLogger(log)(g)
+			graph.WithTrail(graph.Trail{Context: t.Context(), Door: memoryDoor{w: w}, Recorder: w.door})(g) // the kind is not declared: the record fails
+		}
+	})
+	w.seedDepends()
+	w.endDepends()
+	if _, err := w.write(w.a, graph.Batch{Edges: []graph.Edge{dependsEdge("a", "b")}}); !errors.Is(err, graph.ErrTooManySpans) {
+		t.Fatalf("a second span of an edge: %v", err)
+	}
+	if err := w.g.Drain(t.Context()); err != nil || !strings.Contains(logged.String(), "the record of a refused edge failed") {
+		t.Errorf("the failed record: %v, log %s", err, logged.String())
+	}
+	bare := newWorld(t, graph.Settings{ReopenGap: graph.Gap(0), MaxEdgeSpans: 1})
+	bare.seedDepends()
+	bare.endDepends()
+	if _, err := bare.write(bare.a, graph.Batch{Edges: []graph.Edge{dependsEdge("a", "b")}}); !errors.Is(err, graph.ErrTooManySpans) || bare.g.SpansRefused() != 1 {
+		t.Errorf("a graph with no trail: %v, %d counted", err, bare.g.SpansRefused())
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	if err := bare.g.Drain(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		t.Errorf("drain: %v", err)
+	}
+}
+
+// memoryDoor opens the transactions of a world's Organizations for the graph's own records.
+type memoryDoor struct{ w *world }
+
+func (d memoryDoor) Org(ctx context.Context, org uuid.UUID, _ bool, fn func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error) error {
+	scope := d.w.a
+	if d.w.b.Organization().ID() == org {
+		scope = d.w.b
+	}
+	return d.w.door.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return fn(ctx, tx, scope) })
 }

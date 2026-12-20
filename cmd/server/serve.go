@@ -463,7 +463,7 @@ func ledger(ctx context.Context, log *slog.Logger, clk clock.Clock, cell *admin.
 // declaredKinds is the registry of the kinds of the Organizations' ledger: those of every part and of every module.
 func declaredKinds(set *module.Set) (*entry.Registry, error) {
 	reg := entry.NewRegistry()
-	err := errors.Join(api.DeclareKinds(reg), blob.DeclareKinds(reg), access.DeclareKinds(reg), orgs.DeclareKinds(reg), projects.DeclareKinds(reg), set.DeclareKinds(reg))
+	err := errors.Join(api.DeclareKinds(reg), blob.DeclareKinds(reg), access.DeclareKinds(reg), orgs.DeclareKinds(reg), projects.DeclareKinds(reg), graph.DeclareKinds(reg), set.DeclareKinds(reg))
 	return reg, err
 }
 
@@ -510,7 +510,7 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, err
 	}
-	places, softwareGraph, err := registerParts(a, rec, clk, set, jobs.RegistryOf(jobReg))
+	places, softwareGraph, err := registerParts(ctx, a, log, rec, cellDoor{cell: cell}, clk, set, jobs.RegistryOf(jobReg))
 	if err != nil {
 		return nil, err
 	}

@@ -279,7 +279,8 @@ LIMIT @page_size::int;
 
 -- name: GraphFrontierOut :many
 -- One step of a walk: the edges of the kinds given out of the nodes given that end after a time (hold now, with the time far
--- ahead), at most @most of them (the program drops those begun after the time and counts them against the walk's budget), each pair of node and kind a walk of graph_edges_org_id_from_id_kind_name_ended_at_to_id_key.
+-- ahead), at most @most of them (when @allowed is not empty, only the edges whose far node is of one of those kinds: the others are
+-- left out before the limit, so a node the reader may not see takes none of its budget) (the program drops those begun after the time and counts them against the walk's budget), each pair of node and kind a walk of graph_edges_org_id_from_id_kind_name_ended_at_to_id_key.
 SELECT e.id, e.kind_name, e.from_id, e.to_id, e.props::text AS props, e.how, e.writer, e.operation, e.request, e.begun_at, LEAST(e.ended_at, '9999-12-31T00:00:00Z'::timestamptz)::timestamptz AS ends_at, e.ended_request,
     n.kind_name AS end_kind, n.key AS end_key, n.gone AS end_gone
 FROM (SELECT unnest(@node_ids::uuid[]) AS node_id) AS f
@@ -287,6 +288,7 @@ CROSS JOIN (SELECT unnest(@kinds::text[]) AS kind) AS k
 JOIN LATERAL (
     SELECT x.* FROM kernel.graph_edges AS x
     WHERE x.org_id = @org_id AND x.from_id = f.node_id AND x.kind_name = k.kind AND x.ended_at > @at::timestamptz
+        AND (coalesce(cardinality(@allowed::text[]), 0) = 0 OR EXISTS (SELECT 1 FROM kernel.graph_nodes AS a WHERE a.org_id = @org_id AND a.node_id = x.to_id AND a.kind_name = ANY (@allowed::text[])))
     LIMIT @most::int
 ) AS e ON true
 JOIN LATERAL (
@@ -303,6 +305,7 @@ CROSS JOIN (SELECT unnest(@kinds::text[]) AS kind) AS k
 JOIN LATERAL (
     SELECT x.* FROM kernel.graph_edges AS x
     WHERE x.org_id = @org_id AND x.to_id = f.node_id AND x.kind_name = k.kind AND x.ended_at > @at::timestamptz
+        AND (coalesce(cardinality(@allowed::text[]), 0) = 0 OR EXISTS (SELECT 1 FROM kernel.graph_nodes AS a WHERE a.org_id = @org_id AND a.node_id = x.from_id AND a.kind_name = ANY (@allowed::text[])))
     LIMIT @most::int
 ) AS e ON true
 JOIN LATERAL (

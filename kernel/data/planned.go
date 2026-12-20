@@ -72,6 +72,9 @@ func HoldToIndexesBriefly(ctx context.Context, tx DBTX, timeout time.Duration) (
 		return time.Time{}, nil, err
 	}
 	end := func(ctx context.Context) error {
+		// The release is the caller's, which may have given up: it is bounded by the grace whatever its context says.
+		ctx, stop := detached(ctx, DetachGrace)
+		defer stop()
 		if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT "+heldRead); err != nil {
 			return err
 		}

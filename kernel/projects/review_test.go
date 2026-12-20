@@ -33,6 +33,22 @@ func (w *graphWorld) backfill(ctx context.Context, svc *projects.Service) error 
 	return stopped
 }
 
+// backfillAll runs the backfill job as the queue does until it ends its schedule, a run at a time, the clock moving past the settle
+// delay between runs; it says the runs it took.
+func (w *graphWorld) backfillAll(ctx context.Context, svc *projects.Service) (int, error) {
+	if after := time.Now().Add(time.Hour); w.clock.Now().Before(after) {
+		w.clock.Set(after) // the Projects of an Organization are older than a catch-up: the default Project dates from the Organization
+	}
+	for runs := 1; runs <= 60; runs++ {
+		err := w.backfill(ctx, svc)
+		if err != nil {
+			return runs, err // the end of the schedule is an error of the job, ErrStopSchedule
+		}
+		w.clock.Advance(projects.DefaultSettleDelay + time.Second)
+	}
+	return 60, errors.New("the backfill did not end its schedule in sixty runs")
+}
+
 // withHooks is the part of the world made again with the hooks given, on the same database.
 func (w *graphWorld) withHooks(hooks ...projects.NamedHooks) *projects.Service {
 	w.t.Helper()
@@ -73,7 +89,7 @@ func TestTheBackfillWaitsForAChangeOfTheStructureThatIsInFlight(t *testing.T) {
 	if err = <-finished; err != nil {
 		t.Fatal(err)
 	}
-	if err = w.backfill(t.Context(), w.svc); !errors.Is(err, projects.ErrStopSchedule) {
+	if _, err = w.backfillAll(t.Context(), w.svc); !errors.Is(err, projects.ErrStopSchedule) {
 		t.Fatalf("the job after the change: %v", err)
 	}
 	if _, err = w.node(projectRef(w.resolved("beta").ID)); err != nil {
@@ -98,7 +114,7 @@ func TestAModuleWhoseHooksAreNewIsToldOfTheProjectsThatWereThere(t *testing.T) {
 	w.create(w.a, a.ID, "beta")
 	log := &hookLog{}
 	inventory := w.withHooks(projects.NamedHooks{Module: "inventory", Hooks: hook{module: "inventory", log: log}})
-	if err := w.backfill(t.Context(), inventory); !errors.Is(err, projects.ErrStopSchedule) {
+	if _, err := w.backfillAll(t.Context(), inventory); !errors.Is(err, projects.ErrStopSchedule) {
 		t.Fatalf("the first run: %v", err)
 	}
 	slices.Sort(log.calls)
@@ -107,11 +123,11 @@ func TestAModuleWhoseHooksAreNewIsToldOfTheProjectsThatWereThere(t *testing.T) {
 		t.Fatalf("what the module was told of the Projects that were there: %v", log.calls)
 	}
 	log.calls = nil
-	if err := w.backfill(t.Context(), inventory); !errors.Is(err, projects.ErrStopSchedule) || len(log.calls) != 0 {
+	if _, err := w.backfillAll(t.Context(), inventory); !errors.Is(err, projects.ErrStopSchedule) || len(log.calls) != 0 {
 		t.Fatalf("a module that was told is told again: %v, %v", err, log.calls)
 	}
 	both := w.withHooks(projects.NamedHooks{Module: "inventory", Hooks: hook{module: "inventory", log: log}}, projects.NamedHooks{Module: "billing", Hooks: hook{module: "billing", log: log}})
-	if err := w.backfill(t.Context(), both); !errors.Is(err, projects.ErrStopSchedule) {
+	if _, err := w.backfillAll(t.Context(), both); !errors.Is(err, projects.ErrStopSchedule) {
 		t.Fatalf("the run for the module that came later: %v", err)
 	}
 	slices.Sort(log.calls)

@@ -463,7 +463,7 @@ func TestTheBackfillWritesTheProjectsThatWereThereBeforeTheGraph(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := func() error { return w.backfill(t.Context(), graphed) }
+	run := func() error { _, err := w.backfillAll(t.Context(), graphed); return err }
 	if err = run(); !errors.Is(err, projects.ErrStopSchedule) {
 		t.Fatalf("the first run: %v", err)
 	}

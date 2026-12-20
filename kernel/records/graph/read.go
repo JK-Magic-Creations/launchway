@@ -258,7 +258,11 @@ func (g *Graph) NodesNow(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Join(err, release(context.WithoutCancel(ctx))) }()
+	defer func() {
+		rctx, stop := detach(ctx)
+		defer stop()
+		err = errors.Join(err, release(rctx))
+	}()
 	rows, err := recordsdb.New(tx).GraphNodesHolding(ctx, recordsdb.GraphNodesHoldingParams{OrgID: org, NodeIds: ids})
 	if err != nil {
 		return nil, err
@@ -535,10 +539,11 @@ func (g *Graph) Walk(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v 
 	return g.walk(ctx, q, id0(scope), settled, wq, nil, false)
 }
 
-// walk is Walk on a reader that is open. A node of a kind that allow refuses is not reached, and the walk does not go on through
-// it; a nil allow refuses nothing. A held walk (in a unit) takes its time from the statement timeout the caller set, and not from the
+// walk is Walk on a reader that is open. A node of a kind that is not among allowed is not reached, and the walk does not go on
+// through it: the statement leaves such an edge out before it counts the rows, so it takes none of the walk's budget; no kinds
+// allowed refuses nothing. A held walk (in a unit) takes its time from the statement timeout the caller set, and not from the
 // context, whose end would abort the unit's transaction.
-func (g *Graph) walk(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, settled time.Time, wq WalkQuery, allow func(kind string) bool, held bool) (Walk, error) {
+func (g *Graph) walk(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, settled time.Time, wq WalkQuery, allowed []string, held bool) (Walk, error) {
 	var err error
 	b := g.budget(wq.Budget)
 	wctx := ctx
@@ -547,7 +552,7 @@ func (g *Graph) walk(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, s
 		wctx, cancel = context.WithTimeout(ctx, b.Time)
 		defer cancel()
 	}
-	w := &walker{g: g, q: q, ctx: ctx, wctx: wctx, held: held, org: org, allow: allow, wq: wq, at: farAhead(), seen: map[uuid.UUID]bool{}}
+	w := &walker{g: g, q: q, ctx: ctx, wctx: wctx, held: held, org: org, allowed: allowed, wq: wq, at: farAhead(), seen: map[uuid.UUID]bool{}}
 	if wq.At != nil {
 		w.at = *wq.At
 	}
@@ -606,7 +611,7 @@ type walker struct {
 	q         *recordsdb.Queries
 	ctx, wctx context.Context
 	org       uuid.UUID
-	allow     func(kind string) bool
+	allowed   []string // the kinds of node the walk may reach; none is all
 	held      bool
 	wq        WalkQuery
 	at        time.Time
@@ -620,10 +625,10 @@ func (w *walker) step(ids []uuid.UUID, most int) ([]edgeRow, error) {
 		return nil, serr
 	}
 	if w.wq.Direction == In {
-		rows, err := w.q.GraphFrontierIn(w.wctx, recordsdb.GraphFrontierInParams{OrgID: w.org, NodeIds: ids, Kinds: w.wq.Kinds, At: w.at, Most: size})
+		rows, err := w.q.GraphFrontierIn(w.wctx, recordsdb.GraphFrontierInParams{OrgID: w.org, NodeIds: ids, Kinds: w.wq.Kinds, Allowed: w.allowed, At: w.at, Most: size})
 		return convert(rows, func(r recordsdb.GraphFrontierInRow) edgeRow { return edgeRow(r) }), err
 	}
-	return w.q.GraphFrontierOut(w.wctx, recordsdb.GraphFrontierOutParams{OrgID: w.org, NodeIds: ids, Kinds: w.wq.Kinds, At: w.at, Most: size})
+	return w.q.GraphFrontierOut(w.wctx, recordsdb.GraphFrontierOutParams{OrgID: w.org, NodeIds: ids, Kinds: w.wq.Kinds, Allowed: w.allowed, At: w.at, Most: size})
 }
 
 // timedOut says whether a statement failed because the walk's time ran out, not its caller's.
@@ -636,7 +641,7 @@ func (w *walker) timedOut(err error) bool {
 
 // fresh says whether an edge read leads to a node not yet reached and held at the walk's time.
 func (w *walker) fresh(r edgeRow) bool {
-	return !w.seen[w.g.end(r, w.wq.Direction)] && !r.BegunAt.After(w.at) && (w.allow == nil || w.allow(r.EndKind))
+	return !w.seen[w.g.end(r, w.wq.Direction)] && !r.BegunAt.After(w.at)
 }
 
 // reach marks the nodes the edges read lead to, and returns those reached for the first time.

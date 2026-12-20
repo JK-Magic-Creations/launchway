@@ -13,6 +13,16 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
+// releaseGrace is how long the release of a read's savepoint may take once the caller's context has ended: the release is detached
+// from the caller's context (a savepoint left open would keep the hold on the transaction) and bounded, so a statement that stalls
+// does not hold the transaction forever; past the grace the driver closes the connection, which the pool discards.
+const releaseGrace = 3 * time.Second
+
+// detach is the context of a release: the caller's values, none of its cancellation, and the grace as its deadline.
+func detach(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), releaseGrace)
+}
+
 // ErrNotReadable means a read names a kind of node or of edge that its module may not read: one that neither the module nor a
 // module it needs declared.
 const ErrNotReadable Err = "graph: kind outside the module and its needs"
@@ -97,12 +107,6 @@ func (u *Units) mayEdge(kind string) error {
 	return nil
 }
 
-// readable says whether a kind of node is one the module reads.
-func (u *Units) readable(kind string) bool {
-	d, ok := u.g.reg.node(kind)
-	return ok && (slices.Contains(u.owners, d.owner) || u.shared(kind))
-}
-
 // readableKinds are the kinds of node at the other end of an edge that the module may be shown.
 func (u *Units) readableKinds() []string {
 	out := u.g.reg.nodeKindsOf(u.owners)
@@ -159,7 +163,9 @@ func (*Units) open(ctx context.Context, unit *work.Unit, timeout time.Duration) 
 	done = func(ctx context.Context, err error) error {
 		// The release runs even when the caller's context has ended: a savepoint left open would keep the hold on the unit's
 		// transaction, and the rollback that undoes it is the transaction's own business, not the caller's.
-		if rerr := release(context.WithoutCancel(ctx)); rerr != nil {
+		rctx, stop := detach(ctx)
+		defer stop()
+		if rerr := release(rctx); rerr != nil {
 			return errors.Join(err, rerr)
 		}
 		return err
@@ -242,6 +248,7 @@ func (u *Units) WalkIn(ctx context.Context, unit *work.Unit, wq WalkQuery) (w Wa
 			return Walk{}, err
 		}
 	}
+	allowed := u.readableKinds() // never empty: the start is a kind the module reads
 	// The time of the walk is kept by the database, not by the context: a statement that runs past its share is ended inside the
 	// read's savepoint, the walk says it was cut by time, and the unit's transaction lives on. The walk's statements are at most
 	// Depth + 1, each given an equal share of the time.
@@ -251,7 +258,7 @@ func (u *Units) WalkIn(ctx context.Context, unit *work.Unit, wq WalkQuery) (w Wa
 		return Walk{}, err
 	}
 	defer func() { err = done(ctx, err) }()
-	w, err = g.walk(ctx, q, unit.Organization(), settled, wq, u.readable, true)
+	w, err = g.walk(ctx, q, unit.Organization(), settled, wq, allowed, true)
 	for i := range w.Reached {
 		w.Reached[i].Via.Props = u.shown(w.Reached[i].Via.Kind, w.Reached[i].Via.Props)
 	}

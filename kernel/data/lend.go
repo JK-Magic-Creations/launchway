@@ -18,6 +18,18 @@ const DefaultLendTimeout = 10 * time.Second
 // long at the timeout and leaves the transaction usable; the context ends a call that is stuck elsewhere.
 const lendGrace = 5 * time.Second
 
+// DetachGrace is how long the clean-up that runs when its caller's context has ended (the rollback of a savepoint, the release of a
+// read's hold) may take: it runs detached from the caller's context so that a caller that gave up does not leave a savepoint open,
+// and it is bounded so that a statement that stalls does not hold the transaction (and its connection, and the locks it holds)
+// forever. When the grace passes the driver closes the connection, which the pool then discards instead of handing out again, and
+// the transaction fails: its work is not kept.
+const DetachGrace = 3 * time.Second
+
+// detached is the context of a clean-up: the caller's values, none of its cancellation, and the grace as its deadline.
+func detached(ctx context.Context, grace time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), grace)
+}
+
 // lentCall is the savepoint a lent call runs inside.
 const lentCall = "lw_lent_call"
 
@@ -69,6 +81,11 @@ func (closedRow) Scan(...any) error { return ErrLentClosed }
 // gave): what the call wrote is not kept, and the caller, which fails its own transaction on the error, loses nothing it meant to
 // keep. timeout zero is DefaultLendTimeout.
 func Lend(ctx context.Context, tx DBTX, timeout time.Duration, call func(context.Context, DBTX) error) error {
+	return lend(ctx, tx, timeout, DetachGrace, call)
+}
+
+// lend is Lend with the grace of its detached rollback given.
+func lend(ctx context.Context, tx DBTX, timeout, grace time.Duration, call func(context.Context, DBTX) error) error {
 	if timeout <= 0 {
 		timeout = DefaultLendTimeout
 	}
@@ -88,7 +105,9 @@ func Lend(ctx context.Context, tx DBTX, timeout time.Duration, call func(context
 	cancel()
 	l.closed.Store(true)
 	if err != nil {
-		_, rerr := tx.Exec(context.WithoutCancel(ctx), "ROLLBACK TO SAVEPOINT "+lentCall)
+		rctx, stop := detached(ctx, grace)
+		defer stop()
+		_, rerr := tx.Exec(rctx, "ROLLBACK TO SAVEPOINT "+lentCall)
 		return errors.Join(err, rerr)
 	}
 	if _, err = tx.Exec(ctx, "SELECT set_config('statement_timeout', $1, true)", before); err != nil {

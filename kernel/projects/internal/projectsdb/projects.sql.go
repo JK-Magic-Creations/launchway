@@ -587,7 +587,7 @@ func (q *Queries) ListChildProjects(ctx context.Context, arg ListChildProjectsPa
 }
 
 const listHookMarks = `-- name: ListHookMarks :many
-SELECT module, after_id, is_done FROM kernel.project_hook_marks WHERE org_id = $1 ORDER BY module LIMIT $2
+SELECT module, after_id, is_done, is_settled, began_at, updated_at FROM kernel.project_hook_marks WHERE org_id = $1 ORDER BY module LIMIT $2
 `
 
 type ListHookMarksParams struct {
@@ -596,9 +596,12 @@ type ListHookMarksParams struct {
 }
 
 type ListHookMarksRow struct {
-	Module  string
-	AfterID uuid.UUID
-	IsDone  bool
+	Module    string
+	AfterID   uuid.UUID
+	IsDone    bool
+	IsSettled bool
+	BeganAt   time.Time
+	UpdatedAt time.Time
 }
 
 // How far each module's hooks have been told of the Organization's existing Projects: at most one row for each module.
@@ -611,7 +614,14 @@ func (q *Queries) ListHookMarks(ctx context.Context, arg ListHookMarksParams) ([
 	items := []ListHookMarksRow{}
 	for rows.Next() {
 		var i ListHookMarksRow
-		if err := rows.Scan(&i.Module, &i.AfterID, &i.IsDone); err != nil {
+		if err := rows.Scan(
+			&i.Module,
+			&i.AfterID,
+			&i.IsDone,
+			&i.IsSettled,
+			&i.BeganAt,
+			&i.UpdatedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -788,6 +798,73 @@ func (q *Queries) ListProjectsAfterID(ctx context.Context, arg ListProjectsAfter
 	items := []ListProjectsAfterIDRow{}
 	for rows.Next() {
 		var i ListProjectsAfterIDRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ParentID,
+			&i.Name,
+			&i.Path,
+			&i.Ancestors,
+			&i.Depth,
+			&i.IsDefault,
+			&i.State,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ArchivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectsSinceAfterID = `-- name: ListProjectsSinceAfterID :many
+SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
+FROM kernel.projects WHERE org_id = $1 AND created_at >= $2::timestamptz AND id > $3 ORDER BY id LIMIT $4
+`
+
+type ListProjectsSinceAfterIDParams struct {
+	OrgID    uuid.UUID
+	Since    time.Time
+	After    uuid.UUID
+	RowLimit int32
+}
+
+type ListProjectsSinceAfterIDRow struct {
+	ID         uuid.UUID
+	ParentID   *uuid.UUID
+	Name       string
+	Path       []byte
+	Ancestors  []uuid.UUID
+	Depth      int16
+	IsDefault  bool
+	State      string
+	Version    int64
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	ArchivedAt *time.Time
+}
+
+// The Projects of the Organization made at or after a time, after an id, in the order of their ids: at most row_limit. The second look
+// of the catch-up reads the Projects made since it began, which an id order alone did not show it.
+func (q *Queries) ListProjectsSinceAfterID(ctx context.Context, arg ListProjectsSinceAfterIDParams) ([]ListProjectsSinceAfterIDRow, error) {
+	rows, err := q.db.Query(ctx, listProjectsSinceAfterID,
+		arg.OrgID,
+		arg.Since,
+		arg.After,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProjectsSinceAfterIDRow{}
+	for rows.Next() {
+		var i ListProjectsSinceAfterIDRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.ParentID,
@@ -1290,21 +1367,23 @@ func (q *Queries) UpdateProjectPlace(ctx context.Context, arg UpdateProjectPlace
 }
 
 const upsertHookMark = `-- name: UpsertHookMark :exec
-INSERT INTO kernel.project_hook_marks (org_id, id, module, after_id, is_done, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6::timestamptz)
-ON CONFLICT (org_id, module) DO UPDATE SET after_id = excluded.after_id, is_done = excluded.is_done, updated_at = excluded.updated_at
+INSERT INTO kernel.project_hook_marks (org_id, id, module, after_id, is_done, is_settled, began_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, $7::timestamptz)
+ON CONFLICT (org_id, module) DO UPDATE SET after_id = excluded.after_id, is_done = excluded.is_done, is_settled = excluded.is_settled, updated_at = excluded.updated_at
 `
 
 type UpsertHookMarkParams struct {
-	OrgID   uuid.UUID
-	ID      uuid.UUID
-	Module  string
-	AfterID uuid.UUID
-	IsDone  bool
-	Now     time.Time
+	OrgID     uuid.UUID
+	ID        uuid.UUID
+	Module    string
+	AfterID   uuid.UUID
+	IsDone    bool
+	IsSettled bool
+	Now       time.Time
 }
 
-// Moves a module's mark: the last Project it was told of, and whether it has been told of them all.
+// Moves a module's mark: the last Project it was told of, whether it has been told of them all, and whether the second look is done.
+// began_at is set by the first write and never moved.
 func (q *Queries) UpsertHookMark(ctx context.Context, arg UpsertHookMarkParams) error {
 	_, err := q.db.Exec(ctx, upsertHookMark,
 		arg.OrgID,
@@ -1312,6 +1391,7 @@ func (q *Queries) UpsertHookMark(ctx context.Context, arg UpsertHookMarkParams) 
 		arg.Module,
 		arg.AfterID,
 		arg.IsDone,
+		arg.IsSettled,
 		arg.Now,
 	)
 	return err

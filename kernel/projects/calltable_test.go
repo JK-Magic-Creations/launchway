@@ -19,7 +19,7 @@ import (
 // projectCalls is every query of the Projects part's generated package.
 func projectCalls() call.Table[projectsdb.Queries] {
 	return call.Table[projectsdb.Queries]{
-		Names: []string{"AnyChildOf", "AnyResourceIn", "ArchivedIn", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteProject", "DeleteResource", "DropOldestAliases", "FindAliases", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertResource", "ListChildProjects", "ListHookMarks", "ListProjectRange", "ListProjectResources", "ListProjectsAfterID", "ListResources", "ListTopProjects", "LockAncestors", "LockProject", "LockResource", "MoveDescendants", "MoveResource", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "UpdateProjectPlace", "UpsertHookMark", "UpsertSettings"},
+		Names: []string{"AnyChildOf", "AnyResourceIn", "ArchivedIn", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteProject", "DeleteResource", "DropOldestAliases", "FindAliases", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertResource", "ListChildProjects", "ListHookMarks", "ListProjectRange", "ListProjectResources", "ListProjectsAfterID", "ListProjectsSinceAfterID", "ListResources", "ListTopProjects", "LockAncestors", "LockProject", "LockResource", "MoveDescendants", "MoveResource", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "UpdateProjectPlace", "UpsertHookMark", "UpsertSettings"},
 		Calls: []call.Call[projectsdb.Queries]{
 			{Name: "AnyChildOf", Run: runAnyChildOf},
 			{Name: "AnyResourceIn", Run: runAnyResourceIn},
@@ -45,6 +45,7 @@ func projectCalls() call.Table[projectsdb.Queries] {
 			{Name: "ListProjectRange", Run: runListProjectRange},
 			{Name: "ListProjectResources", Run: runListProjectResources},
 			{Name: "ListProjectsAfterID", Run: runListProjectsAfterID},
+			{Name: "ListProjectsSinceAfterID", Run: runListProjectsSinceAfterID},
 			{Name: "ListResources", Run: runListResources},
 			{Name: "ListTopProjects", Run: runListTopProjects},
 			{Name: "LockAncestors", Run: runLockAncestors},
@@ -345,6 +346,25 @@ func runListProjectsAfterID(ctx context.Context, qr *projectsdb.Queries, v call.
 	r0, err := qr.ListProjectsAfterID(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, func(dst *[]string, r projectsdb.ListProjectsAfterIDRow) {
+		call.ID(dst, r.ID)
+		call.IDPtr(dst, r.ParentID)
+		call.Text(dst, r.Name)
+		call.Bytes(dst, r.Path)
+		call.IDs(dst, r.Ancestors)
+		call.Text(dst, r.State)
+	})
+	return out
+}
+
+func runListProjectsSinceAfterID(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.ListProjectsSinceAfterIDParams{OrgID: v.OrgID(), Since: callTime(), After: v.ID(), RowLimit: 100}
+	call.Tune(tune, "ListProjectsSinceAfterID", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.After)
+	r0, err := qr.ListProjectsSinceAfterID(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, r projectsdb.ListProjectsSinceAfterIDRow) {
 		call.ID(dst, r.ID)
 		call.IDPtr(dst, r.ParentID)
 		call.Text(dst, r.Name)
