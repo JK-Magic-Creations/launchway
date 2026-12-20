@@ -30,12 +30,12 @@ func (q *Queries) CountMirrors(ctx context.Context, arg CountMirrorsParams) (int
 }
 
 const createMirror = `-- name: CreateMirror :one
-INSERT INTO git.push_mirrors (org_id, id, repository_id, target_url, credential_store, credential_key, credential_field, pool_id, refs_filter,
+INSERT INTO git.push_mirrors (org_id, id, repository_id, target_url, credential_store, credential_key, credential_field, pool_id, interval_secs, refs_filter,
     is_enabled, created_at)
-SELECT $1, $2, r.id, $3, $4, $5, $6, $7, $8::text[],
-    $9, $10::timestamptz
-FROM git.repositories r WHERE r.org_id = $1 AND r.id = $11 AND r.state = 'live'
-RETURNING org_id, id, repository_id, target_url, credential_store, credential_key, credential_field, pool_id, refs_filter, is_enabled, created_at
+SELECT $1, $2, r.id, $3, $4, $5, $6, $7, $8::int, $9::text[],
+    $10, $11::timestamptz
+FROM git.repositories r WHERE r.org_id = $1 AND r.id = $12 AND r.state = 'live'
+RETURNING org_id, id, repository_id, target_url, credential_store, credential_key, credential_field, pool_id, interval_secs, refs_filter, is_enabled, created_at
 `
 
 type CreateMirrorParams struct {
@@ -46,6 +46,7 @@ type CreateMirrorParams struct {
 	CredentialKey   string
 	CredentialField string
 	PoolID          uuid.UUID
+	IntervalSecs    int32
 	RefsFilter      []string
 	IsEnabled       bool
 	Now             time.Time
@@ -62,6 +63,7 @@ func (q *Queries) CreateMirror(ctx context.Context, arg CreateMirrorParams) (Git
 		arg.CredentialKey,
 		arg.CredentialField,
 		arg.PoolID,
+		arg.IntervalSecs,
 		arg.RefsFilter,
 		arg.IsEnabled,
 		arg.Now,
@@ -77,6 +79,7 @@ func (q *Queries) CreateMirror(ctx context.Context, arg CreateMirrorParams) (Git
 		&i.CredentialKey,
 		&i.CredentialField,
 		&i.PoolID,
+		&i.IntervalSecs,
 		&i.RefsFilter,
 		&i.IsEnabled,
 		&i.CreatedAt,
@@ -135,7 +138,7 @@ func (q *Queries) DeleteMirror(ctx context.Context, arg DeleteMirrorParams) (int
 }
 
 const listMirrors = `-- name: ListMirrors :many
-SELECT org_id, id, repository_id, target_url, credential_store, credential_key, credential_field, pool_id, refs_filter, is_enabled, created_at FROM git.push_mirrors WHERE org_id = $1 AND repository_id = $2 AND id > $3::uuid ORDER BY id LIMIT $4
+SELECT org_id, id, repository_id, target_url, credential_store, credential_key, credential_field, pool_id, interval_secs, refs_filter, is_enabled, created_at FROM git.push_mirrors WHERE org_id = $1 AND repository_id = $2 AND id > $3::uuid ORDER BY id LIMIT $4
 `
 
 type ListMirrorsParams struct {
@@ -169,6 +172,7 @@ func (q *Queries) ListMirrors(ctx context.Context, arg ListMirrorsParams) ([]Git
 			&i.CredentialKey,
 			&i.CredentialField,
 			&i.PoolID,
+			&i.IntervalSecs,
 			&i.RefsFilter,
 			&i.IsEnabled,
 			&i.CreatedAt,
@@ -184,7 +188,7 @@ func (q *Queries) ListMirrors(ctx context.Context, arg ListMirrorsParams) ([]Git
 }
 
 const lockMirror = `-- name: LockMirror :one
-SELECT org_id, id, repository_id, target_url, credential_store, credential_key, credential_field, pool_id, refs_filter, is_enabled, created_at FROM git.push_mirrors WHERE org_id = $1 AND id = $2 FOR UPDATE
+SELECT org_id, id, repository_id, target_url, credential_store, credential_key, credential_field, pool_id, interval_secs, refs_filter, is_enabled, created_at FROM git.push_mirrors WHERE org_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LockMirrorParams struct {
@@ -205,11 +209,56 @@ func (q *Queries) LockMirror(ctx context.Context, arg LockMirrorParams) (GitPush
 		&i.CredentialKey,
 		&i.CredentialField,
 		&i.PoolID,
+		&i.IntervalSecs,
 		&i.RefsFilter,
 		&i.IsEnabled,
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const lockRepositoryMirrors = `-- name: LockRepositoryMirrors :many
+SELECT org_id, id, repository_id, target_url, credential_store, credential_key, credential_field, pool_id, interval_secs, refs_filter, is_enabled, created_at FROM git.push_mirrors WHERE org_id = $1 AND repository_id = $2 AND is_enabled ORDER BY id FOR UPDATE
+`
+
+type LockRepositoryMirrorsParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+}
+
+// The enabled push mirrors of a repository, locked in the order of their ids: every change of a mirror takes the lock of its settings
+// row first and then its state, and a push takes the same order, so the two never wait for each other.
+func (q *Queries) LockRepositoryMirrors(ctx context.Context, arg LockRepositoryMirrorsParams) ([]GitPushMirror, error) {
+	rows, err := q.db.Query(ctx, lockRepositoryMirrors, arg.OrgID, arg.RepositoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GitPushMirror{}
+	for rows.Next() {
+		var i GitPushMirror
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.RepositoryID,
+			&i.TargetUrl,
+			&i.CredentialStore,
+			&i.CredentialKey,
+			&i.CredentialField,
+			&i.PoolID,
+			&i.IntervalSecs,
+			&i.RefsFilter,
+			&i.IsEnabled,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const markMirrorDue = `-- name: MarkMirrorDue :one
@@ -296,7 +345,7 @@ func (q *Queries) MarkMirrorsDue(ctx context.Context, arg MarkMirrorsDueParams) 
 }
 
 const mirrorByID = `-- name: MirrorByID :one
-SELECT org_id, id, repository_id, target_url, credential_store, credential_key, credential_field, pool_id, refs_filter, is_enabled, created_at FROM git.push_mirrors WHERE org_id = $1 AND repository_id = $2 AND id = $3
+SELECT org_id, id, repository_id, target_url, credential_store, credential_key, credential_field, pool_id, interval_secs, refs_filter, is_enabled, created_at FROM git.push_mirrors WHERE org_id = $1 AND repository_id = $2 AND id = $3
 `
 
 type MirrorByIDParams struct {
@@ -318,6 +367,7 @@ func (q *Queries) MirrorByID(ctx context.Context, arg MirrorByIDParams) (GitPush
 		&i.CredentialKey,
 		&i.CredentialField,
 		&i.PoolID,
+		&i.IntervalSecs,
 		&i.RefsFilter,
 		&i.IsEnabled,
 		&i.CreatedAt,
@@ -563,9 +613,9 @@ func (q *Queries) QueueMirror(ctx context.Context, arg QueueMirrorParams) (GitPu
 const updateMirror = `-- name: UpdateMirror :one
 UPDATE git.push_mirrors
 SET target_url = $1, credential_store = $2, credential_key = $3, credential_field = $4,
-    pool_id = $5, refs_filter = $6::text[], is_enabled = $7
-WHERE org_id = $8 AND id = $9
-RETURNING org_id, id, repository_id, target_url, credential_store, credential_key, credential_field, pool_id, refs_filter, is_enabled, created_at
+    pool_id = $5, interval_secs = $6::int, refs_filter = $7::text[], is_enabled = $8
+WHERE org_id = $9 AND id = $10
+RETURNING org_id, id, repository_id, target_url, credential_store, credential_key, credential_field, pool_id, interval_secs, refs_filter, is_enabled, created_at
 `
 
 type UpdateMirrorParams struct {
@@ -574,6 +624,7 @@ type UpdateMirrorParams struct {
 	CredentialKey   string
 	CredentialField string
 	PoolID          uuid.UUID
+	IntervalSecs    int32
 	RefsFilter      []string
 	IsEnabled       bool
 	OrgID           uuid.UUID
@@ -588,6 +639,7 @@ func (q *Queries) UpdateMirror(ctx context.Context, arg UpdateMirrorParams) (Git
 		arg.CredentialKey,
 		arg.CredentialField,
 		arg.PoolID,
+		arg.IntervalSecs,
 		arg.RefsFilter,
 		arg.IsEnabled,
 		arg.OrgID,
@@ -603,6 +655,7 @@ func (q *Queries) UpdateMirror(ctx context.Context, arg UpdateMirrorParams) (Git
 		&i.CredentialKey,
 		&i.CredentialField,
 		&i.PoolID,
+		&i.IntervalSecs,
 		&i.RefsFilter,
 		&i.IsEnabled,
 		&i.CreatedAt,

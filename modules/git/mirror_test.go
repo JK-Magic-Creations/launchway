@@ -320,7 +320,16 @@ func (w *mirrorWorld) failUntilBounded(t *testing.T, id uuid.UUID) {
 func TestALostItemFailsThePushAndItIsTriedAgain(t *testing.T) {
 	w := newMirrorWorld(t)
 	m := w.create(t, w.settings())
-	raw, err := json.Marshal(map[string]any{"v": 1, "kind": git.KindMirrorPush, "subject": m.ID, "attempt": 3, "fence": 3})
+	_, fence := w.claim(t)
+	stale, err := json.Marshal(map[string]any{"v": 1, "kind": git.KindMirrorPush, "subject": m.ID, "attempt": 1, "fence": fence + 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.do(t, func(ctx context.Context, u *work.Unit) error { return w.h.LostMirror(ctx, u, stale) })
+	if got := w.read(t, m.ID); got.State != git.MirrorQueued {
+		t.Fatalf("the loss of another fence changed the mirror: %+v", got)
+	}
+	raw, err := json.Marshal(map[string]any{"v": 1, "kind": git.KindMirrorPush, "subject": m.ID, "attempt": 1, "fence": fence})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -431,7 +440,7 @@ func TestAMirrorIsRefusedWhatItCannotPush(t *testing.T) {
 			t.Errorf("%s: %v, want ErrInvalid", name, err)
 		}
 	}
-	for _, ok := range []string{"git@github.com:example/payments.git", "ssh://git@github.com/example/payments.git", "https://x-access-token@github.com/example/p.git"} {
+	for _, ok := range []string{"git@github.com:example/payments.git", "ssh://git@github.com/example/payments.git", "ssh://deploy@github.com/example/p.git"} {
 		s := w.settings()
 		s.URL = ok
 		w.create(t, s)
@@ -533,4 +542,110 @@ func TestTheResultOfAnItemTheMirrorDoesNotHoldChangesNothing(t *testing.T) {
 	if k := w.kindsOf("git.push_mirror_pushed"); len(k) != 0 {
 		t.Errorf("entries: %v", k)
 	}
+}
+
+func (w *mirrorWorld) retryJobs() int { return w.jobs.count(git.KindMirrorRetry) }
+
+// A retry job that runs before its mirror's time, because a later failure moved the time and had no job of its own (a queued job of the
+// same key stands in for it), queues itself again for the time: a failed push never stops being retried.
+func TestARetryThatRunsTooEarlyWaitsAgain(t *testing.T) {
+	w := newMirrorWorld(t)
+	m := w.create(t, w.settings())
+	item, fence := w.claim(t)
+	w.finish(t, item, fence, stations.OutcomeFailed, "network")
+	w.clk.Advance(10 * time.Second)
+	w.do(t, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.h.SyncMirror(ctx, u, w.repo.ID, m.ID)
+		return err
+	})
+	item, fence = w.claim(t)
+	w.finish(t, item, fence, stations.OutcomeFailed, "network")
+	got := w.read(t, m.ID)
+	if got.State != git.MirrorDue || got.Attempts != 2 {
+		t.Fatalf("after the second failure: %+v", got)
+	}
+	before := w.retryJobs()
+	w.clk.Advance(25 * time.Second) // the first retry's time, before the second failure's
+	w.retryJob(t, m.ID)
+	if after := w.retryJobs(); after != before+1 {
+		t.Errorf("the retry that ran early queued %d jobs, want 1", after-before)
+	}
+	if got = w.read(t, m.ID); got.State != git.MirrorDue {
+		t.Errorf("the mirror was queued before its time: %+v", got)
+	}
+}
+
+// A push recorded while another unit changes the same mirror waits for it and is not lost: the two take their locks in the same order, so
+// neither is ended by the database as the victim of a deadlock.
+func TestAPushAndAChangeOfTheSameMirrorDoNotDeadlock(t *testing.T) {
+	w := newMirrorWorld(t)
+	m := w.create(t, w.settings())
+	item, fence := w.claim(t)
+	w.finish(t, item, fence, stations.OutcomeSucceeded, "ok")
+	held := make(chan struct{})
+	errs := make(chan error, 2)
+	go func() {
+		errs <- w.try(t, func(ctx context.Context, u *work.Unit) error {
+			if err := w.h.LockMirror(ctx, u, w.repo.ID, m.ID); err != nil {
+				return err
+			}
+			close(held)
+			time.Sleep(500 * time.Millisecond)
+			_, err := w.h.SyncMirror(ctx, u, w.repo.ID, m.ID)
+			return err
+		})
+	}()
+	<-held
+	go func() {
+		errs <- w.try(t, func(ctx context.Context, u *work.Unit) error {
+			return w.h.RecordTransport(ctx, u, w.repo.ID, map[string][2]string{"refs/heads/main": {strings.Repeat("0", 40), strings.Repeat("a", 40)}})
+		})
+	}()
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Errorf("a unit ended: %v", err)
+		}
+	}
+	if got := w.read(t, m.ID); got.State != git.MirrorQueued {
+		t.Errorf("the mirror after both: %+v", got)
+	}
+}
+
+// A mirror with an interval is pushed again when the interval is over, and the chain goes on: each success queues the next, and a mirror
+// that is not at rest when its time comes is waited for.
+func TestAMirrorWithAnIntervalIsPushedAgainWhenItIsOver(t *testing.T) {
+	w := newMirrorWorld(t)
+	s := w.settings()
+	s.IntervalSecs = 3600
+	m := w.create(t, s)
+	if n := w.jobs.count(git.KindMirrorResync); n != 1 {
+		t.Fatalf("resync jobs after the mirror was made: %d, want 1", n)
+	}
+	w.resync(t, m.ID) // the mirror still has its first push out: the job waits again
+	if n := w.jobs.count(git.KindMirrorResync); n != 2 {
+		t.Fatalf("resync jobs after one that found the push out: %d, want 2", n)
+	}
+	item, fence := w.claim(t)
+	w.finish(t, item, fence, stations.OutcomeSucceeded, "ok")
+	if n := w.jobs.count(git.KindMirrorResync); n != 3 {
+		t.Fatalf("resync jobs after a success: %d, want 3", n)
+	}
+	w.resync(t, m.ID)
+	if got := w.read(t, m.ID); got.State != git.MirrorQueued {
+		t.Errorf("the mirror after its interval: %+v", got)
+	}
+	plain := w.create(t, w.settings())
+	_ = plain
+	if n := w.jobs.count(git.KindMirrorResync); n != 4 {
+		t.Errorf("resync jobs: %d, want 4 (a mirror with no interval has none)", n)
+	}
+}
+
+func (w *mirrorWorld) resync(t *testing.T, id uuid.UUID) {
+	t.Helper()
+	raw, err := json.Marshal(map[string]string{"mirror": id.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.do(t, func(ctx context.Context, u *work.Unit) error { return w.h.ResyncMirror(ctx, u, raw) })
 }

@@ -22,6 +22,7 @@ type MirrorBody struct {
 	URL           string         `json:"url"`
 	Credential    keys.SecretRef `json:"credential"`
 	Pool          string         `json:"pool"`
+	IntervalSecs  int            `json:"interval_seconds"`
 	Refs          []string       `json:"refs"`
 	Enabled       bool           `json:"enabled"`
 	State         string         `json:"state"`
@@ -40,11 +41,12 @@ type MirrorPage struct {
 
 // MirrorSettingsBody is the body of gitCreateMirror and gitUpdateMirror.
 type MirrorSettingsBody struct {
-	URL        string         `json:"url"`
-	Credential keys.SecretRef `json:"credential"`
-	Pool       string         `json:"pool"`
-	Refs       []string       `json:"refs,omitempty"`
-	Enabled    *bool          `json:"enabled,omitempty"`
+	URL          string         `json:"url"`
+	Credential   keys.SecretRef `json:"credential"`
+	Pool         string         `json:"pool"`
+	IntervalSecs int            `json:"interval_seconds,omitempty"`
+	Refs         []string       `json:"refs,omitempty"`
+	Enabled      *bool          `json:"enabled,omitempty"`
 }
 
 // MirrorRemoved is the answer of the removal of a mirror.
@@ -89,7 +91,7 @@ func mirrorBodyOf(m Mirror) MirrorBody {
 		return &v
 	}
 	return MirrorBody{
-		ID: m.ID.String(), URL: m.URL, Credential: m.Credential, Pool: m.Pool.String(), Refs: m.Refs, Enabled: m.Enabled, State: m.State, Attempts: m.Attempts,
+		ID: m.ID.String(), URL: m.URL, Credential: m.Credential, Pool: m.Pool.String(), IntervalSecs: m.IntervalSecs, Refs: m.Refs, Enabled: m.Enabled, State: m.State, Attempts: m.Attempts,
 		NextDueAt: utc(m.NextDueAt), LastSuccessAt: utc(m.LastSuccessAt), LastResult: m.LastResult,
 		CreatedAt: m.CreatedAt.UTC(),
 	}
@@ -104,7 +106,7 @@ func settingsOf(in MirrorSettingsBody) (MirrorSettings, error) {
 	if in.Enabled != nil {
 		enabled = *in.Enabled
 	}
-	return MirrorSettings{URL: in.URL, Credential: in.Credential, Pool: pool, Refs: in.Refs, Enabled: enabled}, nil
+	return MirrorSettings{URL: in.URL, Credential: in.Credential, Pool: pool, IntervalSecs: in.IntervalSecs, Refs: in.Refs, Enabled: enabled}, nil
 }
 
 func mirrorProblem(err error) error {

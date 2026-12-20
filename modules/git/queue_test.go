@@ -60,3 +60,14 @@ func (q *fakeQueue) has(kind string) bool {
 	}
 	return false
 }
+
+// count says how many jobs of the kind were queued.
+func (q *fakeQueue) count(kind string) int {
+	n := 0
+	for _, k := range q.kinds() {
+		if k == kind {
+			n++
+		}
+	}
+	return n
+}

@@ -1,8 +1,8 @@
 -- name: CreateMirror :one
 -- A new push mirror of a live repository.
-INSERT INTO git.push_mirrors (org_id, id, repository_id, target_url, credential_store, credential_key, credential_field, pool_id, refs_filter,
+INSERT INTO git.push_mirrors (org_id, id, repository_id, target_url, credential_store, credential_key, credential_field, pool_id, interval_secs, refs_filter,
     is_enabled, created_at)
-SELECT @org_id, @id, r.id, @target_url, @credential_store, @credential_key, @credential_field, @pool_id, @refs_filter::text[],
+SELECT @org_id, @id, r.id, @target_url, @credential_store, @credential_key, @credential_field, @pool_id, @interval_secs::int, @refs_filter::text[],
     @is_enabled, @now::timestamptz
 FROM git.repositories r WHERE r.org_id = @org_id AND r.id = @repository_id AND r.state = 'live'
 RETURNING *;
@@ -25,6 +25,11 @@ SELECT * FROM git.push_mirrors WHERE org_id = @org_id AND repository_id = @repos
 -- A push mirror of an id, locked for a change: changes of one mirror run one after the other.
 SELECT * FROM git.push_mirrors WHERE org_id = @org_id AND id = @id FOR UPDATE;
 
+-- name: LockRepositoryMirrors :many
+-- The enabled push mirrors of a repository, locked in the order of their ids: every change of a mirror takes the lock of its settings
+-- row first and then its state, and a push takes the same order, so the two never wait for each other.
+SELECT * FROM git.push_mirrors WHERE org_id = @org_id AND repository_id = @repository_id AND is_enabled ORDER BY id FOR UPDATE;
+
 -- name: ListMirrors :many
 -- The push mirrors of a repository, in the order of their ids, after a cursor.
 SELECT * FROM git.push_mirrors WHERE org_id = @org_id AND repository_id = @repository_id AND id > @after::uuid ORDER BY id LIMIT @size;
@@ -33,7 +38,7 @@ SELECT * FROM git.push_mirrors WHERE org_id = @org_id AND repository_id = @repos
 -- The settings of a push mirror.
 UPDATE git.push_mirrors
 SET target_url = @target_url, credential_store = @credential_store, credential_key = @credential_key, credential_field = @credential_field,
-    pool_id = @pool_id, refs_filter = @refs_filter::text[], is_enabled = @is_enabled
+    pool_id = @pool_id, interval_secs = @interval_secs::int, refs_filter = @refs_filter::text[], is_enabled = @is_enabled
 WHERE org_id = @org_id AND id = @id
 RETURNING *;
 

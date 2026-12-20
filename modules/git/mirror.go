@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -35,6 +34,8 @@ const (
 	KindMirrorRetry = "git.mirror_retry"
 	// KindMirrorLost is the job the queue's loss of a mirror's item is handed to.
 	KindMirrorLost = "git.mirror_push_lost"
+	// KindMirrorResync is the job that pushes a mirror again when its interval is over.
+	KindMirrorResync = "git.mirror_resync"
 	// TargetMirror is the kind of target of an entry about a push mirror.
 	TargetMirror = "git.push_mirror"
 )
@@ -71,6 +72,7 @@ type Mirror struct {
 	URL            string
 	Credential     keys.SecretRef
 	Pool           uuid.UUID
+	IntervalSecs   int
 	Refs           []string
 	Enabled        bool
 	State          string
@@ -86,14 +88,17 @@ type MirrorSettings struct {
 	URL        string
 	Credential keys.SecretRef
 	Pool       uuid.UUID
-	Refs       []string
-	Enabled    bool
+	// IntervalSecs pushes the mirror again this many seconds after its last push, whether or not anything was pushed to the repository; zero
+	// pushes only when a push is recorded.
+	IntervalSecs int
+	Refs         []string
+	Enabled      bool
 }
 
 func mirrorOf(set gitdb.GitPushMirror, st gitdb.GitPushMirrorState) Mirror {
 	return Mirror{
 		ID: set.ID, Repository: set.RepositoryID, URL: set.TargetUrl, Credential: keys.SecretRef{Store: set.CredentialStore, Key: set.CredentialKey, Field: set.CredentialField},
-		Pool: set.PoolID, Refs: set.RefsFilter, Enabled: set.IsEnabled, State: st.State, Attempts: int(st.Attempts), NextDueAt: st.NextDueAt,
+		Pool: set.PoolID, IntervalSecs: int(set.IntervalSecs), Refs: set.RefsFilter, Enabled: set.IsEnabled, State: st.State, Attempts: int(st.Attempts), NextDueAt: st.NextDueAt,
 		LastSuccessAt: st.LastSuccessAt, LastResult: st.LastResult, CreatedAt: set.CreatedAt,
 	}
 }
@@ -115,40 +120,9 @@ func loadMirror(ctx context.Context, q *gitdb.Queries, set gitdb.GitPushMirror) 
 func mirrorTarget(id uuid.UUID) entry.Ref { return entry.Ref{Kind: TargetMirror, ID: id} }
 
 var (
-	scpURL      = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}@[A-Za-z0-9][A-Za-z0-9.-]{0,253}:[A-Za-z0-9._~/-]{1,500}$`)
 	storeName   = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 	hasControls = regexp.MustCompile(`[\x00-\x20\x7f]`)
 )
-
-// validMirrorURL checks where a mirror pushes: an https or ssh address, or Git's short ssh form, with no password in it. A user name
-// alone is allowed (https://x-access-token@host/path names the account, not the secret).
-func validMirrorURL(raw string) error {
-	bad := func(why string) error { return refuse(ErrInvalid, fmt.Sprintf("the address of a mirror %s", why)) }
-	switch {
-	case raw == "" || len(raw) > 256:
-		return bad("is 1 to 256 characters")
-	case hasControls.MatchString(raw):
-		return bad("holds a space or a control character")
-	case strings.HasPrefix(raw, "-"):
-		return bad("starts with '-'")
-	case scpURL.MatchString(raw):
-		return nil
-	}
-	u, err := url.Parse(raw)
-	switch {
-	case err != nil || u.Host == "" || u.Hostname() == "":
-		return bad("is not an https or ssh address")
-	case u.Scheme != "https" && u.Scheme != "ssh":
-		return bad("is not an https or ssh address")
-	case u.User != nil:
-		if _, has := u.User.Password(); has {
-			return bad("holds a password: give the credential as a reference to a store")
-		}
-	case u.RawQuery != "" || u.Fragment != "":
-		return bad("holds a query or a fragment")
-	}
-	return nil
-}
 
 func validMirrorSettings(s MirrorSettings) (MirrorSettings, error) {
 	if err := validMirrorURL(s.URL); err != nil {
@@ -159,6 +133,9 @@ func validMirrorSettings(s MirrorSettings) (MirrorSettings, error) {
 	}
 	if s.Pool == uuid.Nil {
 		return s, refuse(ErrInvalid, "a mirror names the pool of Stations that pushes it")
+	}
+	if s.IntervalSecs != 0 && (s.IntervalSecs < 60 || s.IntervalSecs > 30*24*3600) {
+		return s, refuse(ErrInvalid, "the interval of a mirror is none, or from 60 seconds to 30 days")
 	}
 	if len(s.Refs) == 0 {
 		s.Refs = DefaultMirrorRefs()
@@ -218,10 +195,10 @@ func (h *Hosting) CreateMirror(ctx context.Context, u *work.Unit, repo uuid.UUID
 	}
 	set, err := q.CreateMirror(ctx, gitdb.CreateMirrorParams{
 		OrgID: u.Organization(), ID: id, RepositoryID: repo, TargetUrl: in.URL, CredentialStore: in.Credential.Store, CredentialKey: in.Credential.Key,
-		CredentialField: in.Credential.Field, PoolID: in.Pool, RefsFilter: in.Refs, IsEnabled: in.Enabled, Now: u.Now(),
+		CredentialField: in.Credential.Field, PoolID: in.Pool, IntervalSecs: int32(in.IntervalSecs), RefsFilter: in.Refs, IsEnabled: in.Enabled, Now: u.Now(),
 	})
 	if err != nil {
-		return Mirror{}, err
+		return Mirror{}, noPool(err)
 	}
 	st, err := q.CreateMirrorState(ctx, gitdb.CreateMirrorStateParams{OrgID: u.Organization(), ID: id, Now: u.Now()})
 	if err != nil {
@@ -238,13 +215,16 @@ func (h *Hosting) CreateMirror(ctx context.Context, u *work.Unit, repo uuid.UUID
 		return row.mirror(), err
 	}
 	row, err = h.dispatch(ctx, u, row)
+	if err == nil {
+		err = h.scheduleResync(ctx, u, row.set)
+	}
 	return row.mirror(), err
 }
 
 func mirrorUpdate(u *work.Unit, id uuid.UUID, in MirrorSettings) gitdb.UpdateMirrorParams {
 	return gitdb.UpdateMirrorParams{
 		OrgID: u.Organization(), ID: id, TargetUrl: in.URL, CredentialStore: in.Credential.Store, CredentialKey: in.Credential.Key,
-		CredentialField: in.Credential.Field, PoolID: in.Pool, RefsFilter: in.Refs, IsEnabled: in.Enabled,
+		CredentialField: in.Credential.Field, PoolID: in.Pool, IntervalSecs: int32(in.IntervalSecs), RefsFilter: in.Refs, IsEnabled: in.Enabled,
 	}
 }
 
@@ -318,7 +298,7 @@ func (h *Hosting) UpdateMirror(ctx context.Context, u *work.Unit, repo, id uuid.
 	q := gitdb.New(u.Tx())
 	set, err := q.UpdateMirror(ctx, mirrorUpdate(u, id, in))
 	if err != nil {
-		return Mirror{}, err
+		return Mirror{}, noPool(err)
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindMirrorChanged, Target: mirrorTarget(id), Facts: map[string]any{
 		"url": in.URL, "store": in.Credential.Store, "pool": in.Pool, "enabled": in.Enabled,
@@ -335,6 +315,9 @@ func (h *Hosting) UpdateMirror(ctx context.Context, u *work.Unit, repo, id uuid.
 			// An item out was made for the old settings; it ends as it ends, and the mirror is due once more when it does.
 			row, err = h.dispatch(ctx, u, row)
 		}
+	}
+	if err == nil {
+		err = h.scheduleResync(ctx, u, set)
 	}
 	return row.mirror(), err
 }
@@ -399,17 +382,25 @@ func (h *Hosting) SyncMirror(ctx context.Context, u *work.Unit, repo, id uuid.UU
 // has its item queued, in the push's own unit, so a push that is recorded is a push every mirror will hear of.
 func (h *Hosting) markMirrorsDue(ctx context.Context, u *work.Unit, repo uuid.UUID) error {
 	q := gitdb.New(u.Tx())
+	// The settings rows first, in the order of their ids, as every other change of a mirror takes them, and the states after: two units
+	// that each held the one and waited for the other would end one of them, and the push's record with it.
+	sets, err := q.LockRepositoryMirrors(ctx, gitdb.LockRepositoryMirrorsParams{OrgID: u.Organization(), RepositoryID: repo})
+	if err != nil || len(sets) == 0 {
+		return err
+	}
 	states, err := q.MarkMirrorsDue(ctx, gitdb.MarkMirrorsDueParams{OrgID: u.Organization(), RepositoryID: repo, Now: u.Now()})
 	if err != nil {
 		return err
 	}
+	byID := make(map[uuid.UUID]gitdb.GitPushMirrorState, len(states))
 	for _, st := range states {
-		set, serr := q.LockMirror(ctx, gitdb.LockMirrorParams{OrgID: u.Organization(), ID: st.ID})
-		if serr != nil {
-			return serr
-		}
-		if _, err = h.dispatch(ctx, u, mirrorRow{set: set, st: st}); err != nil {
-			return err
+		byID[st.ID] = st
+	}
+	for _, set := range sets {
+		if st, ok := byID[set.ID]; ok {
+			if _, err = h.dispatch(ctx, u, mirrorRow{set: set, st: st}); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -478,8 +469,10 @@ func (h *Hosting) finishMirror(ctx context.Context, u *work.Unit, mirror, item u
 	if err = u.Record(ctx, entry.Entry{Kind: KindMirrorPushed, Target: mirrorTarget(mirror), Facts: map[string]any{"item": item, "result_code": code}}); err != nil {
 		return err
 	}
-	_, err = h.dispatch(ctx, u, mirrorRow{set: set, st: st})
-	return err
+	if _, err = h.dispatch(ctx, u, mirrorRow{set: set, st: st}); err != nil {
+		return err
+	}
+	return h.scheduleResync(ctx, u, set)
 }
 
 // pushFailed keeps the code of a push that failed, waits out the backoff and queues the retry job for when it is over.
@@ -495,11 +488,7 @@ func (h *Hosting) pushFailed(ctx context.Context, u *work.Unit, cur gitdb.GitPus
 	}}); err != nil {
 		return err
 	}
-	if h.jobs == nil {
-		return nil
-	}
-	_, err := h.jobs.EnqueueFor(ctx, u, KindMirrorRetry, mirrorTask{Mirror: cur.ID.String()}, jobs.Delay(next.Sub(u.Now())), jobs.DedupKey("git.mirror-retry:"+cur.ID.String()))
-	return err
+	return h.enqueueRetry(ctx, u, cur.ID, next.Sub(u.Now()))
 }
 
 // mirrorTask is the payload of the retry job: a mirror of the Organization the job belongs to, and nothing else.
@@ -521,8 +510,62 @@ func (h *Hosting) retryMirror(ctx context.Context, u *work.Unit, raw []byte) err
 	if err != nil || row.set.ID == uuid.Nil {
 		return err
 	}
+	// The job that queues the retry is deduplicated against the ones still waiting, so a failure that came while an older retry waited
+	// has no job of its own: when this one runs before the mirror's time, it waits again, for that time.
+	if row.st.State == MirrorDue && row.set.IsEnabled && row.st.NextDueAt != nil && row.st.NextDueAt.After(u.Now()) {
+		return h.enqueueRetry(ctx, u, id, row.st.NextDueAt.Sub(u.Now()))
+	}
 	_, err = h.dispatch(ctx, u, row)
 	return err
+}
+
+// enqueueRetry queues the job that queues a mirror's item after a wait.
+func (h *Hosting) enqueueRetry(ctx context.Context, u *work.Unit, id uuid.UUID, wait time.Duration) error {
+	if h.jobs == nil {
+		return nil
+	}
+	_, err := h.jobs.EnqueueFor(ctx, u, KindMirrorRetry, mirrorTask{Mirror: id.String()}, jobs.Delay(wait), jobs.DedupKey("git.mirror-retry:"+id.String()))
+	return err
+}
+
+// scheduleResync queues the job that pushes a mirror again after its interval, when it has one and is enabled. It is queued when the
+// mirror is made or changed and each time a push of it succeeds, so the chain goes on as long as the mirror does.
+func (h *Hosting) scheduleResync(ctx context.Context, u *work.Unit, set gitdb.GitPushMirror) error {
+	if h.jobs == nil || set.IntervalSecs == 0 || !set.IsEnabled {
+		return nil
+	}
+	_, err := h.jobs.EnqueueFor(ctx, u, KindMirrorResync, mirrorTask{Mirror: set.ID.String()}, jobs.Delay(time.Duration(set.IntervalSecs)*time.Second),
+		jobs.DedupKey("git.mirror-resync:"+set.ID.String()))
+	return err
+}
+
+// resyncMirror is the job of the interval: a mirror at rest is out of date again and pushed; one that is not at rest is left to finish,
+// and the job is queued again so the chain of the interval is not lost.
+func (h *Hosting) resyncMirror(ctx context.Context, u *work.Unit, raw []byte) error {
+	var t mirrorTask
+	if err := json.Unmarshal(raw, &t); err != nil {
+		return fmt.Errorf("git: the payload of a mirror resync: %w", err)
+	}
+	id, err := uuid.Parse(t.Mirror)
+	if err != nil {
+		return fmt.Errorf("git: the mirror resync names no mirror: %q", t.Mirror)
+	}
+	row, err := lockMirrorByID(ctx, u, id)
+	if err != nil || row.set.ID == uuid.Nil || row.set.IntervalSecs == 0 || !row.set.IsEnabled {
+		return err
+	}
+	if row.st.State != MirrorIdle {
+		return h.scheduleResync(ctx, u, row.set)
+	}
+	st, err := gitdb.New(u.Tx()).MarkMirrorDue(ctx, gitdb.MarkMirrorDueParams{OrgID: u.Organization(), ID: id, Now: u.Now()})
+	if err != nil {
+		return err
+	}
+	row, err = h.dispatch(ctx, u, mirrorRow{set: row.set, st: st})
+	if err != nil {
+		return err
+	}
+	return h.scheduleResync(ctx, u, row.set)
 }
 
 // lockMirrorByID locks and reads a mirror by its id alone; a mirror that is gone is the zero row and no error.
@@ -563,5 +606,25 @@ func (h *Hosting) lostMirror(ctx context.Context, u *work.Unit, raw []byte) erro
 	if err != nil || row.st.ItemID == nil {
 		return err
 	}
+	// The payload names the fence and the attempt of the loss, not the item: the loss is this mirror's only when the item it holds
+	// now is the one that was lost, so a mirror that has gone on to another item is left alone.
+	st, err := h.stations.StateIn(ctx, u, *row.st.ItemID)
+	if err != nil {
+		if errors.Is(err, stations.ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	if st.Fence != in.Fence || st.Attempts != in.Attempt {
+		return nil
+	}
 	return h.finishMirror(ctx, u, in.Subject, *row.st.ItemID, stations.OutcomeFailed, CodeMirrorLost)
+}
+
+// noPool answers a pool that is not one of the Organization's Station pools, which the table's key refuses, in words.
+func noPool(err error) error {
+	if tenancy.IsViolation(err) {
+		return refuse(ErrInvalid, "there is no such pool of Stations in the Organization")
+	}
+	return err
 }

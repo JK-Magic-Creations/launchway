@@ -15,12 +15,15 @@ CREATE TABLE git.push_mirrors (
     credential_key text NOT NULL,
     credential_field text NOT NULL DEFAULT '',
     pool_id uuid NOT NULL,
+    interval_secs integer NOT NULL DEFAULT 0,
     refs_filter text[] NOT NULL,
     is_enabled boolean NOT NULL DEFAULT true,
     created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT push_mirrors_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT push_mirrors_repository_fkey FOREIGN KEY (org_id, repository_id) REFERENCES git.repositories (org_id, id)
         ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT push_mirrors_pool_fkey FOREIGN KEY (org_id, pool_id) REFERENCES kernel.station_pools (org_id, id),
+    CONSTRAINT push_mirrors_interval_check CHECK (interval_secs = 0 OR interval_secs BETWEEN 60 AND 2592000),
     CONSTRAINT push_mirrors_target_url_check CHECK (length(target_url) BETWEEN 1 AND 256),
     CONSTRAINT push_mirrors_credential_store_check CHECK (length(credential_store) BETWEEN 1 AND 64),
     CONSTRAINT push_mirrors_credential_key_check CHECK (length(credential_key) BETWEEN 1 AND 256),
@@ -64,6 +67,7 @@ COMMENT ON COLUMN git.push_mirrors.credential_store IS 'class=operational; note=
 COMMENT ON COLUMN git.push_mirrors.credential_key IS 'class=operational; note=the key in that store, a reference, never a value';
 COMMENT ON COLUMN git.push_mirrors.credential_field IS 'class=operational; note=the field under the key, when the store holds several, a reference, never a value';
 COMMENT ON COLUMN git.push_mirrors.pool_id IS 'class=operational; note=the pool of Stations that does the push';
+COMMENT ON COLUMN git.push_mirrors.interval_secs IS 'class=operational; note=seconds between pushes when nothing was pushed to the repository, zero for none';
 COMMENT ON COLUMN git.push_mirrors.refs_filter IS 'class=operational; note=the ref prefixes that are copied';
 COMMENT ON COLUMN git.push_mirrors.is_enabled IS 'class=operational';
 COMMENT ON COLUMN git.push_mirrors.created_at IS 'class=operational';

@@ -76,3 +76,13 @@ func (h *Hosting) RecordTransport(ctx context.Context, u *work.Unit, repo uuid.U
 func (h *Hosting) FinishMirror(ctx context.Context, u *work.Unit, mirror, item uuid.UUID, outcome, code string) error {
 	return h.finishMirror(ctx, u, mirror, item, outcome, code)
 }
+
+// ResyncMirror is the job of the interval, and LockMirror the lock every change of a mirror takes first.
+func (h *Hosting) ResyncMirror(ctx context.Context, u *work.Unit, raw []byte) error {
+	return h.resyncMirror(ctx, u, raw)
+}
+
+func (*Hosting) LockMirror(ctx context.Context, u *work.Unit, repo, id uuid.UUID) error {
+	_, err := lockMirror(ctx, u, repo, id)
+	return err
+}

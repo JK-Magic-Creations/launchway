@@ -137,6 +137,7 @@ func (m Module) Manifest() module.Manifest {
 			{Kind: KindReconcile, Long: true,
 				Explain: "Compares one Organization's repository records with its disk, a page at a time: queues the making of a repository that is missing, reports directories with no record, removes nothing."},
 			{Kind: KindMirrorRetry, Explain: "Queues the push of a mirror whose backoff after a failed push is over."},
+			{Kind: KindMirrorResync, Explain: "Pushes a mirror again when its interval is over, and queues the next one."},
 			{Kind: KindMirrorLost, Explain: "Fails the push of a mirror whose item the queue lost, so it is tried again after the backoff."},
 		},
 		Items: []module.ItemKind{{Kind: KindMirrorPush, OnLost: KindMirrorLost,
@@ -176,6 +177,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool) error {
 	return errors.Join(
 		kit.Job(KindMirrorRetry, h.retryMirror, jobs.KindOptions{}),
 		kit.Job(KindMirrorLost, h.lostMirror, jobs.KindOptions{}),
+		kit.Job(KindMirrorResync, h.resyncMirror, jobs.KindOptions{}),
 		api.HandleOrg(r, "gitListMirrors", h.listMirrors),
 		api.HandleOrg(r, "gitCreateMirror", h.createMirror),
 		api.HandleOrg(r, "gitGetMirror", h.getMirror),
