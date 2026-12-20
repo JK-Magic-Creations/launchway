@@ -15,20 +15,21 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-102 tables and 955 columns.
+103 tables and 963 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 914 |
+| operational | 922 |
 | public | 6 |
 
 ## Tables
 
 | Table | Class | What it is for |
 |---|---|---|
+| `delivery.defaults` | operational | the change setting that every production-like environment of an Organization follows when it names none of its own |
 | `delivery.environments` | operational | the environments of an Organization in promotion order, with their stage, change setting, protection and window |
 | `delivery.freezes` | operational | the periods when no launch is allowed, for one environment or for all of them |
 | `delivery.quota_locks` | operational | the row a creation locks before it counts against the limit of an Organization |
@@ -136,12 +137,18 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 | Table | Column | Class | Protection | Purpose | Retention | Note |
 |---|---|---|---|---|---|---|
+| `delivery.defaults` | `org_id` | operational | clear | - | - | - |
+| `delivery.defaults` | `id` | operational | clear | - | - | - |
+| `delivery.defaults` | `change_mode` | operational | clear | - | - | record or required |
+| `delivery.defaults` | `version` | operational | clear | - | - | - |
+| `delivery.defaults` | `updated_at` | operational | clear | - | - | - |
 | `delivery.environments` | `org_id` | operational | clear | - | - | - |
 | `delivery.environments` | `id` | operational | clear | - | - | - |
 | `delivery.environments` | `name` | operational | clear | - | - | a slug of the Organization: letters, digits, dot, dash and underscore |
 | `delivery.environments` | `name_key` | operational | clear | - | - | the name in lower case, as bytes |
 | `delivery.environments` | `description` | operational | clear | - | - | - |
 | `delivery.environments` | `stage` | operational | clear | - | - | the key of a stage of the Organization or a built-in one |
+| `delivery.environments` | `is_stage_guessed` | operational | clear | - | - | the stage was read from the name and no person has confirmed it |
 | `delivery.environments` | `place` | operational | clear | - | - | the place in the order a change is promoted through |
 | `delivery.environments` | `change_mode` | operational | clear | - | - | none, record or required, and empty follows the stage |
 | `delivery.environments` | `protection` | operational | clear | - | - | the word tier follows the stage of the environment, protected and open say so |
@@ -156,6 +163,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `delivery.freezes` | `org_id` | operational | clear | - | - | - |
 | `delivery.freezes` | `id` | operational | clear | - | - | - |
 | `delivery.freezes` | `environment_id` | operational | clear | - | - | null freezes every environment of the Organization |
+| `delivery.freezes` | `environment_name` | operational | clear | - | - | the name of the environment when the freeze was set and empty for a freeze of every environment |
+| `delivery.freezes` | `environment_deleted_at` | operational | clear | - | - | when the environment was removed for good, empty while it exists, and the freeze holds nothing from then on |
 | `delivery.freezes` | `reason` | operational | clear | - | - | why, in a sentence |
 | `delivery.freezes` | `starts_at` | operational | clear | - | - | - |
 | `delivery.freezes` | `ends_at` | operational | clear | - | - | - |

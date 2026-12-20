@@ -90,6 +90,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `delivery delete-environment <environment>` | `deliveryDeleteEnvironment` | Remove an archived environment for good | `delivery.protect` |
 | `delivery delete-tier <tier>` | `deliveryDeleteTier` | Remove a tier | `delivery.protect` |
 | `delivery ensure-environment` | `deliveryEnsureEnvironment` | Find an environment, or make it if the caller may | `delivery.create` |
+| `delivery get-defaults` | `deliveryGetDefaults` | Read what the Organization sets for all its environments | `delivery.read` |
 | `delivery get-environment <environment>` | `deliveryGetEnvironment` | Read an environment | `delivery.read` |
 | `delivery lift-freeze <freeze>` | `deliveryLiftFreeze` | Lift a freeze | `delivery.protect` |
 | `delivery list-environments` | `deliveryListEnvironments` | List the environments of an Organization | `delivery.read` |
@@ -97,6 +98,8 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `delivery list-tiers` | `deliveryListTiers` | List the tiers of an Organization | `delivery.read` |
 | `delivery order-environments` | `deliveryOrderEnvironments` | Set the promotion order of the environments | `delivery.admin` |
 | `delivery protect-environment <environment>` | `deliveryProtectEnvironment` | Change the protection of an environment | `delivery.protect` |
+| `delivery set-defaults` | `deliverySetDefaults` | Set what the Organization sets for all its environments | `delivery.protect` |
+| `delivery set-environment-tier <environment>` | `deliverySetEnvironmentTier` | Set or confirm the tier of an environment | `delivery.admin` |
 | `delivery unarchive-environment <environment>` | `deliveryUnarchiveEnvironment` | Take out of the archive an environment | `delivery.admin` |
 | `delivery update-environment <environment>` | `deliveryUpdateEnvironment` | Change the description of an environment | `delivery.admin` |
 | `delivery update-tier <tier>` | `deliveryUpdateTier` | Change a tier | `delivery.protect` |

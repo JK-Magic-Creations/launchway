@@ -12,7 +12,7 @@ import (
 )
 
 const allEnvironments = `-- name: AllEnvironments :many
-SELECT org_id, id, name, name_key, description, stage, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at FROM delivery.environments WHERE org_id = $1 ORDER BY place, name_key LIMIT $2::int
+SELECT org_id, id, name, name_key, description, stage, is_stage_guessed, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at FROM delivery.environments WHERE org_id = $1 ORDER BY place, name_key LIMIT $2::int
 `
 
 type AllEnvironmentsParams struct {
@@ -37,6 +37,7 @@ func (q *Queries) AllEnvironments(ctx context.Context, arg AllEnvironmentsParams
 			&i.NameKey,
 			&i.Description,
 			&i.Stage,
+			&i.IsStageGuessed,
 			&i.Place,
 			&i.ChangeMode,
 			&i.Protection,
@@ -89,11 +90,11 @@ func (q *Queries) CountEnvironmentsOfStage(ctx context.Context, arg CountEnviron
 }
 
 const createEnvironment = `-- name: CreateEnvironment :one
-INSERT INTO delivery.environments (org_id, id, name, name_key, description, stage, place, change_mode, protection, min_approvals,
+INSERT INTO delivery.environments (org_id, id, name, name_key, description, stage, is_stage_guessed, place, change_mode, protection, min_approvals,
     self_approval, emergency_rollback, window_spec, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-    $11, $12, $13::jsonb, now(), now())
-RETURNING org_id, id, name, name_key, description, stage, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+    $12, $13, $14::jsonb, now(), now())
+RETURNING org_id, id, name, name_key, description, stage, is_stage_guessed, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at
 `
 
 type CreateEnvironmentParams struct {
@@ -103,6 +104,7 @@ type CreateEnvironmentParams struct {
 	NameKey           []byte
 	Description       string
 	Stage             string
+	IsStageGuessed    bool
 	Place             int32
 	ChangeMode        *string
 	Protection        string
@@ -121,6 +123,7 @@ func (q *Queries) CreateEnvironment(ctx context.Context, arg CreateEnvironmentPa
 		arg.NameKey,
 		arg.Description,
 		arg.Stage,
+		arg.IsStageGuessed,
 		arg.Place,
 		arg.ChangeMode,
 		arg.Protection,
@@ -137,6 +140,7 @@ func (q *Queries) CreateEnvironment(ctx context.Context, arg CreateEnvironmentPa
 		&i.NameKey,
 		&i.Description,
 		&i.Stage,
+		&i.IsStageGuessed,
 		&i.Place,
 		&i.ChangeMode,
 		&i.Protection,
@@ -170,8 +174,97 @@ func (q *Queries) DeleteEnvironment(ctx context.Context, arg DeleteEnvironmentPa
 	return result.RowsAffected(), nil
 }
 
+const ensureEnvironment = `-- name: EnsureEnvironment :one
+INSERT INTO delivery.environments (org_id, id, name, name_key, description, stage, is_stage_guessed, place, change_mode, protection, min_approvals,
+    self_approval, emergency_rollback, window_spec, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+    $12, $13, $14::jsonb, now(), now())
+ON CONFLICT (org_id, name_key) DO NOTHING
+RETURNING org_id, id, name, name_key, description, stage, is_stage_guessed, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at
+`
+
+type EnsureEnvironmentParams struct {
+	OrgID             uuid.UUID
+	ID                uuid.UUID
+	Name              string
+	NameKey           []byte
+	Description       string
+	Stage             string
+	IsStageGuessed    bool
+	Place             int32
+	ChangeMode        *string
+	Protection        string
+	MinApprovals      int32
+	SelfApproval      string
+	EmergencyRollback string
+	WindowSpec        []byte
+}
+
+// A new environment, unless another holds the name in any case: then no row comes back, and the caller reads the one that is there.
+func (q *Queries) EnsureEnvironment(ctx context.Context, arg EnsureEnvironmentParams) (DeliveryEnvironment, error) {
+	row := q.db.QueryRow(ctx, ensureEnvironment,
+		arg.OrgID,
+		arg.ID,
+		arg.Name,
+		arg.NameKey,
+		arg.Description,
+		arg.Stage,
+		arg.IsStageGuessed,
+		arg.Place,
+		arg.ChangeMode,
+		arg.Protection,
+		arg.MinApprovals,
+		arg.SelfApproval,
+		arg.EmergencyRollback,
+		arg.WindowSpec,
+	)
+	var i DeliveryEnvironment
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.Name,
+		&i.NameKey,
+		&i.Description,
+		&i.Stage,
+		&i.IsStageGuessed,
+		&i.Place,
+		&i.ChangeMode,
+		&i.Protection,
+		&i.MinApprovals,
+		&i.SelfApproval,
+		&i.EmergencyRollback,
+		&i.WindowSpec,
+		&i.IsArchived,
+		&i.Version,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const ensureQuotaLock = `-- name: EnsureQuotaLock :execrows
+INSERT INTO delivery.quota_locks (org_id, id, kind) VALUES ($1, $2, $3)
+ON CONFLICT (org_id, kind) DO NOTHING
+`
+
+type EnsureQuotaLockParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+	Kind  string
+}
+
+// The lock row of one kind of limit of the Organization, made when it is missing. A row that is there is left as it is, so that a request
+// that only waited for the lock changes nothing.
+func (q *Queries) EnsureQuotaLock(ctx context.Context, arg EnsureQuotaLockParams) (int64, error) {
+	result, err := q.db.Exec(ctx, ensureQuotaLock, arg.OrgID, arg.ID, arg.Kind)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const environmentByID = `-- name: EnvironmentByID :one
-SELECT org_id, id, name, name_key, description, stage, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at FROM delivery.environments WHERE org_id = $1 AND id = $2
+SELECT org_id, id, name, name_key, description, stage, is_stage_guessed, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at FROM delivery.environments WHERE org_id = $1 AND id = $2
 `
 
 type EnvironmentByIDParams struct {
@@ -190,6 +283,7 @@ func (q *Queries) EnvironmentByID(ctx context.Context, arg EnvironmentByIDParams
 		&i.NameKey,
 		&i.Description,
 		&i.Stage,
+		&i.IsStageGuessed,
 		&i.Place,
 		&i.ChangeMode,
 		&i.Protection,
@@ -206,7 +300,7 @@ func (q *Queries) EnvironmentByID(ctx context.Context, arg EnvironmentByIDParams
 }
 
 const environmentByKey = `-- name: EnvironmentByKey :one
-SELECT org_id, id, name, name_key, description, stage, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at FROM delivery.environments WHERE org_id = $1 AND name_key = $2
+SELECT org_id, id, name, name_key, description, stage, is_stage_guessed, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at FROM delivery.environments WHERE org_id = $1 AND name_key = $2
 `
 
 type EnvironmentByKeyParams struct {
@@ -225,6 +319,7 @@ func (q *Queries) EnvironmentByKey(ctx context.Context, arg EnvironmentByKeyPara
 		&i.NameKey,
 		&i.Description,
 		&i.Stage,
+		&i.IsStageGuessed,
 		&i.Place,
 		&i.ChangeMode,
 		&i.Protection,
@@ -238,6 +333,69 @@ func (q *Queries) EnvironmentByKey(ctx context.Context, arg EnvironmentByKeyPara
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const environmentsOfStage = `-- name: EnvironmentsOfStage :many
+SELECT org_id, id, name, name_key, description, stage, is_stage_guessed, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at FROM delivery.environments WHERE org_id = $1 AND stage = $2 ORDER BY name_key LIMIT $3::int
+`
+
+type EnvironmentsOfStageParams struct {
+	OrgID uuid.UUID
+	Stage string
+	Most  int32
+}
+
+// The environments that name a stage, by name, at most the number asked for: the ones a change of the stage touches.
+func (q *Queries) EnvironmentsOfStage(ctx context.Context, arg EnvironmentsOfStageParams) ([]DeliveryEnvironment, error) {
+	rows, err := q.db.Query(ctx, environmentsOfStage, arg.OrgID, arg.Stage, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeliveryEnvironment{}
+	for rows.Next() {
+		var i DeliveryEnvironment
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.Name,
+			&i.NameKey,
+			&i.Description,
+			&i.Stage,
+			&i.IsStageGuessed,
+			&i.Place,
+			&i.ChangeMode,
+			&i.Protection,
+			&i.MinApprovals,
+			&i.SelfApproval,
+			&i.EmergencyRollback,
+			&i.WindowSpec,
+			&i.IsArchived,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const eraseDefaults = `-- name: EraseDefaults :execrows
+DELETE FROM delivery.defaults WHERE org_id = $1
+`
+
+// The Organization's defaults, for its deletion.
+func (q *Queries) EraseDefaults(ctx context.Context, orgID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, eraseDefaults, orgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const eraseEnvironments = `-- name: EraseEnvironments :execrows
@@ -261,8 +419,26 @@ func (q *Queries) EraseEnvironments(ctx context.Context, arg EraseEnvironmentsPa
 	return result.RowsAffected(), nil
 }
 
+const getDefaults = `-- name: GetDefaults :one
+SELECT org_id, id, change_mode, version, updated_at FROM delivery.defaults WHERE org_id = $1
+`
+
+// What the Organization sets for all its environments; no row when it set nothing.
+func (q *Queries) GetDefaults(ctx context.Context, orgID uuid.UUID) (DeliveryDefault, error) {
+	row := q.db.QueryRow(ctx, getDefaults, orgID)
+	var i DeliveryDefault
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.ChangeMode,
+		&i.Version,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const listEnvironments = `-- name: ListEnvironments :many
-SELECT org_id, id, name, name_key, description, stage, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at FROM delivery.environments
+SELECT org_id, id, name, name_key, description, stage, is_stage_guessed, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at FROM delivery.environments
 WHERE org_id = $1 AND (place, name_key) > ($2::int, $3::bytea)
 ORDER BY place, name_key
 LIMIT $4::int
@@ -297,6 +473,7 @@ func (q *Queries) ListEnvironments(ctx context.Context, arg ListEnvironmentsPara
 			&i.NameKey,
 			&i.Description,
 			&i.Stage,
+			&i.IsStageGuessed,
 			&i.Place,
 			&i.ChangeMode,
 			&i.Protection,
@@ -320,7 +497,7 @@ func (q *Queries) ListEnvironments(ctx context.Context, arg ListEnvironmentsPara
 }
 
 const lockEnvironment = `-- name: LockEnvironment :one
-SELECT org_id, id, name, name_key, description, stage, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at FROM delivery.environments WHERE org_id = $1 AND id = $2 FOR UPDATE
+SELECT org_id, id, name, name_key, description, stage, is_stage_guessed, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at FROM delivery.environments WHERE org_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LockEnvironmentParams struct {
@@ -339,6 +516,7 @@ func (q *Queries) LockEnvironment(ctx context.Context, arg LockEnvironmentParams
 		&i.NameKey,
 		&i.Description,
 		&i.Stage,
+		&i.IsStageGuessed,
 		&i.Place,
 		&i.ChangeMode,
 		&i.Protection,
@@ -355,21 +533,18 @@ func (q *Queries) LockEnvironment(ctx context.Context, arg LockEnvironmentParams
 }
 
 const lockQuota = `-- name: LockQuota :one
-INSERT INTO delivery.quota_locks (org_id, id, kind) VALUES ($1, $2, $3)
-ON CONFLICT (org_id, kind) DO UPDATE SET kind = EXCLUDED.kind
-RETURNING kind
+SELECT kind FROM delivery.quota_locks WHERE org_id = $1 AND kind = $2 FOR UPDATE
 `
 
 type LockQuotaParams struct {
 	OrgID uuid.UUID
-	ID    uuid.UUID
 	Kind  string
 }
 
-// The lock row of one kind of limit of the Organization, made when it is missing and locked until the transaction ends: the creations
-// that count against the limit run one after the other.
+// The lock row of one kind of limit of the Organization, locked until the transaction ends: the creations that count against the limit
+// run one after the other.
 func (q *Queries) LockQuota(ctx context.Context, arg LockQuotaParams) (string, error) {
-	row := q.db.QueryRow(ctx, lockQuota, arg.OrgID, arg.ID, arg.Kind)
+	row := q.db.QueryRow(ctx, lockQuota, arg.OrgID, arg.Kind)
 	var kind string
 	err := row.Scan(&kind)
 	return kind, err
@@ -385,6 +560,32 @@ func (q *Queries) NextPlace(ctx context.Context, orgID uuid.UUID) (int32, error)
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const setDefaults = `-- name: SetDefaults :one
+INSERT INTO delivery.defaults (org_id, id, change_mode, version, updated_at) VALUES ($1, $2, $3, 1, now())
+ON CONFLICT (org_id) DO UPDATE SET change_mode = EXCLUDED.change_mode, version = delivery.defaults.version + 1, updated_at = now()
+RETURNING org_id, id, change_mode, version, updated_at
+`
+
+type SetDefaultsParams struct {
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+	ChangeMode string
+}
+
+// The change setting of production-like stages, set for the Organization.
+func (q *Queries) SetDefaults(ctx context.Context, arg SetDefaultsParams) (DeliveryDefault, error) {
+	row := q.db.QueryRow(ctx, setDefaults, arg.OrgID, arg.ID, arg.ChangeMode)
+	var i DeliveryDefault
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.ChangeMode,
+		&i.Version,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const setPlace = `-- name: SetPlace :execrows
@@ -408,16 +609,17 @@ func (q *Queries) SetPlace(ctx context.Context, arg SetPlaceParams) (int64, erro
 
 const updateEnvironment = `-- name: UpdateEnvironment :one
 UPDATE delivery.environments
-SET description = $1, stage = $2, change_mode = $3, protection = $4,
-    min_approvals = $5, self_approval = $6, emergency_rollback = $7,
-    window_spec = $8::jsonb, is_archived = $9, version = version + 1, updated_at = now()
-WHERE org_id = $10 AND id = $11 AND version = $12
-RETURNING org_id, id, name, name_key, description, stage, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at
+SET description = $1, stage = $2, is_stage_guessed = $3, change_mode = $4, protection = $5,
+    min_approvals = $6, self_approval = $7, emergency_rollback = $8,
+    window_spec = $9::jsonb, is_archived = $10, version = version + 1, updated_at = now()
+WHERE org_id = $11 AND id = $12 AND version = $13
+RETURNING org_id, id, name, name_key, description, stage, is_stage_guessed, place, change_mode, protection, min_approvals, self_approval, emergency_rollback, window_spec, is_archived, version, created_at, updated_at
 `
 
 type UpdateEnvironmentParams struct {
 	Description       string
 	Stage             string
+	IsStageGuessed    bool
 	ChangeMode        *string
 	Protection        string
 	MinApprovals      int32
@@ -435,6 +637,7 @@ func (q *Queries) UpdateEnvironment(ctx context.Context, arg UpdateEnvironmentPa
 	row := q.db.QueryRow(ctx, updateEnvironment,
 		arg.Description,
 		arg.Stage,
+		arg.IsStageGuessed,
 		arg.ChangeMode,
 		arg.Protection,
 		arg.MinApprovals,
@@ -454,6 +657,7 @@ func (q *Queries) UpdateEnvironment(ctx context.Context, arg UpdateEnvironmentPa
 		&i.NameKey,
 		&i.Description,
 		&i.Stage,
+		&i.IsStageGuessed,
 		&i.Place,
 		&i.ChangeMode,
 		&i.Protection,

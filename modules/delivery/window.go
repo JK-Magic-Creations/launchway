@@ -38,49 +38,76 @@ func (w *Window) Check() error {
 func (w *Window) compile() (compiled, error) {
 	c := compiled{from: 0, to: 24 * 60, loc: time.UTC}
 	if w == nil {
-		for i := range c.days {
-			c.days[i] = true
-		}
+		c.everyDay()
 		return c, nil
 	}
+	for _, step := range []func(*Window) error{c.readDays, c.readTimes, c.readZone, c.readOutside} {
+		if err := step(w); err != nil {
+			return c, err
+		}
+	}
+	return c, nil
+}
+
+func (c *compiled) everyDay() {
+	for i := range c.days {
+		c.days[i] = true
+	}
+}
+
+func (c *compiled) readDays(w *Window) error {
 	if len(w.Days) > 14 {
-		return c, refuse(ErrInvalid, "a window names at most 14 days")
+		return refuse(ErrInvalid, "a window names at most 14 days")
 	}
 	if len(w.Days) == 0 {
-		for i := range c.days {
-			c.days[i] = true
-		}
+		c.everyDay()
 	}
 	for _, d := range w.Days {
 		i := dayIndex(d)
 		if i < 0 {
-			return c, refuse(ErrInvalid, fmt.Sprintf("a window's day is mon, tue, wed, thu, fri, sat or sun, not %q", clip(d)))
+			return refuse(ErrInvalid, fmt.Sprintf("a window's day is mon, tue, wed, thu, fri, sat or sun, not %q", clip(d)))
 		}
 		c.days[i] = true
 	}
-	var err error
+	return nil
+}
+
+// readTimes reads from and to. A window whose from and to are the same time would never open, so it is refused.
+func (c *compiled) readTimes(w *Window) (err error) {
 	if c.from, err = minutesOf("from", w.From, 0); err != nil {
-		return c, err
+		return err
 	}
 	if c.to, err = minutesOf("to", w.To, 24*60); err != nil {
-		return c, err
+		return err
 	}
-	if w.Zone != "" {
-		if len(w.Zone) > maxZoneBytes {
-			return c, refuse(ErrInvalid, "a window's zone is a time zone name such as Europe/Berlin")
-		}
-		if c.loc, err = time.LoadLocation(w.Zone); err != nil {
-			return c, refuse(ErrInvalid, fmt.Sprintf("a window's zone is a time zone name such as Europe/Berlin, not %q", clip(w.Zone)))
-		}
+	if c.from == c.to {
+		return refuse(ErrInvalid, "a window's from and to are the same time, so it would never open: leave them out for a whole day")
 	}
+	return nil
+}
+
+func (c *compiled) readZone(w *Window) (err error) {
+	if w.Zone == "" {
+		return nil
+	}
+	if len(w.Zone) > maxZoneBytes {
+		return refuse(ErrInvalid, "a window's zone is a time zone name such as Europe/Berlin")
+	}
+	if c.loc, err = time.LoadLocation(w.Zone); err != nil {
+		return refuse(ErrInvalid, fmt.Sprintf("a window's zone is a time zone name such as Europe/Berlin, not %q", clip(w.Zone)))
+	}
+	return nil
+}
+
+func (c *compiled) readOutside(w *Window) error {
 	switch w.Outside {
 	case "", "wait":
 	case "refuse":
 		c.refuse = true
 	default:
-		return c, refuse(ErrInvalid, fmt.Sprintf("a window's outside is wait or refuse, not %q", clip(w.Outside)))
+		return refuse(ErrInvalid, fmt.Sprintf("a window's outside is wait or refuse, not %q", clip(w.Outside)))
 	}
-	return c, nil
+	return nil
 }
 
 func clip(s string) string {
@@ -155,4 +182,30 @@ func (w *Window) Describe() string {
 		to = "24:00"
 	}
 	return fmt.Sprintf("%s, %s to %s %s", days, from, to, zone)
+}
+
+// WiderThan says whether the window w lets a launch go at a minute the other window does not, or waits where the other refuses: a
+// change from other to w loosens it. A nil window is open at every minute. The weeks of January and of July are read minute by minute, so
+// that a window in a zone with summer time is compared across the change. A window that cannot be read is taken to be wider than
+// anything.
+func (w *Window) WiderThan(other *Window) bool {
+	a, err := w.compile()
+	if err != nil {
+		return true
+	}
+	b, err := other.compile()
+	if err != nil {
+		return false
+	}
+	if b.refuse && !a.refuse && other != nil {
+		return true
+	}
+	for _, start := range []time.Time{time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC), time.Date(2026, 7, 6, 0, 0, 0, 0, time.UTC)} {
+		for t, end := start, start.AddDate(0, 0, 8); t.Before(end); t = t.Add(time.Minute) {
+			if a.open(t) && !b.open(t) {
+				return true
+			}
+		}
+	}
+	return false
 }

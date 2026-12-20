@@ -22,7 +22,8 @@ const MaxFreezeSpan = 366 * 24 * time.Hour
 const maxInForce = 5000
 
 func freezeFromRow(r deliverydb.DeliveryFreeze) Freeze {
-	f := Freeze{ID: r.ID, Reason: r.Reason, StartsAt: r.StartsAt, EndsAt: r.EndsAt, LiftedAt: r.LiftedAt, CreatedAt: r.CreatedAt}
+	f := Freeze{ID: r.ID, Environment: r.EnvironmentName, Reason: r.Reason, StartsAt: r.StartsAt, EndsAt: r.EndsAt, LiftedAt: r.LiftedAt,
+		EnvironmentDeletedAt: r.EnvironmentDeletedAt, CreatedAt: r.CreatedAt}
 	if r.EnvironmentID != nil {
 		f.EnvironmentID = *r.EnvironmentID
 	}
@@ -52,12 +53,13 @@ func (r *Records) CreateFreeze(ctx context.Context, u *work.Unit, in NewFreeze) 
 	}
 	q, org := deliverydb.New(u.Tx()), u.Organization()
 	var env *uuid.UUID
+	envName := ""
 	if in.Environment != "" {
 		e, err := r.Find(ctx, u, in.Environment)
 		if err != nil {
 			return Freeze{}, "", err
 		}
-		env = &e.ID
+		env, envName = &e.ID, e.Name
 	}
 	most, err := r.lockQuota(ctx, u, q, "freezes", SettingMaxFreezes)
 	if err != nil {
@@ -74,7 +76,7 @@ func (r *Records) CreateFreeze(ctx context.Context, u *work.Unit, in NewFreeze) 
 	if err != nil {
 		return Freeze{}, "", err
 	}
-	row, err := q.CreateFreeze(ctx, deliverydb.CreateFreezeParams{OrgID: org, ID: id, EnvironmentID: env, Reason: in.Reason, StartsAt: in.StartsAt, EndsAt: in.EndsAt})
+	row, err := q.CreateFreeze(ctx, deliverydb.CreateFreezeParams{OrgID: org, ID: id, EnvironmentID: env, EnvironmentName: envName, Reason: in.Reason, StartsAt: in.StartsAt, EndsAt: in.EndsAt})
 	if err != nil {
 		return Freeze{}, "", err
 	}
@@ -95,20 +97,14 @@ func (*Records) LiftFreeze(ctx context.Context, u *work.Unit, id uuid.UUID) (Fre
 		return Freeze{}, err
 	}
 	now := u.Now()
-	if cur.LiftedAt != nil || !cur.EndsAt.After(now) {
+	if cur.LiftedAt != nil || cur.EnvironmentDeletedAt != nil || !cur.EndsAt.After(now) {
 		return Freeze{}, refuse(ErrOver, "the freeze has ended or was lifted already")
 	}
 	row, err := q.LiftFreeze(ctx, deliverydb.LiftFreezeParams{At: now, OrgID: org, ID: id})
 	if err != nil {
 		return Freeze{}, err
 	}
-	env := ""
-	if cur.EnvironmentID != nil {
-		if e, ferr := q.EnvironmentByID(ctx, deliverydb.EnvironmentByIDParams{OrgID: org, ID: *cur.EnvironmentID}); ferr == nil {
-			env = e.Name
-		}
-	}
-	err = u.Record(ctx, entry.Entry{Kind: KindFreezeLifted, Target: targetOf(TargetFreeze, id), Facts: map[string]any{"environment": env}})
+	err = u.Record(ctx, entry.Entry{Kind: KindFreezeLifted, Target: targetOf(TargetFreeze, id), Facts: map[string]any{"environment": cur.EnvironmentName}})
 	return freezeFromRow(row), err
 }
 
@@ -171,7 +167,11 @@ func (r *Records) Check(ctx context.Context, u *work.Unit, name string, at time.
 	for _, row := range rows {
 		freezes = append(freezes, freezeFromRow(row))
 	}
-	return e, EffectiveOf(e, pl), Admit(e, freezes, at, purpose), nil
+	orgChange, err := r.changeDefault(ctx, deliverydb.New(u.Tx()), u.Organization())
+	if err != nil {
+		return Environment{}, Effective{}, Admission{}, err
+	}
+	return e, EffectiveOf(e, pl, orgChange), Admit(e, freezes, at, purpose), nil
 }
 
 func isNotFound(err error) bool { return errors.Is(err, ErrNotFound) }

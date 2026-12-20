@@ -4,6 +4,9 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"strconv"
+
+	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
@@ -39,8 +42,9 @@ func (Module) Manifest() module.Manifest {
 		Records:    kinds(),
 		Signals: []module.SignalKind{{
 			Kind:    SignalEnvironmentChanged,
-			Explain: "An environment was made, changed, archived or removed, or the order of the environments was set: the payload names the environment and what happened.",
+			Explain: "An environment was made, changed, archived or removed, its tier changed meaning, or the order or the Organization's defaults were set: the payload carries the environment's id, name and tier, whether the tier was only guessed, and what happened.",
 		}},
+		Lookups: []module.LookupKind{{Kind: LookupEnvironment, Explain: "Whether an id names an environment of the Organization, with its name, tier, whether the tier is production-like or was only guessed, and whether it is archived."}},
 		Settings: []module.Setting{
 			{Name: SettingMaxEnvironments, Explain: "How many environments an Organization may hold, the archived ones included.", Class: blob.ClassOperational,
 				Type: module.SettingInt, Default: "500", Min: 1, Max: 5000, Organization: true},
@@ -55,9 +59,13 @@ func (Module) Manifest() module.Manifest {
 
 // Start binds a handler to every operation of the contract.
 func (Module) Start(_ context.Context, kit *module.Kit) error {
-	h := &handlers{Records: New(kit.Settings(), kit.Signals())}
+	h := &handlers{Records: New(kit.Settings(), kit.Signals()).WithAuthorizer(kit)}
 	r := kit.API()
 	return errors.Join(
+		kit.Lookup(LookupEnvironment, h.LookupEnvironment),
+		api.HandleOrg(r, "deliverySetEnvironmentTier", h.setEnvironmentStage),
+		api.HandleOrg(r, "deliveryGetDefaults", h.getDefaults),
+		api.HandleOrg(r, "deliverySetDefaults", h.setDefaults),
 		api.HandleOrg(r, "deliveryListEnvironments", h.listEnvironments),
 		api.HandleOrg(r, "deliveryCreateEnvironment", h.createEnvironment),
 		api.HandleOrg(r, "deliveryEnsureEnvironment", h.ensureEnvironment),
@@ -79,8 +87,8 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 	)
 }
 
-// participant is the module's part in the deletion of an Organization: it never refuses, and erases the environments (with their freezes),
-// then the tiers, then the lock rows, a batch at a time.
+// participant is the module's part in the deletion of an Organization: it never refuses, and erases the freezes, the environments, the
+// tiers, the defaults, then the lock rows, a batch at a time.
 type participant struct{}
 
 func (participant) Refuse(context.Context, *work.Unit) error { return nil }
@@ -98,6 +106,7 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 			func() (int64, error) {
 				return q.EraseStages(ctx, deliverydb.EraseStagesParams{OrgID: org, Batch: eraseBatch})
 			},
+			func() (int64, error) { return q.EraseDefaults(ctx, org) },
 		} {
 			n, eraseErr := erase()
 			if eraseErr != nil || n > 0 {
@@ -110,4 +119,29 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 		return eraseErr
 	})
 	return done, err
+}
+
+// LookupEnvironment is the lookup of an environment by id, for the modules that keep state per environment (the toggles). It answers
+// whether the id names an environment of the Organization of the unit, whether archived or not, and says in Attributes its tier, whether
+// the tier is production-like (true or false), whether the tier was only guessed from the name, and whether it is archived. The unit is the
+// asker's, so the answer is read in the asker's own transaction.
+const LookupEnvironment = "delivery.environment"
+
+// LookupEnvironment finds an environment by id in the Organization of the unit.
+func (r *Records) LookupEnvironment(ctx context.Context, u *work.Unit, id uuid.UUID) (module.Found, bool, error) {
+	row, err := deliverydb.New(u.Tx()).EnvironmentByID(ctx, deliverydb.EnvironmentByIDParams{OrgID: u.Organization(), ID: id})
+	if tenancy.IsNoRows(err) {
+		return module.Found{}, false, nil
+	}
+	if err != nil {
+		return module.Found{}, false, err
+	}
+	e := fromRow(row)
+	pl, err := r.Meaning(ctx, u, e)
+	if err != nil {
+		return module.Found{}, false, err
+	}
+	return module.Found{Name: e.Name, Attributes: map[string]string{
+		"tier": e.Stage, "production_like": strconv.FormatBool(pl), "tier_guessed": strconv.FormatBool(e.StageGuessed), "archived": strconv.FormatBool(e.Archived),
+	}}, true, nil
 }

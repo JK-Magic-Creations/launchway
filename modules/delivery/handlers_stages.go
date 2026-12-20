@@ -118,24 +118,20 @@ func (h *handlers) listFreezes(ctx context.Context, call *api.OrgCall, _ api.Non
 	}
 	rows, next, err := api.Paginate(page, rows, func(f Freeze) []string { return []string{f.EndsAt.UTC().Format(time.RFC3339Nano), f.ID.String()} })
 	out := FreezePage{Items: make([]FreezeBody, 0, len(rows)), NextCursor: next}
-	names, nerr := environmentNames(ctx, call, rows)
-	if nerr != nil {
-		return FreezePage{}, problem(nerr)
-	}
 	now := call.Unit.Now()
 	for _, f := range rows {
-		out.Items = append(out.Items, freezeBodyOf(f, names[f.EnvironmentID], now))
+		out.Items = append(out.Items, freezeBodyOf(f, now))
 	}
 	return out, err
 }
 
 func (h *handlers) createFreeze(ctx context.Context, call *api.OrgCall, in NewFreezeBody) (FreezeBody, error) {
-	f, env, err := h.CreateFreeze(ctx, call.Unit, NewFreeze{Environment: in.Environment, Reason: strings.TrimSpace(in.Reason), StartsAt: in.StartsAt, EndsAt: in.EndsAt})
+	f, _, err := h.CreateFreeze(ctx, call.Unit, NewFreeze{Environment: in.Environment, Reason: strings.TrimSpace(in.Reason), StartsAt: in.StartsAt, EndsAt: in.EndsAt})
 	if err != nil {
 		return FreezeBody{}, problem(err)
 	}
 	call.SetStatus(201)
-	return freezeBodyOf(f, env, call.Unit.Now()), nil
+	return freezeBodyOf(f, call.Unit.Now()), nil
 }
 
 func (h *handlers) liftFreeze(ctx context.Context, call *api.OrgCall, _ EmptyBody) (FreezeBody, error) {
@@ -147,9 +143,28 @@ func (h *handlers) liftFreeze(ctx context.Context, call *api.OrgCall, _ EmptyBod
 	if err != nil {
 		return FreezeBody{}, problem(err)
 	}
-	names, nerr := environmentNames(ctx, call, []Freeze{f})
-	if nerr != nil {
-		return FreezeBody{}, problem(nerr)
+	return freezeBodyOf(f, call.Unit.Now()), nil
+}
+
+func (h *handlers) setEnvironmentStage(ctx context.Context, call *api.OrgCall, in StageSetBody) (EnvironmentBody, error) {
+	e, err := h.current(ctx, call)
+	if err != nil {
+		return EnvironmentBody{}, err
 	}
-	return freezeBodyOf(f, names[f.EnvironmentID], call.Unit.Now()), nil
+	e, err = h.SetStage(ctx, call.Unit, e.ID, e.Version, in.Stage)
+	if err != nil {
+		return EnvironmentBody{}, problem(err)
+	}
+	call.SetETag(etagOf(e))
+	return h.view(ctx, call, e)
+}
+
+func (h *handlers) getDefaults(ctx context.Context, call *api.OrgCall, _ api.None) (DefaultsBody, error) {
+	d, err := h.Defaults(ctx, call.Unit)
+	return DefaultsBody{Change: d.ChangeMode}, problem(err)
+}
+
+func (h *handlers) setDefaults(ctx context.Context, call *api.OrgCall, in DefaultsBody) (DefaultsBody, error) {
+	d, err := h.SetDefaults(ctx, call.Unit, in.Change)
+	return DefaultsBody{Change: d.ChangeMode}, problem(err)
 }

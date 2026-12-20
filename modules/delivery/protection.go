@@ -3,7 +3,6 @@ package delivery
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strconv"
 
 	"github.com/google/uuid"
@@ -35,24 +34,39 @@ type ProtectionChange struct {
 
 // Protect changes the protection settings of an environment, made against version, and records each field changed with what it was
 // and what it became, and whether the change weakens a protection (a looser tier or change setting, no longer protected, fewer
-// approvals, self-approval allowed, an emergency rollback with no approval, a window removed or loosened).
+// approvals, less self-approval, an emergency rollback that waits for less, a window removed or widened). The caller holds
+// delivery.protect, which the operation asks for, so the module does not ask again.
 func (r *Records) Protect(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, c ProtectionChange) (Environment, error) {
+	return r.protect(ctx, u, id, version, c, true)
+}
+
+// SetStage sets the tier of an environment, or confirms it when it is the tier it has and was only guessed from the name (the mark is
+// cleared). A tier that is as strict or stricter is made by whoever may administer environments; a tier that is not production-like
+// for an environment that is, is made only by one who holds delivery.protect.
+func (r *Records) SetStage(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, key string) (Environment, error) {
+	return r.protect(ctx, u, id, version, ProtectionChange{Stage: &key}, false)
+}
+
+func (r *Records) protect(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, c ProtectionChange, holder bool) (Environment, error) {
 	q, org := deliverydb.New(u.Tx()), u.Organization()
 	row, err := lock(ctx, q, org, id, version)
 	if err != nil {
 		return Environment{}, err
 	}
 	cur := fromRow(row)
-	meaning := func(key string) (bool, error) {
-		pl, ok, merr := stageMeaning(ctx, q, org, key)
-		if merr == nil && !ok {
-			return false, refuse(ErrInvalid, fmt.Sprintf("there is no tier %q: define it, or use dev, test, staging or production", key))
-		}
-		return pl, merr
+	orgChange, err := r.changeDefault(ctx, q, org)
+	if err != nil {
+		return Environment{}, err
 	}
-	next, changes, err := applyProtection(cur, c, meaning)
+	meaning := func(key string) (bool, error) { return definedMeaning(ctx, q, org, key) }
+	next, changes, err := applyProtection(cur, c, meaning, orgChange)
 	if err != nil || len(changes) == 0 {
 		return cur, err
+	}
+	if weaker, ok := firstWeaker(changes); ok && !holder {
+		if err = r.needProtect(ctx, u, "setting "+weaker.field+" to "+weaker.to); err != nil {
+			return Environment{}, err
+		}
 	}
 	if err = validSettings(next.ChangeMode, next.MinApprovals, next.SelfApproval, next.EmergencyRollback); err != nil {
 		return Environment{}, err
@@ -71,7 +85,17 @@ func (r *Records) Protect(ctx context.Context, u *work.Unit, id uuid.UUID, versi
 			return Environment{}, err
 		}
 	}
-	return saved, r.notify(ctx, u, saved.Name, "changed")
+	return saved, r.notify(ctx, u, saved, "changed")
+}
+
+// firstWeaker is the first of the changes that makes the environment weaker.
+func firstWeaker(changes []fieldChange) (fieldChange, bool) {
+	for _, ch := range changes {
+		if ch.weaker {
+			return ch, true
+		}
+	}
+	return fieldChange{}, false
 }
 
 type fieldChange struct {
@@ -95,7 +119,7 @@ func (p *protector) add(field, from, to string, weaker bool) {
 // meaning says whether a tier is production-like, and fails for a tier that does not exist. Whether a change of the change setting or
 // of protection weakens what applies is read from the settings that apply before and after, so that leaving the tier to follow, or
 // moving to a tier that is not production-like, is told apart from a change that keeps what applies.
-func applyProtection(e Environment, c ProtectionChange, meaning func(string) (bool, error)) (Environment, []fieldChange, error) {
+func applyProtection(e Environment, c ProtectionChange, meaning func(string) (bool, error), orgChange string) (Environment, []fieldChange, error) {
 	p := &protector{e: e}
 	for _, err := range []error{p.stage(c.Stage, meaning), p.changeMode(c.ChangeMode), p.protection(c.Protection)} {
 		if err != nil {
@@ -106,12 +130,20 @@ func applyProtection(e Environment, c ProtectionChange, meaning func(string) (bo
 	p.selfApproval(c.SelfApproval)
 	p.emergencyRollback(c.EmergencyRollback)
 	p.window(c.Window)
-	out, err := weakenedSettings(e, p.e, p.out, meaning)
+	out, err := weakenedSettings(e, p.e, p.out, meaning, orgChange)
 	return p.e, out, err
 }
 
 func (p *protector) stage(key *string, meaning func(string) (bool, error)) error {
-	if key == nil || *key == p.e.Stage {
+	if key == nil {
+		return nil
+	}
+	if *key == p.e.Stage {
+		if p.e.StageGuessed {
+			// A person confirms the tier the name was read as.
+			p.add("tier_guessed", "true", "false", false)
+			p.e.StageGuessed = false
+		}
 		return nil
 	}
 	if err := validStageKey(*key); err != nil {
@@ -127,6 +159,7 @@ func (p *protector) stage(key *string, meaning func(string) (bool, error)) error
 	}
 	p.add("tier", p.e.Stage, *key, was && !now)
 	p.e.Stage = *key
+	p.e.StageGuessed = false
 	return nil
 }
 
@@ -168,7 +201,7 @@ func (p *protector) selfApproval(v *string) {
 	if v == nil {
 		return
 	}
-	p.add("self_approval", p.e.SelfApproval, *v, *v == Allow && p.e.SelfApproval != Allow)
+	p.add("self_approval", p.e.SelfApproval, *v, ladder(*v) < ladder(p.e.SelfApproval))
 	p.e.SelfApproval = *v
 }
 
@@ -176,7 +209,7 @@ func (p *protector) emergencyRollback(v *string) {
 	if v == nil {
 		return
 	}
-	p.add("emergency_rollback", p.e.EmergencyRollback, *v, *v == Allow && p.e.EmergencyRollback != Allow)
+	p.add("emergency_rollback", p.e.EmergencyRollback, *v, ladder(*v) < ladder(p.e.EmergencyRollback))
 	p.e.EmergencyRollback = *v
 }
 
@@ -185,12 +218,12 @@ func (p *protector) window(w **Window) {
 		return
 	}
 	was, now := windowText(p.e.Window), windowText(*w)
-	p.add("window", was, now, *w == nil || (p.e.Window != nil && now != was))
+	p.add("window", was, now, p.e.Window != nil && (*w == nil || (*w).WiderThan(p.e.Window)))
 	p.e.Window = *w
 }
 
 // weakenedSettings marks the changes of the change setting and of protection that lower what applies to the environment.
-func weakenedSettings(before, after Environment, changes []fieldChange, meaning func(string) (bool, error)) ([]fieldChange, error) {
+func weakenedSettings(before, after Environment, changes []fieldChange, meaning func(string) (bool, error), orgChange string) ([]fieldChange, error) {
 	was, err := meaning(before.Stage)
 	if err != nil {
 		return nil, err
@@ -199,7 +232,7 @@ func weakenedSettings(before, after Environment, changes []fieldChange, meaning 
 	if err != nil {
 		return nil, err
 	}
-	old, next := EffectiveOf(before, was), EffectiveOf(after, now)
+	old, next := EffectiveOf(before, was, orgChange), EffectiveOf(after, now, orgChange)
 	for i := range changes {
 		switch changes[i].field {
 		case "change":
@@ -216,6 +249,18 @@ func orStage(s string) string {
 		return FollowStage
 	}
 	return s
+}
+
+// ladder orders the values of self-approval and of an emergency rollback from the loosest to the strictest: allow, then inherit (which
+// is the tier's value, then the Organization's), then deny or require_approval. Moving down the ladder weakens.
+func ladder(v string) int {
+	switch v {
+	case Deny, RequireApproval:
+		return 2
+	case Inherit:
+		return 1
+	}
+	return 0
 }
 
 // modeRank orders the change settings from the loosest to the strictest.

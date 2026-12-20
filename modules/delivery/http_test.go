@@ -22,6 +22,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/modules/delivery"
@@ -69,16 +70,25 @@ type server struct{ ts *httptest.Server }
 
 func newServer(t *testing.T) *server {
 	t.Helper()
-	started := moduletest.Start(t, delivery.Module{})
+	set, err := module.Load(delivery.Module{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	man := delivery.Module{}.Manifest()
 	keys := crypttest.New(t)
-	participants := append([]tenancy.Participant{keys.Participant()}, started.Set.Participants(clock.NewFake(time.Now()))...)
+	participants := append([]tenancy.Participant{keys.Participant()}, set.Participants(clock.NewFake(time.Now()))...)
 	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: participants},
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
+	deps := moduletest.Deps()
+	deps.Authorizer, deps.Organizations = contractRoles, api.CellOrganizations(cell) // the module asks what the door would answer
+	started, err := set.Start(t.Context(), deps)
+	if err != nil {
+		t.Fatal(err)
+	}
 	scope := wall.NewOrganization(t, cell, "acme")
 	crypttest.Provision(t, keys, scope)
 	rec := recordtest.Memory()
-	if err := errors.Join(api.DeclareKinds(rec.Registry()), started.Set.DeclareKinds(rec.Registry())); err != nil {
+	if err = errors.Join(api.DeclareKinds(rec.Registry()), set.DeclareKinds(rec.Registry())); err != nil {
 		t.Fatal(err)
 	}
 	srv, err := api.NewServer(t.Context(), api.Config{
@@ -410,5 +420,54 @@ func TestTheCheckReadsFreezesAndTheLiftOpensAgain(t *testing.T) {
 	s.status(t, 404, "lift an unknown freeze", "POST", "/freezes/"+uuid.NewString()+"/lift", "{}")
 	if got := s.status(t, 200, "check after the lift", "GET", "/environments/prod/admission", ""); !is(got.body, "state", "open") {
 		t.Errorf("check after the lift: %v", got.body)
+	}
+}
+
+// A maintainer cannot make a production-like environment weaker by any route; an owner can. A tier read from a name is marked as guessed,
+// confirmed by a person, and the answer of a check says it is a preview.
+func TestTheRoutesThatLoosenAreAnOwnersAndAGuessIsConfirmed(t *testing.T) {
+	s := newServer(t)
+	s.statusAs(t, "maintainer", 403, "a maintainer makes production a dev tier", "POST", "/environments", `{"name":"production","tier":"dev"}`)
+	s.statusAs(t, "maintainer", 403, "a maintainer makes it open", "POST", "/environments", `{"name":"prod-eu","protection":"open"}`)
+	s.statusAs(t, "maintainer", 201, "a maintainer makes a plain production", "POST", "/environments", `{"name":"prod-us"}`)
+	s.status(t, 201, "an owner makes a weaker one", "POST", "/environments", `{"name":"production","tier":"dev"}`)
+
+	ensured := s.statusAs(t, "maintainer", 201, "ensure by a maintainer", "POST", "/environments/ensure", `{"name":"payments","tier":"dev"}`)
+	if !is(ensured.body, "tier", "production") || !is(ensured.body, "tier_guessed", true) {
+		t.Errorf("ensure takes the stricter tier and says it guessed: %v", ensured.body)
+	}
+	s.statusAs(t, "maintainer", 403, "a maintainer loosens the guess", "PUT", "/environments/payments/tier", `{"tier":"dev"}`, "If-Match", ensured.etag)
+	confirmed := s.statusAs(t, "maintainer", 200, "a maintainer confirms it", "PUT", "/environments/payments/tier", `{"tier":"production"}`, "If-Match", ensured.etag)
+	if !is(confirmed.body, "tier_guessed", false) || confirmed.etag == ensured.etag {
+		t.Errorf("confirmed: %v", confirmed.body)
+	}
+	archive := s.statusAs(t, "maintainer", 403, "a maintainer archives production", "POST", "/environments/payments/archive", "{}", "If-Match", confirmed.etag)
+	if !is(archive.body, "code", "forbidden") {
+		t.Errorf("archive: %v", archive.body)
+	}
+	s.status(t, 200, "an owner archives it", "POST", "/environments/payments/archive", "{}", "If-Match", confirmed.etag)
+	s.statusAs(t, "maintainer", 403, "a maintainer moves production first", "POST", "/environments/order", `{"names":["prod-us","payments","production"]}`)
+
+	check := s.status(t, 200, "check", "GET", "/environments/prod-us/admission?purpose=rollback", "")
+	if !is(check.body, "basis", "preview") || !is(check.body, "purpose", "rollback") {
+		t.Errorf("the check is a preview: %v", check.body)
+	}
+
+	s.status(t, 422, "production cannot be made not production-like", "POST", "/tiers", `{"key":"production","label":"Prod","production_like":false}`)
+	defaults := s.status(t, 200, "read the defaults", "GET", "/defaults", "")
+	if !is(defaults.body, "change", "record") {
+		t.Errorf("defaults: %v", defaults.body)
+	}
+	s.statusAs(t, "maintainer", 404, "a maintainer sets the defaults", "PUT", "/defaults", `{"change":"required"}`)
+	s.status(t, 400, "a default that is not one", "PUT", "/defaults", `{"change":"never"}`)
+	if set := s.status(t, 200, "an owner sets the defaults", "PUT", "/defaults", `{"change":"required"}`); !is(set.body, "change", "required") {
+		t.Errorf("set: %v", set.body)
+	}
+	if check = s.status(t, 200, "check again", "GET", "/environments/prod-us/admission", ""); !is(nested(nested(check.body, "environment"), "effective"), "change", "required") {
+		t.Errorf("the default reaches the effective settings: %v", check.body)
+	}
+	freeze := s.status(t, 201, "a freeze", "POST", "/freezes", `{"environment":"prod-us","reason":"audit","starts_at":"2026-01-07T00:00:00Z","ends_at":"2026-01-09T00:00:00Z"}`)
+	if !is(freeze.body, "environment", "prod-us") || !is(freeze.body, "state", "active") {
+		t.Errorf("freeze: %v", freeze.body)
 	}
 }

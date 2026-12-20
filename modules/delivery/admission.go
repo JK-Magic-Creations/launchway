@@ -33,7 +33,8 @@ const (
 type Effective struct {
 	// ProductionLike is the meaning of the environment's tier: what the rules that guard production key on.
 	ProductionLike bool
-	// ChangeMode is none, record or required: the environment's own, else record in a production-like tier and none below it: a change is recorded and nothing waits for a person until the Organization says required.
+	// ChangeMode is none, record or required: the environment's own, else the Organization's default (record until it says required) in a
+	// production-like tier, and none below it. Record makes a change record and nothing waits for a person.
 	ChangeMode string
 	// ChangeInherited says the mode follows the tier.
 	ChangeInherited bool
@@ -43,12 +44,20 @@ type Effective struct {
 	ProtectedInherited bool
 }
 
-// EffectiveOf fills in the defaults of an environment from the meaning of its tier.
-func EffectiveOf(e Environment, productionLike bool) Effective {
+// EffectiveOf fills in the defaults of an environment from the meaning of its tier and the Organization's default change setting (record
+// or required; an empty one is record). What "inherit" and "tier" resolve to is always read here: the environment's own setting, else the
+// tier's, else the Organization's.
+//
+// Seam: a compliance scope that forces required (a payment-data scope on a Project, say) is read here too when the completeness slice
+// brings it: it raises ChangeMode to required for the environments it covers, and nothing may lower it. No scope exists yet, so nothing
+// is read.
+func EffectiveOf(e Environment, productionLike bool, orgChange string) Effective {
 	out := Effective{ProductionLike: productionLike, ChangeInherited: e.ChangeMode == "", ProtectedInherited: e.Protected == nil}
 	switch {
 	case e.ChangeMode != "":
 		out.ChangeMode = e.ChangeMode
+	case productionLike && orgChange == ModeRequired:
+		out.ChangeMode = ModeRequired
 	case productionLike:
 		out.ChangeMode = ModeRecord
 	default:
@@ -102,9 +111,12 @@ func Admit(e Environment, freezes []Freeze, at time.Time, purpose string) Admiss
 	if purpose == PurposeRollback {
 		return Admission{State: StateOpen, Exempt: true, Detail: "a rollback is not held by a window or a freeze"}
 	}
+	if e.WindowUnreadable {
+		return Admission{State: StateRefused, Reason: ReasonWindowClosed, Detail: "the stored window cannot be read, so launches are refused"}
+	}
 	for i := range freezes {
 		f := freezes[i]
-		if f.LiftedAt == nil && !at.Before(f.StartsAt) && at.Before(f.EndsAt) {
+		if f.LiftedAt == nil && f.EnvironmentDeletedAt == nil && !at.Before(f.StartsAt) && at.Before(f.EndsAt) {
 			return Admission{State: StateRefused, Reason: ReasonFrozen, Freeze: &f, Detail: "launches are frozen until " + f.EndsAt.UTC().Format(time.RFC3339) + ": " + f.Reason}
 		}
 	}
@@ -130,10 +142,14 @@ type Freeze struct {
 	ID uuid.UUID
 	// EnvironmentID is the environment frozen; the nil id freezes every environment of the Organization.
 	EnvironmentID uuid.UUID
-	Reason        string
-	StartsAt      time.Time
-	EndsAt        time.Time
+	// Environment is the name the environment had when the freeze was set, kept after the environment is removed; empty for every environment.
+	Environment string
+	Reason      string
+	StartsAt    time.Time
+	EndsAt      time.Time
 	// LiftedAt is when the freeze was lifted before its end; nil if it was not.
-	LiftedAt  *time.Time
-	CreatedAt time.Time
+	LiftedAt *time.Time
+	// EnvironmentDeletedAt is when the environment was removed for good; the freeze holds nothing from then on and stays as history.
+	EnvironmentDeletedAt *time.Time
+	CreatedAt            time.Time
 }

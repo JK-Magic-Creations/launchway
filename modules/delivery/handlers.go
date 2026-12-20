@@ -7,9 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/modules/delivery/deliverydb"
 )
 
 // handlers are the module's handlers of the API: they decode, ask the records, and show what comes back.
@@ -32,6 +31,7 @@ type EnvironmentBody struct {
 	Name              string        `json:"name"`
 	Description       string        `json:"description"`
 	Stage             string        `json:"tier"`
+	StageGuessed      bool          `json:"tier_guessed"`
 	Order             int           `json:"order"`
 	Change            string        `json:"change"`
 	Protection        string        `json:"protection"`
@@ -39,6 +39,7 @@ type EnvironmentBody struct {
 	SelfApproval      string        `json:"self_approval"`
 	EmergencyRollback string        `json:"emergency_rollback"`
 	Window            *Window       `json:"window,omitempty"`
+	WindowUnreadable  bool          `json:"window_unreadable,omitempty"`
 	Effective         EffectiveBody `json:"effective"`
 	Archived          bool          `json:"archived"`
 	CreatedAt         time.Time     `json:"created_at"`
@@ -117,6 +118,16 @@ type FreezeBody struct {
 	CreatedAt   time.Time  `json:"created_at"`
 }
 
+// DefaultsBody is what the Organization sets for all its environments, as the API shows it.
+type DefaultsBody struct {
+	Change string `json:"change"`
+}
+
+// StageSetBody is the body of deliverySetEnvironmentTier: the tier the environment is in, which confirms it when it is the one it has.
+type StageSetBody struct {
+	Stage string `json:"tier"`
+}
+
 // FreezePage is a page of freezes.
 type FreezePage struct {
 	Items      []FreezeBody `json:"items"`
@@ -166,6 +177,7 @@ type AdmissionBody struct {
 	Environment EnvironmentBody `json:"environment"`
 	At          time.Time       `json:"at"`
 	Purpose     string          `json:"purpose"`
+	Basis       string          `json:"basis"`
 	State       string          `json:"state"`
 	Reason      string          `json:"reason,omitempty"`
 	Detail      string          `json:"detail"`
@@ -180,7 +192,7 @@ func stageETag(t Stage) string { return api.ETagOf(t.ID.String(), strconv.Format
 
 func bodyOf(e Environment, eff Effective) EnvironmentBody {
 	return EnvironmentBody{
-		ID: e.ID.String(), Name: e.Name, Description: e.Description, Stage: e.Stage, Order: e.Place, Change: orStage(e.ChangeMode),
+		ID: e.ID.String(), Name: e.Name, Description: e.Description, Stage: e.Stage, StageGuessed: e.StageGuessed, WindowUnreadable: e.WindowUnreadable, Order: e.Place, Change: orStage(e.ChangeMode),
 		Protection: protectionText(e.Protected), MinApprovals: e.MinApprovals, SelfApproval: e.SelfApproval, EmergencyRollback: e.EmergencyRollback,
 		Window: e.Window, Archived: e.Archived, CreatedAt: e.CreatedAt.UTC(), UpdatedAt: e.UpdatedAt.UTC(),
 		Effective: EffectiveBody{ProductionLike: eff.ProductionLike, Change: eff.ChangeMode, ChangeInherited: eff.ChangeInherited,
@@ -194,12 +206,18 @@ func (h *handlers) view(ctx context.Context, call *api.OrgCall, e Environment) (
 	if err != nil {
 		return EnvironmentBody{}, err
 	}
-	return bodyOf(e, EffectiveOf(e, pl)), nil
+	orgChange, err := h.changeDefault(ctx, deliverydb.New(call.Unit.Tx()), call.Unit.Organization())
+	if err != nil {
+		return EnvironmentBody{}, err
+	}
+	return bodyOf(e, EffectiveOf(e, pl, orgChange)), nil
 }
 
-func freezeBodyOf(f Freeze, env string, now time.Time) FreezeBody {
+func freezeBodyOf(f Freeze, now time.Time) FreezeBody {
 	state := "active"
 	switch {
+	case f.EnvironmentDeletedAt != nil:
+		state = "environment_removed"
 	case f.LiftedAt != nil:
 		state = "lifted"
 	case !f.EndsAt.After(now):
@@ -207,7 +225,7 @@ func freezeBodyOf(f Freeze, env string, now time.Time) FreezeBody {
 	case f.StartsAt.After(now):
 		state = "scheduled"
 	}
-	out := FreezeBody{ID: f.ID.String(), Environment: env, Reason: f.Reason, StartsAt: f.StartsAt.UTC(), EndsAt: f.EndsAt.UTC(), State: state, CreatedAt: f.CreatedAt.UTC()}
+	out := FreezeBody{ID: f.ID.String(), Environment: f.Environment, Reason: f.Reason, StartsAt: f.StartsAt.UTC(), EndsAt: f.EndsAt.UTC(), State: state, CreatedAt: f.CreatedAt.UTC()}
 	if f.LiftedAt != nil {
 		t := f.LiftedAt.UTC()
 		out.LiftedAt = &t
@@ -226,6 +244,8 @@ func problem(err error) error {
 		return api.NewError("already_exists", sentence(err))
 	case errors.Is(err, ErrInUse), errors.Is(err, ErrOver):
 		return api.NewError("conflict", sentence(err))
+	case errors.Is(err, ErrForbidden):
+		return api.NewError("forbidden", sentence(err))
 	case errors.Is(err, ErrInvalid), errors.Is(err, ErrConfirm), errors.Is(err, ErrLimit):
 		return api.NewError("unprocessable", sentence(err))
 	case errors.Is(err, ErrVersion):
@@ -419,16 +439,13 @@ func (h *handlers) checkEnvironment(ctx context.Context, call *api.OrgCall, _ ap
 	if at.IsZero() {
 		at = call.Unit.Now()
 	}
-	out := AdmissionBody{Environment: bodyOf(e, eff), At: at.UTC(), Purpose: purpose, State: adm.State, Reason: adm.Reason, Detail: adm.Detail, Exempt: adm.Exempt}
+	out := AdmissionBody{Environment: bodyOf(e, eff), At: at.UTC(), Purpose: purpose, Basis: "preview", State: adm.State, Reason: adm.Reason, Detail: adm.Detail, Exempt: adm.Exempt}
 	if !adm.NextOpen.IsZero() {
 		t := adm.NextOpen.UTC()
 		out.NextOpen = &t
 	}
 	if adm.Freeze != nil {
-		f := freezeBodyOf(*adm.Freeze, e.Name, at)
-		if adm.Freeze.EnvironmentID == uuid.Nil {
-			f.Environment = ""
-		}
+		f := freezeBodyOf(*adm.Freeze, at)
 		out.Freeze = &f
 	}
 	return out, nil

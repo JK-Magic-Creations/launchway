@@ -10,6 +10,20 @@ import (
 	"github.com/google/uuid"
 )
 
+// class=operational; about=the change setting that every production-like environment of an Organization follows when it names none of its own
+type DeliveryDefault struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=record or required
+	ChangeMode string
+	// class=operational
+	Version int64
+	// class=operational
+	UpdatedAt time.Time
+}
+
 // class=operational; about=the environments of an Organization in promotion order, with their stage, change setting, protection and window
 type DeliveryEnvironment struct {
 	// class=operational
@@ -24,6 +38,8 @@ type DeliveryEnvironment struct {
 	Description string
 	// class=operational; note=the key of a stage of the Organization or a built-in one
 	Stage string
+	// class=operational; note=the stage was read from the name and no person has confirmed it
+	IsStageGuessed bool
 	// class=operational; note=the place in the order a change is promoted through
 	Place int32
 	// class=operational; note=none, record or required, and empty follows the stage
@@ -56,6 +72,10 @@ type DeliveryFreeze struct {
 	ID uuid.UUID
 	// class=operational; note=null freezes every environment of the Organization
 	EnvironmentID *uuid.UUID
+	// class=operational; note=the name of the environment when the freeze was set and empty for a freeze of every environment
+	EnvironmentName string
+	// class=operational; note=when the environment was removed for good, empty while it exists, and the freeze holds nothing from then on
+	EnvironmentDeletedAt *time.Time
 	// class=operational; note=why, in a sentence
 	Reason string
 	// class=operational

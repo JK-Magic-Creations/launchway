@@ -12,9 +12,10 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/delivery/deliverydb.
 func Calls() call.Table[deliverydb.Queries] {
 	return call.Table[deliverydb.Queries]{
-		Names: []string{"AllEnvironments", "CountEnvironments", "CountEnvironmentsOfStage", "CountOpenFreezes", "CountStages", "CreateEnvironment", "CreateFreeze", "CreateStage", "DeleteEnvironment", "DeleteStage", "EnvironmentByID", "EnvironmentByKey", "EraseEnvironments", "EraseFreezes", "EraseQuotaLocks", "EraseStages", "FreezesInForce", "LiftFreeze", "ListEnvironments", "ListFreezes", "ListStages", "LockEnvironment", "LockFreeze", "LockQuota", "LockStage", "NextPlace", "SetPlace", "StageByKey", "UpdateEnvironment", "UpdateStage"},
+		Names: []string{"AllEnvironments", "CloseFreezesOfEnvironment", "CountEnvironments", "CountEnvironmentsOfStage", "CountOpenFreezes", "CountStages", "CreateEnvironment", "CreateFreeze", "CreateStage", "DeleteEnvironment", "DeleteStage", "EnsureEnvironment", "EnsureQuotaLock", "EnvironmentByID", "EnvironmentByKey", "EnvironmentsOfStage", "EraseDefaults", "EraseEnvironments", "EraseFreezes", "EraseQuotaLocks", "EraseStages", "FreezesInForce", "GetDefaults", "LiftFreeze", "ListEnvironments", "ListFreezes", "ListStages", "LockEnvironment", "LockFreeze", "LockQuota", "LockStage", "NextPlace", "SetDefaults", "SetPlace", "StageByKey", "UpdateEnvironment", "UpdateStage"},
 		Calls: []call.Call[deliverydb.Queries]{
 			{Name: "AllEnvironments", Run: runAllEnvironments},
+			{Name: "CloseFreezesOfEnvironment", Run: runCloseFreezesOfEnvironment},
 			{Name: "CountEnvironments", Run: runCountEnvironments},
 			{Name: "CountEnvironmentsOfStage", Run: runCountEnvironmentsOfStage},
 			{Name: "CountOpenFreezes", Run: runCountOpenFreezes},
@@ -24,13 +25,18 @@ func Calls() call.Table[deliverydb.Queries] {
 			{Name: "CreateStage", Run: runCreateStage},
 			{Name: "DeleteEnvironment", Run: runDeleteEnvironment},
 			{Name: "DeleteStage", Run: runDeleteStage},
+			{Name: "EnsureEnvironment", Run: runEnsureEnvironment},
+			{Name: "EnsureQuotaLock", Run: runEnsureQuotaLock},
 			{Name: "EnvironmentByID", Run: runEnvironmentByID},
 			{Name: "EnvironmentByKey", Run: runEnvironmentByKey},
+			{Name: "EnvironmentsOfStage", Run: runEnvironmentsOfStage},
+			{Name: "EraseDefaults", Run: runEraseDefaults},
 			{Name: "EraseEnvironments", Run: runEraseEnvironments},
 			{Name: "EraseFreezes", Run: runEraseFreezes},
 			{Name: "EraseQuotaLocks", Run: runEraseQuotaLocks},
 			{Name: "EraseStages", Run: runEraseStages},
 			{Name: "FreezesInForce", Run: runFreezesInForce},
+			{Name: "GetDefaults", Run: runGetDefaults},
 			{Name: "LiftFreeze", Run: runLiftFreeze},
 			{Name: "ListEnvironments", Run: runListEnvironments},
 			{Name: "ListFreezes", Run: runListFreezes, Unsupported: []string{"deliverydb.ListFreezesParams"}},
@@ -40,6 +46,7 @@ func Calls() call.Table[deliverydb.Queries] {
 			{Name: "LockQuota", Run: runLockQuota},
 			{Name: "LockStage", Run: runLockStage},
 			{Name: "NextPlace", Run: runNextPlace},
+			{Name: "SetDefaults", Run: runSetDefaults},
 			{Name: "SetPlace", Run: runSetPlace},
 			{Name: "StageByKey", Run: runStageByKey},
 			{Name: "UpdateEnvironment", Run: runUpdateEnvironment},
@@ -56,6 +63,17 @@ func runAllEnvironments(ctx context.Context, qr *deliverydb.Queries, v call.Valu
 	r0, err := qr.AllEnvironments(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectdeliverydbDeliveryEnvironment)
+	return out
+}
+
+func runCloseFreezesOfEnvironment(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makedeliverydbCloseFreezesOfEnvironmentParams(v)
+	call.Tune(tune, "CloseFreezesOfEnvironment", &a1)
+	collectdeliverydbCloseFreezesOfEnvironmentParams(&out.Given, a1)
+	r0, err := qr.CloseFreezesOfEnvironment(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
 	return out
 }
 
@@ -158,6 +176,28 @@ func runDeleteStage(ctx context.Context, qr *deliverydb.Queries, v call.Values, 
 	return out
 }
 
+func runEnsureEnvironment(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makedeliverydbEnsureEnvironmentParams(v)
+	call.Tune(tune, "EnsureEnvironment", &a1)
+	collectdeliverydbEnsureEnvironmentParams(&out.Given, a1)
+	r0, err := qr.EnsureEnvironment(ctx, a1)
+	out.Err = err
+	collectdeliverydbDeliveryEnvironment(&out.Returned, r0)
+	return out
+}
+
+func runEnsureQuotaLock(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makedeliverydbEnsureQuotaLockParams(v)
+	call.Tune(tune, "EnsureQuotaLock", &a1)
+	collectdeliverydbEnsureQuotaLockParams(&out.Given, a1)
+	r0, err := qr.EnsureQuotaLock(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runEnvironmentByID(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makedeliverydbEnvironmentByIDParams(v)
@@ -177,6 +217,28 @@ func runEnvironmentByKey(ctx context.Context, qr *deliverydb.Queries, v call.Val
 	r0, err := qr.EnvironmentByKey(ctx, a1)
 	out.Err = err
 	collectdeliverydbDeliveryEnvironment(&out.Returned, r0)
+	return out
+}
+
+func runEnvironmentsOfStage(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makedeliverydbEnvironmentsOfStageParams(v)
+	call.Tune(tune, "EnvironmentsOfStage", &a1)
+	collectdeliverydbEnvironmentsOfStageParams(&out.Given, a1)
+	r0, err := qr.EnvironmentsOfStage(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectdeliverydbDeliveryEnvironment)
+	return out
+}
+
+func runEraseDefaults(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.ID()
+	call.Tune(tune, "EraseDefaults", &a1)
+	call.ID(&out.Given, a1)
+	r0, err := qr.EraseDefaults(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
 	return out
 }
 
@@ -232,6 +294,17 @@ func runFreezesInForce(ctx context.Context, qr *deliverydb.Queries, v call.Value
 	r0, err := qr.FreezesInForce(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectdeliverydbDeliveryFreeze)
+	return out
+}
+
+func runGetDefaults(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.ID()
+	call.Tune(tune, "GetDefaults", &a1)
+	call.ID(&out.Given, a1)
+	r0, err := qr.GetDefaults(ctx, a1)
+	out.Err = err
+	collectdeliverydbDeliveryDefault(&out.Returned, r0)
 	return out
 }
 
@@ -334,6 +407,17 @@ func runNextPlace(ctx context.Context, qr *deliverydb.Queries, v call.Values, tu
 	return out
 }
 
+func runSetDefaults(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makedeliverydbSetDefaultsParams(v)
+	call.Tune(tune, "SetDefaults", &a1)
+	collectdeliverydbSetDefaultsParams(&out.Given, a1)
+	r0, err := qr.SetDefaults(ctx, a1)
+	out.Err = err
+	collectdeliverydbDeliveryDefault(&out.Returned, r0)
+	return out
+}
+
 func runSetPlace(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makedeliverydbSetPlaceParams(v)
@@ -403,6 +487,18 @@ func collectdeliverydbDeliveryEnvironment(dst *[]string, v deliverydb.DeliveryEn
 	call.Bytes(dst, v.WindowSpec)
 }
 
+func makedeliverydbCloseFreezesOfEnvironmentParams(v call.Values) deliverydb.CloseFreezesOfEnvironmentParams {
+	var out deliverydb.CloseFreezesOfEnvironmentParams
+	out.OrgID = v.OrgID()
+	out.EnvironmentID = call.Ptr(v.ID())
+	return out
+}
+
+func collectdeliverydbCloseFreezesOfEnvironmentParams(dst *[]string, v deliverydb.CloseFreezesOfEnvironmentParams) {
+	call.ID(dst, v.OrgID)
+	call.IDPtr(dst, v.EnvironmentID)
+}
+
 func makedeliverydbCountEnvironmentsOfStageParams(v call.Values) deliverydb.CountEnvironmentsOfStageParams {
 	var out deliverydb.CountEnvironmentsOfStageParams
 	out.OrgID = v.OrgID()
@@ -462,6 +558,7 @@ func makedeliverydbCreateFreezeParams(v call.Values) deliverydb.CreateFreezePara
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	out.EnvironmentID = call.Ptr(v.ID())
+	out.EnvironmentName = v.Text()
 	out.Reason = v.Text()
 	return out
 }
@@ -470,6 +567,7 @@ func collectdeliverydbCreateFreezeParams(dst *[]string, v deliverydb.CreateFreez
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 	call.IDPtr(dst, v.EnvironmentID)
+	call.Text(dst, v.EnvironmentName)
 	call.Text(dst, v.Reason)
 }
 
@@ -477,6 +575,7 @@ func collectdeliverydbDeliveryFreeze(dst *[]string, v deliverydb.DeliveryFreeze)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 	call.IDPtr(dst, v.EnvironmentID)
+	call.Text(dst, v.EnvironmentName)
 	call.Text(dst, v.Reason)
 }
 
@@ -527,6 +626,52 @@ func collectdeliverydbDeleteStageParams(dst *[]string, v deliverydb.DeleteStageP
 	call.ID(dst, v.ID)
 }
 
+func makedeliverydbEnsureEnvironmentParams(v call.Values) deliverydb.EnsureEnvironmentParams {
+	var out deliverydb.EnsureEnvironmentParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Name = v.Text()
+	out.NameKey = []byte(nil)
+	out.Description = v.Text()
+	out.Stage = v.Text()
+	out.Place = int32(100)
+	out.ChangeMode = call.Ptr(v.Text())
+	out.Protection = v.Text()
+	out.MinApprovals = int32(100)
+	out.SelfApproval = v.Text()
+	out.EmergencyRollback = v.Text()
+	out.WindowSpec = []byte(nil)
+	return out
+}
+
+func collectdeliverydbEnsureEnvironmentParams(dst *[]string, v deliverydb.EnsureEnvironmentParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Name)
+	call.Bytes(dst, v.NameKey)
+	call.Text(dst, v.Description)
+	call.Text(dst, v.Stage)
+	call.TextPtr(dst, v.ChangeMode)
+	call.Text(dst, v.Protection)
+	call.Text(dst, v.SelfApproval)
+	call.Text(dst, v.EmergencyRollback)
+	call.Bytes(dst, v.WindowSpec)
+}
+
+func makedeliverydbEnsureQuotaLockParams(v call.Values) deliverydb.EnsureQuotaLockParams {
+	var out deliverydb.EnsureQuotaLockParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Kind = v.Text()
+	return out
+}
+
+func collectdeliverydbEnsureQuotaLockParams(dst *[]string, v deliverydb.EnsureQuotaLockParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Kind)
+}
+
 func makedeliverydbEnvironmentByIDParams(v call.Values) deliverydb.EnvironmentByIDParams {
 	var out deliverydb.EnvironmentByIDParams
 	out.OrgID = v.OrgID()
@@ -549,6 +694,19 @@ func makedeliverydbEnvironmentByKeyParams(v call.Values) deliverydb.EnvironmentB
 func collectdeliverydbEnvironmentByKeyParams(dst *[]string, v deliverydb.EnvironmentByKeyParams) {
 	call.ID(dst, v.OrgID)
 	call.Bytes(dst, v.NameKey)
+}
+
+func makedeliverydbEnvironmentsOfStageParams(v call.Values) deliverydb.EnvironmentsOfStageParams {
+	var out deliverydb.EnvironmentsOfStageParams
+	out.OrgID = v.OrgID()
+	out.Stage = v.Text()
+	out.Most = int32(100)
+	return out
+}
+
+func collectdeliverydbEnvironmentsOfStageParams(dst *[]string, v deliverydb.EnvironmentsOfStageParams) {
+	call.ID(dst, v.OrgID)
+	call.Text(dst, v.Stage)
 }
 
 func makedeliverydbEraseEnvironmentsParams(v call.Values) deliverydb.EraseEnvironmentsParams {
@@ -595,6 +753,12 @@ func makedeliverydbFreezesInForceParams(v call.Values) deliverydb.FreezesInForce
 func collectdeliverydbFreezesInForceParams(dst *[]string, v deliverydb.FreezesInForceParams) {
 	call.ID(dst, v.OrgID)
 	call.IDPtr(dst, v.EnvironmentID)
+}
+
+func collectdeliverydbDeliveryDefault(dst *[]string, v deliverydb.DeliveryDefault) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.ChangeMode)
 }
 
 func makedeliverydbLiftFreezeParams(v call.Values) deliverydb.LiftFreezeParams {
@@ -669,14 +833,12 @@ func collectdeliverydbLockFreezeParams(dst *[]string, v deliverydb.LockFreezePar
 func makedeliverydbLockQuotaParams(v call.Values) deliverydb.LockQuotaParams {
 	var out deliverydb.LockQuotaParams
 	out.OrgID = v.OrgID()
-	out.ID = v.ID()
 	out.Kind = v.Text()
 	return out
 }
 
 func collectdeliverydbLockQuotaParams(dst *[]string, v deliverydb.LockQuotaParams) {
 	call.ID(dst, v.OrgID)
-	call.ID(dst, v.ID)
 	call.Text(dst, v.Kind)
 }
 
@@ -690,6 +852,20 @@ func makedeliverydbLockStageParams(v call.Values) deliverydb.LockStageParams {
 func collectdeliverydbLockStageParams(dst *[]string, v deliverydb.LockStageParams) {
 	call.ID(dst, v.OrgID)
 	call.Text(dst, v.Key)
+}
+
+func makedeliverydbSetDefaultsParams(v call.Values) deliverydb.SetDefaultsParams {
+	var out deliverydb.SetDefaultsParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.ChangeMode = v.Text()
+	return out
+}
+
+func collectdeliverydbSetDefaultsParams(dst *[]string, v deliverydb.SetDefaultsParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.ChangeMode)
 }
 
 func makedeliverydbSetPlaceParams(v call.Values) deliverydb.SetPlaceParams {

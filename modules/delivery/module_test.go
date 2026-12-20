@@ -36,7 +36,10 @@ func TestTheWallSuitePassesTheDeliveryModule(t *testing.T) {
 			if _, err = q.CreateFreeze(ctx, deliverydb.CreateFreezeParams{OrgID: org, ID: uuid.New(), EnvironmentID: &env.ID, Reason: "seed", StartsAt: now, EndsAt: now.Add(time.Hour)}); err != nil {
 				return err
 			}
-			_, err = q.LockQuota(ctx, deliverydb.LockQuotaParams{OrgID: org, ID: uuid.New(), Kind: "environments"})
+			if _, err = q.SetDefaults(ctx, deliverydb.SetDefaultsParams{OrgID: org, ID: uuid.New(), ChangeMode: "record"}); err != nil {
+				return err
+			}
+			_, err = q.EnsureQuotaLock(ctx, deliverydb.EnsureQuotaLockParams{OrgID: org, ID: uuid.New(), Kind: "environments"})
 			return err
 		},
 		Tune: func(_ string, params any) {
@@ -45,6 +48,11 @@ func TestTheWallSuitePassesTheDeliveryModule(t *testing.T) {
 			case *deliverydb.CreateEnvironmentParams:
 				p.Name, p.NameKey, p.Description, p.Stage, p.Place = "tuned", []byte("tuned"), "", "dev", 0
 				p.ChangeMode, p.Protection, p.MinApprovals, p.SelfApproval, p.EmergencyRollback, p.WindowSpec = nil, "tier", 1, "inherit", "inherit", nil
+			case *deliverydb.EnsureEnvironmentParams:
+				p.Name, p.NameKey, p.Description, p.Stage, p.Place = "tuned-ensure", []byte("tuned-ensure"), "", "dev", 0
+				p.ChangeMode, p.Protection, p.MinApprovals, p.SelfApproval, p.EmergencyRollback, p.WindowSpec = nil, "tier", 1, "inherit", "inherit", nil
+			case *deliverydb.SetDefaultsParams:
+				p.ChangeMode = "required"
 			case *deliverydb.UpdateEnvironmentParams:
 				p.Description, p.Stage, p.ChangeMode, p.Protection, p.MinApprovals = "", "dev", nil, "tier", 1
 				p.SelfApproval, p.EmergencyRollback, p.WindowSpec = "inherit", "inherit", nil
@@ -57,6 +65,8 @@ func TestTheWallSuitePassesTheDeliveryModule(t *testing.T) {
 			case *deliverydb.CreateFreezeParams:
 				p.EnvironmentID, p.Reason, p.StartsAt, p.EndsAt = nil, "tuned", time.Now(), time.Now().Add(time.Hour)
 			case *deliverydb.LockQuotaParams:
+				p.Kind = "environments"
+			case *deliverydb.EnsureQuotaLockParams:
 				p.Kind = "stages"
 			}
 		},

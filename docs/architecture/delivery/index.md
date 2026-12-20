@@ -19,30 +19,43 @@ An Organization starts with none of it. The four built-in tiers (dev, test, stag
 
 ## The model
 
-A **tier** is a name the Organization chooses with one fixed meaning: production-like or not. Rules that guard production key on that meaning, never on the name, so an Organization that calls its live tier `prod-eu` or `live` is guarded the same. A tier of the same key as a built-in one replaces the built-in meaning for that Organization.
+A **tier** is a name the Organization chooses with one fixed meaning: production-like or not. Rules that guard production key on that meaning, never on the name, so an Organization that calls its live tier `prod-eu` or `live` is guarded the same. A tier of the same key as a built-in one replaces the built-in meaning for that Organization, with one exception: `production` is production-like in every Organization, and no tier, change or permission makes it otherwise.
 
 An **environment** has a name (unique in any case), a tier, a place in the order a change is promoted through, and protection settings:
 
 | Setting | Values | When left alone |
 |---|---|---|
-| Change | `none`, `record`, `required` | follows the tier: `record` where production-like (a change record is made and nothing waits for a person), `none` elsewhere; an Organization sets `required` to hold launches for a Clearance |
+| Change | `none`, `record`, `required` | follows the tier, then the Organization: where production-like, the Organization's default (`record` until it says `required`; a change record is made and nothing waits for a person, or it waits for a Clearance), `none` elsewhere |
 | Protection | `protected`, `open` | follows the tier: protected where production-like |
 | Approvals | 1 to 10 different people | 1 |
-| Self-approval | `inherit`, `allow`, `deny` | inherit from the Organization |
-| Emergency rollback | `inherit`, `allow`, `require_approval` | inherit from the Organization |
+| Self-approval | `inherit`, `allow`, `deny` | `inherit`: the tier's value, then the Organization's |
+| Emergency rollback | `inherit`, `allow`, `require_approval` | `inherit`: the tier's value, then the Organization's |
 | Window | days, from, to, zone, and whether a launch outside waits or is refused | always open |
 
-The order is the Organization's: a new environment goes to the end, and one operation sets the whole order at once, refusing a list that leaves one out or repeats one. An environment is archived, not deleted, while anything may still name it; an archived one can be removed for good, with its freezes, by typing its name.
+The order is the Organization's: a new environment goes to the end, and one operation sets the whole order at once, refusing a list that leaves one out or repeats one. An environment is archived, not deleted, while anything may still name it; an archived one can be removed for good by typing its name. An environment with live deployments should not be archived: the deployment slice will refuse it, and until it exists nothing here knows of a deployment. Archiving a production-like environment needs `delivery.protect`.
 
-A **freeze** is a period when no launch is allowed, for one environment or for all of them, with a reason. A freeze that is lifted keeps its row.
+A **freeze** is a period when no launch is allowed, for one environment or for all of them, with a reason. A freeze that is lifted keeps its row, and so does a freeze of an environment that was removed for good: the row keeps the name the environment had, holds nothing from then on, and stays in the list as history. The list of freezes is paged, newest end first, and an index serves the list of all of an Organization's.
 
 ## The check
 
-The check says whether a launch to an environment may go at a time, and it writes nothing. A launch is open, waits for its window to open, or is refused. It is refused when the environment is archived, when a freeze holds it, or when its window is closed and says to refuse; a window that cannot be read refuses, so the check fails closed. A **rollback is never held by a window or a freeze**, so a bad change can always be taken back.
+The check says whether a launch to an environment may go at a time, and it writes nothing. A launch is open, waits for its window to open, or is refused. It is refused when the environment is archived, when a freeze holds it, or when its window is closed and says to refuse; a window that cannot be read, whether the stored one or one set with a from and a to that are the same time, refuses, so the check fails closed. A window inside the hour that a spring-forward day skips does not open that day. A **rollback is never held by a window or a freeze**, so a bad change can always be taken back.
+
+The check is **advisory**. A purpose a caller gives is a preview and is labeled so in the answer (`basis` is `preview`). When delivery launches something, the server sets the purpose from the facts of the run (a target that is a release deployed there earlier is a rollback), never the caller. That an emergency rollback with `require_approval` waits for a reviewer is enforced by the approval step, not by the check.
+
+## Nothing makes production weaker by accident
+
+One principle holds the module together: **nothing makes a production-like environment weaker except a holder of `delivery.protect` (the owner), through an operation marked as a decision, with a ledger entry that says `weaker` and names what it was and what it became. A guess may only make things stricter.**
+
+- **A tier read from a name is a guess, and a guess is strict.** The name is split on dash, dot and underscore, the digits at the end of a part are ignored, and the most protected tier any part names wins (`prod`, `prd`, `production` and `live` are production). A name that reads as nothing is taken to be production until a person sets its tier. An environment made without a tier given carries `tier_guessed`, in its record, its entry, the answer of the API and the signal, so a page can ask an owner to confirm it. Confirming it, or setting a stricter tier, is for whoever administers environments; setting a looser one is a decision of the owner.
+- **Ensure never loosens.** It takes the stricter of the tier given and the one the name reads as. Two requests for one name at the same moment both get the environment.
+- **Create does not loosen for a maintainer.** A tier less strict than the one a recognizable name reads as, or a setting looser than the tier's default (open protection, a change setting below the Organization's default, self-approval allowed, an emergency rollback that needs no approval, in a production-like tier), is made only by the owner, and the entry says so; the entry records every setting that was given.
+- **A tier is not a side door.** Making a tier not production-like loosens every environment in it, so it is the owner's, is recorded as weaker with how many environments it touches and the first of their names, and each of them is signalled. `production` itself cannot be made not production-like.
+- **What else loosens is marked weaker:** moving a production-like environment ahead of one that is not in the promotion order (the entry holds the order before and after), widening a window or letting launches outside it wait where they were refused, self-approval going from `deny` to `inherit` or `allow` or from `inherit` to `allow`, an emergency rollback going from `require_approval` to `inherit` or `allow`, and leaving a change setting for the default when the default is lower.
+- **The Organization's default.** An Organization sets the change setting that every production-like environment follows when it names none, `record` or `required`; the owner sets it, raising it is a plain change and lowering it is a decision recorded as weaker. Compliance scopes that force `required` (a payment-data scope on a Project, say) arrive with the completeness and compliance slice; the seam is where the effective settings are worked out, which that scope will raise and nothing may lower.
 
 ## How other modules read environments
 
-A module never imports another. Toggles and deployments keep the environment's **id** and **name** and read the rest through the API (`GET /environments/{name}`, `GET /environments/{name}/admission`), or, once the server wires it, through a read surface of the kernel that wraps `Records.Find`, `Records.Meaning` and `Records.Check`. The first thing that names an environment calls the ensure operation, which finds it or makes it only for a caller who holds the permission to make one. Every change of an environment sends the signal `delivery.environment_changed` in the transaction that made it, so a module that keeps state per environment can read it again; delivery is at least once.
+A module never imports another. Toggles and deployments keep the environment's **id** and **name** and read the rest through the API (`GET /environments/{name}`, `GET /environments/{name}/admission`), or, once the server wires it, through a read surface of the kernel that wraps `Records.Find`, `Records.Meaning` and `Records.Check`. The first thing that names an environment calls the ensure operation, which finds it or makes it only for a caller who holds the permission to make one. Every change of an environment sends the signal `delivery.environment_changed` in the transaction that made it, so a module that keeps state per environment can read it again; delivery is at least once. The payload carries the environment's **id** as well as its name (a name can be used again after a removal), its tier, whether the tier was only guessed, and what happened. A change of a tier's meaning signals each environment in it, and a change of the order or of the Organization's defaults is signalled with no environment. The module also declares the lookup `delivery.environment`: a module that needs it asks by id, inside its own transaction, and learns the name, the tier, whether the tier is production-like or was only guessed, and whether the environment is archived.
 
 ## Who may do what
 
@@ -50,10 +63,10 @@ A module never imports another. Toggles and deployments keep the environment's *
 |---|---|---|
 | `delivery.read` | see environments, tiers and freezes, and ask the check | viewer and above |
 | `delivery.create` | make an environment, or have a launch or toggle make one | maintainer, owner |
-| `delivery.admin` | change a description, archive, order, set a freeze, define a tier | maintainer, owner |
-| `delivery.protect` | change what protects an environment, lift a freeze, remove an environment, change or remove a tier | owner |
+| `delivery.admin` | change a description, archive, order, set a freeze, define a tier, confirm or tighten an environment's tier | maintainer, owner |
+| `delivery.protect` | change what protects an environment, make anything weaker than its tier says, lift a freeze, remove an environment, change or remove a tier, set the Organization's defaults | owner |
 
-The operations that loosen a protection are marked as decisions, so an agent can propose them and never make them. Each change of a protection is its own entry in the ledger with what it was, what it became and whether it weakens a protection, which is the record an audit asks for.
+The operations that can loosen a protection are marked as decisions, so an agent can propose them and never make them: creating an environment, archiving, ordering, protecting, setting a tier, changing or removing a tier, and setting the defaults. A permission that is held by the person is checked again inside the operation when a request turns out to loosen something. Each change of a protection is its own entry in the ledger with what it was, what it became and whether it weakens a protection, which is the record an audit asks for.
 
 ## Bounds
 

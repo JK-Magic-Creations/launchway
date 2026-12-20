@@ -142,6 +142,7 @@ func TestEnvironmentValuesAreChecked(t *testing.T) {
 
 func TestTheLimitOfEnvironmentsIsHeldArchivedOnesIncluded(t *testing.T) {
 	w := newWorld(t)
+	w.holds.set(delivery.PermissionProtect, true) // the names here read as production, which only an owner archives
 	if err := w.cell.SetModuleSetting(t.Context(), w.a.Organization(), delivery.Name, delivery.SettingMaxEnvironments, "2"); err != nil {
 		t.Fatal(err)
 	}

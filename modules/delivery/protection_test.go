@@ -8,9 +8,11 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/delivery"
+	"github.com/jk-magic-creations/launchway-kernel/modules/delivery/deliverydb"
 )
 
 func (w *world) protect(t *testing.T, scope tenancy.Scope, id uuid.UUID, version int64, c delivery.ProtectionChange) (delivery.Environment, error) {
@@ -71,6 +73,15 @@ func TestProtectionChangesAreRecordedWithWhatTheyWeaken(t *testing.T) {
 		{delivery.ProtectionChange{Window: ptr(&delivery.Window{From: "09:00", To: "16:00"})}, "window", "none", `{"from":"09:00","to":"16:00"}`, false},
 		{delivery.ProtectionChange{Window: ptr(&delivery.Window{From: "08:00", To: "17:00"})}, "window", `{"from":"09:00","to":"16:00"}`, `{"from":"08:00","to":"17:00"}`, true},
 		{delivery.ProtectionChange{Window: ptr((*delivery.Window)(nil))}, "window", `{"from":"08:00","to":"17:00"}`, "none", true},
+		// What inherit resolves to (the tier's value, then the Organization's) is never stricter than deny or require_approval.
+		{delivery.ProtectionChange{SelfApproval: ptr(delivery.Inherit)}, "self_approval", "deny", "inherit", true},
+		{delivery.ProtectionChange{SelfApproval: ptr(delivery.Allow)}, "self_approval", "inherit", "allow", true},
+		{delivery.ProtectionChange{SelfApproval: ptr(delivery.Deny)}, "self_approval", "allow", "deny", false},
+		{delivery.ProtectionChange{SelfApproval: ptr(delivery.Allow)}, "self_approval", "deny", "allow", true},
+		{delivery.ProtectionChange{EmergencyRollback: ptr(delivery.Inherit)}, "emergency_rollback", "require_approval", "inherit", true},
+		{delivery.ProtectionChange{Window: ptr(&delivery.Window{From: "09:00", To: "16:00", Outside: "refuse"})}, "window", "none", `{"from":"09:00","to":"16:00","outside":"refuse"}`, false},
+		{delivery.ProtectionChange{Window: ptr(&delivery.Window{From: "09:00", To: "16:00"})}, "window", `{"from":"09:00","to":"16:00","outside":"refuse"}`, `{"from":"09:00","to":"16:00"}`, true},
+		{delivery.ProtectionChange{Window: ptr(&delivery.Window{From: "10:00", To: "15:00"})}, "window", `{"from":"09:00","to":"16:00"}`, `{"from":"10:00","to":"15:00"}`, false},
 	}
 	version := e.Version
 	for i, s := range steps {
@@ -89,7 +100,7 @@ func TestProtectionChangesAreRecordedWithWhatTheyWeaken(t *testing.T) {
 
 func TestProtectionRefusesWhatCannotWorkAndChangesNothingForANoOp(t *testing.T) {
 	w := newWorld(t)
-	e := w.mustCreate(t, w.a, "prod")
+	e := w.mustCreateIn(t, w.a, "prod", "production")
 	for name, c := range map[string]delivery.ProtectionChange{
 		"a tier that is not defined": {Stage: ptr("uat")},
 		"a bad tier key":             {Stage: ptr("Not A Key")},
@@ -142,15 +153,32 @@ func TestAStageMeaningIsWhatRulesKeyOn(t *testing.T) {
 	if meaning(w.mustCreate(t, w.a, "dev")) {
 		t.Error("the built-in dev tier is not")
 	}
-	// The Organization's own tier of the key replaces the meaning, and an environment follows it.
+	// The Organization's own tier of a built-in key replaces the meaning, and an environment follows it; production is the exception.
+	stg := w.mustCreate(t, w.a, "stg")
+	if meaning(stg) {
+		t.Error("the built-in staging tier is not production-like")
+	}
+	w.mustStage(t, w.a, "staging", true)
+	if !meaning(stg) {
+		t.Error("the Organization's staging tier says it is production-like")
+	}
 	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
 		_, err := w.r.CreateStage(ctx, u, "production", "Production", false)
 		return err
+	}); !errors.Is(err, delivery.ErrInvalid) || !meaning(prod) {
+		t.Errorf("the Organization's tier of the key production is refused, and production stays production-like: %v", err)
+	}
+	// A tier of the key production that is stored anyway (by a restore, say) is not read as a loosening: production is production-like.
+	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+		if _, serr := deliverydb.New(u.Tx()).CreateStage(ctx, deliverydb.CreateStageParams{OrgID: u.Organization(), ID: uuid.New(), Key: "production", Label: "Prod"}); serr != nil {
+			return serr
+		}
+		return u.Record(ctx, entry.Entry{Kind: delivery.KindStageCreated, Target: entry.Ref{Kind: delivery.TargetStage, ID: uuid.New()}, Facts: map[string]any{"key": "production", "production_like": false}})
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if meaning(prod) {
-		t.Error("the Organization's production tier says it is not production-like")
+	if !meaning(prod) {
+		t.Error("a stored tier of the key production made production not production-like")
 	}
 	// The same key in another Organization keeps the built-in meaning.
 	other := w.mustCreate(t, w.b, "prod")

@@ -23,6 +23,9 @@ var (
 	ErrConfirm = errors.New("delivery: type the name to remove it for good")
 	// ErrInUse means a tier is named by an environment, or an environment is not archived, so it cannot be removed.
 	ErrInUse = errors.New("delivery: it is in use")
+	// ErrForbidden means a change would make an environment less protected than its tier says, and the one who asked does not hold the
+	// permission that lets a person do that (delivery.protect).
+	ErrForbidden = errors.New("delivery: this makes a protected environment weaker, which needs the permission to protect")
 	// ErrOver means a freeze is over, or already lifted, so it cannot be lifted.
 	ErrOver = errors.New("delivery: the freeze is over")
 )
@@ -48,6 +51,9 @@ func detailOf(err error) string {
 	}
 	return "The value is not valid."
 }
+
+// PermissionProtect is the permission that lets a person make a production-like environment weaker, which no other permission does.
+const PermissionProtect = "delivery.protect"
 
 // The bounds of the values; the migration keeps the same ones, so a value the module accepts always fits its row.
 const (

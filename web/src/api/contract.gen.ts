@@ -219,6 +219,8 @@ export interface Schemas {
   readonly DeliveryAdmission: {
     /** The time asked about. */
     readonly at: string;
+    /** preview, always here, because the purpose was given by the caller. When delivery launches something, the server sets the purpose from the facts of the run, never the caller. */
+    readonly basis: "preview";
     /** The answer in a sentence. */
     readonly detail: string;
     readonly environment: Schemas["DeliveryEnvironment"];
@@ -227,12 +229,17 @@ export interface Schemas {
     readonly freeze?: Schemas["DeliveryFreeze"];
     /** When a waiting launch may go. */
     readonly next_open?: string;
-    /** launch or rollback. */
+    /** launch or rollback, as the caller gave it. */
     readonly purpose: "launch" | "rollback";
     /** Why it is not open: archived, frozen, window_closed or window_never_opens. */
     readonly reason?: "archived" | "frozen" | "window_closed" | "window_never_opens";
     /** open: it may go now. waiting: it goes when the window opens. refused: it does not go. */
     readonly state: "open" | "waiting" | "refused";
+  };
+  /** What the Organization sets for all its environments. */
+  readonly DeliveryDefaults: {
+    /** The change setting production-like environments follow when they name none of their own: record or required. */
+    readonly change: "record" | "required";
   };
   /** What applies to an environment once the defaults of its tier are filled in. */
   readonly DeliveryEffective: {
@@ -276,9 +283,13 @@ export interface Schemas {
     readonly self_approval: "inherit" | "allow" | "deny";
     /** The key of the tier of the environment, one the Organization defined or a built-in one. */
     readonly tier: string;
+    /** Whether the tier was only read from the name and no person has confirmed it; a page asks an owner to confirm it. */
+    readonly tier_guessed: boolean;
     /** When the environment was last changed. */
     readonly updated_at: string;
     readonly window?: Schemas["DeliveryWindow"];
+    /** Whether the stored window cannot be read; launches are refused until a person sets it again. */
+    readonly window_unreadable?: boolean;
   };
   /** A change of the description of an environment. */
   readonly DeliveryEnvironmentChange: {
@@ -335,8 +346,8 @@ export interface Schemas {
     readonly reason: string;
     /** When the freeze starts. */
     readonly starts_at: string;
-    /** scheduled before it starts, active while it holds, ended after its end, lifted when it was lifted early. */
-    readonly state: "scheduled" | "active" | "ended" | "lifted";
+    /** scheduled before it starts, active while it holds, ended after its end, lifted when it was lifted early, environment_removed when the environment it was on was removed for good (the freeze stays as history and holds nothing). */
+    readonly state: "scheduled" | "active" | "ended" | "lifted" | "environment_removed";
   };
   /** What a freeze is made with. */
   readonly DeliveryFreezeNew: {
@@ -423,6 +434,11 @@ export interface Schemas {
     readonly items: readonly Schemas["DeliveryTier"][];
     /** The cursor of the next page, absent on the last one. */
     readonly next_cursor?: string;
+  };
+  /** The tier to set or confirm. */
+  readonly DeliveryTierSet: {
+    /** The key of the tier; the one the environment has confirms it. */
+    readonly tier: string;
   };
   /** When launches to an environment are allowed: on the days, between from and to in the zone. Outside it a launch waits until the window opens, or is refused. */
   readonly DeliveryWindow: {
@@ -2953,6 +2969,33 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["AuditPrivate"];
   };
+  /** Read what the Organization sets for all its environments */
+  readonly deliveryGetDefaults: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DeliveryDefaults"];
+  };
+  /** Set what the Organization sets for all its environments */
+  readonly deliverySetDefaults: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DeliveryDefaults"];
+    readonly result: Schemas["DeliveryDefaults"];
+  };
   /** List the environments of an Organization */
   readonly deliveryListEnvironments: {
     readonly path: {
@@ -3129,6 +3172,26 @@ export interface Operations {
     };
     readonly body: Schemas["DeliveryRemove"];
     readonly result: undefined;
+  };
+  /** Set or confirm the tier of an environment */
+  readonly deliverySetEnvironmentTier: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the environment, in any case. */
+      readonly environment: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DeliveryTierSet"];
+    readonly result: Schemas["DeliveryEnvironment"];
   };
   /** Take out of the archive an environment */
   readonly deliveryUnarchiveEnvironment: {
@@ -5987,6 +6050,28 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 15000,
   },
+  deliveryGetDefaults: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/delivery/defaults",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  deliverySetDefaults: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/delivery/defaults",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
   deliveryListEnvironments: {
     method: "GET",
     path: "/v1/organizations/{organization}/delivery/environments",
@@ -6094,6 +6179,17 @@ export const operations = {
     headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "none",
     status: 204,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  deliverySetEnvironmentTier: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/delivery/environments/{environment}/tier",
+    pathParams: ["organization", "environment"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
     idempotency: "optional",
     timeoutMs: 15000,
   },

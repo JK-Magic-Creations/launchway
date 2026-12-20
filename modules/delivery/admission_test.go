@@ -47,7 +47,7 @@ func TestAdmitWindows(t *testing.T) {
 		{"over midnight on a Friday night does not start on Saturday", &delivery.Window{Days: []string{"fri"}, From: "22:00", To: "04:00"}, at(5, 23, 0), delivery.StateWaiting, delivery.ReasonWindowClosed, at(11, 22, 0)},
 		{"a zone moves the hours", &delivery.Window{From: "09:00", To: "16:00", Zone: "America/New_York"}, at(2, 15, 0), delivery.StateOpen, "", time.Time{}},
 		{"a zone moves the hours: closed", &delivery.Window{From: "09:00", To: "16:00", Zone: "America/New_York"}, at(2, 12, 0), delivery.StateWaiting, delivery.ReasonWindowClosed, at(2, 14, 0)},
-		{"a window that never opens is refused", &delivery.Window{From: "09:00", To: "09:00"}, at(2, 12, 0), delivery.StateRefused, delivery.ReasonWindowNeverOn, time.Time{}},
+		{"a window whose from and to are the same fails closed", &delivery.Window{From: "09:00", To: "09:00"}, at(2, 12, 0), delivery.StateRefused, delivery.ReasonWindowClosed, time.Time{}},
 		{"a window that cannot be read fails closed", &delivery.Window{From: "9am"}, at(2, 12, 0), delivery.StateRefused, delivery.ReasonWindowClosed, time.Time{}},
 	}
 	for _, c := range cases {
@@ -97,15 +97,20 @@ func TestEffectiveSettingsFollowTheStageUnlessSet(t *testing.T) {
 		prodLike  bool
 		change    string
 		protected bool
+		orgChange string
 	}{
-		{"production-like follows: record and protected", delivery.Environment{}, true, delivery.ModeRecord, true},
-		{"other tiers follow: none and open", delivery.Environment{}, false, delivery.ModeNone, false},
-		{"set record in production", delivery.Environment{ChangeMode: delivery.ModeRecord}, true, delivery.ModeRecord, true},
-		{"set open in production", delivery.Environment{Protected: &no}, true, delivery.ModeRecord, false},
-		{"set protected in dev", delivery.Environment{Protected: &yes, ChangeMode: delivery.ModeRequired}, false, delivery.ModeRequired, true},
+		{"production-like follows: record and protected", delivery.Environment{}, true, delivery.ModeRecord, true, ""},
+		{"other tiers follow: none and open", delivery.Environment{}, false, delivery.ModeNone, false, ""},
+		{"set record in production", delivery.Environment{ChangeMode: delivery.ModeRecord}, true, delivery.ModeRecord, true, ""},
+		{"set open in production", delivery.Environment{Protected: &no}, true, delivery.ModeRecord, false, ""},
+		{"set protected in dev", delivery.Environment{Protected: &yes, ChangeMode: delivery.ModeRequired}, false, delivery.ModeRequired, true, ""},
+		{"the Organization's default is record", delivery.Environment{}, true, delivery.ModeRecord, true, delivery.ModeRecord},
+		{"the Organization's default is required", delivery.Environment{}, true, delivery.ModeRequired, true, delivery.ModeRequired},
+		{"the Organization's default does not touch other tiers", delivery.Environment{}, false, delivery.ModeNone, false, delivery.ModeRequired},
+		{"the environment's own setting wins over the default", delivery.Environment{ChangeMode: delivery.ModeNone}, true, delivery.ModeNone, true, delivery.ModeRequired},
 	}
 	for _, c := range cases {
-		got := delivery.EffectiveOf(c.e, c.prodLike)
+		got := delivery.EffectiveOf(c.e, c.prodLike, c.orgChange)
 		if got.ChangeMode != c.change || got.Protected != c.protected || got.ProductionLike != c.prodLike ||
 			got.ChangeInherited != (c.e.ChangeMode == "") || got.ProtectedInherited != (c.e.Protected == nil) {
 			t.Errorf("%s: %+v", c.name, got)
@@ -116,12 +121,21 @@ func TestEffectiveSettingsFollowTheStageUnlessSet(t *testing.T) {
 func TestStageOfReadsTheName(t *testing.T) {
 	for name, want := range map[string]string{
 		"production": "production", "prod": "production", "live": "production", "eu-prod": "production", "prod-eu": "production", "eu-prod-1": "production",
-		"staging": "staging", "stg": "staging", "uat": "staging", "preprod": "staging", "Stage": "staging",
-		"test": "test", "qa": "test", "testing": "test", "team-qa": "test",
-		"dev": "dev", "sandbox": "dev", "production2": "dev", "reproduce": "dev", "": "dev", "protest": "dev",
+		"prod_eu": "production", "prod.eu": "production", "eu.production": "production", "prod2": "production", "prd": "production", "production2": "production",
+		"PROD_EU3": "production", "eu_live.2": "production",
+		"staging": "staging", "stg": "staging", "uat": "staging", "preprod": "staging", "Stage": "staging", "stage_1": "staging",
+		"test": "test", "qa": "test", "testing": "test", "team-qa": "test", "qa.eu": "test",
+		"dev": "dev", "sandbox": "dev", "dev-prod": "production", "dev2": "dev",
+		// A name that reads as nothing is production, until a person sets its tier.
+		"reproduce": "production", "": "production", "protest": "production", "nonprod": "production", "alice": "production", "123": "production",
 	} {
 		if got := delivery.StageOf(name); got != want {
-			t.Errorf("TierOf(%q) = %s, want %s", name, got, want)
+			t.Errorf("StageOf(%q) = %s, want %s", name, got, want)
+		}
+	}
+	for name, known := range map[string]bool{"prod-eu": true, "dev": true, "qa.1": true, "alice": false, "": false, "reproduce": false} {
+		if _, got := delivery.StageGuess(name); got != known {
+			t.Errorf("StageGuess(%q) known = %v, want %v", name, got, known)
 		}
 	}
 }

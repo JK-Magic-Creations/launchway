@@ -3319,6 +3319,84 @@ paths:
       x-launchway-recorded-read: each
       x-launchway-safety: read
       x-launchway-scope: organization
+  /v1/organizations/{organization}/delivery/defaults:
+    get:
+      tags:
+        - delivery
+      operationId: deliveryGetDefaults
+      summary: Read what the Organization sets for all its environments
+      description: Returns the change setting that every production-like environment follows when it names none of its own. An Organization that set nothing has record.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+      responses:
+        "200":
+          description: The defaults.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryDefaults'
+              example:
+                change: record
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: delivery.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    put:
+      tags:
+        - delivery
+      operationId: deliverySetDefaults
+      summary: Set what the Organization sets for all its environments
+      description: 'Sets the change setting that every production-like environment follows when it names none of its own: record makes a change record and does not wait, required makes the change wait for the Clearance its risk asks for. Raising it to required is a plain change; lowering it to record loosens every environment that follows it, so a person decides it and the entry says weaker. An environment''s own setting wins over it. A compliance scope that forces required (a payment-data scope on a Project, say) arrives with the completeness slice and raises the setting for what it covers; nothing lowers it.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryDefaults'
+            example:
+              change: required
+      responses:
+        "200":
+          description: The defaults as they are now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryDefaults'
+              example:
+                change: required
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: delivery.protect
+      x-launchway-records:
+        - delivery.defaults_changed
+      x-launchway-safety: decision
+      x-launchway-scope: organization
   /v1/organizations/{organization}/delivery/environments:
     get:
       tags:
@@ -3372,6 +3450,7 @@ paths:
                     protection: tier
                     self_approval: inherit
                     tier: production
+                    tier_guessed: false
                     updated_at: "2026-01-02T03:04:05Z"
                     window:
                       days:
@@ -3410,7 +3489,7 @@ paths:
         - delivery
       operationId: deliveryCreateEnvironment
       summary: Make an environment
-      description: Makes an environment at the end of the promotion order. The name is unique in any case. The tier is read from the name when left out. The Organization may hold as many environments as its setting allows, archived ones included. Send an Idempotency-Key to make a retry safe.
+      description: Makes an environment at the end of the promotion order. The name is unique in any case. The tier is read from the name when left out (dash, dot and underscore split it, digits at the end of a word are ignored, and a name that reads as nothing is taken to be production until a person sets its tier) and the environment is then marked tier_guessed. A tier less strict than the name reads as, or a setting looser than the tier's default (protection open, a change setting below the Organization's default, self-approval allow or an emergency rollback with allow in a production-like tier), is made only by a holder of delivery.protect, and the entry says weaker; without it the request is refused and names the setting. The entry records every setting that was given. The Organization may hold as many environments as its setting allows, archived ones included. Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -3461,6 +3540,7 @@ paths:
                 protection: tier
                 self_approval: inherit
                 tier: production
+                tier_guessed: false
                 updated_at: "2026-01-02T03:04:05Z"
                 window:
                   days:
@@ -3487,6 +3567,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-error-codes:
         - already_exists
+        - forbidden
         - unprocessable
         - organization_suspended
         - idempotency_key_reuse
@@ -3495,7 +3576,7 @@ paths:
       x-launchway-permission: delivery.create
       x-launchway-records:
         - delivery.environment_created
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/delivery/environments/ensure:
     post:
@@ -3503,7 +3584,7 @@ paths:
         - delivery
       operationId: deliveryEnsureEnvironment
       summary: Find an environment, or make it if the caller may
-      description: Returns the environment of the name, or makes it in the tier given (read from the name when left out) when there is none. It needs the permission to make an environment even when the environment exists, so a caller that may only read uses the read operation. This is what a first deployment or toggle that names an environment calls.
+      description: 'Returns the environment of the name, or makes it in the tier given (read from the name when left out) when there is none. It never makes an environment weaker than its name reads as: the stricter of the tier given and the one read from the name is used (a name that reads as nothing is read as production), and the environment is marked tier_guessed until a person confirms its tier. Two requests for one name at the same moment both get the environment. It needs the permission to make an environment even when the environment exists, so a caller that may only read uses the read operation. This is what a first deployment or toggle that names an environment calls.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -3542,6 +3623,7 @@ paths:
                 protection: tier
                 self_approval: inherit
                 tier: production
+                tier_guessed: false
                 updated_at: "2026-01-02T03:04:05Z"
                 window:
                   days:
@@ -3579,6 +3661,7 @@ paths:
                 protection: tier
                 self_approval: inherit
                 tier: production
+                tier_guessed: false
                 updated_at: "2026-01-02T03:04:05Z"
                 window:
                   days:
@@ -3618,7 +3701,7 @@ paths:
         - delivery
       operationId: deliveryOrderEnvironments
       summary: Set the promotion order of the environments
-      description: Sets the order a change is promoted through the environments. The body lists every environment of the Organization once, first to last; a list that leaves one out, repeats one or names one that does not exist is refused and nothing changes.
+      description: 'Sets the order a change is promoted through the environments. The body lists every environment of the Organization once, first to last; a list that leaves one out, repeats one or names one that does not exist is refused and nothing changes. Moving a production-like environment ahead of one that is not makes the promotion path weaker: it is made only by a holder of delivery.protect, and the entry holds the order before and after and says weaker.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -3658,6 +3741,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-error-codes:
         - unprocessable
+        - forbidden
         - organization_suspended
         - idempotency_key_reuse
         - not_found
@@ -3665,7 +3749,7 @@ paths:
       x-launchway-permission: delivery.admin
       x-launchway-records:
         - delivery.environments_ordered
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/delivery/environments/{environment}:
     get:
@@ -3703,6 +3787,7 @@ paths:
                 protection: tier
                 self_approval: inherit
                 tier: production
+                tier_guessed: false
                 updated_at: "2026-01-02T03:04:05Z"
                 window:
                   days:
@@ -3773,6 +3858,7 @@ paths:
                 protection: tier
                 self_approval: inherit
                 tier: production
+                tier_guessed: false
                 updated_at: "2026-01-02T03:04:05Z"
                 window:
                   days:
@@ -3818,7 +3904,7 @@ paths:
         - delivery
       operationId: deliveryCheckEnvironment
       summary: Check whether a launch to an environment may go
-      description: 'Says whether a launch to the environment may go at a time (now when left out), for a purpose (launch when left out): open, waiting for its window, or refused because the environment is archived, in a freeze, or outside a window that refuses. A rollback is never held by a window or a freeze. It writes nothing.'
+      description: 'Says whether a launch to the environment may go at a time (now when left out), for a purpose (launch when left out): open, waiting for its window, or refused because the environment is archived, in a freeze, or outside a window that refuses. A rollback is never held by a window or a freeze. It writes nothing, and it is advisory: a purpose given here is a preview, labeled so in the answer (basis is preview). When delivery launches something, the server sets the purpose from the run''s facts (a rollback is a target that is a release earlier deployed there), never from the caller. An emergency rollback that requires approval is held by the approval step, not by this check. A window inside the hour that a spring-forward day skips does not open that day.'
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/DeliveryEnvironmentName'
@@ -3848,6 +3934,7 @@ paths:
                 $ref: '#/components/schemas/DeliveryAdmission'
               example:
                 at: "2026-01-02T03:04:05Z"
+                basis: preview
                 detail: the environment is open
                 environment:
                   description: ""
@@ -3868,6 +3955,7 @@ paths:
                   protection: tier
                   self_approval: inherit
                   tier: production
+                  tier_guessed: false
                   updated_at: "2026-01-02T03:04:05Z"
                   window:
                     days:
@@ -3904,7 +3992,7 @@ paths:
         - delivery
       operationId: deliveryArchiveEnvironment
       summary: Archive an environment
-      description: 'Marks an environment as archived: it keeps its record and its name and takes no launch, when If-Match holds the ETag of the version that was read.'
+      description: 'Marks an environment as archived: it keeps its record and its name and takes no launch (an environment with live deployments should not be archived: the deployment slice will refuse it), when If-Match holds the ETag of the version that was read.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -3944,6 +4032,7 @@ paths:
                 protection: tier
                 self_approval: inherit
                 tier: production
+                tier_guessed: false
                 updated_at: "2026-01-02T03:04:05Z"
                 window:
                   days:
@@ -3971,6 +4060,7 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: etag
       x-launchway-error-codes:
+        - forbidden
         - precondition_failed
         - precondition_required
         - organization_suspended
@@ -3980,7 +4070,7 @@ paths:
       x-launchway-permission: delivery.admin
       x-launchway-records:
         - delivery.environment_archived
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/delivery/environments/{environment}/protection:
     put:
@@ -4030,6 +4120,7 @@ paths:
                 protection: tier
                 self_approval: inherit
                 tier: production
+                tier_guessed: false
                 updated_at: "2026-01-02T03:04:05Z"
                 window:
                   days:
@@ -4123,6 +4214,94 @@ paths:
         - delivery.environment_deleted
       x-launchway-safety: decision
       x-launchway-scope: organization
+  /v1/organizations/{organization}/delivery/environments/{environment}/tier:
+    put:
+      tags:
+        - delivery
+      operationId: deliverySetEnvironmentTier
+      summary: Set or confirm the tier of an environment
+      description: Sets the tier of an environment, when If-Match holds the ETag of the version that was read. Giving the tier it has confirms it and clears tier_guessed. A tier that is as strict or stricter is made by whoever may administer environments; a tier that is not production-like for an environment that is makes it weaker, and only a holder of delivery.protect may make it (the entry says weaker).
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/DeliveryEnvironmentName'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryTierSet'
+            example:
+              tier: production
+      responses:
+        "200":
+          description: The environment as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEnvironment'
+              example:
+                description: ""
+                name: production
+                archived: false
+                change: tier
+                created_at: "2026-01-02T03:04:05Z"
+                effective:
+                  change: record
+                  change_inherited: true
+                  production_like: true
+                  protected: true
+                  protected_inherited: true
+                emergency_rollback: inherit
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                min_approvals: 1
+                order: 2
+                protection: tier
+                self_approval: inherit
+                tier: production
+                tier_guessed: false
+                updated_at: "2026-01-02T03:04:05Z"
+                window:
+                  days:
+                    - mon
+                    - tue
+                    - wed
+                    - thu
+                    - fri
+                  from: 09:00
+                  outside: wait
+                  to: 16:00
+                  zone: Europe/Berlin
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - unprocessable
+        - forbidden
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: delivery.admin
+      x-launchway-records:
+        - delivery.protection_changed
+      x-launchway-safety: decision
+      x-launchway-scope: organization
   /v1/organizations/{organization}/delivery/environments/{environment}/unarchive:
     post:
       tags:
@@ -4169,6 +4348,7 @@ paths:
                 protection: tier
                 self_approval: inherit
                 tier: production
+                tier_guessed: false
                 updated_at: "2026-01-02T03:04:05Z"
                 window:
                   days:
@@ -4476,7 +4656,7 @@ paths:
         - delivery
       operationId: deliveryCreateTier
       summary: Define a tier
-      description: Defines a tier with a key, a label and whether it is production-like, which is the meaning rules key on. A key of a built-in tier replaces its meaning for the Organization. Send an Idempotency-Key to make a retry safe.
+      description: 'Defines a tier with a key, a label and whether it is production-like, which is the meaning rules key on. A key of a built-in tier replaces its meaning for the Organization, except production, which is production-like in every Organization: a tier of that key that is not production-like is refused. The environments that name the key get the delivery.environment_changed signal. Send an Idempotency-Key to make a retry safe.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -4575,7 +4755,7 @@ paths:
         - delivery
       operationId: deliveryUpdateTier
       summary: Change a tier
-      description: Changes the label of a tier or whether it is production-like, when If-Match holds the ETag of the version that was read. Making a tier no longer production-like loosens every environment in it, so a person decides it and the entry says it weakens a protection.
+      description: Changes the label of a tier or whether it is production-like, when If-Match holds the ETag of the version that was read. Making a tier no longer production-like loosens every environment in it, so a person decides it; the entry says it weakens a protection, how many environments it touches and the first of their names, and each of them gets the delivery.environment_changed signal. The tier production cannot be made not production-like.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -4620,6 +4800,7 @@ paths:
       x-launchway-concurrency: etag
       x-launchway-error-codes:
         - unprocessable
+        - forbidden
         - precondition_failed
         - precondition_required
         - organization_suspended
@@ -12771,6 +12952,7 @@ components:
         - environment
         - at
         - purpose
+        - basis
         - state
         - detail
         - exempt
@@ -12781,6 +12963,11 @@ components:
           description: The time asked about.
           type: string
           format: date-time
+        basis:
+          description: preview, always here, because the purpose was given by the caller. When delivery launches something, the server sets the purpose from the facts of the run, never the caller.
+          type: string
+          enum:
+            - preview
         detail:
           description: The answer in a sentence.
           type: string
@@ -12797,7 +12984,7 @@ components:
           type: string
           format: date-time
         purpose:
-          description: launch or rollback.
+          description: launch or rollback, as the caller gave it.
           type: string
           enum:
             - launch
@@ -12817,6 +13004,19 @@ components:
             - open
             - waiting
             - refused
+    DeliveryDefaults:
+      description: What the Organization sets for all its environments.
+      required:
+        - change
+      type: object
+      additionalProperties: false
+      properties:
+        change:
+          description: 'The change setting production-like environments follow when they name none of their own: record or required.'
+          type: string
+          enum:
+            - record
+            - required
     DeliveryEffective:
       description: What applies to an environment once the defaults of its tier are filled in.
       required:
@@ -12859,6 +13059,7 @@ components:
         - name
         - description
         - tier
+        - tier_guessed
         - order
         - change
         - protection
@@ -12935,12 +13136,18 @@ components:
           description: The key of the tier of the environment, one the Organization defined or a built-in one.
           type: string
           maxLength: 40
+        tier_guessed:
+          description: Whether the tier was only read from the name and no person has confirmed it; a page asks an owner to confirm it.
+          type: boolean
         updated_at:
           description: When the environment was last changed.
           type: string
           format: date-time
         window:
           $ref: '#/components/schemas/DeliveryWindow'
+        window_unreadable:
+          description: Whether the stored window cannot be read; launches are refused until a person sets it again.
+          type: boolean
     DeliveryEnvironmentChange:
       description: A change of the description of an environment.
       type: object
@@ -13080,13 +13287,14 @@ components:
           type: string
           format: date-time
         state:
-          description: scheduled before it starts, active while it holds, ended after its end, lifted when it was lifted early.
+          description: scheduled before it starts, active while it holds, ended after its end, lifted when it was lifted early, environment_removed when the environment it was on was removed for good (the freeze stays as history and holds nothing).
           type: string
           enum:
             - scheduled
             - active
             - ended
             - lifted
+            - environment_removed
     DeliveryFreezeNew:
       description: What a freeze is made with.
       required:
@@ -13291,6 +13499,17 @@ components:
         next_cursor:
           description: The cursor of the next page, absent on the last one.
           type: string
+    DeliveryTierSet:
+      description: The tier to set or confirm.
+      required:
+        - tier
+      type: object
+      additionalProperties: false
+      properties:
+        tier:
+          description: The key of the tier; the one the environment has confirms it.
+          type: string
+          maxLength: 40
     DeliveryWindow:
       description: 'When launches to an environment are allowed: on the days, between from and to in the zone. Outside it a launch waits until the window opens, or is refused.'
       type: object

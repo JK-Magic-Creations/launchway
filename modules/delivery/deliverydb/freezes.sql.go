@@ -12,8 +12,29 @@ import (
 	"github.com/google/uuid"
 )
 
+const closeFreezesOfEnvironment = `-- name: CloseFreezesOfEnvironment :execrows
+UPDATE delivery.freezes SET environment_deleted_at = $1::timestamptz
+WHERE org_id = $2 AND environment_id = $3 AND environment_deleted_at IS NULL
+`
+
+type CloseFreezesOfEnvironmentParams struct {
+	At            time.Time
+	OrgID         uuid.UUID
+	EnvironmentID *uuid.UUID
+}
+
+// The freezes of an environment that is being removed for good: they stay as history and hold nothing from then on.
+func (q *Queries) CloseFreezesOfEnvironment(ctx context.Context, arg CloseFreezesOfEnvironmentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, closeFreezesOfEnvironment, arg.At, arg.OrgID, arg.EnvironmentID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countOpenFreezes = `-- name: CountOpenFreezes :one
-SELECT count(*) FROM delivery.freezes WHERE org_id = $1 AND lifted_at IS NULL AND ends_at > $2::timestamptz
+SELECT count(*) FROM delivery.freezes
+WHERE org_id = $1 AND lifted_at IS NULL AND environment_deleted_at IS NULL AND ends_at > $2::timestamptz
 `
 
 type CountOpenFreezesParams struct {
@@ -30,18 +51,19 @@ func (q *Queries) CountOpenFreezes(ctx context.Context, arg CountOpenFreezesPara
 }
 
 const createFreeze = `-- name: CreateFreeze :one
-INSERT INTO delivery.freezes (org_id, id, environment_id, reason, starts_at, ends_at, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, now())
-RETURNING org_id, id, environment_id, reason, starts_at, ends_at, lifted_at, created_at
+INSERT INTO delivery.freezes (org_id, id, environment_id, environment_name, reason, starts_at, ends_at, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+RETURNING org_id, id, environment_id, environment_name, environment_deleted_at, reason, starts_at, ends_at, lifted_at, created_at
 `
 
 type CreateFreezeParams struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	EnvironmentID *uuid.UUID
-	Reason        string
-	StartsAt      time.Time
-	EndsAt        time.Time
+	OrgID           uuid.UUID
+	ID              uuid.UUID
+	EnvironmentID   *uuid.UUID
+	EnvironmentName string
+	Reason          string
+	StartsAt        time.Time
+	EndsAt          time.Time
 }
 
 // A new freeze of one environment, or of all of them when the environment is null.
@@ -50,6 +72,7 @@ func (q *Queries) CreateFreeze(ctx context.Context, arg CreateFreezeParams) (Del
 		arg.OrgID,
 		arg.ID,
 		arg.EnvironmentID,
+		arg.EnvironmentName,
 		arg.Reason,
 		arg.StartsAt,
 		arg.EndsAt,
@@ -59,6 +82,8 @@ func (q *Queries) CreateFreeze(ctx context.Context, arg CreateFreezeParams) (Del
 		&i.OrgID,
 		&i.ID,
 		&i.EnvironmentID,
+		&i.EnvironmentName,
+		&i.EnvironmentDeletedAt,
 		&i.Reason,
 		&i.StartsAt,
 		&i.EndsAt,
@@ -90,9 +115,9 @@ func (q *Queries) EraseFreezes(ctx context.Context, arg EraseFreezesParams) (int
 }
 
 const freezesInForce = `-- name: FreezesInForce :many
-SELECT org_id, id, environment_id, reason, starts_at, ends_at, lifted_at, created_at FROM delivery.freezes
+SELECT org_id, id, environment_id, environment_name, environment_deleted_at, reason, starts_at, ends_at, lifted_at, created_at FROM delivery.freezes
 WHERE org_id = $1 AND (environment_id = $2 OR environment_id IS NULL)
-  AND lifted_at IS NULL AND starts_at <= $3::timestamptz AND ends_at > $3::timestamptz
+  AND lifted_at IS NULL AND environment_deleted_at IS NULL AND starts_at <= $3::timestamptz AND ends_at > $3::timestamptz
 ORDER BY ends_at DESC, id
 LIMIT $4::int
 `
@@ -123,6 +148,8 @@ func (q *Queries) FreezesInForce(ctx context.Context, arg FreezesInForceParams) 
 			&i.OrgID,
 			&i.ID,
 			&i.EnvironmentID,
+			&i.EnvironmentName,
+			&i.EnvironmentDeletedAt,
 			&i.Reason,
 			&i.StartsAt,
 			&i.EndsAt,
@@ -141,7 +168,7 @@ func (q *Queries) FreezesInForce(ctx context.Context, arg FreezesInForceParams) 
 
 const liftFreeze = `-- name: LiftFreeze :one
 UPDATE delivery.freezes SET lifted_at = $1::timestamptz WHERE org_id = $2 AND id = $3 AND lifted_at IS NULL
-RETURNING org_id, id, environment_id, reason, starts_at, ends_at, lifted_at, created_at
+RETURNING org_id, id, environment_id, environment_name, environment_deleted_at, reason, starts_at, ends_at, lifted_at, created_at
 `
 
 type LiftFreezeParams struct {
@@ -158,6 +185,8 @@ func (q *Queries) LiftFreeze(ctx context.Context, arg LiftFreezeParams) (Deliver
 		&i.OrgID,
 		&i.ID,
 		&i.EnvironmentID,
+		&i.EnvironmentName,
+		&i.EnvironmentDeletedAt,
 		&i.Reason,
 		&i.StartsAt,
 		&i.EndsAt,
@@ -168,10 +197,10 @@ func (q *Queries) LiftFreeze(ctx context.Context, arg LiftFreezeParams) (Deliver
 }
 
 const listFreezes = `-- name: ListFreezes :many
-SELECT org_id, id, environment_id, reason, starts_at, ends_at, lifted_at, created_at FROM delivery.freezes
+SELECT org_id, id, environment_id, environment_name, environment_deleted_at, reason, starts_at, ends_at, lifted_at, created_at FROM delivery.freezes
 WHERE org_id = $1
   AND ($2::uuid IS NULL OR environment_id = $2::uuid OR environment_id IS NULL)
-  AND ($3::timestamptz IS NULL OR (lifted_at IS NULL AND ends_at > $3::timestamptz))
+  AND ($3::timestamptz IS NULL OR (lifted_at IS NULL AND environment_deleted_at IS NULL AND ends_at > $3::timestamptz))
   AND (ends_at, id) < ($4::timestamptz, $5::uuid)
 ORDER BY ends_at DESC, id DESC
 LIMIT $6::int
@@ -208,6 +237,8 @@ func (q *Queries) ListFreezes(ctx context.Context, arg ListFreezesParams) ([]Del
 			&i.OrgID,
 			&i.ID,
 			&i.EnvironmentID,
+			&i.EnvironmentName,
+			&i.EnvironmentDeletedAt,
 			&i.Reason,
 			&i.StartsAt,
 			&i.EndsAt,
@@ -225,7 +256,7 @@ func (q *Queries) ListFreezes(ctx context.Context, arg ListFreezesParams) ([]Del
 }
 
 const lockFreeze = `-- name: LockFreeze :one
-SELECT org_id, id, environment_id, reason, starts_at, ends_at, lifted_at, created_at FROM delivery.freezes WHERE org_id = $1 AND id = $2 FOR UPDATE
+SELECT org_id, id, environment_id, environment_name, environment_deleted_at, reason, starts_at, ends_at, lifted_at, created_at FROM delivery.freezes WHERE org_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LockFreezeParams struct {
@@ -241,6 +272,8 @@ func (q *Queries) LockFreeze(ctx context.Context, arg LockFreezeParams) (Deliver
 		&i.OrgID,
 		&i.ID,
 		&i.EnvironmentID,
+		&i.EnvironmentName,
+		&i.EnvironmentDeletedAt,
 		&i.Reason,
 		&i.StartsAt,
 		&i.EndsAt,

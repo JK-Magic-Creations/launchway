@@ -2,6 +2,9 @@ package delivery_test
 
 import (
 	"context"
+	"errors"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -25,6 +28,61 @@ type world struct {
 	a, b  tenancy.Scope
 	rec   *recordtest.MemoryRecorder
 	units worktest.Units
+	// protect says whether the one who acts holds delivery.protect, which the records ask for each change that makes a protection weaker.
+	holds *holder
+	// sent is every signal the records sent, in order.
+	sent *sink
+}
+
+// sink collects the signals the records send.
+type sink struct {
+	mu  sync.Mutex
+	got []map[string]string
+}
+
+func (k *sink) Send(_ context.Context, _ *work.Unit, signal string, id uuid.UUID, payload any) error {
+	if signal != delivery.SignalEnvironmentChanged || id == uuid.Nil {
+		return errors.New("a signal that is not the module's, or has no id")
+	}
+	p, ok := payload.(map[string]string)
+	if !ok {
+		return errors.New("the payload is not a map of text")
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.got = append(k.got, p)
+	return nil
+}
+
+func (k *sink) all() []map[string]string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return slices.Clone(k.got)
+}
+
+// holder is the stand-in for the server's answer to "does the actor hold this permission": a test says what it holds.
+type holder struct {
+	mu   sync.Mutex
+	held map[string]bool
+	err  error
+}
+
+func (h *holder) Authorize(_ context.Context, _ *work.Unit, permission string) (bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.held[permission], h.err
+}
+
+func (h *holder) get(permission string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.held[permission]
+}
+
+func (h *holder) set(permission string, held bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.held[permission] = held
 }
 
 func newWorld(t *testing.T) *world {
@@ -37,8 +95,9 @@ func newWorld(t *testing.T) *world {
 	if err := started.Set.DeclareKinds(rec.Registry()); err != nil {
 		t.Fatal(err)
 	}
+	holds, sent := &holder{held: map[string]bool{}}, &sink{}
 	return &world{
-		r: delivery.New(started.Set.Settings(delivery.Name), nil), cell: cell,
+		r: delivery.New(started.Set.Settings(delivery.Name), nil).WithAuthorizer(holds).WithSignals(sent), cell: cell, holds: holds, sent: sent,
 		a: wall.NewOrganization(t, cell, "delivery-a"), b: wall.NewOrganization(t, cell, "delivery-b"), rec: rec,
 		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell)},
 	}

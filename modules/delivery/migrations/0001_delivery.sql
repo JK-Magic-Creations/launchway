@@ -38,8 +38,9 @@ COMMENT ON COLUMN delivery.stages.updated_at IS 'class=operational';
 
 -- The environments of an Organization. The name is unique among them in any case, kept as bytes in lower case so order does not depend on the
 -- database's collation. place is the position in the order a change is promoted through (low first); the server keeps the places
--- dense. change_mode is null and protection is tier while the environment follows its stage: production-like stages ask for a change record that
--- waits for its Clearance, and are protected; the others do neither. window is the typed window, when launches are allowed.
+-- dense. change_mode is null and protection is tier while the environment follows its stage: production-like stages make a change record
+-- (the Organization's default says whether it also waits for its Clearance) and are protected; the others do neither. window is the typed
+-- window, when launches are allowed. is_stage_guessed says the stage was read from the name and no person has confirmed it.
 CREATE TABLE delivery.environments (
     org_id uuid NOT NULL,
     id uuid NOT NULL,
@@ -47,6 +48,7 @@ CREATE TABLE delivery.environments (
     name_key bytea NOT NULL,
     description text NOT NULL DEFAULT '',
     stage text NOT NULL,
+    is_stage_guessed boolean NOT NULL DEFAULT false,
     place integer NOT NULL,
     change_mode text,
     protection text NOT NULL DEFAULT 'tier',
@@ -87,6 +89,7 @@ COMMENT ON COLUMN delivery.environments.name IS 'class=operational; note=a slug 
 COMMENT ON COLUMN delivery.environments.name_key IS 'class=operational; note=the name in lower case, as bytes';
 COMMENT ON COLUMN delivery.environments.description IS 'class=operational';
 COMMENT ON COLUMN delivery.environments.stage IS 'class=operational; note=the key of a stage of the Organization or a built-in one';
+COMMENT ON COLUMN delivery.environments.is_stage_guessed IS 'class=operational; note=the stage was read from the name and no person has confirmed it';
 COMMENT ON COLUMN delivery.environments.place IS 'class=operational; note=the place in the order a change is promoted through';
 COMMENT ON COLUMN delivery.environments.change_mode IS 'class=operational; note=none, record or required, and empty follows the stage';
 COMMENT ON COLUMN delivery.environments.protection IS 'class=operational; note=the word tier follows the stage of the environment, protected and open say so';
@@ -100,24 +103,29 @@ COMMENT ON COLUMN delivery.environments.created_at IS 'class=operational';
 COMMENT ON COLUMN delivery.environments.updated_at IS 'class=operational';
 
 -- The freezes: dates when no launch to an environment is allowed, or to any environment when environment_id is null. A freeze that is
--- lifted early keeps its row with lifted_at set.
+-- lifted early keeps its row with lifted_at set. A freeze outlives the environment it was on: there is no foreign key, the row keeps the
+-- environment's name as it was and the time the environment was removed, so the history of what was frozen when stays whole.
 CREATE TABLE delivery.freezes (
     org_id uuid NOT NULL,
     id uuid NOT NULL,
     environment_id uuid,
+    environment_name text NOT NULL DEFAULT '',
+    environment_deleted_at timestamptz,
     reason text NOT NULL,
     starts_at timestamptz NOT NULL,
     ends_at timestamptz NOT NULL,
     lifted_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT freezes_pkey PRIMARY KEY (org_id, id),
-    CONSTRAINT freezes_environment_id_fkey FOREIGN KEY (org_id, environment_id) REFERENCES delivery.environments (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT freezes_environment_name_check CHECK (length(environment_name) <= 64),
     CONSTRAINT freezes_reason_check CHECK (length(reason) BETWEEN 1 AND 300),
     CONSTRAINT freezes_span_check CHECK (ends_at > starts_at)
 );
 
 -- The freezes of one environment, newest end first, and the Organization-wide ones, which have no environment.
 CREATE INDEX freezes_org_id_environment_id_idx ON delivery.freezes (org_id, environment_id, ends_at DESC, id);
+-- All the freezes of the Organization, newest end first: the page that lists them.
+CREATE INDEX freezes_org_id_ends_at_idx ON delivery.freezes (org_id, ends_at DESC, id DESC);
 
 SELECT kernel.wall('delivery.freezes');
 
@@ -125,20 +133,22 @@ COMMENT ON TABLE delivery.freezes IS 'class=operational; about=the periods when 
 COMMENT ON COLUMN delivery.freezes.org_id IS 'class=operational';
 COMMENT ON COLUMN delivery.freezes.id IS 'class=operational';
 COMMENT ON COLUMN delivery.freezes.environment_id IS 'class=operational; note=null freezes every environment of the Organization';
+COMMENT ON COLUMN delivery.freezes.environment_name IS 'class=operational; note=the name of the environment when the freeze was set and empty for a freeze of every environment';
+COMMENT ON COLUMN delivery.freezes.environment_deleted_at IS 'class=operational; note=when the environment was removed for good, empty while it exists, and the freeze holds nothing from then on';
 COMMENT ON COLUMN delivery.freezes.reason IS 'class=operational; note=why, in a sentence';
 COMMENT ON COLUMN delivery.freezes.starts_at IS 'class=operational';
 COMMENT ON COLUMN delivery.freezes.ends_at IS 'class=operational';
 COMMENT ON COLUMN delivery.freezes.lifted_at IS 'class=operational; note=when the freeze was lifted before its end, empty otherwise';
 COMMENT ON COLUMN delivery.freezes.created_at IS 'class=operational';
 
--- One row for each kind of thing an Organization holds a limit on (environments, stages, freezes). A creation locks its row before it
+-- One row for each kind of thing an Organization holds a limit on (environments, stages, freezes, defaults). A creation locks its row before it
 -- counts, so two creations at once cannot both take the last place.
 CREATE TABLE delivery.quota_locks (
     org_id uuid NOT NULL,
     id uuid NOT NULL,
     kind text NOT NULL,
     CONSTRAINT quota_locks_pkey PRIMARY KEY (org_id, id),
-    CONSTRAINT quota_locks_kind_check CHECK (kind IN ('environments', 'stages', 'freezes'))
+    CONSTRAINT quota_locks_kind_check CHECK (kind IN ('environments', 'stages', 'freezes', 'defaults'))
 );
 
 CREATE UNIQUE INDEX quota_locks_org_id_kind_key ON delivery.quota_locks (org_id, kind);
@@ -149,3 +159,28 @@ COMMENT ON TABLE delivery.quota_locks IS 'class=operational; about=the row a cre
 COMMENT ON COLUMN delivery.quota_locks.org_id IS 'class=operational';
 COMMENT ON COLUMN delivery.quota_locks.id IS 'class=operational';
 COMMENT ON COLUMN delivery.quota_locks.kind IS 'class=operational';
+
+-- What an Organization sets for all its environments at once: the change setting that production-like stages follow. One row at most;
+-- an Organization with none has record. The setting an environment names itself wins over it.
+CREATE TABLE delivery.defaults (
+    org_id uuid NOT NULL,
+    id uuid NOT NULL,
+    change_mode text NOT NULL,
+    version bigint NOT NULL DEFAULT 1,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT defaults_pkey PRIMARY KEY (org_id, id),
+    CONSTRAINT defaults_change_mode_check CHECK (change_mode IN ('record', 'required')),
+    CONSTRAINT defaults_version_check CHECK (version > 0)
+);
+
+-- One row for an Organization.
+CREATE UNIQUE INDEX defaults_org_id_key ON delivery.defaults (org_id);
+
+SELECT kernel.wall('delivery.defaults');
+
+COMMENT ON TABLE delivery.defaults IS 'class=operational; about=the change setting that every production-like environment of an Organization follows when it names none of its own';
+COMMENT ON COLUMN delivery.defaults.org_id IS 'class=operational';
+COMMENT ON COLUMN delivery.defaults.id IS 'class=operational';
+COMMENT ON COLUMN delivery.defaults.change_mode IS 'class=operational; note=record or required';
+COMMENT ON COLUMN delivery.defaults.version IS 'class=operational';
+COMMENT ON COLUMN delivery.defaults.updated_at IS 'class=operational';

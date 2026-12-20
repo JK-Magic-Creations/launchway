@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -52,26 +53,51 @@ type Stage struct {
 	UpdatedAt      time.Time
 }
 
-// StageOf reads the tier an environment is in from its name, when nobody said: production for production, prod and live; staging for
-// staging, stage, stg, preprod and uat; test for test, qa and testing; dev for everything else. The word may be the whole name or
-// one part of it split by dashes.
-func StageOf(name string) string {
-	n := strings.ToLower(name)
-	has := func(words ...string) bool {
-		for _, w := range words {
-			if n == w || strings.HasPrefix(n, w+"-") || strings.HasSuffix(n, "-"+w) || strings.Contains(n, "-"+w+"-") {
-				return true
+// stageWords are the words of a name that say its tier, from the most protected tier to the least. A word may carry digits after it
+// (prod2, production3).
+func stageWords() []struct {
+	key   string
+	words []string
+} {
+	return []struct {
+		key   string
+		words []string
+	}{
+		{StageProduction, []string{"production", "prod", "prd", "live"}},
+		{StageStaging, []string{"staging", "stage", "stg", "preprod", "uat"}},
+		{StageTest, []string{"test", "testing", "tst", "qa"}},
+		{StageDev, []string{"dev", "devel", "develop", "development", "sandbox", "local"}},
+	}
+}
+
+// nameParts splits a name into its words: on dash, dot and underscore, in lower case, with the digits at the end of a word dropped.
+func nameParts(name string) []string {
+	parts := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return r == '-' || r == '.' || r == '_' })
+	for i, p := range parts {
+		parts[i] = strings.TrimRight(p, "0123456789")
+	}
+	return parts
+}
+
+// StageGuess reads the tier an environment is in from its name, when nobody said. The name is split on dash, dot and underscore, the
+// digits at the end of a part are ignored, and the most protected tier any part names wins (prod, prd, production and live are
+// production; staging, stage, stg, preprod and uat are staging; test, testing, tst and qa are test; dev, development and sandbox are
+// dev). known is false when no part names a tier: the guess is then production, so that a name nobody can read is never taken to be
+// less protected than it is, until a person sets its tier.
+func StageGuess(name string) (key string, known bool) {
+	parts := nameParts(name)
+	for _, group := range stageWords() {
+		for _, p := range parts {
+			if slices.Contains(group.words, p) {
+				return group.key, true
 			}
 		}
-		return false
 	}
-	switch {
-	case has("production", "prod", "live"):
-		return StageProduction
-	case has("staging", "stage", "stg", "preprod", "uat"):
-		return StageStaging
-	case has("test", "qa", "testing"):
-		return StageTest
-	}
-	return StageDev
+	return StageProduction, false
+}
+
+// StageOf is the tier StageGuess reads from the name.
+func StageOf(name string) string {
+	key, _ := StageGuess(name)
+	return key
 }
