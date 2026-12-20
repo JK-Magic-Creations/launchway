@@ -288,6 +288,7 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	addCommon(fs, &c)
 	addFlightFlags(fs, &ff)
+	mf := addMirrorFlags(fs)
 	fs.IntVar(&maxItems, "max-items", 1, "how many items run at once, from 1 to 32")
 	fs.DurationVar(&grace, "grace", 30*time.Second, "how long running handlers may go on after the program is asked to stop")
 	fs.StringVar(&storesFile, "secret-stores", "", "a JSON file that names the stores this Station reads secrets from, readable only by its owner")
@@ -305,6 +306,9 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if fault := ff.fault(); fault != "" {
 		return say(stderr, exitUsage, "station run: %s\n", fault)
 	}
+	if fault := mf.fault(); fault != "" {
+		return say(stderr, exitUsage, "station run: %s\n", fault)
+	}
 	log, err := c.logger(stderr)
 	if err != nil {
 		return failed(stderr, err)
@@ -320,6 +324,9 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	root, cancelRoot := context.WithCancel(context.Background())
 	defer cancelRoot()
 	if err = registerFlight(root, a, ff, id.Station.String(), log, clk, layer); err != nil {
+		return failed(stderr, err)
+	}
+	if err = registerMirror(a, *mf, layer, log); err != nil {
 		return failed(stderr, err)
 	}
 	log.Info("running", "station", id.Station.String(), "max_items", maxItems, "executor", ff.executor)
