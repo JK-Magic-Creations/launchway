@@ -101,6 +101,8 @@ func kinds() []entry.Spec {
 			Fields: []entry.Field{{Name: "reason", Type: entry.FieldString, Max: 64}}},
 		{Kind: KindMirrorQueued, Explain: "The push of a mirror was queued for the Stations of its pool.",
 			Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}, {Name: "repository", Type: entry.FieldUUID}, {Name: "attempt", Type: entry.FieldInt}}},
+		{Kind: KindMirrorNoPool, Explain: "A push mirror was put to rest because its pool of Stations is gone; it is pushed again when a person gives it another pool.",
+			Fields: []entry.Field{{Name: "repository", Type: entry.FieldUUID}, {Name: "pool", Type: entry.FieldUUID}, {Name: "reason", Type: entry.FieldString, Max: 64}}},
 		{Kind: KindMirrorPushed, Explain: "A Station pushed a mirror and reported that it did.",
 			Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}, {Name: "result_code", Type: entry.FieldString, Max: 64}}},
 		{Kind: KindMirrorFailed, Explain: "The push of a mirror failed, or was lost; it is tried again after the backoff.",

@@ -49,6 +49,7 @@ const (
 	KindMirrorQueued   entry.Kind = "git.push_mirror_queued"
 	KindMirrorPushed   entry.Kind = "git.push_mirror_pushed"
 	KindMirrorFailed   entry.Kind = "git.push_mirror_failed"
+	KindMirrorNoPool   entry.Kind = "git.push_mirror_no_pool"
 )
 
 // The states of a push mirror.
@@ -56,6 +57,8 @@ const (
 	MirrorIdle   = "idle"
 	MirrorDue    = "due"
 	MirrorQueued = "queued"
+	// MirrorNoPool is a mirror whose pool of Stations is gone: it waits for a person to give it another pool, and is not queued for ever.
+	MirrorNoPool = "no_pool"
 )
 
 // The values of a mirror's prune setting.
@@ -208,6 +211,9 @@ func (h *Hosting) CreateMirror(ctx context.Context, u *work.Unit, repo uuid.UUID
 	if err != nil {
 		return Mirror{}, err
 	}
+	if err = h.poolMustExist(ctx, u, in.Pool); err != nil {
+		return Mirror{}, err
+	}
 	q := gitdb.New(u.Tx())
 	if _, err = q.LockLive(ctx, gitdb.LockLiveParams{OrgID: u.Organization(), ID: repo}); err != nil {
 		if tenancy.IsNoRows(err) {
@@ -322,6 +328,9 @@ func lockMirror(ctx context.Context, u *work.Unit, repo, id uuid.UUID) (mirrorRo
 func (h *Hosting) UpdateMirror(ctx context.Context, u *work.Unit, repo, id uuid.UUID, in MirrorSettings) (Mirror, error) {
 	in, err := validMirrorSettings(in)
 	if err != nil {
+		return Mirror{}, err
+	}
+	if err = h.poolMustExist(ctx, u, in.Pool); err != nil {
 		return Mirror{}, err
 	}
 	old, err := lockMirror(ctx, u, repo, id)
@@ -455,6 +464,11 @@ func (h *Hosting) dispatch(ctx context.Context, u *work.Unit, row mirrorRow) (mi
 	if st.NextDueAt != nil && st.NextDueAt.After(u.Now()) {
 		return row, nil
 	}
+	if exists, err := h.stations.PoolExistsIn(ctx, u, row.set.PoolID); err != nil {
+		return row, err
+	} else if !exists {
+		return h.noPool(ctx, u, row)
+	}
 	item, err := h.stations.EnqueueIn(ctx, u, stations.Item{Pool: row.set.PoolID, Kind: KindMirrorPush, Subject: st.ID})
 	if err != nil {
 		return row, err
@@ -466,6 +480,34 @@ func (h *Hosting) dispatch(ctx context.Context, u *work.Unit, row mirrorRow) (mi
 	row.st = queued
 	return row, u.Record(ctx, entry.Entry{Kind: KindMirrorQueued, Target: mirrorTarget(st.ID), Facts: map[string]any{
 		"item": item, "repository": row.set.RepositoryID, "attempt": int64(st.Attempts + 1),
+	}})
+}
+
+// poolMustExist refuses a pool that is not one of the Organization's, when the module has Stations to ask.
+func (h *Hosting) poolMustExist(ctx context.Context, u *work.Unit, pool uuid.UUID) error {
+	if h.stations == nil {
+		return nil
+	}
+	exists, err := h.stations.PoolExistsIn(ctx, u, pool)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return refuse(ErrInvalid, "there is no such pool of Stations in this Organization")
+	}
+	return nil
+}
+
+// noPool puts a due mirror whose pool is gone to rest in the state no_pool, with the reason recorded: no item is queued for a pool
+// nobody serves, and nothing retries it until a person gives the mirror another pool.
+func (*Hosting) noPool(ctx context.Context, u *work.Unit, row mirrorRow) (mirrorRow, error) {
+	st, err := gitdb.New(u.Tx()).MirrorNoPool(ctx, gitdb.MirrorNoPoolParams{OrgID: u.Organization(), ID: row.st.ID})
+	if err != nil {
+		return row, err
+	}
+	row.st = st
+	return row, u.Record(ctx, entry.Entry{Kind: KindMirrorNoPool, Target: mirrorTarget(st.ID), Facts: map[string]any{
+		"repository": row.set.RepositoryID, "pool": row.set.PoolID, "reason": "the pool of Stations is gone",
 	}})
 }
 

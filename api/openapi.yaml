@@ -6147,6 +6147,7 @@ paths:
       x-launchway-records:
         - git.push_mirror_created
         - git.push_mirror_queued
+        - git.push_mirror_no_pool
         - access.station_item.queued
       x-launchway-safety: change
       x-launchway-scope: organization
@@ -6310,6 +6311,7 @@ paths:
       x-launchway-records:
         - git.push_mirror_changed
         - git.push_mirror_queued
+        - git.push_mirror_no_pool
         - access.station_item.queued
       x-launchway-safety: change
       x-launchway-scope: organization
@@ -6378,6 +6380,7 @@ paths:
       x-launchway-permission: git.admin
       x-launchway-records:
         - git.push_mirror_queued
+        - git.push_mirror_no_pool
         - access.station_item.queued
       x-launchway-safety: change
       x-launchway-scope: organization
@@ -13228,12 +13231,13 @@ components:
           items:
             type: string
         state:
-          description: idle when the target has what the repository has, due when it has not and the push waits, queued when a Station has the push.
+          description: idle when the target has what the repository has, due when it has not and the push waits, queued when a Station has the push, no_pool when its pool of Stations is gone and it waits for a person to give it another.
           type: string
           enum:
             - idle
             - due
             - queued
+            - no_pool
         url:
           description: Where the repository is pushed.
           type: string

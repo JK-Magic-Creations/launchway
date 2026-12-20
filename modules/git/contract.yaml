@@ -798,7 +798,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: change
-      x-launchway-records: [git.push_mirror_created, git.push_mirror_queued, access.station_item.queued]
+      x-launchway-records: [git.push_mirror_created, git.push_mirror_queued, git.push_mirror_no_pool, access.station_item.queued]
       x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -903,7 +903,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: change
-      x-launchway-records: [git.push_mirror_changed, git.push_mirror_queued, access.station_item.queued]
+      x-launchway-records: [git.push_mirror_changed, git.push_mirror_queued, git.push_mirror_no_pool, access.station_item.queued]
       x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -1001,7 +1001,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: change
-      x-launchway-records: [git.push_mirror_queued, access.station_item.queued]
+      x-launchway-records: [git.push_mirror_queued, git.push_mirror_no_pool, access.station_item.queued]
       x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -1544,8 +1544,8 @@ components:
           description: Whether the mirror pushes.
         state:
           type: string
-          description: idle when the target has what the repository has, due when it has not and the push waits, queued when a Station has the push.
-          enum: [idle, due, queued]
+          description: idle when the target has what the repository has, due when it has not and the push waits, queued when a Station has the push, no_pool when its pool of Stations is gone and it waits for a person to give it another.
+          enum: [idle, due, queued, no_pool]
         attempts:
           type: integer
           description: How many pushes failed in a row.

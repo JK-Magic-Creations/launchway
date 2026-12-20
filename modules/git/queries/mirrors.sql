@@ -60,10 +60,10 @@ SELECT * FROM git.push_mirror_states WHERE org_id = @org_id AND id = ANY(@ids::u
 
 -- name: MarkMirrorsDue :many
 -- A change reached the repository: every enabled mirror of it is out of date. A mirror at rest is due now; one waiting out a backoff
--- keeps its time, and one with an item out is due again when the item ends.
+-- keeps its time, one with an item out is due again when the item ends, and one with no pool stays so until a person changes it.
 UPDATE git.push_mirror_states s
 SET due_gen = s.due_gen + 1,
-    state = CASE WHEN s.state = 'queued' THEN 'queued' ELSE 'due' END,
+    state = CASE WHEN s.state IN ('queued', 'no_pool') THEN s.state ELSE 'due' END,
     next_due_at = CASE WHEN s.state = 'idle' THEN @now::timestamptz ELSE s.next_due_at END
 FROM git.push_mirrors m
 WHERE m.org_id = @org_id AND m.repository_id = @repository_id AND m.is_enabled AND s.org_id = m.org_id AND s.id = m.id
@@ -76,6 +76,13 @@ SET due_gen = due_gen + 1,
     state = CASE WHEN state = 'queued' THEN 'queued' ELSE 'due' END,
     next_due_at = CASE WHEN state = 'queued' THEN next_due_at ELSE @now::timestamptz END
 WHERE org_id = @org_id AND id = @id
+RETURNING *;
+
+-- name: MirrorNoPool :one
+-- A due mirror whose pool of Stations is gone: it rests with the result no_pool, holds no item and waits for a person.
+UPDATE git.push_mirror_states
+SET state = 'no_pool', item_id = NULL, next_due_at = NULL, last_result = 'no_pool'
+WHERE org_id = @org_id AND id = @id AND state = 'due'
 RETURNING *;
 
 -- name: QueueMirror :one

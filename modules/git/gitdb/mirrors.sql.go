@@ -316,7 +316,7 @@ func (q *Queries) MarkMirrorDue(ctx context.Context, arg MarkMirrorDueParams) (G
 const markMirrorsDue = `-- name: MarkMirrorsDue :many
 UPDATE git.push_mirror_states s
 SET due_gen = s.due_gen + 1,
-    state = CASE WHEN s.state = 'queued' THEN 'queued' ELSE 'due' END,
+    state = CASE WHEN s.state IN ('queued', 'no_pool') THEN s.state ELSE 'due' END,
     next_due_at = CASE WHEN s.state = 'idle' THEN $1::timestamptz ELSE s.next_due_at END
 FROM git.push_mirrors m
 WHERE m.org_id = $2 AND m.repository_id = $3 AND m.is_enabled AND s.org_id = m.org_id AND s.id = m.id
@@ -330,7 +330,7 @@ type MarkMirrorsDueParams struct {
 }
 
 // A change reached the repository: every enabled mirror of it is out of date. A mirror at rest is due now; one waiting out a backoff
-// keeps its time, and one with an item out is due again when the item ends.
+// keeps its time, one with an item out is due again when the item ends, and one with no pool stays so until a person changes it.
 func (q *Queries) MarkMirrorsDue(ctx context.Context, arg MarkMirrorsDueParams) ([]GitPushMirrorState, error) {
 	rows, err := q.db.Query(ctx, markMirrorsDue, arg.Now, arg.OrgID, arg.RepositoryID)
 	if err != nil {
@@ -389,6 +389,37 @@ func (q *Queries) MirrorByID(ctx context.Context, arg MirrorByIDParams) (GitPush
 		&i.RefsFilter,
 		&i.IsEnabled,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const mirrorNoPool = `-- name: MirrorNoPool :one
+UPDATE git.push_mirror_states
+SET state = 'no_pool', item_id = NULL, next_due_at = NULL, last_result = 'no_pool'
+WHERE org_id = $1 AND id = $2 AND state = 'due'
+RETURNING org_id, id, state, due_gen, queued_gen, item_id, attempts, next_due_at, last_success_at, last_result
+`
+
+type MirrorNoPoolParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// A due mirror whose pool of Stations is gone: it rests with the result no_pool, holds no item and waits for a person.
+func (q *Queries) MirrorNoPool(ctx context.Context, arg MirrorNoPoolParams) (GitPushMirrorState, error) {
+	row := q.db.QueryRow(ctx, mirrorNoPool, arg.OrgID, arg.ID)
+	var i GitPushMirrorState
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.State,
+		&i.DueGen,
+		&i.QueuedGen,
+		&i.ItemID,
+		&i.Attempts,
+		&i.NextDueAt,
+		&i.LastSuccessAt,
+		&i.LastResult,
 	)
 	return i, err
 }

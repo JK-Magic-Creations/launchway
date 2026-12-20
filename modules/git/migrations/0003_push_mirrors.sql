@@ -48,7 +48,7 @@ CREATE TABLE git.push_mirror_states (
     CONSTRAINT push_mirror_states_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT push_mirror_states_mirror_fkey FOREIGN KEY (org_id, id) REFERENCES git.push_mirrors (org_id, id)
         ON DELETE CASCADE ON UPDATE CASCADE,
-    CONSTRAINT push_mirror_states_state_check CHECK (state IN ('idle', 'due', 'queued')),
+    CONSTRAINT push_mirror_states_state_check CHECK (state IN ('idle', 'due', 'queued', 'no_pool')),
     CONSTRAINT push_mirror_states_attempts_check CHECK (attempts >= 0),
     CONSTRAINT push_mirror_states_last_result_check CHECK (length(last_result) <= 64),
     CONSTRAINT push_mirror_states_queued_check CHECK ((state = 'queued') = (item_id IS NOT NULL))

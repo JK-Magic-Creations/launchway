@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,6 +38,8 @@ type mirrorWorld struct {
 	pool  uuid.UUID
 	st    stationsfix.Station
 	repo  git.Repository
+	// poolGone makes the pool check say that no pool exists.
+	poolGone atomic.Bool
 }
 
 func newMirrorWorld(t *testing.T) *mirrorWorld { return newMirrorWorldWith(t, git.Config{}) }
@@ -56,10 +59,14 @@ func newMirrorWorldWith(t *testing.T, cfg git.Config) *mirrorWorld {
 	}
 	clk := clock.NewFake(time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC))
 	fx := stationsfix.New(t, cell, k, scope, map[string]string{git.KindMirrorPush: man.Name})
-	h.SetStations(fx.Units())
 	pool, st := fx.Provision(t)
 	w := &mirrorWorld{h: h, jobs: q, scope: scope, rec: rec, clk: clk, fx: fx, pool: pool, st: st,
 		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell, man.Bookkeeping...), Clock: clk}}
+	// A test can make the pool go away: a pool is never deleted through the API, so the test says it is gone.
+	// (The kernel's check is proved in kernel/access/stations; a module does not import it, so the pool the world made is the one that exists.)
+	h.SetStations(fx.Units().WithPools(func(_ context.Context, _ *work.Unit, p uuid.UUID) (bool, error) {
+		return p == w.pool && !w.poolGone.Load(), nil
+	}))
 	w.repo = w.mustRepo(t, "payments")
 	return w
 }
