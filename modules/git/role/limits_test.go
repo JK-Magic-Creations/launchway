@@ -351,6 +351,9 @@ func TestNegativeLimitsAreRefusedAndZeroTakesTheDefaults(t *testing.T) {
 	if _, err := (Limits{MaxPushBytes: -1}).withDefaults(); !errors.Is(err, ErrLimits) {
 		t.Fatalf("a negative limit gave %v", err)
 	}
+	if _, err := (Limits{Browse: BrowseLimits{MaxFiles: -1}}).withDefaults(); !errors.Is(err, ErrLimits) {
+		t.Fatalf("a negative limit of the reads gave %v", err)
+	}
 	l, err := Limits{}.withDefaults()
 	if err != nil {
 		t.Fatal(err)
@@ -358,7 +361,10 @@ func TestNegativeLimitsAreRefusedAndZeroTakesTheDefaults(t *testing.T) {
 	want := Limits{AdvertiseTimeout: time.Minute, IdleTimeout: 5 * time.Minute, MaxDuration: 6 * time.Hour, MaxPushBytes: 2 << 30,
 		MaxFetchBytes: 32 << 20, MaxCommandBytes: 8 << 20, MaxConcurrent: 32, MaxPerCaller: 16, QueueWait: 30 * time.Second,
 		MaxPending: 128, RatePerCaller: 50, RateBurst: 200, HeaderTimeout: 20 * time.Second,
-		MaxChangedPaths: 1000, MaxChangedBytes: 32 << 10, ChangedPathsTimeout: 10 * time.Second}
+		MaxChangedPaths: 1000, MaxChangedBytes: 32 << 10, ChangedPathsTimeout: 10 * time.Second,
+		Browse: BrowseLimits{Timeout: 10 * time.Second, Total: 10 * time.Second, MaxAnswer: 4 << 20, MaxOutput: 8 << 20, MaxConcurrent: 8, MaxPerCaller: 6, MaxPerOrg: 6, MaxPending: 32, QueueWait: time.Second, MaxBlob: 512 << 10,
+			MaxPatch: 256 << 10, MaxFiles: 300, MaxCompareCommits: 250, MaxTreeEntries: 5000, MaxCount: 1000, MaxSkip: 50000, MaxBlameBytes: 1 << 20,
+			MaxBlameLines: 500, CountBudget: 5 * time.Second, LastBudget: 6 * time.Second, LastWalk: 4000}}
 	if l != want {
 		t.Fatalf("the defaults are %+v, want %+v", l, want)
 	}

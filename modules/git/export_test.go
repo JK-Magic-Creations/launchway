@@ -38,7 +38,9 @@ const DiskAttempts = diskAttempts
 
 type recordsOnlyModule struct{ Module }
 
-func (m recordsOnlyModule) Start(_ context.Context, kit *module.Kit) error { return m.start(kit, true) }
+func (m recordsOnlyModule) Start(_ context.Context, kit *module.Kit) error {
+	return m.start(kit, true, nil)
+}
 
 // RecordsOnly is the module started so a repository of the platform's Git server is made with no disk: for the tests of the module's
 // API, which look at the records and not at the directories.
@@ -95,3 +97,15 @@ func (*Hosting) LockMirror(ctx context.Context, u *work.Unit, repo, id uuid.UUID
 
 // MirrorJobKey is the key of a retry or a resync job of a mirror for a moment.
 func MirrorJobKey(kind string, id uuid.UUID, at time.Time) string { return mirrorJobKey(kind, id, at) }
+
+type browsingModule struct {
+	Module
+	b Browser
+}
+
+func (m browsingModule) Start(_ context.Context, kit *module.Kit) error {
+	return m.start(kit, true, func(h *Hosting) { h.browse = m.b })
+}
+
+// WithBrowser is the module started with no disk and the Browser given, for the tests of the read operations.
+func WithBrowser(m Module, b Browser) module.Module { return browsingModule{m, b} }

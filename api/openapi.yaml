@@ -6296,6 +6296,370 @@ paths:
         - git.repository_unarchived
       x-launchway-safety: decision
       x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/blame:
+    get:
+      tags:
+        - git
+      operationId: gitGetBlame
+      summary: Blame a file
+      description: Says, for a range of lines of a text file at a ref, the commit that last changed each. A file larger than a bound is not blamed, a binary file has no lines, and one answer holds no more lines than a bound (500 unless the installation sets another).
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - description: A branch, a tag or a commit id. The default branch when left out.
+          name: ref
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 200
+        - description: The path of the file.
+          name: path
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 4096
+            minLength: 1
+        - description: The first line, from 1.
+          name: from
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100000000
+            minimum: 1
+        - description: The last line.
+          name: to
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100000000
+            minimum: 1
+      responses:
+        "200":
+          description: The answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitBlame'
+              example:
+                commit: 0123456789abcdef0123456789abcdef01234567
+                commits:
+                  - at: "2026-03-01T10:00:00Z"
+                    author: Ann
+                    id: 0123456789abcdef0123456789abcdef01234567
+                    path: src/a.go
+                    subject: first
+                from: 1
+                lines:
+                  - commit: 0123456789abcdef0123456789abcdef01234567
+                    n: 1
+                    origin: 1
+                    text: package a
+                path: src/a.go
+                to: 1
+                total: 1
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "503":
+          $ref: '#/components/responses/Unavailable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+        - unavailable
+      x-launchway-idempotency: none
+      x-launchway-permission: git.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/blob:
+    get:
+      tags:
+        - git
+      operationId: gitGetBlob
+      summary: Read a file of a repository
+      description: 'Returns a file at a ref: the text of a text file up to a bound (512 KiB unless the installation sets another), the bytes of a binary file as base64 up to the same bound, and for a larger file its size and, for a text file, the first part of it, with truncated true. A symbolic link gives its target and a submodule its commit id. The content is data: it is never rendered by the server. A download of the raw bytes of a larger file needs the bytes class of the contract, which is not built yet.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - description: A branch, a tag or a commit id. The default branch when left out.
+          name: ref
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 200
+        - description: The path of the file.
+          name: path
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 4096
+            minLength: 1
+      responses:
+        "200":
+          description: The answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitBlob'
+              example:
+                binary: false
+                commit: 0123456789abcdef0123456789abcdef01234567
+                content: |
+                  package a
+                encoding: utf8
+                id: 89abcdef0123456789abcdef0123456789abcdef
+                kind: file
+                mode: "100644"
+                path: src/a.go
+                size: 23
+                truncated: false
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "503":
+          $ref: '#/components/responses/Unavailable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+        - unavailable
+      x-launchway-idempotency: none
+      x-launchway-permission: git.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/commits:
+    get:
+      tags:
+        - git
+      operationId: gitListCommits
+      summary: List the commits of a ref
+      description: Returns a page of the log of a branch, a tag or a commit, newest first, optionally only the commits that changed a path. The next page is read from the commit the first page was read from, so the pages of one log do not shift when the branch moves. A log is paged into no deeper than a bound (50000 commits unless the installation sets another); past it, ask for a path or a newer commit.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - description: A branch, a tag or a commit id. The default branch when left out.
+          name: ref
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 200
+        - description: Keep the commits that changed this path.
+          name: path
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 4096
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most commits a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - history
+      responses:
+        "200":
+          description: The answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitCommitPage'
+              example:
+                items:
+                  - author: Ann
+                    authored_at: "2026-03-01T10:00:00Z"
+                    committed_at: "2026-03-01T10:00:00Z"
+                    committer: Ann
+                    id: 0123456789abcdef0123456789abcdef01234567
+                    parents:
+                      - 89abcdef0123456789abcdef0123456789abcdef
+                    subject: Fix the retry
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "503":
+          $ref: '#/components/responses/Unavailable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+        - unprocessable
+        - unavailable
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 30
+        default-sort: history
+        max-limit: 100
+        sorts:
+          - history
+      x-launchway-permission: git.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/commits/{commit}:
+    get:
+      tags:
+        - git
+      operationId: gitGetCommit
+      summary: Read a commit
+      description: 'Returns one commit: its whole message, parents, whether it carries a signature (the signature is not checked) and the files it changed with their line counts, against its first parent, or against nothing for a first commit. The file list is cut at a bound (300 files unless the installation sets another) and says so.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - description: A commit id, or a branch or tag name.
+          name: commit
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 200
+            pattern: ^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$
+      responses:
+        "200":
+          description: The answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitCommit'
+              example:
+                additions: 2
+                author: Ann
+                authored_at: "2026-03-01T10:00:00Z"
+                committed_at: "2026-03-01T10:00:00Z"
+                committer: Ann
+                deletions: 1
+                files:
+                  - additions: 2
+                    binary: false
+                    deletions: 1
+                    path: src/a.go
+                    status: M
+                files_truncated: false
+                id: 0123456789abcdef0123456789abcdef01234567
+                message: Fix the retry
+                parents:
+                  - 89abcdef0123456789abcdef0123456789abcdef
+                signature:
+                  present: false
+                subject: Fix the retry
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "503":
+          $ref: '#/components/responses/Unavailable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+        - unavailable
+      x-launchway-idempotency: none
+      x-launchway-permission: git.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/compare:
+    get:
+      tags:
+        - git
+      operationId: gitCompare
+      summary: Compare two refs
+      description: 'Compares two refs from the commit they have in common to the head: the commits of the head that the base lacks, how far each is ahead of the other (counted up to a bound), and the files changed with their line counts. Each list is cut at its bound and says so. With path the patch of that one file is given too, cut at a bound.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - description: 'The base: a branch, a tag or a commit id. The default branch when left out.'
+          name: base
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 200
+        - description: 'The head: a branch, a tag or a commit id.'
+          name: head
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 200
+            minLength: 1
+        - description: A file whose patch is wanted.
+          name: path
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 4096
+      responses:
+        "200":
+          description: The answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitCompare'
+              example:
+                additions: 0
+                ahead: 1
+                base: 89abcdef0123456789abcdef0123456789abcdef
+                behind: 0
+                commits: []
+                commits_truncated: false
+                counts_bounded: false
+                deletions: 0
+                files: []
+                files_truncated: false
+                head: 0123456789abcdef0123456789abcdef01234567
+                merge_base: 89abcdef0123456789abcdef0123456789abcdef
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "503":
+          $ref: '#/components/responses/Unavailable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+        - unavailable
+      x-launchway-idempotency: none
+      x-launchway-permission: git.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories/{repository}/mirrors:
     get:
       tags:
@@ -6686,6 +7050,104 @@ paths:
         - access.station_item.queued
       x-launchway-safety: change
       x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/refs:
+    get:
+      tags:
+        - git
+      operationId: gitListRefs
+      summary: List the branches or tags of a repository
+      description: Returns a page of the repository's branches or tags, by name, each with the commit it ends at. A branch carries how many commits it is ahead of and behind the base (the default branch when none is given), counted up to a bound; when the count stopped at the bound counts_bounded is true and the numbers are at least these, and a branch whose count did not finish in the time of the page has -1. A repository of another Organization is not found.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - description: branch or tag. branch when left out.
+          name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - branch
+              - tag
+        - description: Keep the refs whose name holds this text, in any case.
+          name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+        - description: The branch ahead and behind are counted against. The default branch when left out.
+          name: base
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 200
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most refs a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - name
+      responses:
+        "200":
+          description: The answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitRefPage'
+              example:
+                items:
+                  - name: main
+                    ahead: 0
+                    annotated: false
+                    behind: 0
+                    counts_bounded: false
+                    is_default: true
+                    kind: branch
+                    tip:
+                      author: Ann
+                      authored_at: "2026-03-01T10:00:00Z"
+                      id: 0123456789abcdef0123456789abcdef01234567
+                      subject: Fix the retry
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "503":
+          $ref: '#/components/responses/Unavailable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+        - unprocessable
+        - unavailable
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: name
+        max-limit: 100
+        sorts:
+          - name
+      x-launchway-permission: git.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories/{repository}/release-old-name:
     post:
       tags:
@@ -6752,6 +7214,77 @@ paths:
       x-launchway-records:
         - git.repository_old_name_released
       x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/tree:
+    get:
+      tags:
+        - git
+      operationId: gitListTree
+      summary: List a directory of a repository
+      description: Returns the entries of a directory at a ref, directories first. With last_commits the newest commit that changed each entry is found by walking the history of the directory, within a bound of commits and of time; an entry not found within it has none and last_bounded is true. What is found for a directory at a commit never changes, so the server keeps it and answers again at no cost. The list is cut at a bound (5000 entries unless the installation sets another) and says so.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - description: A branch, a tag or a commit id. The default branch when left out.
+          name: ref
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 200
+        - description: The directory. The root when left out.
+          name: path
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 4096
+        - description: true to find the last commit of each entry.
+          name: last_commits
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - "true"
+              - "false"
+      responses:
+        "200":
+          description: The answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitTree'
+              example:
+                commit: 0123456789abcdef0123456789abcdef01234567
+                entries:
+                  - name: a.go
+                    id: 0123456789abcdef0123456789abcdef01234567
+                    kind: file
+                    mode: "100644"
+                    path: src/a.go
+                    size: 23
+                id: 89abcdef0123456789abcdef0123456789abcdef
+                last_bounded: false
+                path: src
+                truncated: false
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "503":
+          $ref: '#/components/responses/Unavailable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+        - unavailable
+      x-launchway-idempotency: none
+      x-launchway-permission: git.read
+      x-launchway-safety: read
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories/{repository}/visibility:
     put:
@@ -13879,6 +14412,376 @@ components:
         next_cursor:
           description: The cursor of the next page, absent on the last one.
           type: string
+    GitBlame:
+      description: The blame of a range of lines of a file.
+      required:
+        - commit
+        - path
+        - total
+        - from
+        - to
+        - lines
+        - commits
+      type: object
+      additionalProperties: false
+      properties:
+        commit:
+          description: The commit read.
+          type: string
+        commits:
+          description: The commits the lines point at.
+          type: array
+          items:
+            $ref: '#/components/schemas/GitBlameCommit'
+        from:
+          description: The first line given.
+          type: integer
+        lines:
+          description: The lines.
+          type: array
+          items:
+            $ref: '#/components/schemas/GitBlameLine'
+        path:
+          description: The path.
+          type: string
+        to:
+          description: The last line given.
+          type: integer
+        total:
+          description: The lines in the file.
+          type: integer
+    GitBlameCommit:
+      description: A commit the lines of a blame point at.
+      required:
+        - id
+        - author
+        - at
+        - subject
+        - path
+      type: object
+      additionalProperties: false
+      properties:
+        at:
+          description: When it was authored.
+          type: string
+          format: date-time
+        author:
+          description: The name of the author.
+          type: string
+        id:
+          description: The commit id.
+          type: string
+        path:
+          description: The path of the file in that commit.
+          type: string
+        previous:
+          description: The commit before this change.
+          type: string
+        subject:
+          description: The first line of its message.
+          type: string
+    GitBlameLine:
+      description: A line and the commit that last changed it.
+      required:
+        - n
+        - commit
+        - text
+        - origin
+      type: object
+      additionalProperties: false
+      properties:
+        commit:
+          description: The commit that last changed it.
+          type: string
+        n:
+          description: The line number at this commit.
+          type: integer
+        origin:
+          description: The line number in that commit.
+          type: integer
+        text:
+          description: The text of the line.
+          type: string
+    GitBlob:
+      description: A file at a commit.
+      required:
+        - commit
+        - path
+        - id
+        - mode
+        - kind
+        - size
+        - binary
+        - truncated
+      type: object
+      additionalProperties: false
+      properties:
+        binary:
+          description: Whether the file is not text.
+          type: boolean
+        commit:
+          description: The commit read.
+          type: string
+        content:
+          description: The content.
+          type: string
+        encoding:
+          description: How content is written.
+          type: string
+          enum:
+            - utf8
+            - base64
+        id:
+          description: The object id.
+          type: string
+        kind:
+          description: What it is.
+          type: string
+          enum:
+            - file
+            - symlink
+            - submodule
+        mode:
+          description: The Git mode.
+          type: string
+        path:
+          description: The path.
+          type: string
+        size:
+          description: The size in bytes.
+          type: integer
+          format: int64
+        truncated:
+          description: True when the content stops at the bound or is absent because of it.
+          type: boolean
+    GitCommit:
+      description: One commit with its message and the files it changed.
+      required:
+        - id
+        - subject
+        - author
+        - authored_at
+        - committer
+        - committed_at
+        - parents
+        - message
+        - signature
+        - files
+        - files_truncated
+        - additions
+        - deletions
+      type: object
+      additionalProperties: false
+      properties:
+        additions:
+          description: Lines added in the files listed.
+          type: integer
+        author:
+          description: The name of the author.
+          type: string
+        authored_at:
+          description: When it was authored.
+          type: string
+          format: date-time
+        committed_at:
+          description: When it was committed.
+          type: string
+          format: date-time
+        committer:
+          description: The name of the committer.
+          type: string
+        deletions:
+          description: Lines removed in the files listed.
+          type: integer
+        files:
+          description: The files changed against the first parent.
+          type: array
+          items:
+            $ref: '#/components/schemas/GitFileChange'
+        files_truncated:
+          description: True when there are more files than are listed.
+          type: boolean
+        id:
+          description: The commit id.
+          type: string
+        message:
+          description: The whole message.
+          type: string
+        parents:
+          description: The ids of the parents.
+          type: array
+          items:
+            type: string
+        signature:
+          $ref: '#/components/schemas/GitSignature'
+        subject:
+          description: The first line of the message.
+          type: string
+    GitCommitEntry:
+      description: A commit of a log.
+      required:
+        - id
+        - subject
+        - author
+        - authored_at
+        - committer
+        - committed_at
+        - parents
+      type: object
+      additionalProperties: false
+      properties:
+        author:
+          description: The name of the author.
+          type: string
+        authored_at:
+          description: When it was authored.
+          type: string
+          format: date-time
+        committed_at:
+          description: When it was committed.
+          type: string
+          format: date-time
+        committer:
+          description: The name of the committer.
+          type: string
+        id:
+          description: The commit id.
+          type: string
+        parents:
+          description: The ids of the parents, the first parent first.
+          type: array
+          items:
+            type: string
+        subject:
+          description: The first line of the message.
+          type: string
+    GitCommitPage:
+      description: A page of a log.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The commits of the page.
+          type: array
+          items:
+            $ref: '#/components/schemas/GitCommitEntry'
+        next_cursor:
+          description: The cursor of the next page; left out on the last.
+          type: string
+          maxLength: 1024
+    GitCommitSummary:
+      description: A commit as a list shows it.
+      required:
+        - id
+        - subject
+        - author
+        - authored_at
+      type: object
+      additionalProperties: false
+      properties:
+        author:
+          description: The name of the author.
+          type: string
+        authored_at:
+          description: When it was authored.
+          type: string
+          format: date-time
+        id:
+          description: The commit id.
+          type: string
+        subject:
+          description: The first line of the message.
+          type: string
+    GitCompare:
+      description: The difference between two refs.
+      required:
+        - base
+        - head
+        - ahead
+        - behind
+        - counts_bounded
+        - commits
+        - commits_truncated
+        - files
+        - files_truncated
+        - additions
+        - deletions
+      type: object
+      additionalProperties: false
+      properties:
+        additions:
+          description: Lines added in the files listed.
+          type: integer
+        ahead:
+          description: Commits the head has that the base lacks.
+          type: integer
+        base:
+          description: The commit of the base.
+          type: string
+        behind:
+          description: Commits the base has that the head lacks.
+          type: integer
+        commits:
+          description: The commits of the head that the base lacks, newest first.
+          type: array
+          items:
+            $ref: '#/components/schemas/GitCommitEntry'
+        commits_truncated:
+          description: True when there are more commits than are listed.
+          type: boolean
+        counts_bounded:
+          description: True when the counts stopped at a bound and are at least these numbers.
+          type: boolean
+        deletions:
+          description: Lines removed in the files listed.
+          type: integer
+        files:
+          description: The files changed from the common commit to the head.
+          type: array
+          items:
+            $ref: '#/components/schemas/GitFileChange'
+        files_truncated:
+          description: True when there are more files than are listed.
+          type: boolean
+        head:
+          description: The commit of the head.
+          type: string
+        merge_base:
+          description: The commit they have in common; left out when there is none.
+          type: string
+        patch:
+          $ref: '#/components/schemas/GitPatch'
+    GitFileChange:
+      description: A file a commit or a comparison changed.
+      required:
+        - path
+        - status
+        - additions
+        - deletions
+        - binary
+      type: object
+      additionalProperties: false
+      properties:
+        additions:
+          description: Lines added; 0 for a binary file.
+          type: integer
+        binary:
+          description: Whether the file is binary.
+          type: boolean
+        deletions:
+          description: Lines removed; 0 for a binary file.
+          type: integer
+        old_path:
+          description: Where a renamed or copied file was.
+          type: string
+        path:
+          description: The path.
+          type: string
+        status:
+          description: A added, M modified, D deleted, R renamed, C copied, T type changed.
+          type: string
     GitMirror:
       description: A push mirror of a repository and the state of its copying.
       required:
@@ -14183,6 +15086,27 @@ components:
           type: string
           maxLength: 100
           minLength: 1
+    GitPatch:
+      description: The change to one file, as a patch.
+      required:
+        - path
+        - binary
+        - truncated
+      type: object
+      additionalProperties: false
+      properties:
+        binary:
+          description: True for a binary file, which has no patch.
+          type: boolean
+        path:
+          description: The path.
+          type: string
+        text:
+          description: The patch.
+          type: string
+        truncated:
+          description: True when the patch stops at the bound.
+          type: boolean
     GitPurge:
       description: The confirmation of a removal for good.
       required:
@@ -14210,6 +15134,65 @@ components:
         queued:
           description: True when the pass is queued; it has not run yet.
           type: boolean
+    GitRef:
+      description: A branch or a tag with the commit it ends at.
+      required:
+        - name
+        - kind
+        - is_default
+        - tip
+        - annotated
+        - ahead
+        - behind
+        - counts_bounded
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name without refs/heads/ or refs/tags/.
+          type: string
+        ahead:
+          description: Commits the branch has that the base lacks; -1 when not counted.
+          type: integer
+        annotated:
+          description: Whether a tag has a message of its own.
+          type: boolean
+        behind:
+          description: Commits the base has that the branch lacks; -1 when not counted.
+          type: integer
+        counts_bounded:
+          description: True when the counts stopped at a bound and are at least these numbers.
+          type: boolean
+        is_default:
+          description: Whether this is the default branch.
+          type: boolean
+        kind:
+          description: branch or tag.
+          type: string
+          enum:
+            - branch
+            - tag
+        tag_message:
+          description: The first line of the message of an annotated tag.
+          type: string
+        tip:
+          $ref: '#/components/schemas/GitCommitSummary'
+    GitRefPage:
+      description: A page of refs.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The refs of the page.
+          type: array
+          items:
+            $ref: '#/components/schemas/GitRef'
+        next_cursor:
+          description: The cursor of the next page; left out on the last.
+          type: string
+          maxLength: 1024
     GitReleaseOldName:
       description: The old name to release.
       required:
@@ -14380,6 +15363,19 @@ components:
           description: The cursor of the next page; left out on the last.
           type: string
           maxLength: 1024
+    GitSignature:
+      description: What a commit says of its signature. It is not checked.
+      required:
+        - present
+      type: object
+      additionalProperties: false
+      properties:
+        kind:
+          description: openpgp, ssh or x509 when present.
+          type: string
+        present:
+          description: Whether the commit carries a signature.
+          type: boolean
     GitTrashPage:
       description: A page of the trash.
       required:
@@ -14451,6 +15447,76 @@ components:
             - private
             - internal
             - public
+    GitTree:
+      description: A directory at a commit.
+      required:
+        - commit
+        - path
+        - id
+        - entries
+        - truncated
+        - last_bounded
+      type: object
+      additionalProperties: false
+      properties:
+        commit:
+          description: The commit read.
+          type: string
+        entries:
+          description: The entries, directories first.
+          type: array
+          items:
+            $ref: '#/components/schemas/GitTreeEntry'
+        id:
+          description: The tree id.
+          type: string
+        last_bounded:
+          description: True when the last commit of some entries was not found within the bound.
+          type: boolean
+        path:
+          description: The directory; empty for the root.
+          type: string
+        truncated:
+          description: True when the directory has more entries than are listed.
+          type: boolean
+    GitTreeEntry:
+      description: An entry of a directory.
+      required:
+        - name
+        - path
+        - kind
+        - mode
+        - id
+        - size
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name.
+          type: string
+        id:
+          description: The object id.
+          type: string
+        kind:
+          description: What the entry is.
+          type: string
+          enum:
+            - file
+            - dir
+            - symlink
+            - submodule
+        last_commit:
+          $ref: '#/components/schemas/GitCommitSummary'
+        mode:
+          description: The Git mode.
+          type: string
+        path:
+          description: The path from the root.
+          type: string
+        size:
+          description: The size of a file in bytes; 0 for the rest.
+          type: integer
+          format: int64
     Health:
       description: The answer of a health or readiness check.
       required:

@@ -141,7 +141,7 @@ type Flights struct {
 	units   *stations.Units
 	// blobs is the module's way to the bytes of its steps: nil on a server that gives none, and a step then keeps no log or artifact.
 	blobs byteStore
-	queue   jobEnqueuer
+	queue jobEnqueuer
 }
 
 // NewFlights makes the module's work on Flights from the records of its pipelines and the queue of Station work the kernel hands the
