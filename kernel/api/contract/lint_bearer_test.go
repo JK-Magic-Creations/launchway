@@ -136,7 +136,7 @@ var secretField = regexp.MustCompile(`(?i)(^|_)(code|secret|token|link|invitatio
 // holds one is marked x-launchway-issues-credential. harmless are the schemas with a property named like a secret that holds none,
 // each with why. A new schema with such a property is in neither, and the test names it: say which it is.
 var (
-	handsOut = []string{"CreatedOrganization", "CreatedToken", "InvitationLink", "RoleJoinCode", "StationJoinCode"}
+	handsOut = []string{"CreatedOrganization", "CreatedToken", "InvitationLink", "RoleJoinCode", "StationJoinCode", "GitMirrorPushHeld"}
 	harmless = map[string]string{
 		"AuditActor":           "an id of how an actor came in, not a way in",
 		"FlightStep":           "the exit code of a step",

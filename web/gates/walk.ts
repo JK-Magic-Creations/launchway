@@ -1,12 +1,12 @@
 // Every routed page in a browser, in the order of the checks of pagecheck.ts: composition, accessibility and layout. The pages of a
 // signed-in person and of the operator are drawn by a build with sample data, which stands in for the server's data on a development
 // instance; the entrances (sign in, set up, join, recover) are drawn by the build that ships, signed out. web-e2e runs this with the
-// committed baselines, or with WEB_BASELINES=update (see web/gates/e2e.ts) replaces them.
+// committed layouts, or with WEB_LAYOUTS=update (see web/gates/e2e.ts) replaces them.
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Browser } from "playwright-core";
-import { readBaseline, sampleApplication, writeBaseline } from "./baselines.ts";
+import { readLayout, sampleApplication, writeLayout } from "./layoutfiles.ts";
 import { bundle } from "./bundle.ts";
 import { scratch } from "./lib.ts";
 import {
@@ -34,13 +34,13 @@ async function checkPage(browser: Browser, origin: string, t: Target, mode: Mode
   const name = t.baseline ?? t.path;
   const now = await layouts(browser, origin, t, shots);
   if (mode.update) {
-    writeBaseline(name, now);
+    writeLayout(name, now);
     return found;
   }
-  return [...found, ...differences(name, readBaseline(name), now)];
+  return [...found, ...differences(name, readLayout(name), now)];
 }
 
-/** walkPages checks every routed page and returns what it found, or (in update mode) writes the baselines and returns the rest. */
+/** walkPages checks every routed page and returns what it found, or (in update mode) writes the layouts and returns the rest. */
 export async function walkPages(browser: Browser, mode: Mode): Promise<string[]> {
   mkdirSync(shots, { recursive: true });
   console.log(`web-e2e: pictures of the pages are saved in ${shots}`);

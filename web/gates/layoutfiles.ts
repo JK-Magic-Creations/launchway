@@ -1,5 +1,5 @@
-// The committed layout baselines (WD-80): one JSON file for each routed page under web/gates/baselines, and the one command that
-// replaces them after a change that was meant: `WEB_BASELINES=update sh scripts/web/gate.sh e2e` (it draws the pages, writes the files and runs nothing else).
+// The committed layouts (WD-80): one JSON file for each routed page under web/gates/layouts, and the one command that
+// replaces them after a change that was meant: `WEB_LAYOUTS=update sh scripts/web/gate.sh e2e` (it draws the pages, writes the files and runs nothing else).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { bundle } from "./bundle.ts";
@@ -9,7 +9,7 @@ import { serve } from "./serve.ts";
 
 type Running = Awaited<ReturnType<typeof serve>>;
 
-const dir = path.join(webRoot, "gates", "baselines");
+const dir = path.join(webRoot, "gates", "layouts");
 
 /** slugOf is the file name of a page's baseline: its name with the slashes, spaces and colons of its parameters made into hyphens; the shipped build's pages are named "shipped" and their path. */
 function slugOf(pagePath: string): string {
@@ -17,12 +17,12 @@ function slugOf(pagePath: string): string {
   return slug === "" ? "home" : slug;
 }
 
-export function readBaseline(pagePath: string): Baseline | undefined {
+export function readLayout(pagePath: string): Baseline | undefined {
   const file = path.join(dir, `${slugOf(pagePath)}.json`);
   return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Baseline) : undefined;
 }
 
-export function writeBaseline(pagePath: string, baseline: Baseline): void {
+export function writeLayout(pagePath: string, baseline: Baseline): void {
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${slugOf(pagePath)}.json`);
   writeFileSync(file, `${JSON.stringify(baseline, null, 1)}\n`);

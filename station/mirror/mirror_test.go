@@ -66,7 +66,7 @@ func fixtureToken() string { return strings.Join([]string{"lwj", "fixture", "of"
 
 func goodWork() string {
 	return `{"mirror":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80","repository":"payments","url":"https://github.com/example/payments.git",
-"credential":{"store":"vault","key":"mirrors/github"},"refs":["refs/heads/","refs/tags/"],"attempt":1,
+"credential_ref":{"store":"vault","key":"mirrors/github"},"refs":["refs/heads/","refs/tags/"],"attempt":1,
 "source_url":"https://git.example.com/acme/payments.git","source_token":"` + fixtureToken() + `"}`
 }
 
@@ -92,7 +92,7 @@ func TestAPushIsReadAndPushedAndReported(t *testing.T) {
 		t.Fatalf("the result: %+v, %v", res, err)
 	}
 	checkSources(t, cp)
-	if out["fence"] != float64(7) || out["outcome"] != "succeeded" || out["code"] != CodePushed {
+	if out["fence"] != float64(7) || out["outcome"] != "succeeded" || out["result"] != CodePushed {
 		t.Errorf("the report: %v", out)
 	}
 	if len(srv.held) != 1 || !strings.HasPrefix(srv.held[0], "/git/mirror-pushes/") {
@@ -123,7 +123,7 @@ func TestAFailedPushIsReportedWithACodeAndNoText(t *testing.T) {
 		if err != nil || res.Outcome != "failed" || res.Code != c.code {
 			t.Errorf("%s: %+v, %v, want code %s", name, res, err, c.code)
 		}
-		if out["outcome"] != "failed" || out["code"] != c.code || strings.Contains(string(srv.resultRaw), "secret words") {
+		if out["outcome"] != "failed" || out["result"] != c.code || strings.Contains(string(srv.resultRaw), "secret words") {
 			t.Errorf("%s: the report: %s", name, srv.resultRaw)
 		}
 		if (c.code == CodeNoSource || c.code == CodeUnsupported) && cp.calls != 0 {

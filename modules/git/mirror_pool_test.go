@@ -196,7 +196,7 @@ func TestAMirrorMayPushInsideANetworkOnlyOnPurposeAndWithAFreshPasskey(t *testin
 	expect(t, "create a repository", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
 	pool := uuid.NewString()
 	body := func(url string, internal bool) string {
-		return fmt.Sprintf(`{"url":%q,"credential":{"store":"vault","key":"k"},"pool":%q,"allow_internal":%v}`, url, pool, internal)
+		return fmt.Sprintf(`{"url":%q,"credential_ref":{"store":"vault","key":"k"},"pool":%q,"allow_internal":%v}`, url, pool, internal)
 	}
 	const inside = "https://git.corp.internal/o/r.git"
 	post := func(b string, h ...string) answer {
@@ -220,7 +220,7 @@ func TestNoChoiceAllowsLoopbackOrAMetadataServiceAndAPrivateAddressNeedsTheChoic
 	expect(t, "create a repository", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
 	pool := uuid.NewString()
 	post := func(url string, internal bool) answer {
-		body := fmt.Sprintf(`{"url":%q,"credential":{"store":"vault","key":"k"},"pool":%q,"allow_internal":%v}`, url, pool, internal)
+		body := fmt.Sprintf(`{"url":%q,"credential_ref":{"store":"vault","key":"k"},"pool":%q,"allow_internal":%v}`, url, pool, internal)
 		return w.call(t, "POST", "/repositories/payments/mirrors", body, "Idempotency-Key", key(), "X-Test-Fresh", "yes")
 	}
 	for _, refused := range []string{"https://localhost/o/r.git", "https://git.localhost/o/r.git", "https://metadata.google.internal/o/r.git", "https://metadata/o/r.git",
