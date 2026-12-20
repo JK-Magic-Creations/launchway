@@ -2,6 +2,7 @@ package inventory_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -21,8 +22,9 @@ func fillDisjoint(t *testing.T, w *world) inventory.Product {
 	t.Helper()
 	a, b := w.mustProduct(t, w.a, "Alpha"), w.mustProduct(t, w.a, "Beta")
 	words := []string{"xa", "xb", "xc"}
+	fillers := []string{"fa", "fb", "fc", "fd", "fe", "ff", "fg", "fh"} // the words every Project has besides these, as real Projects have many
 	fillWith(t, w, 80, 100, func(n, _ int) seeded {
-		s := seeded{product: &a.ID, terms: []string{words[n%3]}}
+		s := seeded{product: &a.ID, terms: append([]string{words[n%3]}, fillers...)}
 		if n%2 == 1 {
 			s.product, s.tags = &b.ID, []string{"web"}
 		}
@@ -30,7 +32,7 @@ func fillDisjoint(t *testing.T, w *world) inventory.Product {
 			s.product, s.tags = &a.ID, []string{"web"} // in the Product and with the tag
 		}
 		if n%1500 == 10 {
-			s.terms = words // all three words
+			s.terms = append(slices.Clone(words), fillers...) // all three words
 		}
 		return s
 	})
@@ -53,24 +55,10 @@ func intersect(lists ...[]string) []string {
 func TestAListWhoseFiltersShareFewProjectsLooksAtNoMoreThanItsBudget(t *testing.T) {
 	w := newWorld(t)
 	a := fillDisjoint(t, w)
-	org := w.a.Organization().ID()
 	const budget = 2000
-	// The entries of the index walked are at most the budget; a probe that misses reads nothing, and one that goes by the rows of the
-	// Project reads the one row each Project has in this fixture, so the words may read as many rows again. Without the budget the
-	// Product's walk reads all its four thousand entries and the words' walk twice its three thousand.
-	for name, c := range map[string]struct {
-		v    listByLiterals
-		most int64
-	}{
-		"a Product and a tag with few Projects in common": {listByLiterals{driver: "product", product: uuidArg(a.ID), tag: "web"}, budget},
-		"three words with few Projects in common":         {listByLiterals{driver: "term", term1: "xa", term2: "xb", term3: "xc"}, 2*budget + 20},
-	} {
-		plan := testlib.ExplainGenericBound(t, w.appURL, org.String(), scaleQueries, "listBy", listByArgs(org, c.v)...)
-		t.Logf("%-50s rows read %d, thrown away %d", name, plan.Read, plan.Discarded)
-		if plan.Read > c.most || len(plan.SeqScans) != 0 {
-			t.Errorf("%s reads %d rows (scans from beginning to end: %v), more than the %d the budget of %d allows", name, plan.Read, plan.SeqScans, c.most, budget)
-		}
-	}
+	// The entries of the index walked are at most the budget, and a probe that misses reads nothing, so the whole statement reads no
+	// more than the budget. Without it the Product's walk reads all its four thousand entries and the words' its three thousand.
+	explainsWithin(t, w, a, budget)
 	web, inA := w.walk(t, inventory.ProjectQuery{Tag: "web", Limit: 1001}), w.walk(t, inventory.ProjectQuery{Product: a.ID, Limit: 1001})
 	xa, xb, xc := w.walk(t, inventory.ProjectQuery{Q: "xa", Limit: 1001}), w.walk(t, inventory.ProjectQuery{Q: "xb", Limit: 1001}), w.walk(t, inventory.ProjectQuery{Q: "xc", Limit: 1001})
 	for name, c := range map[string]struct {
@@ -83,27 +71,7 @@ func TestAListWhoseFiltersShareFewProjectsLooksAtNoMoreThanItsBudget(t *testing.
 		if len(c.want) < 5 || len(inA) < 3000 || len(web) < 3000 {
 			t.Fatalf("%s: the fixture has %d matches of %d in the Product and %d with the tag", name, len(c.want), len(inA), len(web))
 		}
-		for _, setting := range []string{"", "300"} {
-			if setting != "" {
-				if err := w.cellSetting(t, w.a, inventory.SettingMaxScan, setting); err != nil {
-					t.Fatal(err)
-				}
-			}
-			for _, size := range []int{10, 3} {
-				q := c.query
-				q.Limit = size + 1
-				rows, partials := w.walkPages(t, w.a, q)
-				if got := paths(rows); !slices.Equal(got, c.want) {
-					t.Errorf("%s, budget %q, pages of %d: %d found, want %d: %v", name, setting, size, len(got), len(c.want), got)
-				}
-				if least := map[string]int{"": 1, "300": 5}[setting]; partials < least && (setting != "" || size == 10) {
-					t.Errorf("%s, budget %q, pages of %d: %d short pages, want at least %d: the budget cut nothing", name, setting, size, partials, least)
-				}
-			}
-		}
-		if err := w.cellSetting(t, w.a, inventory.SettingMaxScan, "2000"); err != nil {
-			t.Fatal(err)
-		}
+		followsCursors(t, w, name, c.query, c.want)
 		first, err := w.page(t, alice, w.a, inventory.ProjectQuery{Product: c.query.Product, Tag: c.query.Tag, Q: c.query.Q, Limit: 11})
 		if err != nil || len(first.Rows) >= 11 || len(first.Resume) != 2 {
 			t.Errorf("%s: the first page holds %d rows and resumes at %v (%v), want a short page that says where to go on", name, len(first.Rows), first.Resume, err)
@@ -131,7 +99,7 @@ func TestTheRouteGivesACursorWithAShortPageWhenTheBudgetRanOut(t *testing.T) {
 	// The Product and the tag each hold about a hundred and fifty Projects and share one, far into either: the first page looks at as
 	// many entries as the budget allows, finds none, and says where to go on.
 	empty := s.owner(t, "GET", "/projects?product="+a.ID.String()+"&tag=web&limit=5", "")
-	if empty.status != 200 || len(items(empty.body)) != 0 || empty.body["partial"] != true || field(empty.body, "next_cursor") == "" {
+	if empty.status != 200 || len(items(empty.body)) != 0 || !isPartial(empty.body) || field(empty.body, "next_cursor") == "" {
 		t.Fatalf("a page that found nothing in its budget: %d %v", empty.status, empty.body)
 	}
 	var found int
@@ -144,7 +112,7 @@ func TestTheRouteGivesACursorWithAShortPageWhenTheBudgetRanOut(t *testing.T) {
 		found += len(items(got.body))
 		next := field(got.body, "next_cursor")
 		if next == "" {
-			if got.body["partial"] != false {
+			if isPartial(got.body) {
 				t.Errorf("the last page says it is partial: %v", got.body)
 			}
 			break
@@ -168,12 +136,7 @@ func TestTheSweepQueuesAStoppedWordsJobAgainAndEndsWhenNothingIsPending(t *testi
 		t.Fatalf("the rename queued %d jobs and %d sweeps: %v", queue.size(), queue.sweeps, err)
 	}
 	queue.take() // the job fails past its attempts and is parked: nothing will run it
-	sweep := func() {
-		t.Helper()
-		if err := w.as(t, alice, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.r.SweepWords(ctx, u, nil) }); err != nil {
-			t.Fatal(err)
-		}
-	}
+	sweep := func() { w.sweep(t) }
 	sweep()
 	if queue.size() != 0 || queue.sweeps != 2 || !w.mustProductBySlug(t, product.Slug).WordsPending {
 		t.Errorf("a sweep of a job that made progress a moment ago: %d jobs, %d sweeps", queue.size(), queue.sweeps)
@@ -196,6 +159,35 @@ func TestTheSweepQueuesAStoppedWordsJobAgainAndEndsWhenNothingIsPending(t *testi
 	}
 }
 
+// holdOpen runs fn in a unit of the module that stays open until release is closed, and reports on started when fn is done (and the
+// unit still open) and on done when the unit has ended.
+func (w *world) holdOpen(t *testing.T, fn func(ctx context.Context, u *work.Unit) error) (started chan error, release chan struct{}, done chan error) {
+	t.Helper()
+	started, release, done = make(chan error, 1), make(chan struct{}), make(chan error, 1)
+	go func() {
+		done <- w.as(t, alice, w.a, false, func(ctx context.Context, u *work.Unit) error {
+			err := fn(ctx, u)
+			started <- err
+			if err != nil {
+				return err
+			}
+			<-release
+			return nil
+		})
+	}()
+	return started, release, done
+}
+
+// stillBlocked says whether the work that reports on done has not finished after a moment.
+func stillBlocked(done <-chan error) bool {
+	select {
+	case <-done:
+		return false
+	case <-time.After(700 * time.Millisecond):
+		return true
+	}
+}
+
 // A rename and a batch of the words job never interleave: a rename that comes while a batch runs waits for it, and a batch that comes
 // while a rename is uncommitted waits for the rename and then, finding the count of renames moved, does nothing.
 func TestARenameAndABatchOfTheWordsJobDoNotInterleave(t *testing.T) {
@@ -210,21 +202,21 @@ func TestARenameAndABatchOfTheWordsJobDoNotInterleave(t *testing.T) {
 	first := queue.take()
 
 	// A batch has read the name and not yet committed: the rename waits for it.
-	second := make(chan error, 1)
-	if err = w.as(t, alice, w.a, false, func(ctx context.Context, u *work.Unit) error {
-		if rerr := w.r.RewriteWords(ctx, u, first); rerr != nil {
-			return rerr
-		}
-		go func() {
-			_, cerr := w.changeProduct(t, w.a, renamed, inventory.ProductChange{Name: ptr("Beta Platform")})
-			second <- cerr
-		}()
-		return waitsFor(t, second, "a rename while a batch has not committed")
-	}); err != nil {
+	started, release, batch := w.holdOpen(t, func(ctx context.Context, u *work.Unit) error { return w.r.RewriteWords(ctx, u, first) })
+	if err = <-started; err != nil {
 		t.Fatal(err)
 	}
-	if err = <-second; err != nil {
-		t.Fatalf("the rename after the batch: %v", err)
+	second := make(chan error, 1)
+	go func() {
+		_, cerr := w.changeProduct(t, w.a, renamed, inventory.ProductChange{Name: ptr("Beta Platform")})
+		second <- cerr
+	}()
+	if !stillBlocked(second) {
+		t.Error("a rename went through while a batch had not committed")
+	}
+	close(release)
+	if err = errors.Join(<-batch, <-second); err != nil {
+		t.Fatalf("the batch and the rename after it: %v", err)
 	}
 	if queue.size() != 2 { // the batch that follows the first, and the job of the second rename
 		t.Fatalf("%d jobs queued", queue.size())
@@ -233,35 +225,27 @@ func TestARenameAndABatchOfTheWordsJobDoNotInterleave(t *testing.T) {
 	older := queue.take()
 
 	// A rename has not committed: a batch of the first rename's job waits for it, and then does nothing.
-	third := make(chan error, 1)
 	cur := w.mustProductBySlug(t, product.Slug)
-	if err = w.as(t, alice, w.a, false, func(ctx context.Context, u *work.Unit) error {
-		if _, uerr := w.r.UpdateProduct(ctx, u, cur.ID, cur.Version, inventory.ProductChange{Name: ptr("Gamma Platform")}); uerr != nil {
-			return uerr
-		}
-		go func() {
-			third <- w.as(t, alice, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.r.RewriteWords(ctx, u, older) })
-		}()
-		return waitsFor(t, third, "a batch while a rename has not committed")
-	}); err != nil {
+	started, release, rename := w.holdOpen(t, func(ctx context.Context, u *work.Unit) error {
+		_, uerr := w.r.UpdateProduct(ctx, u, cur.ID, cur.Version, inventory.ProductChange{Name: ptr("Gamma Platform")})
+		return uerr
+	})
+	if err = <-started; err != nil {
 		t.Fatal(err)
 	}
-	if err = <-third; err != nil {
-		t.Fatalf("the batch after the rename: %v", err)
+	third := make(chan error, 1)
+	go func() {
+		third <- w.as(t, alice, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.r.RewriteWords(ctx, u, older) })
+	}()
+	if !stillBlocked(third) {
+		t.Error("a batch ran while a rename had not committed")
+	}
+	close(release)
+	if err = errors.Join(<-rename, <-third); err != nil {
+		t.Fatalf("the rename and the batch after it: %v", err)
 	}
 	if got := len(w.walk(t, inventory.ProjectQuery{Q: "beta", Limit: 101})); got != 0 {
 		t.Errorf("a batch of an older rename wrote the words of the name that was replaced before it ran: %d Projects", got)
-	}
-}
-
-// waitsFor fails the test when the work that reports on done finishes while the caller still holds its transaction open.
-func waitsFor(t *testing.T, done <-chan error, what string) error {
-	t.Helper()
-	select {
-	case err := <-done:
-		return fmt.Errorf("%s did not wait: %v", what, err)
-	case <-time.After(700 * time.Millisecond):
-		return nil
 	}
 }
 
@@ -328,4 +312,32 @@ func TestTheSizeOfAnIdentifierFilterCountsOnlyProjects(t *testing.T) {
 func withLimit(q inventory.ProjectQuery, n int) inventory.ProjectQuery {
 	q.Limit = n
 	return q
+}
+
+// isPartial is the partial of a page of the answer.
+func isPartial(body map[string]any) bool {
+	partial, _ := body["partial"].(bool)
+	return partial
+}
+
+// explainsWithin holds the statement of the lists to the budget for the two lists whose filters meet in almost nothing. The index the
+// walk goes by is read for exactly the budget; a probe that misses reads nothing, and a probe that finds the Project (one that
+// matches, which the page returns) reads that one row, so the most the statement reads is the budget and one row for each match and
+// each other word: the page asked for is a hundred rows and a Project has two other words to find.
+func explainsWithin(t *testing.T, w *world, a inventory.Product, budget int64) {
+	t.Helper()
+	org := w.a.Organization().ID()
+	for name, c := range map[string]struct {
+		v    listByLiterals
+		most int64
+	}{
+		"a Product and a tag with few Projects in common": {listByLiterals{driver: "product", product: uuidArg(a.ID), tag: "web"}, budget},
+		"three words with few Projects in common":         {listByLiterals{driver: "term", term1: "xa", term2: "xb", term3: "xc"}, budget + 2*100},
+	} {
+		plan := testlib.ExplainGenericBound(t, w.appURL, org.String(), scaleQueries, "listBy", listByArgs(org, c.v)...)
+		t.Logf("%-50s rows read %d, thrown away %d", name, plan.Read, plan.Discarded)
+		if plan.Read > c.most || len(plan.SeqScans) != 0 {
+			t.Errorf("%s reads %d rows (scans from beginning to end: %v), more than the %d the budget of %d allows", name, plan.Read, plan.SeqScans, c.most, budget)
+		}
+	}
 }
