@@ -1,0 +1,1213 @@
+tags:
+- name: inventory
+  description: Inventory. The Products of an Organization, the facts kept of its Projects, the stars of its members and the searchable list of Projects.
+x-launchway-permissions:
+  inventory.read:
+    description: Lets a member see the Organization's Products and the facts of its Projects, and star Projects for themselves.
+    held: organization
+    roles:
+    - viewer
+    - reporter
+    - developer
+    - maintainer
+    - owner
+    - auditor
+  inventory.manage:
+    description: Lets a member make, change and archive the Organization's Products and change the facts of its Projects.
+    held: organization
+    roles:
+    - maintainer
+    - owner
+paths:
+  /v1/organizations/{organization}/inventory/products:
+    get:
+      operationId: inventoryListProducts
+      summary: List the Products of an Organization
+      description: Returns a page of the Products of the Organization in the order of their short names, with a cursor for the next page. Archived Products are listed unless a state is asked for.
+      tags:
+      - inventory
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: inventory.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes:
+      - invalid_cursor
+      - not_found
+      - unprocessable
+      x-launchway-list:
+        sorts:
+        - slug
+        default-sort: slug
+        default-limit: 50
+        max-limit: 100
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/Cursor'
+      - name: limit
+        in: query
+        required: false
+        description: The most items a page holds.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      - name: sort
+        in: query
+        required: false
+        description: The order of the list.
+        schema:
+          type: string
+          enum:
+          - slug
+      - name: state
+        in: query
+        required: false
+        description: Only the Products in this state; left out, every Product.
+        schema:
+          type: string
+          enum:
+          - active
+          - archived
+      responses:
+        "200":
+          description: A page of Products.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProductPage'
+              example:
+                items:
+                - id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90"
+                  name: Payments
+                  slug: payments
+                  description: Everything that takes a customer's money.
+                  owner: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61"
+                  importance: critical
+                  source: manual
+                  archived: false
+                  created_at: "2026-01-02T03:04:05Z"
+                  updated_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+    post:
+      operationId: inventoryCreateProduct
+      summary: Make a Product
+      description: Makes a Product in the Organization. The short name is made from the name when none is given, and is unique in the Organization. The owner is the person who makes it when none is named. Send an Idempotency-Key to make a retry safe.
+      tags:
+      - inventory
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: inventory.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records:
+      - inventory.product_created
+      x-launchway-error-codes:
+      - already_exists
+      - unprocessable
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryProductNew'
+            example:
+              name: Payments
+              description: Everything that takes a customer's money.
+              importance: critical
+      responses:
+        "201":
+          description: The Product was made.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProduct'
+              example:
+                id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90"
+                name: Payments
+                slug: payments
+                description: Everything that takes a customer's money.
+                owner: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61"
+                importance: critical
+                source: manual
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+  /v1/organizations/{organization}/inventory/products/{product}:
+    get:
+      operationId: inventoryGetProduct
+      summary: Read a Product
+      description: Returns a Product of the Organization found by its short name. The answer carries an ETag, the version to send in If-Match to change it.
+      tags:
+      - inventory
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: inventory.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes:
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - name: product
+        in: path
+        required: true
+        description: The short name of the Product.
+        schema:
+          type: string
+          maxLength: 60
+          pattern: ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$
+      responses:
+        "200":
+          description: The Product.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProduct'
+              example:
+                id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90"
+                name: Payments
+                slug: payments
+                description: Everything that takes a customer's money.
+                owner: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61"
+                importance: critical
+                source: manual
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+        "404":
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: inventoryUpdateProduct
+      summary: Change a Product
+      description: Changes the name, description, owner or importance of a Product when If-Match holds the ETag of the version that was read. An empty owner or importance clears it. The ledger names the fields that changed, never their values; a change to the values a Product has changes nothing.
+      tags:
+      - inventory
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: inventory.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-safety: change
+      x-launchway-records:
+      - inventory.product_changed
+      x-launchway-error-codes:
+      - conflict
+      - unprocessable
+      - precondition_failed
+      - precondition_required
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - name: product
+        in: path
+        required: true
+        description: The short name of the Product.
+        schema:
+          type: string
+          maxLength: 60
+          pattern: ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$
+      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryProductChange'
+            example:
+              importance: high
+      responses:
+        "200":
+          description: The Product as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProduct'
+              example:
+                id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90"
+                name: Payments
+                slug: payments
+                description: Everything that takes a customer's money.
+                owner: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61"
+                importance: critical
+                source: manual
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+  /v1/organizations/{organization}/inventory/products/{product}/archive:
+    post:
+      operationId: inventoryArchiveProduct
+      summary: Archive a Product
+      description: Archives a Product when If-Match holds the ETag of the version that was read. An archived Product keeps its record and its Projects and takes no more Projects.
+      tags:
+      - inventory
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: inventory.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-safety: change
+      x-launchway-records:
+      - inventory.product_archived
+      x-launchway-error-codes:
+      - conflict
+      - unprocessable
+      - precondition_failed
+      - precondition_required
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - name: product
+        in: path
+        required: true
+        description: The short name of the Product.
+        schema:
+          type: string
+          maxLength: 60
+          pattern: ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$
+      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryEmpty'
+            example: {}
+      responses:
+        "200":
+          description: The Product as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProduct'
+              example:
+                id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90"
+                name: Payments
+                slug: payments
+                description: Everything that takes a customer's money.
+                owner: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61"
+                importance: critical
+                source: manual
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+  /v1/organizations/{organization}/inventory/products/{product}/unarchive:
+    post:
+      operationId: inventoryUnarchiveProduct
+      summary: Take a Product out of the archive a Product
+      description: Takes out of the archive a Product when If-Match holds the ETag of the version that was read. An archived Product keeps its record and its Projects and takes no more Projects.
+      tags:
+      - inventory
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: inventory.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-safety: change
+      x-launchway-records:
+      - inventory.product_unarchived
+      x-launchway-error-codes:
+      - conflict
+      - unprocessable
+      - precondition_failed
+      - precondition_required
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - name: product
+        in: path
+        required: true
+        description: The short name of the Product.
+        schema:
+          type: string
+          maxLength: 60
+          pattern: ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$
+      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryEmpty'
+            example: {}
+      responses:
+        "200":
+          description: The Product as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProduct'
+              example:
+                id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90"
+                name: Payments
+                slug: payments
+                description: Everything that takes a customer's money.
+                owner: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61"
+                importance: critical
+                source: manual
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+  /v1/organizations/{organization}/inventory/projects:
+    get:
+      operationId: inventoryListProjects
+      summary: List the Projects of an Organization
+      description: "Returns a page of the Projects of the Organization in the order of their paths, with the facts the inventory keeps of each, grouped by nothing: a Project with no Product shows none. The default Project is listed as the place where nothing has a Project yet. Filters narrow the list; a filter or a search that selects more Projects than the Organization's limit is refused so it can be narrowed."
+      tags:
+      - inventory
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: inventory.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes:
+      - invalid_cursor
+      - not_found
+      - unprocessable
+      - forbidden
+      x-launchway-list:
+        sorts:
+        - path
+        default-sort: path
+        default-limit: 50
+        max-limit: 200
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/Cursor'
+      - name: limit
+        in: query
+        required: false
+        description: The most items a page holds.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      - name: sort
+        in: query
+        required: false
+        description: The order of the list.
+        schema:
+          type: string
+          enum:
+          - path
+      - name: q
+        in: query
+        required: false
+        description: A text to find in the path of a Project, its description, its support group, its tags and the name of its Product.
+        schema:
+          type: string
+          maxLength: 100
+      - name: product
+        in: query
+        required: false
+        description: Only the Projects that are part of this Product, by its id.
+        schema:
+          type: string
+          format: uuid
+          maxLength: 36
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+      - name: owner
+        in: query
+        required: false
+        description: Only the Projects this member owns, by the member's id.
+        schema:
+          type: string
+          format: uuid
+          maxLength: 36
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+      - name: mine
+        in: query
+        required: false
+        description: Only the Projects the caller owns.
+        schema:
+          type: boolean
+      - name: tag
+        in: query
+        required: false
+        description: Only the Projects with this tag.
+        schema:
+          type: string
+          maxLength: 40
+          pattern: ^[a-z0-9][a-z0-9._-]{0,39}$
+      - name: starred
+        in: query
+        required: false
+        description: Only the Projects the caller starred.
+        schema:
+          type: boolean
+      - name: state
+        in: query
+        required: false
+        description: "Which Projects: active (the default), archived or all."
+        schema:
+          type: string
+          enum:
+          - active
+          - archived
+          - all
+      responses:
+        "200":
+          description: A page of Projects.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProjectPage'
+              example:
+                items:
+                - id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80"
+                  name: checkout
+                  display_name: checkout
+                  path: payments/checkout
+                  default: false
+                  state: active
+                  frozen: false
+                  description: The checkout service.
+                  owner: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61"
+                  support_group: payments-support
+                  importance: high
+                  product:
+                    id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90"
+                    name: Payments
+                    slug: payments
+                  tags:
+                  - pci
+                  - web
+                  links:
+                  - label: Runbook
+                    url: "https://docs.example.com/checkout"
+                  starred: true
+                  source: manual
+                  created_at: "2026-01-02T03:04:05Z"
+                  updated_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+  /v1/organizations/{organization}/inventory/projects/{project}:
+    get:
+      operationId: inventoryGetProject
+      summary: Read the facts of a Project
+      description: Returns a Project with the facts the inventory keeps of it. The answer carries an ETag, the version to send in If-Match to change the facts; a Project nobody described has empty facts and its own ETag.
+      tags:
+      - inventory
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: inventory.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes:
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/Organization'
+      - name: project
+        in: path
+        required: true
+        description: The id of the Project.
+        schema:
+          type: string
+          format: uuid
+          maxLength: 36
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+      responses:
+        "200":
+          description: The Project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProject'
+              example:
+                id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80"
+                name: checkout
+                display_name: checkout
+                path: payments/checkout
+                default: false
+                state: active
+                frozen: false
+                description: The checkout service.
+                owner: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61"
+                support_group: payments-support
+                importance: high
+                product:
+                  id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90"
+                  name: Payments
+                  slug: payments
+                tags:
+                - pci
+                - web
+                links:
+                - label: Runbook
+                  url: "https://docs.example.com/checkout"
+                starred: true
+                source: manual
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+        "404":
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: inventoryUpdateProject
+      summary: Change the facts of a Project
+      description: Changes the description, owner, support group, importance, Product, tags or links of a Project when If-Match holds the ETag of the version that was read. Tags and links replace the whole list. A person who describes a Project that has no owner and names none becomes its owner. The ledger names the fields that changed, never their values. An archived Project is not changed.
+      tags:
+      - inventory
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: inventory.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-safety: change
+      x-launchway-records:
+      - inventory.project_updated
+      x-launchway-error-codes:
+      - conflict
+      - unprocessable
+      - precondition_failed
+      - precondition_required
+      - organization_suspended
+      - idempotency_key_reuse
+      - not_found
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - name: project
+        in: path
+        required: true
+        description: The id of the Project.
+        schema:
+          type: string
+          format: uuid
+          maxLength: 36
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryProjectChange'
+            example:
+              support_group: payments-support
+              tags:
+              - pci
+              - web
+      responses:
+        "200":
+          description: The Project as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProject'
+              example:
+                id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80"
+                name: checkout
+                display_name: checkout
+                path: payments/checkout
+                default: false
+                state: active
+                frozen: false
+                description: The checkout service.
+                owner: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61"
+                support_group: payments-support
+                importance: high
+                product:
+                  id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90"
+                  name: Payments
+                  slug: payments
+                tags:
+                - pci
+                - web
+                links:
+                - label: Runbook
+                  url: "https://docs.example.com/checkout"
+                starred: true
+                source: manual
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+  /v1/organizations/{organization}/inventory/projects/{project}/star:
+    put:
+      operationId: inventoryStarProject
+      summary: Star a Project
+      description: Stars a Project for the caller, who must be a person; a star is the caller's own bookmark. A Project that is starred already stays so and nothing is recorded again. A person may star as many Projects as the Organization's setting allows.
+      tags:
+      - inventory
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: inventory.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records:
+      - inventory.project_starred
+      x-launchway-error-codes:
+      - unprocessable
+      - organization_suspended
+      - not_found
+      - forbidden
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - name: project
+        in: path
+        required: true
+        description: The id of the Project.
+        schema:
+          type: string
+          format: uuid
+          maxLength: 36
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryEmpty'
+            example: {}
+      responses:
+        "200":
+          description: The Project as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProject'
+              example:
+                id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80"
+                name: checkout
+                display_name: checkout
+                path: payments/checkout
+                default: false
+                state: active
+                frozen: false
+                description: The checkout service.
+                owner: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61"
+                support_group: payments-support
+                importance: high
+                product:
+                  id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90"
+                  name: Payments
+                  slug: payments
+                tags:
+                - pci
+                - web
+                links:
+                - label: Runbook
+                  url: "https://docs.example.com/checkout"
+                starred: true
+                source: manual
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+    delete:
+      operationId: inventoryUnstarProject
+      summary: Take the star off a Project
+      description: Takes the caller's star off a Project. A Project that is not starred stays so and nothing is recorded.
+      tags:
+      - inventory
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: inventory.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records:
+      - inventory.project_unstarred
+      x-launchway-error-codes:
+      - organization_suspended
+      - not_found
+      - forbidden
+      parameters:
+      - $ref: '#/components/parameters/CSRFWithSession'
+      - $ref: '#/components/parameters/Organization'
+      - name: project
+        in: path
+        required: true
+        description: The id of the Project.
+        schema:
+          type: string
+          format: uuid
+          maxLength: 36
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+      responses:
+        "200":
+          description: The Project as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProject'
+              example:
+                id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80"
+                name: checkout
+                display_name: checkout
+                path: payments/checkout
+                default: false
+                state: active
+                frozen: false
+                description: The checkout service.
+                owner: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61"
+                support_group: payments-support
+                importance: high
+                product:
+                  id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90"
+                  name: Payments
+                  slug: payments
+                tags:
+                - pci
+                - web
+                links:
+                - label: Runbook
+                  url: "https://docs.example.com/checkout"
+                starred: true
+                source: manual
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+components:
+  schemas:
+    InventoryEmpty:
+      type: object
+      description: An empty body; the operation takes no fields.
+      additionalProperties: false
+      properties: {}
+    InventoryProduct:
+      type: object
+      description: A Product of the Organization.
+      additionalProperties: false
+      required:
+      - id
+      - name
+      - slug
+      - description
+      - source
+      - archived
+      - created_at
+      - updated_at
+      properties:
+        id:
+          type: string
+          description: The id of the Product; it never changes.
+          format: uuid
+        name:
+          type: string
+          description: The name of the Product.
+        slug:
+          type: string
+          description: The short name the Product is found by.
+        description:
+          type: string
+          description: What the Product is for.
+        owner:
+          type: string
+          description: The id of the member accountable for the Product for the business; absent when none is named.
+          format: uuid
+        importance:
+          type: string
+          enum:
+          - critical
+          - high
+          - medium
+          - low
+          description: How important it is.
+        source:
+          type: string
+          description: "Who wrote it: manual for a person, default for the platform, external for a connected system."
+          enum:
+          - manual
+          - default
+          - external
+        archived:
+          type: boolean
+          description: Whether the Product is archived.
+        created_at:
+          type: string
+          description: When the Product was made.
+          format: date-time
+        updated_at:
+          type: string
+          description: When the Product was last changed.
+          format: date-time
+    InventoryProductPage:
+      type: object
+      description: A page of Products.
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          description: The Products of the page.
+          items:
+            $ref: '#/components/schemas/InventoryProduct'
+        next_cursor:
+          type: string
+          description: The cursor of the next page; absent on the last page.
+    InventoryProductNew:
+      type: object
+      description: What a Product is made with.
+      additionalProperties: false
+      required:
+      - name
+      properties:
+        name:
+          type: string
+          description: The name.
+          minLength: 1
+          maxLength: 100
+        slug:
+          type: string
+          description: The short name, lower-case letters, digits and dashes; made from the name when not given.
+          minLength: 1
+          maxLength: 60
+          pattern: ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$
+        description:
+          type: string
+          description: What the Product is for.
+          maxLength: 1000
+        owner:
+          type: string
+          description: The id of the member accountable for the Product; the person who makes it when not given.
+          format: uuid
+          maxLength: 36
+        importance:
+          type: string
+          enum:
+          - critical
+          - high
+          - medium
+          - low
+          description: How important it is.
+    InventoryProductChange:
+      type: object
+      description: The changes to make; a field left out is not changed.
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          description: The new name.
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          description: The new description.
+          maxLength: 1000
+        owner:
+          type: string
+          description: The id of the new owner; an empty text clears it.
+          maxLength: 36
+        importance:
+          type: string
+          description: The new importance; an empty text clears it.
+          enum:
+          - ''
+          - critical
+          - high
+          - medium
+          - low
+    InventoryLink:
+      type: object
+      description: A link of a Project.
+      additionalProperties: false
+      required:
+      - label
+      - url
+      properties:
+        label:
+          type: string
+          description: What the link is.
+          minLength: 1
+          maxLength: 80
+        url:
+          type: string
+          description: The http or https address.
+          minLength: 1
+          maxLength: 500
+    InventoryProductRef:
+      type: object
+      description: The Product a Project is part of.
+      additionalProperties: false
+      required:
+      - id
+      - name
+      - slug
+      properties:
+        id:
+          type: string
+          description: The id of the Product.
+          format: uuid
+        name:
+          type: string
+          description: The name of the Product.
+        slug:
+          type: string
+          description: The short name of the Product.
+    InventoryProject:
+      type: object
+      description: A Project of the Organization with the facts the inventory keeps of it.
+      additionalProperties: false
+      required:
+      - id
+      - name
+      - display_name
+      - path
+      - default
+      - state
+      - frozen
+      - description
+      - tags
+      - links
+      - starred
+      - source
+      - created_at
+      - updated_at
+      properties:
+        id:
+          type: string
+          description: The id of the Project.
+          format: uuid
+        name:
+          type: string
+          description: The name of the Project, the last part of its path.
+        display_name:
+          type: string
+          description: The name to show; the default Project is shown as the place where nothing has a Project yet.
+        path:
+          type: string
+          description: The path of the Project.
+        default:
+          type: boolean
+          description: Whether this is the Organization's default Project.
+        state:
+          type: string
+          description: The state of the Project of its own.
+          enum:
+          - active
+          - archived
+        frozen:
+          type: boolean
+          description: Whether the Project, or one above it, is archived.
+        description:
+          type: string
+          description: What the Project is for.
+        owner:
+          type: string
+          description: The id of the member accountable for the Project; absent when none is named.
+          format: uuid
+        support_group:
+          type: string
+          description: The group that supports the Project; absent when none is named.
+        importance:
+          type: string
+          enum:
+          - critical
+          - high
+          - medium
+          - low
+          description: How important it is.
+        product:
+          $ref: '#/components/schemas/InventoryProductRef'
+        tags:
+          type: array
+          description: The tags of the Project.
+          items:
+            type: string
+            description: A tag.
+        links:
+          type: array
+          description: The links of the Project.
+          items:
+            $ref: '#/components/schemas/InventoryLink'
+        starred:
+          type: boolean
+          description: Whether the caller starred the Project.
+        source:
+          type: string
+          description: "Who wrote the facts: manual for a person, default for the platform, external for a connected system, none when nobody described the Project."
+          enum:
+          - manual
+          - default
+          - external
+          - none
+        created_at:
+          type: string
+          description: When the Project was made.
+          format: date-time
+        updated_at:
+          type: string
+          description: When the Project was last changed.
+          format: date-time
+    InventoryProjectPage:
+      type: object
+      description: A page of Projects.
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          description: The Projects of the page.
+          items:
+            $ref: '#/components/schemas/InventoryProject'
+        next_cursor:
+          type: string
+          description: The cursor of the next page; absent on the last page.
+    InventoryProjectChange:
+      type: object
+      description: The changes to make; a field left out is not changed.
+      additionalProperties: false
+      properties:
+        description:
+          type: string
+          description: The new description.
+          maxLength: 1000
+        owner:
+          type: string
+          description: The id of the new owner; an empty text clears it.
+          maxLength: 36
+        support_group:
+          type: string
+          description: The new support group; an empty text clears it.
+          maxLength: 100
+        importance:
+          type: string
+          description: The new importance; an empty text clears it.
+          enum:
+          - ''
+          - critical
+          - high
+          - medium
+          - low
+        product:
+          type: string
+          description: The id of the Product the Project is part of; an empty text takes it out of its Product.
+          maxLength: 36
+        tags:
+          type: array
+          description: The whole list of tags.
+          maxItems: 100
+          items:
+            type: string
+            description: A tag.
+            maxLength: 40
+        links:
+          type: array
+          description: The whole list of links.
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/InventoryLink'

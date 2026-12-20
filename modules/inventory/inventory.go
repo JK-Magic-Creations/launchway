@@ -1,0 +1,117 @@
+package inventory
+
+import (
+	"context"
+	"embed"
+	"errors"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/inventory/inventorydb"
+)
+
+//go:embed contract.yaml
+var contractYAML []byte
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+// Name is the module's name: its migration source, its database schema and the prefix of its kinds.
+const Name = "inventory"
+
+// eraseBatch is how many rows of each table one call of the module's erasure removes: the size of a statement, not a limit of anyone's.
+const eraseBatch = 500
+
+// ComponentKind is the kind of resource the module declares for the components a person adds by hand to a Project (a service or a
+// database the Project depends on that no module hosts). The module declares it so that it is given the register of Projects, which
+// it reads to list them; nothing is placed under it yet.
+const ComponentKind = "component"
+
+// Module is the inventory module: hand it to the server's set of modules (module.Load).
+type Module struct{}
+
+// Manifest says what the module brings: its tables, its part of the contract, its kinds of entry, its settings and its part in the
+// deletion of an Organization.
+func (Module) Manifest() module.Manifest {
+	limit := func(name, explain, def string, most int) module.Setting {
+		return module.Setting{Name: name, Explain: explain, Class: blob.ClassOperational, Type: module.SettingInt, Default: def, Min: 1, Max: int64(most), Organization: true}
+	}
+	return module.Manifest{
+		Name:       Name,
+		Explain:    "Keeps the upper record of what an Organization runs: its Products, the facts of each Project, the stars of its members and the searchable list of Projects.",
+		Migrations: &module.Migrations{FS: migrations},
+		Contract:   contractYAML,
+		Records:    kinds(),
+		Resources: []projects.KindDecl{{Name: ComponentKind,
+			Explain: "A component a person adds by hand to a Project: a service or a database the Project depends on that no module hosts."}},
+		Settings: []module.Setting{
+			limit(SettingMaxProducts, "How many Products an Organization may hold, archived ones included.", "1000", 100000),
+			limit(SettingMaxStars, "How many Projects one member may star.", "500", 10000),
+			limit(SettingMatchLimit, "The most Projects a filter or a search of the list may select before the list is cut to a page; a search that finds more is refused so it can be narrowed.", "10000", 100000),
+			limit(SettingMaxTags, "How many tags a Project may have.", "20", 100),
+			limit(SettingMaxLinks, "How many links a Project may have.", "10", 100),
+		},
+		Participant: participant{},
+	}
+}
+
+// Start binds a handler to every operation of the contract. The module needs the register of Projects, which the kernel gives a
+// module that declares a kind of resource.
+func (Module) Start(_ context.Context, kit *module.Kit) error {
+	if kit.Projects() == nil {
+		return errors.New("inventory: the kernel gave no register of Projects")
+	}
+	h := &handlers{Records: New(kit.Settings(), kit.Projects())}
+	r := kit.API()
+	return errors.Join(
+		api.HandleOrg(r, "inventoryListProducts", h.listProducts),
+		api.HandleOrg(r, "inventoryCreateProduct", h.createProduct),
+		api.HandleOrg(r, "inventoryGetProduct", h.getProduct),
+		api.HandleOrg(r, "inventoryUpdateProduct", h.updateProduct),
+		api.HandleOrg(r, "inventoryArchiveProduct", h.archiveProduct),
+		api.HandleOrg(r, "inventoryUnarchiveProduct", h.unarchiveProduct),
+		api.HandleOrg(r, "inventoryListProjects", h.listProjects),
+		api.HandleOrg(r, "inventoryGetProject", h.getProject),
+		api.HandleOrg(r, "inventoryUpdateProject", h.updateProject),
+		api.HandleOrg(r, "inventoryStarProject", h.starProject),
+		api.HandleOrg(r, "inventoryUnstarProject", h.unstarProject),
+	)
+}
+
+// participant is the module's part in the deletion of an Organization: it never refuses, and erases every table's rows a batch at
+// a time, the tables that name another before the table they name.
+type participant struct{}
+
+func (participant) Refuse(context.Context, *work.Unit) error { return nil }
+
+func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err error) {
+	err = e.Do(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		q, org := inventorydb.New(tx), e.Organization()
+		for _, erase := range []func() (int64, error){
+			func() (int64, error) {
+				return q.EraseStars(ctx, inventorydb.EraseStarsParams{OrgID: org, Batch: eraseBatch})
+			},
+			func() (int64, error) {
+				return q.EraseTags(ctx, inventorydb.EraseTagsParams{OrgID: org, Batch: eraseBatch})
+			},
+			func() (int64, error) {
+				return q.EraseFacts(ctx, inventorydb.EraseFactsParams{OrgID: org, Batch: eraseBatch})
+			},
+			func() (int64, error) {
+				return q.EraseProducts(ctx, inventorydb.EraseProductsParams{OrgID: org, Batch: eraseBatch})
+			},
+		} {
+			n, eraseErr := erase()
+			if eraseErr != nil || n > 0 {
+				return eraseErr
+			}
+		}
+		done = true
+		return nil
+	})
+	return done, err
+}

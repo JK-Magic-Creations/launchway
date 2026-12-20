@@ -19,7 +19,7 @@ import (
 // projectCalls is every query of the Projects part's generated package.
 func projectCalls() call.Table[projectsdb.Queries] {
 	return call.Table[projectsdb.Queries]{
-		Names: []string{"AnyChildOf", "AnyResourceIn", "ArchivedIn", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteProject", "DeleteResource", "DropOldestAliases", "FindAliases", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertResource", "ListChildProjects", "ListProjectRange", "ListResources", "ListTopProjects", "LockAncestors", "LockProject", "MoveDescendants", "MoveResource", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "UpdateProjectPlace", "UpsertSettings"},
+		Names: []string{"AnyChildOf", "AnyResourceIn", "ArchivedIn", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteProject", "DeleteResource", "DropOldestAliases", "FindAliases", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertResource", "ListChildProjects", "ListProjectRange", "ListProjectsAmong", "ListProjectsFiltered", "ListResources", "ListTopProjects", "LockAncestors", "LockProject", "MoveDescendants", "MoveResource", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "UpdateProjectPlace", "UpsertSettings"},
 		Calls: []call.Call[projectsdb.Queries]{
 			{Name: "AnyChildOf", Run: runAnyChildOf},
 			{Name: "AnyResourceIn", Run: runAnyResourceIn},
@@ -42,6 +42,8 @@ func projectCalls() call.Table[projectsdb.Queries] {
 			{Name: "InsertResource", Run: runInsertResource},
 			{Name: "ListChildProjects", Run: runListChildProjects},
 			{Name: "ListProjectRange", Run: runListProjectRange},
+			{Name: "ListProjectsAmong", Run: runListProjectsAmong},
+			{Name: "ListProjectsFiltered", Run: runListProjectsFiltered},
 			{Name: "ListResources", Run: runListResources},
 			{Name: "ListTopProjects", Run: runListTopProjects},
 			{Name: "LockAncestors", Run: runLockAncestors},
@@ -280,6 +282,41 @@ func runListProjectRange(ctx context.Context, qr *projectsdb.Queries, v call.Val
 	r0, err := qr.ListProjectRange(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectprojectsdbListProjectRangeRow)
+	return out
+}
+
+func runListProjectsAmong(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.ListProjectsAmongParams{OrgID: v.OrgID(), Ids: v.IDs(), After: []byte(nil), Contains: []byte(nil), Also: v.IDs(), RowLimit: int32(100)}
+	call.Tune(tune, "ListProjectsAmong", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.IDs(&out.Given, a1.Ids)
+	call.Bytes(&out.Given, a1.After)
+	call.Bytes(&out.Given, a1.Contains)
+	call.IDs(&out.Given, a1.Also)
+	r0, err := qr.ListProjectsAmong(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectprojectsdbListProjectsFilteredRowAmong)
+	return out
+}
+
+func collectprojectsdbListProjectsFilteredRowAmong(dst *[]string, v projectsdb.ListProjectsAmongRow) {
+	call.ID(dst, v.ID)
+	call.IDPtr(dst, v.ParentID)
+	call.Text(dst, v.Name)
+	call.Bytes(dst, v.Path)
+	call.IDs(dst, v.Ancestors)
+	call.Text(dst, v.State)
+}
+
+func runListProjectsFiltered(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeprojectsdbListProjectsFilteredParams(v)
+	call.Tune(tune, "ListProjectsFiltered", &a1)
+	collectprojectsdbListProjectsFilteredParams(&out.Given, a1)
+	r0, err := qr.ListProjectsFiltered(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectprojectsdbListProjectsFilteredRow)
 	return out
 }
 
@@ -713,6 +750,33 @@ func collectprojectsdbListProjectRangeParams(dst *[]string, v projectsdb.ListPro
 }
 
 func collectprojectsdbListProjectRangeRow(dst *[]string, v projectsdb.ListProjectRangeRow) {
+	call.ID(dst, v.ID)
+	call.IDPtr(dst, v.ParentID)
+	call.Text(dst, v.Name)
+	call.Bytes(dst, v.Path)
+	call.IDs(dst, v.Ancestors)
+	call.Text(dst, v.State)
+}
+
+func makeprojectsdbListProjectsFilteredParams(v call.Values) projectsdb.ListProjectsFilteredParams {
+	var out projectsdb.ListProjectsFilteredParams
+	out.OrgID = v.OrgID()
+	out.After = []byte(nil)
+	out.Contains = []byte(nil)
+	out.Also = v.IDs()
+	out.State = ""
+	out.RowLimit = int32(100)
+	return out
+}
+
+func collectprojectsdbListProjectsFilteredParams(dst *[]string, v projectsdb.ListProjectsFilteredParams) {
+	call.ID(dst, v.OrgID)
+	call.Bytes(dst, v.After)
+	call.Bytes(dst, v.Contains)
+	call.IDs(dst, v.Also)
+}
+
+func collectprojectsdbListProjectsFilteredRow(dst *[]string, v projectsdb.ListProjectsFilteredRow) {
 	call.ID(dst, v.ID)
 	call.IDPtr(dst, v.ParentID)
 	call.Text(dst, v.Name)

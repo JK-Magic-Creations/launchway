@@ -655,6 +655,159 @@ func (q *Queries) ListProjectRange(ctx context.Context, arg ListProjectRangePara
 	return items, nil
 }
 
+const listProjectsAmong = `-- name: ListProjectsAmong :many
+SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
+FROM kernel.projects
+WHERE org_id = $1 AND id = ANY ($2::uuid[]) AND path > $3
+  AND ($4::bytea = ''::bytea OR position($4::bytea IN path) > 0 OR id = ANY ($5::uuid[]))
+  AND ($6::text = '' OR state = $6::text)
+ORDER BY path LIMIT $7
+`
+
+type ListProjectsAmongParams struct {
+	OrgID    uuid.UUID
+	Ids      []uuid.UUID
+	After    []byte
+	Contains []byte
+	Also     []uuid.UUID
+	State    string
+	RowLimit int32
+}
+
+type ListProjectsAmongRow struct {
+	ID         uuid.UUID
+	ParentID   *uuid.UUID
+	Name       string
+	Path       []byte
+	Ancestors  []uuid.UUID
+	Depth      int16
+	IsDefault  bool
+	State      string
+	Version    int64
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	ArchivedAt *time.Time
+}
+
+// The Projects among the ids given, after a path, in the order of their paths, at most row_limit, with the same filters of text
+// and state as ListProjectsFiltered: each id is read by the primary key, so the cost follows the ids and not the Organization.
+func (q *Queries) ListProjectsAmong(ctx context.Context, arg ListProjectsAmongParams) ([]ListProjectsAmongRow, error) {
+	rows, err := q.db.Query(ctx, listProjectsAmong,
+		arg.OrgID,
+		arg.Ids,
+		arg.After,
+		arg.Contains,
+		arg.Also,
+		arg.State,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProjectsAmongRow{}
+	for rows.Next() {
+		var i ListProjectsAmongRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ParentID,
+			&i.Name,
+			&i.Path,
+			&i.Ancestors,
+			&i.Depth,
+			&i.IsDefault,
+			&i.State,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ArchivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectsFiltered = `-- name: ListProjectsFiltered :many
+SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
+FROM kernel.projects
+WHERE org_id = $1 AND path > $2
+  AND ($3::bytea = ''::bytea OR position($3::bytea IN path) > 0 OR id = ANY ($4::uuid[]))
+  AND ($5::text = '' OR state = $5::text)
+ORDER BY path LIMIT $6
+`
+
+type ListProjectsFilteredParams struct {
+	OrgID    uuid.UUID
+	After    []byte
+	Contains []byte
+	Also     []uuid.UUID
+	State    string
+	RowLimit int32
+}
+
+type ListProjectsFilteredRow struct {
+	ID         uuid.UUID
+	ParentID   *uuid.UUID
+	Name       string
+	Path       []byte
+	Ancestors  []uuid.UUID
+	Depth      int16
+	IsDefault  bool
+	State      string
+	Version    int64
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	ArchivedAt *time.Time
+}
+
+// The Projects of the Organization after a path, in the order of their paths, at most row_limit: all of them, or only those whose
+// path holds a text (contains) or that are among the ids given (also), and only those in a state (state). A module that keeps
+// facts of Projects asks with the ids those facts find for a text.
+func (q *Queries) ListProjectsFiltered(ctx context.Context, arg ListProjectsFilteredParams) ([]ListProjectsFilteredRow, error) {
+	rows, err := q.db.Query(ctx, listProjectsFiltered,
+		arg.OrgID,
+		arg.After,
+		arg.Contains,
+		arg.Also,
+		arg.State,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProjectsFilteredRow{}
+	for rows.Next() {
+		var i ListProjectsFilteredRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ParentID,
+			&i.Name,
+			&i.Path,
+			&i.Ancestors,
+			&i.Depth,
+			&i.IsDefault,
+			&i.State,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ArchivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listResources = `-- name: ListResources :many
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
 WHERE org_id = $1 AND project_id = $2 AND kind_name = $3 AND id > $4 ORDER BY id LIMIT $5

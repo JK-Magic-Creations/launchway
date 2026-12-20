@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -260,6 +261,88 @@ func (s *Service) Search(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	}
 	rows := convert(got, func(r projectsdb.ListProjectRangeRow) row { return row(r) })
 	return withDefault(ctx, q, scope, rows, func(p string) bool { return p > after && string(from) <= p && p < string(to) })
+}
+
+// MaxFilterIDs is the most ids one filter of List names, in Within and Also together.
+const MaxFilterIDs = 100000
+
+// Filter says which Projects List returns, out of the Organization's, in the order of their paths.
+type Filter struct {
+	// After is the path of the last Project of the page before; empty for the first page.
+	After string
+	// Limit is the most Projects returned.
+	Limit int
+	// Restrict says only the Projects in Within are returned; with it unset, Within is read as nothing.
+	Restrict bool
+	// Within are the ids the list is restricted to, with Restrict set. An empty list then returns nothing.
+	Within []uuid.UUID
+	// Contains is a text the path holds, in the grammar of a prefix of a path (lower-case letters, digits, dashes and slashes); the
+	// Projects in Also are returned too, whatever their paths. Empty means every path.
+	Contains string
+	// Also are the ids returned although their paths do not hold Contains: what another part found by other means.
+	Also []uuid.UUID
+	// State is StateActive or StateArchived for the Projects in that state of their own, or empty for both.
+	State string
+}
+
+// List returns the Projects of the Organization the filter selects, in the order of their paths, at most the limit: one read of
+// the index of paths, whatever the Organization holds. The default Project is among them before it is made, when it fits the
+// filter.
+func (s *Service) List(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, f Filter) ([]Project, error) {
+	if err := f.check(); err != nil {
+		return nil, err
+	}
+	q := projectsdb.New(tx)
+	org := scope.Organization().ID()
+	rows, err := f.read(ctx, q, org, s.limit(f.Limit))
+	if err != nil {
+		return nil, err
+	}
+	return withDefault(ctx, q, scope, rows, func(path string) bool { return path > f.After && f.holdsDefault(DefaultID(org)) })
+}
+
+// read runs the statement the filter needs: one by the ids when the list is restricted to some, one by the paths otherwise.
+func (f Filter) read(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, limit int32) ([]row, error) {
+	if f.Restrict {
+		if len(f.Within) == 0 {
+			return nil, nil
+		}
+		got, err := q.ListProjectsAmong(ctx, projectsdb.ListProjectsAmongParams{OrgID: org, Ids: f.Within, After: []byte(f.After), Contains: []byte(f.Contains),
+			Also: nonNil(f.Also), State: f.State, RowLimit: limit})
+		return convert(got, func(r projectsdb.ListProjectsAmongRow) row { return row(r) }), err
+	}
+	got, err := q.ListProjectsFiltered(ctx, projectsdb.ListProjectsFilteredParams{OrgID: org, After: []byte(f.After), Contains: []byte(f.Contains),
+		Also: nonNil(f.Also), State: f.State, RowLimit: limit})
+	return convert(got, func(r projectsdb.ListProjectsFilteredRow) row { return row(r) }), err
+}
+
+// check refuses a filter the database cannot be asked.
+func (f Filter) check() error {
+	switch {
+	case f.Contains != "" && !prefixPattern.MatchString(f.Contains) || len(f.Contains) > maxPathBytes:
+		return ErrName
+	case f.State != "" && f.State != StateActive && f.State != StateArchived:
+		return ErrName
+	case len(f.Within)+len(f.Also) > MaxFilterIDs:
+		return ErrLimit
+	}
+	return nil
+}
+
+// holdsDefault says whether the default Project, which is active and has the path DefaultName, fits the filter.
+func (f Filter) holdsDefault(def uuid.UUID) bool {
+	if f.State == StateArchived || f.Restrict && !slices.Contains(f.Within, def) {
+		return false
+	}
+	return f.Contains == "" || strings.Contains(DefaultName, f.Contains) || slices.Contains(f.Also, def)
+}
+
+// nonNil is the ids, or an empty list for none: the database reads a missing list as unknown, not as empty.
+func nonNil(ids []uuid.UUID) []uuid.UUID {
+	if ids == nil {
+		return []uuid.UUID{}
+	}
+	return ids
 }
 
 // Below returns every Project below one, at any depth, whose paths sort after after, in the order of their paths, at most limit.

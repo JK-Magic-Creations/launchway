@@ -374,6 +374,10 @@
         {
           "slug": "architecture/devices/setup-profiles",
           "title": "Setup profiles"
+        },
+        {
+          "slug": "architecture/inventory/index",
+          "title": "Inventory"
         }
       ]
     },

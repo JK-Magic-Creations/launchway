@@ -388,6 +388,9 @@ export default defineConfig({
             { text: "Device management", link: '/architecture/devices/' },
             { text: "Setup profiles", link: '/architecture/devices/setup-profiles' },
           ] },
+          { text: "Inventory (next)", collapsed: true, items: [
+            { text: "Inventory", link: '/architecture/inventory/' },
+          ] },
         ],
       }],
       '/internals/': [designItems, {

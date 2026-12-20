@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-91 tables and 864 columns.
+95 tables and 898 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 825 |
+| operational | 859 |
 | public | 4 |
 
 ## Tables
@@ -40,6 +40,10 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.aliases` | operational | the old names that still lead to a renamed repository |
 | `git.repositories` | operational | the repositories of an Organization that the platform hosts |
 | `git.servers` | operational | the Git servers that hold the data of the repositories of an Organization |
+| `inventory.products` | operational | the Products of an Organization: the upper record of the inventory that Projects are grouped under |
+| `inventory.project_facts` | operational | what the inventory says of a Project of the kernel: description, owner, support group, importance, Product and links |
+| `inventory.project_tags` | operational | the tags of a Project, one row each |
+| `inventory.stars` | operational | the Projects a member marked to find again: the own bookmark of a person |
 | `kernel.access_feed` | operational | the sessions that ended, read by every server of the cell to drop them from memory |
 | `kernel.audit_outbox` | operational | the audit events of the kernel global work, waiting to be read and cleared |
 | `kernel.blob_candidates` | operational | objects to look at for collection |
@@ -235,6 +239,40 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.servers` | `is_default` | operational | clear | - | - | the Git server of a repository that names none |
 | `git.servers` | `created_at` | operational | clear | - | - | - |
 | `git.servers` | `updated_at` | operational | clear | - | - | - |
+| `inventory.products` | `org_id` | operational | clear | - | - | - |
+| `inventory.products` | `id` | operational | clear | - | - | - |
+| `inventory.products` | `name` | operational | clear | - | - | a label for people to read, no secret |
+| `inventory.products` | `slug` | operational | clear | - | - | the short name the Product is found by, lower case, unique in the Organization |
+| `inventory.products` | `description` | operational | clear | - | - | what the Product is for, free text, no secret |
+| `inventory.products` | `owner_id` | operational | clear | - | - | the id of the member accountable for the Product for the business, never a name |
+| `inventory.products` | `importance` | operational | clear | - | - | critical, high, medium or low, when set |
+| `inventory.products` | `source` | operational | clear | - | - | manual when a person wrote it, default when the platform filled it, external when a connected system gave it |
+| `inventory.products` | `is_archived` | operational | clear | - | - | - |
+| `inventory.products` | `version` | operational | clear | - | - | - |
+| `inventory.products` | `created_at` | operational | clear | - | - | - |
+| `inventory.products` | `updated_at` | operational | clear | - | - | - |
+| `inventory.project_facts` | `org_id` | operational | clear | - | - | - |
+| `inventory.project_facts` | `id` | operational | clear | - | - | the id of the kernel Project, which this row adds facts to |
+| `inventory.project_facts` | `description` | operational | clear | - | - | what the Project is for, free text, no secret |
+| `inventory.project_facts` | `owner_id` | operational | clear | - | - | the id of the member accountable for the Project, never a name |
+| `inventory.project_facts` | `support_group` | operational | clear | - | - | a label of the group that supports it, no name of a person |
+| `inventory.project_facts` | `importance` | operational | clear | - | - | critical, high, medium or low, when set |
+| `inventory.project_facts` | `product_id` | operational | clear | - | - | the Product the Project is part of, when it is part of one |
+| `inventory.project_facts` | `links` | operational | clear | - | - | a JSON array of label and url pairs with http or https addresses, no credential |
+| `inventory.project_facts` | `source` | operational | clear | - | - | manual when a person wrote any of it, default when the platform filled it, external when a connected system gave it |
+| `inventory.project_facts` | `version` | operational | clear | - | - | - |
+| `inventory.project_facts` | `created_at` | operational | clear | - | - | - |
+| `inventory.project_facts` | `updated_at` | operational | clear | - | - | - |
+| `inventory.project_tags` | `org_id` | operational | clear | - | - | - |
+| `inventory.project_tags` | `id` | operational | clear | - | - | - |
+| `inventory.project_tags` | `tag` | operational | clear | - | - | a lower-case label |
+| `inventory.project_tags` | `project_id` | operational | clear | - | - | the id of the kernel Project |
+| `inventory.project_tags` | `created_at` | operational | clear | - | - | - |
+| `inventory.stars` | `org_id` | operational | clear | - | - | - |
+| `inventory.stars` | `id` | operational | clear | - | - | - |
+| `inventory.stars` | `member_id` | operational | clear | - | - | the id of the member who starred, never a name |
+| `inventory.stars` | `project_id` | operational | clear | - | - | the id of the kernel Project |
+| `inventory.stars` | `created_at` | operational | clear | - | - | - |
 | `kernel.access_feed` | `id` | operational | clear | - | - | - |
 | `kernel.access_feed` | `txn_at` | operational | clear | - | - | - |
 | `kernel.access_feed` | `txid` | operational | clear | - | - | - |
