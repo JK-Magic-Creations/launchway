@@ -60,6 +60,16 @@ type ProjectQuery struct {
 	Limit int
 }
 
+// ProjectList is what a list returns: the rows, and where to resume when the walk stopped at its budget before the page was full.
+type ProjectList struct {
+	// Rows are the places of the page, in order; at most Limit.
+	Rows []ProjectRow
+	// Resume is the cursor after the last entry of the index the walk looked at, set when the walk looked at as many entries as its
+	// budget allows and the page it found is still short: the list goes on after that entry, and the page may be empty. It is nil when
+	// the page is full or the index ended.
+	Resume []string
+}
+
 // ProjectRow is one place of a list: where it sorts, the cursor that continues after it, and the Project when the kernel still has one
 // in the state asked for, read from the kernel with the path and the state it has now, not the copy the index sorted by. A row whose
 // Project is gone, or in another state, is kept with no View so the page ends where the index ended; whoever shows the page skips it.
@@ -67,6 +77,17 @@ type ProjectRow struct {
 	ID     uuid.UUID
 	Cursor []string
 	View   *ProjectView
+}
+
+// scanPerRow is how many entries of an index a walk may look at for each row asked for, when that is more than the Organization's
+// setting (SettingMaxScan): the budget of a walk is the larger of the two.
+const scanPerRow = 10
+
+// scanBudget is the most entries of the index it walks that one call of a list looks at, whatever they match, so a list whose filters
+// together select few or none costs this and no more: the Organization's setting, or ten for each row asked for when that is more.
+func (r *Records) scanBudget(ctx context.Context, u *work.Unit, query ProjectQuery) (int, error) {
+	most, err := r.settings.Int(ctx, u, SettingMaxScan)
+	return max(int(most), scanPerRow*query.Limit), err
 }
 
 // listRowsMost is the most rows one call of the list returns: a page and the one more that tells there is another.
@@ -83,30 +104,34 @@ const readChunk = 500
 // under no Product. Every Project of the page is read from the kernel again, so the path and the state shown are the current ones
 // and a Project that is gone is not shown; the order and the words come from the copies kept beside the facts, which can lag a
 // rename (docs/architecture/inventory).
-func (r *Records) ListProjects(ctx context.Context, u *work.Unit, query ProjectQuery) ([]ProjectRow, error) {
+func (r *Records) ListProjects(ctx context.Context, u *work.Unit, query ProjectQuery) (ProjectList, error) {
 	if query.Limit < 1 || query.Limit > listRowsMost {
-		return nil, refuse(ErrInvalid, "a page has 1 to %d rows", listRowsMost-1)
+		return ProjectList{}, refuse(ErrInvalid, "a page has 1 to %d rows", listRowsMost-1)
 	}
 	state, err := kernelState(query.State)
 	if err != nil {
-		return nil, err
+		return ProjectList{}, err
 	}
 	words, err := searchWords(query.Q)
 	if err != nil {
-		return nil, err
+		return ProjectList{}, err
 	}
 	who, query, err := r.whose(u, query)
 	if err != nil {
-		return nil, err
+		return ProjectList{}, err
 	}
 	q, org := inventorydb.New(u.Tx()), u.Organization()
 	d, err := driverOf(ctx, q, org, who, query, words)
 	if err != nil {
-		return nil, err
+		return ProjectList{}, err
+	}
+	if d.scan, err = r.scanBudget(ctx, u, query); err != nil {
+		return ProjectList{}, err
 	}
 	switch {
 	case d.kind == "" && len(d.words) == 0:
-		return r.listByPath(ctx, u, query, state)
+		rows, lerr := r.listByPath(ctx, u, query, state)
+		return ProjectList{Rows: rows}, lerr
 	case d.kind == "":
 		return r.search(ctx, u, q, org, query, d, state)
 	}
@@ -200,6 +225,8 @@ type driver struct {
 	words                   []string
 	term1, term2, term3     string
 	hasIdentifier, hasField bool
+	// scan is the most entries of the index the walk looks at.
+	scan int
 }
 
 // driverOf settles which index the list walks. A filter selects Projects through the index of its own kind (stars, identifiers,
@@ -326,17 +353,22 @@ func (d *driver) choose(ctx context.Context, q *inventorydb.Queries, org uuid.UU
 }
 
 // listByFacts walks the index of the kind the driver names, a page after the position, and asks the kernel for the Projects it found.
-func (r *Records) listByFacts(ctx context.Context, u *work.Unit, q *inventorydb.Queries, org uuid.UUID, query ProjectQuery, d driver, state string) ([]ProjectRow, error) {
-	found, err := runDriver(ctx, q, org, d, query)
+func (r *Records) listByFacts(ctx context.Context, u *work.Unit, q *inventorydb.Queries, org uuid.UUID, query ProjectQuery, d driver, state string) (ProjectList, error) {
+	walk, err := runDriver(ctx, q, org, d, query)
 	if err != nil {
-		return nil, err
+		return ProjectList{}, err
 	}
-	return r.rowsFor(ctx, u, found, state)
+	rows, err := r.rowsFor(ctx, u, walk.found, state)
+	return ProjectList{Rows: rows, Resume: walk.resume}, err
 }
 
 // rowsFor asks the kernel for the Projects of the places found, as they are now and in the state asked for, in one read of at most
 // readChunk ids at a time, and makes a row for each place, in the order of the index, once. A Project the kernel no longer has, or has
 // in another state, makes a row with no View.
+//
+// SEAM(private-projects): when a Project can be private to some members, this read, the statement of the driver sizes (DriverSizes) and
+// the prefix read of search are where the list must keep only what the person asking may see; the kernel read here is the one place a
+// row is made, so the rule is held once, and the counts that choose the index must count the same Projects the page may show.
 func (r *Records) rowsFor(ctx context.Context, u *work.Unit, found []driven, state string) ([]ProjectRow, error) {
 	ids := make([]uuid.UUID, 0, len(found))
 	for _, e := range found {
@@ -372,21 +404,23 @@ func (r *Records) rowsFor(ctx context.Context, u *work.Unit, found []driven, sta
 
 // search is a list selected by words alone: the places the rarest word finds (the others probed), and the Projects whose paths
 // start with the text, put in one order by the bytes of the path and then the id. Each is a range of an index, so the cost is the page.
-func (r *Records) search(ctx context.Context, u *work.Unit, q *inventorydb.Queries, org uuid.UUID, query ProjectQuery, d driver, state string) ([]ProjectRow, error) {
+// When the walk of the word stopped at its budget, the page holds only what sorts at or before the last entry it looked at (the
+// prefix read may have gone beyond), and resumes after that entry.
+func (r *Records) search(ctx context.Context, u *work.Unit, q *inventorydb.Queries, org uuid.UUID, query ProjectQuery, d driver, state string) (ProjectList, error) {
 	d.kind = kindTerm
-	found, err := runDriver(ctx, q, org, d, query)
+	walk, err := runDriver(ctx, q, org, d, query)
 	if err != nil {
-		return nil, err
+		return ProjectList{}, err
 	}
-	var byPrefix []projects.Project
+	var byPrefix []projects.Project // SEAM(private-projects): this kernel read of the paths that start with the text keeps only what the person may see
 	if len(d.words) == 1 && pathText.MatchString(d.words[0]) {
 		if byPrefix, err = r.places.ListIn(ctx, u, projects.Filter{After: query.AfterPath, Limit: query.Limit, Prefix: d.words[0], State: state}); err != nil {
-			return nil, err
+			return ProjectList{}, err
 		}
 	}
-	rows, err := r.rowsFor(ctx, u, found, state)
+	rows, err := r.rowsFor(ctx, u, walk.found, state)
 	if err != nil {
-		return nil, err
+		return ProjectList{}, err
 	}
 	have := map[uuid.UUID]bool{}
 	for _, row := range rows {
@@ -394,16 +428,25 @@ func (r *Records) search(ctx context.Context, u *work.Unit, q *inventorydb.Queri
 	}
 	more, err := rowsOf(ctx, u, slices.DeleteFunc(byPrefix, func(p projects.Project) bool { return have[p.ID] }))
 	if err != nil {
-		return nil, err
+		return ProjectList{}, err
 	}
 	for i := range more {
 		more[i].Cursor = append(more[i].Cursor, more[i].ID.String())
 	}
 	rows = append(rows, more...)
-	slices.SortFunc(rows, func(a, b ProjectRow) int {
-		return cmp.Or(strings.Compare(a.Cursor[0], b.Cursor[0]), strings.Compare(a.Cursor[1], b.Cursor[1]))
-	})
-	return rows[:min(len(rows), query.Limit)], nil
+	if walk.resume != nil {
+		rows = slices.DeleteFunc(rows, func(row ProjectRow) bool { return compareCursors(row.Cursor, walk.resume) > 0 })
+	}
+	slices.SortFunc(rows, func(a, b ProjectRow) int { return compareCursors(a.Cursor, b.Cursor) })
+	if len(rows) >= query.Limit {
+		return ProjectList{Rows: rows[:query.Limit]}, nil
+	}
+	return ProjectList{Rows: rows, Resume: walk.resume}, nil
+}
+
+// compareCursors orders two cursors of (path, id) by the bytes of the path and then the id.
+func compareCursors(a, b []string) int {
+	return cmp.Or(strings.Compare(a[0], b[0]), strings.Compare(a[1], b[1]))
 }
 
 // afterID is the id after which a page starts: the one of the cursor, or the last id when the cursor holds a path alone.

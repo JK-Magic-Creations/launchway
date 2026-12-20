@@ -101,8 +101,13 @@ type ProjectBody struct {
 	Fields      []FieldValue `json:"fields"`
 }
 
-// ProjectPage is a page of Projects.
-type ProjectPage = Page[ProjectBody]
+// ProjectPage is a page of Projects. Partial is true when the walk stopped at its budget with a page that is short (it may be empty):
+// the list is not over, and NextCursor continues after the last entry looked at.
+type ProjectPage struct {
+	Items      []ProjectBody `json:"items"`
+	NextCursor *string       `json:"next_cursor,omitempty"`
+	Partial    bool          `json:"partial"`
+}
 
 // ProjectChangeBody is the body of inventoryUpdateProject. An empty owner, Product, support group or importance clears it; tags and
 // links replace the whole list.
@@ -351,12 +356,16 @@ func (h *handlers) listProjects(ctx context.Context, call *api.OrgCall, _ api.No
 	if err != nil {
 		return ProjectPage{}, err
 	}
-	rows, err := h.ListProjects(ctx, call.Unit, q)
+	list, err := h.ListProjects(ctx, call.Unit, q)
 	if err != nil {
 		return ProjectPage{}, problem(err)
 	}
-	rows, next, err := api.Paginate(page, rows, func(r ProjectRow) []string { return r.Cursor })
-	out := ProjectPage{Items: make([]ProjectBody, 0, len(rows)), NextCursor: next}
+	rows, next, err := api.Paginate(page, list.Rows, func(r ProjectRow) []string { return r.Cursor })
+	if err == nil && list.Resume != nil && next == nil {
+		// The page is short because the walk looked at as many entries as its budget allows, not because the list ended: say where to go on.
+		next, err = page.Next(list.Resume)
+	}
+	out := ProjectPage{Items: make([]ProjectBody, 0, len(rows)), NextCursor: next, Partial: list.Resume != nil}
 	for _, r := range rows {
 		if r.View != nil {
 			out.Items = append(out.Items, projectBody(*r.View))

@@ -48,30 +48,14 @@ func (w *world) remove(t *testing.T, scope tenancy.Scope, id uuid.UUID) {
 func (w *world) walkAll(t *testing.T, q inventory.ProjectQuery, page int) (shown []string, ids []uuid.UUID) {
 	t.Helper()
 	q.Limit = page + 1
-	for range 100 {
-		got, err := w.list(t, alice, w.a, q)
-		if err != nil {
-			t.Fatal(err)
-		}
-		more := len(got) > page
-		got = got[:min(len(got), page)]
-		for _, r := range got {
-			ids = append(ids, r.ID)
-			if r.View != nil {
-				shown = append(shown, r.View.Project.Path)
-			}
-		}
-		if !more {
-			return shown, ids
-		}
-		last := got[len(got)-1]
-		q.AfterPath, q.AfterID = last.Cursor[0], uuid.Nil
-		if len(last.Cursor) == 2 {
-			q.AfterID = uuid.MustParse(last.Cursor[1])
+	rows, _ := w.walkPages(t, w.a, q)
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+		if r.View != nil {
+			shown = append(shown, r.View.Project.Path)
 		}
 	}
-	t.Fatal("the list did not end")
-	return nil, nil
+	return shown, ids
 }
 
 // Pages of one and of two never skip or repeat a Project, in any kind of list, for paths whose order depends on how a dash is
@@ -284,17 +268,22 @@ func TestTheNameOfTheProductIsAWordOfItsProjects(t *testing.T) {
 
 // jobQueue keeps the jobs the module adds, as the kernel's queue would hold them until they are run.
 type jobQueue struct {
-	mu   sync.Mutex
-	jobs [][]byte
+	mu     sync.Mutex
+	jobs   [][]byte
+	sweeps int
 }
 
 func (q *jobQueue) EnqueueFor(_ context.Context, _ *work.Unit, kind string, payload any, _ ...jobs.Option) (jobs.JobID, error) {
 	raw, err := json.Marshal(payload)
-	if err != nil || kind != inventory.KindProductWords {
+	if err != nil || kind != inventory.KindProductWords && kind != inventory.KindProductWordsSweep {
 		return jobs.JobID{}, fmt.Errorf("the job %q: %w", kind, err)
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if kind == inventory.KindProductWordsSweep {
+		q.sweeps++ // the kernel's queue holds one sweep waiting, by its deduplication key
+		return jobs.JobID{}, nil
+	}
 	q.jobs = append(q.jobs, raw)
 	return jobs.JobID{}, nil
 }
@@ -349,7 +338,7 @@ func (w *world) runJob(t *testing.T, payload []byte) {
 }
 
 // A Product with more Projects than one unit rewrites is renamed at once, and a job rewrites the words of its Projects in batches of
-// 500 while words_pending says so; a job run twice, or left from an older rename, does no harm, and when the jobs are done the words
+// 50 while words_pending says so; a job run twice, or left from an older rename, does no harm, and when the jobs are done the words
 // of the old name are gone and those of the new one are there for every Project.
 func TestAProductWithManyProjectsIsRenamedAtOnceAndItsWordsFollowInBatches(t *testing.T) {
 	w := newWorld(t)
@@ -376,8 +365,8 @@ func TestAProductWithManyProjectsIsRenamedAtOnceAndItsWordsFollowInBatches(t *te
 	}
 	w.runJob(t, next)
 	w.runJob(t, next)
-	queue.dropRepeats() // the queue holds a job once, whatever the number of times its predecessor ran
-	if batches := 2 + w.drain(t, queue); batches != (every+productRefreshBatch-1)/productRefreshBatch {
+	queue.dropRepeats()                                                           // the queue holds a job once, whatever the number of times its predecessor ran
+	if batches := 2 + w.drain(t, queue); batches != every/productRefreshBatch+1 { // the last batch is the one with fewer Projects than a batch, none when the count is exact
 		t.Errorf("%d batches for %d Projects", batches, every)
 	}
 	if p := w.mustProductBySlug(t, product.Slug); p.WordsPending {
@@ -423,7 +412,7 @@ func (w *world) drain(t *testing.T, queue *jobQueue) (ran int) {
 }
 
 // productRefreshBatch is the size of a batch of the words job.
-const productRefreshBatch = 500
+const productRefreshBatch = 50
 
 func (w *world) mustProductBySlug(t *testing.T, slug string) inventory.Product {
 	t.Helper()

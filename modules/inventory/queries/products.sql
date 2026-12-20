@@ -46,18 +46,26 @@ WHERE inventory.products.org_id = @org_id::uuid AND inventory.products.id IN (
     SELECT p.id FROM inventory.products p WHERE p.org_id = @org_id::uuid ORDER BY p.id LIMIT @batch::int
 );
 
--- name: CountProjectsOfProduct :one
--- How many Projects have a Product's facts, counted up to a bound from the index of the Product's Projects.
-SELECT count(*) FROM (SELECT 1 FROM inventory.project_facts f WHERE f.org_id = @org_id AND f.product_id = @product_id LIMIT @bound::int) AS counted;
-
 -- name: BeginProductWords :one
 -- A rename begins: the count of renames moves, so a job of an older rename stops, and the words are pending when a job will rewrite them.
 -- The version does not move, for no fact a person wrote changed.
-UPDATE inventory.products SET has_words_pending = @pending, words_gen = words_gen + 1 WHERE org_id = @org_id AND id = @id RETURNING words_gen;
+UPDATE inventory.products SET has_words_pending = @pending, words_gen = words_gen + 1, words_touched_at = now() WHERE org_id = @org_id AND id = @id RETURNING words_gen;
 
--- name: FinishProductWords :execrows
--- The job of the rename that is the latest has rewritten every Project: the words are no longer pending.
-UPDATE inventory.products SET has_words_pending = false WHERE org_id = @org_id AND id = @id AND words_gen = @gen;
+-- name: StepProductWords :one
+-- A batch of the job that rewrites words begins, or, with finished, the last one ends. It writes the Product's row, so a rename (which
+-- locks the row first) cannot commit between the read of the name and the commit of the batch: the batch waits for it, then finds the
+-- count of renames moved and no row, and does nothing. The row it returns is the Product as it reads now. The write marks the progress.
+UPDATE inventory.products SET has_words_pending = NOT @finished::bool, words_touched_at = now()
+WHERE org_id = @org_id AND id = @id AND words_gen = @gen
+RETURNING *;
+
+-- name: PendingProducts :many
+-- The Products whose words are still pending, the longest without progress first, with whether that is longer than stale_secs seconds:
+-- what the sweep reads to queue a job again that stopped.
+SELECT p.id, (p.words_touched_at < now() - make_interval(secs => @stale_secs::float8)) AS is_stale FROM inventory.products p
+WHERE p.org_id = @org_id AND p.has_words_pending
+ORDER BY p.words_touched_at, p.id
+LIMIT @row_limit::int;
 
 -- name: ProductProjectsAfter :many
 -- The Projects of a Product after a position, in the order of their paths, at most row_limit: one batch of the job that rewrites words.

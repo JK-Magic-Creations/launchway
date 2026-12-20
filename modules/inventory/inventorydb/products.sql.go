@@ -12,7 +12,7 @@ import (
 )
 
 const beginProductWords = `-- name: BeginProductWords :one
-UPDATE inventory.products SET has_words_pending = $1, words_gen = words_gen + 1 WHERE org_id = $2 AND id = $3 RETURNING words_gen
+UPDATE inventory.products SET has_words_pending = $1, words_gen = words_gen + 1, words_touched_at = now() WHERE org_id = $2 AND id = $3 RETURNING words_gen
 `
 
 type BeginProductWordsParams struct {
@@ -47,28 +47,10 @@ func (q *Queries) CountProducts(ctx context.Context, arg CountProductsParams) (i
 	return count, err
 }
 
-const countProjectsOfProduct = `-- name: CountProjectsOfProduct :one
-SELECT count(*) FROM (SELECT 1 FROM inventory.project_facts f WHERE f.org_id = $1 AND f.product_id = $2 LIMIT $3::int) AS counted
-`
-
-type CountProjectsOfProductParams struct {
-	OrgID     uuid.UUID
-	ProductID *uuid.UUID
-	Bound     int32
-}
-
-// How many Projects have a Product's facts, counted up to a bound from the index of the Product's Projects.
-func (q *Queries) CountProjectsOfProduct(ctx context.Context, arg CountProjectsOfProductParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countProjectsOfProduct, arg.OrgID, arg.ProductID, arg.Bound)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createProduct = `-- name: CreateProduct :one
 INSERT INTO inventory.products (org_id, id, name, slug, description, owner_id, importance, source)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING org_id, id, name, slug, description, owner_id, importance, source, is_archived, has_words_pending, words_gen, version, created_at, updated_at
+RETURNING org_id, id, name, slug, description, owner_id, importance, source, is_archived, has_words_pending, words_gen, words_touched_at, version, created_at, updated_at
 `
 
 type CreateProductParams struct {
@@ -107,6 +89,7 @@ func (q *Queries) CreateProduct(ctx context.Context, arg CreateProductParams) (I
 		&i.IsArchived,
 		&i.HasWordsPending,
 		&i.WordsGen,
+		&i.WordsTouchedAt,
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -135,27 +118,8 @@ func (q *Queries) EraseProducts(ctx context.Context, arg EraseProductsParams) (i
 	return result.RowsAffected(), nil
 }
 
-const finishProductWords = `-- name: FinishProductWords :execrows
-UPDATE inventory.products SET has_words_pending = false WHERE org_id = $1 AND id = $2 AND words_gen = $3
-`
-
-type FinishProductWordsParams struct {
-	OrgID uuid.UUID
-	ID    uuid.UUID
-	Gen   int64
-}
-
-// The job of the rename that is the latest has rewritten every Project: the words are no longer pending.
-func (q *Queries) FinishProductWords(ctx context.Context, arg FinishProductWordsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, finishProductWords, arg.OrgID, arg.ID, arg.Gen)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const getProduct = `-- name: GetProduct :one
-SELECT org_id, id, name, slug, description, owner_id, importance, source, is_archived, has_words_pending, words_gen, version, created_at, updated_at FROM inventory.products WHERE org_id = $1 AND id = $2
+SELECT org_id, id, name, slug, description, owner_id, importance, source, is_archived, has_words_pending, words_gen, words_touched_at, version, created_at, updated_at FROM inventory.products WHERE org_id = $1 AND id = $2
 `
 
 type GetProductParams struct {
@@ -178,6 +142,7 @@ func (q *Queries) GetProduct(ctx context.Context, arg GetProductParams) (Invento
 		&i.IsArchived,
 		&i.HasWordsPending,
 		&i.WordsGen,
+		&i.WordsTouchedAt,
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -186,7 +151,7 @@ func (q *Queries) GetProduct(ctx context.Context, arg GetProductParams) (Invento
 }
 
 const getProductBySlug = `-- name: GetProductBySlug :one
-SELECT org_id, id, name, slug, description, owner_id, importance, source, is_archived, has_words_pending, words_gen, version, created_at, updated_at FROM inventory.products WHERE org_id = $1 AND slug = $2
+SELECT org_id, id, name, slug, description, owner_id, importance, source, is_archived, has_words_pending, words_gen, words_touched_at, version, created_at, updated_at FROM inventory.products WHERE org_id = $1 AND slug = $2
 `
 
 type GetProductBySlugParams struct {
@@ -209,6 +174,7 @@ func (q *Queries) GetProductBySlug(ctx context.Context, arg GetProductBySlugPara
 		&i.IsArchived,
 		&i.HasWordsPending,
 		&i.WordsGen,
+		&i.WordsTouchedAt,
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -217,7 +183,7 @@ func (q *Queries) GetProductBySlug(ctx context.Context, arg GetProductBySlugPara
 }
 
 const listProducts = `-- name: ListProducts :many
-SELECT org_id, id, name, slug, description, owner_id, importance, source, is_archived, has_words_pending, words_gen, version, created_at, updated_at FROM inventory.products
+SELECT org_id, id, name, slug, description, owner_id, importance, source, is_archived, has_words_pending, words_gen, words_touched_at, version, created_at, updated_at FROM inventory.products
 WHERE org_id = $1 AND slug > $2::text
   AND ($3::text = '' OR is_archived = ($3::text = 'archived'))
 ORDER BY slug
@@ -259,6 +225,7 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]I
 			&i.IsArchived,
 			&i.HasWordsPending,
 			&i.WordsGen,
+			&i.WordsTouchedAt,
 			&i.Version,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -274,7 +241,7 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]I
 }
 
 const lockProduct = `-- name: LockProduct :one
-SELECT org_id, id, name, slug, description, owner_id, importance, source, is_archived, has_words_pending, words_gen, version, created_at, updated_at FROM inventory.products WHERE org_id = $1 AND id = $2 FOR UPDATE
+SELECT org_id, id, name, slug, description, owner_id, importance, source, is_archived, has_words_pending, words_gen, words_touched_at, version, created_at, updated_at FROM inventory.products WHERE org_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LockProductParams struct {
@@ -298,11 +265,52 @@ func (q *Queries) LockProduct(ctx context.Context, arg LockProductParams) (Inven
 		&i.IsArchived,
 		&i.HasWordsPending,
 		&i.WordsGen,
+		&i.WordsTouchedAt,
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const pendingProducts = `-- name: PendingProducts :many
+SELECT p.id, (p.words_touched_at < now() - make_interval(secs => $1::float8)) AS is_stale FROM inventory.products p
+WHERE p.org_id = $2 AND p.has_words_pending
+ORDER BY p.words_touched_at, p.id
+LIMIT $3::int
+`
+
+type PendingProductsParams struct {
+	StaleSecs float64
+	OrgID     uuid.UUID
+	RowLimit  int32
+}
+
+type PendingProductsRow struct {
+	ID      uuid.UUID
+	IsStale bool
+}
+
+// The Products whose words are still pending, the longest without progress first, with whether that is longer than stale_secs seconds:
+// what the sweep reads to queue a job again that stopped.
+func (q *Queries) PendingProducts(ctx context.Context, arg PendingProductsParams) ([]PendingProductsRow, error) {
+	rows, err := q.db.Query(ctx, pendingProducts, arg.StaleSecs, arg.OrgID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PendingProductsRow{}
+	for rows.Next() {
+		var i PendingProductsRow
+		if err := rows.Scan(&i.ID, &i.IsStale); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const productProjectsAfter = `-- name: ProductProjectsAfter :many
@@ -352,7 +360,7 @@ func (q *Queries) ProductProjectsAfter(ctx context.Context, arg ProductProjectsA
 }
 
 const productsByIDs = `-- name: ProductsByIDs :many
-SELECT org_id, id, name, slug, description, owner_id, importance, source, is_archived, has_words_pending, words_gen, version, created_at, updated_at FROM inventory.products WHERE org_id = $1 AND id = ANY ($2::uuid[])
+SELECT org_id, id, name, slug, description, owner_id, importance, source, is_archived, has_words_pending, words_gen, words_touched_at, version, created_at, updated_at FROM inventory.products WHERE org_id = $1 AND id = ANY ($2::uuid[])
 `
 
 type ProductsByIDsParams struct {
@@ -382,6 +390,7 @@ func (q *Queries) ProductsByIDs(ctx context.Context, arg ProductsByIDsParams) ([
 			&i.IsArchived,
 			&i.HasWordsPending,
 			&i.WordsGen,
+			&i.WordsTouchedAt,
 			&i.Version,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -396,12 +405,56 @@ func (q *Queries) ProductsByIDs(ctx context.Context, arg ProductsByIDsParams) ([
 	return items, nil
 }
 
+const stepProductWords = `-- name: StepProductWords :one
+UPDATE inventory.products SET has_words_pending = NOT $1::bool, words_touched_at = now()
+WHERE org_id = $2 AND id = $3 AND words_gen = $4
+RETURNING org_id, id, name, slug, description, owner_id, importance, source, is_archived, has_words_pending, words_gen, words_touched_at, version, created_at, updated_at
+`
+
+type StepProductWordsParams struct {
+	Finished bool
+	OrgID    uuid.UUID
+	ID       uuid.UUID
+	Gen      int64
+}
+
+// A batch of the job that rewrites words begins, or, with finished, the last one ends. It writes the Product's row, so a rename (which
+// locks the row first) cannot commit between the read of the name and the commit of the batch: the batch waits for it, then finds the
+// count of renames moved and no row, and does nothing. The row it returns is the Product as it reads now. The write marks the progress.
+func (q *Queries) StepProductWords(ctx context.Context, arg StepProductWordsParams) (InventoryProduct, error) {
+	row := q.db.QueryRow(ctx, stepProductWords,
+		arg.Finished,
+		arg.OrgID,
+		arg.ID,
+		arg.Gen,
+	)
+	var i InventoryProduct
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.Name,
+		&i.Slug,
+		&i.Description,
+		&i.OwnerID,
+		&i.Importance,
+		&i.Source,
+		&i.IsArchived,
+		&i.HasWordsPending,
+		&i.WordsGen,
+		&i.WordsTouchedAt,
+		&i.Version,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const updateProduct = `-- name: UpdateProduct :one
 UPDATE inventory.products
 SET name = $1, description = $2, owner_id = $3, importance = $4, source = $5, is_archived = $6,
     version = version + 1, updated_at = now()
 WHERE org_id = $7 AND id = $8 AND version = $9
-RETURNING org_id, id, name, slug, description, owner_id, importance, source, is_archived, has_words_pending, words_gen, version, created_at, updated_at
+RETURNING org_id, id, name, slug, description, owner_id, importance, source, is_archived, has_words_pending, words_gen, words_touched_at, version, created_at, updated_at
 `
 
 type UpdateProductParams struct {
@@ -442,6 +495,7 @@ func (q *Queries) UpdateProduct(ctx context.Context, arg UpdateProductParams) (I
 		&i.IsArchived,
 		&i.HasWordsPending,
 		&i.WordsGen,
+		&i.WordsTouchedAt,
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,

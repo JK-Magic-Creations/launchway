@@ -17,6 +17,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -92,7 +93,8 @@ func newServer(t *testing.T) *server {
 	}
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	w := &world{r: inventory.New(set.Settings(inventory.Name), svc.Units()), svc: svc, set: set, rec: rec, appURL: appURL, settings: cell, a: acme, b: other}
+	w := &world{r: inventory.New(set.Settings(inventory.Name), svc.Units()), svc: svc, set: set, rec: rec, appURL: appURL, settings: cell, a: acme, b: other,
+		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell, man.Bookkeeping...)}}
 	return &server{ts: ts, w: w, acme: acme}
 }
 

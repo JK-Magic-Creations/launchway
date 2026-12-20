@@ -3,6 +3,7 @@ package inventory
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -344,20 +345,23 @@ func (*Records) decorate(ctx context.Context, u *work.Unit, ps []Product) error 
 	return nil
 }
 
-// productRefreshBound is the most Projects a rename of a Product rewrites the words of in the unit of the rename: the words of a
-// Project hold the words of its Product's name, so a rename rewrites them. A Product with more Projects is renamed at once all the
-// same, and a background job rewrites the words in batches of the same size (words_pending is true until it is done).
-const productRefreshBound = 500
+// productRefreshBound is the most Projects a rename of a Product rewrites the words of in the unit of the rename, and the most a batch
+// of the job rewrites: the words of a Project hold the words of its Product's name, so a rename rewrites them, and a request or a
+// batch must not hold the Product's row while it writes more than this many Projects' words (at most 300 rows each). A Product with more
+// Projects is renamed at once all the same, and a background job rewrites the words in batches of the same size (words_pending is
+// true until it is done).
+const productRefreshBound = 50
 
 // renamed follows a rename of a Product: the words of its Projects are rewritten in the unit when there are few of them, and by a job
 // otherwise, and the Product is returned as it reads now.
 func (r *Records) renamed(ctx context.Context, u *work.Unit, id uuid.UUID, name string) (inventorydb.InventoryProduct, error) {
 	q, org := inventorydb.New(u.Tx()), u.Organization()
-	held, err := q.CountProjectsOfProduct(ctx, inventorydb.CountProjectsOfProductParams{OrgID: org, ProductID: &id, Bound: productRefreshBound + 1})
+	// One more than the bound is read, to tell a Product with few Projects from one with many; the few are the rows the rename rewrites.
+	rows, err := q.ProductProjectsAfter(ctx, inventorydb.ProductProjectsAfterParams{OrgID: org, ProductID: &id, AfterPath: []byte{}, RowLimit: productRefreshBound + 1})
 	if err != nil {
 		return inventorydb.InventoryProduct{}, err
 	}
-	later := held > productRefreshBound
+	later := len(rows) > productRefreshBound
 	if later && r.jobs == nil {
 		return inventorydb.InventoryProduct{}, refuse(ErrNotAvailable, "this server runs no background jobs, so a Product with more than %d Projects cannot be renamed", productRefreshBound)
 	}
@@ -366,12 +370,9 @@ func (r *Records) renamed(ctx context.Context, u *work.Unit, id uuid.UUID, name 
 		return inventorydb.InventoryProduct{}, err
 	}
 	if later {
-		err = r.enqueueWords(ctx, u, wordsTask{Product: id, Gen: gen})
+		err = errors.Join(r.enqueueWords(ctx, u, wordsTask{Product: id, Gen: gen}), r.enqueueSweep(ctx, u))
 	} else {
-		var rows []inventorydb.ProductProjectsAfterRow
-		if rows, err = q.ProductProjectsAfter(ctx, inventorydb.ProductProjectsAfterParams{OrgID: org, ProductID: &id, AfterPath: []byte{}, RowLimit: productRefreshBound}); err == nil {
-			err = r.refreshWords(ctx, u, mapRows(rows, func(r inventorydb.ProductProjectsAfterRow) uuid.UUID { return r.ID }), name)
-		}
+		err = r.refreshWords(ctx, u, mapRows(rows, func(r inventorydb.ProductProjectsAfterRow) uuid.UUID { return r.ID }), name)
 	}
 	if err != nil {
 		return inventorydb.InventoryProduct{}, err
@@ -379,8 +380,22 @@ func (r *Records) renamed(ctx context.Context, u *work.Unit, id uuid.UUID, name 
 	return q.GetProduct(ctx, inventorydb.GetProductParams{OrgID: org, ID: id})
 }
 
-// KindProductWords is the kind of the job that rewrites, in batches, the words of a renamed Product's name in its Projects.
-const KindProductWords = "inventory.product_words"
+// The kinds of job of the words of a renamed Product.
+const (
+	// KindProductWords is the kind of the job that rewrites, in batches, the words of a renamed Product's name in its Projects.
+	KindProductWords = "inventory.product_words"
+	// KindProductWordsSweep is the kind of the job that looks, from time to time while any Product's words are pending, for a Product
+	// whose job stopped making progress (it failed past its attempts, or was lost) and queues it again.
+	KindProductWordsSweep = "inventory.product_words_sweep"
+)
+
+// The sweep runs this often while any Product's words are pending, and queues again a Product that has made no progress for as long
+// as wordsStale: a batch writes the Product's progress mark, so a job that is slow is not queued again, and one that stopped is.
+const (
+	sweepEvery        = 5 * time.Minute
+	wordsStale        = 15 * time.Minute
+	sweepProductsMost = 20
+)
 
 // wordsTask is the payload of the job: the Product, the count of its renames the job is for, and the position after which the next
 // batch starts (the path and the id of the last Project of the batch before). It is written in the same transaction as the batch
@@ -402,19 +417,28 @@ func (r *Records) enqueueWords(ctx context.Context, u *work.Unit, t wordsTask) e
 	return err
 }
 
+// enqueueSweep queues the sweep once for the Organization (a sweep already waiting is the one that runs).
+func (r *Records) enqueueSweep(ctx context.Context, u *work.Unit) error {
+	_, err := r.jobs.EnqueueFor(ctx, u, KindProductWordsSweep, struct{}{}, jobs.Delay(sweepEvery), jobs.DedupKey(KindProductWordsSweep), jobs.MaxAttempts(5))
+	return err
+}
+
 // RewriteWords is the handler of the job: one batch of at most productRefreshBound Projects in the unit of the run. It rewrites the
 // words and the paths kept beside the facts of each Project from the name the Product has now, then queues the next batch from where
-// this one ended, or, at the end, marks the words as no longer pending. A job of a rename that a newer rename has replaced does
-// nothing: the newer one has its own job. Run again with the same payload it does the same work again, so a retry is safe.
+// this one ended, or, at the end, marks the words as no longer pending. The batch begins by writing the Product's row (StepProductWords):
+// a rename holds that row from its start to its commit, so the batch waits for a rename that began and reads the name after it, and
+// a rename that comes while the batch runs waits for the batch; no rename commits between the read of the name and the batch's commit.
+// A job of a rename that a newer rename has replaced does nothing: the newer one has its own job. Run again with the same payload it
+// does the same work again, so a retry is safe.
 func (r *Records) RewriteWords(ctx context.Context, u *work.Unit, payload []byte) error {
 	var t wordsTask
 	if err := json.Unmarshal(payload, &t); err != nil {
 		return fmt.Errorf("inventory: the words job's payload is not one: %w", err)
 	}
 	q, org := inventorydb.New(u.Tx()), u.Organization()
-	prod, err := q.GetProduct(ctx, inventorydb.GetProductParams{OrgID: org, ID: t.Product})
-	if tenancy.IsNoRows(err) || err == nil && prod.WordsGen != t.Gen {
-		return nil
+	prod, err := q.StepProductWords(ctx, inventorydb.StepProductWordsParams{OrgID: org, ID: t.Product, Gen: t.Gen})
+	if tenancy.IsNoRows(err) {
+		return nil // the Product is gone, or a newer rename has its own job
 	}
 	if err != nil {
 		return err
@@ -432,7 +456,7 @@ func (r *Records) RewriteWords(ctx context.Context, u *work.Unit, payload []byte
 	}
 	done := len(rows) < productRefreshBound
 	if done {
-		_, err = q.FinishProductWords(ctx, inventorydb.FinishProductWordsParams{OrgID: org, ID: t.Product, Gen: t.Gen})
+		_, err = q.StepProductWords(ctx, inventorydb.StepProductWordsParams{OrgID: org, ID: t.Product, Gen: t.Gen, Finished: true})
 	} else {
 		last := rows[len(rows)-1]
 		err = r.enqueueWords(ctx, u, wordsTask{Product: t.Product, Gen: t.Gen, AfterPath: last.Path, AfterID: last.ID})
@@ -441,6 +465,35 @@ func (r *Records) RewriteWords(ctx context.Context, u *work.Unit, payload []byte
 		return err
 	}
 	return u.Record(ctx, entry.Entry{Kind: KindProductWordsRewritten, Target: productTarget(t.Product), Facts: map[string]any{"projects": int64(len(rows)), "done": done}})
+}
+
+// SweepWords is the handler of the sweep: it queues again, from the first Project, every Product (the sweepProductsMost that have
+// waited longest) whose words are pending and whose job has made no progress for wordsStale, so a job that failed past its attempts or
+// was lost does not leave the words pending for good; a new count of renames makes any job still alive for the Product stop. While any
+// Product's words are still pending it queues itself again, so it ends when none is.
+func (r *Records) SweepWords(ctx context.Context, u *work.Unit, _ []byte) error {
+	q, org := inventorydb.New(u.Tx()), u.Organization()
+	pending, err := q.PendingProducts(ctx, inventorydb.PendingProductsParams{OrgID: org, StaleSecs: r.stale.Seconds(), RowLimit: sweepProductsMost + 1})
+	if err != nil {
+		return err
+	}
+	for _, p := range pending[:min(len(pending), sweepProductsMost)] {
+		if !p.IsStale {
+			continue
+		}
+		gen, berr := q.BeginProductWords(ctx, inventorydb.BeginProductWordsParams{OrgID: org, ID: p.ID, Pending: true})
+		if berr != nil {
+			return berr
+		}
+		if berr = errors.Join(r.enqueueWords(ctx, u, wordsTask{Product: p.ID, Gen: gen}),
+			u.Record(ctx, entry.Entry{Kind: KindProductWordsRequeued, Target: productTarget(p.ID)})); berr != nil {
+			return berr
+		}
+	}
+	if len(pending) > 0 {
+		return r.enqueueSweep(ctx, u)
+	}
+	return nil
 }
 
 // refreshWords makes the words, and the path kept beside each fact, of the Projects named fit the name the Product has and the path

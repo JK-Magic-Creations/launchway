@@ -2,6 +2,7 @@ package inventory
 
 import (
 	"context"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/inventory/inventorydb"
@@ -33,3 +34,6 @@ const TermsBound = termsBound
 
 // UseJobs gives the module the queue a test keeps, where the kernel's would be.
 func (r *Records) UseJobs(q enqueuer) { r.jobs = q }
+
+// UseStale sets how long the words job of a Product may make no progress before the sweep queues it again.
+func (r *Records) UseStale(d time.Duration) { r.stale = d }

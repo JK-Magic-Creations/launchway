@@ -57,10 +57,14 @@ func (Module) Manifest() module.Manifest {
 			limit(SettingMaxSchemes, "How many identifier schemes an Organization may define, retired ones included.", "50", 1000),
 			limit(SettingMaxIdentifiers, "How many identifiers one Product or Project may carry.", "20", 100),
 			limit(SettingMaxFields, "How many custom fields an Organization may define, retired ones included.", "100", 1000),
+			limit(SettingMaxScan, "How many entries of an index one call of a list of Projects looks at, whatever they match (at least ten for each row asked for): a list whose filters share few Projects ends its page short and says where to go on.", "2000", 50000),
 		},
 		Bookkeeping: []work.Bookkeeping{{Table: "inventory.stars",
 			Reason: "a star is a person's own bookmark, so it records nothing: a ledger of stars would be a browsable list of who starred what"}},
-		Jobs:        []module.JobKind{{Kind: KindProductWords, Explain: "Rewrites, in batches of 500 Projects, the words of a renamed Product's name in its Projects, and clears the Product's words_pending when it is done."}},
+		Jobs: []module.JobKind{
+			{Kind: KindProductWords, Explain: "Rewrites, in batches of 50 Projects, the words of a renamed Product's name in its Projects, and clears the Product's words_pending when it is done."},
+			{Kind: KindProductWordsSweep, Explain: "While any Product's words are pending, looks every few minutes for a words job that stopped making progress and queues it again."},
+		},
 		Participant: participant{},
 	}
 }
@@ -78,6 +82,7 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 	r := kit.API()
 	return errors.Join(
 		kit.Job(KindProductWords, h.RewriteWords, jobs.KindOptions{}),
+		kit.Job(KindProductWordsSweep, h.SweepWords, jobs.KindOptions{}),
 		api.HandleOrg(r, "inventoryListProducts", h.listProducts),
 		api.HandleOrg(r, "inventoryCreateProduct", h.createProduct),
 		api.HandleOrg(r, "inventoryGetProduct", h.getProduct),

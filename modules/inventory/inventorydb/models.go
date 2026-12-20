@@ -152,6 +152,8 @@ type InventoryProduct struct {
 	HasWordsPending bool
 	// class=operational; note=counts the renames, so a job of an older rename stops when a newer one began
 	WordsGen int64
+	// class=operational; note=when the rename began or the last batch of its words job ran, so a job that stopped making progress is found and queued again
+	WordsTouchedAt time.Time
 	// class=operational
 	Version int64
 	// class=operational

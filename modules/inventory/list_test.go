@@ -13,17 +13,25 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/modules/inventory"
 )
 
-func (w *world) list(t *testing.T, who uuid.UUID, scope tenancy.Scope, q inventory.ProjectQuery) ([]inventory.ProjectRow, error) {
+// page is one call of the list, rows and where to resume.
+func (w *world) page(t *testing.T, who uuid.UUID, scope tenancy.Scope, q inventory.ProjectQuery) (inventory.ProjectList, error) {
 	t.Helper()
 	if q.Limit == 0 {
 		q.Limit = 100
 	}
-	var out []inventory.ProjectRow
+	var out inventory.ProjectList
 	err := w.as(t, who, scope, true, func(ctx context.Context, u *work.Unit) (err error) {
 		out, err = w.r.ListProjects(ctx, u, q)
 		return err
 	})
 	return out, err
+}
+
+// list is the rows of one call of the list.
+func (w *world) list(t *testing.T, who uuid.UUID, scope tenancy.Scope, q inventory.ProjectQuery) ([]inventory.ProjectRow, error) {
+	t.Helper()
+	got, err := w.page(t, who, scope, q)
+	return got.Rows, err
 }
 
 // paths are the paths of the Projects a list returned, in order.
@@ -194,25 +202,42 @@ func TestTheSearchFollowsTheFactsAsTheyChange(t *testing.T) {
 	}
 }
 
-// walk pages through the whole list and returns every path in order, a page at a time by the cursor of its last row.
-func (w *world) walk(t *testing.T, q inventory.ProjectQuery) []string {
+// walkPages pages through the whole list the way a client does, a page of Limit-1 rows at a time: after the last row of a full page,
+// or after the entry where a short page says the walk stopped at its budget, until neither is there. It returns every row of every
+// page and how many pages were short for the budget.
+func (w *world) walkPages(t *testing.T, scope tenancy.Scope, q inventory.ProjectQuery) (rows []inventory.ProjectRow, partials int) {
 	t.Helper()
-	var out []string
-	for {
-		got, err := w.list(t, alice, w.a, q)
+	size := q.Limit - 1
+	for range 100_000 {
+		got, err := w.page(t, alice, scope, q)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(got) <= q.Limit-1 {
-			return append(out, paths(got)...)
+		var cursor []string
+		switch {
+		case len(got.Rows) > size:
+			got.Rows = got.Rows[:size]
+			cursor = got.Rows[size-1].Cursor
+		case got.Resume != nil:
+			cursor = got.Resume
+			partials++
 		}
-		got = got[:q.Limit-1]
-		out = append(out, paths(got)...)
-		last := got[len(got)-1]
-		q.AfterPath = last.Cursor[0]
-		q.AfterID = uuid.Nil
-		if len(last.Cursor) == 2 {
-			q.AfterID = uuid.MustParse(last.Cursor[1])
+		rows = append(rows, got.Rows...)
+		if cursor == nil {
+			return rows, partials
+		}
+		q.AfterPath, q.AfterID = cursor[0], uuid.Nil
+		if len(cursor) == 2 {
+			q.AfterID = uuid.MustParse(cursor[1])
 		}
 	}
+	t.Fatal("the list did not end")
+	return nil, 0
+}
+
+// walk pages through the whole list and returns every path in order.
+func (w *world) walk(t *testing.T, q inventory.ProjectQuery) []string {
+	t.Helper()
+	rows, _ := w.walkPages(t, w.a, q)
+	return paths(rows)
 }

@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-101 tables and 957 columns.
+101 tables and 958 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 918 |
+| operational | 919 |
 | public | 4 |
 
 ## Tables
@@ -305,6 +305,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `inventory.products` | `is_archived` | operational | clear | - | - | - |
 | `inventory.products` | `has_words_pending` | operational | clear | - | - | true while a background job still rewrites the words of the Product name in its Projects after a rename |
 | `inventory.products` | `words_gen` | operational | clear | - | - | counts the renames, so a job of an older rename stops when a newer one began |
+| `inventory.products` | `words_touched_at` | operational | clear | - | - | when the rename began or the last batch of its words job ran, so a job that stopped making progress is found and queued again |
 | `inventory.products` | `version` | operational | clear | - | - | - |
 | `inventory.products` | `created_at` | operational | clear | - | - | - |
 | `inventory.products` | `updated_at` | operational | clear | - | - | - |

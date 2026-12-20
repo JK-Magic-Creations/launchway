@@ -1,6 +1,7 @@
 package inventory_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -42,12 +43,39 @@ func fillScale(t *testing.T, w *world) (org uuid.UUID, product, rareProduct inve
 // fillScaleOf is fillScale for a tree of tops and children to each top.
 func fillScaleOf(t *testing.T, w *world, tops, children int) (org uuid.UUID, product, rareProduct inventory.Product) {
 	t.Helper()
-	org = w.a.Organization().ID()
-	w.project(t, w.a, uuid.Nil, "made-first")
-	projectsfix.WriteTree(t, w.appURL, org, projectsfix.Tree{Tops: tops, Children: children}, time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC))
 	product = w.mustProduct(t, w.a, "Everything")
 	rareProduct = w.mustProduct(t, w.a, "Rare")
 	w.mustProduct(t, w.b, "Other")
+	org = fillWith(t, w, tops, children, func(n, total int) seeded {
+		s := seeded{product: &product.ID, tags: []string{"bulk"}, terms: []string{"common"}}
+		if n >= total-scaleRare {
+			s.terms = append(s.terms, "rare")
+		}
+		if n >= total-scaleRareProduct {
+			s.product = &rareProduct.ID
+		}
+		if n >= total-scaleRareOwner {
+			s.owner = ptr(bob)
+		}
+		return s
+	})
+	return org, product, rareProduct
+}
+
+// seeded is what a Project of a filled Organization has: its Product and owner, and the tags and the words kept for it.
+type seeded struct {
+	product, owner *uuid.UUID
+	tags, terms    []string
+}
+
+// fillWith makes a tree of Projects (tops, and children to each) in one Organization and writes their facts as plan says, for the
+// Project at place n of total in the order of the paths. The Projects are made in one statement by the fixture of the kernel's tests;
+// the facts are written with the module's own statements, a few hundred Projects to a unit.
+func fillWith(t *testing.T, w *world, tops, children int, plan func(n, total int) seeded) uuid.UUID {
+	t.Helper()
+	org := w.a.Organization().ID()
+	w.project(t, w.a, uuid.Nil, "made-first")
+	projectsfix.WriteTree(t, w.appURL, org, projectsfix.Tree{Tops: tops, Children: children}, time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC))
 	var all []projects.Project
 	for after := ""; ; {
 		var page []projects.Project
@@ -68,26 +96,7 @@ func fillScaleOf(t *testing.T, w *world, tops, children int) (org uuid.UUID, pro
 		if err := w.as(t, alice, w.a, false, func(ctx context.Context, u *work.Unit) error {
 			q := inventorydb.New(u.Tx())
 			for n, p := range batch {
-				terms := []string{"common"}
-				if from+n >= len(all)-scaleRare {
-					terms = append(terms, "rare")
-				}
-				ids := []uuid.UUID{uuid.New(), uuid.New()}
-				facts := inventorydb.InsertFactsParams{OrgID: org, ID: p.ID, ProductID: &product.ID, Links: []byte("[]"), Path: []byte(p.Path), Source: "manual"}
-				if from+n >= len(all)-scaleRareProduct {
-					facts.ProductID = &rareProduct.ID
-				}
-				if from+n >= len(all)-scaleRareOwner {
-					facts.OwnerID = ptr(bob)
-				}
-				if err := errors.Join(
-					func() error {
-						_, err := q.InsertFacts(ctx, facts)
-						return err
-					}(),
-					q.InsertTags(ctx, inventorydb.InsertTagsParams{OrgID: org, ProjectID: p.ID, Path: []byte(p.Path), Ids: ids[:1], Tags: []string{"bulk"}}),
-					q.InsertTerms(ctx, inventorydb.InsertTermsParams{OrgID: org, ProjectID: p.ID, Path: []byte(p.Path), Ids: ids[:len(terms)], Terms: terms}),
-				); err != nil {
+				if err := seedOne(ctx, q, org, p, plan(from+n, len(all))); err != nil {
 					return err
 				}
 			}
@@ -99,7 +108,19 @@ func fillScaleOf(t *testing.T, w *world, tops, children int) (org uuid.UUID, pro
 	for _, table := range []string{"project_facts", "project_tags", "search_terms"} {
 		testlib.Analyze(t, w.appURL, "inventory."+table)
 	}
-	return org, product, rareProduct
+	return org
+}
+
+// seedOne writes the facts, the tags and the words of one Project.
+func seedOne(ctx context.Context, q *inventorydb.Queries, org uuid.UUID, p projects.Project, s seeded) error {
+	ids := make([]uuid.UUID, max(len(s.tags), len(s.terms)))
+	for i := range ids {
+		ids[i] = uuid.New()
+	}
+	_, err := q.InsertFacts(ctx, inventorydb.InsertFactsParams{OrgID: org, ID: p.ID, ProductID: s.product, OwnerID: s.owner, Links: []byte("[]"), Path: []byte(p.Path), Source: "manual"})
+	return errors.Join(err,
+		q.InsertTags(ctx, inventorydb.InsertTagsParams{OrgID: org, ProjectID: p.ID, Path: []byte(p.Path), Ids: ids[:len(s.tags)], Tags: s.tags}),
+		q.InsertTerms(ctx, inventorydb.InsertTermsParams{OrgID: org, ProjectID: p.ID, Path: []byte(p.Path), Ids: ids[:len(s.terms)], Terms: s.terms}))
 }
 
 // A Product, a tag or a word that selects more than ten thousand Projects is listed in full, a page at a time, in the order of the
@@ -142,12 +163,11 @@ func uuidArg(id uuid.UUID) string { return "'" + id.String() + "'::uuid" }
 func TestTheStatementsOfTheListsReadAPageAndNoMore(t *testing.T) {
 	w := newWorld(t)
 	org, product, rare := fillScale(t, w)
-	zero, none := uuidArg(uuid.Nil), "NULL::uuid"
-	// org, product, after path, after id, driver, has product, has owner, owner, tag, starred, member, has identifier, scheme,
-	// identifier value, has field, definition, field value, term1, term2, term3, limit
+	none := "NULL::uuid"
+	// has product, has owner, org, product, owner, tag, driver, starred, member, has identifier, scheme, identifier value, has field,
+	// definition, field value, term1, term2, term3, after path, after id, scan limit, row limit
 	args := func(driver, product, owner string, hasProduct, hasOwner bool, tag, term string) []string {
-		return []string{uuidArg(org), product, "''", zero, "'" + driver + "'", fmt.Sprint(hasProduct), fmt.Sprint(hasOwner), owner, "'" + tag + "'", "false", zero, "false", zero, "''",
-			"false", zero, "''", "'" + term + "'", "''", "''", "100"}
+		return listByArgs(org, listByLiterals{driver: driver, product: product, owner: owner, hasProduct: hasProduct, hasOwner: hasOwner, tag: tag, term1: term})
 	}
 	for _, c := range []struct {
 		name string
@@ -224,4 +244,27 @@ func TestTheListWalksTheIndexOfTheFilterThatSelectsTheFewest(t *testing.T) {
 			}
 		}
 	}
+}
+
+// listByLiterals are the values of the statement of the lists, as text a plan probe reads; what is left empty is switched off.
+type listByLiterals struct {
+	driver, product, owner   string
+	hasProduct, hasOwner     bool
+	tag, term1, term2, term3 string
+	scanLimit, rowLimit      int
+}
+
+// listByArgs are the literals of the statement of the lists in the order the generated statement numbers them.
+func listByArgs(org uuid.UUID, v listByLiterals) []string {
+	zero := uuidArg(uuid.Nil)
+	if v.product == "" {
+		v.product = "NULL::uuid"
+	}
+	if v.owner == "" {
+		v.owner = "NULL::uuid"
+	}
+	v.scanLimit, v.rowLimit = cmp.Or(v.scanLimit, 2000), cmp.Or(v.rowLimit, 100)
+	quote := func(s string) string { return "'" + s + "'" }
+	return []string{fmt.Sprint(v.hasProduct), fmt.Sprint(v.hasOwner), uuidArg(org), v.product, v.owner, quote(v.tag), quote(v.driver), "false", zero, "false", zero, "''",
+		"false", zero, "''", quote(v.term1), quote(v.term2), quote(v.term3), "''", zero, fmt.Sprint(v.scanLimit), fmt.Sprint(v.rowLimit)}
 }

@@ -1,6 +1,8 @@
 package inventory
 
 import (
+	"time"
+
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
@@ -17,6 +19,7 @@ const (
 	KindProductUnarchived     entry.Kind = "inventory.product_unarchived"
 	KindProjectUpdated        entry.Kind = "inventory.project_updated"
 	KindProductWordsRewritten entry.Kind = "inventory.product_words_rewritten"
+	KindProductWordsRequeued  entry.Kind = "inventory.product_words_requeued"
 	KindOwnerCleared          entry.Kind = "inventory.owner_cleared"
 	KindOwnerTaken            entry.Kind = "inventory.owner_taken"
 	KindSchemeDefined                    = "inventory.scheme_defined"
@@ -47,6 +50,8 @@ const (
 	SettingMaxIdentifiers = "max_identifiers_per_record"
 	// SettingMaxFields is how many custom fields an Organization may define, retired ones included.
 	SettingMaxFields = "max_custom_fields"
+	// SettingMaxScan is how many entries of an index one call of a list of Projects looks at, whatever they match.
+	SettingMaxScan = "max_entries_scanned_per_list"
 )
 
 // The sources of a fact.
@@ -71,6 +76,7 @@ func kinds() []entry.Spec {
 		{Kind: KindProductUnarchived, Explain: "A Product was taken out of the archive."},
 		{Kind: KindProjectUpdated, Explain: "Facts of a Project were changed; the entry names the fields and the keys of its custom fields, never their values.", Fields: []entry.Field{str("fields", factsBound), str("keys", keysBound)}},
 		{Kind: KindProductWordsRewritten, Explain: "A batch of the Projects of a renamed Product had the words of its name rewritten; the entry says how many and whether it was the last.", Fields: []entry.Field{{Name: "projects", Type: entry.FieldInt}, {Name: "done", Type: entry.FieldBool}}},
+		{Kind: KindProductWordsRequeued, Explain: "The sweep found the job that rewrites the words of a renamed Product stopped, with no progress for a quarter of an hour, and queued it again from the first Project."},
 		{Kind: KindOwnerCleared, Explain: "A holder of the permission to configure the inventory emptied the owner of a Product or a Project whose owner had left; the entry names the level, the reason and the owner there was.", Fields: []entry.Field{str("level", 20), str("reason", ownerReasonBound), str("previous", 36)}},
 		{Kind: KindOwnerTaken, Explain: "A holder of the permission to configure the inventory took the ownership of a Product or a Project; the entry names the level, the reason and the owner there was.", Fields: []entry.Field{str("level", 20), str("reason", ownerReasonBound), str("previous", 36)}},
 		{Kind: KindSchemeDefined, Explain: "An identifier scheme was defined.", Fields: []entry.Field{str("key", 40), {Name: "unique", Type: entry.FieldBool}}},
@@ -86,11 +92,13 @@ type Records struct {
 	settings *module.Settings
 	places   *projects.Units
 	jobs     enqueuer
+	// stale is how long the words job of a Product may make no progress before the sweep queues it again.
+	stale time.Duration
 }
 
 // New makes the module's work with its settings and the register of Projects, which the module's Start has from the kernel.
 func New(s *module.Settings, places *projects.Units) *Records {
-	return &Records{settings: s, places: places}
+	return &Records{settings: s, places: places, stale: wordsStale}
 }
 
 func productTarget(id uuid.UUID) entry.Ref { return entry.Ref{Kind: TargetProduct, ID: id} }

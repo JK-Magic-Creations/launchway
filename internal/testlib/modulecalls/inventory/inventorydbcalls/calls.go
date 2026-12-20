@@ -12,14 +12,13 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/inventory/inventorydb.
 func Calls() call.Table[inventorydb.Queries] {
 	return call.Table[inventorydb.Queries]{
-		Names: []string{"BeginProductWords", "ClearFieldValue", "ClearLevelName", "CountFieldDefinitions", "CountProducts", "CountProjectsOfProduct", "CountSchemes", "CountStars", "CreateProduct", "DeleteIdentifier", "DeleteStar", "DeleteTags", "DeleteTerms", "DriverSizes", "EraseFacts", "EraseFieldDefinitions", "EraseFieldValues", "EraseIdentifiers", "EraseLevelNames", "EraseProducts", "EraseSchemes", "EraseStars", "EraseTags", "EraseTerms", "FactsByProjects", "FieldDefinitionsOf", "FieldValuesOf", "FinishProductWords", "GetFieldDefinition", "GetProduct", "GetProductBySlug", "GetSchemeByKey", "IdentifiersOf", "InsertFacts", "InsertFieldDefinition", "InsertIdentifier", "InsertScheme", "InsertStar", "InsertTags", "InsertTerms", "ListBy", "ListFieldDefinitions", "ListLevelNames", "ListProducts", "ListSchemes", "LockFacts", "LockFieldDefinition", "LockProduct", "LockSchemeByKey", "ProductProjectsAfter", "ProductsByIDs", "RefreshFactsPath", "RefreshFieldValuesPath", "RefreshIdentifiersPath", "RefreshStarsPath", "RefreshTagsPath", "RequiredSchemes", "RetireFieldDefinition", "RetireScheme", "SetFieldValue", "SetLevelName", "StarredAmong", "TagsByProjects", "UpdateFacts", "UpdateProduct"},
+		Names: []string{"BeginProductWords", "ClearFieldValue", "ClearLevelName", "CountFieldDefinitions", "CountProducts", "CountSchemes", "CountStars", "CreateProduct", "DeleteIdentifier", "DeleteStar", "DeleteTags", "DeleteTerms", "DriverSizes", "EraseFacts", "EraseFieldDefinitions", "EraseFieldValues", "EraseIdentifiers", "EraseLevelNames", "EraseProducts", "EraseSchemes", "EraseStars", "EraseTags", "EraseTerms", "FactsByProjects", "FieldDefinitionsOf", "FieldValuesOf", "GetFieldDefinition", "GetProduct", "GetProductBySlug", "GetSchemeByKey", "IdentifiersOf", "InsertFacts", "InsertFieldDefinition", "InsertIdentifier", "InsertScheme", "InsertStar", "InsertTags", "InsertTerms", "ListBy", "ListFieldDefinitions", "ListLevelNames", "ListProducts", "ListSchemes", "LockFacts", "LockFieldDefinition", "LockProduct", "LockSchemeByKey", "PendingProducts", "ProductProjectsAfter", "ProductsByIDs", "RefreshFactsPath", "RefreshFieldValuesPath", "RefreshIdentifiersPath", "RefreshStarsPath", "RefreshTagsPath", "RequiredSchemes", "RetireFieldDefinition", "RetireScheme", "SetFieldValue", "SetLevelName", "StarredAmong", "StepProductWords", "TagsByProjects", "UpdateFacts", "UpdateProduct"},
 		Calls: []call.Call[inventorydb.Queries]{
 			{Name: "BeginProductWords", Run: runBeginProductWords},
 			{Name: "ClearFieldValue", Run: runClearFieldValue},
 			{Name: "ClearLevelName", Run: runClearLevelName},
 			{Name: "CountFieldDefinitions", Run: runCountFieldDefinitions},
 			{Name: "CountProducts", Run: runCountProducts},
-			{Name: "CountProjectsOfProduct", Run: runCountProjectsOfProduct},
 			{Name: "CountSchemes", Run: runCountSchemes},
 			{Name: "CountStars", Run: runCountStars},
 			{Name: "CreateProduct", Run: runCreateProduct},
@@ -41,7 +40,6 @@ func Calls() call.Table[inventorydb.Queries] {
 			{Name: "FactsByProjects", Run: runFactsByProjects},
 			{Name: "FieldDefinitionsOf", Run: runFieldDefinitionsOf},
 			{Name: "FieldValuesOf", Run: runFieldValuesOf},
-			{Name: "FinishProductWords", Run: runFinishProductWords},
 			{Name: "GetFieldDefinition", Run: runGetFieldDefinition},
 			{Name: "GetProduct", Run: runGetProduct},
 			{Name: "GetProductBySlug", Run: runGetProductBySlug},
@@ -63,6 +61,7 @@ func Calls() call.Table[inventorydb.Queries] {
 			{Name: "LockFieldDefinition", Run: runLockFieldDefinition},
 			{Name: "LockProduct", Run: runLockProduct},
 			{Name: "LockSchemeByKey", Run: runLockSchemeByKey},
+			{Name: "PendingProducts", Run: runPendingProducts},
 			{Name: "ProductProjectsAfter", Run: runProductProjectsAfter},
 			{Name: "ProductsByIDs", Run: runProductsByIDs},
 			{Name: "RefreshFactsPath", Run: runRefreshFactsPath},
@@ -76,6 +75,7 @@ func Calls() call.Table[inventorydb.Queries] {
 			{Name: "SetFieldValue", Run: runSetFieldValue},
 			{Name: "SetLevelName", Run: runSetLevelName},
 			{Name: "StarredAmong", Run: runStarredAmong},
+			{Name: "StepProductWords", Run: runStepProductWords},
 			{Name: "TagsByProjects", Run: runTagsByProjects},
 			{Name: "UpdateFacts", Run: runUpdateFacts},
 			{Name: "UpdateProduct", Run: runUpdateProduct},
@@ -133,17 +133,6 @@ func runCountProducts(ctx context.Context, qr *inventorydb.Queries, v call.Value
 	call.Tune(tune, "CountProducts", &a1)
 	collectinventorydbCountProductsParams(&out.Given, a1)
 	r0, err := qr.CountProducts(ctx, a1)
-	out.Err = err
-	out.Number, out.HasNumber = r0, true
-	return out
-}
-
-func runCountProjectsOfProduct(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
-	var out call.Outcome
-	a1 := makeinventorydbCountProjectsOfProductParams(v)
-	call.Tune(tune, "CountProjectsOfProduct", &a1)
-	collectinventorydbCountProjectsOfProductParams(&out.Given, a1)
-	r0, err := qr.CountProjectsOfProduct(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out
@@ -380,17 +369,6 @@ func runFieldValuesOf(ctx context.Context, qr *inventorydb.Queries, v call.Value
 	return out
 }
 
-func runFinishProductWords(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
-	var out call.Outcome
-	a1 := makeinventorydbFinishProductWordsParams(v)
-	call.Tune(tune, "FinishProductWords", &a1)
-	collectinventorydbFinishProductWordsParams(&out.Given, a1)
-	r0, err := qr.FinishProductWords(ctx, a1)
-	out.Err = err
-	out.Number, out.HasNumber = r0, true
-	return out
-}
-
 func runGetFieldDefinition(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeinventorydbGetFieldDefinitionParams(v)
@@ -616,6 +594,17 @@ func runLockSchemeByKey(ctx context.Context, qr *inventorydb.Queries, v call.Val
 	return out
 }
 
+func runPendingProducts(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbPendingProductsParams(v)
+	call.Tune(tune, "PendingProducts", &a1)
+	collectinventorydbPendingProductsParams(&out.Given, a1)
+	r0, err := qr.PendingProducts(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectinventorydbPendingProductsRow)
+	return out
+}
+
 func runProductProjectsAfter(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeinventorydbProductProjectsAfterParams(v)
@@ -759,6 +748,17 @@ func runStarredAmong(ctx context.Context, qr *inventorydb.Queries, v call.Values
 	return out
 }
 
+func runStepProductWords(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeinventorydbStepProductWordsParams(v)
+	call.Tune(tune, "StepProductWords", &a1)
+	collectinventorydbStepProductWordsParams(&out.Given, a1)
+	r0, err := qr.StepProductWords(ctx, a1)
+	out.Err = err
+	collectinventorydbInventoryProduct(&out.Returned, r0)
+	return out
+}
+
 func runTagsByProjects(ctx context.Context, qr *inventorydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeinventorydbTagsByProjectsParams(v)
@@ -850,19 +850,6 @@ func makeinventorydbCountProductsParams(v call.Values) inventorydb.CountProducts
 
 func collectinventorydbCountProductsParams(dst *[]string, v inventorydb.CountProductsParams) {
 	call.ID(dst, v.OrgID)
-}
-
-func makeinventorydbCountProjectsOfProductParams(v call.Values) inventorydb.CountProjectsOfProductParams {
-	var out inventorydb.CountProjectsOfProductParams
-	out.OrgID = v.OrgID()
-	out.ProductID = call.Ptr(v.ID())
-	out.Bound = int32(100)
-	return out
-}
-
-func collectinventorydbCountProjectsOfProductParams(dst *[]string, v inventorydb.CountProjectsOfProductParams) {
-	call.ID(dst, v.OrgID)
-	call.IDPtr(dst, v.ProductID)
 }
 
 func makeinventorydbCountSchemesParams(v call.Values) inventorydb.CountSchemesParams {
@@ -1192,19 +1179,6 @@ func collectinventorydbFieldValuesOfRow(dst *[]string, v inventorydb.FieldValues
 	call.Text(dst, v.Value)
 }
 
-func makeinventorydbFinishProductWordsParams(v call.Values) inventorydb.FinishProductWordsParams {
-	var out inventorydb.FinishProductWordsParams
-	out.OrgID = v.OrgID()
-	out.ID = v.ID()
-	out.Gen = int64(100)
-	return out
-}
-
-func collectinventorydbFinishProductWordsParams(dst *[]string, v inventorydb.FinishProductWordsParams) {
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.ID)
-}
-
 func makeinventorydbGetFieldDefinitionParams(v call.Values) inventorydb.GetFieldDefinitionParams {
 	var out inventorydb.GetFieldDefinitionParams
 	out.OrgID = v.OrgID()
@@ -1439,11 +1413,9 @@ func makeinventorydbListByParams(v call.Values) inventorydb.ListByParams {
 	var out inventorydb.ListByParams
 	out.OrgID = v.OrgID()
 	out.ProductID = call.Ptr(v.ID())
-	out.AfterPath = []byte(nil)
-	out.AfterID = v.ID()
-	out.Driver = v.Text()
 	out.OwnerID = call.Ptr(v.ID())
 	out.Tag = v.Text()
+	out.Driver = v.Text()
 	out.MemberID = v.ID()
 	out.SchemeID = v.ID()
 	out.IdentifierValue = v.Text()
@@ -1452,6 +1424,9 @@ func makeinventorydbListByParams(v call.Values) inventorydb.ListByParams {
 	out.Term1 = v.Text()
 	out.Term2 = v.Text()
 	out.Term3 = v.Text()
+	out.AfterPath = []byte(nil)
+	out.AfterID = v.ID()
+	out.ScanLimit = int32(100)
 	out.RowLimit = int32(100)
 	return out
 }
@@ -1459,11 +1434,9 @@ func makeinventorydbListByParams(v call.Values) inventorydb.ListByParams {
 func collectinventorydbListByParams(dst *[]string, v inventorydb.ListByParams) {
 	call.ID(dst, v.OrgID)
 	call.IDPtr(dst, v.ProductID)
-	call.Bytes(dst, v.AfterPath)
-	call.ID(dst, v.AfterID)
-	call.Text(dst, v.Driver)
 	call.IDPtr(dst, v.OwnerID)
 	call.Text(dst, v.Tag)
+	call.Text(dst, v.Driver)
 	call.ID(dst, v.MemberID)
 	call.ID(dst, v.SchemeID)
 	call.Text(dst, v.IdentifierValue)
@@ -1472,6 +1445,8 @@ func collectinventorydbListByParams(dst *[]string, v inventorydb.ListByParams) {
 	call.Text(dst, v.Term1)
 	call.Text(dst, v.Term2)
 	call.Text(dst, v.Term3)
+	call.Bytes(dst, v.AfterPath)
+	call.ID(dst, v.AfterID)
 }
 
 func collectinventorydbListByRow(dst *[]string, v inventorydb.ListByRow) {
@@ -1584,6 +1559,22 @@ func makeinventorydbLockSchemeByKeyParams(v call.Values) inventorydb.LockSchemeB
 func collectinventorydbLockSchemeByKeyParams(dst *[]string, v inventorydb.LockSchemeByKeyParams) {
 	call.ID(dst, v.OrgID)
 	call.Text(dst, v.Key)
+}
+
+func makeinventorydbPendingProductsParams(v call.Values) inventorydb.PendingProductsParams {
+	var out inventorydb.PendingProductsParams
+	out.StaleSecs = float64(1.0)
+	out.OrgID = v.OrgID()
+	out.RowLimit = int32(100)
+	return out
+}
+
+func collectinventorydbPendingProductsParams(dst *[]string, v inventorydb.PendingProductsParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func collectinventorydbPendingProductsRow(dst *[]string, v inventorydb.PendingProductsRow) {
+	call.ID(dst, v.ID)
 }
 
 func makeinventorydbProductProjectsAfterParams(v call.Values) inventorydb.ProductProjectsAfterParams {
@@ -1780,6 +1771,19 @@ func collectinventorydbStarredAmongParams(dst *[]string, v inventorydb.StarredAm
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.MemberID)
 	call.IDs(dst, v.Ids)
+}
+
+func makeinventorydbStepProductWordsParams(v call.Values) inventorydb.StepProductWordsParams {
+	var out inventorydb.StepProductWordsParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Gen = int64(100)
+	return out
+}
+
+func collectinventorydbStepProductWordsParams(dst *[]string, v inventorydb.StepProductWordsParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
 }
 
 func makeinventorydbTagsByProjectsParams(v call.Values) inventorydb.TagsByProjectsParams {

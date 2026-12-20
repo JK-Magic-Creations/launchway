@@ -118,19 +118,8 @@ func (w *world) snapshot(t *testing.T, scope tenancy.Scope) map[string]int {
 // walkRows pages through a whole list of an Organization and returns every row.
 func (w *world) walkRows(t *testing.T, scope tenancy.Scope, q inventory.ProjectQuery) []inventory.ProjectRow {
 	t.Helper()
-	var out []inventory.ProjectRow
-	for {
-		got, err := w.list(t, alice, scope, q)
-		if err != nil {
-			t.Fatal(err)
-		}
-		page := got[:min(len(got), q.Limit-1)]
-		out = append(out, page...)
-		if len(got) < q.Limit {
-			return out
-		}
-		q.AfterPath = page[len(page)-1].Cursor[0]
-	}
+	rows, _ := w.walkPages(t, scope, q)
+	return rows
 }
 
 // The deletion of an Organization leaves another Organization's rows of every kind as they were. What the deleted one held is not read

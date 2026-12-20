@@ -484,7 +484,7 @@ paths:
     get:
       operationId: inventoryListProjects
       summary: List the Projects of an Organization
-      description: "Returns a page of the Projects of the Organization in the order of their paths, with the facts the inventory keeps of each: a Project with no Product shows none, and the default Project is listed as the place where nothing has a Project yet. Filters narrow the list and the search takes up to three words, each a whole word or the first two to twenty characters of one, which a Project must all have among the words of its path, the name of its Product, its tags, its support group and its description; one word also finds the Projects whose path starts with it. A word of one character, a word of more than forty, and a text with no letter or digit are refused, and only the ASCII letters and digits are words, so text in other scripts is not searchable yet. Every page costs the page, whatever the Organization holds. Paths sort by their bytes. Each Project shown is read again from the kernel, so its path and state are current and a Project that is gone is not shown; the order and the words come from copies kept beside the facts, which can lag a rename. A list asked for a state may hold fewer items than the limit while more follow."
+      description: "Returns a page of the Projects of the Organization in the order of their paths, with the facts the inventory keeps of each: a Project with no Product shows none, and the default Project is listed as the place where nothing has a Project yet. Filters narrow the list and the search takes up to three words, each a whole word or the first two to twenty characters of one, which a Project must all have among the words of its path, the name of its Product, its tags, its support group and its description; one word also finds the Projects whose path starts with it. A word of one character, a word of more than forty, and a text with no letter or digit are refused, and only the ASCII letters and digits are words, so text in other scripts is not searchable yet. A call looks at no more than its budget of entries of the one index it walks (the larger of 2,000 and ten for each row asked for), whatever the Organization holds and however few Projects the filters select together, probing each against the other filters: a list whose filters share few Projects or none ends its page short, possibly empty, with partial true and a next_cursor to go on from, until next_cursor is absent. Paths sort by their bytes. Each Project shown is read again from the kernel, so its path and state are current and a Project that is gone is not shown; the order and the words come from copies kept beside the facts, which can lag a rename. A page may hold fewer items than the limit while more follow, whether because of the state asked for or because of the budget."
       tags:
       - inventory
       x-launchway-class: default
@@ -634,6 +634,7 @@ paths:
                   fields:
                   - key: pci_scope
                     value: 'true'
+                partial: false
         "400":
           $ref: '#/components/responses/BadRequest'
         "403":
@@ -2294,6 +2295,7 @@ components:
       additionalProperties: false
       required:
       - items
+      - partial
       properties:
         items:
           type: array
@@ -2302,7 +2304,10 @@ components:
             $ref: '#/components/schemas/InventoryProject'
         next_cursor:
           type: string
-          description: The cursor of the next page; absent on the last page.
+          description: The cursor of the next page; absent on the last page. It is also present on a page that is short or empty when partial is true.
+        partial:
+          type: boolean
+          description: True when the call looked at as many entries of the index it walks as its budget allows (the larger of 2,000 and ten for each row asked for) before the page was full, so the page is short and may be empty although the list is not over; next_cursor continues after the last entry looked at, and a client goes on until next_cursor is absent.
     InventoryProjectChange:
       type: object
       description: The changes to make; a field left out is not changed.
