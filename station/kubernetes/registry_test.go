@@ -80,8 +80,8 @@ func TestARegistryThatNeedsALoginAndGivesNoAnonymousTokenIsRefused(t *testing.T)
 	}))
 	t.Cleanup(srv.Close)
 	_, err := pullFrom(t, srv).Pull(t.Context(), "registry.test/team/app:1.0")
-	if !errors.Is(err, ErrPull) {
-		t.Errorf("err %v: want a refusal that names the login", err)
+	if !errors.Is(err, ErrPull) || !errors.Is(err, ErrRegistryLogin) || errors.Is(err, ErrRegistryUnreachable) {
+		t.Errorf("err %v: want a refusal that names the login and does not say the registry was unreachable", err)
 	}
 }
 

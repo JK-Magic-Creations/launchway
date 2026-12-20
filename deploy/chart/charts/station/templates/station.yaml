@@ -1,5 +1,6 @@
 {{- $v := .Values -}}
 {{- $name := include "station.fullname" . -}}
+{{- $hasSecrets := or $v.secretStores.enabled $v.join.enabled -}}
 {{- $cfg := or $v.secretStores.enabled $v.join.enabled $v.ca.configMap.name -}}
 # The Station: one pod for each replica, each with a volume of its own for its identity and private key.
 apiVersion: apps/v1
@@ -89,9 +90,11 @@ spec:
           resources:
             {{- toYaml $v.helper.resources | nindent 12 }}
           volumeMounts:
+            {{- if $hasSecrets }}
             - name: secrets
               mountPath: /run/secrets/station
               readOnly: true
+            {{- end }}
             {{- if $v.secretStores.enabled }}
             - name: ceiling
               mountPath: /run/ceiling
@@ -200,6 +203,7 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 1Mi
+        {{- if $hasSecrets }}
         - name: secrets
           projected:
             defaultMode: 0440
@@ -218,6 +222,7 @@ spec:
                     - key: {{ $v.secretStores.secret.key | quote }}
                       path: stores.json
               {{- end }}
+        {{- end }}
         {{- end }}
         {{- if $v.join.enabled }}
         - name: join

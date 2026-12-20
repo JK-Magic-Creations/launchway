@@ -535,11 +535,11 @@ func TestChartTheStationsCiliumPolicyNamesTheAPIServerEntity(t *testing.T) {
 			found := false
 			for _, e := range p.Spec.Egress {
 				if fmt.Sprint(e["toEntities"]) == "[kube-apiserver]" {
-					found = true
+					found = fmt.Sprint(e["toPorts"]) == "[map[ports:[map[port:443 protocol:TCP] map[port:6443 protocol:TCP]]]]"
 				}
 			}
 			if !found {
-				t.Errorf("%s: %s has no rule to the kube-apiserver entity", r.name, p.label())
+				t.Errorf("%s: %s has no rule to the kube-apiserver entity on ports 443 and 6443 (TCP)", r.name, p.label())
 			}
 		}
 	}
@@ -717,7 +717,7 @@ func TestChartTheOwnerLoginIsTheMigrateJobsAlone(t *testing.T) {
 	eachRender(t, func(r chartRender) []string {
 		ownerSecrets, ownerLogins, others := ownerHolders(r)
 		var out []string
-		if (len(ownerSecrets) == 0 || len(ownerLogins) == 0) && r.name != "station-standalone" {
+		if (len(ownerSecrets) == 0 || len(ownerLogins) == 0) && !strings.HasPrefix(r.name, "station-") {
 			out = append(out, "no migrate Job holds the owner login")
 		}
 		for _, o := range r.pods() {
@@ -1187,7 +1187,7 @@ func TestChartTheStationsFilesSatisfyItsRules(t *testing.T) {
 			return nil
 		}
 		flags, step, out := stationProblems(o)
-		if flags.stores == "" {
+		if flags.stores == "" && flags.gitCA == "" {
 			return out
 		}
 		checked++
@@ -1258,7 +1258,7 @@ func runStationStep(t *testing.T, script string, flags stationFlags) []string {
 			t.Fatalf("install %v: %v\n%s%s", args, err, res.Stdout, res.Stderr)
 		}
 	}
-	cfg := filepath.Join(dir, "run_station", path.Base(path.Dir(flags.stores)))
+	cfg := filepath.Join(dir, "run_station", "cfg")
 	return append(out, modeProblems(dir, cfg, flags)...)
 }
 
@@ -1270,14 +1270,18 @@ func modeProblems(dir, cfg string, flags stationFlags) []string {
 	if err != nil || info.Mode().Perm()&0o077 != 0 {
 		return append(out, "the directory of the files is missing or not private to its owner")
 	}
-	for _, f := range []string{path.Base(flags.stores), path.Base(flags.ceiling)} {
+	for _, f := range []string{flags.stores, flags.ceiling} {
+		if f == "" {
+			continue
+		}
+		f = path.Base(f)
 		fi, ferr := os.Stat(filepath.Join(cfg, f))
 		if ferr != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o077 != 0 {
 			out = append(out, f+" is missing, or is not a regular file private to its owner")
 		}
 	}
 	if flags.gitCA != "" {
-		if fi, ferr := os.Stat(filepath.Join(cfg, path.Base(flags.gitCA))); ferr != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o077 != 0 || path.Dir(flags.gitCA) != path.Join("/run/station", path.Base(path.Dir(flags.stores))) {
+		if fi, ferr := os.Stat(filepath.Join(cfg, path.Base(flags.gitCA))); ferr != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o077 != 0 || path.Dir(flags.gitCA) != "/run/station/cfg" {
 			out = append(out, "the authority of Git is missing, not private to its owner, or not beside the other private files")
 		}
 	}
@@ -1668,20 +1672,21 @@ func TestChartEachWorkloadHoldsExactlyItsSecretKeys(t *testing.T) {
 	withStore := append(slices.Clone(server), "launchway-blobs/credentials")
 	owner := []string{"launchway-owner/database-url"}
 	want := map[string][]string{
-		"minimal/server":             server,
-		"minimal/migrate":            owner,
-		"dev-single/server":          server,
-		"dev-single/migrate":         owner,
-		"full/server":                withStore,
-		"full/git":                   append(slices.Clone(withStore), "launchway-ssh/ssh-host-key"), // the Git role alone holds the host key of the SSH listener
-		"full/migrate":               owner,
-		"full/migrate-removing":      owner,
-		"full/station":               {"station-join/join-code", "station-stores/stores.json"},
-		"s3-cilium/server":           withStore,
-		"s3-cilium/git":              withStore,
-		"s3-cilium/migrate":          owner,
-		"s3-cilium/station":          nil,
-		"station-standalone/station": {"station-join/join-code"},
+		"minimal/server":               server,
+		"minimal/migrate":              owner,
+		"dev-single/server":            server,
+		"dev-single/migrate":           owner,
+		"full/server":                  withStore,
+		"full/git":                     append(slices.Clone(withStore), "launchway-ssh/ssh-host-key"), // the Git role alone holds the host key of the SSH listener
+		"full/migrate":                 owner,
+		"full/migrate-removing":        owner,
+		"full/station":                 {"station-join/join-code", "station-stores/stores.json"},
+		"s3-cilium/server":             withStore,
+		"s3-cilium/git":                withStore,
+		"s3-cilium/migrate":            owner,
+		"s3-cilium/station":            nil,
+		"station-standalone/station":   {"station-join/join-code"},
+		"station-ca-no-stores/station": nil,
 	}
 	seen := map[string]bool{}
 	eachPod(t, func(r chartRender, o chartObject) []string {

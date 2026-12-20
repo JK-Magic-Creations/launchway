@@ -33,8 +33,15 @@ const manifestAccept = "application/vnd.oci.image.index.v1+json, application/vnd
 // rule may not reach the registry. It is wrapped in ErrPull.
 var ErrRegistryUnreachable = errors.New("the Station could not ask the registry for the digest of the image's tag: name the step image by digest, or allow the Station to reach the registry")
 
-// pullFault is the error of a registry that could not be asked.
+// ErrRegistryLogin says the registry asks for a login and gives no anonymous token. Naming the image by digest does not help: the
+// cluster pulls the image with its own credentials, but the Station, which only resolves a tag, has none. It is wrapped in ErrPull.
+var ErrRegistryLogin = errors.New("the registry asks for a login the Station does not have: the step image needs a registry the Station may read anonymously (a credential for the Station's registry reads is planned); an image named by digest needs no read")
+
+// pullFault is the error of a registry that could not be asked, or that refuses to be asked without a login.
 func pullFault(image string, err error) error {
+	if errors.Is(err, ErrRegistryLogin) {
+		return fmt.Errorf("%w: %s: %w", ErrPull, image, err)
+	}
 	return fmt.Errorf("%w: %s: %w: %w", ErrPull, image, ErrRegistryUnreachable, err)
 }
 
@@ -104,7 +111,7 @@ func (e *Executor) anonymousToken(ctx context.Context, base, repo string) (strin
 	}
 	params := bearerParams(challenge)
 	if params["realm"] == "" {
-		return "", errors.New("the registry asks for a login the Station does not have: only images that need no login can be pulled")
+		return "", ErrRegistryLogin
 	}
 	reg, err := url.Parse(base)
 	if err != nil {
@@ -185,7 +192,7 @@ func (e *Executor) fetchToken(ctx context.Context, params map[string]string, rep
 		if err := tresp.Body.Close(); err != nil {
 			return "", err
 		}
-		return "", fmt.Errorf("the registry refused an anonymous token: %s", tresp.Status)
+		return "", fmt.Errorf("%w: the token service answered %s", ErrRegistryLogin, tresp.Status)
 	}
 	var tok struct {
 		Token       string `json:"token"`
