@@ -104,3 +104,4 @@ Every entry's thing is the Project (or the resource, or the Organization for a s
 | `projects.resource.moved` | A resource was moved to another Project. |
 | `projects.resource.removed` | A module removed a resource. |
 | `projects.resource.visibility_changed` | A resource's visibility was changed. |
+| `projects.graph.backfilled` | The Projects that were there before the software graph were written into it (once for each Organization). |
