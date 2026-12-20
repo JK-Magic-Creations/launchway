@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 )
 
@@ -17,15 +19,18 @@ func (w *gitTokenWorld) remoteRef(t *testing.T, dir, name, ref string) string {
 	return w.must(t, dir, w.owner.Text, "ls-remote", w.url("acme", name), ref)
 }
 
-// makeRule makes a rule of refs of a repository (or, with no repository, of the Organization) with the Owner's token.
+// makeRule makes a rule of refs of a repository (or, with no repository, of the Organization) as the Owner in a browser who has just
+// proven the passkey: a rule is a decision, which a token does not make.
 func (w *gitTokenWorld) makeRule(t *testing.T, repository, body string) {
 	t.Helper()
 	path := "/v1/organizations/acme/git/ref-rules"
 	if repository != "" {
 		path = "/v1/organizations/acme/git/repositories/" + repository + "/ref-rules"
 	}
-	if status, got := w.callAs(t, w.owner.Text, "POST", path, body, fmt.Sprintf("rule-%s-%x", repository, len(body))); status != http.StatusCreated {
-		t.Fatalf("the rule %s: %d %v", body, status, got)
+	w.session.stepUp(t, w.r)
+	status, got := w.r.browse(w.session.cookies, "POST", path, json.RawMessage(body), "Idempotency-Key", uuid.NewString())
+	if status != http.StatusCreated {
+		t.Fatalf("the rule %s: %d %s", body, status, got)
 	}
 }
 
@@ -53,6 +58,8 @@ func TestTheRulesOfRefsHoldEveryPushOverTheGitDoor(t *testing.T) {
 
 	// The default branch, from the rule made with the repository.
 	w.commitMore(t, local, "second\n")
+	w.must(t, local, w.owner.Text, "push", "-q", remote, "main")
+	first = w.must(t, local, "", "rev-parse", "HEAD")
 	w.must(t, local, "", "commit", "-q", "--amend", "-m", "rewritten")
 	if out, err := w.git(t, local, w.owner.Text, "push", "-q", "--force", remote, "main"); err == nil {
 		t.Fatalf("a forced update of the default branch was taken: %s", out)
@@ -60,7 +67,7 @@ func TestTheRulesOfRefsHoldEveryPushOverTheGitDoor(t *testing.T) {
 	if got := w.remoteRef(t, local, "shop", "refs/heads/main"); !strings.HasPrefix(got, first) {
 		t.Fatalf("the default branch moved: %s", got)
 	}
-	if out, err := w.git(t, local, w.owner.Text, "push", remote, ":main"); err == nil || !strings.Contains(out, "main") {
+	if out, err := w.git(t, local, w.owner.Text, "push", remote, ":main"); err == nil || !strings.Contains(out, "cannot be deleted") {
 		t.Fatalf("the deletion of the default branch: %v\n%s", err, out)
 	}
 
@@ -93,9 +100,37 @@ func TestTheRulesOfRefsHoldEveryPushOverTheGitDoor(t *testing.T) {
 	w.must(t, local, w.owner.Text, "push", "-q", remote, "refs/tags/release/1")
 
 	// The Organization's rule covers every repository: the tags may not be deleted.
-	w.makeRule(t, "", `{"pattern":"refs/tags/**","allow_delete":false}`)
+	w.makeRule(t, "", `{"pattern":"refs/tags/**","allow_force":true,"allow_direct":true}`)
 	if out, err = w.git(t, local, w.owner.Text, "push", remote, ":refs/tags/release/1"); err == nil || !strings.Contains(out, "the Organization") {
 		t.Fatalf("the deletion of a tag the Organization protects: %v\n%s", err, out)
+	}
+
+	// A branch no rule lets be forced: the rule's answer is that Git runs with the refusal of non-fast-forward updates, so Git itself refuses.
+	w.makeRule(t, "shop", `{"pattern":"refs/heads/steady","allow_delete":true,"allow_direct":true}`)
+	w.must(t, local, w.owner.Text, "push", "-q", remote, "main:refs/heads/steady")
+	steady := w.remoteRef(t, local, "shop", "refs/heads/steady")
+	w.must(t, local, "", "checkout", "-q", "-b", "other", "main~1")
+	w.commitMore(t, local, "diverged\n")
+	if out, err = w.git(t, local, w.owner.Text, "push", "--force", remote, "other:refs/heads/steady"); err == nil {
+		t.Fatalf("a forced update of a branch the rule keeps from being forced was taken: %s", out)
+	}
+	if got := w.remoteRef(t, local, "shop", "refs/heads/steady"); got != steady {
+		t.Fatalf("the branch moved: %s, was %s", got, steady)
+	}
+	w.must(t, local, "", "checkout", "-q", "main")
+
+	// A tag that no rule lets be forced stays where it is: Git's own check of fast-forward is for branches only, so this is held by name.
+	w.makeRule(t, "shop", `{"pattern":"refs/tags/pinned-*","allow_delete":true,"allow_direct":true}`)
+	w.must(t, local, "", "tag", "pinned-1")
+	w.must(t, local, w.owner.Text, "push", "-q", remote, "refs/tags/pinned-1")
+	pinned := w.remoteRef(t, local, "shop", "refs/tags/pinned-1")
+	w.commitMore(t, local, "third\n")
+	w.must(t, local, "", "tag", "-f", "pinned-1")
+	if out, err = w.git(t, local, w.owner.Text, "push", "--force", remote, "refs/tags/pinned-1"); err == nil || !strings.Contains(out, "may not be forced") {
+		t.Fatalf("the forced update of a tag the rule pins: %v\n%s", err, out)
+	}
+	if got := w.remoteRef(t, local, "shop", "refs/tags/pinned-1"); got != pinned {
+		t.Fatalf("the pinned tag moved: %s, was %s", got, pinned)
 	}
 
 	// The one the rule names bypasses it, and the use is on the trail.
@@ -109,5 +144,15 @@ func TestTheRulesOfRefsHoldEveryPushOverTheGitDoor(t *testing.T) {
 	if len(used) != 1 {
 		t.Fatalf("the uses of a bypass on the trail: %d", len(used))
 	}
-	w.auditEntries(t, "git.ref_rule_created", 4) // the default rule, and the three made here
+	w.auditEntries(t, "git.ref_rule_created", 6) // the default rule, and the five made here
+	// Each refusal of a rule (the default branch's deletion is the storage's own, before the rules) is on the trail, as the act of the token that pushed, with the rule that refused and what it forbade.
+	refused := w.auditEntries(t, "git.push_refused", 5)
+	if len(refused) != 5 {
+		t.Fatalf("the refused pushes on the trail: %d, want 5", len(refused))
+	}
+	for _, e := range refused {
+		if e.Outcome != "denied" || e.Actor.Via != "token" || e.Actor.Token == nil || *e.Actor.Token != w.owner.ID {
+			t.Errorf("a refused push on the trail: %+v", e)
+		}
+	}
 }

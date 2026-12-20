@@ -31,6 +31,8 @@ const (
 	KindRefRuleChanged  entry.Kind = "git.ref_rule_changed"
 	KindRefRuleDeleted  entry.Kind = "git.ref_rule_deleted"
 	KindRefRuleBypassed entry.Kind = "git.ref_rule_bypassed"
+	// KindPushRefused is a push the rules of refs refused whole: nothing of it was stored.
+	KindPushRefused entry.Kind = "git.push_refused"
 )
 
 // ErrRefRuleNotFound is a rule that is not there.

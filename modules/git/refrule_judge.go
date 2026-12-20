@@ -30,6 +30,7 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 	who := refrule.Actor{ID: by.Ref, OnBehalfOf: by.OnBehalfOf}
 	var plan api.RefPlan
 	var lines []string
+	var first *refusedRef
 	for _, c := range changes {
 		v := refrule.Judge(rules, who, refrule.Change{Ref: c.Ref, Deleted: isZeroObject(c.New), Created: !isZeroObject(c.New) && isZeroObject(c.Old)})
 		plan.DenyNonFastForward = plan.DenyNonFastForward || v.NeedsFastForward
@@ -41,10 +42,14 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 		}
 		if len(v.Refused) > 0 {
 			lines = append(lines, refusalLine(c.Ref, v.Refused))
+			if first == nil {
+				first = &refusedRef{ref: c.Ref, use: v.Refused[0]}
+			}
 		}
 	}
 	if len(lines) > 0 {
-		return api.RefPlan{}, &api.RefusedPush{Message: "The push was refused by the rules of this repository's refs, and nothing was changed:\n" + strings.Join(lines, "\n")}
+		return api.RefPlan{}, &api.RefusedPush{Message: "The push was refused by the rules of this repository's refs, and nothing was changed:\n" + strings.Join(lines, "\n"),
+			Record: refusalEntry(repo, first, len(lines))}
 	}
 	return plan, nil
 }
@@ -90,4 +95,18 @@ func (*Hosting) recordBypasses(ctx context.Context, u *work.Unit, repo uuid.UUID
 		}
 	}
 	return nil
+}
+
+// refusedRef is the first ref of a push a rule refused, and the first rule that did.
+type refusedRef struct {
+	ref string
+	use refrule.Use
+}
+
+// refusalEntry is the entry of a refused push: the repository, how many refs broke a rule, and the first of them with the rule and what
+// it forbade (the pusher is the entry's actor). One entry for a push, whatever the number of its refs.
+func refusalEntry(repo uuid.UUID, first *refusedRef, refs int) *entry.Entry {
+	facts := map[string]any{"repository": repo, "refs": int64(refs), "rule": first.use.Rule, "forbade": first.use.Kind}
+	putRefName(facts, first.ref)
+	return &entry.Entry{Kind: KindPushRefused, Target: target(repo), Outcome: entry.Denied, Facts: facts}
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/internal/door"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
@@ -33,8 +34,13 @@ type RefPlan struct {
 	Bypassed map[string][]RefBypass
 }
 
-// RefusedPush is the judge's refusal of a push, in words the pusher is shown.
-type RefusedPush struct{ Message string }
+// RefusedPush is the judge's refusal of a push, in words the pusher is shown. Record, when set, is the entry of the refusal: the door
+// writes it on the trail, in the name of the pusher, in a unit of its own (the judge's own unit reads only), and a push is refused
+// whether or not that succeeds.
+type RefusedPush struct {
+	Message string
+	Record  *entry.Entry
+}
 
 // Error is the message.
 func (e *RefusedPush) Error() string { return e.Message }
@@ -76,11 +82,25 @@ func (d *transportDoor) judgeFunc(org tenancy.Organization, repository uuid.UUID
 		if err != nil {
 			var refused *RefusedPush
 			if errors.As(err, &refused) {
+				d.recordRefusal(ctx, org, caller, refused)
 				return RefPlan{}, refused
 			}
 			return RefPlan{}, err
 		}
 		judged.keep(plan)
 		return plan, nil
+	}
+}
+
+// recordRefusal writes the entry of a refused push, when the judge gave one. It has its own deadline, because the judge's may be spent,
+// and a failure to write is logged and changes nothing about the refusal.
+func (d *transportDoor) recordRefusal(ctx context.Context, org tenancy.Organization, caller door.Caller, refused *RefusedPush) {
+	if refused.Record == nil || d.cfg.Recorder == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), d.cfg.RecordTimeout)
+	defer cancel()
+	if err := door.Record(ctx, d.cfg.Organizations.Scope(org), d.cfg.Recorder, caller, *refused.Record); err != nil && d.cfg.Logger != nil {
+		d.cfg.Logger.ErrorContext(ctx, "the refusal of a push was not recorded", "module", d.cfg.Module, "error", err)
 	}
 }

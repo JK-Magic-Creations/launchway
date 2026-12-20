@@ -152,3 +152,26 @@ func TestAnAnswerOfProtectedIsGivenForTheFullRefName(t *testing.T) {
 		}
 	}
 }
+
+// Git's receive checks fast-forward for branches only, so a rule that forbids forcing a tag (or any ref outside refs/heads/) is held by name:
+// every update of such a ref is refused, and the one who may bypass the rule still moves it.
+func TestAnUpdateOfATagThatARuleForbidsToForceIsRefusedByName(t *testing.T) {
+	r := with("refs/tags/v*", func(r *refrule.Rule) {
+		r.AllowForce = false
+		r.Bypass = []uuid.UUID{bob}
+		r.BypassReason = "release manager"
+	})
+	update := refrule.Change{Ref: "refs/tags/v1"}
+	v := refrule.Judge([]refrule.Rule{r}, refrule.Actor{ID: ann}, update)
+	if got := kinds(v.Refused); strings.Join(got, ",") != refrule.KindForce || v.NeedsFastForward {
+		t.Errorf("a forced update of a tag: refused %v, needs fast-forward %v", got, v.NeedsFastForward)
+	}
+	if v := refrule.Judge([]refrule.Rule{r}, refrule.Actor{ID: bob}, update); !v.Allowed() || len(v.Bypassed) != 1 {
+		t.Errorf("the bypass of a forced update of a tag: %+v", v)
+	}
+	for _, other := range []refrule.Change{{Ref: "refs/tags/v1", Created: true}, {Ref: "refs/tags/v1", Deleted: true}} {
+		if v := refrule.Judge([]refrule.Rule{r}, refrule.Actor{ID: ann}, other); !v.Allowed() {
+			t.Errorf("%+v is refused: %+v", other, v)
+		}
+	}
+}

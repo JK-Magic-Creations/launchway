@@ -2,6 +2,7 @@ package refrule
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -81,8 +82,9 @@ type Verdict struct {
 	Refused []Use
 	// Bypassed are the rules that forbid the change and were bypassed; each is recorded.
 	Bypassed []Use
-	// NeedsFastForward says the change is an update that a rule forbids to force, so it is allowed only if it is a fast-forward: that is
-	// known when the objects of the push are, which is Git's to say.
+	// NeedsFastForward says the change is an update of a branch that a rule forbids to force, so it is allowed only if it is a fast-forward:
+	// that is known when the objects of the push are, which is Git's to say. Git says it for branches only: its receive holds no tag or
+	// other ref to a fast-forward, so an update of one that a rule forbids to force is refused here, by name, whatever it points at.
 	NeedsFastForward bool
 }
 
@@ -112,7 +114,7 @@ func Judge(rules []Rule, who Actor, ch Change) Verdict {
 				v.Bypassed = append(v.Bypassed, use)
 				continue
 			}
-			if kind == KindForce {
+			if kind == KindForce && strings.HasPrefix(ch.Ref, "refs/heads/") {
 				v.NeedsFastForward = true
 				continue
 			}
