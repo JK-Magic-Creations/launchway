@@ -1,9 +1,10 @@
-package git
+package git_test
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,9 +15,12 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/refs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git"
 )
 
 // judgeWorld is a repository, and the units to hold pushes to its rules in the name of a person.
@@ -25,20 +29,21 @@ type judgeWorld struct {
 	scope tenancy.Scope
 	rec   *recordtest.MemoryRecorder
 	repo  uuid.UUID
-	h     Hosting
+	h     *git.Hosting
 }
 
 func newJudgeWorld(t *testing.T) *judgeWorld {
 	t.Helper()
-	man := Module{}.Manifest()
+	man := git.Module{}.Manifest()
 	cell, _ := wall.NewCellAt(t, wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
-	w := &judgeWorld{scope: wall.NewOrganization(t, cell, "judge"), rec: recordtest.Memory()}
-	if err := w.rec.Registry().Declare(Name, man.Records...); err != nil {
+	h, _ := onDisk(t, git.Config{})
+	w := &judgeWorld{h: h, scope: wall.NewOrganization(t, cell, "judge"), rec: recordtest.Memory()}
+	if err := w.rec.Registry().Declare(man.Name, man.Records...); err != nil {
 		t.Fatal(err)
 	}
 	w.units = worktest.Units{Module: man.Name, Recorder: w.rec, Checker: wall.Checker(t, cell, man.Bookkeeping...)}
 	w.do(t, uuid.New(), false, func(ctx context.Context, u *work.Unit) error {
-		r, err := w.h.Create(ctx, u, NewRepository{Name: "shop", DefaultBranch: "trunk"})
+		r, err := w.h.Create(ctx, u, git.NewRepository{Name: "shop", DefaultBranch: "trunk"})
 		w.repo = r.ID
 		return err
 	})
@@ -53,7 +58,7 @@ func (w *judgeWorld) do(t *testing.T, who uuid.UUID, readOnly bool, fn func(ctx 
 }
 
 // rule makes a rule of the repository (or of the Organization, when org is set) that forbids what the settings forbid.
-func (w *judgeWorld) rule(t *testing.T, org bool, in RefRuleSettings) {
+func (w *judgeWorld) rule(t *testing.T, org bool, in git.RefRuleSettings) {
 	t.Helper()
 	repo := w.repo
 	if org {
@@ -71,7 +76,7 @@ func (w *judgeWorld) judge(t *testing.T, who uuid.UUID, changes ...api.RefChange
 	var plan api.RefPlan
 	var err error
 	if e := w.units.Do(actortest.User(t.Context(), who, uuid.New()), w.scope, true, func(ctx context.Context, u *work.Unit) error {
-		plan, err = w.h.judgePush(ctx, u, w.repo, changes)
+		plan, err = w.h.JudgePush(ctx, u, w.repo, changes)
 		return nil
 	}); e != nil {
 		t.Fatal(e)
@@ -104,9 +109,9 @@ func refused(t *testing.T, err error) string {
 func TestEachRuleRefusesWhatItForbidsAndATagNamedLikeABranchIsNotCovered(t *testing.T) {
 	w := newJudgeWorld(t)
 	person := uuid.New()
-	w.rule(t, false, RefRuleSettings{Pattern: "refs/heads/main", AllowDelete: false, AllowForce: true, AllowDirect: true, AllowCreate: true})
-	w.rule(t, false, RefRuleSettings{Pattern: "refs/heads/frozen/**", AllowDelete: true, AllowForce: true, AllowDirect: false, AllowCreate: true})
-	w.rule(t, false, RefRuleSettings{Pattern: "refs/tags/v*", AllowDelete: true, AllowForce: false, AllowDirect: true, AllowCreate: false})
+	w.rule(t, false, git.RefRuleSettings{Pattern: "refs/heads/main", AllowDelete: false, AllowForce: true, AllowDirect: true, AllowCreate: true})
+	w.rule(t, false, git.RefRuleSettings{Pattern: "refs/heads/frozen/**", AllowDelete: true, AllowForce: true, AllowDirect: false, AllowCreate: true})
+	w.rule(t, false, git.RefRuleSettings{Pattern: "refs/tags/v*", AllowDelete: true, AllowForce: false, AllowDirect: true, AllowCreate: false})
 
 	msg := func(changes ...api.RefChange) string {
 		t.Helper()
@@ -141,8 +146,8 @@ func TestEachRuleRefusesWhatItForbidsAndATagNamedLikeABranchIsNotCovered(t *test
 // and the push is refused whole.
 func TestAPushThatBreaksARuleAtManyRefsIsRefusedWithALineForEachAndNothingMoves(t *testing.T) {
 	w := newJudgeWorld(t)
-	w.rule(t, false, RefRuleSettings{Pattern: "refs/heads/release/*", AllowDelete: false, AllowForce: true, AllowDirect: true, AllowCreate: true})
-	w.rule(t, false, RefRuleSettings{Pattern: "refs/heads/main", AllowDelete: false, AllowForce: true, AllowDirect: true, AllowCreate: true})
+	w.rule(t, false, git.RefRuleSettings{Pattern: "refs/heads/release/*", AllowDelete: false, AllowForce: true, AllowDirect: true, AllowCreate: true})
+	w.rule(t, false, git.RefRuleSettings{Pattern: "refs/heads/main", AllowDelete: false, AllowForce: true, AllowDirect: true, AllowCreate: true})
 	_, err := w.judge(t, uuid.New(), del("refs/heads/release/1"), update("refs/heads/dev"), del("refs/heads/main"))
 	m := refused(t, err)
 	if strings.Count(m, "\n  refs/") != 2 || !strings.Contains(m, "refs/heads/release/1") || !strings.Contains(m, "refs/heads/main") || strings.Contains(m, "refs/heads/dev") {
@@ -154,8 +159,8 @@ func TestAPushThatBreaksARuleAtManyRefsIsRefusedWithALineForEachAndNothingMoves(
 // repository's rule that allows what the Organization's forbids does not allow it.
 func TestARuleOfTheOrganizationCannotBeLoosenedByARuleOfARepository(t *testing.T) {
 	w := newJudgeWorld(t)
-	w.rule(t, true, RefRuleSettings{Pattern: "refs/heads/**", AllowDelete: false, AllowForce: true, AllowDirect: true, AllowCreate: true})
-	w.rule(t, false, RefRuleSettings{Pattern: "refs/heads/dev", AllowDelete: true, AllowForce: true, AllowDirect: true, AllowCreate: true})
+	w.rule(t, true, git.RefRuleSettings{Pattern: "refs/heads/**", AllowDelete: false, AllowForce: true, AllowDirect: true, AllowCreate: true})
+	w.rule(t, false, git.RefRuleSettings{Pattern: "refs/heads/dev", AllowDelete: true, AllowForce: true, AllowDirect: true, AllowCreate: true})
 	_, err := w.judge(t, uuid.New(), del("refs/heads/dev"))
 	if m := refused(t, err); !strings.Contains(m, "the Organization") {
 		t.Errorf("the refusal does not name the Organization's rule: %q", m)
@@ -167,8 +172,8 @@ func TestARuleOfTheOrganizationCannotBeLoosenedByARuleOfARepository(t *testing.T
 func TestThoseARuleNamesBypassItAndTheJudgeSaysWhichRuleAndWhy(t *testing.T) {
 	w := newJudgeWorld(t)
 	boss, other, creator := uuid.New(), uuid.New(), uuid.New()
-	w.rule(t, false, RefRuleSettings{Pattern: "refs/heads/main", AllowDelete: false, AllowForce: false, AllowDirect: true, AllowCreate: true, Bypass: []uuid.UUID{boss}, BypassReason: "the release manager"})
-	w.rule(t, false, RefRuleSettings{Pattern: "refs/tags/**", AllowDelete: true, AllowForce: true, AllowDirect: true, AllowCreate: false, Creators: []uuid.UUID{creator}})
+	w.rule(t, false, git.RefRuleSettings{Pattern: "refs/heads/main", AllowDelete: false, AllowForce: false, AllowDirect: true, AllowCreate: true, Bypass: []uuid.UUID{boss}, BypassReason: "the release manager"})
+	w.rule(t, false, git.RefRuleSettings{Pattern: "refs/tags/**", AllowDelete: true, AllowForce: true, AllowDirect: true, AllowCreate: false, Creators: []uuid.UUID{creator}})
 
 	plan, err := w.judge(t, boss, del("refs/heads/main"), update("refs/heads/main"))
 	if err != nil {
@@ -200,7 +205,7 @@ func TestRulesThatCannotBeReadRefuseThePushWithNoWordsOfTheRules(t *testing.T) {
 	cancel()
 	var err error
 	if e := w.units.Do(actortest.User(t.Context(), uuid.New(), uuid.New()), w.scope, true, func(_ context.Context, u *work.Unit) error {
-		_, err = w.h.judgePush(ctx, u, w.repo, []api.RefChange{update("refs/heads/dev")})
+		_, err = w.h.JudgePush(ctx, u, w.repo, []api.RefChange{update("refs/heads/dev")})
 		return nil
 	}); e != nil {
 		t.Fatal(e)
@@ -219,11 +224,11 @@ func TestTheRecordOfAPushCarriesTheBypassesOfItsRefs(t *testing.T) {
 	ids := api.RefUpdate{Old: one, New: two, Bypassed: []api.RefBypass{{Rule: rule, Kind: "force", Pattern: "refs/heads/main", Reason: "the release manager"}}}
 	plain := api.RefUpdate{Old: one, New: two}
 	w.do(t, uuid.New(), false, func(ctx context.Context, u *work.Unit) error {
-		return w.h.recordTransport(ctx, u, w.repo, map[string]api.RefUpdate{"refs/heads/main": ids, "refs/heads/dev": plain})
+		return w.h.RecordUpdates(ctx, u, w.repo, map[string]api.RefUpdate{"refs/heads/main": ids, "refs/heads/dev": plain})
 	})
 	var bypassed []entry.Row
 	for _, e := range w.rec.Entries() {
-		if e.Kind == KindRefRuleBypassed {
+		if e.Kind == git.KindRefRuleBypassed {
 			bypassed = append(bypassed, e)
 		}
 	}
@@ -236,5 +241,37 @@ func TestTheRecordOfAPushCarriesTheBypassesOfItsRefs(t *testing.T) {
 	}
 	if facts["reason"] != "the release manager" || facts["forbade"] != "force" || facts["repository"] != w.repo.String() {
 		t.Fatalf("the facts of the bypass: %v", facts)
+	}
+}
+
+// The lookup of a repository says which patterns of refs are protected in it, so a module that must treat a protected ref apart (a pipeline
+// that gives secrets only to one) matches them with kernel/refs, the meaning the rules themselves use. A rule that forbids nothing protects
+// nothing, and the Organization's rules are included.
+func TestTheLookupOfARepositoryNamesTheProtectedPatternsOfItsRefs(t *testing.T) {
+	w := newJudgeWorld(t)
+	w.rule(t, false, git.RefRuleSettings{Pattern: "refs/heads/release/**", AllowDelete: true, AllowForce: true, AllowDirect: false, AllowCreate: true})
+	w.rule(t, false, git.RefRuleSettings{Pattern: "refs/heads/open/**", AllowDelete: true, AllowForce: true, AllowDirect: true, AllowCreate: true})
+	w.rule(t, true, git.RefRuleSettings{Pattern: "refs/tags/**", AllowDelete: false, AllowForce: true, AllowDirect: true, AllowCreate: true})
+	var found module.Found
+	w.do(t, uuid.New(), true, func(ctx context.Context, u *work.Unit) (err error) {
+		var ok bool
+		if found, ok, err = w.h.LookupRepo(ctx, u, w.repo); err == nil && !ok {
+			t.Error("the repository was not found")
+		}
+		return err
+	})
+	got := append([]string(nil), found.ProtectedRefs...)
+	slices.Sort(got)
+	want := []string{"refs/heads/release/**", "refs/heads/trunk", "refs/tags/**"}
+	if !slices.Equal(got, want) {
+		t.Errorf("the protected patterns: %v, want %v", got, want)
+	}
+	for _, c := range []struct {
+		ref  string
+		want bool
+	}{{"refs/heads/release/1", true}, {"refs/heads/trunk", true}, {"refs/tags/v1", true}, {"refs/heads/open/x", false}, {"refs/heads/releases/1", false}} {
+		if protected := slices.ContainsFunc(found.ProtectedRefs, func(p string) bool { return refs.Match(p, c.ref) }); protected != c.want {
+			t.Errorf("%s protected: %v, want %v", c.ref, protected, c.want)
+		}
 	}
 }
