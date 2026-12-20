@@ -376,6 +376,9 @@ export default defineConfig({
             { text: "Pull requests and review", link: '/architecture/git/review' },
             { text: "Git access and integration", link: '/architecture/git/access' },
           ] },
+          { text: "Container registry (next)", collapsed: true, items: [
+            { text: "Container registry", link: '/architecture/registry/' },
+          ] },
           { text: "Shared library (next)", collapsed: true, items: [
             { text: "Shared library", link: '/architecture/library/' },
             { text: "Extensions", link: '/architecture/library/extensions' },
