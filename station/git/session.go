@@ -83,12 +83,7 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 	allow, masked := "", []string(nil)
 	if src.Auth.Credential != "" || src.Auth.Token != "" {
 		var credCfg []string
-		if src.Auth.Token != "" {
-			allow, s.credPrefix, credCfg, masked, err = c.tokenSettings(src.Auth, u)
-		} else {
-			allow, s.credPrefix, credCfg, masked, err = c.credentialSettings(ctx, src.Auth, u)
-		}
-		if err != nil {
+		if allow, s.credPrefix, credCfg, masked, err = c.authSettings(ctx, src.Auth, u); err != nil {
 			return nil, err
 		}
 		s.credHost, _ = hostPort(u)
@@ -158,6 +153,14 @@ func (c *Client) credentialSettings(ctx context.Context, auth Auth, u *url.URL) 
 	// The header is scoped to the entry's address, prefix included, so git itself sends it only under that prefix: a submodule on the
 	// same host outside the prefix gets none.
 	return "https", scope, []string{"http.https://" + u.Host + scope + "/.extraHeader", header}, masked, nil
+}
+
+// authSettings is the settings of the credential of a source, whether it is a reference to the Station's stores or a token the caller holds.
+func (c *Client) authSettings(ctx context.Context, auth Auth, u *url.URL) (allow, prefix string, cfg, masked []string, err error) {
+	if auth.Token != "" {
+		return c.tokenSettings(auth, u)
+	}
+	return c.credentialSettings(ctx, auth, u)
 }
 
 // tokenSettings is credentialSettings for a token the caller holds: there is no store to read and no list to check, so the header is scoped

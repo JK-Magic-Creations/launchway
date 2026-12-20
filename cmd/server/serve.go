@@ -709,8 +709,7 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	if err != nil {
 		return err
 	}
-	ready := append([]api.ReadyCheck{{Name: "stopping", Check: stop.check}}, readyChecks(pool, erase, schema, p)...)
-	ready = withSSHReadiness(&a, ready)
+	ready := withSSHReadiness(&a, append([]api.ReadyCheck{{Name: "stopping", Check: stop.check}}, readyChecks(pool, erase, schema, p)...))
 	authn, authz := w.hooks(p.access)
 	if err = p.authz.Set(authz); err != nil { // the modules ask what the door would answer
 		return err

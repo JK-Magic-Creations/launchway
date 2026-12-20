@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -29,7 +30,7 @@ func (k fakeKeys) MAC(_ context.Context, _ tenancy.Tx, scope tenancy.Scope, labe
 	m := hmac.New(sha256.New, k.key(scope))
 	m.Write([]byte(label))
 	for _, p := range parts {
-		m.Write([]byte{byte(len(p))})
+		m.Write([]byte(strconv.Itoa(len(p)) + ":"))
 		m.Write(p)
 	}
 	return m.Sum([]byte{1}), nil
@@ -90,15 +91,7 @@ func TestAReadCredentialWorksOnlyWhileTheItemIsLeasedToItsStationUnderItsFence(t
 	if org, ok := stations.ReadOrganization(cred.Text); !ok || org != f.acme.Organization().ID() {
 		t.Errorf("the Organization the text names: %v %v", org, ok)
 	}
-	// Every change of the text is refused, in each of its parts.
-	for name, text := range map[string]string{
-		"another repository": cred.Text[:len(stations.ReadPrefix)+64] + strings.Repeat("0", 32) + cred.Text[len(stations.ReadPrefix)+96:],
-		"another fence":      cred.Text[:len(stations.ReadPrefix)+96] + "00000000000000ff" + cred.Text[len(stations.ReadPrefix)+112:],
-		"a MAC changed":      cred.Text[:len(cred.Text)-1] + flip(cred.Text[len(cred.Text)-1]),
-		"a MAC cut":          cred.Text[:len(cred.Text)-2],
-		"no prefix":          "x" + cred.Text[1:],
-		"empty":              "",
-	} {
+	for name, text := range tamperings(cred.Text) {
 		if _, err := f.verify(f.acme, text); !errors.Is(err, stations.ErrReadRefused) {
 			t.Errorf("%s: %v, want ErrReadRefused", name, err)
 		}
@@ -110,6 +103,20 @@ func TestAReadCredentialWorksOnlyWhileTheItemIsLeasedToItsStationUnderItsFence(t
 	f.clk.Advance(time.Hour)
 	if _, err := f.verify(f.acme, cred.Text); !errors.Is(err, stations.ErrReadRefused) {
 		t.Errorf("after the lease ended: %v", err)
+	}
+}
+
+// tamperings are changes of the text of a credential, each in another part of it, and each of them refused.
+func tamperings(text string) map[string]string {
+	p := len(stations.ReadPrefix)
+	return map[string]string{
+		"another repository": text[:p+64] + strings.Repeat("0", 32) + text[p+96:],
+		"another fence":      text[:p+96] + "00000000000000ff" + text[p+112:],
+		"a MAC changed":      text[:len(text)-1] + flip(text[len(text)-1]),
+		"a MAC cut":          text[:len(text)-2],
+		"no prefix":          "x" + text[1:],
+		"upper case":         text[:p] + strings.ToUpper(text[p:]),
+		"empty":              "",
 	}
 }
 

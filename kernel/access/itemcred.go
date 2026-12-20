@@ -27,16 +27,23 @@ func (s *Service) itemCaller(ctx context.Context, text string) (api.Principal, e
 	if !ok {
 		return api.Principal{}, api.ErrUnauthenticated
 	}
+	// A forged text that names an Organization that is not there, or one whose key is gone, is refused as every wrong credential is: the
+	// answer says nothing of whether the Organization exists. The reads it makes are held to the same cap as the reads of API tokens, so a
+	// spray of well-formed texts cannot fill the database's connections.
+	release, ok := s.tokenFallback.take(ctx)
+	if !ok {
+		return api.Principal{}, ErrBusy
+	}
+	defer release()
 	var grant stations.ReadGrant
 	err := s.door.Org(ctx, org, true, func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
 		var verr error
 		grant, verr = s.queue.VerifyRead(ctx, tx, scope, text)
 		return verr
 	})
-	switch {
-	case errors.Is(err, stations.ErrReadRefused), tenancy.IsNoRows(err):
+	if err = tokenReadError(err); errors.Is(err, errTokenRefused) || errors.Is(err, stations.ErrReadRefused) || tenancy.IsNoRows(err) {
 		return api.Principal{}, api.ErrUnauthenticated
-	case err != nil:
+	} else if err != nil {
 		return api.Principal{}, err
 	}
 	// The ledger names the item, and the Station that holds it is the one it acts for. The credential is bound to one Organization, so a

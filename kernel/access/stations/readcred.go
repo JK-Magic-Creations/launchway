@@ -2,7 +2,6 @@ package stations
 
 import (
 	"context"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"strconv"
@@ -87,7 +86,8 @@ type readText struct {
 }
 
 func parseRead(text string) (readText, bool) {
-	if len(text) != readTextLen || !strings.HasPrefix(text, ReadPrefix) {
+	// One text, one spelling: lower-case hexadecimal only, so no two texts name the same credential.
+	if len(text) != readTextLen || !strings.HasPrefix(text, ReadPrefix) || text != strings.ToLower(text) {
 		return readText{}, false
 	}
 	rest := text[len(ReadPrefix):]
@@ -96,11 +96,12 @@ func parseRead(text string) (readText, bool) {
 	repo, ok3 := idOfHex(rest[2*readIDChars : 3*readIDChars])
 	fenceHex := rest[3*readIDChars : 3*readIDChars+readFenceLen]
 	mac, err := hex.DecodeString(rest[3*readIDChars+readFenceLen:])
-	fence, err2 := strconv.ParseUint(fenceHex, 16, 64)
-	if !ok1 || !ok2 || !ok3 || err != nil || err2 != nil || fence > 1<<62 {
+	_, fenceErr := hex.DecodeString(fenceHex) // digits only: ParseInt would also take a sign
+	fence, err2 := strconv.ParseInt(fenceHex, 16, 64)
+	if !ok1 || !ok2 || !ok3 || err != nil || fenceErr != nil || err2 != nil || fence < 0 {
 		return readText{}, false
 	}
-	return readText{org: org, item: item, repository: repo, fence: int64(fence), mac: mac}, true
+	return readText{org: org, item: item, repository: repo, fence: fence, mac: mac}, true
 }
 
 // ReadOrganization is the Organization a text names, without checking anything else: the door finds the Organization's rows by it. A text
@@ -112,16 +113,14 @@ func ReadOrganization(text string) (uuid.UUID, bool) {
 
 // macParts are what the MAC of a read credential is made over: the Organization, the item, the fence, the repository and the Station.
 func macParts(org, item uuid.UUID, fence int64, repository, station uuid.UUID) [][]byte {
-	var f [8]byte
-	binary.BigEndian.PutUint64(f[:], uint64(fence))
-	return [][]byte{org[:], item[:], f[:], repository[:], station[:]}
+	return [][]byte{org[:], item[:], strconv.AppendInt(nil, fence, 10), repository[:], station[:]}
 }
 
 // MintReadIn makes the read credential of an item for one repository, in the unit's transaction: the Station must hold the item under the
 // fence (as HeldIn says), and the item must be of a kind the unit's module declared. It writes nothing: the credential is made again each
 // time it is checked. A queue that was made without the key service refuses with ErrConfig.
 func (x *Units) MintReadIn(ctx context.Context, u *work.Unit, station, item uuid.UUID, fence int64, repository uuid.UUID) (ReadCredential, error) {
-	if repository == uuid.Nil {
+	if repository == uuid.Nil || fence < 0 {
 		return ReadCredential{}, ErrItem
 	}
 	if x == nil || x.q == nil || x.q.keys == nil {
@@ -145,7 +144,7 @@ func (x *Units) MintReadIn(ctx context.Context, u *work.Unit, station, item uuid
 }
 
 func padFence(fence int64) string {
-	s := strconv.FormatUint(uint64(fence), 16)
+	s := strconv.FormatInt(fence, 16)
 	return strings.Repeat("0", readFenceLen-len(s)) + s
 }
 

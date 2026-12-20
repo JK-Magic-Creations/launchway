@@ -2,7 +2,9 @@ package access_test
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -58,23 +60,7 @@ func TestAnItemReadCredentialIsAReadOnlyCallerOfOneRepositoryUntilTheItemEnds(t 
 		t.Errorf("a Basic header that carries no credential made a caller: %+v", basic)
 	}
 	// It may fetch in the Git transport of its own Organization and do nothing else.
-	req := func(permission, operation string, org tenancy.Organization) api.AuthzRequest {
-		return api.AuthzRequest{Principal: who, OperationID: operation, Method: "GET", Permission: permission, Safety: "read", Organization: org}
-	}
-	scope := f.scope.Organization()
-	if err = f.s.svc.Authorize(t.Context(), req("git.read", "gitTransport", scope)); err != nil {
-		t.Errorf("the fetch of its own Organization: %v", err)
-	}
-	for name, r := range map[string]api.AuthzRequest{
-		"a push":                  req("git.push", "gitTransport", scope),
-		"an operation of the API": req("git.read", "gitListRefs", scope),
-		"a permission of the API": req("git.admin", "gitTransport", scope),
-		"no Organization":         req("git.read", "gitTransport", tenancy.Organization{}),
-	} {
-		if err = f.s.svc.Authorize(t.Context(), r); !errors.Is(err, api.ErrDenied) {
-			t.Errorf("%s: %v, want ErrDenied", name, err)
-		}
-	}
+	checkOnlyFetching(t, f.s.svc, who, f.scope.Organization())
 	// The end of the item is the end of the credential: the very next request is refused.
 	if err = units.Do(station, f.scope, false, func(ctx context.Context, u *work.Unit) error {
 		_, ferr := f.s.queue.Units(access.HoldStation).FinishIn(ctx, u, st.joined.Station, item, claim.Fence, stations.OutcomeSucceeded, "done")
@@ -85,8 +71,39 @@ func TestAnItemReadCredentialIsAReadOnlyCallerOfOneRepositoryUntilTheItemEnds(t 
 	if _, err = f.s.svc.AuthenticateTransport(t.Context(), "Bearer "+cred.Text); !errors.Is(err, api.ErrUnauthenticated) {
 		t.Errorf("after the item finished: %v, want ErrUnauthenticated", err)
 	}
-	// A text that looks like one but names nothing is refused as any wrong credential is.
-	if _, err = f.s.svc.AuthenticateTransport(t.Context(), "Bearer "+stations.ReadPrefix+"nothing"); !errors.Is(err, api.ErrUnauthenticated) {
-		t.Errorf("a made-up text: %v, want ErrUnauthenticated", err)
+	// A text that looks like one but names nothing is refused as any wrong credential is, and so is one of the right shape that names an
+	// Organization that is not there, an item that is not there or a made-up MAC: the answer says nothing of what exists.
+	forged := []string{stations.ReadPrefix + "nothing", forgedText(uuid.New()), forgedText(f.scope.Organization().ID())}
+	for _, text := range forged {
+		if _, err = f.s.svc.AuthenticateTransport(t.Context(), "Bearer "+text); !errors.Is(err, api.ErrUnauthenticated) {
+			t.Errorf("a made-up text %.20s: %v, want ErrUnauthenticated", text, err)
+		}
+	}
+}
+
+// forgedText is a text of the shape of a read credential for the Organization, an item and a repository that do not exist, and a MAC made up.
+func forgedText(org uuid.UUID) string {
+	id := func(u uuid.UUID) string { return hex.EncodeToString(u[:]) }
+	return stations.ReadPrefix + id(org) + id(uuid.New()) + id(uuid.New()) + "0000000000000001" + "01" + strings.Repeat("ab", 32)
+}
+
+// checkOnlyFetching checks that the caller may fetch in the Git transport of its own Organization and do nothing else.
+func checkOnlyFetching(t *testing.T, svc *access.Service, who api.Principal, org tenancy.Organization) {
+	t.Helper()
+	req := func(permission, operation string, o tenancy.Organization) api.AuthzRequest {
+		return api.AuthzRequest{Principal: who, OperationID: operation, Method: "GET", Permission: permission, Safety: "read", Organization: o}
+	}
+	if err := svc.Authorize(t.Context(), req("git.read", "gitTransport", org)); err != nil {
+		t.Errorf("the fetch of its own Organization: %v", err)
+	}
+	for name, r := range map[string]api.AuthzRequest{
+		"a push":                  req("git.push", "gitTransport", org),
+		"an operation of the API": req("git.read", "gitListRefs", org),
+		"a permission of the API": req("git.admin", "gitTransport", org),
+		"no Organization":         req("git.read", "gitTransport", tenancy.Organization{}),
+	} {
+		if err := svc.Authorize(t.Context(), r); !errors.Is(err, api.ErrDenied) {
+			t.Errorf("%s: %v, want ErrDenied", name, err)
+		}
 	}
 }
