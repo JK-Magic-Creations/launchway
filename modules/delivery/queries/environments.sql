@@ -94,9 +94,10 @@ SELECT * FROM delivery.environments WHERE org_id = @org_id AND stage = @stage OR
 SELECT * FROM delivery.defaults WHERE org_id = @org_id;
 
 -- name: SetDefaults :one
--- The change setting of production-like stages, set for the Organization.
-INSERT INTO delivery.defaults (org_id, id, change_mode, version, updated_at) VALUES (@org_id, @id, @change_mode, 1, now())
-ON CONFLICT (org_id) DO UPDATE SET change_mode = EXCLUDED.change_mode, version = delivery.defaults.version + 1, updated_at = now()
+-- The defaults of production-like stages, set for the Organization.
+INSERT INTO delivery.defaults (org_id, id, change_mode, self_approval, emergency_rollback, version, updated_at)
+VALUES (@org_id, @id, @change_mode, @self_approval, @emergency_rollback, 1, now())
+ON CONFLICT (org_id) DO UPDATE SET change_mode = EXCLUDED.change_mode, self_approval = EXCLUDED.self_approval, emergency_rollback = EXCLUDED.emergency_rollback, version = delivery.defaults.version + 1, updated_at = now()
 RETURNING *;
 
 -- name: EraseDefaults :execrows

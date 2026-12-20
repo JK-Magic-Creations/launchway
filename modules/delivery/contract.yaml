@@ -108,6 +108,8 @@ paths:
                     change_inherited: true
                     protected: true
                     protected_inherited: true
+                    self_approval: deny
+                    emergency_rollback: allow
                   archived: false
                   created_at: '2026-01-02T03:04:05Z'
                   updated_at: '2026-01-02T03:04:05Z'
@@ -198,6 +200,8 @@ paths:
                   change_inherited: true
                   protected: true
                   protected_inherited: true
+                  self_approval: deny
+                  emergency_rollback: allow
                 archived: false
                 created_at: '2026-01-02T03:04:05Z'
                 updated_at: '2026-01-02T03:04:05Z'
@@ -213,7 +217,7 @@ paths:
     post:
       operationId: deliveryEnsureEnvironment
       summary: Find an environment, or make it if the caller may
-      description: 'Returns the environment of the name, or makes it in the tier given (read from the name when left out) when there is none. It never makes an environment weaker than its name reads as: the stricter of the tier given and the one read from the name is used (a name that reads as nothing is read as production), and the environment is marked tier_guessed until a person confirms its tier. Two requests for one name at the same moment both get the environment. It needs the permission to make an environment even when the environment exists, so a caller that may only read uses the read operation. This is what a first deployment or toggle that names an environment calls.'
+      description: 'Returns the environment of the name, or makes it in the tier given (read from the name when left out) when there is none. It never makes an environment weaker than its name reads as: the stricter of the tier given and the one read from the name is used (a name that reads as nothing is read as production), and the environment is marked tier_guessed until a person confirms its tier. When it applied a stricter tier than the one asked for, the answer and the entry carry tier_asked, the one asked for. Two requests for one name at the same moment both get the environment. It needs the permission to make an environment even when the environment exists, so a caller that may only read uses the read operation. This is what a first deployment or toggle that names an environment calls.'
       tags:
       - delivery
       x-launchway-class: default
@@ -279,6 +283,8 @@ paths:
                   change_inherited: true
                   protected: true
                   protected_inherited: true
+                  self_approval: deny
+                  emergency_rollback: allow
                 archived: false
                 created_at: '2026-01-02T03:04:05Z'
                 updated_at: '2026-01-02T03:04:05Z'
@@ -317,6 +323,8 @@ paths:
                   change_inherited: true
                   protected: true
                   protected_inherited: true
+                  self_approval: deny
+                  emergency_rollback: allow
                 archived: false
                 created_at: '2026-01-02T03:04:05Z'
                 updated_at: '2026-01-02T03:04:05Z'
@@ -438,6 +446,8 @@ paths:
                   change_inherited: true
                   protected: true
                   protected_inherited: true
+                  self_approval: deny
+                  emergency_rollback: allow
                 archived: false
                 created_at: '2026-01-02T03:04:05Z'
                 updated_at: '2026-01-02T03:04:05Z'
@@ -516,6 +526,8 @@ paths:
                   change_inherited: true
                   protected: true
                   protected_inherited: true
+                  self_approval: deny
+                  emergency_rollback: allow
                 archived: false
                 created_at: '2026-01-02T03:04:05Z'
                 updated_at: '2026-01-02T03:04:05Z'
@@ -604,6 +616,8 @@ paths:
                   change_inherited: true
                   protected: true
                   protected_inherited: true
+                  self_approval: deny
+                  emergency_rollback: allow
                 archived: false
                 created_at: '2026-01-02T03:04:05Z'
                 updated_at: '2026-01-02T03:04:05Z'
@@ -692,6 +706,8 @@ paths:
                   change_inherited: true
                   protected: true
                   protected_inherited: true
+                  self_approval: deny
+                  emergency_rollback: allow
                 archived: false
                 created_at: '2026-01-02T03:04:05Z'
                 updated_at: '2026-01-02T03:04:05Z'
@@ -778,6 +794,8 @@ paths:
                   change_inherited: true
                   protected: true
                   protected_inherited: true
+                  self_approval: deny
+                  emergency_rollback: allow
                 archived: false
                 created_at: '2026-01-02T03:04:05Z'
                 updated_at: '2026-01-02T03:04:05Z'
@@ -863,6 +881,8 @@ paths:
                   change_inherited: true
                   protected: true
                   protected_inherited: true
+                  self_approval: deny
+                  emergency_rollback: allow
                 archived: false
                 created_at: '2026-01-02T03:04:05Z'
                 updated_at: '2026-01-02T03:04:05Z'
@@ -1005,6 +1025,8 @@ paths:
                     change_inherited: true
                     protected: true
                     protected_inherited: true
+                    self_approval: deny
+                    emergency_rollback: allow
                   archived: false
                   created_at: '2026-01-02T03:04:05Z'
                   updated_at: '2026-01-02T03:04:05Z'
@@ -1274,12 +1296,14 @@ paths:
                 $ref: '#/components/schemas/DeliveryDefaults'
               example:
                 change: record
+                self_approval: deny
+                emergency_rollback: allow
         '404':
           $ref: '#/components/responses/NotFound'
     put:
       operationId: deliverySetDefaults
       summary: Set what the Organization sets for all its environments
-      description: 'Sets the change setting that every production-like environment follows when it names none of its own: record makes a change record and does not wait, required makes the change wait for the Clearance its risk asks for. Raising it to required is a plain change; lowering it to record loosens every environment that follows it, so a person decides it and the entry says weaker. An environment''s own setting wins over it. A compliance scope that forces required (a payment-data scope on a Project, say) arrives with the completeness slice and raises the setting for what it covers; nothing lowers it.'
+      description: 'Sets what every production-like environment follows when it names none of its own: the change setting (record makes a change record and does not wait, required makes the change wait for the Clearance its risk asks for), whether the person who made a change may approve it (deny until the Organization says allow), and whether a rollback may go with no one''s approval (allow until it says require_approval). Raising a default is a plain change; lowering one (to record, to allow, to allow) loosens every environment that follows it, so a person decides it and the entry says weaker, one entry for each field changed. An environment''s own setting wins over it. A compliance scope that forces required (a payment-data scope on a Project, say) arrives with the completeness slice and raises the setting for what it covers; nothing lowers it.'
       tags:
       - delivery
       x-launchway-class: default
@@ -1309,6 +1333,8 @@ paths:
               $ref: '#/components/schemas/DeliveryDefaults'
             example:
               change: required
+              self_approval: deny
+              emergency_rollback: require_approval
       responses:
         '200':
           description: The defaults as they are now.
@@ -1318,6 +1344,8 @@ paths:
                 $ref: '#/components/schemas/DeliveryDefaults'
               example:
                 change: required
+                self_approval: deny
+                emergency_rollback: require_approval
         '403':
           $ref: '#/components/responses/Suspended'
         '404':
@@ -1600,6 +1628,8 @@ components:
       - change_inherited
       - protected
       - protected_inherited
+      - self_approval
+      - emergency_rollback
       properties:
         production_like:
           type: boolean
@@ -1620,6 +1650,18 @@ components:
         protected_inherited:
           type: boolean
           description: Whether protection follows the tier.
+        self_approval:
+          type: string
+          description: 'Whether the person who made a change may approve it, once inherit is resolved: the environment''s own setting, else the Organization''s default in a production-like tier (deny until it says allow), and allow below it.'
+          enum:
+          - allow
+          - deny
+        emergency_rollback:
+          type: string
+          description: 'Whether a rollback may go with no one''s approval, once inherit is resolved: the environment''s own setting, else the Organization''s default in a production-like tier (allow until it says require_approval), and allow below it.'
+          enum:
+          - allow
+          - require_approval
     DeliveryEnvironment:
       type: object
       description: An environment of the Organization.
@@ -1660,6 +1702,10 @@ components:
         tier_guessed:
           type: boolean
           description: Whether the tier was only read from the name and no person has confirmed it; a page asks an owner to confirm it.
+        tier_asked:
+          type: string
+          description: The tier the caller of the ensure operation asked for, when it is not the one in force because the name reads as a stricter one; left out otherwise.
+          maxLength: 40
         order:
           type: integer
           minimum: 0
@@ -1868,6 +1914,8 @@ components:
       additionalProperties: false
       required:
       - change
+      - self_approval
+      - emergency_rollback
       properties:
         change:
           type: string
@@ -1875,6 +1923,18 @@ components:
           enum:
           - record
           - required
+        self_approval:
+          type: string
+          description: 'Whether the person who made a change may approve it in a production-like environment that follows the default (the setting inherit): deny or allow. Deny until the Organization says allow.'
+          enum:
+          - allow
+          - deny
+        emergency_rollback:
+          type: string
+          description: 'Whether a rollback may go with no one''s approval in a production-like environment that follows the default: allow or require_approval. Allow until the Organization says require_approval.'
+          enum:
+          - allow
+          - require_approval
     DeliveryTierSet:
       type: object
       description: The tier to set or confirm.

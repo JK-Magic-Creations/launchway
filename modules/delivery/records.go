@@ -60,8 +60,8 @@ func kinds() []entry.Spec {
 	field := entry.Field{Name: "field", Type: entry.FieldString, Max: 40}
 	value := func(n string) entry.Field { return entry.Field{Name: n, Type: entry.FieldString, Max: 80} }
 	return []entry.Spec{
-		{Kind: KindEnvironmentCreated, Explain: "An environment was made, in a tier, at the end of the order; the entry records every setting that was given, and whether the tier was only read from the name or a setting is looser than the tier's default.",
-			Fields: []entry.Field{name, value("tier"), {Name: "tier_guessed", Type: entry.FieldBool}, {Name: "weaker", Type: entry.FieldBool},
+		{Kind: KindEnvironmentCreated, Explain: "An environment was made in a tier; the entry records each setting given, whether the tier was read from the name, the tier asked when a stricter one applied, and whether a setting is looser than the default.",
+			Fields: []entry.Field{name, value("tier"), {Name: "tier_guessed", Type: entry.FieldBool}, value("tier_asked"), {Name: "weaker", Type: entry.FieldBool},
 				{Name: "weakened", Type: entry.FieldString, Max: 200}, value("change"), value("protection"), value("self_approval"), value("emergency_rollback"),
 				{Name: "approvals", Type: entry.FieldInt}, value("window")}},
 		{Kind: KindEnvironmentChanged, Explain: "The description of an environment was changed; the entry names the field, never its value.", Fields: []entry.Field{field}},
@@ -76,7 +76,7 @@ func kinds() []entry.Spec {
 		{Kind: KindStageCreated, Explain: "A tier was defined.", Fields: []entry.Field{value("key"), {Name: "production_like", Type: entry.FieldBool}}},
 		{Kind: KindStageChanged, Explain: "A tier was changed; a change that makes environments less protected says how many and names the first of them.",
 			Fields: []entry.Field{value("key"), field, {Name: "weaker", Type: entry.FieldBool}, {Name: "affected", Type: entry.FieldInt}, {Name: "names", Type: entry.FieldString, Max: 256}}},
-		{Kind: KindDefaultsChanged, Explain: "The change setting that production-like environments follow, for the whole Organization, was set.",
+		{Kind: KindDefaultsChanged, Explain: "A default of the whole Organization for production-like environments was set: the change setting, self-approval or the emergency rollback; one entry for each field changed.",
 			Fields: []entry.Field{field, value("from"), value("to"), {Name: "weaker", Type: entry.FieldBool}}},
 		{Kind: KindStageDeleted, Explain: "A tier that no environment named was removed.", Fields: []entry.Field{value("key")}},
 		{Kind: KindFreezeCreated, Explain: "A freeze was set: no launch to the environment, or to any, in the period.",
@@ -154,7 +154,9 @@ type Environment struct {
 	Description       string
 	Stage             string
 	StageGuessed      bool
+	StageAsked        string // set on the answer of an ensure that applied a stricter tier than the one asked; never stored
 	WindowUnreadable  bool
+	rawWindow         []byte // the stored window that could not be read, written back untouched by any save that does not set the window
 	Place             int
 	ChangeMode        string
 	Protected         *bool
@@ -182,9 +184,10 @@ func fromRow(r deliverydb.DeliveryEnvironment) Environment {
 	}
 	if len(r.WindowSpec) > 0 {
 		var w Window
-		if json.Unmarshal(r.WindowSpec, &w) != nil {
-			// A window that cannot be read is not "no window": nothing says when launches may go, so none does.
+		if json.Unmarshal(r.WindowSpec, &w) != nil || func() bool { _, err := w.compile(); return err != nil }() {
+			// A window that cannot be read is not "no window": nothing says when launches may go, so none does. The stored text is kept.
 			e.WindowUnreadable = true
+			e.rawWindow = r.WindowSpec
 		} else {
 			e.Window = &w
 		}
@@ -340,9 +343,9 @@ func validSettings(mode string, approvals int, self, emergency string) error {
 
 // looser lists the settings of a new environment that are looser than the tier's default, which only one who holds delivery.protect may
 // give: a tier less strict than a name the module can read, and, in a production-like tier, no protection, a change setting below the
-// default, self-approval allowed or an emergency rollback with no approval. Settings below a production-like tier are not asked: they
+// default, self-approval or an emergency rollback below what the Organization defaults to. Settings below a production-like tier are not asked: they
 // guard nothing.
-func looser(in NewEnvironment, productionLike, nameProductionLike, nameKnown bool, orgChange string) []string {
+func looser(in NewEnvironment, productionLike, nameProductionLike, nameKnown bool, org Defaults) []string {
 	var out []string
 	if nameKnown && nameProductionLike && !productionLike {
 		out = append(out, "a tier that is not production-like for a name that reads as production")
@@ -353,13 +356,14 @@ func looser(in NewEnvironment, productionLike, nameProductionLike, nameKnown boo
 	if in.Protected != nil && !*in.Protected {
 		out = append(out, "protection open")
 	}
-	if in.ChangeMode != "" && modeRank(in.ChangeMode) < modeRank(orgChange) {
+	if in.ChangeMode != "" && modeRank(in.ChangeMode) < modeRank(org.ChangeMode) {
 		out = append(out, "change "+in.ChangeMode)
 	}
-	if in.SelfApproval == Allow {
+	org = org.filled()
+	if in.SelfApproval != "" && in.SelfApproval != Inherit && ladder(in.SelfApproval) < ladder(org.SelfApproval) {
 		out = append(out, "self_approval allow")
 	}
-	if in.EmergencyRollback == Allow {
+	if in.EmergencyRollback != "" && in.EmergencyRollback != Inherit && ladder(in.EmergencyRollback) < ladder(org.EmergencyRollback) {
 		out = append(out, "emergency_rollback allow")
 	}
 	return out
@@ -387,7 +391,7 @@ func (r *Records) Create(ctx context.Context, u *work.Unit, in NewEnvironment) (
 	if err != nil {
 		return Environment{}, err
 	}
-	orgChange, err := r.changeDefault(ctx, q, org)
+	orgChange, err := r.orgDefaults(ctx, q, org)
 	if err != nil {
 		return Environment{}, err
 	}
@@ -422,6 +426,7 @@ func firstError(errs ...error) error {
 type madeWith struct {
 	given    given
 	guessed  bool
+	asked    string // the tier an ensure was asked for when a stricter one was applied
 	weakened []string
 }
 
@@ -465,6 +470,9 @@ func (r *Records) insert(ctx context.Context, u *work.Unit, q *deliverydb.Querie
 		return Environment{}, false, err
 	}
 	facts := map[string]any{"name": in.Name, "tier": in.Stage, "tier_guessed": with.guessed, "weaker": len(with.weakened) > 0}
+	if with.asked != "" {
+		facts["tier_asked"] = with.asked
+	}
 	if len(with.weakened) > 0 {
 		facts["weakened"] = clipTo(strings.Join(with.weakened, ", "), 200)
 	}
@@ -481,6 +489,7 @@ func (r *Records) insert(ctx context.Context, u *work.Unit, q *deliverydb.Querie
 		return Environment{}, false, err
 	}
 	e = fromRow(row)
+	e.StageAsked = with.asked
 	return e, true, r.notify(ctx, u, e, "created")
 }
 
@@ -498,6 +507,9 @@ func clipTo(s string, n int) string {
 // the same moment both get the environment. A caller that may only read does not call it: making an environment is the caller's to do.
 func (r *Records) Ensure(ctx context.Context, u *work.Unit, name, stage string) (e Environment, created bool, err error) {
 	if found, ferr := r.Find(ctx, u, name); ferr == nil {
+		if stage != "" && stage != found.Stage {
+			found.StageAsked = stage
+		}
 		return found, false, nil
 	} else if !isNotFound(ferr) {
 		return Environment{}, false, ferr
@@ -506,7 +518,8 @@ func (r *Records) Ensure(ctx context.Context, u *work.Unit, name, stage string) 
 		return Environment{}, false, err
 	}
 	q := deliverydb.New(u.Tx())
-	stage, guessed, err := ensureStage(ctx, q, u.Organization(), name, stage)
+	asked := stage
+	stage, guessed, err := ensureStage(ctx, q, u.Organization(), name, asked)
 	if err != nil {
 		return Environment{}, false, err
 	}
@@ -519,7 +532,11 @@ func (r *Records) Ensure(ctx context.Context, u *work.Unit, name, stage string) 
 	} else if err != nil {
 		return Environment{}, false, err
 	}
-	e, made, err := r.insert(ctx, u, q, in, madeWith{guessed: guessed}, true)
+	with := madeWith{guessed: guessed}
+	if asked != "" && asked != stage {
+		with.asked = asked
+	}
+	e, made, err := r.insert(ctx, u, q, in, with, true)
 	if err != nil || made {
 		return e, made, err
 	}
@@ -647,6 +664,9 @@ func save(ctx context.Context, q *deliverydb.Queries, org uuid.UUID, version int
 	spec, err := windowColumn(e.Window)
 	if err != nil {
 		return Environment{}, err
+	}
+	if e.Window == nil && e.WindowUnreadable {
+		spec = e.rawWindow // never turn a window nobody can read into "always open"
 	}
 	row, err := q.UpdateEnvironment(ctx, deliverydb.UpdateEnvironmentParams{
 		OrgID: org, ID: e.ID, Version: version, Description: e.Description, Stage: e.Stage, IsStageGuessed: e.StageGuessed, ChangeMode: nullable(e.ChangeMode),
@@ -796,7 +816,7 @@ func (r *Records) Order(ctx context.Context, u *work.Unit, names []string) error
 			return err
 		}
 	}
-	if err = u.Record(ctx, entry.Entry{Kind: KindEnvironmentsOrdered, Target: entry.Ref{Kind: TargetEnvironment, ID: org}, Facts: map[string]any{
+	if err = u.Record(ctx, entry.Entry{Kind: KindEnvironmentsOrdered, Target: entry.Ref{Kind: "organization", ID: org}, Facts: map[string]any{
 		"count": int64(len(names)), "weaker": weaker, "before": clipTo(namesOf(all), 256), "after": clipTo(namesOf(next), 256),
 	}}); err != nil {
 		return err
@@ -818,6 +838,10 @@ func movesProductionEarlier(ctx context.Context, q *deliverydb.Queries, org uuid
 	for _, e := range before {
 		if _, seen := like[e.Stage]; seen {
 			continue
+		}
+		// The tier is held while the order is judged, so that a change of its meaning waits for this move.
+		if _, err := q.ShareStage(ctx, deliverydb.ShareStageParams{OrgID: org, Key: e.Stage}); err != nil && !tenancy.IsNoRows(err) {
+			return false, err
 		}
 		pl, ok, err := stageMeaning(ctx, q, org, e.Stage)
 		if err != nil {

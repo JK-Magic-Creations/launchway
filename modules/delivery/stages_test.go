@@ -107,21 +107,21 @@ func TestChangingAndRemovingAStage(t *testing.T) {
 		})
 		return out, err
 	}
-	relabelled, err := update(prod.Version, delivery.StageChange{Label: ptr("Prod like")})
-	if err != nil || relabelled.Label != "Prod like" || relabelled.Version != 2 {
-		t.Fatalf("label: %+v %v", relabelled, err)
+	relabeled, err := update(prod.Version, delivery.StageChange{Label: ptr("Prod like")})
+	if err != nil || relabeled.Label != "Prod like" || relabeled.Version != 2 {
+		t.Fatalf("label: %+v %v", relabeled, err)
 	}
 	if _, err = update(prod.Version, delivery.StageChange{Label: ptr("stale")}); !errors.Is(err, delivery.ErrVersion) {
 		t.Errorf("a stale version: %v", err)
 	}
-	if _, err = update(relabelled.Version, delivery.StageChange{Label: ptr("")}); !errors.Is(err, delivery.ErrInvalid) {
+	if _, err = update(relabeled.Version, delivery.StageChange{Label: ptr("")}); !errors.Is(err, delivery.ErrInvalid) {
 		t.Errorf("an empty label: %v", err)
 	}
-	same, err := update(relabelled.Version, delivery.StageChange{Label: ptr("Prod like"), ProductionLike: ptr(true)})
-	if err != nil || same.Version != relabelled.Version {
+	same, err := update(relabeled.Version, delivery.StageChange{Label: ptr("Prod like"), ProductionLike: ptr(true)})
+	if err != nil || same.Version != relabeled.Version {
 		t.Errorf("a no-op: %+v %v", same, err)
 	}
-	loosened, err := update(relabelled.Version, delivery.StageChange{ProductionLike: ptr(false)})
+	loosened, err := update(relabeled.Version, delivery.StageChange{ProductionLike: ptr(false)})
 	if err != nil || loosened.ProductionLike {
 		t.Fatalf("loosen: %+v %v", loosened, err)
 	}

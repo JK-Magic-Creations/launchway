@@ -187,7 +187,7 @@ func (w *Window) Describe() string {
 // WiderThan says whether the window w lets a launch go at a minute the other window does not, or waits where the other refuses: a
 // change from other to w loosens it. A nil window is open at every minute. The weeks of January and of July are read minute by minute, so
 // that a window in a zone with summer time is compared across the change. A window that cannot be read is taken to be wider than
-// anything.
+// anything, and anything wider than a window that cannot be read.
 func (w *Window) WiderThan(other *Window) bool {
 	a, err := w.compile()
 	if err != nil {
@@ -195,7 +195,7 @@ func (w *Window) WiderThan(other *Window) bool {
 	}
 	b, err := other.compile()
 	if err != nil {
-		return false
+		return true // nothing is open in a window that cannot be read; any window that can be is wider
 	}
 	if b.refuse && !a.refuse && other != nil {
 		return true

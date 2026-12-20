@@ -11,45 +11,99 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/modules/delivery/deliverydb"
 )
 
-// Defaults is what an Organization sets for all its environments at once. ChangeMode is the change setting every production-like
-// environment follows when it names none of its own: record, or required to make each change wait for the Clearance its risk asks for.
-// An Organization that set nothing has record and version 0.
+// Defaults is what an Organization sets for all its production-like environments at once, for what an environment leaves to follow.
+// ChangeMode is record, or required to make each change wait for the Clearance its risk asks for. SelfApproval is deny, or allow: may
+// the person who made a change approve it. EmergencyRollback is allow, or require_approval: may a rollback go with no one's approval.
+// An Organization that set nothing has record, deny and allow, and version 0. Below a production-like tier nothing is guarded: a
+// self-approval and an emergency rollback are allowed there.
 type Defaults struct {
-	ChangeMode string
-	Version    int64
+	ChangeMode        string
+	SelfApproval      string
+	EmergencyRollback string
+	Version           int64
 }
 
-// changeDefault is the Organization's default change setting of production-like environments: record until it says otherwise.
-func (*Records) changeDefault(ctx context.Context, q *deliverydb.Queries, org uuid.UUID) (string, error) {
+// builtInDefaults are the defaults of an Organization that set none.
+func builtInDefaults() Defaults {
+	return Defaults{ChangeMode: ModeRecord, SelfApproval: Deny, EmergencyRollback: Allow}
+}
+
+// filled is the defaults with the built-in value in each place that is empty.
+func (d Defaults) filled() Defaults {
+	b := builtInDefaults()
+	if d.ChangeMode == "" {
+		d.ChangeMode = b.ChangeMode
+	}
+	if d.SelfApproval == "" {
+		d.SelfApproval = b.SelfApproval
+	}
+	if d.EmergencyRollback == "" {
+		d.EmergencyRollback = b.EmergencyRollback
+	}
+	return d
+}
+
+// orgDefaults reads the Organization's defaults: the built-in ones until it sets its own.
+func (*Records) orgDefaults(ctx context.Context, q *deliverydb.Queries, org uuid.UUID) (Defaults, error) {
 	row, err := q.GetDefaults(ctx, org)
 	if tenancy.IsNoRows(err) {
-		return ModeRecord, nil
+		return builtInDefaults(), nil
 	}
-	return row.ChangeMode, err
+	return Defaults{ChangeMode: row.ChangeMode, SelfApproval: row.SelfApproval, EmergencyRollback: row.EmergencyRollback, Version: row.Version}, err
 }
 
 // Defaults reads what the Organization set for all its environments.
-func (*Records) Defaults(ctx context.Context, u *work.Unit) (Defaults, error) {
-	row, err := deliverydb.New(u.Tx()).GetDefaults(ctx, u.Organization())
-	if tenancy.IsNoRows(err) {
-		return Defaults{ChangeMode: ModeRecord}, nil
-	}
-	return Defaults{ChangeMode: row.ChangeMode, Version: row.Version}, err
+func (r *Records) Defaults(ctx context.Context, u *work.Unit) (Defaults, error) {
+	return r.orgDefaults(ctx, deliverydb.New(u.Tx()), u.Organization())
 }
 
-// SetDefaults sets the change setting that production-like environments follow. Raising it to required is a plain change; lowering it
-// to record loosens every environment that follows it, and is recorded as weaker. The caller holds delivery.protect (the operation
-// asks for it): the module does not ask again. A signal goes out for the Organization, so that whatever keeps state per environment
-// reads them again.
-func (r *Records) SetDefaults(ctx context.Context, u *work.Unit, changeMode string) (Defaults, error) {
-	if changeMode != ModeRecord && changeMode != ModeRequired {
-		return Defaults{}, refuse(ErrInvalid, "the Organization's default change setting is record or required")
+// validDefaults refuses a value a default may not have; an empty one is left as it is.
+func validDefaults(d Defaults) error {
+	switch {
+	case d.ChangeMode != "" && d.ChangeMode != ModeRecord && d.ChangeMode != ModeRequired:
+		return refuse(ErrInvalid, "the Organization's default change setting is record or required")
+	case d.SelfApproval != "" && d.SelfApproval != Allow && d.SelfApproval != Deny:
+		return refuse(ErrInvalid, "the Organization's default for self-approval is allow or deny")
+	case d.EmergencyRollback != "" && d.EmergencyRollback != Allow && d.EmergencyRollback != RequireApproval:
+		return refuse(ErrInvalid, "the Organization's default for an emergency rollback is allow or require_approval")
+	}
+	return nil
+}
+
+// defaultChange is one field of the defaults that a request changes.
+type defaultChange struct {
+	field, from, to string
+	weaker          bool
+}
+
+// changesOf lists the fields in which want, where it names a value, differs from cur. Lowering a field is weaker.
+func changesOf(cur, want Defaults) []defaultChange {
+	var out []defaultChange
+	if want.ChangeMode != "" && want.ChangeMode != cur.ChangeMode {
+		out = append(out, defaultChange{"change", cur.ChangeMode, want.ChangeMode, modeRank(want.ChangeMode) < modeRank(cur.ChangeMode)})
+	}
+	if want.SelfApproval != "" && want.SelfApproval != cur.SelfApproval {
+		out = append(out, defaultChange{"self_approval", cur.SelfApproval, want.SelfApproval, ladder(want.SelfApproval) < ladder(cur.SelfApproval)})
+	}
+	if want.EmergencyRollback != "" && want.EmergencyRollback != cur.EmergencyRollback {
+		out = append(out, defaultChange{"emergency_rollback", cur.EmergencyRollback, want.EmergencyRollback, ladder(want.EmergencyRollback) < ladder(cur.EmergencyRollback)})
+	}
+	return out
+}
+
+// SetDefaults sets the defaults that production-like environments follow; a field left empty is kept. Raising a default is a plain
+// change; lowering one (to record, to allow self-approval, to allow an emergency rollback) loosens every environment that follows it,
+// and is recorded as weaker. The caller holds delivery.protect (the operation asks for it): the module does not ask again. A signal
+// goes out for the Organization, so that whatever keeps state per environment reads them again.
+func (r *Records) SetDefaults(ctx context.Context, u *work.Unit, want Defaults) (Defaults, error) {
+	if err := validDefaults(want); err != nil {
+		return Defaults{}, err
 	}
 	cur, err := r.Defaults(ctx, u)
-	if err != nil || cur.ChangeMode == changeMode {
+	if err != nil || len(changesOf(cur, want)) == 0 {
 		return cur, err
 	}
-	// The Organization's writers of its defaults run one at a time; the value is read again once the lock is held.
+	// The Organization's writers of its defaults run one at a time; the values are read again once the lock is held.
 	q, org := deliverydb.New(u.Tx()), u.Organization()
 	id, err := uuid.NewV7()
 	if err != nil {
@@ -58,18 +112,34 @@ func (r *Records) SetDefaults(ctx context.Context, u *work.Unit, changeMode stri
 	if err = lockKind(ctx, q, org, id, "defaults"); err != nil {
 		return Defaults{}, err
 	}
-	if cur, err = r.Defaults(ctx, u); err != nil || cur.ChangeMode == changeMode {
+	if cur, err = r.Defaults(ctx, u); err != nil {
 		return cur, err
 	}
-	row, err := q.SetDefaults(ctx, deliverydb.SetDefaultsParams{OrgID: org, ID: id, ChangeMode: changeMode})
+	changes := changesOf(cur, want)
+	if len(changes) == 0 {
+		return cur, nil
+	}
+	next := want.filled()
+	if want.ChangeMode == "" {
+		next.ChangeMode = cur.ChangeMode
+	}
+	if want.SelfApproval == "" {
+		next.SelfApproval = cur.SelfApproval
+	}
+	if want.EmergencyRollback == "" {
+		next.EmergencyRollback = cur.EmergencyRollback
+	}
+	row, err := q.SetDefaults(ctx, deliverydb.SetDefaultsParams{OrgID: org, ID: id, ChangeMode: next.ChangeMode, SelfApproval: next.SelfApproval, EmergencyRollback: next.EmergencyRollback})
 	if err != nil {
 		return Defaults{}, err
 	}
-	err = u.Record(ctx, entry.Entry{Kind: KindDefaultsChanged, Target: targetOf(TargetDefaults, org), Facts: map[string]any{
-		"field": "change", "from": cur.ChangeMode, "to": changeMode, "weaker": modeRank(changeMode) < modeRank(cur.ChangeMode),
-	}})
-	if err != nil {
-		return Defaults{}, err
+	for _, c := range changes {
+		err = u.Record(ctx, entry.Entry{Kind: KindDefaultsChanged, Target: targetOf(TargetDefaults, org), Facts: map[string]any{
+			"field": c.field, "from": c.from, "to": c.to, "weaker": c.weaker,
+		}})
+		if err != nil {
+			return Defaults{}, err
+		}
 	}
-	return Defaults{ChangeMode: row.ChangeMode, Version: row.Version}, r.notifyOrganization(ctx, u, "defaults")
+	return Defaults{ChangeMode: row.ChangeMode, SelfApproval: row.SelfApproval, EmergencyRollback: row.EmergencyRollback, Version: row.Version}, r.notifyOrganization(ctx, u, "defaults")
 }

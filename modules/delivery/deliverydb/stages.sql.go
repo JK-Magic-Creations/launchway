@@ -178,6 +178,32 @@ func (q *Queries) LockStage(ctx context.Context, arg LockStageParams) (DeliveryS
 	return i, err
 }
 
+const shareStage = `-- name: ShareStage :one
+SELECT org_id, id, key, label, is_production_like, version, created_at, updated_at FROM delivery.stages WHERE org_id = $1 AND key = $2 FOR SHARE
+`
+
+type ShareStageParams struct {
+	OrgID uuid.UUID
+	Key   string
+}
+
+// The stage of a key, held against a change while another change reads what it means.
+func (q *Queries) ShareStage(ctx context.Context, arg ShareStageParams) (DeliveryStage, error) {
+	row := q.db.QueryRow(ctx, shareStage, arg.OrgID, arg.Key)
+	var i DeliveryStage
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.Key,
+		&i.Label,
+		&i.IsProductionLike,
+		&i.Version,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const stageByKey = `-- name: StageByKey :one
 SELECT org_id, id, key, label, is_production_like, version, created_at, updated_at FROM delivery.stages WHERE org_id = $1 AND key = $2
 `

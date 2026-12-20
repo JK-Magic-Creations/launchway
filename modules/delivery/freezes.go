@@ -147,7 +147,7 @@ func (r *Records) ListFreezes(ctx context.Context, u *work.Unit, environment str
 
 // Check says whether a launch to the environment of a name may go at a time (the unit's time when at is the zero time), for a purpose
 // (launch or rollback), reading the freezes in force. It writes nothing.
-func (r *Records) Check(ctx context.Context, u *work.Unit, name string, at time.Time, purpose string) (Environment, Effective, Admission, error) {
+func (r *Records) Check(ctx context.Context, u *work.Unit, name string, at time.Time, purpose Purpose) (Environment, Effective, Admission, error) {
 	e, err := r.Find(ctx, u, name)
 	if err != nil {
 		return Environment{}, Effective{}, Admission{}, err
@@ -167,7 +167,7 @@ func (r *Records) Check(ctx context.Context, u *work.Unit, name string, at time.
 	for _, row := range rows {
 		freezes = append(freezes, freezeFromRow(row))
 	}
-	orgChange, err := r.changeDefault(ctx, deliverydb.New(u.Tx()), u.Organization())
+	orgChange, err := r.orgDefaults(ctx, deliverydb.New(u.Tx()), u.Organization())
 	if err != nil {
 		return Environment{}, Effective{}, Admission{}, err
 	}

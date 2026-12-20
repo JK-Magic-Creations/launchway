@@ -161,10 +161,14 @@ func (h *handlers) setEnvironmentStage(ctx context.Context, call *api.OrgCall, i
 
 func (h *handlers) getDefaults(ctx context.Context, call *api.OrgCall, _ api.None) (DefaultsBody, error) {
 	d, err := h.Defaults(ctx, call.Unit)
-	return DefaultsBody{Change: d.ChangeMode}, problem(err)
+	return defaultsBody(d), problem(err)
 }
 
 func (h *handlers) setDefaults(ctx context.Context, call *api.OrgCall, in DefaultsBody) (DefaultsBody, error) {
-	d, err := h.SetDefaults(ctx, call.Unit, in.Change)
-	return DefaultsBody{Change: d.ChangeMode}, problem(err)
+	d, err := h.SetDefaults(ctx, call.Unit, Defaults{ChangeMode: in.Change, SelfApproval: in.SelfApproval, EmergencyRollback: in.EmergencyRollback})
+	return defaultsBody(d), problem(err)
+}
+
+func defaultsBody(d Defaults) DefaultsBody {
+	return DefaultsBody{Change: d.ChangeMode, SelfApproval: d.SelfApproval, EmergencyRollback: d.EmergencyRollback}
 }

@@ -80,20 +80,25 @@ func nameParts(name string) []string {
 }
 
 // StageGuess reads the tier an environment is in from its name, when nobody said. The name is split on dash, dot and underscore, the
-// digits at the end of a part are ignored, and the most protected tier any part names wins (prod, prd, production and live are
+// digits at the end of a part are ignored, and the most protected tier any part names wins (a part that starts with prod, prd, production or live is production too, as in prodeu; prod, prd, production and live are
 // production; staging, stage, stg, preprod and uat are staging; test, testing, tst and qa are test; dev, development and sandbox are
 // dev). known is false when no part names a tier: the guess is then production, so that a name nobody can read is never taken to be
 // less protected than it is, until a person sets its tier.
 func StageGuess(name string) (key string, known bool) {
 	parts := nameParts(name)
-	for _, group := range stageWords() {
+	for i, group := range stageWords() {
 		for _, p := range parts {
-			if slices.Contains(group.words, p) {
+			// The words of production also match as the start of a part (prodeu, prod1a): reading too much as production is safe.
+			if slices.Contains(group.words, p) || (i == 0 && startsWithAny(p, group.words)) {
 				return group.key, true
 			}
 		}
 	}
 	return StageProduction, false
+}
+
+func startsWithAny(p string, words []string) bool {
+	return slices.ContainsFunc(words, func(w string) bool { return strings.HasPrefix(p, w) })
 }
 
 // StageOf is the tier StageGuess reads from the name.

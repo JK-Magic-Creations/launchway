@@ -458,9 +458,9 @@ func TestTheRoutesThatLoosenAreAnOwnersAndAGuessIsConfirmed(t *testing.T) {
 	if !is(defaults.body, "change", "record") {
 		t.Errorf("defaults: %v", defaults.body)
 	}
-	s.statusAs(t, "maintainer", 404, "a maintainer sets the defaults", "PUT", "/defaults", `{"change":"required"}`)
+	s.statusAs(t, "maintainer", 404, "a maintainer sets the defaults", "PUT", "/defaults", `{"change":"required","self_approval":"deny","emergency_rollback":"allow"}`)
 	s.status(t, 400, "a default that is not one", "PUT", "/defaults", `{"change":"never"}`)
-	if set := s.status(t, 200, "an owner sets the defaults", "PUT", "/defaults", `{"change":"required"}`); !is(set.body, "change", "required") {
+	if set := s.status(t, 200, "an owner sets the defaults", "PUT", "/defaults", `{"change":"required","self_approval":"deny","emergency_rollback":"allow"}`); !is(set.body, "change", "required") {
 		t.Errorf("set: %v", set.body)
 	}
 	if check = s.status(t, 200, "check again", "GET", "/environments/prod-us/admission", ""); !is(nested(nested(check.body, "environment"), "effective"), "change", "required") {

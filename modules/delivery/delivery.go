@@ -63,6 +63,7 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 	r := kit.API()
 	return errors.Join(
 		kit.Lookup(LookupEnvironment, h.LookupEnvironment),
+		kit.LookupByKey(LookupEnvironment, h.LookupEnvironmentByName),
 		api.HandleOrg(r, "deliverySetEnvironmentTier", h.setEnvironmentStage),
 		api.HandleOrg(r, "deliveryGetDefaults", h.getDefaults),
 		api.HandleOrg(r, "deliverySetDefaults", h.setDefaults),
@@ -121,7 +122,7 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 	return done, err
 }
 
-// LookupEnvironment is the lookup of an environment by id, for the modules that keep state per environment (the toggles). It answers
+// LookupEnvironment is the lookup of an environment by id, and by name (the key), for the modules that keep state per environment (the toggles). It answers
 // whether the id names an environment of the Organization of the unit, whether archived or not, and says in Attributes its tier, whether
 // the tier is production-like (true or false), whether the tier was only guessed from the name, and whether it is archived. The unit is the
 // asker's, so the answer is read in the asker's own transaction.
@@ -136,7 +137,23 @@ func (r *Records) LookupEnvironment(ctx context.Context, u *work.Unit, id uuid.U
 	if err != nil {
 		return module.Found{}, false, err
 	}
-	e := fromRow(row)
+	return r.foundOf(ctx, u, fromRow(row))
+}
+
+// LookupEnvironmentByName finds an environment by its name in the Organization of the unit: the name is read as the module reads every
+// name, with its case and its accents folded, and answers what LookupEnvironment does.
+func (r *Records) LookupEnvironmentByName(ctx context.Context, u *work.Unit, name string) (module.Found, bool, error) {
+	e, err := r.Find(ctx, u, name)
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalid) {
+		return module.Found{}, false, nil
+	}
+	if err != nil {
+		return module.Found{}, false, err
+	}
+	return r.foundOf(ctx, u, e)
+}
+
+func (r *Records) foundOf(ctx context.Context, u *work.Unit, e Environment) (module.Found, bool, error) {
 	pl, err := r.Meaning(ctx, u, e)
 	if err != nil {
 		return module.Found{}, false, err

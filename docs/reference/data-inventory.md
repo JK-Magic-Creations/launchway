@@ -15,21 +15,21 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-103 tables and 963 columns.
+103 tables and 965 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 922 |
+| operational | 924 |
 | public | 6 |
 
 ## Tables
 
 | Table | Class | What it is for |
 |---|---|---|
-| `delivery.defaults` | operational | the change setting that every production-like environment of an Organization follows when it names none of its own |
+| `delivery.defaults` | operational | the change setting, self-approval and emergency rollback defaults that every production-like environment of an Organization follows when it names none of its own |
 | `delivery.environments` | operational | the environments of an Organization in promotion order, with their stage, change setting, protection and window |
 | `delivery.freezes` | operational | the periods when no launch is allowed, for one environment or for all of them |
 | `delivery.quota_locks` | operational | the row a creation locks before it counts against the limit of an Organization |
@@ -140,6 +140,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `delivery.defaults` | `org_id` | operational | clear | - | - | - |
 | `delivery.defaults` | `id` | operational | clear | - | - | - |
 | `delivery.defaults` | `change_mode` | operational | clear | - | - | record or required |
+| `delivery.defaults` | `self_approval` | operational | clear | - | - | deny or allow |
+| `delivery.defaults` | `emergency_rollback` | operational | clear | - | - | allow or require_approval |
 | `delivery.defaults` | `version` | operational | clear | - | - | - |
 | `delivery.defaults` | `updated_at` | operational | clear | - | - | - |
 | `delivery.environments` | `org_id` | operational | clear | - | - | - |

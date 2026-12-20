@@ -78,6 +78,9 @@ CREATE TABLE delivery.environments (
 -- One environment of a name, in any case. Archived environments keep their name.
 CREATE UNIQUE INDEX environments_org_id_name_key_key ON delivery.environments (org_id, name_key);
 -- The list, in promotion order.
+-- The environments of a stage, which a change of the stage reads.
+CREATE INDEX environments_org_id_stage_idx ON delivery.environments (org_id, stage, name_key);
+
 CREATE INDEX environments_org_id_place_idx ON delivery.environments (org_id, place, name_key);
 
 SELECT kernel.wall('delivery.environments');
@@ -166,10 +169,14 @@ CREATE TABLE delivery.defaults (
     org_id uuid NOT NULL,
     id uuid NOT NULL,
     change_mode text NOT NULL,
+    self_approval text NOT NULL DEFAULT 'deny',
+    emergency_rollback text NOT NULL DEFAULT 'allow',
     version bigint NOT NULL DEFAULT 1,
     updated_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT defaults_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT defaults_change_mode_check CHECK (change_mode IN ('record', 'required')),
+    CONSTRAINT defaults_self_approval_check CHECK (self_approval IN ('allow', 'deny')),
+    CONSTRAINT defaults_emergency_rollback_check CHECK (emergency_rollback IN ('allow', 'require_approval')),
     CONSTRAINT defaults_version_check CHECK (version > 0)
 );
 
@@ -178,9 +185,11 @@ CREATE UNIQUE INDEX defaults_org_id_key ON delivery.defaults (org_id);
 
 SELECT kernel.wall('delivery.defaults');
 
-COMMENT ON TABLE delivery.defaults IS 'class=operational; about=the change setting that every production-like environment of an Organization follows when it names none of its own';
+COMMENT ON TABLE delivery.defaults IS 'class=operational; about=the change setting, self-approval and emergency rollback defaults that every production-like environment of an Organization follows when it names none of its own';
 COMMENT ON COLUMN delivery.defaults.org_id IS 'class=operational';
 COMMENT ON COLUMN delivery.defaults.id IS 'class=operational';
 COMMENT ON COLUMN delivery.defaults.change_mode IS 'class=operational; note=record or required';
+COMMENT ON COLUMN delivery.defaults.self_approval IS 'class=operational; note=deny or allow';
+COMMENT ON COLUMN delivery.defaults.emergency_rollback IS 'class=operational; note=allow or require_approval';
 COMMENT ON COLUMN delivery.defaults.version IS 'class=operational';
 COMMENT ON COLUMN delivery.defaults.updated_at IS 'class=operational';

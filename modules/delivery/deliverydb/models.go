@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// class=operational; about=the change setting that every production-like environment of an Organization follows when it names none of its own
+// class=operational; about=the change setting, self-approval and emergency rollback defaults that every production-like environment of an Organization follows when it names none of its own
 type DeliveryDefault struct {
 	// class=operational
 	OrgID uuid.UUID
@@ -18,6 +18,10 @@ type DeliveryDefault struct {
 	ID uuid.UUID
 	// class=operational; note=record or required
 	ChangeMode string
+	// class=operational; note=deny or allow
+	SelfApproval string
+	// class=operational; note=allow or require_approval
+	EmergencyRollback string
 	// class=operational
 	Version int64
 	// class=operational

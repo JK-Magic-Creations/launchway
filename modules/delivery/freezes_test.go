@@ -42,7 +42,7 @@ func (w *world) freezeFor(t *testing.T, env, reason string, hours int) (delivery
 	return f, err
 }
 
-func (w *world) check(t *testing.T, name, purpose string, after time.Duration) delivery.Admission {
+func (w *world) check(t *testing.T, name string, purpose delivery.Purpose, after time.Duration) delivery.Admission {
 	t.Helper()
 	var adm delivery.Admission
 	err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) (err error) {
@@ -63,29 +63,29 @@ func TestAFreezeHoldsLaunchesToItsEnvironmentAndNeverARollback(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate(t, w.a, "prod")
 	w.mustCreate(t, w.a, "dev")
-	if got := w.check(t, "prod", delivery.PurposeLaunch, 0); got.State != delivery.StateOpen {
+	if got := w.check(t, "prod", delivery.LaunchPurpose(), 0); got.State != delivery.StateOpen {
 		t.Fatalf("before any freeze: %+v", got)
 	}
 	f, err := w.freeze(t, "prod", delivery.NewFreeze{Reason: "year-end"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := w.check(t, "prod", delivery.PurposeLaunch, 0); got.State != delivery.StateRefused || got.Reason != delivery.ReasonFrozen || got.Freeze == nil || got.Freeze.ID != f.ID {
+	if got := w.check(t, "prod", delivery.LaunchPurpose(), 0); got.State != delivery.StateRefused || got.Reason != delivery.ReasonFrozen || got.Freeze == nil || got.Freeze.ID != f.ID {
 		t.Errorf("in the freeze: %+v", got)
 	}
-	if got := w.check(t, "dev", delivery.PurposeLaunch, 0); got.State != delivery.StateOpen {
+	if got := w.check(t, "dev", delivery.LaunchPurpose(), 0); got.State != delivery.StateOpen {
 		t.Errorf("another environment: %+v", got)
 	}
-	if got := w.check(t, "prod", delivery.PurposeRollback, 0); got.State != delivery.StateOpen || !got.Exempt {
+	if got := w.check(t, "prod", delivery.PurposeOfRun(delivery.RunFacts{EarlierRelease: true}), 0); got.State != delivery.StateOpen || !got.Exempt {
 		t.Errorf("a rollback in the freeze: %+v", got)
 	}
-	if got := w.check(t, "prod", delivery.PurposeLaunch, 25*time.Hour); got.State != delivery.StateOpen {
+	if got := w.check(t, "prod", delivery.LaunchPurpose(), 25*time.Hour); got.State != delivery.StateOpen {
 		t.Errorf("after the freeze: %+v", got)
 	}
 	// Another Organization is not frozen by it.
 	w.mustCreate(t, w.b, "prod")
 	if err = w.do(t, w.b, true, func(ctx context.Context, u *work.Unit) error {
-		_, _, adm, cerr := w.r.Check(ctx, u, "prod", time.Time{}, delivery.PurposeLaunch)
+		_, _, adm, cerr := w.r.Check(ctx, u, "prod", time.Time{}, delivery.LaunchPurpose())
 		if adm.State != delivery.StateOpen {
 			t.Errorf("another Organization: %+v", adm)
 		}
@@ -104,7 +104,7 @@ func TestAFreezeOfNoEnvironmentHoldsEveryEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"prod", "dev"} {
-		if got := w.check(t, name, delivery.PurposeLaunch, 0); got.State != delivery.StateRefused || got.Freeze == nil || got.Freeze.ID != f.ID {
+		if got := w.check(t, name, delivery.LaunchPurpose(), 0); got.State != delivery.StateRefused || got.Freeze == nil || got.Freeze.ID != f.ID {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}
@@ -118,7 +118,7 @@ func TestAFreezeOfNoEnvironmentHoldsEveryEnvironment(t *testing.T) {
 	if err = lift(); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.check(t, "prod", delivery.PurposeLaunch, 0); got.State != delivery.StateOpen {
+	if got := w.check(t, "prod", delivery.LaunchPurpose(), 0); got.State != delivery.StateOpen {
 		t.Errorf("after the lift: %+v", got)
 	}
 	if err = lift(); !errors.Is(err, delivery.ErrOver) {
@@ -258,7 +258,7 @@ func TestFreezesOfAnEnvironmentThatIsNotThereAreNotListed(t *testing.T) {
 func TestCheckingAnUnknownEnvironmentOrOneInAWindow(t *testing.T) {
 	w := newWorld(t)
 	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
-		_, _, _, err := w.r.Check(ctx, u, "nope", time.Time{}, delivery.PurposeLaunch)
+		_, _, _, err := w.r.Check(ctx, u, "nope", time.Time{}, delivery.LaunchPurpose())
 		return err
 	}); !errors.Is(err, delivery.ErrNotFound) {
 		t.Errorf("unknown: %v", err)
@@ -270,7 +270,7 @@ func TestCheckingAnUnknownEnvironmentOrOneInAWindow(t *testing.T) {
 	sunday := time.Date(2026, 1, 4, 12, 0, 0, 0, time.UTC)
 	var adm delivery.Admission
 	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) (err error) {
-		_, _, adm, err = w.r.Check(ctx, u, "prod", sunday, delivery.PurposeLaunch)
+		_, _, adm, err = w.r.Check(ctx, u, "prod", sunday, delivery.LaunchPurpose())
 		return err
 	}); err != nil || adm.State != delivery.StateRefused || adm.Reason != delivery.ReasonWindowClosed {
 		t.Errorf("a refusing window: %+v %v", adm, err)

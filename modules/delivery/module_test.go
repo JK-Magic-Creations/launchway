@@ -36,7 +36,7 @@ func TestTheWallSuitePassesTheDeliveryModule(t *testing.T) {
 			if _, err = q.CreateFreeze(ctx, deliverydb.CreateFreezeParams{OrgID: org, ID: uuid.New(), EnvironmentID: &env.ID, Reason: "seed", StartsAt: now, EndsAt: now.Add(time.Hour)}); err != nil {
 				return err
 			}
-			if _, err = q.SetDefaults(ctx, deliverydb.SetDefaultsParams{OrgID: org, ID: uuid.New(), ChangeMode: "record"}); err != nil {
+			if _, err = q.SetDefaults(ctx, deliverydb.SetDefaultsParams{OrgID: org, ID: uuid.New(), ChangeMode: "record", SelfApproval: "deny", EmergencyRollback: "allow"}); err != nil {
 				return err
 			}
 			_, err = q.EnsureQuotaLock(ctx, deliverydb.EnsureQuotaLockParams{OrgID: org, ID: uuid.New(), Kind: "environments"})
@@ -52,7 +52,7 @@ func TestTheWallSuitePassesTheDeliveryModule(t *testing.T) {
 				p.Name, p.NameKey, p.Description, p.Stage, p.Place = "tuned-ensure", []byte("tuned-ensure"), "", "dev", 0
 				p.ChangeMode, p.Protection, p.MinApprovals, p.SelfApproval, p.EmergencyRollback, p.WindowSpec = nil, "tier", 1, "inherit", "inherit", nil
 			case *deliverydb.SetDefaultsParams:
-				p.ChangeMode = "required"
+				p.ChangeMode, p.SelfApproval, p.EmergencyRollback = "required", "deny", "allow"
 			case *deliverydb.UpdateEnvironmentParams:
 				p.Description, p.Stage, p.ChangeMode, p.Protection, p.MinApprovals = "", "dev", nil, "tier", 1
 				p.SelfApproval, p.EmergencyRollback, p.WindowSpec = "inherit", "inherit", nil

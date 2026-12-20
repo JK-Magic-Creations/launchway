@@ -16,6 +16,10 @@ SELECT * FROM delivery.stages WHERE org_id = @org_id AND key = @key;
 -- The stage of a key, locked for a change.
 SELECT * FROM delivery.stages WHERE org_id = @org_id AND key = @key FOR UPDATE;
 
+-- name: ShareStage :one
+-- The stage of a key, held against a change while another change reads what it means.
+SELECT * FROM delivery.stages WHERE org_id = @org_id AND key = @key FOR SHARE;
+
 -- name: UpdateStage :one
 -- The new values of a stage, at the version that was read; no row when the version moved.
 UPDATE delivery.stages SET label = @label, is_production_like = @is_production_like, version = version + 1, updated_at = now()

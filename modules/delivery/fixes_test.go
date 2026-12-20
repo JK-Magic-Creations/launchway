@@ -99,7 +99,7 @@ func (w *world) remove(t *testing.T, e delivery.Environment) {
 func (w *world) setDefaults(t *testing.T, mode string) error {
 	t.Helper()
 	return w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
-		_, err := w.r.SetDefaults(ctx, u, mode)
+		_, err := w.r.SetDefaults(ctx, u, delivery.Defaults{ChangeMode: mode})
 		return err
 	})
 }
@@ -155,8 +155,8 @@ func TestAMaintainerCannotUnprotectEnvironmentsByChangingTheirTier(t *testing.T)
 	}
 }
 
-// An owner may, the entry says weaker with how many environments and which, and each of them is signalled.
-func TestAnOwnerMakingATierNotProductionLikeIsRecordedAndSignalled(t *testing.T) {
+// An owner may, the entry says weaker with how many environments and which, and each of them is signaled.
+func TestAnOwnerMakingATierNotProductionLikeIsRecordedAndSignaled(t *testing.T) {
 	w := newWorld(t)
 	w.mustStage(t, w.a, "eu", true)
 	one := w.mustCreateIn(t, w.a, "one", "eu")
@@ -170,9 +170,9 @@ func TestAnOwnerMakingATierNotProductionLikeIsRecordedAndSignalled(t *testing.T)
 	if !yes(last["weaker"]) || last["affected"] != float64(2) || last["names"] != "one,two" || last["field"] != "production_like" {
 		t.Errorf("the entry of the change: %v", last)
 	}
-	signalled := w.sent.all()[before:]
-	if len(signalled) != 2 || signalled[0]["name"] != "one" || signalled[0]["id"] != one.ID.String() || signalled[1]["name"] != "two" || signalled[0]["change"] != "tier_changed" {
-		t.Errorf("each environment of the tier is signalled: %v", signalled)
+	signaled := w.sent.all()[before:]
+	if len(signaled) != 2 || signaled[0]["name"] != "one" || signaled[0]["id"] != one.ID.String() || signaled[1]["name"] != "two" || signaled[0]["change"] != "tier_changed" {
+		t.Errorf("each environment of the tier is signaled: %v", signaled)
 	}
 }
 
@@ -202,7 +202,6 @@ func TestCreateRefusesAMaintainerAWeakerEnvironmentThanTheTierSays(t *testing.T)
 		"open protection in production":                   {Name: "prod-eu", Protected: &open},
 		"no change record in production":                  {Name: "prod-us", ChangeMode: delivery.ModeNone},
 		"self-approval allowed in production":             {Name: "prod-ca", SelfApproval: delivery.Allow},
-		"an emergency rollback with no approval":          {Name: "prod-uk", EmergencyRollback: delivery.Allow},
 	}
 	for what, in := range cases {
 		if _, err := w.create(t, w.a, in); !errors.Is(err, delivery.ErrForbidden) {
@@ -345,7 +344,7 @@ func TestTheOrganizationsDefaultChangeSettingIsInherited(t *testing.T) {
 	effective := func() delivery.Effective {
 		var eff delivery.Effective
 		if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) (err error) {
-			_, eff, _, err = w.r.Check(ctx, u, "prod", time.Time{}, delivery.PurposeLaunch)
+			_, eff, _, err = w.r.Check(ctx, u, "prod", time.Time{}, delivery.LaunchPurpose())
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -431,6 +430,64 @@ func TestLeavingRequiredForTheDefaultIsWeakerOnlyWhenTheDefaultIsLower(t *testin
 func TestAWindowThatCannotBeReadRefusesLaunches(t *testing.T) {
 	w := newWorld(t)
 	e := w.mustCreate(t, w.a, "prod")
+	w.breakWindow(t, e)
+	var adm delivery.Admission
+	var got delivery.Environment
+	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) (err error) {
+		got, _, adm, err = w.r.Check(ctx, u, "prod", time.Time{}, delivery.LaunchPurpose())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !got.WindowUnreadable || got.Window != nil || adm.State != delivery.StateRefused {
+		t.Errorf("an unreadable window is not an open one: %+v %+v", got, adm)
+	}
+	if rollback := delivery.Admit(got, nil, time.Now(), delivery.PurposeOfRun(delivery.RunFacts{EarlierRelease: true})); rollback.State != delivery.StateOpen {
+		t.Errorf("a rollback is still not held: %+v", rollback)
+	}
+}
+
+// An edit that does not set the window writes the unreadable one back untouched; replacing it is a weaker decision.
+func TestEditingAnEnvironmentDoesNotOpenAnUnreadableWindow(t *testing.T) {
+	w := newWorld(t)
+	e := w.mustCreate(t, w.a, "prod")
+	w.breakWindow(t, e)
+	e, err := w.find(t, w.a, "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := "a new description"
+	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) (err error) {
+		e, err = w.r.Update(ctx, u, e.ID, e.Version, delivery.Change{Description: &words})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !e.WindowUnreadable {
+		t.Fatalf("the edit opened the window: %+v", e)
+	}
+	var adm delivery.Admission
+	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) (err error) {
+		_, _, adm, err = w.r.Check(ctx, u, "prod", time.Time{}, delivery.LaunchPurpose())
+		return err
+	}); err != nil || adm.State != delivery.StateRefused {
+		t.Fatalf("a launch after the edit: %v %+v", err, adm)
+	}
+	fresh := &delivery.Window{Days: []string{"mon"}}
+	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) (err error) {
+		e, err = w.r.Protect(ctx, u, e.ID, e.Version, delivery.ProtectionChange{Window: &fresh})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := w.protections(t)
+	if last := got[len(got)-1]; last[0] != "window" || !yes(last[3]) || e.WindowUnreadable {
+		t.Errorf("replacing an unreadable window is a weaker change: %v %+v", got, e)
+	}
+}
+
+func (w *world) breakWindow(t *testing.T, e delivery.Environment) {
+	t.Helper()
 	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
 		_, err := deliverydb.New(u.Tx()).UpdateEnvironment(ctx, deliverydb.UpdateEnvironmentParams{
 			OrgID: u.Organization(), ID: e.ID, Version: e.Version, Description: "", Stage: "production", IsStageGuessed: true, Protection: "tier", MinApprovals: 1,
@@ -442,20 +499,6 @@ func TestAWindowThatCannotBeReadRefusesLaunches(t *testing.T) {
 		return u.Record(ctx, entry.Entry{Kind: delivery.KindEnvironmentChanged, Target: entry.Ref{Kind: delivery.TargetEnvironment, ID: e.ID}, Facts: map[string]any{"field": "window"}})
 	}); err != nil {
 		t.Fatal(err)
-	}
-	var adm delivery.Admission
-	var got delivery.Environment
-	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) (err error) {
-		got, _, adm, err = w.r.Check(ctx, u, "prod", time.Time{}, delivery.PurposeLaunch)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if !got.WindowUnreadable || got.Window != nil || adm.State != delivery.StateRefused {
-		t.Errorf("an unreadable window is not an open one: %+v %+v", got, adm)
-	}
-	if rollback := delivery.Admit(got, nil, time.Now(), delivery.PurposeRollback); rollback.State != delivery.StateOpen {
-		t.Errorf("a rollback is still not held: %+v", rollback)
 	}
 }
 
@@ -593,9 +636,9 @@ func TestTheSignalNamesTheEnvironmentById(t *testing.T) {
 	}
 }
 
-// What is not one environment's change is signalled with no environment: the order, the defaults; a tier defined for environments that
+// What is not one environment's change is signaled with no environment: the order, the defaults; a tier defined for environments that
 // already name it signals each of them.
-func TestTheOrderTheDefaultsAndATierAreSignalled(t *testing.T) {
+func TestTheOrderTheDefaultsAndATierAreSignaled(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreateIn(t, w.a, "stg-1", "staging")
 	before := len(w.sent.all())
@@ -649,7 +692,7 @@ func TestFreezesOfARemovedEnvironmentStayAsHistory(t *testing.T) {
 	// Its name can be used again, and the old freeze does not touch the new environment.
 	again := w.mustCreate(t, w.a, "prod-eu")
 	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
-		_, _, adm, err := w.r.Check(ctx, u, again.Name, time.Time{}, delivery.PurposeLaunch)
+		_, _, adm, err := w.r.Check(ctx, u, again.Name, time.Time{}, delivery.LaunchPurpose())
 		if adm.State != delivery.StateOpen {
 			t.Errorf("a freeze of an environment that is gone froze the new one: %+v", adm)
 		}
@@ -731,7 +774,7 @@ func TestAWindowInTheSkippedHourDoesNotOpen(t *testing.T) {
 		{time.Date(2026, 3, 8, 7, 35, 0, 0, time.UTC), false}, // 03:35 EDT: the hour is gone
 		{time.Date(2026, 3, 9, 6, 35, 0, 0, time.UTC), true},  // 02:35 EDT the day after
 	} {
-		if got := delivery.Admit(env, nil, c.when, delivery.PurposeLaunch); (got.State == delivery.StateOpen) != c.open {
+		if got := delivery.Admit(env, nil, c.when, delivery.LaunchPurpose()); (got.State == delivery.StateOpen) != c.open {
 			t.Errorf("%v: %+v", c.when, got)
 		}
 	}

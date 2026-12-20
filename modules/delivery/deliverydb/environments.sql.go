@@ -420,7 +420,7 @@ func (q *Queries) EraseEnvironments(ctx context.Context, arg EraseEnvironmentsPa
 }
 
 const getDefaults = `-- name: GetDefaults :one
-SELECT org_id, id, change_mode, version, updated_at FROM delivery.defaults WHERE org_id = $1
+SELECT org_id, id, change_mode, self_approval, emergency_rollback, version, updated_at FROM delivery.defaults WHERE org_id = $1
 `
 
 // What the Organization sets for all its environments; no row when it set nothing.
@@ -431,6 +431,8 @@ func (q *Queries) GetDefaults(ctx context.Context, orgID uuid.UUID) (DeliveryDef
 		&i.OrgID,
 		&i.ID,
 		&i.ChangeMode,
+		&i.SelfApproval,
+		&i.EmergencyRollback,
 		&i.Version,
 		&i.UpdatedAt,
 	)
@@ -563,25 +565,36 @@ func (q *Queries) NextPlace(ctx context.Context, orgID uuid.UUID) (int32, error)
 }
 
 const setDefaults = `-- name: SetDefaults :one
-INSERT INTO delivery.defaults (org_id, id, change_mode, version, updated_at) VALUES ($1, $2, $3, 1, now())
-ON CONFLICT (org_id) DO UPDATE SET change_mode = EXCLUDED.change_mode, version = delivery.defaults.version + 1, updated_at = now()
-RETURNING org_id, id, change_mode, version, updated_at
+INSERT INTO delivery.defaults (org_id, id, change_mode, self_approval, emergency_rollback, version, updated_at)
+VALUES ($1, $2, $3, $4, $5, 1, now())
+ON CONFLICT (org_id) DO UPDATE SET change_mode = EXCLUDED.change_mode, self_approval = EXCLUDED.self_approval, emergency_rollback = EXCLUDED.emergency_rollback, version = delivery.defaults.version + 1, updated_at = now()
+RETURNING org_id, id, change_mode, self_approval, emergency_rollback, version, updated_at
 `
 
 type SetDefaultsParams struct {
-	OrgID      uuid.UUID
-	ID         uuid.UUID
-	ChangeMode string
+	OrgID             uuid.UUID
+	ID                uuid.UUID
+	ChangeMode        string
+	SelfApproval      string
+	EmergencyRollback string
 }
 
-// The change setting of production-like stages, set for the Organization.
+// The defaults of production-like stages, set for the Organization.
 func (q *Queries) SetDefaults(ctx context.Context, arg SetDefaultsParams) (DeliveryDefault, error) {
-	row := q.db.QueryRow(ctx, setDefaults, arg.OrgID, arg.ID, arg.ChangeMode)
+	row := q.db.QueryRow(ctx, setDefaults,
+		arg.OrgID,
+		arg.ID,
+		arg.ChangeMode,
+		arg.SelfApproval,
+		arg.EmergencyRollback,
+	)
 	var i DeliveryDefault
 	err := row.Scan(
 		&i.OrgID,
 		&i.ID,
 		&i.ChangeMode,
+		&i.SelfApproval,
+		&i.EmergencyRollback,
 		&i.Version,
 		&i.UpdatedAt,
 	)

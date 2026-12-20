@@ -54,7 +54,7 @@ func (r *Records) protect(ctx context.Context, u *work.Unit, id uuid.UUID, versi
 		return Environment{}, err
 	}
 	cur := fromRow(row)
-	orgChange, err := r.changeDefault(ctx, q, org)
+	orgChange, err := r.orgDefaults(ctx, q, org)
 	if err != nil {
 		return Environment{}, err
 	}
@@ -119,7 +119,7 @@ func (p *protector) add(field, from, to string, weaker bool) {
 // meaning says whether a tier is production-like, and fails for a tier that does not exist. Whether a change of the change setting or
 // of protection weakens what applies is read from the settings that apply before and after, so that leaving the tier to follow, or
 // moving to a tier that is not production-like, is told apart from a change that keeps what applies.
-func applyProtection(e Environment, c ProtectionChange, meaning func(string) (bool, error), orgChange string) (Environment, []fieldChange, error) {
+func applyProtection(e Environment, c ProtectionChange, meaning func(string) (bool, error), orgChange Defaults) (Environment, []fieldChange, error) {
 	p := &protector{e: e}
 	for _, err := range []error{p.stage(c.Stage, meaning), p.changeMode(c.ChangeMode), p.protection(c.Protection)} {
 		if err != nil {
@@ -201,7 +201,7 @@ func (p *protector) selfApproval(v *string) {
 	if v == nil {
 		return
 	}
-	p.add("self_approval", p.e.SelfApproval, *v, ladder(*v) < ladder(p.e.SelfApproval))
+	p.add("self_approval", p.e.SelfApproval, *v, false)
 	p.e.SelfApproval = *v
 }
 
@@ -209,7 +209,7 @@ func (p *protector) emergencyRollback(v *string) {
 	if v == nil {
 		return
 	}
-	p.add("emergency_rollback", p.e.EmergencyRollback, *v, ladder(*v) < ladder(p.e.EmergencyRollback))
+	p.add("emergency_rollback", p.e.EmergencyRollback, *v, false)
 	p.e.EmergencyRollback = *v
 }
 
@@ -218,12 +218,16 @@ func (p *protector) window(w **Window) {
 		return
 	}
 	was, now := windowText(p.e.Window), windowText(*w)
-	p.add("window", was, now, p.e.Window != nil && (*w == nil || (*w).WiderThan(p.e.Window)))
-	p.e.Window = *w
+	weaker := p.e.WindowUnreadable || (p.e.Window != nil && (*w == nil || (*w).WiderThan(p.e.Window)))
+	if p.e.WindowUnreadable {
+		was = "unreadable"
+	}
+	p.add("window", was, now, weaker)
+	p.e.Window, p.e.WindowUnreadable, p.e.rawWindow = *w, false, nil
 }
 
 // weakenedSettings marks the changes of the change setting and of protection that lower what applies to the environment.
-func weakenedSettings(before, after Environment, changes []fieldChange, meaning func(string) (bool, error), orgChange string) ([]fieldChange, error) {
+func weakenedSettings(before, after Environment, changes []fieldChange, meaning func(string) (bool, error), orgChange Defaults) ([]fieldChange, error) {
 	was, err := meaning(before.Stage)
 	if err != nil {
 		return nil, err
@@ -239,6 +243,10 @@ func weakenedSettings(before, after Environment, changes []fieldChange, meaning 
 			changes[i].weaker = modeRank(next.ChangeMode) < modeRank(old.ChangeMode)
 		case "protection":
 			changes[i].weaker = old.Protected && !next.Protected
+		case "self_approval":
+			changes[i].weaker = ladder(next.SelfApproval) < ladder(old.SelfApproval)
+		case "emergency_rollback":
+			changes[i].weaker = ladder(next.EmergencyRollback) < ladder(old.EmergencyRollback)
 		}
 	}
 	return changes, nil
@@ -251,13 +259,11 @@ func orStage(s string) string {
 	return s
 }
 
-// ladder orders the values of self-approval and of an emergency rollback from the loosest to the strictest: allow, then inherit (which
-// is the tier's value, then the Organization's), then deny or require_approval. Moving down the ladder weakens.
+// ladder orders the values of self-approval and of an emergency rollback once resolved: allow is the loosest, deny and require_approval
+// the strictest. Moving down the ladder weakens. What inherit comes to is read by EffectiveOf, not here.
 func ladder(v string) int {
 	switch v {
 	case Deny, RequireApproval:
-		return 2
-	case Inherit:
 		return 1
 	}
 	return 0

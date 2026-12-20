@@ -12,7 +12,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/delivery/deliverydb.
 func Calls() call.Table[deliverydb.Queries] {
 	return call.Table[deliverydb.Queries]{
-		Names: []string{"AllEnvironments", "CloseFreezesOfEnvironment", "CountEnvironments", "CountEnvironmentsOfStage", "CountOpenFreezes", "CountStages", "CreateEnvironment", "CreateFreeze", "CreateStage", "DeleteEnvironment", "DeleteStage", "EnsureEnvironment", "EnsureQuotaLock", "EnvironmentByID", "EnvironmentByKey", "EnvironmentsOfStage", "EraseDefaults", "EraseEnvironments", "EraseFreezes", "EraseQuotaLocks", "EraseStages", "FreezesInForce", "GetDefaults", "LiftFreeze", "ListEnvironments", "ListFreezes", "ListStages", "LockEnvironment", "LockFreeze", "LockQuota", "LockStage", "NextPlace", "SetDefaults", "SetPlace", "StageByKey", "UpdateEnvironment", "UpdateStage"},
+		Names: []string{"AllEnvironments", "CloseFreezesOfEnvironment", "CountEnvironments", "CountEnvironmentsOfStage", "CountOpenFreezes", "CountStages", "CreateEnvironment", "CreateFreeze", "CreateStage", "DeleteEnvironment", "DeleteStage", "EnsureEnvironment", "EnsureQuotaLock", "EnvironmentByID", "EnvironmentByKey", "EnvironmentsOfStage", "EraseDefaults", "EraseEnvironments", "EraseFreezes", "EraseQuotaLocks", "EraseStages", "FreezesInForce", "GetDefaults", "LiftFreeze", "ListEnvironments", "ListFreezes", "ListStages", "LockEnvironment", "LockFreeze", "LockQuota", "LockStage", "NextPlace", "SetDefaults", "SetPlace", "ShareStage", "StageByKey", "UpdateEnvironment", "UpdateStage"},
 		Calls: []call.Call[deliverydb.Queries]{
 			{Name: "AllEnvironments", Run: runAllEnvironments},
 			{Name: "CloseFreezesOfEnvironment", Run: runCloseFreezesOfEnvironment},
@@ -48,6 +48,7 @@ func Calls() call.Table[deliverydb.Queries] {
 			{Name: "NextPlace", Run: runNextPlace},
 			{Name: "SetDefaults", Run: runSetDefaults},
 			{Name: "SetPlace", Run: runSetPlace},
+			{Name: "ShareStage", Run: runShareStage},
 			{Name: "StageByKey", Run: runStageByKey},
 			{Name: "UpdateEnvironment", Run: runUpdateEnvironment},
 			{Name: "UpdateStage", Run: runUpdateStage},
@@ -429,6 +430,17 @@ func runSetPlace(ctx context.Context, qr *deliverydb.Queries, v call.Values, tun
 	return out
 }
 
+func runShareStage(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makedeliverydbShareStageParams(v)
+	call.Tune(tune, "ShareStage", &a1)
+	collectdeliverydbShareStageParams(&out.Given, a1)
+	r0, err := qr.ShareStage(ctx, a1)
+	out.Err = err
+	collectdeliverydbDeliveryStage(&out.Returned, r0)
+	return out
+}
+
 func runStageByKey(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makedeliverydbStageByKeyParams(v)
@@ -759,6 +771,8 @@ func collectdeliverydbDeliveryDefault(dst *[]string, v deliverydb.DeliveryDefaul
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 	call.Text(dst, v.ChangeMode)
+	call.Text(dst, v.SelfApproval)
+	call.Text(dst, v.EmergencyRollback)
 }
 
 func makedeliverydbLiftFreezeParams(v call.Values) deliverydb.LiftFreezeParams {
@@ -859,6 +873,8 @@ func makedeliverydbSetDefaultsParams(v call.Values) deliverydb.SetDefaultsParams
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	out.ChangeMode = v.Text()
+	out.SelfApproval = v.Text()
+	out.EmergencyRollback = v.Text()
 	return out
 }
 
@@ -866,6 +882,8 @@ func collectdeliverydbSetDefaultsParams(dst *[]string, v deliverydb.SetDefaultsP
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 	call.Text(dst, v.ChangeMode)
+	call.Text(dst, v.SelfApproval)
+	call.Text(dst, v.EmergencyRollback)
 }
 
 func makedeliverydbSetPlaceParams(v call.Values) deliverydb.SetPlaceParams {
@@ -879,6 +897,18 @@ func makedeliverydbSetPlaceParams(v call.Values) deliverydb.SetPlaceParams {
 func collectdeliverydbSetPlaceParams(dst *[]string, v deliverydb.SetPlaceParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func makedeliverydbShareStageParams(v call.Values) deliverydb.ShareStageParams {
+	var out deliverydb.ShareStageParams
+	out.OrgID = v.OrgID()
+	out.Key = v.Text()
+	return out
+}
+
+func collectdeliverydbShareStageParams(dst *[]string, v deliverydb.ShareStageParams) {
+	call.ID(dst, v.OrgID)
+	call.Text(dst, v.Key)
 }
 
 func makedeliverydbStageByKeyParams(v call.Values) deliverydb.StageByKeyParams {

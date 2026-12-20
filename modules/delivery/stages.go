@@ -41,7 +41,7 @@ const maxAffected = 5000
 
 // CreateStage defines a tier of the unit's Organization. A key of a built-in tier replaces its meaning for the Organization, except
 // production, which is production-like whatever is defined: a tier of that key that is not production-like is refused. The
-// environments that name the key are signalled.
+// environments that name the key are signaled.
 func (r *Records) CreateStage(ctx context.Context, u *work.Unit, key, label string, productionLike bool) (Stage, error) {
 	if err := firstError(validStageKey(key), validLabel(label)); err != nil {
 		return Stage{}, err
@@ -105,7 +105,7 @@ type StageChange struct {
 
 // UpdateStage changes a tier, made against version. A change from production-like to not makes every environment in it less
 // protected: it is refused for production, made for another tier only by one who holds delivery.protect when an environment is in it,
-// and recorded as weaker with how many environments it touches and the first of their names. The environments in the tier are signalled.
+// and recorded as weaker with how many environments it touches and the first of their names. The environments in the tier are signaled.
 func (r *Records) UpdateStage(ctx context.Context, u *work.Unit, key string, version int64, c StageChange) (Stage, error) {
 	q, org := deliverydb.New(u.Tx()), u.Organization()
 	cur, err := lockedStage(ctx, q, org, key, version)

@@ -14,6 +14,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/delivery"
@@ -32,7 +33,18 @@ type world struct {
 	holds *holder
 	// sent is every signal the records sent, in order.
 	sent *sink
+	// finder is the lookups of a module that needs delivery, as the toggles will ask them.
+	finder *module.Lookups
 }
+
+// asker is a module that needs delivery and does nothing else.
+type asker struct{}
+
+func (asker) Manifest() module.Manifest {
+	return module.Manifest{Name: "asker", Explain: "A module of a test that asks delivery for its environments.", Needs: []string{delivery.Name}}
+}
+
+func (asker) Start(context.Context, *module.Kit) error { return nil }
 
 // sink collects the signals the records send.
 type sink struct {
@@ -87,7 +99,7 @@ func (h *holder) set(permission string, held bool) {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	started := moduletest.Start(t, delivery.Module{})
+	started := moduletest.Start(t, delivery.Module{}, asker{})
 	man := delivery.Module{}.Manifest()
 	cell, _ := wall.NewCellWith(t, wall.Pool{Settings: started.Set},
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
@@ -99,7 +111,8 @@ func newWorld(t *testing.T) *world {
 	return &world{
 		r: delivery.New(started.Set.Settings(delivery.Name), nil).WithAuthorizer(holds).WithSignals(sent), cell: cell, holds: holds, sent: sent,
 		a: wall.NewOrganization(t, cell, "delivery-a"), b: wall.NewOrganization(t, cell, "delivery-b"), rec: rec,
-		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell)},
+		finder: started.Lookups("asker"),
+		units:  worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell)},
 	}
 }
 

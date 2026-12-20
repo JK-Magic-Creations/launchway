@@ -3337,6 +3337,8 @@ paths:
                 $ref: '#/components/schemas/DeliveryDefaults'
               example:
                 change: record
+                emergency_rollback: allow
+                self_approval: deny
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
@@ -3354,7 +3356,7 @@ paths:
         - delivery
       operationId: deliverySetDefaults
       summary: Set what the Organization sets for all its environments
-      description: 'Sets the change setting that every production-like environment follows when it names none of its own: record makes a change record and does not wait, required makes the change wait for the Clearance its risk asks for. Raising it to required is a plain change; lowering it to record loosens every environment that follows it, so a person decides it and the entry says weaker. An environment''s own setting wins over it. A compliance scope that forces required (a payment-data scope on a Project, say) arrives with the completeness slice and raises the setting for what it covers; nothing lowers it.'
+      description: 'Sets what every production-like environment follows when it names none of its own: the change setting (record makes a change record and does not wait, required makes the change wait for the Clearance its risk asks for), whether the person who made a change may approve it (deny until the Organization says allow), and whether a rollback may go with no one''s approval (allow until it says require_approval). Raising a default is a plain change; lowering one (to record, to allow, to allow) loosens every environment that follows it, so a person decides it and the entry says weaker, one entry for each field changed. An environment''s own setting wins over it. A compliance scope that forces required (a payment-data scope on a Project, say) arrives with the completeness slice and raises the setting for what it covers; nothing lowers it.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -3367,6 +3369,8 @@ paths:
               $ref: '#/components/schemas/DeliveryDefaults'
             example:
               change: required
+              emergency_rollback: require_approval
+              self_approval: deny
       responses:
         "200":
           description: The defaults as they are now.
@@ -3376,6 +3380,8 @@ paths:
                 $ref: '#/components/schemas/DeliveryDefaults'
               example:
                 change: required
+                emergency_rollback: require_approval
+                self_approval: deny
         "403":
           $ref: '#/components/responses/Suspended'
         "404":
@@ -3440,9 +3446,11 @@ paths:
                     effective:
                       change: record
                       change_inherited: true
+                      emergency_rollback: allow
                       production_like: true
                       protected: true
                       protected_inherited: true
+                      self_approval: deny
                     emergency_rollback: inherit
                     id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                     min_approvals: 1
@@ -3530,9 +3538,11 @@ paths:
                 effective:
                   change: record
                   change_inherited: true
+                  emergency_rollback: allow
                   production_like: true
                   protected: true
                   protected_inherited: true
+                  self_approval: deny
                 emergency_rollback: inherit
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 min_approvals: 1
@@ -3584,7 +3594,7 @@ paths:
         - delivery
       operationId: deliveryEnsureEnvironment
       summary: Find an environment, or make it if the caller may
-      description: 'Returns the environment of the name, or makes it in the tier given (read from the name when left out) when there is none. It never makes an environment weaker than its name reads as: the stricter of the tier given and the one read from the name is used (a name that reads as nothing is read as production), and the environment is marked tier_guessed until a person confirms its tier. Two requests for one name at the same moment both get the environment. It needs the permission to make an environment even when the environment exists, so a caller that may only read uses the read operation. This is what a first deployment or toggle that names an environment calls.'
+      description: 'Returns the environment of the name, or makes it in the tier given (read from the name when left out) when there is none. It never makes an environment weaker than its name reads as: the stricter of the tier given and the one read from the name is used (a name that reads as nothing is read as production), and the environment is marked tier_guessed until a person confirms its tier. When it applied a stricter tier than the one asked for, the answer and the entry carry tier_asked, the one asked for. Two requests for one name at the same moment both get the environment. It needs the permission to make an environment even when the environment exists, so a caller that may only read uses the read operation. This is what a first deployment or toggle that names an environment calls.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -3613,9 +3623,11 @@ paths:
                 effective:
                   change: record
                   change_inherited: true
+                  emergency_rollback: allow
                   production_like: true
                   protected: true
                   protected_inherited: true
+                  self_approval: deny
                 emergency_rollback: inherit
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 min_approvals: 1
@@ -3651,9 +3663,11 @@ paths:
                 effective:
                   change: record
                   change_inherited: true
+                  emergency_rollback: allow
                   production_like: true
                   protected: true
                   protected_inherited: true
+                  self_approval: deny
                 emergency_rollback: inherit
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 min_approvals: 1
@@ -3777,9 +3791,11 @@ paths:
                 effective:
                   change: record
                   change_inherited: true
+                  emergency_rollback: allow
                   production_like: true
                   protected: true
                   protected_inherited: true
+                  self_approval: deny
                 emergency_rollback: inherit
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 min_approvals: 1
@@ -3848,9 +3864,11 @@ paths:
                 effective:
                   change: record
                   change_inherited: true
+                  emergency_rollback: allow
                   production_like: true
                   protected: true
                   protected_inherited: true
+                  self_approval: deny
                 emergency_rollback: inherit
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 min_approvals: 1
@@ -3945,9 +3963,11 @@ paths:
                   effective:
                     change: record
                     change_inherited: true
+                    emergency_rollback: allow
                     production_like: true
                     protected: true
                     protected_inherited: true
+                    self_approval: deny
                   emergency_rollback: inherit
                   id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                   min_approvals: 1
@@ -4022,9 +4042,11 @@ paths:
                 effective:
                   change: record
                   change_inherited: true
+                  emergency_rollback: allow
                   production_like: true
                   protected: true
                   protected_inherited: true
+                  self_approval: deny
                 emergency_rollback: inherit
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 min_approvals: 1
@@ -4110,9 +4132,11 @@ paths:
                 effective:
                   change: record
                   change_inherited: true
+                  emergency_rollback: allow
                   production_like: true
                   protected: true
                   protected_inherited: true
+                  self_approval: deny
                 emergency_rollback: inherit
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 min_approvals: 1
@@ -4251,9 +4275,11 @@ paths:
                 effective:
                   change: record
                   change_inherited: true
+                  emergency_rollback: allow
                   production_like: true
                   protected: true
                   protected_inherited: true
+                  self_approval: deny
                 emergency_rollback: inherit
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 min_approvals: 1
@@ -4338,9 +4364,11 @@ paths:
                 effective:
                   change: record
                   change_inherited: true
+                  emergency_rollback: allow
                   production_like: true
                   protected: true
                   protected_inherited: true
+                  self_approval: deny
                 emergency_rollback: inherit
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 min_approvals: 1
@@ -13008,6 +13036,8 @@ components:
       description: What the Organization sets for all its environments.
       required:
         - change
+        - self_approval
+        - emergency_rollback
       type: object
       additionalProperties: false
       properties:
@@ -13017,6 +13047,18 @@ components:
           enum:
             - record
             - required
+        emergency_rollback:
+          description: 'Whether a rollback may go with no one''s approval in a production-like environment that follows the default: allow or require_approval. Allow until the Organization says require_approval.'
+          type: string
+          enum:
+            - allow
+            - require_approval
+        self_approval:
+          description: 'Whether the person who made a change may approve it in a production-like environment that follows the default (the setting inherit): deny or allow. Deny until the Organization says allow.'
+          type: string
+          enum:
+            - allow
+            - deny
     DeliveryEffective:
       description: What applies to an environment once the defaults of its tier are filled in.
       required:
@@ -13025,6 +13067,8 @@ components:
         - change_inherited
         - protected
         - protected_inherited
+        - self_approval
+        - emergency_rollback
       type: object
       additionalProperties: false
       properties:
@@ -13038,6 +13082,12 @@ components:
         change_inherited:
           description: Whether the change setting follows the tier.
           type: boolean
+        emergency_rollback:
+          description: 'Whether a rollback may go with no one''s approval, once inherit is resolved: the environment''s own setting, else the Organization''s default in a production-like tier (allow until it says require_approval), and allow below it.'
+          type: string
+          enum:
+            - allow
+            - require_approval
         production_like:
           description: 'Whether the tier of the environment is production-like: the meaning that rules key on.'
           type: boolean
@@ -13047,6 +13097,12 @@ components:
         protected_inherited:
           description: Whether protection follows the tier.
           type: boolean
+        self_approval:
+          description: 'Whether the person who made a change may approve it, once inherit is resolved: the environment''s own setting, else the Organization''s default in a production-like tier (deny until it says allow), and allow below it.'
+          type: string
+          enum:
+            - allow
+            - deny
     DeliveryEmpty:
       description: 'An empty body: the operation takes no fields.'
       type: object
@@ -13134,6 +13190,10 @@ components:
             - deny
         tier:
           description: The key of the tier of the environment, one the Organization defined or a built-in one.
+          type: string
+          maxLength: 40
+        tier_asked:
+          description: The tier the caller of the ensure operation asked for, when it is not the one in force because the name reads as a stricter one; left out otherwise.
           type: string
           maxLength: 40
         tier_guessed:

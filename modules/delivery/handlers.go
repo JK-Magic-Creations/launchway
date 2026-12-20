@@ -23,6 +23,8 @@ type EffectiveBody struct {
 	ChangeInherited    bool   `json:"change_inherited"`
 	Protected          bool   `json:"protected"`
 	ProtectedInherited bool   `json:"protected_inherited"`
+	SelfApproval       string `json:"self_approval"`
+	EmergencyRollback  string `json:"emergency_rollback"`
 }
 
 // EnvironmentBody is an environment as the API shows it.
@@ -32,6 +34,7 @@ type EnvironmentBody struct {
 	Description       string        `json:"description"`
 	Stage             string        `json:"tier"`
 	StageGuessed      bool          `json:"tier_guessed"`
+	StageAsked        string        `json:"tier_asked,omitempty"`
 	Order             int           `json:"order"`
 	Change            string        `json:"change"`
 	Protection        string        `json:"protection"`
@@ -120,7 +123,9 @@ type FreezeBody struct {
 
 // DefaultsBody is what the Organization sets for all its environments, as the API shows it.
 type DefaultsBody struct {
-	Change string `json:"change"`
+	Change            string `json:"change"`
+	SelfApproval      string `json:"self_approval"`
+	EmergencyRollback string `json:"emergency_rollback"`
 }
 
 // StageSetBody is the body of deliverySetEnvironmentTier: the tier the environment is in, which confirms it when it is the one it has.
@@ -192,11 +197,11 @@ func stageETag(t Stage) string { return api.ETagOf(t.ID.String(), strconv.Format
 
 func bodyOf(e Environment, eff Effective) EnvironmentBody {
 	return EnvironmentBody{
-		ID: e.ID.String(), Name: e.Name, Description: e.Description, Stage: e.Stage, StageGuessed: e.StageGuessed, WindowUnreadable: e.WindowUnreadable, Order: e.Place, Change: orStage(e.ChangeMode),
+		ID: e.ID.String(), Name: e.Name, Description: e.Description, Stage: e.Stage, StageGuessed: e.StageGuessed, StageAsked: e.StageAsked, WindowUnreadable: e.WindowUnreadable, Order: e.Place, Change: orStage(e.ChangeMode),
 		Protection: protectionText(e.Protected), MinApprovals: e.MinApprovals, SelfApproval: e.SelfApproval, EmergencyRollback: e.EmergencyRollback,
 		Window: e.Window, Archived: e.Archived, CreatedAt: e.CreatedAt.UTC(), UpdatedAt: e.UpdatedAt.UTC(),
 		Effective: EffectiveBody{ProductionLike: eff.ProductionLike, Change: eff.ChangeMode, ChangeInherited: eff.ChangeInherited,
-			Protected: eff.Protected, ProtectedInherited: eff.ProtectedInherited},
+			Protected: eff.Protected, ProtectedInherited: eff.ProtectedInherited, SelfApproval: eff.SelfApproval, EmergencyRollback: eff.EmergencyRollback},
 	}
 }
 
@@ -206,7 +211,7 @@ func (h *handlers) view(ctx context.Context, call *api.OrgCall, e Environment) (
 	if err != nil {
 		return EnvironmentBody{}, err
 	}
-	orgChange, err := h.changeDefault(ctx, deliverydb.New(call.Unit.Tx()), call.Unit.Organization())
+	orgChange, err := h.orgDefaults(ctx, deliverydb.New(call.Unit.Tx()), call.Unit.Organization())
 	if err != nil {
 		return EnvironmentBody{}, err
 	}
@@ -428,9 +433,10 @@ func (h *handlers) checkEnvironment(ctx context.Context, call *api.OrgCall, _ ap
 		}
 		at = t
 	}
-	purpose, _ := call.Query("purpose")
-	if purpose == "" {
-		purpose = PurposeLaunch
+	word, _ := call.Query("purpose")
+	purpose, ok := previewPurpose(word)
+	if !ok {
+		return AdmissionBody{}, problem(refuse(ErrInvalid, "purpose is launch or rollback"))
 	}
 	e, eff, adm, err := h.Check(ctx, call.Unit, call.Path("environment"), at, purpose)
 	if err != nil {
@@ -439,7 +445,7 @@ func (h *handlers) checkEnvironment(ctx context.Context, call *api.OrgCall, _ ap
 	if at.IsZero() {
 		at = call.Unit.Now()
 	}
-	out := AdmissionBody{Environment: bodyOf(e, eff), At: at.UTC(), Purpose: purpose, Basis: "preview", State: adm.State, Reason: adm.Reason, Detail: adm.Detail, Exempt: adm.Exempt}
+	out := AdmissionBody{Environment: bodyOf(e, eff), At: at.UTC(), Purpose: purpose.String(), Basis: "preview", State: adm.State, Reason: adm.Reason, Detail: adm.Detail, Exempt: adm.Exempt}
 	if !adm.NextOpen.IsZero() {
 		t := adm.NextOpen.UTC()
 		out.NextOpen = &t

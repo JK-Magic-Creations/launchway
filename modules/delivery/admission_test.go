@@ -51,7 +51,7 @@ func TestAdmitWindows(t *testing.T) {
 		{"a window that cannot be read fails closed", &delivery.Window{From: "9am"}, at(2, 12, 0), delivery.StateRefused, delivery.ReasonWindowClosed, time.Time{}},
 	}
 	for _, c := range cases {
-		got := delivery.Admit(env(c.w), nil, c.when, delivery.PurposeLaunch)
+		got := delivery.Admit(env(c.w), nil, c.when, delivery.LaunchPurpose())
 		if got.State != c.state || got.Reason != c.reason || !got.NextOpen.Equal(c.next) {
 			t.Errorf("%s: %s %s next %v; want %s %s next %v (%s)", c.name, got.State, got.Reason, got.NextOpen, c.state, c.reason, c.next, got.Detail)
 		}
@@ -61,28 +61,28 @@ func TestAdmitWindows(t *testing.T) {
 func TestAdmitFreezesArchiveAndRollback(t *testing.T) {
 	closed := &delivery.Window{From: "09:00", To: "16:00", Outside: "refuse"}
 	f := freeze(at(0, 0, 0), at(9, 0, 0), "Year-end")
-	got := delivery.Admit(env(nil), []delivery.Freeze{f}, at(2, 12, 0), delivery.PurposeLaunch)
+	got := delivery.Admit(env(nil), []delivery.Freeze{f}, at(2, 12, 0), delivery.LaunchPurpose())
 	if got.State != delivery.StateRefused || got.Reason != delivery.ReasonFrozen || got.Freeze == nil || got.Freeze.Reason != "Year-end" {
 		t.Errorf("in a freeze: %+v", got)
 	}
-	if got := delivery.Admit(env(nil), []delivery.Freeze{f}, at(10, 12, 0), delivery.PurposeLaunch); got.State != delivery.StateOpen {
+	if got := delivery.Admit(env(nil), []delivery.Freeze{f}, at(10, 12, 0), delivery.LaunchPurpose()); got.State != delivery.StateOpen {
 		t.Errorf("after the freeze: %+v", got)
 	}
-	if got := delivery.Admit(env(nil), []delivery.Freeze{f}, at(0, 0, 0).Add(-time.Second), delivery.PurposeLaunch); got.State != delivery.StateOpen {
+	if got := delivery.Admit(env(nil), []delivery.Freeze{f}, at(0, 0, 0).Add(-time.Second), delivery.LaunchPurpose()); got.State != delivery.StateOpen {
 		t.Errorf("before the freeze starts: %+v", got)
 	}
 	lifted := f
 	lifted.LiftedAt = ptr(at(1, 0, 0))
-	if got := delivery.Admit(env(nil), []delivery.Freeze{lifted}, at(2, 12, 0), delivery.PurposeLaunch); got.State != delivery.StateOpen {
+	if got := delivery.Admit(env(nil), []delivery.Freeze{lifted}, at(2, 12, 0), delivery.LaunchPurpose()); got.State != delivery.StateOpen {
 		t.Errorf("a lifted freeze holds nothing: %+v", got)
 	}
 	// A rollback is never held by a freeze or a window, so that a bad change can always be taken back.
-	if got := delivery.Admit(env(closed), []delivery.Freeze{f}, at(2, 3, 0), delivery.PurposeRollback); got.State != delivery.StateOpen || !got.Exempt {
+	if got := delivery.Admit(env(closed), []delivery.Freeze{f}, at(2, 3, 0), delivery.PurposeOfRun(delivery.RunFacts{EarlierRelease: true})); got.State != delivery.StateOpen || !got.Exempt {
 		t.Errorf("a rollback in a freeze and outside a refusing window: %+v", got)
 	}
 	archived := env(nil)
 	archived.Archived = true
-	for _, purpose := range []string{delivery.PurposeLaunch, delivery.PurposeRollback} {
+	for _, purpose := range []delivery.Purpose{delivery.LaunchPurpose(), delivery.PurposeOfRun(delivery.RunFacts{EarlierRelease: true})} {
 		if got := delivery.Admit(archived, nil, at(2, 12, 0), purpose); got.State != delivery.StateRefused || got.Reason != delivery.ReasonArchived {
 			t.Errorf("an archived environment takes no %s: %+v", purpose, got)
 		}
@@ -110,7 +110,7 @@ func TestEffectiveSettingsFollowTheStageUnlessSet(t *testing.T) {
 		{"the environment's own setting wins over the default", delivery.Environment{ChangeMode: delivery.ModeNone}, true, delivery.ModeNone, true, delivery.ModeRequired},
 	}
 	for _, c := range cases {
-		got := delivery.EffectiveOf(c.e, c.prodLike, c.orgChange)
+		got := delivery.EffectiveOf(c.e, c.prodLike, delivery.Defaults{ChangeMode: c.orgChange})
 		if got.ChangeMode != c.change || got.Protected != c.protected || got.ProductionLike != c.prodLike ||
 			got.ChangeInherited != (c.e.ChangeMode == "") || got.ProtectedInherited != (c.e.Protected == nil) {
 			t.Errorf("%s: %+v", c.name, got)
@@ -125,7 +125,7 @@ func TestStageOfReadsTheName(t *testing.T) {
 		"PROD_EU3": "production", "eu_live.2": "production",
 		"staging": "staging", "stg": "staging", "uat": "staging", "preprod": "staging", "Stage": "staging", "stage_1": "staging",
 		"test": "test", "qa": "test", "testing": "test", "team-qa": "test", "qa.eu": "test",
-		"dev": "dev", "sandbox": "dev", "dev-prod": "production", "dev2": "dev",
+		"dev": "dev", "sandbox": "dev", "dev-prod": "production", "dev2": "dev", "test-prodeu": "production", "dev-prod1a": "production", "liveeu": "production",
 		// A name that reads as nothing is production, until a person sets its tier.
 		"reproduce": "production", "": "production", "protest": "production", "nonprod": "production", "alice": "production", "123": "production",
 	} {
@@ -133,7 +133,7 @@ func TestStageOfReadsTheName(t *testing.T) {
 			t.Errorf("StageOf(%q) = %s, want %s", name, got, want)
 		}
 	}
-	for name, known := range map[string]bool{"prod-eu": true, "dev": true, "qa.1": true, "alice": false, "": false, "reproduce": false} {
+	for name, known := range map[string]bool{"prod-eu": true, "test-prodeu": true, "dev": true, "qa.1": true, "alice": false, "": false, "reproduce": false} {
 		if _, got := delivery.StageGuess(name); got != known {
 			t.Errorf("StageGuess(%q) known = %v, want %v", name, got, known)
 		}

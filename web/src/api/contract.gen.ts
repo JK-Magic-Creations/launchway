@@ -240,6 +240,10 @@ export interface Schemas {
   readonly DeliveryDefaults: {
     /** The change setting production-like environments follow when they name none of their own: record or required. */
     readonly change: "record" | "required";
+    /** Whether a rollback may go with no one's approval in a production-like environment that follows the default: allow or require_approval. Allow until the Organization says require_approval. */
+    readonly emergency_rollback: "allow" | "require_approval";
+    /** Whether the person who made a change may approve it in a production-like environment that follows the default (the setting inherit): deny or allow. Deny until the Organization says allow. */
+    readonly self_approval: "allow" | "deny";
   };
   /** What applies to an environment once the defaults of its tier are filled in. */
   readonly DeliveryEffective: {
@@ -247,12 +251,16 @@ export interface Schemas {
     readonly change: "none" | "record" | "required";
     /** Whether the change setting follows the tier. */
     readonly change_inherited: boolean;
+    /** Whether a rollback may go with no one's approval, once inherit is resolved: the environment's own setting, else the Organization's default in a production-like tier (allow until it says require_approval), and allow below it. */
+    readonly emergency_rollback: "allow" | "require_approval";
     /** Whether the tier of the environment is production-like: the meaning that rules key on. */
     readonly production_like: boolean;
     /** Whether approvals apply to launches to the environment. */
     readonly protected: boolean;
     /** Whether protection follows the tier. */
     readonly protected_inherited: boolean;
+    /** Whether the person who made a change may approve it, once inherit is resolved: the environment's own setting, else the Organization's default in a production-like tier (deny until it says allow), and allow below it. */
+    readonly self_approval: "allow" | "deny";
   };
   /** An empty body: the operation takes no fields. */
   readonly DeliveryEmpty: Record<string, never>;
@@ -283,6 +291,8 @@ export interface Schemas {
     readonly self_approval: "inherit" | "allow" | "deny";
     /** The key of the tier of the environment, one the Organization defined or a built-in one. */
     readonly tier: string;
+    /** The tier the caller of the ensure operation asked for, when it is not the one in force because the name reads as a stricter one; left out otherwise. */
+    readonly tier_asked?: string;
     /** Whether the tier was only read from the name and no person has confirmed it; a page asks an owner to confirm it. */
     readonly tier_guessed: boolean;
     /** When the environment was last changed. */

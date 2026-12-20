@@ -59,7 +59,7 @@ func TestProtectionChangesAreRecordedWithWhatTheyWeaken(t *testing.T) {
 		{delivery.ProtectionChange{MinApprovals: ptr(1)}, "approvals", "2", "1", true},
 		{delivery.ProtectionChange{SelfApproval: ptr(delivery.Allow)}, "self_approval", "inherit", "allow", true},
 		{delivery.ProtectionChange{SelfApproval: ptr(delivery.Deny)}, "self_approval", "allow", "deny", false},
-		{delivery.ProtectionChange{EmergencyRollback: ptr(delivery.Allow)}, "emergency_rollback", "inherit", "allow", true},
+		{delivery.ProtectionChange{EmergencyRollback: ptr(delivery.Allow)}, "emergency_rollback", "inherit", "allow", false},
 		{delivery.ProtectionChange{EmergencyRollback: ptr(delivery.RequireApproval)}, "emergency_rollback", "allow", "require_approval", false},
 		{delivery.ProtectionChange{ChangeMode: ptr(delivery.ModeNone)}, "change", "tier", "none", true},
 		{delivery.ProtectionChange{ChangeMode: ptr(delivery.ModeRecord)}, "change", "none", "record", false},
@@ -73,8 +73,9 @@ func TestProtectionChangesAreRecordedWithWhatTheyWeaken(t *testing.T) {
 		{delivery.ProtectionChange{Window: ptr(&delivery.Window{From: "09:00", To: "16:00"})}, "window", "none", `{"from":"09:00","to":"16:00"}`, false},
 		{delivery.ProtectionChange{Window: ptr(&delivery.Window{From: "08:00", To: "17:00"})}, "window", `{"from":"09:00","to":"16:00"}`, `{"from":"08:00","to":"17:00"}`, true},
 		{delivery.ProtectionChange{Window: ptr((*delivery.Window)(nil))}, "window", `{"from":"08:00","to":"17:00"}`, "none", true},
-		// What inherit resolves to (the tier's value, then the Organization's) is never stricter than deny or require_approval.
-		{delivery.ProtectionChange{SelfApproval: ptr(delivery.Inherit)}, "self_approval", "deny", "inherit", true},
+		// Inherit resolves to the Organization's default in production: deny for self-approval and allow for an emergency rollback until
+		// it says otherwise, so deny to inherit keeps what applies, and require_approval to inherit loosens it.
+		{delivery.ProtectionChange{SelfApproval: ptr(delivery.Inherit)}, "self_approval", "deny", "inherit", false},
 		{delivery.ProtectionChange{SelfApproval: ptr(delivery.Allow)}, "self_approval", "inherit", "allow", true},
 		{delivery.ProtectionChange{SelfApproval: ptr(delivery.Deny)}, "self_approval", "allow", "deny", false},
 		{delivery.ProtectionChange{SelfApproval: ptr(delivery.Allow)}, "self_approval", "deny", "allow", true},

@@ -23,11 +23,48 @@ const (
 	RequireApproval = "require_approval"
 )
 
-// Purposes of a check of whether a launch may go to an environment.
+// Purpose is why a launch is checked: a launch, or a rollback, which a window and a freeze never hold. It cannot be made from a string:
+// only the module builds one, from the facts of the run it is launching (PurposeOfRun), so that no surface can pass a purpose a caller
+// chose. The zero value is a launch, the stricter purpose. The read that previews an admission builds its own from the caller's word,
+// inside the module, and labels the answer a preview.
+type Purpose struct{ rollback bool }
+
 const (
-	PurposeLaunch   = "launch"
-	PurposeRollback = "rollback"
+	purposeLaunch   = "launch"
+	purposeRollback = "rollback"
 )
+
+// RunFacts are the facts of a run that decide its purpose, read by the module's own launch path from what the run holds, never from
+// what a caller said.
+type RunFacts struct {
+	// EarlierRelease says the target is a release that was deployed to this environment before.
+	EarlierRelease bool
+}
+
+// LaunchPurpose is the purpose of an ordinary launch.
+func LaunchPurpose() Purpose { return Purpose{} }
+
+// PurposeOfRun is the purpose of a run with the facts: a rollback when it takes the environment back to a release it had.
+func PurposeOfRun(f RunFacts) Purpose { return Purpose{rollback: f.EarlierRelease} }
+
+// previewPurpose reads the purpose a caller of the preview asked about.
+func previewPurpose(word string) (Purpose, bool) {
+	switch word {
+	case "", purposeLaunch:
+		return Purpose{}, true
+	case purposeRollback:
+		return Purpose{rollback: true}, true
+	}
+	return Purpose{}, false
+}
+
+// String is the word of the purpose in an answer.
+func (p Purpose) String() string {
+	if p.rollback {
+		return purposeRollback
+	}
+	return purposeLaunch
+}
 
 // Effective is what applies to an environment once the defaults of its tier are filled in.
 type Effective struct {
@@ -42,21 +79,39 @@ type Effective struct {
 	Protected bool
 	// ProtectedInherited says it follows the tier.
 	ProtectedInherited bool
+	// SelfApproval is allow or deny: the environment's own, else what inherit resolves to (see EffectiveOf).
+	SelfApproval string
+	// EmergencyRollback is allow or require_approval, resolved the same way.
+	EmergencyRollback string
 }
 
-// EffectiveOf fills in the defaults of an environment from the meaning of its tier and the Organization's default change setting (record
-// or required; an empty one is record). What "inherit" and "tier" resolve to is always read here: the environment's own setting, else the
+// resolve is what a self-approval or emergency rollback setting comes to: its own value, else (inherit) the Organization's default in a
+// production-like tier, and allow below it, where nothing is guarded.
+func resolve(own string, productionLike bool, org, open string) string {
+	switch {
+	case own != "" && own != Inherit:
+		return own
+	case productionLike:
+		return org
+	}
+	return open
+}
+
+// EffectiveOf fills in the defaults of an environment from the meaning of its tier and the Organization's defaults (change setting record
+// or required, self-approval deny or allow, emergency rollback require_approval or allow; an empty one is the built-in one, which is
+// record, deny and allow). What "inherit" and "tier" resolve to is always read here: the environment's own setting, else the
 // tier's, else the Organization's.
 //
 // Seam: a compliance scope that forces required (a payment-data scope on a Project, say) is read here too when the completeness slice
 // brings it: it raises ChangeMode to required for the environments it covers, and nothing may lower it. No scope exists yet, so nothing
 // is read.
-func EffectiveOf(e Environment, productionLike bool, orgChange string) Effective {
+func EffectiveOf(e Environment, productionLike bool, org Defaults) Effective {
+	org = org.filled()
 	out := Effective{ProductionLike: productionLike, ChangeInherited: e.ChangeMode == "", ProtectedInherited: e.Protected == nil}
 	switch {
 	case e.ChangeMode != "":
 		out.ChangeMode = e.ChangeMode
-	case productionLike && orgChange == ModeRequired:
+	case productionLike && org.ChangeMode == ModeRequired:
 		out.ChangeMode = ModeRequired
 	case productionLike:
 		out.ChangeMode = ModeRecord
@@ -68,6 +123,8 @@ func EffectiveOf(e Environment, productionLike bool, orgChange string) Effective
 	} else {
 		out.Protected = productionLike
 	}
+	out.SelfApproval = resolve(e.SelfApproval, productionLike, org.SelfApproval, Allow)
+	out.EmergencyRollback = resolve(e.EmergencyRollback, productionLike, org.EmergencyRollback, Allow)
 	return out
 }
 
@@ -104,11 +161,11 @@ type Admission struct {
 // a freeze or by a window, so that a bad change can always be taken back; an archived environment holds nothing. A freeze refuses a
 // launch; a closed window makes it wait or refuses it, as the window says. A window that cannot be read refuses: the check fails
 // closed.
-func Admit(e Environment, freezes []Freeze, at time.Time, purpose string) Admission {
+func Admit(e Environment, freezes []Freeze, at time.Time, purpose Purpose) Admission {
 	if e.Archived {
 		return Admission{State: StateRefused, Reason: ReasonArchived, Detail: "the environment is archived"}
 	}
-	if purpose == PurposeRollback {
+	if purpose.rollback {
 		return Admission{State: StateOpen, Exempt: true, Detail: "a rollback is not held by a window or a freeze"}
 	}
 	if e.WindowUnreadable {
