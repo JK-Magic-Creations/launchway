@@ -33,8 +33,8 @@ func TestReadyIsTheListenersOwnStateAndMakesNoConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { closeLogged(t, second) })
-	if err = r.srv.Ready(); !errors.Is(err, ErrFull) {
-		t.Errorf("a server at its connections: %v, want ErrFull", err)
+	if err = r.srv.Ready(); err != nil {
+		t.Errorf("a server that has every connection taken is busy, not out of service: %v", err)
 	}
 	r.srv.Close()
 	if err = r.srv.Ready(); !errors.Is(err, ErrNotAccepting) {
