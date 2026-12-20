@@ -37,7 +37,7 @@ func (Module) Manifest() module.Manifest {
 		Explain:       "Keeps the records of an Organization's pipelines: the repository each one reads its definition from, the credential reference it uses and the branch and file it names.",
 		Migrations:    &module.Migrations{FS: migrations},
 		Contract:      contractYAML,
-		Records:       append(append(kinds(), flightKinds()...), triggerKinds()...),
+		Records:       append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...),
 		Needs:         []string{"git"},
 		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: JobPush}, {Signal: SignalRemoved, Job: JobUnlink}},
 		Jobs: []module.JobKind{
@@ -57,7 +57,7 @@ func (Module) Manifest() module.Manifest {
 		Settings: append([]module.Setting{{
 			Name: SettingMaxPipelines, Explain: "How many pipelines an Organization may hold: live, archived and in the trash alike, until each is removed for good.",
 			Class: blob.ClassOperational, Type: module.SettingInt, Default: "200", Min: 1, Max: 10000, Organization: true,
-		}}, flightSettings()...),
+		}}, append(flightSettings(), grantSettings()...)...),
 		Participant: participant{},
 	}
 }
@@ -88,6 +88,9 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "pipelinesRestorePipeline", h.restorePipeline),
 		api.HandleOrg(r, "pipelinesPurgePipeline", h.purgePipeline),
 		api.HandleOrg(r, "pipelinesStartFlight", h.startFlight),
+		api.HandleOrg(r, "pipelinesCreateSecretGrant", h.createSecretGrant),
+		api.HandleOrg(r, "pipelinesListSecretGrants", h.listSecretGrants),
+		api.HandleOrg(r, "pipelinesRevokeSecretGrant", h.revokeSecretGrant),
 		api.HandleOrg(r, "pipelinesListFlights", h.listFlights),
 		api.HandleOrg(r, "pipelinesGetFlight", h.getFlight),
 		api.HandleOrg(r, "pipelinesListFlightSteps", h.listFlightSteps),
@@ -117,6 +120,9 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 			},
 			func() (int64, error) {
 				return q.EraseFlightCounters(ctx, pipelinesdb.EraseFlightCountersParams{OrgID: org, Batch: eraseBatch})
+			},
+			func() (int64, error) {
+				return q.EraseGrants(ctx, pipelinesdb.EraseGrantsParams{OrgID: org, Batch: eraseBatch})
 			},
 			func() (int64, error) {
 				return q.EraseBatch(ctx, pipelinesdb.EraseBatchParams{OrgID: org, Batch: eraseBatch})

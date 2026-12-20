@@ -85,3 +85,34 @@ DELETE FROM pipelines.pipelines
 WHERE pipelines.pipelines.org_id = @org_id::uuid AND pipelines.pipelines.id IN (
     SELECT p.id FROM pipelines.pipelines p WHERE p.org_id = @org_id::uuid ORDER BY p.id LIMIT @batch::int
 );
+
+-- name: InsertGrant :one
+-- A grant of a secret reference to a repository or a pipeline; one that exists already is refused by the unique key.
+INSERT INTO pipelines.secret_grants (org_id, id, store, key_pattern, field, target_kind, target_id, granted_by_kind, granted_by, created_at)
+VALUES (@org_id, @id, @store, @key_pattern, @field, @target_kind, @target_id, @granted_by_kind, @granted_by, now())
+RETURNING *;
+
+-- name: ListGrants :many
+-- A page of the grants of the Organization in the order of their ids, after the id given (the nil id for the first page).
+SELECT * FROM pipelines.secret_grants WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @page_size::int;
+
+-- name: DeleteGrant :one
+-- Takes a grant away, and answers it; no row when there is none.
+DELETE FROM pipelines.secret_grants WHERE org_id = @org_id AND id = @id RETURNING *;
+
+-- name: CountGrants :one
+-- How many grants the Organization holds, counted up to most and no further.
+SELECT count(*)::bigint AS held FROM (SELECT 1 FROM pipelines.secret_grants WHERE org_id = @org_id LIMIT @most::int) AS g;
+
+-- name: GrantsFor :many
+-- The grants that can cover a pipeline: those to the pipeline and those to the repository it is linked to (the nil id for none).
+SELECT * FROM pipelines.secret_grants
+WHERE org_id = @org_id AND ((target_kind = 'pipeline' AND target_id = @pipeline_id) OR (target_kind = 'repository' AND target_id = @repository_id));
+
+-- name: EraseGrants :execrows
+-- Removes at most batch grants of the Organization, for its deletion.
+DELETE FROM pipelines.secret_grants WHERE (org_id, id) IN (SELECT g.org_id, g.id FROM pipelines.secret_grants g WHERE g.org_id = @org_id LIMIT @batch);
+
+-- name: GetPipelineForGrant :one
+-- The live or trashed pipeline of an id, read and not locked, to say whether it exists.
+SELECT id FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'live';

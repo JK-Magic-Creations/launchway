@@ -724,6 +724,7 @@ func TestAStepIsGivenSecretsOnlyAtARefTheyMayBeUsedOn(t *testing.T) {
 			}
 			repo := w.repository("repo")
 			made := w.linked(t, "p", repo)
+			w.mustGrant(t, "vault", "k", pipelines.GrantToRepository, repo)
 			w.setSecretRefs(t, made, c.patterns)
 			if err := w.onPush(t, push(t, uuid.New(), repo, ref, pushA, pushB, nil, false)); err != nil {
 				t.Fatal(err)
@@ -766,6 +767,7 @@ func (w *flightWorld) setSecretRefs(t *testing.T, p pipelines.Pipeline, refs []s
 func (w *flightWorld) unlinkedSecrets(t *testing.T, source string, patterns []string, why string) {
 	t.Helper()
 	made := w.pipeline(t, w.a, "loose")
+	w.mustGrant(t, "vault", "k", pipelines.GrantToPipeline, made.ID)
 	w.setSecretRefs(t, made, patterns)
 	w.mustStart(t, w.a, "loose", "main")
 	item, fence := w.fix.ClaimQueued(t, w.station)
@@ -785,6 +787,7 @@ func TestTheDefaultBranchOfSecretsIsTheOneGitSays(t *testing.T) {
 		w := newFlightWorld(t)
 		repo := w.repository("repo")
 		w.linked(t, "p", repo)
+		w.mustGrant(t, "vault", "k", pipelines.GrantToRepository, repo)
 		w.repos.branch[repo] = "trunk"
 		if err := w.onPush(t, push(t, uuid.New(), repo, ref, pushA, pushB, nil, false)); err != nil {
 			t.Fatal(err)
@@ -831,7 +834,7 @@ func (w *flightWorld) checkDecision(t *testing.T, got pipelines.Flight, wanted b
 
 // planPush makes a pipeline linked to a repository, has a push to its default branch start a Flight, and has the Station read the
 // definition given at the pushed commit, so that its root steps are queued, as planFlight does for a Flight started by hand.
-func (w *flightWorld) planPush(t *testing.T, name, source string) pipelines.Flight {
+func (w *flightWorld) planPush(t *testing.T, name, source string) (pipelines.Flight, uuid.UUID) {
 	t.Helper()
 	repo := w.repository("repo-" + name)
 	w.linked(t, name, repo)
@@ -844,5 +847,5 @@ func (w *flightWorld) planPush(t *testing.T, name, source string) pipelines.Flig
 	if _, err := w.report(t, item, r); err != nil {
 		t.Fatal(err)
 	}
-	return w.flightsOf(t, name)[0]
+	return w.flightsOf(t, name)[0], repo
 }

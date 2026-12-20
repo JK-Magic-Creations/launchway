@@ -165,6 +165,30 @@ type PipelinesPushSkip struct {
 	CreatedAt time.Time
 }
 
+// class=operational; about=the secret references a pipeline may use, as an administrator granted them, each to a repository or a pipeline
+type PipelinesSecretGrant struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=the name of the store a secret is kept in, never a value
+	Store string
+	// class=operational; note=the key of the secret in its store, or a prefix that ends in a slash and a star, never a value
+	KeyPattern string
+	// class=operational; note=the one field of the secret that is granted, empty for any
+	Field string
+	// class=operational; note=repository or pipeline
+	TargetKind string
+	// class=operational; note=the id of the repository or the pipeline the secret is granted to
+	TargetID uuid.UUID
+	// class=operational; note=the kind of the principal that granted it
+	GrantedByKind string
+	// class=operational; note=the id of the principal that granted it
+	GrantedBy uuid.UUID
+	// class=operational
+	CreatedAt time.Time
+}
+
 // class=operational; about=the tries of the steps of a Flight, each with its status and how it ended
 type PipelinesStepAttempt struct {
 	// class=operational

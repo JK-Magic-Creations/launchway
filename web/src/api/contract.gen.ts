@@ -1383,6 +1383,45 @@ export interface Schemas {
     /** The cursor of the next page; left out on the last. */
     readonly next_cursor?: string;
   };
+  /** A grant of the use of a secret reference. It holds the name of a secret, never a value. */
+  readonly SecretGrant: {
+    /** When the grant was made. */
+    readonly created_at: string;
+    /** The field that is granted; absent for any. */
+    readonly field?: string;
+    readonly granted_by: Schemas["FlightPrincipal"];
+    /** The id of the grant. */
+    readonly id: string;
+    /** The key, or the prefix that ends in /*. */
+    readonly key: string;
+    /** The name of the store. */
+    readonly store: string;
+    readonly target: Schemas["SecretGrantTarget"];
+  };
+  /** What a grant is made with. */
+  readonly SecretGrantNew: {
+    /** The one field that is granted; any field when it is left out. */
+    readonly field?: string;
+    /** The key of the secret in its store, or a prefix that ends in /* to grant every key under it. */
+    readonly key: string;
+    /** The name of the store the secret is kept in. */
+    readonly store: string;
+    readonly target: Schemas["SecretGrantTarget"];
+  };
+  /** A page of grants. */
+  readonly SecretGrantPage: {
+    /** The grants of the page. */
+    readonly items: readonly Schemas["SecretGrant"][];
+    /** The cursor of the next page, absent on the last one. */
+    readonly next_cursor?: string;
+  };
+  /** What a grant is made to. */
+  readonly SecretGrantTarget: {
+    /** The id of the repository or the pipeline. */
+    readonly id: string;
+    /** A hosted repository, which covers the pipelines linked to it, or one pipeline. */
+    readonly kind: "repository" | "pipeline";
+  };
   /** A reference to a secret: the store, the key in it and the field. It is never the value of the secret. */
   readonly SecretReference: {
     /** The field of the key, when the store holds several values under it. */
@@ -1644,6 +1683,8 @@ export interface Schemas {
     readonly event: "push" | "manual";
     /** The Flight the step belongs to. */
     readonly flight: string;
+    /** For secrets_withheld no_grant, exactly which grant is missing and how it is made. */
+    readonly grant_hint?: string;
     /** The image the step runs in. */
     readonly image: {
       /** The digest, when the reference carries one. */
@@ -1668,12 +1709,19 @@ export interface Schemas {
       readonly refs: readonly string[];
       readonly store: string;
     }[];
-    /** Why the step, which names secrets, was given none. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on. Absent when the step was given its secrets. */
-    readonly secrets_withheld?: "unlinked" | "ref_not_allowed";
+    /** Why the step, which names secrets, was given none or only some. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline; withheld lists those it was given none of. Absent when the step was given its secrets. */
+    readonly secrets_withheld?: "unlinked" | "ref_not_allowed" | "no_grant";
     /** The name of the step. */
     readonly step: string;
     /** How long the step may run. */
     readonly timeout_seconds: number;
+    /** The secrets the step names and was given none of, when secrets_withheld says so. */
+    readonly withheld?: readonly {
+      readonly name: string;
+      readonly field?: string;
+      readonly key: string;
+      readonly store: string;
+    }[];
   };
   /** One place where a request did not fit the contract. */
   readonly Violation: {
@@ -3814,6 +3862,58 @@ export interface Operations {
     readonly body: Schemas["Empty"];
     readonly result: Schemas["RoleServer"];
   };
+  /** List the grants of secrets */
+  readonly pipelinesListSecretGrants: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most grants a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["SecretGrantPage"];
+  };
+  /** Grant the use of a secret */
+  readonly pipelinesCreateSecretGrant: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["SecretGrantNew"];
+    readonly result: Schemas["SecretGrant"];
+  };
+  /** Take a grant of a secret away */
+  readonly pipelinesRevokeSecretGrant: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the grant. */
+      readonly grant_id: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
   /** Claim work as a Station, waiting for it */
   readonly claimStationItems: {
     readonly path: {
@@ -5656,6 +5756,39 @@ export const operations = {
     headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  pipelinesListSecretGrants: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/secret-grants",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pipelinesCreateSecretGrant: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/secret-grants",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  pipelinesRevokeSecretGrant: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/secret-grants/{grant_id}",
+    pathParams: ["organization", "grant_id"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "none",
+    status: 204,
     idempotency: "optional",
     timeoutMs: 15000,
   },

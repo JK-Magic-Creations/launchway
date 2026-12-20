@@ -8116,6 +8116,175 @@ paths:
       x-launchway-safety: decision
       x-launchway-scope: organization
       x-launchway-step-up: 300
+  /v1/organizations/{organization}/secret-grants:
+    get:
+      tags:
+        - pipelines
+      operationId: pipelinesListSecretGrants
+      summary: List the grants of secrets
+      description: Returns a page of the grants of the Organization in the order of their ids, with a cursor for the next page. A grant names a secret reference (a store and a key, never a value) and the repository or pipeline it is granted to. Only a member who may grant sees them.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most grants a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - id
+      responses:
+        "200":
+          description: A page of grants.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecretGrantPage'
+              example:
+                items:
+                  - created_at: "2026-01-02T03:04:05Z"
+                    granted_by:
+                      id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                      kind: person
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b10
+                    key: apps/payments/*
+                    store: vault
+                    target:
+                      id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a30
+                      kind: repository
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: id
+        max-limit: 100
+        sorts:
+          - id
+      x-launchway-permission: secrets.grant
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    post:
+      tags:
+        - pipelines
+      operationId: pipelinesCreateSecretGrant
+      summary: Grant the use of a secret
+      description: Grants a repository or a pipeline the use of a secret reference, so that the steps of its pipelines are given the secret, at the refs it may be used on. The key is exact, or ends in /* to grant every key under a prefix; a field may be named, and any is granted when none is. Nothing is granted by default, and a grant holds the name of a secret, never a value. The target must exist in the Organization. Granting is a decision, which an agent may not make. Send an Idempotency-Key to make a retry safe.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecretGrantNew'
+            example:
+              key: apps/payments/*
+              store: vault
+              target:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a30
+                kind: repository
+      responses:
+        "201":
+          description: The grant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecretGrant'
+              example:
+                created_at: "2026-01-02T03:04:05Z"
+                granted_by:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                  kind: person
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b10
+                key: apps/payments/*
+                store: vault
+                target:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a30
+                  kind: repository
+          headers:
+            Location:
+              description: The address of the grant.
+              schema:
+                type: string
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - already_exists
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: secrets.grant
+      x-launchway-records:
+        - pipelines.secret_granted
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/secret-grants/{grant_id}:
+    delete:
+      tags:
+        - pipelines
+      operationId: pipelinesRevokeSecretGrant
+      summary: Take a grant of a secret away
+      description: Takes a grant away. A step that is read after this is given no secret the grant covered, unless another grant covers it. The trail keeps who granted and who revoked, and names the reference, never a value.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GrantID'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        "204":
+          description: The grant was taken away.
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - organization_suspended
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: secrets.grant
+      x-launchway-records:
+        - pipelines.secret_revoked
+      x-launchway-safety: destructive
+      x-launchway-scope: organization
   /v1/organizations/{organization}/station-claims:
     get:
       tags:
@@ -9261,6 +9430,16 @@ components:
         type: string
         maxLength: 100
         pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$
+    GrantID:
+      description: The id of the grant.
+      name: grant_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+        pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
     IdempotencyKey:
       description: A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused.
       name: Idempotency-Key
@@ -13038,6 +13217,97 @@ components:
           description: The cursor of the next page; left out on the last.
           type: string
           maxLength: 1024
+    SecretGrant:
+      description: A grant of the use of a secret reference. It holds the name of a secret, never a value.
+      required:
+        - id
+        - store
+        - key
+        - target
+        - granted_by
+        - created_at
+      type: object
+      additionalProperties: false
+      properties:
+        created_at:
+          description: When the grant was made.
+          type: string
+          format: date-time
+        field:
+          description: The field that is granted; absent for any.
+          type: string
+        granted_by:
+          $ref: '#/components/schemas/FlightPrincipal'
+        id:
+          description: The id of the grant.
+          type: string
+          format: uuid
+        key:
+          description: The key, or the prefix that ends in /*.
+          type: string
+        store:
+          description: The name of the store.
+          type: string
+        target:
+          $ref: '#/components/schemas/SecretGrantTarget'
+    SecretGrantNew:
+      description: What a grant is made with.
+      required:
+        - store
+        - key
+        - target
+      type: object
+      additionalProperties: false
+      properties:
+        field:
+          description: The one field that is granted; any field when it is left out.
+          type: string
+          maxLength: 100
+        key:
+          description: The key of the secret in its store, or a prefix that ends in /* to grant every key under it.
+          type: string
+          maxLength: 200
+          minLength: 1
+        store:
+          description: The name of the store the secret is kept in.
+          type: string
+          maxLength: 100
+          minLength: 1
+        target:
+          $ref: '#/components/schemas/SecretGrantTarget'
+    SecretGrantPage:
+      description: A page of grants.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The grants of the page.
+          type: array
+          items:
+            $ref: '#/components/schemas/SecretGrant'
+        next_cursor:
+          description: The cursor of the next page, absent on the last one.
+          type: string
+    SecretGrantTarget:
+      description: What a grant is made to.
+      required:
+        - kind
+        - id
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          description: The id of the repository or the pipeline.
+          type: string
+          format: uuid
+        kind:
+          description: A hosted repository, which covers the pipelines linked to it, or one pipeline.
+          type: string
+          enum:
+            - repository
+            - pipeline
     SecretReference:
       description: 'A reference to a secret: the store, the key in it and the field. It is never the value of the secret.'
       required:
@@ -13716,6 +13986,10 @@ components:
           description: The Flight the step belongs to.
           type: string
           format: uuid
+        grant_hint:
+          description: For secrets_withheld no_grant, exactly which grant is missing and how it is made.
+          type: string
+          maxLength: 1024
         image:
           description: The image the step runs in.
           required:
@@ -13783,11 +14057,12 @@ components:
                 maxLength: 128
           maxItems: 50
         secrets_withheld:
-          description: Why the step, which names secrets, was given none. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on. Absent when the step was given its secrets.
+          description: Why the step, which names secrets, was given none or only some. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline; withheld lists those it was given none of. Absent when the step was given its secrets.
           type: string
           enum:
             - unlinked
             - ref_not_allowed
+            - no_grant
         step:
           description: The name of the step.
           type: string
@@ -13796,6 +14071,30 @@ components:
           description: How long the step may run.
           type: integer
           minimum: 0
+        withheld:
+          description: The secrets the step names and was given none of, when secrets_withheld says so.
+          type: array
+          items:
+            required:
+              - name
+              - store
+              - key
+            type: object
+            additionalProperties: false
+            properties:
+              name:
+                type: string
+                maxLength: 256
+              field:
+                type: string
+                maxLength: 128
+              key:
+                type: string
+                maxLength: 512
+              store:
+                type: string
+                maxLength: 128
+          maxItems: 50
     Violation:
       description: One place where a request did not fit the contract.
       required:
@@ -14211,6 +14510,12 @@ x-launchway-permissions:
       - maintainer
       - owner
       - auditor
+  secrets.grant:
+    description: Lets a member grant a pipeline or a repository the use of a secret reference, see the grants and take them away.
+    held: organization
+    roles:
+      - maintainer
+      - owner
   stations.manage:
     description: Lets a member make pools of Stations, issue the join codes that let Stations join them, and revoke Stations.
     held: organization

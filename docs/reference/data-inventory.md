@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-89 tables and 863 columns.
+90 tables and 873 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 826 |
+| operational | 836 |
 | public | 2 |
 
 ## Tables
@@ -117,6 +117,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.org_counts` | operational | how many pipelines each Organization holds against its limit |
 | `pipelines.pipelines` | operational | the pipelines of an Organization: where each one reads its definition from |
 | `pipelines.push_skips` | operational | the pushes that started no Flight of a pipeline, one row for each, so that the skip is recorded once however often the job is delivered |
+| `pipelines.secret_grants` | operational | the secret references a pipeline may use, as an administrator granted them, each to a repository or a pipeline |
 | `pipelines.step_attempts` | operational | the tries of the steps of a Flight, each with its status and how it ended |
 
 ## Columns
@@ -969,6 +970,16 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.push_skips` | `pipeline_id` | operational | clear | - | - | - |
 | `pipelines.push_skips` | `event_id` | operational | clear | - | - | the id of the signal of the push |
 | `pipelines.push_skips` | `created_at` | operational | clear | - | - | - |
+| `pipelines.secret_grants` | `org_id` | operational | clear | - | - | - |
+| `pipelines.secret_grants` | `id` | operational | clear | - | - | - |
+| `pipelines.secret_grants` | `store` | operational | clear | - | - | the name of the store a secret is kept in, never a value |
+| `pipelines.secret_grants` | `key_pattern` | operational | clear | - | - | the key of the secret in its store, or a prefix that ends in a slash and a star, never a value |
+| `pipelines.secret_grants` | `field` | operational | clear | - | - | the one field of the secret that is granted, empty for any |
+| `pipelines.secret_grants` | `target_kind` | operational | clear | - | - | repository or pipeline |
+| `pipelines.secret_grants` | `target_id` | operational | clear | - | - | the id of the repository or the pipeline the secret is granted to |
+| `pipelines.secret_grants` | `granted_by_kind` | operational | clear | - | - | the kind of the principal that granted it |
+| `pipelines.secret_grants` | `granted_by` | operational | clear | - | - | the id of the principal that granted it |
+| `pipelines.secret_grants` | `created_at` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `id` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `flight_id` | operational | clear | - | - | - |

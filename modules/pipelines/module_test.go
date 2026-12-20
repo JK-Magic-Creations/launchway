@@ -38,6 +38,10 @@ func TestTheWallSuitePassesThePipelinesModule(t *testing.T) {
 				if err = seedFlight(ctx, q, org, p.ID, tag+"-"+name); err != nil {
 					return err
 				}
+				if _, err = q.InsertGrant(ctx, pipelinesdb.InsertGrantParams{OrgID: org, ID: uuid.New(), Store: "vault", KeyPattern: tag + "-" + name,
+					TargetKind: "pipeline", TargetID: p.ID, GrantedByKind: "person", GrantedBy: uuid.New()}); err != nil {
+					return err
+				}
 				if _, err = q.InsertPushSkip(ctx, pipelinesdb.InsertPushSkipParams{OrgID: org, ID: uuid.New(), PipelineID: p.ID, EventID: uuid.New()}); err != nil {
 					return err
 				}
@@ -58,6 +62,8 @@ func TestTheWallSuitePassesThePipelinesModule(t *testing.T) {
 				p.Number, p.Ref, p.StartedByKind = 1, "main", "person"
 			case *pipelinesdb.KeepDefinitionParams:
 				p.Sha256, p.Body, p.SchemaVersion = bytes.Repeat([]byte{7}, 32), []byte("{}"), 1
+			case *pipelinesdb.InsertGrantParams:
+				p.Store, p.KeyPattern, p.Field, p.TargetKind, p.GrantedByKind = "vault", "tuned", "", "pipeline", "person"
 			case *pipelinesdb.InsertStepAttemptParams:
 				p.Step, p.Attempt, p.Status, p.Needs = "build", 1, "pending", []byte("[]")
 			}

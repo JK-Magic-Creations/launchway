@@ -227,7 +227,9 @@ func TestSkippingAndQueueingAreRecorded(t *testing.T) {
 func TestAStepIsHandedOnlyItsOwnEnvironmentAndSecrets(t *testing.T) {
 	w := newFlightWorld(t)
 	src := head + "  a: {run: make, env: {ONLY_A: one}, secrets: {TOKEN_A: {store: vault, key: ka}}}\n  b: {run: make, env: {ONLY_B: two}, secrets: {TOKEN_B: {store: vault, key: kb}}}\n"
-	w.planPush(t, "payments", "on: {push: {}}\n"+src)
+	_, repo := w.planPush(t, "payments", "on: {push: {}}\n"+src)
+	w.mustGrant(t, "vault", "ka", pipelines.GrantToRepository, repo)
+	w.mustGrant(t, "vault", "kb", pipelines.GrantToRepository, repo)
 	for range 2 {
 		h := w.take(t)
 		own, other := "ONLY_A", "ONLY_B"

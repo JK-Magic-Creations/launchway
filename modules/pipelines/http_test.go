@@ -64,7 +64,7 @@ func (h roles) Authorize(_ context.Context, req api.AuthzRequest) error {
 }
 
 var contractRoles = roles{byCaller: map[uuid.UUID][]string{
-	person:     {"pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.purge"},
+	person:     {"pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.purge", "secrets.grant"},
 	maintainer: {"pipelines.read", "pipelines.create", "pipelines.admin"},
 }}
 
@@ -367,4 +367,42 @@ func TestOnlyTheOwnerPurgesATrashedPipeline(t *testing.T) {
 	if page := s.call(t, "GET", "/trash", ""); len(items(page.body)) != 0 {
 		t.Errorf("the trash after the owner's purge: %v", page.body)
 	}
+}
+
+// rawAs is callAs for the routes of the Organization that are not under /pipelines: path is what follows /v1/organizations/acme.
+func (s *server) rawAs(t *testing.T, token, method, path, body string, header ...string) answer {
+	t.Helper()
+	var rd io.Reader
+	if body != "" {
+		rd = strings.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), method, s.ts.URL+"/v1/organizations/acme"+path, rd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for i := 0; i+1 < len(header); i += 2 {
+		req.Header.Set(header[i], header[i+1])
+	}
+	res, err := s.ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if cerr := res.Body.Close(); cerr != nil {
+			t.Error(cerr)
+		}
+	}()
+	raw, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := answer{status: res.StatusCode, etag: res.Header.Get("ETag")}
+	if len(raw) > 0 && json.Unmarshal(raw, &out.body) != nil {
+		t.Fatalf("the answer is not JSON: %s", raw)
+	}
+	return out
 }

@@ -101,10 +101,21 @@ type StepWorkBody struct {
 	Run           string             `json:"run"`
 	Env           []EnvBody          `json:"env"`
 	Secrets       []SecretBody       `json:"secrets"`
-	// SecretsWithheld says why the step, which names secrets, was given none (unlinked, ref_not_allowed); empty when it was given them.
+	// SecretsWithheld says why the step, which names secrets, was given none or only some (unlinked, ref_not_allowed, no_grant); empty when it
+	// was given them. Withheld names those it was given none of, and GrantHint says how a missing grant is made.
 	SecretsWithheld string         `json:"secrets_withheld,omitempty"`
+	Withheld        []WithheldBody `json:"withheld,omitempty"`
+	GrantHint       string         `json:"grant_hint,omitempty"`
 	TimeoutSeconds  int            `json:"timeout_seconds"`
 	Artifacts       []ArtifactBody `json:"artifacts"`
+}
+
+// WithheldBody is a secret a step names and was given none of.
+type WithheldBody struct {
+	Name  string `json:"name"`
+	Store string `json:"store"`
+	Key   string `json:"key"`
+	Field string `json:"field,omitempty"`
 }
 
 // EnvBody is one variable of the environment the author wrote. It is text, not a secret.
@@ -167,7 +178,7 @@ func (h *handlers) heldStep(ctx context.Context, call *api.OrgCall, in PlanFence
 
 func stepWorkBodyOf(w StepWork) StepWorkBody {
 	out := StepWorkBody{
-		Flight: w.FlightID.String(), Step: w.Step, Attempt: w.Attempt, RepositoryURL: w.RepositoryURL, Commit: w.Commit, Ref: w.Ref, RefKind: w.RefKind, Event: w.Event, SecretsWithheld: w.SecretsWithheld, Run: w.Run,
+		Flight: w.FlightID.String(), Step: w.Step, Attempt: w.Attempt, RepositoryURL: w.RepositoryURL, Commit: w.Commit, Ref: w.Ref, RefKind: w.RefKind, Event: w.Event, SecretsWithheld: w.SecretsWithheld, GrantHint: w.GrantHint, Run: w.Run,
 		Checkout: CheckoutBody{Enabled: w.Checkout.Enabled, Depth: w.Checkout.Depth, Sparse: nonNil(w.Checkout.Sparse), Submodules: w.Checkout.Submodules, LargeFiles: w.Checkout.LargeFiles},
 		Image:    ImageBody{Ref: w.Image.Ref, Digest: w.Image.Digest}, TimeoutSeconds: w.TimeoutSeconds,
 		Env: []EnvBody{}, Secrets: []SecretBody{}, Artifacts: []ArtifactBody{},
@@ -177,6 +188,9 @@ func stepWorkBodyOf(w StepWork) StepWorkBody {
 	}
 	if w.Credential != nil {
 		out.Credential = &CredentialRefBody{Store: w.Credential.Store, Key: w.Credential.Key, Field: w.Credential.Field}
+	}
+	for _, x := range w.Withheld {
+		out.Withheld = append(out.Withheld, WithheldBody(x))
 	}
 	for _, name := range slices.Sorted(maps.Keys(w.Secrets)) {
 		ref := w.Secrets[name]

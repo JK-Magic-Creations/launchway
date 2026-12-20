@@ -1,0 +1,244 @@
+package pipelines
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
+)
+
+// A secret reference is used by a pipeline only if an administrator granted it: nothing is granted by default. A grant names a secret
+// reference (a store and a key, exact or a prefix that ends in a slash and a star, with one field or any) and what it is granted to, a
+// hosted repository (which covers the pipelines linked to it) or one pipeline. The server gives a step a secret only when a grant
+// covers it for the step's pipeline and the ref rule allows the Flight's ref. A grant holds only the name of a secret, never a value.
+const (
+	// PermissionGrant is the permission to grant, list and revoke the use of secret references; owners and maintainers hold it.
+	PermissionGrant = "secrets.grant"
+	// SettingMaxSecretGrants is how many grants an Organization may hold.
+	SettingMaxSecretGrants = "max_secret_grants"
+	// GrantToRepository and GrantToPipeline are what a grant is made to.
+	GrantToRepository = "repository"
+	GrantToPipeline   = "pipeline"
+	// WithheldNoGrant: no grant covers the secret for the pipeline.
+	WithheldNoGrant = "no_grant"
+)
+
+// The kinds of entry a grant makes. The entry names the secret reference, never a value.
+const (
+	KindSecretGranted  entry.Kind = "pipelines.secret_granted"
+	KindSecretRevoked  entry.Kind = "pipelines.secret_revoked"
+	KindSecretWithheld entry.Kind = "pipelines.secret_withheld"
+)
+
+var (
+	// ErrGrantNotFound means there is no such grant in the Organization.
+	ErrGrantNotFound = errors.New("pipelines: no such grant")
+	// ErrGrantTaken means the grant exists already.
+	ErrGrantTaken = errors.New("pipelines: the grant exists already")
+	// ErrGrantLimit means the Organization holds its limit of grants.
+	ErrGrantLimit = errors.New("pipelines: the Organization holds its limit of grants")
+)
+
+// Grant is a grant of a secret reference as the module shows it.
+type Grant struct {
+	ID uuid.UUID
+	// Store and Key are the secret reference; Key ends in "/*" when it grants every key under a prefix. Field is empty for any field.
+	Store, Key, Field string
+	TargetKind        string
+	TargetID          uuid.UUID
+	GrantedByKind     entry.ActorKind
+	GrantedBy         uuid.UUID
+	CreatedAt         time.Time
+}
+
+// NewGrant is what a grant is made with.
+type NewGrant struct {
+	Store, Key, Field string
+	TargetKind        string
+	TargetID          uuid.UUID
+}
+
+func grantOf(r pipelinesdb.PipelinesSecretGrant) Grant {
+	return Grant{ID: r.ID, Store: r.Store, Key: r.KeyPattern, Field: r.Field, TargetKind: r.TargetKind, TargetID: r.TargetID,
+		GrantedByKind: entry.ActorKind(r.GrantedByKind), GrantedBy: r.GrantedBy, CreatedAt: r.CreatedAt}
+}
+
+// covers says whether a grant covers a secret reference: the same store, the same key or a key under the prefix the grant names, and the
+// same field when the grant names one.
+func (g Grant) covers(ref keys.SecretRef) bool {
+	if g.Store != ref.Store || g.Field != "" && g.Field != ref.Field {
+		return false
+	}
+	if prefix, ok := strings.CutSuffix(g.Key, "*"); ok {
+		return strings.HasPrefix(ref.Key, prefix)
+	}
+	return g.Key == ref.Key
+}
+
+// validGrant holds a new grant to the rules of a secret reference, and a key that is exact or ends in "/*" and holds no other star.
+func validGrant(in NewGrant) error {
+	exact := strings.TrimSuffix(in.Key, "*")
+	if strings.HasSuffix(in.Key, "*") && !strings.HasSuffix(exact, "/") || strings.Contains(exact, "*") {
+		return refuse(ErrInvalid, "a key is exact, or ends in /* to grant every key under a prefix, with no other star")
+	}
+	if err := validCredential(keys.SecretRef{Store: in.Store, Key: strings.TrimSuffix(in.Key, "/*") + suffixFor(in.Key), Field: in.Field}); err != nil {
+		return err
+	}
+	if in.TargetKind != GrantToRepository && in.TargetKind != GrantToPipeline || in.TargetID == uuid.Nil {
+		return refuse(ErrInvalid, "a grant is made to a repository or a pipeline, by its id (a Project can be granted to once pipelines are placed in Projects)")
+	}
+	return nil
+}
+
+// suffixFor stands in for the star of a prefix key when the key is checked as a reference: a prefix is a key that ends in a slash.
+func suffixFor(key string) string {
+	if strings.HasSuffix(key, "/*") {
+		return "/x"
+	}
+	return ""
+}
+
+// CreateGrant grants a secret reference to a repository or a pipeline of the unit's Organization and records it. The target must exist; a
+// repository the Git module does not know, or a pipeline that is not live, is not found. The Organization holds a limited number of
+// grants. The one who grants is the unit's actor; the route that calls this holds secrets.grant.
+func (r *Records) CreateGrant(ctx context.Context, u *work.Unit, in NewGrant) (Grant, error) {
+	if err := validGrant(in); err != nil {
+		return Grant{}, err
+	}
+	if err := r.grantTargetExists(ctx, u, in); err != nil {
+		return Grant{}, err
+	}
+	most, err := r.settings.Int(ctx, u, SettingMaxSecretGrants)
+	if err != nil {
+		return Grant{}, err
+	}
+	q := pipelinesdb.New(u.Tx())
+	held, err := q.CountGrants(ctx, pipelinesdb.CountGrantsParams{OrgID: u.Organization(), Most: clampInt32(most)})
+	if err != nil {
+		return Grant{}, err
+	}
+	if held >= most {
+		return Grant{}, refuse(ErrGrantLimit, fmt.Sprintf("this Organization holds its limit of %d grants", most))
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return Grant{}, err
+	}
+	by := u.Actor()
+	row, err := q.InsertGrant(ctx, pipelinesdb.InsertGrantParams{
+		OrgID: u.Organization(), ID: id, Store: in.Store, KeyPattern: in.Key, Field: in.Field, TargetKind: in.TargetKind, TargetID: in.TargetID,
+		GrantedByKind: string(by.Kind), GrantedBy: by.Ref,
+	})
+	if tenancy.IsDuplicate(err) {
+		return Grant{}, ErrGrantTaken
+	}
+	if err != nil {
+		return Grant{}, err
+	}
+	return grantOf(row), u.Record(ctx, entry.Entry{Kind: KindSecretGranted, Target: grantTarget(id), Facts: grantFacts(grantOf(row))})
+}
+
+func grantTarget(id uuid.UUID) entry.Ref { return entry.Ref{Kind: TargetGrant, ID: id} }
+
+// TargetGrant is the kind of target of the entries of a grant.
+const TargetGrant = "pipelines.secret_grant"
+
+func grantFacts(g Grant) map[string]any {
+	return map[string]any{"store": g.Store, "key": g.Key, "field": g.Field, "to_kind": g.TargetKind, "to": g.TargetID}
+}
+
+// grantTargetExists says the repository or the pipeline a grant is made to is one of the unit's Organization.
+func (r *Records) grantTargetExists(ctx context.Context, u *work.Unit, in NewGrant) error {
+	if in.TargetKind == GrantToPipeline {
+		_, err := pipelinesdb.New(u.Tx()).GetPipelineForGrant(ctx, pipelinesdb.GetPipelineForGrantParams{OrgID: u.Organization(), ID: in.TargetID})
+		if tenancy.IsNoRows(err) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if r.lookups == nil {
+		return fmt.Errorf("%w: there is no way to ask the Git module", ErrNoRepository)
+	}
+	_, ok, err := r.lookups.Find(ctx, u, LookupRepository, in.TargetID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNoRepository
+	}
+	return nil
+}
+
+// ListGrants reads a page of the grants of the unit's Organization in the order of their ids, after the id after.
+func (*Records) ListGrants(ctx context.Context, u *work.Unit, after uuid.UUID, size int32) ([]Grant, error) {
+	rows, err := pipelinesdb.New(u.Tx()).ListGrants(ctx, pipelinesdb.ListGrantsParams{OrgID: u.Organization(), After: after, PageSize: size})
+	out := make([]Grant, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, grantOf(r))
+	}
+	return out, err
+}
+
+// RevokeGrant takes a grant away and records it. Flights that read a step after this have no secret the grant covered.
+func (*Records) RevokeGrant(ctx context.Context, u *work.Unit, id uuid.UUID) error {
+	row, err := pipelinesdb.New(u.Tx()).DeleteGrant(ctx, pipelinesdb.DeleteGrantParams{OrgID: u.Organization(), ID: id})
+	if tenancy.IsNoRows(err) {
+		return ErrGrantNotFound
+	}
+	if err != nil {
+		return err
+	}
+	return u.Record(ctx, entry.Entry{Kind: KindSecretRevoked, Target: grantTarget(id), Facts: grantFacts(grantOf(row))})
+}
+
+// grantsFor reads the grants that can cover a pipeline: those to it and those to the repository it is linked to.
+func grantsFor(ctx context.Context, u *work.Unit, pr pipelinesdb.PipelinesPipeline) ([]Grant, error) {
+	rows, err := pipelinesdb.New(u.Tx()).GrantsFor(ctx, pipelinesdb.GrantsForParams{OrgID: u.Organization(), PipelineID: pr.ID, RepositoryID: deref2(pr.RepositoryID)})
+	out := make([]Grant, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, grantOf(r))
+	}
+	return out, err
+}
+
+// covered says whether some grant covers the secret reference.
+func covered(grants []Grant, ref keys.SecretRef) bool {
+	for _, g := range grants {
+		if g.covers(ref) {
+			return true
+		}
+	}
+	return false
+}
+
+func grantKinds() []entry.Spec {
+	fields := []entry.Field{
+		{Name: "store", Type: entry.FieldString, Max: storeBound}, {Name: "key", Type: entry.FieldString, Max: keyBound},
+		{Name: "field", Type: entry.FieldString, Max: fieldBound}, {Name: "to_kind", Type: entry.FieldString, Max: 16}, {Name: "to", Type: entry.FieldUUID},
+	}
+	return []entry.Spec{
+		{Kind: KindSecretGranted, Explain: "The use of a secret reference was granted to a repository or a pipeline; the entry names the reference, never a value.", Fields: fields},
+		{Kind: KindSecretRevoked, Explain: "A grant of the use of a secret reference was taken away; the entry names the reference, never a value.", Fields: fields},
+		{Kind: KindSecretWithheld, Explain: "A step was read and given none of the secrets it names, or only some: the reason and the first reference that was withheld.",
+			Fields: []entry.Field{{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "reason", Type: entry.FieldString, Max: 32},
+				{Name: "withheld", Type: entry.FieldInt}, {Name: "first", Type: entry.FieldString, Max: 256}}},
+	}
+}
+
+func grantSettings() []module.Setting {
+	return []module.Setting{{
+		Name: SettingMaxSecretGrants, Explain: "How many grants of the use of secret references an Organization may hold.",
+		Class: blob.ClassOperational, Type: module.SettingInt, Default: "500", Min: 1, Max: 100000, Organization: true,
+	}}
+}

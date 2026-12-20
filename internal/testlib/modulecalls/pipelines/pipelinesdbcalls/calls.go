@@ -12,12 +12,14 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb.
 func Calls() call.Table[pipelinesdb.Queries] {
 	return call.Table[pipelinesdb.Queries]{
-		Names: []string{"CountFlightHoldings", "CountOpenFlights", "CountWaitingPushes", "CreatePipeline", "EndFlight", "EraseAttempts", "EraseBatch", "EraseCounts", "EraseDefinitions", "EraseFlightCounters", "EraseFlights", "FailStepAttempt", "FinishStepAttempt", "GetDefinition", "GetFlight", "GetPipelineByID", "GetStepAttempt", "InsertFlight", "InsertPushSkip", "InsertStepAttempt", "InsertTriggeredFlight", "KeepDefinition", "LatestAttempts", "ListFlightSteps", "ListFlights", "ListLive", "ListTrashed", "LiveByKey", "LivePipelinesOfRepository", "LockFlight", "LockLive", "LockLiveShared", "LockTrashed", "LockWaitingPushes", "PlanFlight", "PurgePipeline", "QueueStepAttempt", "ReleaseSlot", "ReserveSlot", "RestorePipeline", "SkipStepAttempt", "StartFlight", "StartStepAttempt", "TakeFlightNumber", "TrashPipeline", "TriggeredFlight", "UnlinkRepository", "UpdatePipeline"},
+		Names: []string{"CountFlightHoldings", "CountGrants", "CountOpenFlights", "CountWaitingPushes", "CreatePipeline", "DeleteGrant", "EndFlight", "EraseAttempts", "EraseBatch", "EraseCounts", "EraseDefinitions", "EraseFlightCounters", "EraseFlights", "EraseGrants", "FailStepAttempt", "FinishStepAttempt", "GetDefinition", "GetFlight", "GetPipelineByID", "GetPipelineForGrant", "GetStepAttempt", "GrantsFor", "InsertFlight", "InsertGrant", "InsertPushSkip", "InsertStepAttempt", "InsertTriggeredFlight", "KeepDefinition", "LatestAttempts", "ListFlightSteps", "ListFlights", "ListGrants", "ListLive", "ListTrashed", "LiveByKey", "LivePipelinesOfRepository", "LockFlight", "LockLive", "LockLiveShared", "LockTrashed", "LockWaitingPushes", "PlanFlight", "PurgePipeline", "QueueStepAttempt", "ReleaseSlot", "ReserveSlot", "RestorePipeline", "SkipStepAttempt", "StartFlight", "StartStepAttempt", "TakeFlightNumber", "TrashPipeline", "TriggeredFlight", "UnlinkRepository", "UpdatePipeline"},
 		Calls: []call.Call[pipelinesdb.Queries]{
 			{Name: "CountFlightHoldings", Run: runCountFlightHoldings},
+			{Name: "CountGrants", Run: runCountGrants},
 			{Name: "CountOpenFlights", Run: runCountOpenFlights},
 			{Name: "CountWaitingPushes", Run: runCountWaitingPushes},
 			{Name: "CreatePipeline", Run: runCreatePipeline},
+			{Name: "DeleteGrant", Run: runDeleteGrant},
 			{Name: "EndFlight", Run: runEndFlight},
 			{Name: "EraseAttempts", Run: runEraseAttempts},
 			{Name: "EraseBatch", Run: runEraseBatch},
@@ -25,13 +27,17 @@ func Calls() call.Table[pipelinesdb.Queries] {
 			{Name: "EraseDefinitions", Run: runEraseDefinitions},
 			{Name: "EraseFlightCounters", Run: runEraseFlightCounters},
 			{Name: "EraseFlights", Run: runEraseFlights},
+			{Name: "EraseGrants", Run: runEraseGrants},
 			{Name: "FailStepAttempt", Run: runFailStepAttempt},
 			{Name: "FinishStepAttempt", Run: runFinishStepAttempt, Unsupported: []string{"pipelinesdb.FinishStepAttemptParams"}},
 			{Name: "GetDefinition", Run: runGetDefinition},
 			{Name: "GetFlight", Run: runGetFlight},
 			{Name: "GetPipelineByID", Run: runGetPipelineByID},
+			{Name: "GetPipelineForGrant", Run: runGetPipelineForGrant},
 			{Name: "GetStepAttempt", Run: runGetStepAttempt},
+			{Name: "GrantsFor", Run: runGrantsFor},
 			{Name: "InsertFlight", Run: runInsertFlight},
+			{Name: "InsertGrant", Run: runInsertGrant},
 			{Name: "InsertPushSkip", Run: runInsertPushSkip},
 			{Name: "InsertStepAttempt", Run: runInsertStepAttempt},
 			{Name: "InsertTriggeredFlight", Run: runInsertTriggeredFlight, Unsupported: []string{"pipelinesdb.InsertTriggeredFlightParams"}},
@@ -39,6 +45,7 @@ func Calls() call.Table[pipelinesdb.Queries] {
 			{Name: "LatestAttempts", Run: runLatestAttempts},
 			{Name: "ListFlightSteps", Run: runListFlightSteps},
 			{Name: "ListFlights", Run: runListFlights},
+			{Name: "ListGrants", Run: runListGrants},
 			{Name: "ListLive", Run: runListLive},
 			{Name: "ListTrashed", Run: runListTrashed},
 			{Name: "LiveByKey", Run: runLiveByKey},
@@ -77,6 +84,17 @@ func runCountFlightHoldings(ctx context.Context, qr *pipelinesdb.Queries, v call
 	return out
 }
 
+func runCountGrants(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbCountGrantsParams(v)
+	call.Tune(tune, "CountGrants", &a1)
+	collectpipelinesdbCountGrantsParams(&out.Given, a1)
+	r0, err := qr.CountGrants(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runCountOpenFlights(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makepipelinesdbCountOpenFlightsParams(v)
@@ -107,6 +125,17 @@ func runCreatePipeline(ctx context.Context, qr *pipelinesdb.Queries, v call.Valu
 	r0, err := qr.CreatePipeline(ctx, a1)
 	out.Err = err
 	collectpipelinesdbPipelinesPipeline(&out.Returned, r0)
+	return out
+}
+
+func runDeleteGrant(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbDeleteGrantParams(v)
+	call.Tune(tune, "DeleteGrant", &a1)
+	collectpipelinesdbDeleteGrantParams(&out.Given, a1)
+	r0, err := qr.DeleteGrant(ctx, a1)
+	out.Err = err
+	collectpipelinesdbPipelinesSecretGrant(&out.Returned, r0)
 	return out
 }
 
@@ -187,6 +216,17 @@ func runEraseFlights(ctx context.Context, qr *pipelinesdb.Queries, v call.Values
 	return out
 }
 
+func runEraseGrants(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbEraseGrantsParams(v)
+	call.Tune(tune, "EraseGrants", &a1)
+	collectpipelinesdbEraseGrantsParams(&out.Given, a1)
+	r0, err := qr.EraseGrants(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runFailStepAttempt(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makepipelinesdbFailStepAttemptParams(v)
@@ -242,6 +282,17 @@ func runGetPipelineByID(ctx context.Context, qr *pipelinesdb.Queries, v call.Val
 	return out
 }
 
+func runGetPipelineForGrant(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbGetPipelineForGrantParams(v)
+	call.Tune(tune, "GetPipelineForGrant", &a1)
+	collectpipelinesdbGetPipelineForGrantParams(&out.Given, a1)
+	r0, err := qr.GetPipelineForGrant(ctx, a1)
+	out.Err = err
+	call.ID(&out.Returned, r0)
+	return out
+}
+
 func runGetStepAttempt(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makepipelinesdbGetStepAttemptParams(v)
@@ -253,6 +304,17 @@ func runGetStepAttempt(ctx context.Context, qr *pipelinesdb.Queries, v call.Valu
 	return out
 }
 
+func runGrantsFor(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbGrantsForParams(v)
+	call.Tune(tune, "GrantsFor", &a1)
+	collectpipelinesdbGrantsForParams(&out.Given, a1)
+	r0, err := qr.GrantsFor(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectpipelinesdbPipelinesSecretGrant)
+	return out
+}
+
 func runInsertFlight(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makepipelinesdbInsertFlightParams(v)
@@ -261,6 +323,17 @@ func runInsertFlight(ctx context.Context, qr *pipelinesdb.Queries, v call.Values
 	r0, err := qr.InsertFlight(ctx, a1)
 	out.Err = err
 	collectpipelinesdbPipelinesFlight(&out.Returned, r0)
+	return out
+}
+
+func runInsertGrant(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbInsertGrantParams(v)
+	call.Tune(tune, "InsertGrant", &a1)
+	collectpipelinesdbInsertGrantParams(&out.Given, a1)
+	r0, err := qr.InsertGrant(ctx, a1)
+	out.Err = err
+	collectpipelinesdbPipelinesSecretGrant(&out.Returned, r0)
 	return out
 }
 
@@ -338,6 +411,17 @@ func runListFlights(ctx context.Context, qr *pipelinesdb.Queries, v call.Values,
 	r0, err := qr.ListFlights(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectpipelinesdbPipelinesFlight)
+	return out
+}
+
+func runListGrants(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbListGrantsParams(v)
+	call.Tune(tune, "ListGrants", &a1)
+	collectpipelinesdbListGrantsParams(&out.Given, a1)
+	r0, err := qr.ListGrants(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectpipelinesdbPipelinesSecretGrant)
 	return out
 }
 
@@ -597,6 +681,17 @@ func runUpdatePipeline(ctx context.Context, qr *pipelinesdb.Queries, v call.Valu
 func collectpipelinesdbCountFlightHoldingsRow(dst *[]string, v pipelinesdb.CountFlightHoldingsRow) {
 }
 
+func makepipelinesdbCountGrantsParams(v call.Values) pipelinesdb.CountGrantsParams {
+	var out pipelinesdb.CountGrantsParams
+	out.OrgID = v.OrgID()
+	out.Most = int32(100)
+	return out
+}
+
+func collectpipelinesdbCountGrantsParams(dst *[]string, v pipelinesdb.CountGrantsParams) {
+	call.ID(dst, v.OrgID)
+}
+
 func makepipelinesdbCountOpenFlightsParams(v call.Values) pipelinesdb.CountOpenFlightsParams {
 	var out pipelinesdb.CountOpenFlightsParams
 	out.OrgID = v.OrgID()
@@ -675,6 +770,30 @@ func collectpipelinesdbPipelinesPipeline(dst *[]string, v pipelinesdb.PipelinesP
 	call.IDPtr(dst, v.PoolID)
 	call.IDPtr(dst, v.RepositoryID)
 	call.Texts(dst, v.SecretRefs)
+}
+
+func makepipelinesdbDeleteGrantParams(v call.Values) pipelinesdb.DeleteGrantParams {
+	var out pipelinesdb.DeleteGrantParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectpipelinesdbDeleteGrantParams(dst *[]string, v pipelinesdb.DeleteGrantParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func collectpipelinesdbPipelinesSecretGrant(dst *[]string, v pipelinesdb.PipelinesSecretGrant) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Store)
+	call.Text(dst, v.KeyPattern)
+	call.Text(dst, v.Field)
+	call.Text(dst, v.TargetKind)
+	call.ID(dst, v.TargetID)
+	call.Text(dst, v.GrantedByKind)
+	call.ID(dst, v.GrantedBy)
 }
 
 func makepipelinesdbEndFlightParams(v call.Values) pipelinesdb.EndFlightParams {
@@ -776,6 +895,17 @@ func collectpipelinesdbEraseFlightsParams(dst *[]string, v pipelinesdb.EraseFlig
 	call.ID(dst, v.OrgID)
 }
 
+func makepipelinesdbEraseGrantsParams(v call.Values) pipelinesdb.EraseGrantsParams {
+	var out pipelinesdb.EraseGrantsParams
+	out.OrgID = v.OrgID()
+	out.Batch = int32(100)
+	return out
+}
+
+func collectpipelinesdbEraseGrantsParams(dst *[]string, v pipelinesdb.EraseGrantsParams) {
+	call.ID(dst, v.OrgID)
+}
+
 func makepipelinesdbFailStepAttemptParams(v call.Values) pipelinesdb.FailStepAttemptParams {
 	var out pipelinesdb.FailStepAttemptParams
 	out.Cause = call.Ptr(v.Text())
@@ -856,6 +986,18 @@ func collectpipelinesdbGetPipelineByIDParams(dst *[]string, v pipelinesdb.GetPip
 	call.ID(dst, v.ID)
 }
 
+func makepipelinesdbGetPipelineForGrantParams(v call.Values) pipelinesdb.GetPipelineForGrantParams {
+	var out pipelinesdb.GetPipelineForGrantParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectpipelinesdbGetPipelineForGrantParams(dst *[]string, v pipelinesdb.GetPipelineForGrantParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
 func makepipelinesdbGetStepAttemptParams(v call.Values) pipelinesdb.GetStepAttemptParams {
 	var out pipelinesdb.GetStepAttemptParams
 	out.OrgID = v.OrgID()
@@ -866,6 +1008,20 @@ func makepipelinesdbGetStepAttemptParams(v call.Values) pipelinesdb.GetStepAttem
 func collectpipelinesdbGetStepAttemptParams(dst *[]string, v pipelinesdb.GetStepAttemptParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func makepipelinesdbGrantsForParams(v call.Values) pipelinesdb.GrantsForParams {
+	var out pipelinesdb.GrantsForParams
+	out.OrgID = v.OrgID()
+	out.PipelineID = v.ID()
+	out.RepositoryID = v.ID()
+	return out
+}
+
+func collectpipelinesdbGrantsForParams(dst *[]string, v pipelinesdb.GrantsForParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.PipelineID)
+	call.ID(dst, v.RepositoryID)
 }
 
 func makepipelinesdbInsertFlightParams(v call.Values) pipelinesdb.InsertFlightParams {
@@ -889,6 +1045,32 @@ func collectpipelinesdbInsertFlightParams(dst *[]string, v pipelinesdb.InsertFli
 	call.ID(dst, v.StartedBy)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.PipelineID)
+}
+
+func makepipelinesdbInsertGrantParams(v call.Values) pipelinesdb.InsertGrantParams {
+	var out pipelinesdb.InsertGrantParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Store = v.Text()
+	out.KeyPattern = v.Text()
+	out.Field = v.Text()
+	out.TargetKind = v.Text()
+	out.TargetID = v.ID()
+	out.GrantedByKind = v.Text()
+	out.GrantedBy = v.ID()
+	return out
+}
+
+func collectpipelinesdbInsertGrantParams(dst *[]string, v pipelinesdb.InsertGrantParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Store)
+	call.Text(dst, v.KeyPattern)
+	call.Text(dst, v.Field)
+	call.Text(dst, v.TargetKind)
+	call.ID(dst, v.TargetID)
+	call.Text(dst, v.GrantedByKind)
+	call.ID(dst, v.GrantedBy)
 }
 
 func makepipelinesdbInsertPushSkipParams(v call.Values) pipelinesdb.InsertPushSkipParams {
@@ -1000,6 +1182,19 @@ func makepipelinesdbListFlightsParams(v call.Values) pipelinesdb.ListFlightsPara
 func collectpipelinesdbListFlightsParams(dst *[]string, v pipelinesdb.ListFlightsParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.PipelineID)
+}
+
+func makepipelinesdbListGrantsParams(v call.Values) pipelinesdb.ListGrantsParams {
+	var out pipelinesdb.ListGrantsParams
+	out.OrgID = v.OrgID()
+	out.After = v.ID()
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectpipelinesdbListGrantsParams(dst *[]string, v pipelinesdb.ListGrantsParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.After)
 }
 
 func makepipelinesdbListLiveParams(v call.Values) pipelinesdb.ListLiveParams {
