@@ -184,13 +184,14 @@ func TestARenameAndABatchOfTheWordsJobDoNotInterleave(t *testing.T) {
 		t.Fatalf("the first rename: %v, %d jobs", err, queue.size())
 	}
 	first := queue.take()
+	try := func(fn func(ctx context.Context, u *work.Unit) error) (bool, error) { return w.blocked(t, fn) }
 
 	// A batch has read the name and not yet committed: the rename waits for it.
 	if err = w.as(t, alice, w.a, false, func(ctx context.Context, u *work.Unit) error {
 		if rerr := w.r.RewriteWords(ctx, u, first); rerr != nil {
 			return rerr
 		}
-		waited, rerr := w.blocked(t, func(ctx context.Context, u *work.Unit) error {
+		waited, rerr := try(func(ctx context.Context, u *work.Unit) error {
 			_, uerr := w.r.UpdateProduct(ctx, u, renamed.ID, renamed.Version, inventory.ProductChange{Name: ptr("Beta Platform")})
 			return uerr
 		})
@@ -213,7 +214,7 @@ func TestARenameAndABatchOfTheWordsJobDoNotInterleave(t *testing.T) {
 		if _, uerr := w.r.UpdateProduct(ctx, u, cur.ID, cur.Version, inventory.ProductChange{Name: ptr("Gamma Platform")}); uerr != nil {
 			return uerr
 		}
-		waited, berr := w.blocked(t, func(ctx context.Context, u *work.Unit) error { return w.r.RewriteWords(ctx, u, older) })
+		waited, berr := try(func(ctx context.Context, u *work.Unit) error { return w.r.RewriteWords(ctx, u, older) })
 		if berr != nil || !waited {
 			t.Errorf("a batch ran while a rename had not committed: %v", berr)
 		}
