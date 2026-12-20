@@ -39,13 +39,6 @@ func TestAGrowingObjectFollowsTheRulesOfTheBlobService(t *testing.T) {
 	if got, aerr := b.Append(ctx, tenancy.Scope{}, g.ID, 1, 0, bytes.NewReader([]byte("abc")), 3, ""); aerr != nil || got.Received != 3 {
 		t.Fatalf("the first part: %+v %v", got, aerr)
 	}
-	var off *blob.OffsetError
-	if _, aerr := b.Append(ctx, tenancy.Scope{}, g.ID, 1, 0, bytes.NewReader([]byte("x")), 1, ""); !errors.As(aerr, &off) || off.Received != 3 {
-		t.Errorf("a part at the wrong place: %v", aerr)
-	}
-	if _, aerr := b.Append(ctx, tenancy.Scope{}, uuid.New(), 1, 0, bytes.NewReader([]byte("x")), 1, ""); !errors.Is(aerr, blob.ErrNotFound) {
-		t.Errorf("a part of an object that is not there: %v", aerr)
-	}
 	if _, cerr := b.CommitGrowing(ctx, tenancy.Scope{}, g.ID, 1, 9, nil); !errors.Is(cerr, blob.ErrIncomplete) {
 		t.Errorf("an end at another size: %v", cerr)
 	}
@@ -54,17 +47,6 @@ func TestAGrowingObjectFollowsTheRulesOfTheBlobService(t *testing.T) {
 	}
 	if _, aerr := b.Append(ctx, tenancy.Scope{}, g.ID, 1, 3, bytes.NewReader([]byte("x")), 1, ""); !errors.Is(aerr, blob.ErrNotGrowing) {
 		t.Errorf("a part after the end: %v", aerr)
-	}
-	refusal := errors.New("the note was refused")
-	if _, _, err = b.CreateGrowing(ctx, tenancy.Scope{}, blob.GrowParams{Note: func(context.Context, tenancy.Tx, uuid.UUID, int64) error { return refusal }}); !errors.Is(err, refusal) {
-		t.Errorf("a note that is refused: %v", err)
-	}
-	other, _, err := b.CreateGrowing(ctx, tenancy.Scope{}, blob.GrowParams{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = b.AbandonGrowing(ctx, tenancy.Scope{}, other.ID, 1); err != nil || len(b.Abandoned) != 1 || b.Abandoned[0] != other.ID {
-		t.Errorf("the object given up: %v %v", err, b.Abandoned)
 	}
 }
 
@@ -90,22 +72,6 @@ func TestAnUploadFollowsTheRulesOfTheBlobService(t *testing.T) {
 	if obj, cerr := b.Commit(ctx, tenancy.Scope{}, s.ID); cerr != nil || obj.PlainSize != 20 {
 		t.Errorf("the end: %+v %v", obj, cerr)
 	}
-	if err = b.Abort(ctx, tenancy.Scope{}, s.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, gerr := b.GetSession(ctx, tenancy.Scope{}, s.ID); !errors.Is(gerr, blob.ErrNotFound) {
-		t.Errorf("a session that was given up: %v", gerr)
-	}
-	if _, uerr := b.UploadPart(ctx, tenancy.Scope{}, s.ID, 1, bytes.NewReader(nil), 8, ""); !errors.Is(uerr, blob.ErrNotFound) {
-		t.Errorf("a part of an upload given up: %v", uerr)
-	}
-	if _, cerr := b.Commit(ctx, tenancy.Scope{}, s.ID); !errors.Is(cerr, blob.ErrNotFound) {
-		t.Errorf("an end of an upload given up: %v", cerr)
-	}
-	refusal := errors.New("the note was refused")
-	if _, err = b.CreateSession(ctx, tenancy.Scope{}, blob.SessionParams{Note: func(context.Context, tenancy.Tx, uuid.UUID) error { return refusal }}); !errors.Is(err, refusal) {
-		t.Errorf("a note that is refused: %v", err)
-	}
 }
 
 // A record lets go of an object only if it holds it: another record's letting go changes nothing.
@@ -121,5 +87,73 @@ func TestARecordLetsGoOnlyOfWhatItHolds(t *testing.T) {
 	}
 	if err = b.Unlink(ctx, nil, tenancy.Scope{}, s.ID, holder); err != nil || len(b.Unlinked) != 1 || b.Unlinked[0] != s.ID {
 		t.Errorf("the holder's letting go: %v %v", err, b.Unlinked)
+	}
+}
+
+// The note of an upload is refused as the blob service refuses it: its error ends the making.
+func TestTheNoteOfAnUploadThatIsRefusedEndsTheMaking(t *testing.T) {
+	b, ctx := newBlob(), t.Context()
+	var err error
+	refusal := errors.New("the note was refused")
+	if _, err = b.CreateSession(ctx, tenancy.Scope{}, blob.SessionParams{Note: func(context.Context, tenancy.Tx, uuid.UUID) error { return refusal }}); !errors.Is(err, refusal) {
+		t.Errorf("a note that is refused: %v", err)
+	}
+}
+
+// A growing object whose note is refused is not made, and one that is given up is recorded as given up.
+func TestAGrowingObjectWhoseNoteIsRefusedIsNotMade(t *testing.T) {
+	b, ctx := newBlob(), t.Context()
+	var err error
+	refusal := errors.New("the note was refused")
+	if _, _, err = b.CreateGrowing(ctx, tenancy.Scope{}, blob.GrowParams{Note: func(context.Context, tenancy.Tx, uuid.UUID, int64) error { return refusal }}); !errors.Is(err, refusal) {
+		t.Errorf("a note that is refused: %v", err)
+	}
+	other, _, err := b.CreateGrowing(ctx, tenancy.Scope{}, blob.GrowParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = b.AbandonGrowing(ctx, tenancy.Scope{}, other.ID, 1); err != nil || len(b.Abandoned) != 1 || b.Abandoned[0] != other.ID {
+		t.Errorf("the object given up: %v %v", err, b.Abandoned)
+	}
+}
+
+// An upload that was given up is not found: no session, no part and no end of it.
+func TestAnUploadThatWasGivenUpIsNotFound(t *testing.T) {
+	b, ctx := newBlob(), t.Context()
+	s, err := b.CreateSession(ctx, tenancy.Scope{}, blob.SessionParams{PlainSize: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = b.Abort(ctx, tenancy.Scope{}, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, gerr := b.GetSession(ctx, tenancy.Scope{}, s.ID); !errors.Is(gerr, blob.ErrNotFound) {
+		t.Errorf("a session that was given up: %v", gerr)
+	}
+	if _, uerr := b.UploadPart(ctx, tenancy.Scope{}, s.ID, 1, bytes.NewReader(nil), 8, ""); !errors.Is(uerr, blob.ErrNotFound) {
+		t.Errorf("a part of an upload given up: %v", uerr)
+	}
+	if _, cerr := b.Commit(ctx, tenancy.Scope{}, s.ID); !errors.Is(cerr, blob.ErrNotFound) {
+		t.Errorf("an end of an upload given up: %v", cerr)
+	}
+}
+
+// A part of a growing object at another place than its end, and a part of an object that is not there, are refused as the blob service
+// refuses them.
+func TestAPartAtTheWrongPlaceOrOfNoObjectIsRefused(t *testing.T) {
+	b, ctx := newBlob(), t.Context()
+	g, _, err := b.CreateGrowing(ctx, tenancy.Scope{}, blob.GrowParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.Append(ctx, tenancy.Scope{}, g.ID, 1, 0, bytes.NewReader([]byte("abc")), 3, ""); err != nil {
+		t.Fatal(err)
+	}
+	var off *blob.OffsetError
+	if _, aerr := b.Append(ctx, tenancy.Scope{}, g.ID, 1, 0, bytes.NewReader([]byte("x")), 1, ""); !errors.As(aerr, &off) || off.Received != 3 {
+		t.Errorf("a part at the wrong place: %v", aerr)
+	}
+	if _, aerr := b.Append(ctx, tenancy.Scope{}, uuid.New(), 1, 0, bytes.NewReader([]byte("x")), 1, ""); !errors.Is(aerr, blob.ErrNotFound) {
+		t.Errorf("a part of an object that is not there: %v", aerr)
 	}
 }
