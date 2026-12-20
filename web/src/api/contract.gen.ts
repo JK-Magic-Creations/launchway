@@ -248,6 +248,8 @@ export interface Schemas {
     readonly last_used_at?: string;
     /** The ids of the repositories the key names; it reaches no other. */
     readonly repositories: readonly string[];
+    /** Those of the repositories that are in the trash: the key reaches none of them until they are restored, and then reaches them again. */
+    readonly trashed_repositories: readonly string[];
   };
   /** Deploy keys. */
   readonly DeployKeyList: {

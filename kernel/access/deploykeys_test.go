@@ -1,12 +1,18 @@
 package access_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 
 	"github.com/google/uuid"
 
@@ -99,9 +105,11 @@ func TestADeployKeyStandsForItselfInItsOwnOrganizationOnly(t *testing.T) {
 	if !who.Repositories.Contains(repoA) || !who.Repositories.Contains(repoB) || who.Repositories.Contains(uuid.New()) {
 		t.Errorf("the principal's repositories: %+v", who.Repositories)
 	}
-	// In another Organization the key stands for no one: the transport answers it as it answers a repository that is not there.
-	if other, err := k.s.svc.SSHPrincipal(t.Context(), found, k.s.org("gamma").Organization().ID()); err != nil || !other.IsZero() {
-		t.Errorf("a deploy key stands for someone in another Organization: %+v %v", other, err)
+	// In another Organization the key is still the key, with no repository: never the anonymous caller, who reads public repositories.
+	gamma := k.s.org("gamma").Organization().ID()
+	other, err := k.s.svc.SSHPrincipal(t.Context(), found, gamma)
+	if err != nil || other.Kind != entry.ActorDeployKey || other.ID != read.ID || other.Organization != gamma.String() || other.Repositories == nil || other.Repositories.Contains(repoA) {
+		t.Errorf("a deploy key in another Organization: %+v %v", other, err)
 	}
 }
 
@@ -337,5 +345,145 @@ func TestADeployKeyUseIsNotedOnceAnHour(t *testing.T) {
 	}
 	if err = k.s.svc.UsedSSHKey(t.Context(), found); err != nil || !used().After(*first) {
 		t.Errorf("a use after the hour did not move the time: %v", err)
+	}
+}
+
+// fakeRepositories is the Git part's directory of the tests: every id is a live repository of every Organization unless the test says it
+// is gone or in the trash.
+type fakeRepositories struct {
+	mu      sync.Mutex
+	gone    map[uuid.UUID]bool
+	trashed map[uuid.UUID]bool
+}
+
+func (f *fakeRepositories) States(_ context.Context, _ tenancy.Tx, _ uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]access.RepositoryState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[uuid.UUID]access.RepositoryState{}
+	for _, id := range ids {
+		switch {
+		case f.gone[id]:
+		case f.trashed[id]:
+			out[id] = access.RepositoryTrashed
+		default:
+			out[id] = access.RepositoryLive
+		}
+	}
+	return out, nil
+}
+
+// A deploy key names live repositories of its Organization: an id that is gone, another Organization's or in the trash is refused, naming
+// it; a repository that goes to the trash after is marked in the list, and the key keeps its id.
+func TestADeployKeyNamesLiveRepositoriesOnly(t *testing.T) {
+	k := newKeyWorld(t)
+	live, gone, trashed := uuid.New(), uuid.New(), uuid.New()
+	k.w.repos.gone[gone], k.w.repos.trashed[trashed] = true, true
+	for name, id := range map[string]uuid.UUID{"a repository that is not there": gone, "a repository in the trash": trashed} {
+		_, r := k.addDeployKey(newEd25519Line(t), map[string]any{"repositories": []uuid.UUID{live, id}})
+		if r.status != 422 || !strings.Contains(string(r.body), id.String()) {
+			t.Errorf("%s: %d %s", name, r.status, r.body)
+		}
+	}
+	added, _ := k.mustAdd(map[string]any{"repositories": []uuid.UUID{live}})
+	k.w.repos.mu.Lock()
+	k.w.repos.trashed[live] = true
+	k.w.repos.mu.Unlock()
+	k.stepUp()
+	var listed access.DeployKeyList
+	r := k.s.do(k.owner, "GET", deployKeysPath, nil)
+	if err := json.Unmarshal(r.body, &listed); err != nil || len(listed.Keys) != 1 || listed.Keys[0].ID != added.ID {
+		t.Fatalf("the list: %d %s", r.status, r.body)
+	}
+	if got := listed.Keys[0]; len(got.Repositories) != 1 || len(got.Trashed) != 1 || got.Trashed[0] != live {
+		t.Errorf("the trashed repository is not marked: %+v", got)
+	}
+}
+
+// At the limit, additions made at once let one more key in at most: the count is taken under the Organization's lock.
+func TestAtTheLimitOnlyOneOfSeveralAdditionsAtOnceIsLetIn(t *testing.T) {
+	k := newKeyWorld(t)
+	repo := []uuid.UUID{uuid.New()}
+	k.stepUp()
+	for i := range access.MaxDeployKeys - 1 {
+		k.w.clk.Advance(time.Second) // the address is limited in the time of the world's clock
+		r := k.s.do(k.owner, "POST", deployKeysPath, map[string]any{"name": "k", "public_key": newEd25519Line(t), "repositories": repo})
+		if r.status != 201 {
+			t.Fatalf("key %d: %d %s", i, r.status, r.body)
+		}
+	}
+	k.w.clk.Advance(time.Minute)
+	const racers = 4
+	lines := make([]string, racers)
+	for i := range lines {
+		lines[i] = newEd25519Line(t)
+	}
+	statuses := make(chan int, racers)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for _, line := range lines {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			statuses <- k.s.do(k.owner, "POST", deployKeysPath, map[string]any{"name": "racer", "public_key": line, "repositories": repo}).status
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(statuses)
+	let := 0
+	for st := range statuses {
+		if st == 201 {
+			let++
+		}
+	}
+	if let != 1 {
+		t.Errorf("%d of %d additions at the limit were let in, want 1", let, racers)
+	}
+}
+
+// An addition waits for the lock of its Organization's count of keys: while another transaction holds it, the addition does not finish,
+// and it finishes when the lock is let go.
+func TestAnAdditionWaitsForTheLockOfTheOrganizationsCount(t *testing.T) {
+	k := newKeyWorld(t)
+	repo := []uuid.UUID{uuid.New()}
+	k.stepUp()
+	locked, release, held := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		held <- wall.InOrg(t.Context(), k.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+			err := accessdb.New(tx).LockDeployKeyCount(ctx, k.scope.Organization().ID())
+			close(locked)
+			<-release
+			return err
+		})
+	}()
+	<-locked
+	done := make(chan int, 1)
+	go func() {
+		done <- k.s.do(k.owner, "POST", deployKeysPath, map[string]any{"name": "waits", "public_key": newEd25519Line(t), "repositories": repo}).status
+	}()
+	patience, stop := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer stop()
+	select {
+	case <-patience.Done():
+	case st := <-done:
+		done <- st // handed back to the check below
+	}
+	select {
+	case st := <-done:
+		t.Errorf("an addition finished (%d) while the lock of the count was held", st)
+		close(release)
+		if err := <-held; err != nil {
+			t.Error(err)
+		}
+		return
+	default:
+	}
+	close(release)
+	if err := <-held; err != nil {
+		t.Fatal(err)
+	}
+	if st := <-done; st != 201 {
+		t.Errorf("the addition after the lock: %d", st)
 	}
 }

@@ -20,6 +20,7 @@ type DeployKeyJSON struct {
 	Fingerprint  string      `json:"fingerprint"`
 	Access       string      `json:"access"`
 	Repositories []uuid.UUID `json:"repositories"`
+	Trashed      []uuid.UUID `json:"trashed_repositories"`
 	CreatedAt    time.Time   `json:"created_at"`
 	ExpiresAt    *time.Time  `json:"expires_at,omitempty"`
 	LastUsedAt   *time.Time  `json:"last_used_at,omitempty"`
@@ -40,7 +41,7 @@ type DeployKeyAdd struct {
 }
 
 func deployKeyJSON(k DeployKeyInfo) DeployKeyJSON {
-	return DeployKeyJSON{ID: k.ID, Name: k.Name, Type: k.Type, Fingerprint: k.Fingerprint, Access: accessLevel(k.Write), Repositories: k.Repositories,
+	return DeployKeyJSON{ID: k.ID, Name: k.Name, Type: k.Type, Fingerprint: k.Fingerprint, Access: accessLevel(k.Write), Repositories: k.Repositories, Trashed: nonNil(k.Trashed),
 		CreatedAt: k.CreatedAt.UTC(), ExpiresAt: utcOf(k.ExpiresAt), LastUsedAt: utcOf(k.LastUsedAt)}
 }
 
@@ -110,4 +111,11 @@ func deployKeySpecs() []entry.Spec {
 		{Kind: KindDeployKeyAdded, Explain: "A deploy key was added to the Organization, for the repositories it names, to read them or to read and push; never the key.", Fields: []entry.Field{id("key"), {Name: "key_type", Type: entry.FieldString, Max: 40}, fingerprint, {Name: "access", Type: entry.FieldString, Max: 8}, {Name: "repositories", Type: entry.FieldInt}, {Name: "expires_at", Type: entry.FieldTime}}},
 		{Kind: KindDeployKeyGone, Explain: "A deploy key was removed from the Organization.", Fields: []entry.Field{id("key"), fingerprint}},
 	}
+}
+
+func nonNil(ids []uuid.UUID) []uuid.UUID {
+	if ids == nil {
+		return []uuid.UUID{}
+	}
+	return ids
 }

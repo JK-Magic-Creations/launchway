@@ -110,6 +110,7 @@ type server struct {
 // world is an installation of one cell, whose servers share a database and a clock.
 type world struct {
 	t        testing.TB
+	repos    *fakeRepositories
 	door     *directory.Door
 	orgs     api.Organizations
 	platform api.Platform
@@ -148,7 +149,7 @@ func newWorldWith(t testing.TB, size wall.Pool) *world {
 		t.Fatal(err)
 	}
 	return &world{
-		t: t, door: directory.New(cell), orgs: api.CellOrganizations(cell), platform: api.CellPlatform(cell),
+		repos: &fakeRepositories{gone: map[uuid.UUID]bool{}, trashed: map[uuid.UUID]bool{}}, t: t, door: directory.New(cell), orgs: api.CellOrganizations(cell), platform: api.CellPlatform(cell),
 		clk: clk, logs: &lockedBuffer{}, url: url, cell: cell, rec: rec,
 	}
 }
@@ -183,7 +184,7 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 		w.t.Fatal(err)
 	}
 	svc, err := access.New(access.Config{
-		Queue: queue, Waiters: waiters, RoleEntries: true,
+		Queue: queue, Waiters: waiters, RoleEntries: true, Repositories: w.repos,
 		Door: w.door, Keys: keys, Origin: origin, Cell: "wall", Clock: w.clk, Pacer: pacer, Logger: log, FallbackWait: time.Millisecond,
 		Polled: func(err error) { polls <- err }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: rec, Organizations: w.orgs, OrganizationByID: w.cell.GetByID, Permissions: permissions(w.t),
 	})

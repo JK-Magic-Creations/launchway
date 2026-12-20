@@ -277,8 +277,19 @@ func (q *Queries) ListOrganizationDeployKeyRepositories(ctx context.Context, org
 	return items, nil
 }
 
+const lockDeployKeyCount = `-- name: LockDeployKeyCount :exec
+SELECT pg_advisory_xact_lock(hashtextextended('launchway.deploy-keys:' || $1::uuid::text, 0))
+`
+
+// Takes, for the rest of the transaction, the lock of the count of an Organization's deploy keys, so that two additions at once see each
+// other's key and the limit holds.
+func (q *Queries) LockDeployKeyCount(ctx context.Context, organizationID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockDeployKeyCount, organizationID)
+	return err
+}
+
 const lockSSHFingerprint = `-- name: LockSSHFingerprint :exec
-SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
+SELECT pg_advisory_xact_lock(hashtextextended('launchway.ssh-fingerprint:' || $1::text, 0))
 `
 
 // Takes, for the rest of the transaction, the lock of one SSH fingerprint, so that two additions of the same key, a person's and a

@@ -51,9 +51,11 @@ type DeployKeyInfo struct {
 	Fingerprint  string
 	Write        bool
 	Repositories []uuid.UUID
-	CreatedAt    time.Time
-	ExpiresAt    *time.Time
-	LastUsedAt   *time.Time
+	// Trashed are those of Repositories that are in the trash: restored, they give the key its access back.
+	Trashed    []uuid.UUID
+	CreatedAt  time.Time
+	ExpiresAt  *time.Time
+	LastUsedAt *time.Time
 }
 
 // NewDeployKey is a deploy key to add: the line of a .pub file, a name (the key's comment when it is empty), the repositories it may
@@ -67,7 +69,7 @@ type NewDeployKey struct {
 }
 
 // ListDeployKeys lists the deploy keys of the Organization of the scope, oldest first, in the transaction given.
-func (*Service) ListDeployKeys(ctx context.Context, tx tenancy.Tx, org uuid.UUID) ([]DeployKeyInfo, error) {
+func (s *Service) ListDeployKeys(ctx context.Context, tx tenancy.Tx, org uuid.UUID) ([]DeployKeyInfo, error) {
 	q := accessdb.New(tx)
 	rows, err := q.ListDeployKeys(ctx, org)
 	if err != nil {
@@ -81,13 +83,23 @@ func (*Service) ListDeployKeys(ctx context.Context, tx tenancy.Tx, org uuid.UUID
 	for _, r := range sets {
 		byKey[r.KeyID] = append(byKey[r.KeyID], r.RepositoryID)
 	}
+	trashed, err := s.trashedRepositories(ctx, tx, org, sets)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]DeployKeyInfo, 0, len(rows))
 	for _, r := range rows {
 		repos := byKey[r.ID]
 		if repos == nil {
 			repos = []uuid.UUID{}
 		}
-		out = append(out, DeployKeyInfo{ID: r.ID, Name: r.Name, Type: r.KeyType, Fingerprint: r.KeySha256, Write: r.AllowWrite, Repositories: repos,
+		var inTrash []uuid.UUID
+		for _, id := range repos {
+			if trashed[id] {
+				inTrash = append(inTrash, id)
+			}
+		}
+		out = append(out, DeployKeyInfo{ID: r.ID, Name: r.Name, Type: r.KeyType, Fingerprint: r.KeySha256, Write: r.AllowWrite, Repositories: repos, Trashed: inTrash,
 			CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, LastUsedAt: r.LastUsedAt})
 	}
 	return out, nil
@@ -147,6 +159,9 @@ func (s *Service) AddDeployKey(ctx context.Context, tx tenancy.Tx, scope tenancy
 	info := DeployKeyInfo{ID: id, Name: c.name, Type: c.key.Type(), Fingerprint: ssh.FingerprintSHA256(c.key), Write: in.Write, Repositories: c.repositories,
 		CreatedAt: s.clock.Now().UTC(), ExpiresAt: c.expiresAt}
 	q := accessdb.New(tx)
+	if err = s.checkRepositories(ctx, tx, org, c.repositories); err != nil {
+		return DeployKeyInfo{}, err
+	}
 	if err = s.reserveFingerprint(ctx, q, info.Fingerprint, org); err != nil {
 		return DeployKeyInfo{}, err
 	}
@@ -176,6 +191,10 @@ func (s *Service) AddDeployKey(ctx context.Context, tx tenancy.Tx, scope tenancy
 // reserveFingerprint takes the lock of the fingerprint and refuses it when a person's key has it, or the Organization has as many deploy
 // keys as it may.
 func (*Service) reserveFingerprint(ctx context.Context, q *accessdb.Queries, fingerprint string, org uuid.UUID) error {
+	// The Organization's count first, then the fingerprint, always in this order: two additions at once see each other's key.
+	if err := q.LockDeployKeyCount(ctx, org); err != nil {
+		return err
+	}
 	if err := q.LockSSHFingerprint(ctx, fingerprint); err != nil {
 		return err
 	}
@@ -273,7 +292,9 @@ func (s *Service) deployKeyPrincipal(ctx context.Context, owner SSHKeyOwner, org
 		return api.Principal{}, err
 	}
 	if live.org != org {
-		return api.Principal{}, nil
+		// In another Organization the key is still the key, with no repository: it is never the anonymous caller, who may read public
+		// repositories, and every repository there is answered as a missing one.
+		repos = nil
 	}
 	return api.Principal{ID: owner.Key, Kind: entry.ActorDeployKey, Via: entry.ViaToken, TokenRef: owner.Key, Organization: org.String(), Repositories: &api.RepositoryScope{IDs: repos}}, nil
 }
@@ -311,4 +332,46 @@ func (s *Service) useDeployKey(ctx context.Context, tx tenancy.Tx, key uuid.UUID
 	now := s.clock.Now()
 	_, err := accessdb.New(tx).UseDeployKey(ctx, accessdb.UseDeployKeyParams{ID: key, UsedAt: now, Before: now.Add(-sshUsedEvery)})
 	return err
+}
+
+// trashedRepositories says which of the repositories the keys name are in the trash. Without a directory of repositories none is known to be.
+func (s *Service) trashedRepositories(ctx context.Context, tx tenancy.Tx, org uuid.UUID, sets []accessdb.KernelDeployKeyRepository) (map[uuid.UUID]bool, error) {
+	out := map[uuid.UUID]bool{}
+	if s.repos == nil || len(sets) == 0 {
+		return out, nil
+	}
+	seen := map[uuid.UUID]bool{}
+	var ids []uuid.UUID
+	for _, r := range sets {
+		if !seen[r.RepositoryID] {
+			seen[r.RepositoryID] = true
+			ids = append(ids, r.RepositoryID)
+		}
+	}
+	states, err := s.repos.States(ctx, tx, org, ids)
+	if err != nil {
+		return nil, err
+	}
+	for id, st := range states {
+		out[id] = st == RepositoryTrashed
+	}
+	return out, nil
+}
+
+// checkRepositories refuses a repository that is not a live repository of the Organization, naming the id: another Organization's, a
+// typo, a purged one and one in the trash alike.
+func (s *Service) checkRepositories(ctx context.Context, tx tenancy.Tx, org uuid.UUID, ids []uuid.UUID) error {
+	if s.repos == nil {
+		return invalidKey("repositories cannot be checked here: Git hosting is not set up on this server")
+	}
+	states, err := s.repos.States(ctx, tx, org, ids)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if states[id] != RepositoryLive {
+			return invalidKey("%s is not a live repository of this Organization", id)
+		}
+	}
+	return nil
 }

@@ -1444,6 +1444,7 @@ paths:
                     fingerprint: "SHA256:0123456789abcdefghijklmnopqrstuvwxyzABCDEFG"
                     access: read
                     repositories: [0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a92]
+                    trashed_repositories: []
                     created_at: "2026-01-02T03:04:05Z"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -1454,7 +1455,7 @@ paths:
     post:
       operationId: addDeployKey
       summary: Add a deploy key to the Organization
-      description: "Registers a public key as a deploy key of the Organization: a program that holds the private half clones over SSH as git@host:organization/name.git, and only the repositories named here, which it reaches read-only unless access is write. A write key still obeys every rule a push obeys. The key is one line of the OpenSSH format (ed25519, ECDSA or RSA of at least 3072 bits) and is refused when any person or deploy key has registered it. The key does not expire unless expires_at asks for it. It needs a passkey assertion of the last five minutes and a session: a token never adds a key."
+      description: "Registers a public key as a deploy key of the Organization: a program that holds the private half clones over SSH as git@host:organization/name.git, and only the repositories named here, which it reaches read-only unless access is write. A write key still obeys every rule a push obeys. The key is one line of the OpenSSH format (ed25519, ECDSA or RSA of at least 3072 bits) and is refused when any person or deploy key has registered it. Each repository must be a live repository of this Organization (an id that is not is refused, naming it). The key does not expire unless expires_at asks for it. It needs a passkey assertion of the last five minutes and a session: a token never adds a key."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -1494,6 +1495,7 @@ paths:
                 fingerprint: "SHA256:0123456789abcdefghijklmnopqrstuvwxyzABCDEFG"
                 access: read
                 repositories: [0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a92]
+                trashed_repositories: []
                 created_at: "2026-01-02T03:04:05Z"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -4471,7 +4473,7 @@ components:
       type: object
       description: "A deploy key of an Organization: never the key itself."
       additionalProperties: false
-      required: [id, name, type, fingerprint, access, repositories, created_at]
+      required: [id, name, type, fingerprint, access, repositories, trashed_repositories, created_at]
       properties:
         id: {type: string, format: uuid, description: "The key."}
         name: {type: string, description: "What the Organization called the key.", maxLength: 60}
@@ -4481,6 +4483,11 @@ components:
         repositories:
           type: array
           description: "The ids of the repositories the key names; it reaches no other."
+          maxItems: 100
+          items: {type: string, format: uuid}
+        trashed_repositories:
+          type: array
+          description: "Those of the repositories that are in the trash: the key reaches none of them until they are restored, and then reaches them again."
           maxItems: 100
           items: {type: string, format: uuid}
         created_at: {type: string, format: date-time, description: "When it was registered."}

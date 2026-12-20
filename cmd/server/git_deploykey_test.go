@@ -88,6 +88,12 @@ func TestADeployKeyReachesOnlyItsRepositoriesOverRealSSH(t *testing.T) {
 	reader, readerID := w.addDeployKey("reader", false, w.payments)
 	writer, _ := w.addDeployKey("writer", true, w.payments)
 
+	// A repository that is not one of the Organization's is refused when the key is added, by name.
+	stray := "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a92"
+	status, answer := w.call("POST", "/v1/organizations/acme/deploy-keys", map[string]any{"name": "stray", "public_key": strayLine(t, w.home), "repositories": []string{w.payments, stray}})
+	if status != 422 || !strings.Contains(string(answer), stray) {
+		t.Errorf("a key naming a repository that is not there: %d %s", status, answer)
+	}
 	if out, err := w.git(w.home, reader, "ls-remote", w.url("acme/payments.git")); err != nil {
 		t.Fatalf("a read key could not fetch the repository it names: %v\n%s", err, out)
 	}
@@ -116,20 +122,10 @@ func TestADeployKeyReachesOnlyItsRepositoriesOverRealSSH(t *testing.T) {
 		t.Errorf("the owner's key lost a repository: %v\n%s", err, out)
 	}
 
-	// A rename keeps the access: the set names the repository by id.
-	status, body, header := w.callFull("GET", "/v1/organizations/acme/git/repositories/payments", nil)
-	if status != 200 {
-		t.Fatalf("read the repository: %d %s", status, body)
-	}
-	if status, body = w.call("PATCH", "/v1/organizations/acme/git/repositories/payments", map[string]string{"name": "billing"}, "If-Match", header.Get("ETag")); status != 200 {
-		t.Fatalf("rename the repository: %d %s", status, body)
-	}
-	if out, err := w.git(w.home, reader, "ls-remote", w.url("acme/billing.git")); err != nil {
-		t.Errorf("a rename took the key's access away: %v\n%s", err, out)
-	}
+	w.renameKeepsAccess(reader)
 
 	// Removal takes effect at once.
-	if status, body = w.call("DELETE", "/v1/organizations/acme/deploy-keys/"+readerID, nil); status != 204 {
+	if status, body := w.call("DELETE", "/v1/organizations/acme/deploy-keys/"+readerID, nil); status != 204 {
 		t.Fatalf("remove the key: %d %s", status, body)
 	}
 	if out, err := w.git(w.home, reader, "ls-remote", w.url("acme/billing.git")); err == nil {
@@ -193,5 +189,27 @@ func TestAnOpenConnectionOfARemovedDeployKeyIsRefusedAtItsNextCommand(t *testing
 	}
 	if out, said := command("acme/payments.git"); out != "" || !strings.Contains(said, "key is no longer accepted") {
 		t.Errorf("the next command of a removed key's connection was served or not told why: %q %q", out, said)
+	}
+}
+
+// strayLine is the public key of a key pair that is made and used for nothing else.
+func strayLine(t *testing.T, dir string) string {
+	t.Helper()
+	_, line := ownerKey(t, dir, "stray")
+	return line
+}
+
+// renameKeepsAccess renames payments to billing and checks that the key that names it by id still reaches it.
+func (w *deployWorld) renameKeepsAccess(key string) {
+	w.t.Helper()
+	status, body, header := w.callFull("GET", "/v1/organizations/acme/git/repositories/payments", nil)
+	if status != 200 {
+		w.t.Fatalf("read the repository: %d %s", status, body)
+	}
+	if status, body = w.call("PATCH", "/v1/organizations/acme/git/repositories/payments", map[string]string{"name": "billing"}, "If-Match", header.Get("ETag")); status != 200 {
+		w.t.Fatalf("rename the repository: %d %s", status, body)
+	}
+	if out, err := w.git(w.home, key, "ls-remote", w.url("acme/billing.git")); err != nil {
+		w.t.Errorf("a rename took the key's access away: %v\n%s", err, out)
 	}
 }

@@ -1,7 +1,7 @@
 -- name: LockSSHFingerprint :exec
 -- Takes, for the rest of the transaction, the lock of one SSH fingerprint, so that two additions of the same key, a person's and a
 -- deploy key's, run one after the other and the second finds the first.
-SELECT pg_advisory_xact_lock(hashtextextended(@fingerprint::text, 0));
+SELECT pg_advisory_xact_lock(hashtextextended('launchway.ssh-fingerprint:' || sqlc.arg(fingerprint)::text, 0));
 
 -- name: PersonHoldsSSHFingerprint :one
 -- Whether a person's SSH key has the fingerprint.
@@ -66,3 +66,8 @@ WHERE id = @id AND (last_used_at IS NULL OR last_used_at <= @before::timestamptz
 -- name: DeleteOrganizationDeployKeys :many
 -- Removes a batch of the deploy keys of an Organization that is being erased, and returns their ids.
 DELETE FROM kernel.deploy_keys WHERE id IN (SELECT k.id FROM kernel.deploy_keys k WHERE k.organization_id = @organization_id LIMIT @row_limit::int8) RETURNING id;
+
+-- name: LockDeployKeyCount :exec
+-- Takes, for the rest of the transaction, the lock of the count of an Organization's deploy keys, so that two additions at once see each
+-- other's key and the limit holds.
+SELECT pg_advisory_xact_lock(hashtextextended('launchway.deploy-keys:' || sqlc.arg(organization_id)::uuid::text, 0));

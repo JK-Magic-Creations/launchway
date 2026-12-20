@@ -3343,6 +3343,7 @@ paths:
                     id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91
                     repositories:
                       - 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a92
+                    trashed_repositories: []
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":
@@ -3364,7 +3365,7 @@ paths:
         - access
       operationId: addDeployKey
       summary: Add a deploy key to the Organization
-      description: 'Registers a public key as a deploy key of the Organization: a program that holds the private half clones over SSH as git@host:organization/name.git, and only the repositories named here, which it reaches read-only unless access is write. A write key still obeys every rule a push obeys. The key is one line of the OpenSSH format (ed25519, ECDSA or RSA of at least 3072 bits) and is refused when any person or deploy key has registered it. The key does not expire unless expires_at asks for it. It needs a passkey assertion of the last five minutes and a session: a token never adds a key.'
+      description: 'Registers a public key as a deploy key of the Organization: a program that holds the private half clones over SSH as git@host:organization/name.git, and only the repositories named here, which it reaches read-only unless access is write. A write key still obeys every rule a push obeys. The key is one line of the OpenSSH format (ed25519, ECDSA or RSA of at least 3072 bits) and is refused when any person or deploy key has registered it. Each repository must be a live repository of this Organization (an id that is not is refused, naming it). The key does not expire unless expires_at asks for it. It needs a passkey assertion of the last five minutes and a session: a token never adds a key.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -3396,6 +3397,7 @@ paths:
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91
                 repositories:
                   - 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a92
+                trashed_repositories: []
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":
@@ -10853,6 +10855,7 @@ components:
         - fingerprint
         - access
         - repositories
+        - trashed_repositories
         - created_at
       type: object
       additionalProperties: false
@@ -10894,6 +10897,13 @@ components:
           format: date-time
         repositories:
           description: The ids of the repositories the key names; it reaches no other.
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 100
+        trashed_repositories:
+          description: 'Those of the repositories that are in the trash: the key reaches none of them until they are restored, and then reaches them again.'
           type: array
           items:
             type: string

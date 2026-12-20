@@ -544,7 +544,7 @@ func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs,
 	if err != nil {
 		return nil, nil, fmt.Errorf("the contract: %w", err)
 	}
-	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries})
+	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}})
 	if err != nil {
 		return nil, nil, err
 	}

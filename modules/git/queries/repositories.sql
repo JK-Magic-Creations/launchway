@@ -117,3 +117,7 @@ FROM git.repositories r JOIN git.servers s ON s.org_id = r.org_id AND s.id = r.g
 WHERE r.org_id = @org_id AND s.run_by = 'platform' AND r.id > @after
 ORDER BY r.id
 LIMIT @page_size;
+
+-- name: RepositoryStatesOf :many
+-- The state (live or trashed) of each of the given repositories of an Organization; an id that is gone has no row.
+SELECT id, state FROM git.repositories WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);

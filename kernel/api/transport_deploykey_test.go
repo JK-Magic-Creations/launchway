@@ -72,3 +72,34 @@ func TestADeployKeyReachesOnlyTheRepositoriesItNamesAtTheTransportDoor(t *testin
 		}
 	}
 }
+
+// A deploy key in an Organization it was not made for has the empty set: a public repository there is answered as a missing one, not
+// served as it would be to the anonymous caller.
+func TestADeployKeyOfAnotherOrganizationIsNotTheAnonymousCaller(t *testing.T) {
+	w := newTransportWorld(t)
+	public := uuid.New()
+	key := api.Principal{ID: uuid.New(), Kind: entry.ActorDeployKey, Via: entry.ViaToken, Organization: w.scope.Organization().ID().String(), Repositories: &api.RepositoryScope{}}
+	key.TokenRef = key.ID
+	for name, who := range map[string]api.Principal{"a deploy key with no repository here": key, "no one": {}} {
+		var got api.TransportCall
+		cfg := w.config(transportBackendFunc(func(out http.ResponseWriter, _ *http.Request, call api.TransportCall) {
+			got = call.Resolve(t.Context())
+			out.WriteHeader(http.StatusOK)
+		}))
+		cfg.Authenticator = transportAuthnFunc(func(context.Context, string) (api.Principal, error) { return who, nil })
+		cfg.Authorizer = transportAuthzFunc(func(context.Context, api.AuthzRequest) error { return api.ErrDenied })
+		cfg.Decide = func(context.Context, *work.Unit, string, string, func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
+			return public, 1, true, nil // a public repository: allowed to anyone
+		}
+		handler, err := api.NewTransport(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/git/acme/open.git/info/refs?service=git-upload-pack", nil))
+		want := name == "no one" // the anonymous caller reads a public repository; a deploy key with no repository here does not
+		if got.Allowed != want {
+			t.Errorf("%s: allowed %v, want %v", name, got.Allowed, want)
+		}
+	}
+}
