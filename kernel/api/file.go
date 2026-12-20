@@ -157,7 +157,8 @@ func (p *pipe) openFile(ctx context.Context, f File) (*opened, error) {
 		}
 	}
 	status := http.StatusOK
-	if info.Start != 0 || info.Length != info.Total {
+	if info.Length > 0 && (info.Start != 0 || info.Length != info.Total) {
+		// A part with bytes in it is a 206; an empty one (a read at the end of a growing file) is a 200 that holds nothing.
 		status = http.StatusPartialContent
 	}
 	if status == http.StatusPartialContent {
@@ -188,6 +189,9 @@ func (s *Server) sendFile(w http.ResponseWriter, rq *reqState, o *opened) *respo
 	h.Set("X-Request-Id", rq.id)
 	setFixedHeaders(h, rq, s.doc.ResponseHeaders())
 	h.Set("Content-Type", o.info.Media)
+	if o.info.Media == "text/plain" {
+		h.Set("Content-Type", "text/plain; charset=utf-8")
+	}
 	h.Set("Accept-Ranges", "bytes")
 	h.Set("Content-Length", strconv.FormatInt(o.info.Length, 10))
 	if o.status == http.StatusPartialContent {

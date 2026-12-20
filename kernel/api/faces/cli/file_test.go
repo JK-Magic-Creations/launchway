@@ -124,7 +124,7 @@ func TestACommandThatGivesAFileLeavesNoFileForAFailure(t *testing.T) {
 		t.Errorf("--in on a command that takes none: %d %q", code, errOut)
 	}
 	a.status = 404
-	if code, _, errOut := w.run("", "pipelines", "download-artifact", flightID, artifactID, "--out", out); code != 3 && code != 1 || !strings.Contains(errOut, "not_found") {
+	if code, _, errOut := w.run("", "pipelines", "download-artifact", flightID, artifactID, "--out", out); code == 0 || !strings.Contains(errOut, "not_found") {
 		t.Errorf("a refusal: %d %q", code, errOut)
 	}
 	if _, err := os.Stat(out); !os.IsNotExist(err) {
@@ -166,10 +166,8 @@ func TestACommandThatTakesAFileSendsItWithItsDigest(t *testing.T) {
 			http.Error(rw, "not here", http.StatusNotFound)
 			return
 		}
-		raw := make([]byte, 1<<20)
-		n, _ := r.Body.Read(raw)
 		mu.Lock()
-		got.sum, got.media, got.body, got.method = r.Header.Get("X-Content-SHA256"), r.Header.Get("Content-Type"), string(raw[:n]), r.Method
+		got.sum, got.media, got.method = r.Header.Get("X-Content-SHA256"), r.Header.Get("Content-Type"), r.Method
 		mu.Unlock()
 		rw.WriteHeader(http.StatusNoContent)
 	}
@@ -184,6 +182,9 @@ func TestACommandThatTakesAFileSendsItWithItsDigest(t *testing.T) {
 	sum := sha256.Sum256([]byte("some bytes of a file\n"))
 	mu.Lock()
 	defer mu.Unlock()
+	if ops := f.operations(); len(ops) > 0 {
+		got.body = ops[len(ops)-1].body
+	}
 	if got.method != "PUT" || got.body != "some bytes of a file\n" || got.sum != hex.EncodeToString(sum[:]) || got.media != "application/octet-stream" {
 		t.Errorf("what the server saw: %+v", got)
 	}

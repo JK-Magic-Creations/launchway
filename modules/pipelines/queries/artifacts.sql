@@ -14,9 +14,10 @@ WHERE org_id = @org_id AND id = @id
 RETURNING *;
 
 -- name: InsertArtifact :one
--- An artifact of an attempt, kept once for each name.
+-- An artifact of an attempt, kept once for each name: no row when there is no such attempt of the Flight, or the attempt has the name already.
 INSERT INTO pipelines.artifacts (org_id, id, flight_id, attempt_id, step, attempt, name, object_id, files, bytes, manifest)
-VALUES (@org_id, @id, @flight_id, @attempt_id, @step, @attempt, @name, @object_id, @files, @bytes, @manifest)
+SELECT a.org_id, @id, a.flight_id, a.id, a.step, a.attempt, @name, @object_id, @files, @bytes, @manifest::jsonb
+FROM pipelines.step_attempts a WHERE a.org_id = @org_id AND a.id = @attempt_id AND a.flight_id = @flight_id
 ON CONFLICT (org_id, flight_id, step, attempt, name) DO NOTHING
 RETURNING *;
 

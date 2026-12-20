@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/internal/blobdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
@@ -97,7 +98,7 @@ func (b *Units) ReadIn(ctx context.Context, u *work.Unit, id uuid.UUID) (Read, e
 	if err != nil {
 		return Read{}, err
 	}
-	g, err := b.s.GrowingState(ctx, k.Scope, id)
+	g, err := b.s.stateIn(ctx, blobdb.New(k.Tx), k.Scope.Organization().ID(), id)
 	if err != nil {
 		return Read{}, err
 	}

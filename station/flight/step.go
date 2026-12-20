@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
@@ -108,7 +109,7 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 		stream := h.startLog(ctx, w)
 		inner, herr := h.inner.Handle(ctx, w)
 		if herr != nil && ctx.Err() != nil {
-			stream.abandon()
+			stream.abandon(ctx)
 			return agent.Result{Started: true}, herr // the lease is lost or the Station is stopping: the server is not told a result
 		}
 		out = resultOf(inner, herr)
@@ -146,7 +147,7 @@ func (h *StepHandler) objectsFor(w agent.Work) Objects {
 type running struct {
 	*logStream
 	stop context.CancelFunc
-	done <-chan struct{}
+	task *spawn.Task
 }
 
 // startLog begins sending the masked log file of the step while it runs. It returns a stream that does nothing when the Station has no
@@ -162,21 +163,22 @@ func (h *StepHandler) startLog(ctx context.Context, w agent.Work) *running {
 		pacer = wait.Real()
 	}
 	rctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		s.run(rctx, pacer)
-	}()
-	return &running{logStream: s, stop: cancel, done: done}
+	task := spawn.Go(rctx, "log "+w.Item.String(), func(c context.Context) error {
+		s.run(c, pacer)
+		return nil
+	})
+	return &running{logStream: s, stop: cancel, task: task}
 }
 
 // abandon ends the sending of a log when the step's own context ended: nothing more is sent.
-func (r *running) abandon() {
+func (r *running) abandon(ctx context.Context) {
 	if r.logStream == nil {
 		return
 	}
 	r.stop()
-	<-r.done
+	if err := r.task.Wait(ctx); err != nil && ctx.Err() == nil {
+		r.log.Warn("the sending of the log of a step ended with an error", "error", err)
+	}
 }
 
 // sendBytes ends the log and sends the artifacts of the step that ended, before its result is reported: the result names the artifacts, and
@@ -186,7 +188,7 @@ func (h *StepHandler) sendBytes(ctx context.Context, w agent.Work, stream *runni
 	if stream.logStream == nil {
 		return nil
 	}
-	stream.abandon()
+	stream.abandon(ctx)
 	log := h.logger()
 	if err := stream.finish(ctx); err != nil {
 		log.Warn("the log of the step was not kept", "error", err)

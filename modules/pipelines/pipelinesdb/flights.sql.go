@@ -18,7 +18,8 @@ SELECT
     (SELECT count(*) FROM pipelines.definitions d WHERE d.org_id = $1::uuid)::bigint AS definitions,
     (SELECT count(*) FROM pipelines.flights f WHERE f.org_id = $1::uuid)::bigint AS flights,
     (SELECT count(*) FROM pipelines.step_attempts a WHERE a.org_id = $1::uuid)::bigint AS step_attempts,
-    (SELECT count(*) FROM pipelines.flight_counters c WHERE c.org_id = $1::uuid)::bigint AS flight_counters
+    (SELECT count(*) FROM pipelines.flight_counters c WHERE c.org_id = $1::uuid)::bigint AS flight_counters,
+    (SELECT count(*) FROM pipelines.artifacts x WHERE x.org_id = $1::uuid)::bigint AS artifacts
 `
 
 type CountFlightHoldingsRow struct {
@@ -26,6 +27,7 @@ type CountFlightHoldingsRow struct {
 	Flights        int64
 	StepAttempts   int64
 	FlightCounters int64
+	Artifacts      int64
 }
 
 // How many rows of each table of Flights the Organization holds, for a test that reads them as the owner after a deletion.
@@ -37,6 +39,7 @@ func (q *Queries) CountFlightHoldings(ctx context.Context, orgID uuid.UUID) (Cou
 		&i.Flights,
 		&i.StepAttempts,
 		&i.FlightCounters,
+		&i.Artifacts,
 	)
 	return i, err
 }

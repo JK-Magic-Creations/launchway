@@ -545,3 +545,19 @@ func TestTheLogOfAStepThatHasWrittenNothingYetIsEmpty(t *testing.T) {
 		t.Errorf("the empty log as text: %+v %v", got, terr)
 	}
 }
+
+// An attempt the queue lost lets go of whatever its Station ended for it: nothing reads it, so nothing is to keep it.
+func TestALostAttemptLetsGoOfWhatItsStationWrote(t *testing.T) {
+	b := newBytesWorld(t, "lostbytes")
+	b.store.put(b.held.item, b.held.fence, "log", newObject("half a log", true))
+	raw := b.lostRaw(t, b.stepsOf(t, b.flight.ID)["build"].ID, "")
+	if err := b.lose(t, raw); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(b.store.discarded, []int64{0}) {
+		t.Errorf("what the store let go of by fence: %v, want everything", b.store.discarded)
+	}
+	if step := b.stepsOf(t, b.flight.ID)["build"]; step.HasLog || step.Status != "failed" || step.Cause != pipelines.CauseStationLost {
+		t.Errorf("the lost attempt: %+v", step)
+	}
+}

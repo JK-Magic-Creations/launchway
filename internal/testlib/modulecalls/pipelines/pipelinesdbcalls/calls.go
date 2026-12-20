@@ -898,29 +898,26 @@ func collectpipelinesdbGetStepAttemptParams(dst *[]string, v pipelinesdb.GetStep
 
 func makepipelinesdbInsertArtifactParams(v call.Values) pipelinesdb.InsertArtifactParams {
 	var out pipelinesdb.InsertArtifactParams
-	out.OrgID = v.OrgID()
 	out.ID = v.ID()
-	out.FlightID = v.ID()
-	out.AttemptID = v.ID()
-	out.Step = v.Text()
-	out.Attempt = int32(100)
 	out.Name = v.Text()
 	out.ObjectID = v.ID()
 	out.Files = int32(100)
 	out.Bytes = int64(100)
 	out.Manifest = []byte(nil)
+	out.OrgID = v.OrgID()
+	out.AttemptID = v.ID()
+	out.FlightID = v.ID()
 	return out
 }
 
 func collectpipelinesdbInsertArtifactParams(dst *[]string, v pipelinesdb.InsertArtifactParams) {
-	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
-	call.ID(dst, v.FlightID)
-	call.ID(dst, v.AttemptID)
-	call.Text(dst, v.Step)
 	call.Text(dst, v.Name)
 	call.ID(dst, v.ObjectID)
 	call.Bytes(dst, v.Manifest)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.AttemptID)
+	call.ID(dst, v.FlightID)
 }
 
 func makepipelinesdbInsertFlightParams(v call.Values) pipelinesdb.InsertFlightParams {

@@ -10,9 +10,9 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
@@ -55,17 +55,20 @@ func newBytesServer(t *testing.T) *bytesServer {
 		}); err != nil {
 			return err
 		}
-		if _, err := q.KeepAttemptLog(ctx, pipelinesdb.KeepAttemptLogParams{
-			OrgID: u.Organization(), ID: attempt, LogObjectID: &logObject, LogBytes: pgtype.Int8{Int64: int64(len(logText)), Valid: true},
-			LogComplete: pgtype.Bool{Bool: true, Valid: true}, ArtifactCount: 1,
+		keep := pipelinesdb.KeepAttemptLogParams{OrgID: u.Organization(), ID: attempt, LogObjectID: &logObject, ArtifactCount: 1}
+		keep.LogBytes.Int64, keep.LogBytes.Valid = int64(len(logText)), true
+		keep.LogComplete.Bool, keep.LogComplete.Valid = true, true
+		if _, err := q.KeepAttemptLog(ctx, keep); err != nil {
+			return err
+		}
+		if _, err := q.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{
+			OrgID: u.Organization(), ID: artifact, FlightID: flightID, AttemptID: attempt, Name: "dist", ObjectID: artifactObject,
+			Files: 1, Bytes: 100, Manifest: []byte(`[{"path":"dist/a","size":3,"sha256":"` + strings.Repeat("ab", 32) + `","mode":420}]`),
 		}); err != nil {
 			return err
 		}
-		_, err := q.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{
-			OrgID: u.Organization(), ID: artifact, FlightID: flightID, AttemptID: attempt, Step: "build", Attempt: 1, Name: "dist", ObjectID: artifactObject,
-			Files: 1, Bytes: 100, Manifest: []byte(`[{"path":"dist/a","size":3,"sha256":"` + strings.Repeat("ab", 32) + `","mode":420}]`),
-		})
-		return err
+		return u.Record(ctx, entry.Entry{Kind: pipelines.KindStepFinished, Target: entry.Ref{Kind: pipelines.TargetFlight, ID: flightID},
+			Facts: map[string]any{"flight": flightID, "step": "build", "attempt": int64(1), "status": "succeeded", "cause": "", "image_digest": ""}})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +122,7 @@ func TestTheLogOfAStepIsReadOverTheWire(t *testing.T) {
 		"the last bytes":           {"?tail=5", nil, 206, "line\n"},
 		"a range":                  {"", []string{"Range", "bytes=0-4"}, 206, "first"},
 		"the attempt named":        {"?attempt=1", nil, 200, logText},
-		"the end of the log":       {fmt.Sprintf("?offset=%d&wait_ms=5000", len(logText)), nil, 206, ""},
+		"the end of the log":       {fmt.Sprintf("?offset=%d&wait_ms=5000", len(logText)), nil, 200, ""},
 		"an offset past the end":   {fmt.Sprintf("?offset=%d", len(logText)+1), nil, 416, ""},
 		"a wait that is too long":  {"?wait_ms=20001", nil, 400, ""},
 		"a length that is too big": {"?length=16777217", nil, 400, ""},

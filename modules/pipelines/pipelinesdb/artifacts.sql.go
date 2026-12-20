@@ -107,39 +107,36 @@ func (q *Queries) GetFlightArtifact(ctx context.Context, arg GetFlightArtifactPa
 
 const insertArtifact = `-- name: InsertArtifact :one
 INSERT INTO pipelines.artifacts (org_id, id, flight_id, attempt_id, step, attempt, name, object_id, files, bytes, manifest)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+SELECT a.org_id, $1, a.flight_id, a.id, a.step, a.attempt, $2, $3, $4, $5, $6::jsonb
+FROM pipelines.step_attempts a WHERE a.org_id = $7 AND a.id = $8 AND a.flight_id = $9
 ON CONFLICT (org_id, flight_id, step, attempt, name) DO NOTHING
 RETURNING org_id, id, flight_id, attempt_id, step, attempt, name, object_id, files, bytes, manifest, created_at
 `
 
 type InsertArtifactParams struct {
-	OrgID     uuid.UUID
 	ID        uuid.UUID
-	FlightID  uuid.UUID
-	AttemptID uuid.UUID
-	Step      string
-	Attempt   int32
 	Name      string
 	ObjectID  uuid.UUID
 	Files     int32
 	Bytes     int64
 	Manifest  []byte
+	OrgID     uuid.UUID
+	AttemptID uuid.UUID
+	FlightID  uuid.UUID
 }
 
-// An artifact of an attempt, kept once for each name.
+// An artifact of an attempt, kept once for each name: no row when there is no such attempt of the Flight, or the attempt has the name already.
 func (q *Queries) InsertArtifact(ctx context.Context, arg InsertArtifactParams) (PipelinesArtifact, error) {
 	row := q.db.QueryRow(ctx, insertArtifact,
-		arg.OrgID,
 		arg.ID,
-		arg.FlightID,
-		arg.AttemptID,
-		arg.Step,
-		arg.Attempt,
 		arg.Name,
 		arg.ObjectID,
 		arg.Files,
 		arg.Bytes,
 		arg.Manifest,
+		arg.OrgID,
+		arg.AttemptID,
+		arg.FlightID,
 	)
 	var i PipelinesArtifact
 	err := row.Scan(

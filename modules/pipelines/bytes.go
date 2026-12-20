@@ -14,7 +14,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
@@ -247,17 +246,16 @@ func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uu
 		return err
 	}
 	db := pipelinesdb.New(u.Tx())
-	var logID *uuid.UUID
-	var logBytes pgtype.Int8
-	var logComplete pgtype.Bool
+	keep := pipelinesdb.KeepAttemptLogParams{OrgID: u.Organization(), ID: s.attempt.ID}
 	byName := map[string]uuid.UUID{}
 	for _, w := range written {
 		byName[w.Name] = w.ID
 	}
 	if id, ok := byName[WriteLog]; ok {
 		if rd, rerr := f.blobs.Read(ctx, u, id); rerr == nil && rd.State().Final {
-			size, complete := rd.State().Size, true
-			logID, logBytes, logComplete = &id, pgtype.Int8{Int64: size, Valid: true}, pgtype.Bool{Bool: complete, Valid: true}
+			keep.LogObjectID = &id
+			keep.LogBytes.Int64, keep.LogBytes.Valid = rd.State().Size, true
+			keep.LogComplete.Bool, keep.LogComplete.Valid = true, true
 		} else if rerr != nil && !errors.Is(rerr, blob.ErrNotFound) {
 			return rerr
 		}
@@ -267,9 +265,8 @@ func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uu
 	if err != nil {
 		return err
 	}
-	if _, err = db.KeepAttemptLog(ctx, pipelinesdb.KeepAttemptLogParams{
-		OrgID: u.Organization(), ID: s.attempt.ID, LogObjectID: logID, LogBytes: logBytes, LogComplete: logComplete, ArtifactCount: clampInt32(int64(len(keptIDs))),
-	}); err != nil {
+	keep.ArtifactCount = clampInt32(int64(len(keptIDs)))
+	if _, err = db.KeepAttemptLog(ctx, keep); err != nil {
 		return err
 	}
 	// Whatever another fence wrote, and whatever this one wrote that was not kept, is let go of: the blob part collects it.
@@ -338,7 +335,7 @@ func (f *Flights) keepArtifacts(ctx context.Context, u *work.Unit, s stepOf, byN
 			return nil, merr
 		}
 		if _, err = db.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{
-			OrgID: u.Organization(), ID: uuid.New(), FlightID: s.flight.ID, AttemptID: s.attempt.ID, Step: s.attempt.Step, Attempt: s.attempt.Attempt,
+			OrgID: u.Organization(), ID: uuid.New(), FlightID: s.flight.ID, AttemptID: s.attempt.ID,
 			Name: a.Name, ObjectID: id, Files: clampInt32(int64(len(a.Manifest))), Bytes: size, Manifest: manifest,
 		}); err != nil {
 			return nil, err
@@ -361,6 +358,9 @@ func (f *Flights) sizeOfArtifact(ctx context.Context, u *work.Unit, id uuid.UUID
 	}
 	if err != nil {
 		return "", 0, err
+	}
+	if !rd.State().Final {
+		return dropMissing, 0, nil // an upload the Station did not end holds nothing
 	}
 	return "", rd.State().Size, nil
 }

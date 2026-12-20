@@ -85,31 +85,33 @@ func (s *Service) openComposed(ctx context.Context, scope tenancy.Scope, id uuid
 // GrowingState says how far a growing object has come: what OpenGrowing would read from, without reading.
 func (s *Service) GrowingState(ctx context.Context, scope tenancy.Scope, id uuid.UUID) (Growing, error) {
 	var out Growing
-	composed := false
-	err := s.tx(ctx, scope, true, func(ctx context.Context, q *blobdb.Queries, _ tenancy.Tx) error {
-		r, err := q.GetGrowing(ctx, blobdb.GetGrowingParams{OrgID: scope.Organization().ID(), ID: id})
-		switch {
-		case tenancy.IsNoRows(err):
-			composed = true
-			return nil
-		case err != nil:
-			return err
-		case r.State == GrowingAbandoned:
-			return ErrNotFound
-		case r.State == GrowingQuarantined:
-			return quarantinedSince(r)
-		}
-		out, composed = growingOf(r), r.State == GrowingComposed
-		return nil
+	err := s.tx(ctx, scope, true, func(ctx context.Context, q *blobdb.Queries, _ tenancy.Tx) (err error) {
+		out, err = s.stateIn(ctx, q, scope.Organization().ID(), id)
+		return err
 	})
-	if err != nil || !composed {
-		return out, err
+	return out, err
+}
+
+// stateIn says how far an object has come in the transaction of q: a growing object by its row, and one that grew or never did, and is an
+// ordinary object now, by its own. An object that was abandoned, or is not the Organization's, is ErrNotFound; one that was quarantined
+// is ErrQuarantined.
+func (s *Service) stateIn(ctx context.Context, q *blobdb.Queries, org, id uuid.UUID) (Growing, error) {
+	r, err := q.GetGrowing(ctx, blobdb.GetGrowingParams{OrgID: org, ID: id})
+	switch {
+	case err != nil && !tenancy.IsNoRows(err):
+		return Growing{}, err
+	case err == nil && r.State == GrowingAbandoned:
+		return Growing{}, ErrNotFound
+	case err == nil && r.State == GrowingQuarantined:
+		return Growing{}, quarantinedSince(r)
+	case err == nil && r.State != GrowingComposed:
+		return growingOf(r), nil
 	}
-	o, err := s.Get(ctx, scope, id)
+	o, err := s.readable(ctx, q, org, id)
 	if err != nil {
 		return Growing{}, err
 	}
-	return Growing{ID: id, Kind: o.Kind, State: GrowingComposed, Size: o.PlainSize, Final: true}, nil
+	return Growing{ID: id, Kind: o.KindName, State: GrowingComposed, Size: o.PlainSize, Final: true}, nil
 }
 
 // Wait waits until a growing object holds more than after bytes, or grows no more (it was committed, made an ordinary object or

@@ -226,7 +226,7 @@ func TestAStepsLogIsReadableWhileItRunsAndAfterItEnded(t *testing.T) {
 		"the last bytes":                   {"?tail=9", "", 206, whole[size-9:], fmt.Sprintf("bytes %d-%d/%d", size-9, size-1, size)},
 		"a part from an offset":            {"?offset=5&length=4", "", 206, whole[5:9], fmt.Sprintf("bytes 5-8/%d", size)},
 		"a range":                          {"", "bytes=0-3", 206, whole[:4], fmt.Sprintf("bytes 0-3/%d", size)},
-		"an offset at the end":             {"?offset=" + strconv.Itoa(size), "", 206, "", ""},
+		"an offset at the end":             {"?offset=" + strconv.Itoa(size), "", 200, "", ""},
 		"the attempt named":                {"?attempt=1", "", 200, whole, ""},
 		"an offset past the end":           {"?offset=" + strconv.Itoa(size+1), "", 416, "", fmt.Sprintf("bytes */%d", size)},
 		"a range that starts past the end": {"", fmt.Sprintf("bytes=%d-", size+5), 416, "", fmt.Sprintf("bytes */%d", size)},
@@ -442,48 +442,25 @@ func (w *stepWorld) objectsOf(fence int64) map[string][]byte {
 	return out
 }
 
-// holders counts the records that hold the stored object of an item's object under a fence, by name.
-func (w *stepWorld) holders(fence int64, name string) int {
-	w.t.Helper()
-	scope := w.scopes["acme"]
-	var n int
-	if err := wall.InOrg(w.t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
-		found, err := w.parts[0].stations.objects.ObjectsOf(ctx, tx, scope, w.item, fence)
-		if err != nil {
-			return err
-		}
-		for _, o := range found {
-			if o.Name != name {
-				continue
-			}
-			return tx.QueryRow(ctx, "SELECT count(*) FROM kernel.blob_refs WHERE org_id = $1 AND object_id = $2", scope.Organization().ID(), o.ID).Scan(&n)
-		}
-		return nil
-	}); err != nil {
-		w.t.Fatal(err)
-	}
-	return n
-}
-
-// A Station that loses its hold of a step in the middle of an upload never gets a byte into the finished step. The first Station holds the
-// item under one fence and has written part of the log; the lease ends and another Station holds it under the next; a part of the first,
-// whose request had passed the check just before, still lands, and the first Station even ends its object. The second Station's step
-// finishes: the log and the artifacts of the finished step are the second Station's alone, nothing of the first one is read or kept by
-// any record, and what the first Station sends afterwards is refused at once.
+// A Station that loses its hold of a step in the middle of an upload never gets a byte into the finished step. The Station holds the item
+// under a fence and has written part of the log and an artifact; its lease ends, and the next claim fails the item as lost (a step is
+// offered once: it may have had effects). A part of the Station whose request had passed the check just before still lands, in an object
+// of its own fence, and the Station even ends the log; what it sends afterwards, and its result, are refused at once. The step has no
+// log and no artifact: what the Station wrote is read by nothing.
 func TestAStationThatLostItsHoldNeverGetsAByteIntoTheFinishedStep(t *testing.T) {
 	w := planStepBytes(t)
 	first := w.st
-	w.hold(first, false) // the first Station holds the item and has not read it, so it is not begun and the item can move
+	w.hold(first, false) // the Station holds the item and has not read it
 	old := w.fence
 	staleOne, staleTwo := []byte("first Station, first part\n"), []byte("first Station, a part that was already on its way\n")
 	if status, body := w.appendLog(old, 0, staleOne); status != 200 {
-		t.Fatalf("the first part of the first Station: %d %s", status, body)
+		t.Fatalf("the first part of the Station: %d %s", status, body)
 	}
 	staleArtifact, _ := tarOf(t, map[string]string{"dist/stale.txt": "stale\n"}, "dist/stale.txt")
 	if status, body := w.sendWhole(old, "artifact-1", staleArtifact); status != 200 {
-		t.Fatalf("the first Station's artifact: %d %s", status, body)
+		t.Fatalf("the Station's artifact: %d %s", status, body)
 	}
-	// A request of the first Station passes the check and the fence moves before its bytes are written.
+	// A request of the Station passes the check, and the lease ends before its bytes are written.
 	scope := w.scopes["acme"]
 	var passed stations.Plan
 	if err := wall.InOrg(actortest.User(t.Context(), uuid.New(), uuid.New()), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
@@ -495,55 +472,89 @@ func TestAStationThatLostItsHoldNeverGetsAByteIntoTheFinishedStep(t *testing.T) 
 	}
 	w.clk.Advance(stations.Defaults().Lease + time.Second)
 	second := w.another()
-	w.hold(second, true)
-	next := w.fence
-	if next <= old {
-		t.Fatalf("the fence did not move: %d, then %d", old, next)
+	if status, claimed := second.claim(w.r, "?wait=0"); status != 200 || len(claimed) != 0 {
+		t.Fatalf("a claim after the lease ended: %d %+v, want the item failed as lost and handed to nobody", status, claimed)
 	}
 	ctx := actortest.User(t.Context(), uuid.New(), uuid.New())
 	if _, err := w.parts[0].stations.objects.Append(ctx, passed, int64(len(staleOne)), bytes.NewReader(staleTwo), int64(len(staleTwo)), sumOf(staleTwo)); err != nil {
 		t.Fatalf("the part of the request that had passed the check: %v", err)
 	}
 	if _, err := w.parts[0].stations.objects.CommitGrowing(ctx, passed, int64(len(staleOne)+len(staleTwo)), nil); err != nil {
-		t.Fatalf("the end of the first Station's log: %v", err)
+		t.Fatalf("the end of the Station's log: %v", err)
 	}
-	// What the first Station sends once the fence has moved is refused at once, whatever the object.
+	// What the Station sends once its hold is gone is refused at once, whatever the object, and so is its result.
 	w.st = first
 	if status, body := w.appendLog(old, int64(len(staleOne)+len(staleTwo)), staleTwo); status != 409 {
-		t.Errorf("a part under the lost fence: %d %s, want 409", status, body)
+		t.Errorf("a part after the hold was lost: %d %s, want 409", status, body)
 	}
 	if status, body := w.sendWhole(old, "artifact-2", staleArtifact); status != 409 {
-		t.Errorf("an artifact under the lost fence: %d %s, want 409", status, body)
+		t.Errorf("an artifact after the hold was lost: %d %s, want 409", status, body)
 	}
-	// The second Station runs the step to its end.
-	w.st = second
-	ownLog := []byte("second Station, the whole log\n")
-	if status, body := w.appendLog(next, 0, ownLog); status != 200 {
-		t.Fatalf("the second Station's log: %d %s", status, body)
+	if status, body := first.do(w.r, "PUT", "/v1/organizations/acme/flight-work/"+w.item.String()+"/step-result", map[string]any{
+		"fence": old, "outcome": "succeeded", "code": "ok", "image_digest": "sha256:" + strings.Repeat("0a", 32),
+	}); status != 409 {
+		t.Errorf("a result after the hold was lost: %d %s, want 409", status, body)
 	}
-	w.commitLog(next, int64(len(ownLog)))
-	dist, _, results := w.sendArtifacts(next)
-	w.finish(next, results...)
-	// The finished step holds the second Station's bytes and nothing else.
-	_, body, _ := w.getBytes(w.logPath())
-	if !bytes.Equal(body, ownLog) {
-		t.Errorf("the log of the finished step is %q, want the second Station's alone", body)
+	// The step has no log and no artifact, though the Station wrote both: they are in objects of its own fence, which nothing reads.
+	if status, _, _ := w.getBytes(w.logPath()); status != 404 {
+		t.Errorf("the log of a step whose Station lost it: %d, want 404", status)
 	}
+	if list := w.artifacts(); len(list) != 0 {
+		t.Errorf("the step kept %+v", list)
+	}
+	if got := w.objectsOf(old); !bytes.Equal(got["log"], append(append([]byte{}, staleOne...), staleTwo...)) || len(got["artifact-1"]) == 0 {
+		t.Errorf("the objects of the lost fence hold %q and %d bytes: they are the Station's own, and nothing else is there", got["log"], len(got["artifact-1"]))
+	}
+}
+
+// A log past the Organization's limit stops at it: the part that would pass it is refused whole, what was kept stays, and the step goes on
+// to its own end with the log it has.
+func TestALogPastItsLimitIsRefusedAndTheStepKeepsItsOutcome(t *testing.T) {
+	w := startStepBytes(t, "pipelines.log_max_bytes=1048576")
+	part := bytes.Repeat([]byte("x"), 600<<10)
+	if status, body := w.appendLog(w.fence, 0, part); status != 200 {
+		t.Fatalf("a part within the limit: %d %s", status, body)
+	}
+	if status, body := w.appendLog(w.fence, int64(len(part)), part); status != 422 {
+		t.Errorf("a part past the limit: %d %s, want 422", status, body)
+	}
+	w.commitLog(w.fence, int64(len(part)))
+	w.finish(w.fence)
+	status, got, head := w.getBytes(w.logPath())
+	if status != 200 || !bytes.Equal(got, part) || head.Get("X-Log-Complete") != "true" {
+		t.Errorf("the log of the step: %d, %d bytes, want the part within the limit", status, len(got))
+	}
+	_, flight, _ := w.r.call("GET", "/v1/organizations/acme/flights/"+w.flight.ID, viewer, "")
+	if !strings.Contains(strings.ReplaceAll(flight, " ", ""), `"status":"succeeded"`) {
+		t.Errorf("the Flight: %s", flight)
+	}
+}
+
+// An artifact past its limit is refused when its upload starts, the step still ends as the Station said, and the artifacts of a Flight are
+// kept up to its budget: the first is kept and the one that would pass it is dropped and recorded.
+func TestAnArtifactOverItsLimitIsRefusedAndTheFlightsBudgetKeepsTheFirstOnes(t *testing.T) {
+	w := startStepBytes(t, "pipelines.artifact_max_bytes=1048576", "pipelines.artifact_max_flight_bytes=1048576")
+	if status, body := w.st.do(w.r, "PUT", w.target+"artifact-1/start", access.StationObjectStart{Fence: w.fence, Size: 1<<20 + 1}); status != 422 {
+		t.Errorf("an artifact over its limit: %d %s, want 422", status, body)
+	}
+	one := bytes.Repeat([]byte("a"), 700<<10)
+	two := bytes.Repeat([]byte("b"), 700<<10)
+	for slot, data := range map[string][]byte{"artifact-1": one, "artifact-2": two} {
+		if status, body := w.sendWhole(w.fence, slot, data); status != 200 {
+			t.Fatalf("send %s: %d %s", slot, status, body)
+		}
+	}
+	w.finish(w.fence, map[string]any{"name": "dist", "manifest": []map[string]any{{"path": "dist/a", "size": len(one), "sha256": sumOf(one), "mode": 420}}},
+		map[string]any{"name": "reports", "manifest": []map[string]any{{"path": "reports/b", "size": len(two), "sha256": sumOf(two), "mode": 420}}})
 	list := w.artifacts()
-	if len(list) != 2 {
-		t.Fatalf("the finished step kept %+v, want its own two artifacts", list)
+	if len(list) != 1 || list[0].Name != "dist" || list[0].Bytes != int64(len(one)) {
+		t.Fatalf("the artifacts kept: %+v", list)
 	}
-	if status, got, _ := w.getBytes("/v1/organizations/acme/flights/" + w.flight.ID + "/artifacts/" + list[0].ID); status != 200 || !bytes.Equal(got, dist) {
-		t.Errorf("the first artifact of the finished step is not the second Station's: %d, %d bytes", status, len(got))
+	if n := w.entriesOf("acme", pipelines.KindArtifactDropped); n != 1 {
+		t.Errorf("%d artifacts recorded as dropped, want one", n)
 	}
-	// What the first Station wrote is in objects of its own fence, which nothing reads, and no record holds the one it ended.
-	if got := w.objectsOf(old); !bytes.Equal(got["log"], append(append([]byte{}, staleOne...), staleTwo...)) {
-		t.Errorf("the objects of the lost fence hold %q, want only what the first Station wrote, apart from the second's", got["log"])
-	}
-	if n := w.holders(old, "log"); n != 0 {
-		t.Errorf("%d records hold the log the first Station ended: it was kept by the step that finished", n)
-	}
-	if n := w.holders(next, "log"); n != 1 {
-		t.Errorf("%d records hold the second Station's log, want the step's attempt alone", n)
+	_, flight, _ := w.r.call("GET", "/v1/organizations/acme/flights/"+w.flight.ID, viewer, "")
+	if !strings.Contains(strings.ReplaceAll(flight, " ", ""), `"status":"succeeded"`) {
+		t.Errorf("the Flight: %s", flight)
 	}
 }

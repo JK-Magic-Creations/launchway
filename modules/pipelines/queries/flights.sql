@@ -91,7 +91,8 @@ SELECT
     (SELECT count(*) FROM pipelines.definitions d WHERE d.org_id = @org_id::uuid)::bigint AS definitions,
     (SELECT count(*) FROM pipelines.flights f WHERE f.org_id = @org_id::uuid)::bigint AS flights,
     (SELECT count(*) FROM pipelines.step_attempts a WHERE a.org_id = @org_id::uuid)::bigint AS step_attempts,
-    (SELECT count(*) FROM pipelines.flight_counters c WHERE c.org_id = @org_id::uuid)::bigint AS flight_counters;
+    (SELECT count(*) FROM pipelines.flight_counters c WHERE c.org_id = @org_id::uuid)::bigint AS flight_counters,
+    (SELECT count(*) FROM pipelines.artifacts x WHERE x.org_id = @org_id::uuid)::bigint AS artifacts;
 
 -- name: GetPipelineByID :one
 -- The pipeline of an id, live or not: a Flight keeps running its plan work if its pipeline was moved after it started.

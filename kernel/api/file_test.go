@@ -71,6 +71,7 @@ func (m *filesModule) give(_ context.Context, call *api.OrgCall, _ api.None) (ap
 		got.Start, got.Length = start, length
 		if info.Length != 0 || info.Start != 0 { // a test that sets the part itself
 			got.Start, got.Length = info.Start, info.Length
+			start, length = info.Start, info.Length
 		}
 		return io.NopCloser(strings.NewReader(text[start : start+length])), got, nil
 	}}, nil
@@ -131,7 +132,7 @@ func TestAFileIsGivenWholeOrInARangeWithTheHeadersOfAFile(t *testing.T) {
 	if got = w.do("GET", filePath+"missing", "alice", ""); got.status != 404 {
 		t.Errorf("a file that is not there: %d", got.status)
 	}
-	if got = w.do("GET", filePath+"notes", ""); got.status != 401 {
+	if got = w.do("GET", filePath+"notes", "", ""); got.status != 401 {
 		t.Errorf("a caller no one knows: %d", got.status)
 	}
 }
@@ -141,8 +142,8 @@ func TestAFileIsGivenWholeOrInARangeWithTheHeadersOfAFile(t *testing.T) {
 func TestAFileOfTextIsGivenAsTextAndAPartTheOpenerChoseIsAPart(t *testing.T) {
 	w, _ := startFiles(t, map[string]string{"log": "a line\nanother\n"}, api.FileInfo{Media: "text/plain", Start: 7, Length: 8, Headers: map[string]string{"X-Log-Size": "16"}})
 	got := w.do("GET", filePath+"log", "alice", "")
-	if got.status != 206 || string(got.body) != "another\n" || got.header.Get("Content-Range") != "bytes 7-14/16" || got.header.Get("X-Log-Size") != "16" ||
-		got.header.Get("Content-Disposition") != "" || !strings.HasPrefix(got.header.Get("Content-Type"), "text/plain") {
+	if got.status != 206 || string(got.body) != "another\n" || got.header.Get("Content-Range") != "bytes 7-14/15" || got.header.Get("X-Log-Size") != "16" ||
+		got.header.Get("Content-Disposition") != "" || got.header.Get("Content-Type") != "text/plain; charset=utf-8" {
 		t.Errorf("the part of a log: %d %q %v", got.status, got.body, got.header)
 	}
 }
