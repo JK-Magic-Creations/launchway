@@ -103,6 +103,18 @@ func (q *Queries) CountPersonKeys(ctx context.Context, personID uuid.UUID) (int6
 	return count, err
 }
 
+const countSSHKeys = `-- name: CountSSHKeys :one
+SELECT count(*) FROM kernel.person_ssh_keys WHERE person_id = $1
+`
+
+// How many SSH keys a person has.
+func (q *Queries) CountSSHKeys(ctx context.Context, personID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countSSHKeys, personID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteOrganizationMemberships = `-- name: DeleteOrganizationMemberships :many
 DELETE FROM kernel.memberships
 WHERE (person_id, organization_id) IN (SELECT m.person_id, m.organization_id FROM kernel.memberships m WHERE m.organization_id = $1 LIMIT $2)
@@ -204,6 +216,31 @@ func (q *Queries) DeletePersonKeys(ctx context.Context, personID uuid.UUID) ([]u
 	return items, nil
 }
 
+const deletePersonSSHKeys = `-- name: DeletePersonSSHKeys :many
+DELETE FROM kernel.person_ssh_keys WHERE person_id = $1 RETURNING id
+`
+
+// Removes every SSH key of the person (a recovery does), and returns their ids.
+func (q *Queries) DeletePersonSSHKeys(ctx context.Context, personID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, deletePersonSSHKeys, personID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deletePersonSessions = `-- name: DeletePersonSessions :execrows
 DELETE FROM kernel.person_sessions WHERE person_id = $1
 `
@@ -215,6 +252,23 @@ func (q *Queries) DeletePersonSessions(ctx context.Context, personID uuid.UUID) 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteSSHKey = `-- name: DeleteSSHKey :one
+DELETE FROM kernel.person_ssh_keys WHERE id = $1 AND person_id = $2 RETURNING key_sha256
+`
+
+type DeleteSSHKeyParams struct {
+	ID       uuid.UUID
+	PersonID uuid.UUID
+}
+
+// Removes an SSH key of the person, and says its fingerprint; another person's key is not found.
+func (q *Queries) DeleteSSHKey(ctx context.Context, arg DeleteSSHKeyParams) (string, error) {
+	row := q.db.QueryRow(ctx, deleteSSHKey, arg.ID, arg.PersonID)
+	var key_sha256 string
+	err := row.Scan(&key_sha256)
+	return key_sha256, err
 }
 
 const endOrganizationSessions = `-- name: EndOrganizationSessions :execrows
@@ -520,6 +574,36 @@ func (q *Queries) GetPersonSession(ctx context.Context, id uuid.UUID) (GetPerson
 	return i, err
 }
 
+const getSSHKeyByFingerprint = `-- name: GetSSHKeyByFingerprint :one
+SELECT id, person_id, last_used_at FROM kernel.person_ssh_keys WHERE key_sha256 = $1
+`
+
+type GetSSHKeyByFingerprintRow struct {
+	ID         uuid.UUID
+	PersonID   uuid.UUID
+	LastUsedAt *time.Time
+}
+
+// The key a sign-in over SSH offers, and the person it belongs to.
+func (q *Queries) GetSSHKeyByFingerprint(ctx context.Context, keySha256 string) (GetSSHKeyByFingerprintRow, error) {
+	row := q.db.QueryRow(ctx, getSSHKeyByFingerprint, keySha256)
+	var i GetSSHKeyByFingerprintRow
+	err := row.Scan(&i.ID, &i.PersonID, &i.LastUsedAt)
+	return i, err
+}
+
+const getSSHKeyPerson = `-- name: GetSSHKeyPerson :one
+SELECT person_id FROM kernel.person_ssh_keys WHERE id = $1
+`
+
+// The person who holds the key: asked for every command a connection over SSH runs, so that a removed key stops working at once.
+func (q *Queries) GetSSHKeyPerson(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getSSHKeyPerson, id)
+	var person_id uuid.UUID
+	err := row.Scan(&person_id)
+	return person_id, err
+}
+
 const insertMembership = `-- name: InsertMembership :exec
 INSERT INTO kernel.memberships (person_id, organization_id, member_id) VALUES ($1, $2, $3)
 `
@@ -739,6 +823,33 @@ func (q *Queries) InsertPersonSession(ctx context.Context, arg InsertPersonSessi
 	return err
 }
 
+const insertSSHKey = `-- name: InsertSSHKey :exec
+INSERT INTO kernel.person_ssh_keys (id, person_id, name, key_type, key_sha256, public_key)
+VALUES ($1, $2, $3, $4, $5, $6)
+`
+
+type InsertSSHKeyParams struct {
+	ID        uuid.UUID
+	PersonID  uuid.UUID
+	Name      string
+	KeyType   string
+	KeySha256 string
+	PublicKey string
+}
+
+// An SSH public key of a person. Its fingerprint is unique among all keys (a unique constraint).
+func (q *Queries) InsertSSHKey(ctx context.Context, arg InsertSSHKeyParams) error {
+	_, err := q.db.Exec(ctx, insertSSHKey,
+		arg.ID,
+		arg.PersonID,
+		arg.Name,
+		arg.KeyType,
+		arg.KeySha256,
+		arg.PublicKey,
+	)
+	return err
+}
+
 const listOrgNotices = `-- name: ListOrgNotices :many
 SELECT id, organization_id FROM kernel.org_notices WHERE parked_at IS NULL ORDER BY tries, id LIMIT $1
 `
@@ -916,6 +1027,51 @@ func (q *Queries) ListPersonSessions(ctx context.Context, arg ListPersonSessions
 			&i.CreatedAt,
 			&i.ExpiresAt,
 			&i.LastSeenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSSHKeys = `-- name: ListSSHKeys :many
+SELECT id, name, key_type, key_sha256, created_at, last_used_at
+FROM kernel.person_ssh_keys
+WHERE person_id = $1
+ORDER BY created_at, id
+LIMIT 100
+`
+
+type ListSSHKeysRow struct {
+	ID         uuid.UUID
+	Name       string
+	KeyType    string
+	KeySha256  string
+	CreatedAt  time.Time
+	LastUsedAt *time.Time
+}
+
+// The SSH keys of a person, oldest first: at most 100.
+func (q *Queries) ListSSHKeys(ctx context.Context, personID uuid.UUID) ([]ListSSHKeysRow, error) {
+	rows, err := q.db.Query(ctx, listSSHKeys, personID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSSHKeysRow{}
+	for rows.Next() {
+		var i ListSSHKeysRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.KeyType,
+			&i.KeySha256,
+			&i.CreatedAt,
+			&i.LastUsedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1206,6 +1362,27 @@ func (q *Queries) UsePersonKey(ctx context.Context, arg UsePersonKeyParams) (int
 		arg.ID,
 		arg.ReadCount,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const useSSHKey = `-- name: UseSSHKey :execrows
+UPDATE kernel.person_ssh_keys SET last_used_at = $1::timestamptz
+WHERE id = $2 AND (last_used_at IS NULL OR last_used_at <= $3::timestamptz)
+`
+
+type UseSSHKeyParams struct {
+	UsedAt time.Time
+	ID     uuid.UUID
+	Before time.Time
+}
+
+// A sign-in with the key: its last use is moved on only when the one kept is older than the hour (before), so a busy key writes once an
+// hour.
+func (q *Queries) UseSSHKey(ctx context.Context, arg UseSSHKeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, useSSHKey, arg.UsedAt, arg.ID, arg.Before)
 	if err != nil {
 		return 0, err
 	}

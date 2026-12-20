@@ -90,6 +90,10 @@
       "reason": "the passkeys of the people"
     },
     {
+      "table": "kernel.person_ssh_keys",
+      "reason": "the SSH keys of the people"
+    },
+    {
       "table": "kernel.memberships",
       "reason": "the memberships of the people"
     },

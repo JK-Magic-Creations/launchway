@@ -251,3 +251,42 @@ SELECT count(*)::int8 FROM (
     WHERE m.organization_id = @organization_id AND m.member_id = @member_id
     LIMIT @row_limit::int8
 ) found;
+
+-- name: InsertSSHKey :exec
+-- An SSH public key of a person. Its fingerprint is unique among all keys (a unique constraint).
+INSERT INTO kernel.person_ssh_keys (id, person_id, name, key_type, key_sha256, public_key)
+VALUES (@id, @person_id, @name, @key_type, @key_sha256, @public_key);
+
+-- name: GetSSHKeyByFingerprint :one
+-- The key a sign-in over SSH offers, and the person it belongs to.
+SELECT id, person_id, last_used_at FROM kernel.person_ssh_keys WHERE key_sha256 = @key_sha256;
+
+-- name: ListSSHKeys :many
+-- The SSH keys of a person, oldest first: at most 100.
+SELECT id, name, key_type, key_sha256, created_at, last_used_at
+FROM kernel.person_ssh_keys
+WHERE person_id = @person_id
+ORDER BY created_at, id
+LIMIT 100;
+
+-- name: CountSSHKeys :one
+-- How many SSH keys a person has.
+SELECT count(*) FROM kernel.person_ssh_keys WHERE person_id = @person_id;
+
+-- name: DeleteSSHKey :one
+-- Removes an SSH key of the person, and says its fingerprint; another person's key is not found.
+DELETE FROM kernel.person_ssh_keys WHERE id = @id AND person_id = @person_id RETURNING key_sha256;
+
+-- name: DeletePersonSSHKeys :many
+-- Removes every SSH key of the person (a recovery does), and returns their ids.
+DELETE FROM kernel.person_ssh_keys WHERE person_id = @person_id RETURNING id;
+
+-- name: GetSSHKeyPerson :one
+-- The person who holds the key: asked for every command a connection over SSH runs, so that a removed key stops working at once.
+SELECT person_id FROM kernel.person_ssh_keys WHERE id = @id;
+
+-- name: UseSSHKey :execrows
+-- A sign-in with the key: its last use is moved on only when the one kept is older than the hour (before), so a busy key writes once an
+-- hour.
+UPDATE kernel.person_ssh_keys SET last_used_at = @used_at::timestamptz
+WHERE id = @id AND (last_used_at IS NULL OR last_used_at <= @before::timestamptz);

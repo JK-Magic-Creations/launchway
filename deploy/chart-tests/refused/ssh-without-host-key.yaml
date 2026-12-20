@@ -1,0 +1,11 @@
+# schema: -
+# template: git.ssh.hostKey.secret (the server's SSH host key, which stays the same across restarts so no client is told it changed): name the Secret you made
+images:
+  git: registry.internal.example/launchway/server-git:v0.1.0@sha256:2222222222222222222222222222222222222222222222222222222222222222
+blobs:
+  pvc: {accessModes: [ReadWriteMany]}
+networkPolicy:
+  ingressFrom: [{cidr: 192.0.2.0/24}]
+git:
+  enabled: true
+  ssh: {enabled: true}

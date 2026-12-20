@@ -71,23 +71,41 @@ spec:
       targetPort: git
       protocol: TCP
 {{- if $v.git.ssh.enabled }}
+{{- $svc := $v.git.ssh.service }}
 ---
-# PLANNED: the server has no SSH listener yet; this Service forwards the SSH port to a container port nothing listens on.
+# Git over SSH: the Service forwards the SSH port to the server's SSH listener (-git-ssh-listen), which presents the host key of
+# git.ssh.hostKey.secret. A LoadBalancer Service may be given an address by the cluster's own pool (loadBalancerClass, loadBalancerIP,
+# or an annotation of the pool's, with the labels the pool selects on).
 apiVersion: v1
 kind: Service
 metadata:
   name: {{ $name }}-ssh
   labels:
     {{- include "launchway.labels" (dict "root" . "component" "git") | nindent 4 }}
-  {{- with $v.git.ssh.service.annotations }}
+    {{- with $svc.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with $svc.annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  type: {{ $v.git.ssh.service.type }}
+  type: {{ $svc.type }}
+  {{- with $svc.loadBalancerClass }}
+  loadBalancerClass: {{ . | quote }}
+  {{- end }}
+  {{- with $svc.loadBalancerIP }}
+  loadBalancerIP: {{ . | quote }}
+  {{- end }}
+  {{- if ne (toString $svc.allocateLoadBalancerNodePorts) "" }}
+  allocateLoadBalancerNodePorts: {{ $svc.allocateLoadBalancerNodePorts }}
+  {{- end }}
+  {{- with $svc.externalTrafficPolicy }}
+  externalTrafficPolicy: {{ . }}
+  {{- end }}
   selector:
     {{- include "launchway.selectorLabels" (dict "root" . "component" "git") | nindent 4 }}
-  {{- with $v.git.ssh.service.loadBalancerSourceRanges }}
+  {{- with $svc.loadBalancerSourceRanges }}
   loadBalancerSourceRanges:
     {{- toYaml . | nindent 4 }}
   {{- end }}

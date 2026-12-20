@@ -341,6 +341,12 @@ func (s *Service) recoverIn(ctx context.Context, tx tenancy.Tx, c personCeremony
 	if err != nil {
 		return uuid.Nil, personStarted{}, nil, err
 	}
+	// A recovery is for a person who has lost control of their sign-in: the SSH keys go with the passkeys, so that a key that was
+	// copied cannot reach Git after it.
+	sshGone, err := q.DeletePersonSSHKeys(ctx, person)
+	if err != nil {
+		return uuid.Nil, personStarted{}, nil, err
+	}
 	ended, err := s.endPersonSessions(ctx, tx, person, endRecovery)
 	if err != nil {
 		return uuid.Nil, personStarted{}, nil, err
@@ -357,23 +363,23 @@ func (s *Service) recoverIn(ctx context.Context, tx tenancy.Tx, c personCeremony
 	if err != nil {
 		return uuid.Nil, personStarted{}, nil, err
 	}
-	if err = s.noticeElsewhere(ctx, tx, person, c.org, int64(len(removed)), ended); err != nil {
+	if err = s.noticeElsewhere(ctx, tx, person, c.org, int64(len(removed)), int64(len(sshGone)), ended); err != nil {
 		return uuid.Nil, personStarted{}, nil, err
 	}
-	recovered := entry.Entry{Kind: KindMemberRecovered, Target: memberRef(member), Facts: recoveryFacts(int64(len(removed)), ended[c.org])}
+	recovered := entry.Entry{Kind: KindMemberRecovered, Target: memberRef(member), Facts: recoveryFacts(int64(len(removed)), int64(len(sshGone)), ended[c.org])}
 	return member, st, append([]entry.Entry{recovered, withTarget(added, memberRef(member))}, st.entries...), nil
 }
 
 // recoveryFacts are the facts of a recovery in one Organization's ledger: the passkeys removed, which signed in to every
 // Organization of the person, and the sessions that ended in that Organization only, so no ledger learns of the others.
-func recoveryFacts(removed, ended int64) map[string]any {
-	return map[string]any{"passkeys_removed": removed, "sessions_ended": ended}
+func recoveryFacts(removed, sshRemoved, ended int64) map[string]any {
+	return map[string]any{"passkeys_removed": removed, "ssh_keys_removed": sshRemoved, "sessions_ended": ended}
 }
 
 // noticeElsewhere queues, in the recovery's transaction, the recovery for the ledger of every other Organization the person is a
 // member of: each names the member by that Organization's own member id, counts the sessions that ended there, and says nothing of
 // the person, of the Organization the code was for, or of any other.
-func (s *Service) noticeElsewhere(ctx context.Context, tx tenancy.Tx, person, here uuid.UUID, removed int64, ended map[uuid.UUID]int64) error {
+func (s *Service) noticeElsewhere(ctx context.Context, tx tenancy.Tx, person, here uuid.UUID, removed, sshRemoved int64, ended map[uuid.UUID]int64) error {
 	ms, err := accessdb.New(tx).ListPersonMemberships(ctx, person)
 	if err != nil {
 		return err
@@ -382,7 +388,7 @@ func (s *Service) noticeElsewhere(ctx context.Context, tx tenancy.Tx, person, he
 		if m.OrganizationID == here {
 			continue
 		}
-		if err = s.Notify(ctx, tx, Notice{Org: m.OrganizationID, Kind: KindMemberRecovered, Target: memberRef(m.MemberID), Facts: recoveryFacts(removed, ended[m.OrganizationID])}); err != nil {
+		if err = s.Notify(ctx, tx, Notice{Org: m.OrganizationID, Kind: KindMemberRecovered, Target: memberRef(m.MemberID), Facts: recoveryFacts(removed, sshRemoved, ended[m.OrganizationID])}); err != nil {
 			return err
 		}
 	}

@@ -63,11 +63,17 @@ type (
 		Namespace string `yaml:"namespace"`
 	}
 	chartSpec struct {
-		Replicas    *int     `yaml:"replicas"`
-		ServiceName string   `yaml:"serviceName"`
-		ClusterIP   string   `yaml:"clusterIP"`
-		AccessModes []string `yaml:"accessModes"`
-		Strategy    struct {
+		Replicas    *int   `yaml:"replicas"`
+		ServiceName string `yaml:"serviceName"`
+		ClusterIP   string `yaml:"clusterIP"`
+		Type        string `yaml:"type"`
+		// The settings of a LoadBalancer Service: what the cluster's address pool reads.
+		LoadBalancerClass             string   `yaml:"loadBalancerClass"`
+		LoadBalancerIP                string   `yaml:"loadBalancerIP"`
+		AllocateLoadBalancerNodePorts *bool    `yaml:"allocateLoadBalancerNodePorts"`
+		LoadBalancerSourceRanges      []string `yaml:"loadBalancerSourceRanges"`
+		AccessModes                   []string `yaml:"accessModes"`
+		Strategy                      struct {
 			Type string `yaml:"type"`
 		} `yaml:"strategy"`
 		UpdateStrategy struct {
@@ -1558,7 +1564,8 @@ func secretKeysOf(p chartPod) []string {
 
 // Each workload holds exactly the Secret keys it needs, pinned here by render and workload: a new mount, a key moved to another pod or a
 // whole Secret fails the test, and whoever adds one says why. The API and the Git role hold the application and erase logins (the Git role
-// is the same program, which refuses to start without both), the cursor key, the keyring and, with an object store, its credentials. The
+// is the same program, which refuses to start without both), the cursor key, the keyring and, with an object store, its credentials; the
+// Git role holds the host key of its SSH listener, too. The
 // owner login is in the migrate Jobs alone, and the read login in no pod. A Station holds its join code and its secret stores file.
 func TestChartEachWorkloadHoldsExactlyItsSecretKeys(t *testing.T) {
 	server := []string{"launchway-app/database-url", "launchway-erase/database-url", "launchway-keys/cursor-key", "launchway-keys/keyring"}
@@ -1570,7 +1577,7 @@ func TestChartEachWorkloadHoldsExactlyItsSecretKeys(t *testing.T) {
 		"dev-single/server":          server,
 		"dev-single/migrate":         owner,
 		"full/server":                withStore,
-		"full/git":                   withStore,
+		"full/git":                   append(slices.Clone(withStore), "launchway-ssh/ssh-host-key"), // the Git role alone holds the host key of the SSH listener
 		"full/migrate":               owner,
 		"full/migrate-removing":      owner,
 		"full/station":               {"station-join/join-code", "station-stores/stores.json"},
@@ -1601,4 +1608,78 @@ func TestChartEachWorkloadHoldsExactlyItsSecretKeys(t *testing.T) {
 			t.Errorf("%s is pinned and no render holds it", key)
 		}
 	}
+}
+
+// Git over SSH: the Service for it takes what a cluster's address pool reads (class, address, labels, annotations), forwards its
+// port to the container port the server listens on, and only the Git role holds the host key and is told to listen.
+func TestChartTheSSHServiceAndListenerAreWiredTogether(t *testing.T) {
+	seen := 0
+	eachRender(t, func(r chartRender) []string {
+		var service *chartObject
+		for _, s := range r.of("Service") {
+			if strings.HasSuffix(s.Metadata.Name, "-git-ssh") {
+				service = &s
+			}
+		}
+		out := sshListenerProblems(r, service != nil)
+		if service == nil {
+			return out
+		}
+		seen++
+		return append(out, sshServiceProblems(r, *service)...)
+	})
+	if seen == 0 {
+		t.Fatal("no render has the SSH Service")
+	}
+}
+
+// sshListenerProblems checks that the Git role, and no other pod, listens for SSH exactly when there is a Service for it, and that it
+// reads its host key from a file it is given and does not make its own.
+func sshListenerProblems(r chartRender, hasService bool) []string {
+	var out []string
+	for _, o := range r.pods() {
+		a, err := configure(o.pod.Containers[0].Args)
+		if err != nil {
+			continue
+		}
+		listens := a.more.git.ssh.listen != ""
+		if listens != (o.component() == "git" && hasService) {
+			out = append(out, o.label()+" listens for SSH, or does not, against the Service")
+		}
+		if listens && (a.more.git.ssh.hostKeyFile == "" || a.more.git.ssh.generate) {
+			out = append(out, o.label()+" has no host key file, or makes its own")
+		}
+	}
+	return out
+}
+
+// sshServiceProblems checks the Service forwards to the SSH port of a pod and, in the render that sets them, carries what the address pool reads.
+func sshServiceProblems(r chartRender, service chartObject) []string {
+	var out []string
+	ssh := 0
+	for _, o := range r.pods() {
+		for _, c := range o.pod.Containers {
+			for _, p := range c.Ports {
+				if p.Name == "ssh" {
+					ssh = p.ContainerPort
+				}
+			}
+		}
+	}
+	if len(service.Spec.Ports) != 1 || service.Spec.Ports[0].TargetPort != "ssh" || ssh == 0 {
+		out = append(out, service.label()+" does not forward to the SSH port of the Git role")
+	}
+	if service.Spec.Type == "LoadBalancer" && r.name == "full" && !poolSettingsHeld(service) {
+		out = append(out, service.label()+" leaves out a setting the address pool reads")
+	}
+	return out
+}
+
+// poolSettingsHeld says the Service of the render "full" carries every setting the cluster's address pool reads: the class, the address, the
+// label the pool selects on, the annotation that names the address, no node ports, and the source ranges.
+func poolSettingsHeld(service chartObject) bool {
+	sp := service.Spec
+	noNodePorts := sp.AllocateLoadBalancerNodePorts != nil && !*sp.AllocateLoadBalancerNodePorts
+	named := service.Metadata.Labels["lan-pool"] == "true" && service.Metadata.Annotations["io.cilium/lb-ipam-ips"] == "192.0.2.42"
+	return sp.LoadBalancerClass == "io.cilium/l2-announcer" && sp.LoadBalancerIP == "192.0.2.42" && noNodePorts && named && len(sp.LoadBalancerSourceRanges) == 1
 }

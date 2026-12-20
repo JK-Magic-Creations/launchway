@@ -193,6 +193,7 @@ func KernelTriggers() []string {
 		row("organizations_recorded", all, "organizations", "refuse_unrecorded"),
 		row("people_recorded", all, "people", "refuse_unrecorded"),
 		row("person_passkeys_recorded", all, "person_passkeys", "refuse_unrecorded"),
+		row("person_ssh_keys_recorded", "INSERT OR DELETE", "person_ssh_keys", "refuse_unrecorded"),
 		row("record_entries_erasable", "DELETE", "record_entries", "ledger_erasable"),
 		row("record_private_erasable", "DELETE", "record_private", "ledger_erasable"),
 		row("reserved_slugs_recorded", all, "reserved_slugs", "refuse_unrecorded"),

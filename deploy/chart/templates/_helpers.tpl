@@ -164,6 +164,10 @@ imagePullSecrets:
 - "-git-root=/var/lib/launchway/git/root"
 - {{ printf "-git-binary=%s" $v.git.binary | quote }}
 - {{ printf "-git-address-prefix=%s" $v.git.pathPrefix | quote }}
+{{- if $v.git.ssh.enabled }}
+- {{ printf "-git-ssh-listen=0.0.0.0:%d" (int $v.git.ssh.containerPort) | quote }}
+- "-git-ssh-host-key-file=/run/keys/ssh-host-key"
+{{- end }}
 {{- end }}
 {{- end -}}
 
@@ -245,6 +249,9 @@ initContainers:
       - /run/secrets/launchway/erase-database-url
       - /run/secrets/launchway/cursor-key
       - /run/secrets/launchway/keyring
+      {{- if and $git $v.git.ssh.enabled }}
+      - /run/secrets/launchway/ssh-host-key
+      {{- end }}
       {{- if eq $v.blobs.type "s3" }}
       - /run/secrets/launchway/blob-credentials
       {{- end }}
@@ -333,6 +340,9 @@ volumes:
         {{- include "launchway.secretSource" (dict "ref" $v.secrets.eraseDatabaseUrl "path" "erase-database-url") | nindent 8 }}
         {{- include "launchway.secretSource" (dict "ref" $v.secrets.cursorKey "path" "cursor-key") | nindent 8 }}
         {{- include "launchway.secretSource" (dict "ref" $v.secrets.keyring "path" "keyring") | nindent 8 }}
+        {{- if and $git $v.git.ssh.enabled }}
+        {{- include "launchway.secretSource" (dict "ref" $v.git.ssh.hostKey.secret "path" "ssh-host-key") | nindent 8 }}
+        {{- end }}
         {{- if eq $v.blobs.type "s3" }}
         {{- include "launchway.secretSource" (dict "ref" $v.secrets.blobCredentials "path" "blob-credentials") | nindent 8 }}
         {{- end }}

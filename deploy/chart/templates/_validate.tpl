@@ -34,6 +34,12 @@
 {{- fail "git.enabled needs a blob store the API pods and the Git pod both see: blobs.type s3, or a ReadWriteMany volume (blobs.pvc.accessModes)" -}}
 {{- end -}}
 {{- if and $v.git.ssh.enabled (not $v.git.enabled) -}}{{- fail "git.ssh.enabled needs git.enabled" -}}{{- end -}}
+{{- if $v.git.ssh.enabled -}}
+{{- include "launchway.secretRef" (dict "ref" $v.git.ssh.hostKey.secret "what" "git.ssh.hostKey.secret (the server's SSH host key, which stays the same across restarts so no client is told it changed)") -}}
+{{- if and (ne $v.git.ssh.service.type "LoadBalancer") (or $v.git.ssh.service.loadBalancerIP $v.git.ssh.service.loadBalancerClass (ne (toString $v.git.ssh.service.allocateLoadBalancerNodePorts) "") $v.git.ssh.service.loadBalancerSourceRanges) -}}
+{{- fail "git.ssh.service.loadBalancerIP, loadBalancerClass, allocateLoadBalancerNodePorts and loadBalancerSourceRanges are for a Service of type LoadBalancer" -}}
+{{- end -}}
+{{- end -}}
 {{- /* The server's stop: the wait before the signal, then the drain, the requests, the jobs and the closing (69 s). */ -}}
 {{- if le (int $v.server.terminationGracePeriodSeconds) (add (int $v.server.preStopSeconds) 69) -}}
 {{- fail (printf "server.terminationGracePeriodSeconds (%d) must exceed server.preStopSeconds plus the server's 69 second stop" (int $v.server.terminationGracePeriodSeconds)) -}}

@@ -78,12 +78,13 @@ func kinds() []entry.Spec {
 		{Kind: KindServerRegistered, Explain: "A Git server was registered to hold repositories of the Organization.", Fields: []entry.Field{
 			name, {Name: "run_by", Type: entry.FieldString}, {Name: "state", Type: entry.FieldString}, {Name: "default", Type: entry.FieldBool},
 		}},
-		{Kind: KindPushRefUpdated, Explain: "A push acknowledged a ref update; ref_1 through ref_6 hold the unpadded base64url ref name in order.", Fields: []entry.Field{
+		{Kind: KindPushRefUpdated, Explain: "A push acknowledged a ref update; ref_1 through ref_6 hold the unpadded base64url ref name in order. A push over SSH names the way (way) and the SHA256 fingerprint of the key that signed in (key).", Fields: []entry.Field{
 			{Name: "ref_encoding", Type: entry.FieldString, Max: len(transportRefEncoding)},
 			{Name: "ref_1", Type: entry.FieldString, Max: transportRefPartBytes}, {Name: "ref_2", Type: entry.FieldString, Max: transportRefPartBytes},
 			{Name: "ref_3", Type: entry.FieldString, Max: transportRefPartBytes}, {Name: "ref_4", Type: entry.FieldString, Max: transportRefPartBytes},
 			{Name: "ref_5", Type: entry.FieldString, Max: transportRefPartBytes}, {Name: "ref_6", Type: entry.FieldString, Max: transportRefPartBytes},
 			{Name: "old", Type: entry.FieldString, Max: 64}, {Name: "new", Type: entry.FieldString, Max: 64},
+			{Name: "way", Type: entry.FieldString, Max: 16}, {Name: "key", Type: entry.FieldString, Max: 64},
 		}},
 		{Kind: KindDiskRefused, Explain: "A job asked to remove a repository from disk and its record exists, so nothing was removed."},
 		{Kind: KindDiskGaveUp, Explain: "A disk job failed its last attempt and gave up; the repository on disk is as it was, and the reconciler or an operator makes it right.",

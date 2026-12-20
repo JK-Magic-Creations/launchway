@@ -42,6 +42,8 @@ type gitArgs struct {
 	// trusted are the proxies in front of the transport, the ones whose X-Forwarded-For and X-Forwarded-Proto are believed; serve sets it
 	// from -trusted-proxies, so a request that a trusted proxy carried over TLS counts as secure and is not refused for its Basic credential.
 	trusted []netip.Prefix
+	// ssh is Git over SSH, which is served beside the transport in the same Git role.
+	ssh sshArgs
 }
 
 // prefixList is a flag that may be given many times, once for each address prefix the transport answers at besides the bare form.
@@ -92,6 +94,7 @@ func (g *gitArgs) register(fs *flag.FlagSet) {
 	fs.StringVar(&g.binary, "git-binary", "/usr/bin/git", "the absolute path of the git program; it must be 2.55.1 or newer")
 	fs.StringVar(&g.trustClock, "git-removed-trust-clock", "", "YYYY-MM-DD (UTC, today): the clock is right, so removed repositories are erased by it even when it is more than a day ahead of the last time the storage trusted it, or the mark is lost; on any other day it is ignored")
 	fs.Var(&g.prefixes, "git-address-prefix", "an extra address prefix of the transport besides the bare form /{organization}/{repository}.git, such as /git for deployments whose addresses are written with it; repeatable; the word must be one no Organization can hold")
+	g.ssh.register(fs)
 	fs.DurationVar(&g.retention, "git-removed-retention", role.DefaultRetention, "how long a removed repository is kept whole under .removed before it is erased (at least 24h)")
 }
 
@@ -99,6 +102,9 @@ func (g *gitArgs) register(fs *flag.FlagSet) {
 func (g gitArgs) validate() error {
 	if g.listen != "" && g.root == "" {
 		return errGitRoot
+	}
+	if err := g.ssh.validate(g); err != nil {
+		return err
 	}
 	if _, err := time.Parse(time.DateOnly, g.trustClock); g.trustClock != "" && err != nil {
 		return fmt.Errorf("server: -git-removed-trust-clock is a date as YYYY-MM-DD, not %q", g.trustClock)
@@ -172,19 +178,18 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	if err != nil {
 		return nil, rollback(fmt.Errorf("the Git transport door: %w", err))
 	}
+	stopSSH, err := startSSH(base, log, clk, g.ssh, srv, handler)
+	if err != nil {
+		return nil, rollback(fmt.Errorf("the Git transport: %w", err))
+	}
 	hs := &http.Server{Handler: gitRoutes(handler, clk, log, network), ReadHeaderTimeout: gitHeaderTimeout, ErrorLog: serverErrorLog(log)}
 	srv.ConfigureHTTP(hs)
 	var lc net.ListenConfig
 	ln, err := lc.Listen(life, "tcp", g.listen)
 	if err != nil {
-		return nil, rollback(fmt.Errorf("the Git transport: listen on %s: %w", g.listen, err))
+		return nil, rollback(errors.Join(fmt.Errorf("the Git transport: listen on %s: %w", g.listen, err), stopSSH(base)))
 	}
-	task := spawn.Go(life, "git transport listener", func(context.Context) error {
-		if err := hs.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return err
-		}
-		return nil
-	})
+	task := serveGitHTTP(life, hs, ln)
 	log.LogAttrs(life, slog.LevelInfo, "the Git transport listens", slog.String("address", ln.Addr().String()))
 	return func(ctx context.Context) error {
 		// The order is the point. The listener first stops taking connections and lets the requests in flight finish, until ctx ends;
@@ -192,6 +197,7 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 		// Wait then drains the pushes Git acknowledged, and the audit life, which outlives the transport's, ends last, so the record
 		// of an acknowledged push is not canceled by the same shutdown that ended its request. If the grace ran out first, the audit has a
 		// window of its own (auditGrace) before it ends.
+		sshStopped := stopSSH(ctx)
 		shut := hs.Shutdown(ctx)
 		if shut != nil {
 			shut = errors.Join(shut, hs.Close())
@@ -206,7 +212,7 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 			endWindow()
 		}
 		endAudit()
-		return errors.Join(shut, waited, task.Wait(ctx), storage.Close())
+		return errors.Join(sshStopped, shut, waited, task.Wait(ctx), storage.Close())
 	}, nil
 }
 
@@ -238,6 +244,16 @@ func gitRoutes(transport http.Handler, clk clock.Clock, log *slog.Logger, networ
 			return
 		}
 		transport.ServeHTTP(w, r)
+	})
+}
+
+// serveGitHTTP runs the HTTP server of the Git transport on its listener, until the server is shut down.
+func serveGitHTTP(life context.Context, hs *http.Server, ln net.Listener) *spawn.Task {
+	return spawn.Go(life, "git transport listener", func(context.Context) error {
+		if err := hs.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
 	})
 }
 

@@ -35,6 +35,7 @@ The tables list the operations of `kernel/orgs/contract.yaml` and of the person 
 | `createServiceAccount` | `POST /v1/organizations/{organization}/service-accounts` | person, `service_accounts.manage` | none | `kernel/access/contract.yaml` |
 | `createServiceAccountToken` | `POST /v1/organizations/{organization}/service-accounts/{account}/tokens` | person with a session, `service_accounts.manage` | 300 s | `kernel/access/contract.yaml` |
 | `disableServiceAccount` | `POST /v1/organizations/{organization}/service-accounts/{account}/disable` | person, `service_accounts.manage` | none | `kernel/access/contract.yaml` |
+| `addMemberSSHKey` | `POST /v1/access/member/ssh-keys` | person | 300 s | `kernel/access/contract.yaml` |
 | `changeMemberRole` | `PUT /v1/organizations/{organization}/members/{member}/role` | person, `member.manage` | 300 s | `kernel/access/contract.yaml` |
 | `finishInvitation` | `POST /v1/access/invitations/finish` | none (ceremony `invitation_finish`) | none | `kernel/access/contract.yaml` |
 | `finishMemberPasskey` | `POST /v1/access/member/passkeys/finish` | person | 300 s | `kernel/access/contract.yaml` |
@@ -48,9 +49,11 @@ The tables list the operations of `kernel/orgs/contract.yaml` and of the person 
 | `listServiceAccountTokens` | `GET /v1/organizations/{organization}/service-accounts/{account}/tokens` | person, `service_accounts.read` | none | `kernel/access/contract.yaml` |
 | `listMembers` | `GET /v1/organizations/{organization}/members` | person, `member.read` | none | `kernel/access/contract.yaml` |
 | `listMemberSessions` | `GET /v1/access/member/sessions` | person | none | `kernel/access/contract.yaml` |
+| `listMemberSSHKeys` | `GET /v1/access/member/ssh-keys` | person | none | `kernel/access/contract.yaml` |
 | `removeMemberPasskey` | `DELETE /v1/access/member/passkeys/{passkey}` | person | 300 s | `kernel/access/contract.yaml` |
 | `revokeMyToken` | `POST /v1/organizations/{organization}/tokens/{token}/revoke` | person, `tokens.manage` | none | `kernel/access/contract.yaml` |
 | `revokeServiceAccountToken` | `POST /v1/organizations/{organization}/service-accounts/{account}/tokens/{token}/revoke` | person, `service_accounts.manage` | none | `kernel/access/contract.yaml` |
+| `removeMemberSSHKey` | `DELETE /v1/access/member/ssh-keys/{key}` | person | 300 s | `kernel/access/contract.yaml` |
 | `revokeMemberSession` | `DELETE /v1/access/member/sessions/{session}` | person | none | `kernel/access/contract.yaml` |
 | `signOutMember` | `POST /v1/access/member/sign-out` | person | none | `kernel/access/contract.yaml` |
 | `startInvitation` | `POST /v1/access/invitations/start` | none (ceremony `invitation_start`) | none | `kernel/access/contract.yaml` |

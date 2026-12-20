@@ -48,6 +48,14 @@ flowchart LR
    # edit, commit
    ```
 
+   **Over SSH.** Add your public key first. Create one if you have none (`ssh-keygen -t ed25519`), then add the contents of the `.pub` file under your account's SSH keys (a name for the computer, and the key). The page shows the key's fingerprint, which is what `ssh-keygen -lf ~/.ssh/id_ed25519.pub` prints. Then clone with:
+
+   ```sh
+   git clone git@launchway.example:acme/payments.git
+   ```
+
+   The first time you connect, your computer shows the server's host key fingerprint and asks whether to trust it. Compare it with the fingerprint your administrator publishes before you answer yes. Keys of DSA type and RSA keys shorter than 3072 bits are refused, and `ssh git@launchway.example` prints a greeting and no shell: the server runs only Git.
+
 3. **Open a pull request from the terminal** with push options:
 
    ```sh

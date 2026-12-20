@@ -1297,6 +1297,117 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /v1/access/member/ssh-keys:
+    get:
+      operationId: listMemberSSHKeys
+      summary: List the member's SSH keys
+      description: "Returns the SSH keys of the caller's person, oldest first, at most a hundred: each with its name, type and SHA256 fingerprint, never the key. A key belongs to the person in every Organization they are a member of; the fingerprint is what a client shows and what the server's records name."
+      tags: [access]
+      x-launchway-class: quick
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-credential: person
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [forbidden]
+      responses:
+        "200":
+          description: "The SSH keys."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SSHKeyList"
+              example:
+                keys:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                    name: work laptop
+                    type: ssh-ed25519
+                    fingerprint: "SHA256:0123456789abcdefghijklmnopqrstuvwxyzABCDEFG"
+                    created_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: addMemberSSHKey
+      summary: Add an SSH key to the member
+      description: "Registers a public key as the caller's person's, by which they clone and push over SSH as git@host:organization/name.git. The key is one line of the OpenSSH format: ed25519, ECDSA or RSA of at least 3072 bits; DSA and shorter RSA keys are refused, as is a key that any person has registered already. The name is the comment of the key when it is left out. It needs a passkey assertion of the last five minutes."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-credential: person
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [access.member.ssh_key_added]
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [forbidden, already_exists, unprocessable, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SSHKeyAdd"
+            example:
+              name: work laptop
+              public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+      responses:
+        "201":
+          description: "The key is registered."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SSHKeyInfo"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                name: work laptop
+                type: ssh-ed25519
+                fingerprint: "SHA256:0123456789abcdefghijklmnopqrstuvwxyzABCDEFG"
+                created_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/access/member/ssh-keys/{key}:
+    delete:
+      operationId: removeMemberSSHKey
+      summary: Remove one of the member's SSH keys
+      description: "Removes an SSH key of the caller's person: it signs in no more, and a clone or push already running ends with its own limits. It needs a passkey assertion of the last five minutes."
+      tags: [access]
+      x-launchway-class: quick
+      x-launchway-scope: global
+      x-launchway-auth: required
+      x-launchway-credential: person
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: [access.member.ssh_key_removed]
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [forbidden, not_found, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/SSHKey"
+        - $ref: "#/components/parameters/CSRF"
+      responses:
+        "204":
+          description: "The key is removed."
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /v1/organizations/{organization}/members:
     get:
       operationId: listMembers
@@ -3883,6 +3994,14 @@ components:
       schema:
         type: string
         format: uuid
+    SSHKey:
+      name: key
+      in: path
+      required: true
+      description: "The id of an SSH key."
+      schema:
+        type: string
+        format: uuid
     Pool:
       name: pool
       in: path
@@ -4189,6 +4308,37 @@ components:
           description: "The passkeys, oldest first."
           maxItems: 100
           items: {$ref: "#/components/schemas/PasskeyInfo"}
+    SSHKeyInfo:
+      type: object
+      description: "An SSH key of a person: never the key itself."
+      additionalProperties: false
+      required: [id, name, type, fingerprint, created_at]
+      properties:
+        id: {type: string, format: uuid, description: "The key."}
+        name: {type: string, description: "What the person called the key.", maxLength: 60}
+        type: {type: string, description: "The key's type, such as ssh-ed25519.", maxLength: 40}
+        fingerprint: {type: string, description: "The SHA256 fingerprint of the public key, as ssh-keygen -l shows it.", pattern: "^SHA256:[A-Za-z0-9+/]{43}$", maxLength: 50}
+        created_at: {type: string, format: date-time, description: "When it was registered."}
+        last_used_at: {type: string, format: date-time, description: "When it last signed in, to the hour."}
+    SSHKeyList:
+      type: object
+      description: "SSH keys."
+      additionalProperties: false
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          description: "The keys, oldest first."
+          maxItems: 100
+          items: {$ref: "#/components/schemas/SSHKeyInfo"}
+    SSHKeyAdd:
+      type: object
+      description: "An SSH key to register."
+      additionalProperties: false
+      required: [public_key]
+      properties:
+        name: {type: string, description: "What to call the key, such as the computer it is on; the key's own comment when left out.", maxLength: 60}
+        public_key: {type: string, description: "The public key: one line of the OpenSSH format, as a .pub file holds it.", maxLength: 4096}
     PasskeyRef:
       type: object
       description: "A passkey that was registered."
