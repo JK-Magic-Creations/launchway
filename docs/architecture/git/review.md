@@ -120,8 +120,9 @@ erDiagram
 
 | Planned table | Notes |
 |---|---|
-| `git.pull_requests` | `org_id`, `repository_id`, `number`, `state`, `draft`, `head`, `base`, `author_principal` |
-| `git.revisions`, `git.reviews`, `git.comments`, `git.viewed` | |
+| `git.pull_requests` (built) | `org_id`, `repository_id`, `number`, `state`, `is_draft`, `head`, `base`, `author_principal`, with the description sealed (`body_sealed`) and the title kept in the clear |
+| `git.pull_counters`, `git.pull_revisions` (built) | The next number of a repository; one revision per push, never rewritten |
+| `git.reviews`, `git.comments`, `git.viewed` | |
 | `git.queue_entries` | `tested_commit`, lease, removal reason |
 | `git.check_results` | source (Flight, outside tool), state (`pending`, `passed`, `failed`, `not_applicable`) |
 
@@ -150,9 +151,17 @@ erDiagram
 | "Not applicable" as a state. | Counting a path-skipped check as passed silently. | A silent pass was a real security hole on another host. | Pipelines report applicability. |
 | Revisions kept on force push. | Rewriting the review with the branch. | Review must survive rebases. | Storage of every revision's comment anchors. |
 
+## Built so far
+
+Pull requests can be opened, listed, read, edited, closed and reopened through the API (`gitOpenPullRequest`, `gitListPullRequests`, `gitGetPullRequest`, `gitUpdatePullRequest`, `gitClosePullRequest`, `gitReopenPullRequest`, `gitListPullRevisions`), under the permission `git.pull_write` (developer and above; reading needs `git.read`). A pull request keeps the head and base commits its two branches were at when it was opened, as its first revision. A branch with nothing the other lacks, and a second open pull request between the same two branches, are refused. The pure rules are in `modules/git/pulls` and `modules/git/owners`. Reviews, comments, the readiness gate, merging, the queue and the other operations are not built.
+
+The description is customer content and is kept sealed under the Organization's key. The title is kept in the clear, as a repository's name is, so a list can be found by it; it is a label for people to read and is expected to hold no secret, which a person who writes one into a title chooses against the guidance in the operation. No entry of the ledger holds a title or a description, only numbers, branch names, commit ids and states.
+
+The permissions planned for the rest are `git.review` and `git.merge` (developer and above), `git.pull_admin` (maintainer and above) and `git.bypass` (owner); a decision (approve, dismiss, merge, bypass, queue, auto-merge, settings) is never taken by an agent.
+
 ## Verification
 
-Not built. Planned tests per invariant in `modules/git/pulls`, and a multi-server test of the queue (GIT-29).
+Tests of the pure rules are in `modules/git/pulls` and `modules/git/owners`; the operations built are tested through the API in `modules/git`. Planned tests per invariant remain, and a multi-server test of the queue (GIT-29).
 
 ## Known limits
 

@@ -2,6 +2,7 @@ package pulls
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -52,7 +53,7 @@ func TestWIPTitles(t *testing.T) {
 }
 
 func TestStates(t *testing.T) {
-	for _, s := range States {
+	for _, s := range States() {
 		if !s.Valid() {
 			t.Errorf("%s", s)
 		}
@@ -71,20 +72,26 @@ func TestEveryPathToMergedPassesTheSameShape(t *testing.T) {
 		state State
 		draft bool
 	}
-	walk := func(state State, draft bool, steps ...step) {
-		t.Helper()
+	walk := func(state State, draft bool, steps ...step) string {
 		for _, s := range steps {
 			var err error
 			state, draft, err = Next(state, draft, s.ev)
 			if err != nil || state != s.state || draft != s.draft {
-				t.Fatalf("%s: %s draft=%v, want %s draft=%v (%v)", s.ev, state, draft, s.state, s.draft, err)
+				return fmt.Sprintf("%s: %s draft=%v, want %s draft=%v (refused: %t)", s.ev, state, draft, s.state, s.draft, err != nil)
 			}
 		}
+		return ""
 	}
-	walk(Open, true, step{EventReady, Open, false}, step{EventDraft, Open, true}, step{EventReady, Open, false}, step{EventMerge, Merged, false})
-	walk(Open, false, step{EventQueue, Queued, false}, step{EventDequeue, Open, false}, step{EventQueue, Queued, false}, step{EventMerge, Merged, false})
-	walk(Open, true, step{EventClose, Closed, true}, step{EventReopen, Open, true})
-	walk(Open, false, step{EventClose, Closed, false}, step{EventReopen, Open, false}, step{EventMerge, Merged, false})
+	for i, got := range []string{
+		walk(Open, true, step{EventReady, Open, false}, step{EventDraft, Open, true}, step{EventReady, Open, false}, step{EventMerge, Merged, false}),
+		walk(Open, false, step{EventQueue, Queued, false}, step{EventDequeue, Open, false}, step{EventQueue, Queued, false}, step{EventMerge, Merged, false}),
+		walk(Open, true, step{EventClose, Closed, true}, step{EventReopen, Open, true}),
+		walk(Open, false, step{EventClose, Closed, false}, step{EventReopen, Open, false}, step{EventMerge, Merged, false}),
+	} {
+		if got != "" {
+			t.Errorf("path %d: %s", i, got)
+		}
+	}
 }
 
 func TestTheStateMachineRefusesWhatTheDiagramHasNoEdgeFor(t *testing.T) {
@@ -103,7 +110,7 @@ func TestTheStateMachineRefusesWhatTheDiagramHasNoEdgeFor(t *testing.T) {
 	}
 	for _, c := range cases {
 		s, d, err := Next(c.state, c.draft, c.ev)
-		if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), c.say) || s != c.state || d != c.draft {
+		if !errors.Is(err, ErrConflict) || !strings.Contains(Words(err), c.say) || s != c.state || d != c.draft {
 			t.Errorf("%s %v %s: %s %v %v", c.state, c.draft, c.ev, s, d, err)
 		}
 	}

@@ -6757,6 +6757,506 @@ paths:
         - access.station_item.queued
       x-launchway-safety: change
       x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls:
+    get:
+      tags:
+        - git
+      operationId: gitListPullRequests
+      summary: List pull requests
+      description: A page of the pull requests of a repository, newest number first. The list narrows by state, by author (the id of the principal that opened it), by source and target branch, and by a text that the title holds in any case. A page leaves the descriptions out.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most pull requests a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - number
+        - description: Only pull requests in this state.
+          name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - open
+              - queued
+              - merged
+              - closed
+        - description: Only pull requests opened by this principal.
+          name: author
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+        - description: Only pull requests from this branch.
+          name: source_branch
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+        - description: Only pull requests into this branch.
+          name: target_branch
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+        - description: Only pull requests whose title holds this text, in any case.
+          name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        "200":
+          description: A page of pull requests.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitPullPage'
+              example:
+                items:
+                  - title: Add the retry budget
+                    author: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                    author_kind: person
+                    base: 89abcdef0123456789abcdef0123456789abcdef
+                    body: ""
+                    created_at: "2026-01-02T03:04:05Z"
+                    draft: false
+                    head: 0123456789abcdef0123456789abcdef01234567
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                    merge_base: 89abcdef0123456789abcdef0123456789abcdef
+                    number: 7
+                    revisions: 1
+                    source_branch: retry-budget
+                    state: open
+                    target_branch: main
+                    updated_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - unprocessable
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: number
+        max-limit: 100
+        sorts:
+          - number
+      x-launchway-permission: git.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    post:
+      tags:
+        - git
+      operationId: gitOpenPullRequest
+      summary: Open a pull request
+      description: Opens a pull request that proposes the changes of one branch of the repository for another. The two branches are read now, and the pull request keeps the commits they are at (the first revision). A branch that has nothing the other lacks, and a second pull request between two branches that already have an open one, are refused. The description is kept sealed. The caller is recorded as the author; for an agent, the person it acts for is recorded too. Send an Idempotency-Key to make a retry safe.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitNewPull'
+            example:
+              title: Add the retry budget
+              body: Adds a budget so a retry cannot run forever.
+              source_branch: retry-budget
+              target_branch: main
+      responses:
+        "201":
+          description: The pull request was opened.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitPull'
+              example:
+                title: Add the retry budget
+                author: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                author_kind: person
+                base: 89abcdef0123456789abcdef0123456789abcdef
+                body: Adds a budget so a retry cannot run forever.
+                created_at: "2026-01-02T03:04:05Z"
+                draft: false
+                head: 0123456789abcdef0123456789abcdef01234567
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                merge_base: 89abcdef0123456789abcdef0123456789abcdef
+                number: 7
+                revisions: 1
+                source_branch: retry-budget
+                state: open
+                target_branch: main
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: git.pull_write
+      x-launchway-records:
+        - git.pull_opened
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}:
+    get:
+      tags:
+        - git
+      operationId: gitGetPullRequest
+      summary: Read a pull request
+      description: Returns a pull request of the repository by its number, with its description. The answer carries an ETag, the version to send in If-Match to change it.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - $ref: '#/components/parameters/GitPullNumber'
+      responses:
+        "200":
+          description: The pull request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitPull'
+              example:
+                title: Add the retry budget
+                author: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                author_kind: person
+                base: 89abcdef0123456789abcdef0123456789abcdef
+                body: Adds a budget so a retry cannot run forever.
+                created_at: "2026-01-02T03:04:05Z"
+                draft: false
+                head: 0123456789abcdef0123456789abcdef01234567
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                merge_base: 89abcdef0123456789abcdef0123456789abcdef
+                number: 7
+                revisions: 1
+                source_branch: retry-budget
+                state: open
+                target_branch: main
+                updated_at: "2026-01-02T03:04:05Z"
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: git.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    patch:
+      tags:
+        - git
+      operationId: gitUpdatePullRequest
+      summary: Change a pull request
+      description: Changes the title, the description or the draft mark of an open pull request, when If-Match holds the ETag of the version that was read. Marking a draft ready and putting a pull request back to draft are each an entry of their own. A merged or closed pull request is not changed; a closed one is reopened first.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - $ref: '#/components/parameters/GitPullNumber'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitPullChange'
+            example:
+              title: Add a retry budget
+              draft: false
+      responses:
+        "200":
+          description: The pull request as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitPull'
+              example:
+                title: Add the retry budget
+                author: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                author_kind: person
+                base: 89abcdef0123456789abcdef0123456789abcdef
+                body: Adds a budget so a retry cannot run forever.
+                created_at: "2026-01-02T03:04:05Z"
+                draft: false
+                head: 0123456789abcdef0123456789abcdef01234567
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                merge_base: 89abcdef0123456789abcdef0123456789abcdef
+                number: 7
+                revisions: 1
+                source_branch: retry-budget
+                state: open
+                target_branch: main
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: git.pull_write
+      x-launchway-records:
+        - git.pull_edited
+        - git.pull_ready
+        - git.pull_drafted
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/close:
+    post:
+      tags:
+        - git
+      operationId: gitClosePullRequest
+      summary: Close a pull request
+      description: Closes an open pull request without merging it, when If-Match holds the ETag of the version that was read. A pull request in the merge queue is taken out of it first. A closed pull request can be reopened.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - $ref: '#/components/parameters/GitPullNumber'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+            example: {}
+      responses:
+        "200":
+          description: The pull request as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitPull'
+              example:
+                title: Add the retry budget
+                author: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                author_kind: person
+                base: 89abcdef0123456789abcdef0123456789abcdef
+                body: Adds a budget so a retry cannot run forever.
+                created_at: "2026-01-02T03:04:05Z"
+                draft: false
+                head: 0123456789abcdef0123456789abcdef01234567
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                merge_base: 89abcdef0123456789abcdef0123456789abcdef
+                number: 7
+                revisions: 1
+                source_branch: retry-budget
+                state: closed
+                target_branch: main
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: git.pull_write
+      x-launchway-records:
+        - git.pull_closed
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/reopen:
+    post:
+      tags:
+        - git
+      operationId: gitReopenPullRequest
+      summary: Reopen a pull request
+      description: Reopens a closed pull request, when If-Match holds the ETag of the version that was read. It keeps the revisions it had; the branches are read again by the next push.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - $ref: '#/components/parameters/GitPullNumber'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+            example: {}
+      responses:
+        "200":
+          description: The pull request as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitPull'
+              example:
+                title: Add the retry budget
+                author: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                author_kind: person
+                base: 89abcdef0123456789abcdef0123456789abcdef
+                body: Adds a budget so a retry cannot run forever.
+                created_at: "2026-01-02T03:04:05Z"
+                draft: false
+                head: 0123456789abcdef0123456789abcdef01234567
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                merge_base: 89abcdef0123456789abcdef0123456789abcdef
+                number: 7
+                revisions: 1
+                source_branch: retry-budget
+                state: open
+                target_branch: main
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: git.pull_write
+      x-launchway-records:
+        - git.pull_reopened
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/revisions:
+    get:
+      tags:
+        - git
+      operationId: gitListPullRevisions
+      summary: List the revisions of a pull request
+      description: 'The revisions of a pull request, oldest first: the head and base commits at each push, with whether the push was forced. A force push adds a revision and removes none.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - $ref: '#/components/parameters/GitPullNumber'
+      responses:
+        "200":
+          description: The revisions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitPullRevisions'
+              example:
+                items:
+                  - actor: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                    actor_kind: person
+                    base: 89abcdef0123456789abcdef0123456789abcdef
+                    created_at: "2026-01-02T03:04:05Z"
+                    forced: false
+                    head: 0123456789abcdef0123456789abcdef01234567
+                    seq: 1
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: git.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories/{repository}/refs:
     get:
       tags:
@@ -11524,6 +12024,15 @@ components:
         format: uuid
         maxLength: 36
         pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+    GitPullNumber:
+      description: The number of the pull request in its repository.
+      name: number
+      in: path
+      required: true
+      schema:
+        type: string
+        maxLength: 9
+        pattern: ^[1-9][0-9]{0,8}$
     GitRepositoryID:
       description: The id of the repository in the trash.
       name: repository_id
@@ -14344,6 +14853,37 @@ components:
           type: string
           maxLength: 256
           minLength: 1
+    GitNewPull:
+      description: What a pull request is opened with.
+      required:
+        - title
+        - source_branch
+        - target_branch
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          description: A short title, as a repository name is a label for people to read; it is shown in lists and never held secret.
+          type: string
+          maxLength: 256
+          minLength: 1
+        body:
+          description: The description, in Markdown. It is kept sealed.
+          type: string
+          maxLength: 262144
+        draft:
+          description: Opens it as a draft, which cannot be merged until it is marked ready.
+          type: boolean
+        source_branch:
+          description: The branch with the changes, without refs/heads/.
+          type: string
+          maxLength: 255
+          minLength: 1
+        target_branch:
+          description: The branch the changes are proposed for, without refs/heads/.
+          type: string
+          maxLength: 255
+          minLength: 1
     GitNewRepository:
       description: What a repository is made with.
       required:
@@ -14403,6 +14943,206 @@ components:
         truncated:
           description: True when the patch stops at the bound.
           type: boolean
+    GitPull:
+      description: A pull request.
+      required:
+        - id
+        - number
+        - title
+        - body
+        - state
+        - draft
+        - source_branch
+        - target_branch
+        - head
+        - base
+        - merge_base
+        - author
+        - author_kind
+        - revisions
+        - created_at
+        - updated_at
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          description: The title.
+          type: string
+          maxLength: 256
+        author:
+          description: The id of the principal that opened it.
+          type: string
+          format: uuid
+          maxLength: 36
+        author_kind:
+          description: The kind of principal that opened it; agent marks a pull request an agent wrote.
+          type: string
+          maxLength: 32
+        base:
+          description: The commit at the tip of the target branch, at its latest revision.
+          type: string
+          maxLength: 64
+        body:
+          description: The description, empty in a list.
+          type: string
+          maxLength: 262144
+        closed_at:
+          description: When it was closed.
+          type: string
+          format: date-time
+        created_at:
+          description: When it was opened.
+          type: string
+          format: date-time
+        draft:
+          description: Whether it is a draft.
+          type: boolean
+        head:
+          description: The commit at the tip of the source branch, at its latest revision.
+          type: string
+          maxLength: 64
+        id:
+          description: The id.
+          type: string
+          format: uuid
+          maxLength: 36
+        merge_base:
+          description: The commit the two branches have in common.
+          type: string
+          maxLength: 64
+        merge_commit:
+          description: The commit a merge made, empty until merged.
+          type: string
+          maxLength: 64
+        merge_method:
+          description: How it was merged.
+          type: string
+          maxLength: 16
+        merged_at:
+          description: When it was merged.
+          type: string
+          format: date-time
+        number:
+          description: Its number in the repository.
+          type: integer
+        on_behalf_of:
+          description: For an agent, the id of the person it acts for.
+          type: string
+          format: uuid
+          maxLength: 36
+        reverts:
+          description: The number of the pull request this one reverts.
+          type: integer
+        revisions:
+          description: How many revisions it has.
+          type: integer
+        source_branch:
+          description: The branch with the changes.
+          type: string
+          maxLength: 255
+        state:
+          description: Where the pull request is in its life.
+          type: string
+          enum:
+            - open
+            - queued
+            - merged
+            - closed
+        target_branch:
+          description: The branch the changes are proposed for.
+          type: string
+          maxLength: 255
+        updated_at:
+          description: When it last changed.
+          type: string
+          format: date-time
+    GitPullChange:
+      description: The changes to make; a field left out is not changed.
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          description: The new title.
+          type: string
+          maxLength: 256
+          minLength: 1
+        body:
+          description: The new description.
+          type: string
+          maxLength: 262144
+        draft:
+          description: True puts it back to draft, false marks it ready for review.
+          type: boolean
+    GitPullPage:
+      description: A page of pull requests.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The items of the page.
+          type: array
+          items:
+            $ref: '#/components/schemas/GitPull'
+          maxItems: 100
+        next_cursor:
+          description: The cursor of the next page, absent on the last.
+          type: string
+          maxLength: 512
+    GitPullRevision:
+      description: The head and base of a pull request at one push.
+      required:
+        - seq
+        - head
+        - base
+        - forced
+        - actor_kind
+        - actor
+        - created_at
+      type: object
+      additionalProperties: false
+      properties:
+        actor:
+          description: The id of the principal that pushed.
+          type: string
+          format: uuid
+          maxLength: 36
+        actor_kind:
+          description: The kind of principal that pushed.
+          type: string
+          maxLength: 32
+        base:
+          description: The commit at the tip of the target branch.
+          type: string
+          maxLength: 64
+        created_at:
+          description: When it was opened.
+          type: string
+          format: date-time
+        forced:
+          description: The new head did not contain the old one.
+          type: boolean
+        head:
+          description: The commit at the tip of the source branch.
+          type: string
+          maxLength: 64
+        seq:
+          description: The number of the revision, from 1.
+          type: integer
+    GitPullRevisions:
+      description: The revisions of a pull request.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The items of the page.
+          type: array
+          items:
+            $ref: '#/components/schemas/GitPullRevision'
+          maxItems: 1000
     GitPurge:
       description: The confirmation of a removal for good.
       required:
@@ -17848,6 +18588,13 @@ x-launchway-permissions:
       - owner
   git.create:
     description: Lets a member make a repository in the Organization.
+    held: organization
+    roles:
+      - developer
+      - maintainer
+      - owner
+  git.pull_write:
+    description: Lets a member open pull requests in the Organization's repositories, and change, close and reopen them.
     held: organization
     roles:
       - developer

@@ -34,8 +34,24 @@ const (
 // ErrInvalid is a file or pattern that is not valid.
 var ErrInvalid = errors.New("invalid owners file")
 
+// problems is the error of a file that is not valid: ErrInvalid and the plain words that say what is wrong.
+type problems struct{ words string }
+
+func (p *problems) Error() string { return ErrInvalid.Error() + ": " + p.words }
+
+// Unwrap gives ErrInvalid.
+func (*problems) Unwrap() error { return ErrInvalid }
+
+// Words are the plain words of an error of this package, or "" for another error.
+func Words(err error) string {
+	if p := (*problems)(nil); errors.As(err, &p) {
+		return p.words
+	}
+	return ""
+}
+
 func invalid(format string, a ...any) error {
-	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
+	return &problems{words: fmt.Sprintf(format, a...)}
 }
 
 // Rule is one line of the owners file: a path pattern and who owns what it matches. A pattern with no owners makes what it
@@ -60,22 +76,25 @@ type Doc struct {
 }
 
 // validPattern checks a path pattern: docs/, *.go, /cmd/**, src/*/gen.
-func validPattern(p string) error {
+// say is the plain words of a problem with a line of the file.
+func say(format string, a ...any) string { return fmt.Sprintf(format, a...) }
+
+func validPattern(p string) string {
 	switch {
 	case p == "":
-		return invalid("a path pattern is empty")
+		return say("a path pattern is empty")
 	case len(p) > maxPattern:
-		return invalid("the pattern %q is longer than %d characters", p[:40]+"...", maxPattern)
+		return say("the pattern %q is longer than %d characters", p[:40]+"...", maxPattern)
 	case strings.HasPrefix(p, "!"):
-		return invalid("%q: patterns cannot be negated; list the files that are owned, and end the list with a pattern with no owners to make files unowned again", p)
+		return say("%q: patterns cannot be negated; list the files that are owned, and end the list with a pattern with no owners to make files unowned again", p)
 	case strings.ContainsAny(p, "[]{}\\ \t\x00\n\r"):
-		return invalid("%q: patterns use only names, * (within a name), ** (any folders), ? and a trailing / for a folder", p)
+		return say("%q: patterns use only names, * (within a name), ** (any folders), ? and a trailing / for a folder", p)
 	case p == ".." || strings.Contains(p, "../") || strings.HasSuffix(p, "/.."):
-		return invalid("%q: a pattern cannot leave the repository with ..", p)
+		return say("%q: a pattern cannot leave the repository with ..", p)
 	case strings.Contains(p, "***"):
-		return invalid("%q: use ** for any folders and * for part of a name", p)
+		return say("%q: use ** for any folders and * for part of a name", p)
 	}
-	return nil
+	return ""
 }
 
 // compile turns a path pattern into a matcher: a pattern with no / in it (but a trailing one) matches at any depth; one with
@@ -121,24 +140,24 @@ func compile(p string) (*regexp.Regexp, error) {
 
 // MatchPath reports whether a path pattern of the owners file (or of a branch rule's paths) covers a file.
 func MatchPath(pattern, file string) bool {
-	if validPattern(pattern) != nil {
+	if validPattern(pattern) != "" {
 		return false
 	}
 	re, err := compile(pattern)
 	return err == nil && re.MatchString(file)
 }
 
-func validOwner(tok string) error {
+func validOwner(tok string) string {
 	name := strings.TrimPrefix(strings.TrimPrefix(tok, "@"), GroupPrefix)
 	switch {
 	case !strings.HasPrefix(tok, "@"):
-		return fmt.Errorf("%q is not an owner: write a person as @name and a group as @group:name", tok)
+		return say("%q is not an owner: write a person as @name and a group as @group:name", tok)
 	case name == "" || len(name) > maxName:
-		return fmt.Errorf("%q has no name after the @", tok)
+		return say("%q has no name after the @", tok)
 	case strings.ContainsAny(name, " \t,;:/\\<>\"'`\x00"):
-		return fmt.Errorf("%q is not a valid name: use letters, digits, dashes, underscores and dots", tok)
+		return say("%q is not a valid name: use letters, digits, dashes, underscores and dots", tok)
 	}
-	return nil
+	return ""
 }
 
 // Parse reads an owners file. It never fails: what is wrong is listed in Problems with its line, and the lines that are right
@@ -163,8 +182,8 @@ func Parse(text string) Doc {
 		}
 		fields := strings.Fields(line)
 		pat, who := fields[0], fields[1:]
-		if err := validPattern(pat); err != nil {
-			doc.Problems = append(doc.Problems, Problem{n, strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")})
+		if msg := validPattern(pat); msg != "" {
+			doc.Problems = append(doc.Problems, Problem{n, msg})
 			continue
 		}
 		re, err := compile(pat)
@@ -178,8 +197,8 @@ func Parse(text string) Doc {
 		}
 		owners, bad := []string{}, false
 		for _, w := range who {
-			if err := validOwner(w); err != nil {
-				doc.Problems = append(doc.Problems, Problem{n, err.Error()})
+			if msg := validOwner(w); msg != "" {
+				doc.Problems = append(doc.Problems, Problem{n, msg})
 				bad = true
 			} else if o := strings.TrimPrefix(w, "@"); !slices.Contains(owners, o) {
 				owners = append(owners, o)

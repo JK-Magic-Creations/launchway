@@ -20,11 +20,11 @@ const (
 )
 
 // States is the set in a fixed order.
-var States = []State{Open, Queued, Merged, Closed}
+func States() []State { return []State{Open, Queued, Merged, Closed} }
 
 // Valid says the state is one of the four.
 func (s State) Valid() bool {
-	for _, k := range States {
+	for _, k := range States() {
 		if s == k {
 			return true
 		}
@@ -116,12 +116,35 @@ var (
 	ErrConflict = errors.New("pull request conflict")
 )
 
+// Refused is an error of the rules: its kind (ErrInvalid, ErrConflict) and the plain words that say what is wrong, which are what the
+// API shows. The kind is what a caller tests with errors.Is; the words are read with Words.
+type Refused struct {
+	Kind  error
+	Words string
+}
+
+func (r *Refused) Error() string { return r.Kind.Error() + ": " + r.Words }
+
+// Unwrap gives the kind.
+func (r *Refused) Unwrap() error { return r.Kind }
+
+// Words are the plain words of a refusal of the rules, or "" for an error that is not one.
+func Words(err error) string {
+	if r := (*Refused)(nil); errors.As(err, &r) {
+		return r.Words
+	}
+	return ""
+}
+
+// Invalid is a refusal of kind ErrInvalid in plain words, for the module's own checks.
+func Invalid(format string, a ...any) error { return invalid(format, a...) }
+
 func invalid(format string, a ...any) error {
-	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
+	return &Refused{Kind: ErrInvalid, Words: fmt.Sprintf(format, a...)}
 }
 
 func conflict(format string, a ...any) error {
-	return fmt.Errorf("%w: %s", ErrConflict, fmt.Sprintf(format, a...))
+	return &Refused{Kind: ErrConflict, Words: fmt.Sprintf(format, a...)}
 }
 
 // Refuse is an error that stops a change with a reason a person can act on.

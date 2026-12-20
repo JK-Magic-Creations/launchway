@@ -62,7 +62,7 @@ func TestProblemsAreSaidPlainlyWithTheirLine(t *testing.T) {
 		t.Errorf("the good line counts: %+v", doc.Rules)
 	}
 	err := doc.Valid()
-	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "line 2") || !strings.Contains(err.Error(), "and ") || !strings.Contains(err.Error(), File) {
+	if !errors.Is(err, ErrInvalid) || !strings.Contains(Words(err), "line 2") || !strings.Contains(Words(err), "and ") || !strings.Contains(Words(err), File) {
 		t.Errorf("Valid: %v", err)
 	}
 }
@@ -74,14 +74,14 @@ func TestAFileOverTheLimitAndAnEmptyFileAreJudgedWhole(t *testing.T) {
 	if err := Parse("").Valid(); err != nil {
 		t.Errorf("an empty file is valid: %v", err)
 	}
-	if err := Parse(strings.Repeat("a", maxBytes+1)).Valid(); err == nil || strings.Contains(err.Error(), "line 0") {
+	if err := Parse(strings.Repeat("a", maxBytes+1)).Valid(); err == nil || strings.Contains(Words(err), "line 0") {
 		t.Errorf("a whole-file problem names no line: %v", err)
 	}
 }
 
 func TestPatternsAreRefusedWhenTheyCannotBeHeld(t *testing.T) {
 	for _, p := range []string{"", "a b", "a{b}", "a***", "src/..", ".."} {
-		if validPattern(p) == nil {
+		if validPattern(p) == "" {
 			t.Errorf("%q was taken", p)
 		}
 	}
