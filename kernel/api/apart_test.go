@@ -24,7 +24,7 @@ func TestAnEntryRecordedApartIsWrittenInTheSystemsNameInATransactionOfItsOwn(t *
 	}
 	record := api.RecordApart(cell, mem)
 	e := entry.Entry{Kind: "apart.noted", Target: entry.Ref{Kind: "apart.thing", ID: uuid.New()}, Outcome: entry.Failed}
-	if err := record(context.WithoutCancel(t.Context()), scope.Organization().ID(), "apart.note", e); err != nil {
+	if err := record(t.Context(), scope.Organization().ID(), "apart.note", e); err != nil {
 		t.Fatal(err)
 	}
 	rows := mem.Entries()

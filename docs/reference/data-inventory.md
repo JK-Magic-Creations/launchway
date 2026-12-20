@@ -767,7 +767,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.project_hook_marks` | `is_done` | operational | clear | - | - | - |
 | `kernel.project_hook_marks` | `updated_at` | operational | clear | - | - | - |
 | `kernel.project_hook_marks` | `began_at` | operational | clear | - | - | when the catch-up of the module began: the second look reads the Projects made since |
-| `kernel.project_hook_marks` | `is_settled` | operational | clear | - | - | the second look at the Projects made since the catch-up began is done |
+| `kernel.project_hook_marks` | `settled_at` | operational | clear | - | - | when the second look at the Projects made since the catch-up began was done |
 | `kernel.project_settings` | `org_id` | operational | clear | - | - | - |
 | `kernel.project_settings` | `id` | operational | clear | - | - | - |
 | `kernel.project_settings` | `max_depth` | operational | clear | - | - | - |
