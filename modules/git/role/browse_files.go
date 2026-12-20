@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -366,6 +367,28 @@ func (c *lastCache) put(k lastKey, v lastVal) {
 		c.bytes -= c.m[old].size()
 		delete(c.m, old)
 	}
+}
+
+// forgetRepo drops what is known of a repository: the commits found reached by a ref and the last commits of its directories. A push
+// can move or remove any ref, so what a ref reached a moment ago may be reached no longer, and a commit scrubbed out of every ref must not
+// stay readable by its id for the minute the answer was kept.
+func (c *lastCache) forgetRepo(repo string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.rorder = slices.DeleteFunc(c.rorder, func(k lastKey) bool { return k.repo == repo })
+	for k := range c.reached {
+		if k.repo == repo {
+			delete(c.reached, k)
+		}
+	}
+	c.order = slices.DeleteFunc(c.order, func(k lastKey) bool {
+		if k.repo != repo {
+			return false
+		}
+		c.bytes -= c.m[k].size()
+		delete(c.m, k)
+		return true
+	})
 }
 
 // reachedAt says a commit was found reached by a ref within the last reachedFor.

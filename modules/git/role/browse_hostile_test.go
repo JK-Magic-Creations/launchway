@@ -249,3 +249,49 @@ func TestACraftedAuthorTimeIsNoErrorInBlame(t *testing.T) {
 		t.Errorf("the answer cannot be written: %v", err)
 	}
 }
+
+// A commit that was reached by a ref a moment ago, and that a push then scrubbed out of every ref, is not readable by its id after that
+// push: what the reads remember of a repository is dropped when a push to it ends.
+func TestAPushThatScrubsACommitMakesItUnreadableByItsIDAtOnce(t *testing.T) {
+	h := newHarness(t)
+	org, repo := newID(t), newID(t)
+	h.repository(org, repo, "main", policy{writers: people("alice")})
+	alice := h.client("alice")
+	work := alice.workdir(h.url(org, repo))
+	alice.commit(work, "a", "one", "one")
+	alice.must(work, "push", "--quiet", "origin", "main")
+	alice.must(work, "checkout", "--quiet", "-b", "secret")
+	secret := alice.commit(work, "key", "hunter2", "a secret")
+	alice.must(work, "push", "--quiet", "origin", "secret")
+	caller := gitview.Caller{Key: "ann", Organization: org, Repository: repo}
+	if _, err := h.srv.Commit(t.Context(), caller, secret); err != nil {
+		t.Fatalf("a commit of a branch: %v", err)
+	}
+	alice.must(work, "push", "--quiet", "origin", ":secret")
+	if _, err := h.srv.Commit(t.Context(), caller, secret); !errors.Is(err, gitview.ErrNotFound) {
+		t.Errorf("a commit the last push scrubbed out of every ref: %v, want not found", err)
+	}
+}
+
+func TestForgettingARepositoryDropsOnlyItsOwnEntries(t *testing.T) {
+	c := newLastCache()
+	now := time.Now()
+	a, b := lastKey{repo: "a", commit: "1"}, lastKey{repo: "b", commit: "1"}
+	for _, k := range []lastKey{a, b} {
+		c.reachedPut(k, now)
+		c.put(k, lastVal{found: map[string]gitview.CommitSummary{"x": {ID: "1"}}})
+	}
+	c.forgetRepo("a")
+	if c.reachedAt(a, now) {
+		t.Error("a forgotten repository's commit is still known to be reached")
+	}
+	if _, ok := c.get(a); ok {
+		t.Error("a forgotten repository's last commits are still kept")
+	}
+	if !c.reachedAt(b, now) {
+		t.Error("another repository's entry was dropped")
+	}
+	if _, ok := c.get(b); !ok || c.bytes != (lastVal{found: map[string]gitview.CommitSummary{"x": {ID: "1"}}}).size() {
+		t.Errorf("another repository's last commits, or the bytes held: %v", c.bytes)
+	}
+}

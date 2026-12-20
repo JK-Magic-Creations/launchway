@@ -499,12 +499,25 @@ func (s *Server) Commits(ctx context.Context, c gitview.Caller, q gitview.Commit
 
 // fits refuses an answer that is larger than the bound once written as JSON.
 func fits(v any, maxBytes int64) error {
-	b, err := json.Marshal(v)
-	if err != nil {
+	// The answer is encoded into a writer that only counts and that ends the encoding at the bound, so the check never holds the answer
+	// a second time in memory, and a huge one costs no more than the bound.
+	w := &countWriter{max: maxBytes}
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		if errors.Is(err, errCut) {
+			return gitview.ErrTooLarge
+		}
 		return err
 	}
-	if int64(len(b)) > maxBytes {
-		return gitview.ErrTooLarge
-	}
 	return nil
+}
+
+// countWriter counts what is written to it and fails with errCut once it is more than max.
+type countWriter struct{ n, max int64 }
+
+func (w *countWriter) Write(p []byte) (int, error) {
+	w.n += int64(len(p))
+	if w.n > w.max {
+		return 0, errCut
+	}
+	return len(p), nil
 }
