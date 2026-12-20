@@ -140,12 +140,19 @@ The `launchway` program makes one command of each operation a bearer token can r
 
 | Command | Operation | What it does | Permission |
 |---|---|---|---|
+| `git compare <repository>` | `gitCompare` | Compare two refs | `git.read` |
 | `git create-repository` | `gitCreateRepository` | Make a repository | `git.create` |
 | `git delete-repository <repository>` | `gitDeleteRepository` | Move a repository to the trash | `git.admin` |
+| `git get-blame <repository>` | `gitGetBlame` | Blame a file | `git.read` |
+| `git get-blob <repository>` | `gitGetBlob` | Read a file of a repository | `git.read` |
+| `git get-commit <repository> <commit>` | `gitGetCommit` | Read a commit | `git.read` |
 | `git get-repository <repository>` | `gitGetRepository` | Read a repository | `git.read` |
+| `git list-commits <repository>` | `gitListCommits` | List the commits of a ref | `git.read` |
+| `git list-refs <repository>` | `gitListRefs` | List the branches or tags of a repository | `git.read` |
 | `git list-repositories` | `gitListRepositories` | List the repositories of an Organization | `git.read` |
 | `git list-servers` | `gitListServers` | List the Git servers | `git.read` |
 | `git list-trash` | `gitListTrash` | List the trash of repositories | `git.admin` |
+| `git list-tree <repository>` | `gitListTree` | List a directory of a repository | `git.read` |
 | `git register-server` | `gitRegisterServer` | Register a Git server | `git.servers` |
 | `git release-old-name <repository>` | `gitReleaseOldName` | Release an old name of a repository | `git.admin` |
 | `git restore-repository <repository-id>` | `gitRestoreRepository` | Restore a repository from the trash | `git.admin` |
