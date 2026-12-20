@@ -270,6 +270,16 @@ func TestAModuleReadsOnlyItsOwnKindsAndTheKindsOfItsNeeds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A door is its module's: notes' door in docs' unit does not read what notes' needs allow.
+	err = w.read("docs", w.a, func(ctx context.Context, u *work.Unit, _ *graph.Units) error {
+		if _, err := w.doors["notes"].NodeIn(ctx, u, release, nil); !errors.Is(err, graph.ErrNotYourKind) {
+			t.Errorf("notes' door in docs' unit reads a release: %v", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	err = w.read("notes", w.a, func(ctx context.Context, u *work.Unit, d *graph.Units) error {
 		q := graph.NeighborQuery{Of: image("sha256:aa"), Kind: "notes.shipped_in", Direction: graph.Out}
 		if p, err := d.NeighborsIn(ctx, u, q); err != nil || len(p.Items) != 1 {
