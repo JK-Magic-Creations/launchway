@@ -50,7 +50,7 @@ var flightRoles = roles{byCaller: map[uuid.UUID][]string{
 
 func newFlightServer(t *testing.T) *flightServer {
 	t.Helper()
-	set, err := module.Load(pipelines.Module{})
+	set, err := module.Load(pipelines.Module{}, identityStub{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -37,8 +38,16 @@ func (Module) Manifest() module.Manifest {
 		Migrations: &module.Migrations{FS: migrations},
 		Contract:   contractYAML,
 		Records:    append(kinds(), flightKinds()...),
+		Jobs: []module.JobKind{
+			{Kind: JobPlanLost, Explain: "Fails a Flight as lost, once the queue has lost the item that read its definition: the Flight ends failed with the cause station_lost."},
+			{Kind: JobStepLost, Explain: "Fails a step attempt as lost, once the queue has lost the item that ran it: the attempt ends failed with the cause station_lost and the Flight goes on from there."},
+		},
 		Items: []module.ItemKind{{
 			Kind: KindPlanItem, Explain: "Reading the definition of a Flight at its ref: a Station of the pipeline's pool reads the file and reports what it found to the module's own route, which finishes the item.",
+			OnLost: JobPlanLost,
+		}, {
+			Kind: KindStepItem, Explain: "Running one attempt of a step of a Flight: a Station of the pipeline's pool runs it and reports the result to the module's own route, which finishes the item.",
+			OnLost: JobStepLost,
 		}},
 		Settings: append([]module.Setting{{
 			Name: SettingMaxPipelines, Explain: "How many pipelines an Organization may hold: live, archived and in the trash alike, until each is removed for good.",
@@ -54,6 +63,12 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 	h := &handlers{Records: records, Flights: NewFlights(records, kit.Stations())}
 	r := kit.API()
 	return errors.Join(
+		kit.Job(JobPlanLost, PlanLost, jobs.KindOptions{}),
+		kit.Job(JobStepLost, h.StepLost, jobs.KindOptions{}),
+		api.HandleOrg(r, "pipelinesHeldPlan", h.heldPlan),
+		api.HandleOrg(r, "pipelinesFinishPlan", h.finishPlan),
+		api.HandleOrg(r, "pipelinesHeldStep", h.heldStep),
+		api.HandleOrg(r, "pipelinesFinishStep", h.finishStep),
 		api.HandleOrg(r, "pipelinesListPipelines", h.listPipelines),
 		api.HandleOrg(r, "pipelinesCreatePipeline", h.createPipeline),
 		api.HandleOrg(r, "pipelinesGetPipeline", h.getPipeline),

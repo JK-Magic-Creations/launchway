@@ -1,0 +1,274 @@
+package pipelines
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
+)
+
+// Step work: a Station that holds a step item reads exactly what to run, and reports how it ended. The server records the attempt and
+// goes on with the graph in the same unit of work, under the row lock of the Flight, so two results at once advance the Flight once.
+
+// KindStepQueued is the entry of a step attempt queued for a Station.
+const KindStepQueued entry.Kind = "pipelines.step_queued"
+
+// KindStepStarted is the entry of a step attempt a Station took to run, once.
+const KindStepStarted entry.Kind = "pipelines.step_started"
+
+// The codes a Station reports for a step: CodeStepOk when it ran to a success, else why it did not.
+const (
+	CodeStepOk       = "ok"
+	CodeScriptExit   = "script_exit"
+	CodeTimeout      = "timeout"
+	CodeCouldNotRun  = "could_not_run"
+	CodeRefused      = "refused"
+	CodeSecretAbsent = "secret_unavailable"
+	CodeOther        = "other"
+)
+
+// digestPattern is an image digest as a registry names it.
+var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+// StepWork is what a Station is told of a step item it holds: everything to run, and nothing it must resolve beyond the references.
+type StepWork struct {
+	FlightID       uuid.UUID
+	Step           string
+	Attempt        int
+	RepositoryURL  string
+	Credential     *keys.SecretRef
+	Commit         string
+	Checkout       definition.Checkout
+	Image          definition.Image
+	Run            string
+	Env            map[string]string
+	Secrets        map[string]keys.SecretRef
+	TimeoutSeconds int
+	Artifacts      []definition.Artifact
+}
+
+// StepResult is what a Station reports of a step item.
+type StepResult struct {
+	Fence       int64
+	Outcome     string
+	Code        string
+	ExitCode    *int
+	ImageDigest string
+}
+
+func (r StepResult) check() error {
+	switch r.Outcome {
+	case stations.OutcomeSucceeded:
+		if r.Code != CodeStepOk || !digestPattern.MatchString(r.ImageDigest) || (r.ExitCode != nil && *r.ExitCode != 0) {
+			return refuse(ErrInvalid, "a step that succeeded has the code ok, the digest of the image it ran in and no exit code but zero")
+		}
+	case stations.OutcomeFailed:
+		switch r.Code {
+		case CodeScriptExit, CodeTimeout, CodeCouldNotRun, CodeRefused, CodeSecretAbsent, CodeOther:
+		default:
+			return refuse(ErrInvalid, "the code of a step that failed is script_exit, timeout, could_not_run, refused, secret_unavailable or other")
+		}
+		if r.ImageDigest != "" && !digestPattern.MatchString(r.ImageDigest) {
+			return refuse(ErrInvalid, "the digest of an image is sha256: and 64 hexadecimal digits")
+		}
+		if r.ExitCode != nil && (*r.ExitCode < 0 || *r.ExitCode > 255) {
+			return refuse(ErrInvalid, "an exit code is from 0 to 255")
+		}
+	default:
+		return refuse(ErrInvalid, "the outcome is succeeded or failed")
+	}
+	return nil
+}
+
+// stepOf reads the item a Station names as a step item and the attempt, the Flight and the definition it is for.
+type stepOf struct {
+	attempt pipelinesdb.PipelinesStepAttempt
+	flight  pipelinesdb.PipelinesFlight
+	def     *definition.Definition
+	pipe    pipelinesdb.PipelinesPipeline
+}
+
+// heldBy says whether the attempt is the one this item stands for and the Station took it to run: only the Station that read the step
+// reports it.
+func (s stepOf) heldBy(item, station uuid.UUID) bool {
+	return s.attempt.ItemID != nil && *s.attempt.ItemID == item && s.attempt.StationID != nil && *s.attempt.StationID == station
+}
+
+// readable says whether the attempt is the one this item stands for and nobody has read it: a step runs once, so an attempt that is
+// running is not read again, by another Station or by the one that took it.
+func (s stepOf) readable(item uuid.UUID) bool {
+	return s.attempt.ItemID != nil && *s.attempt.ItemID == item && s.attempt.StationID == nil && flight.StepStatus(s.attempt.Status) == flight.StepQueued
+}
+
+func loadStep(ctx context.Context, u *work.Unit, subject uuid.UUID) (stepOf, error) {
+	db := pipelinesdb.New(u.Tx())
+	var s stepOf
+	first, err := db.GetStepAttempt(ctx, pipelinesdb.GetStepAttemptParams{OrgID: u.Organization(), ID: subject})
+	if err != nil {
+		return s, notFound(err)
+	}
+	if s.flight, err = db.LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: first.FlightID}); err != nil {
+		return s, notFound(err)
+	}
+	// The attempt is read again under the Flight's lock: what a unit that held the lock before this one changed is seen.
+	if s.attempt, err = db.GetStepAttempt(ctx, pipelinesdb.GetStepAttemptParams{OrgID: u.Organization(), ID: subject}); err != nil {
+		return s, notFound(err)
+	}
+	if s.flight.DefinitionID == nil {
+		return s, ErrNoFlight
+	}
+	row, err := db.GetDefinition(ctx, pipelinesdb.GetDefinitionParams{OrgID: u.Organization(), ID: *s.flight.DefinitionID})
+	if err != nil {
+		return s, fmt.Errorf("the definition of a Flight: %w", err)
+	}
+	if s.def, err = definition.Decode(row.Body); err != nil {
+		return s, fmt.Errorf("the definition of a Flight: %w", err)
+	}
+	if s.pipe, err = db.GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: s.flight.PipelineID}); err != nil {
+		return s, notFound(err)
+	}
+	return s, nil
+}
+
+// HeldStep is a Station's read of a step item it holds under the fence. The read moves the attempt to running, records the Station
+// that took it, marks the item begun (so it is not handed back) and starts the Flight. A step runs once: a read of an attempt that is
+// running is refused, by another Station and by the one that took it. An attempt that ended (a cancel reached it) is refused, as is
+// an item of another kind.
+func (f *Flights) HeldStep(ctx context.Context, u *work.Unit, item uuid.UUID, fence int64) (StepWork, error) {
+	held, err := f.units.HeldIn(ctx, u, u.Actor().Ref, item, fence)
+	if err != nil {
+		return StepWork{}, err
+	}
+	if held.Kind != KindStepItem {
+		return StepWork{}, ErrNotHeld
+	}
+	s, err := loadStep(ctx, u, held.Subject)
+	if err != nil {
+		return StepWork{}, err
+	}
+	if flight.Status(s.flight.Status).Final() || !s.readable(item) {
+		return StepWork{}, ErrNotHeld
+	}
+	if err = f.units.BeginIn(ctx, u, u.Actor().Ref, item, fence); errors.Is(err, stations.ErrBegun) {
+		return StepWork{}, ErrNotHeld
+	} else if err != nil {
+		return StepWork{}, err
+	}
+	db := pipelinesdb.New(u.Tx())
+	station := u.Actor().Ref
+	if _, err = db.StartStepAttempt(ctx, pipelinesdb.StartStepAttemptParams{OrgID: u.Organization(), ID: s.attempt.ID, StationID: &station}); tenancy.IsNoRows(err) {
+		return StepWork{}, ErrNotHeld
+	} else if err != nil {
+		return StepWork{}, err
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindStepStarted, Target: flightTarget(s.flight.ID), Facts: map[string]any{
+		"flight": s.flight.ID, "step": s.attempt.Step, "attempt": int64(s.attempt.Attempt), "station": station,
+	}}); err != nil {
+		return StepWork{}, err
+	}
+	if _, err = db.StartFlight(ctx, pipelinesdb.StartFlightParams{OrgID: u.Organization(), ID: s.flight.ID}); err != nil && !tenancy.IsNoRows(err) {
+		return StepWork{}, err
+	}
+	return stepWorkOf(s)
+}
+
+func stepWorkOf(s stepOf) (StepWork, error) {
+	var step *definition.Step
+	for i := range s.def.Steps {
+		if s.def.Steps[i].Name == s.attempt.Step {
+			step = &s.def.Steps[i]
+		}
+	}
+	if step == nil {
+		return StepWork{}, fmt.Errorf("the step %q is not in the definition of its Flight", s.attempt.Step)
+	}
+	out := StepWork{
+		FlightID: s.flight.ID, Step: step.Name, Attempt: int(s.attempt.Attempt), RepositoryURL: s.pipe.RepositoryUrl, Commit: deref(s.flight.Revision),
+		Checkout: s.def.Checkout, Image: step.Image, Run: step.Run, Env: step.Env, Secrets: step.Secrets, TimeoutSeconds: step.TimeoutSeconds, Artifacts: step.Artifacts,
+	}
+	if s.pipe.CredentialStore != nil && s.pipe.CredentialKey != nil {
+		ref := keys.SecretRef{Store: *s.pipe.CredentialStore, Key: *s.pipe.CredentialKey, Field: deref(s.pipe.CredentialField)}
+		out.Credential = &ref
+	}
+	return out, nil
+}
+
+// FinishStep is a Station's report of a step item it holds. In one unit it finishes the item, ends the attempt with the digest, the
+// exit code and the cause, records it, and goes on with the graph under the Flight's row lock. The same report again answers replayed.
+// A report for an attempt that ended already (a cancel reached it first) finishes the item and changes nothing else.
+func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, in StepResult) (replayed bool, err error) {
+	if err = in.check(); err != nil {
+		return false, err
+	}
+	st, err := f.units.StateIn(ctx, u, item)
+	if err != nil {
+		return false, err
+	}
+	if st.Kind != KindStepItem {
+		return false, ErrNotHeld
+	}
+	done, err := f.units.FinishIn(ctx, u, u.Actor().Ref, item, in.Fence, in.Outcome, in.Code)
+	if err != nil || done.Replayed {
+		return done.Replayed, err
+	}
+	s, err := loadStep(ctx, u, st.Subject)
+	if err != nil {
+		return false, err
+	}
+	// A failure may come before the read (the Station could not start the step); a success only from the Station that read it.
+	if !s.heldBy(item, u.Actor().Ref) && (in.Outcome != stations.OutcomeFailed || !s.readable(item)) {
+		return false, ErrNotHeld
+	}
+	params := finishParams(u.Organization(), s.attempt.ID, in)
+	if _, err = pipelinesdb.New(u.Tx()).FinishStepAttempt(ctx, params); err != nil {
+		if tenancy.IsNoRows(err) && flight.StepStatus(s.attempt.Status).Final() {
+			return false, nil // it had ended: a cancel reached it first
+		}
+		if tenancy.IsNoRows(err) {
+			return false, refuse(ErrNotHeld, "a step that was never read cannot have succeeded")
+		}
+		return false, err
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindStepFinished, Target: flightTarget(s.flight.ID), Facts: stepFinishedFacts(s, in, params.Status)}); err != nil {
+		return false, err
+	}
+	return false, f.advance(ctx, u, s.flight, s.pipe.PoolID, s.def, s.attempt.Step)
+}
+
+// finishParams is how a Station's report ends the attempt: the status the outcome gives, the cause when it failed, the digest and the exit code.
+func finishParams(org, attempt uuid.UUID, in StepResult) pipelinesdb.FinishStepAttemptParams {
+	params := pipelinesdb.FinishStepAttemptParams{OrgID: org, ID: attempt, Status: string(flight.StepSucceeded)}
+	if in.Outcome == stations.OutcomeFailed {
+		params.Status = string(flight.StepFailed)
+		params.Cause = &in.Code
+	}
+	if in.ImageDigest != "" {
+		params.ImageReference = &in.ImageDigest
+	}
+	if in.ExitCode != nil {
+		params.ExitCode.Int32, params.ExitCode.Valid = clampInt32(int64(*in.ExitCode)), true
+	}
+	return params
+}
+
+func stepFinishedFacts(s stepOf, in StepResult, status string) map[string]any {
+	facts := map[string]any{"flight": s.flight.ID, "step": s.attempt.Step, "attempt": int64(s.attempt.Attempt), "status": status, "cause": "", "image_digest": in.ImageDigest}
+	if status == string(flight.StepFailed) {
+		facts["cause"] = in.Code
+	}
+	if in.ExitCode != nil {
+		facts["exit_code"] = int64(*in.ExitCode)
+	}
+	return facts
+}
