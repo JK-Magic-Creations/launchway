@@ -66,16 +66,21 @@ type FlightPage struct {
 
 // StepBody is one attempt of one step as the API shows it.
 type StepBody struct {
-	ID          string     `json:"id"`
-	Step        string     `json:"step"`
-	Attempt     int        `json:"attempt"`
-	Status      string     `json:"status"`
-	Needs       []string   `json:"needs"`
-	ImageDigest string     `json:"image_digest,omitempty"`
-	ExitCode    *int       `json:"exit_code,omitempty"`
-	Cause       string     `json:"cause,omitempty"`
-	SkipKind    string     `json:"skip_kind,omitempty"`
-	StationID   string     `json:"station_id,omitempty"`
+	ID          string   `json:"id"`
+	Step        string   `json:"step"`
+	Attempt     int      `json:"attempt"`
+	Status      string   `json:"status"`
+	Needs       []string `json:"needs"`
+	ImageDigest string   `json:"image_digest,omitempty"`
+	ExitCode    *int     `json:"exit_code,omitempty"`
+	Cause       string   `json:"cause,omitempty"`
+	SkipKind    string   `json:"skip_kind,omitempty"`
+	StationID   string   `json:"station_id,omitempty"`
+	// LogBytes is how long the attempt's log is, set once its result was accepted; HasLog says it has one and LogComplete that the Station ended it.
+	LogBytes    int64      `json:"log_bytes"`
+	HasLog      bool       `json:"has_log"`
+	LogComplete bool       `json:"log_complete"`
+	Artifacts   int        `json:"artifacts"`
 	StartedAt   *time.Time `json:"started_at,omitempty"`
 	FinishedAt  *time.Time `json:"finished_at,omitempty"`
 }
@@ -120,6 +125,7 @@ func stepBodyOf(s Step) StepBody {
 	out := StepBody{
 		ID: s.ID.String(), Step: s.Name, Attempt: s.Attempt, Status: string(s.Status), Needs: s.Needs, ImageDigest: s.ImageDigest,
 		ExitCode: s.ExitCode, Cause: s.Cause, SkipKind: s.SkipKind, StartedAt: utc(s.StartedAt), FinishedAt: utc(s.FinishedAt),
+		LogBytes: s.LogBytes, HasLog: s.HasLog, LogComplete: s.LogComplete, Artifacts: s.Artifacts,
 	}
 	if out.Needs == nil {
 		out.Needs = []string{}
@@ -135,6 +141,10 @@ func flightProblem(err error) error {
 	switch {
 	case errors.Is(err, ErrNoFlight):
 		return api.NewError("not_found", "There is no such Flight.")
+	case errors.Is(err, ErrNoLog):
+		return api.NewError("not_found", "The step has no log.")
+	case errors.Is(err, ErrNoArtifact):
+		return api.NewError("not_found", "There is no such artifact.")
 	case errors.Is(err, ErrNotHeld), errors.Is(err, stations.ErrFence), errors.Is(err, stations.ErrConflict):
 		return api.NewError("conflict", "The Station does not hold this item under that fence.")
 	case errors.Is(err, stations.ErrNotFound):

@@ -25,9 +25,15 @@ type flightsWorld struct {
 	asked *[]string
 }
 
-func startFlights(t *testing.T) flightsWorld {
+func startFlights(t *testing.T) flightsWorld { return startFlightsWith(t) }
+
+// startFlightsWith is startFlights with settings of modules given to the server as -setting arguments (module.name=value).
+func startFlightsWith(t *testing.T, settings ...string) flightsWorld {
 	t.Helper()
 	s := newSetup(t)
+	for _, v := range settings {
+		s.args = append(slices.Clone(s.args), "-setting", v)
+	}
 	w := &stationWorld{t: t, setup: s, clk: clock.NewFake(time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC))}
 	w.scopes = organizations(t, s, w.clk, "acme", "globex")
 	asked := new([]string)
@@ -46,6 +52,7 @@ func startFlights(t *testing.T) flightsWorld {
 			defer w.mu.Unlock()
 			w.queues = append(w.queues, p.stations.queue)
 			w.waiting = append(w.waiting, p.stations.waiters)
+			w.parts = append(w.parts, p)
 		},
 	}
 	return flightsWorld{stationWorld: w, r: startOn(t, s, wire), asked: asked}

@@ -1,0 +1,107 @@
+tags:
+  - name: byte-tests
+    description: Made-up routes that take and give a file, that the tests of the lint use.
+x-launchway-permissions:
+  test.files:
+    description: "Lets a member send and read the made-up files of the tests."
+    held: organization
+    roles: [maintainer, owner]
+paths:
+  /v1/organizations/{organization}/test-files/{name}:
+    put:
+      operationId: putTestFile
+      summary: Send a made-up file
+      description: A route inside an Organization that takes the bytes of a file as its body, the shape of every route that takes a file.
+      tags: [byte-tests]
+      x-launchway-class: bytes
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: test.files
+      x-launchway-bearer: true
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: []
+      x-launchway-records-reason: "a fixture of the contract tests that writes no entry"
+      x-launchway-error-codes: [not_found]
+      x-launchway-body: bytes
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - name: name
+          in: path
+          required: true
+          description: The name of the made-up file.
+          schema:
+            type: string
+            maxLength: 40
+            pattern: "^[a-z][a-z0-9-]{0,39}$"
+        - name: X-Content-SHA256
+          in: header
+          required: true
+          description: The SHA-256 of the bytes, in lower-case hexadecimal.
+          schema:
+            type: string
+            minLength: 64
+            maxLength: 64
+            pattern: "^[0-9a-f]{64}$"
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "204":
+          description: The file is kept.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    get:
+      operationId: getTestFile
+      summary: Read a made-up file
+      description: A route inside an Organization that gives a file, the shape of every route that gives one.
+      tags: [byte-tests]
+      x-launchway-class: bytes
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: test.files
+      x-launchway-bearer: true
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-answer: bytes
+      x-launchway-error-codes: [not_found, range_not_satisfiable]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - name: name
+          in: path
+          required: true
+          description: The name of the made-up file.
+          schema:
+            type: string
+            maxLength: 40
+            pattern: "^[a-z][a-z0-9-]{0,39}$"
+      responses:
+        "200":
+          description: The file.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: A part of the file.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "416":
+          $ref: "#/components/responses/RangeNotSatisfiable"

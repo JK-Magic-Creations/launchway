@@ -13,8 +13,8 @@ import (
 )
 
 const deleteObjectsOfItems = `-- name: DeleteObjectsOfItems :execrows
-DELETE FROM kernel.station_objects o WHERE (o.org_id, o.item_id, o.name, o.fence) IN (
-    SELECT s.org_id, s.item_id, s.name, s.fence FROM kernel.station_objects s
+DELETE FROM kernel.station_objects o WHERE (o.org_id, o.id) IN (
+    SELECT s.org_id, s.id FROM kernel.station_objects s
     WHERE s.org_id = $1 AND NOT EXISTS (SELECT 1 FROM kernel.station_items i WHERE i.org_id = s.org_id AND i.id = s.item_id)
     LIMIT $2
 )
@@ -35,7 +35,7 @@ func (q *Queries) DeleteObjectsOfItems(ctx context.Context, arg DeleteObjectsOfI
 }
 
 const getObject = `-- name: GetObject :one
-SELECT object_id, growing, lease_token, committed_at FROM kernel.station_objects
+SELECT id, growing, lease_token, committed_at FROM kernel.station_objects
 WHERE org_id = $1 AND item_id = $2 AND name = $3 AND fence = $4
 `
 
@@ -47,7 +47,7 @@ type GetObjectParams struct {
 }
 
 type GetObjectRow struct {
-	ObjectID    uuid.UUID
+	ID          uuid.UUID
 	Growing     bool
 	LeaseToken  int64
 	CommittedAt *time.Time
@@ -63,7 +63,7 @@ func (q *Queries) GetObject(ctx context.Context, arg GetObjectParams) (GetObject
 	)
 	var i GetObjectRow
 	err := row.Scan(
-		&i.ObjectID,
+		&i.ID,
 		&i.Growing,
 		&i.LeaseToken,
 		&i.CommittedAt,
@@ -72,17 +72,17 @@ func (q *Queries) GetObject(ctx context.Context, arg GetObjectParams) (GetObject
 }
 
 const insertObject = `-- name: InsertObject :execrows
-INSERT INTO kernel.station_objects (org_id, item_id, name, fence, object_id, growing, lease_token, created_at)
+INSERT INTO kernel.station_objects (org_id, id, item_id, name, fence, growing, lease_token, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (org_id, item_id, name, fence) DO NOTHING
 `
 
 type InsertObjectParams struct {
 	OrgID      uuid.UUID
+	ID         uuid.UUID
 	ItemID     uuid.UUID
 	Name       string
 	Fence      int64
-	ObjectID   uuid.UUID
 	Growing    bool
 	LeaseToken int64
 	Now        time.Time
@@ -92,10 +92,10 @@ type InsertObjectParams struct {
 func (q *Queries) InsertObject(ctx context.Context, arg InsertObjectParams) (int64, error) {
 	result, err := q.db.Exec(ctx, insertObject,
 		arg.OrgID,
+		arg.ID,
 		arg.ItemID,
 		arg.Name,
 		arg.Fence,
-		arg.ObjectID,
 		arg.Growing,
 		arg.LeaseToken,
 		arg.Now,
@@ -107,7 +107,7 @@ func (q *Queries) InsertObject(ctx context.Context, arg InsertObjectParams) (int
 }
 
 const listObjectsOfFence = `-- name: ListObjectsOfFence :many
-SELECT name, object_id, growing, committed_at FROM kernel.station_objects
+SELECT name, id, growing, committed_at FROM kernel.station_objects
 WHERE org_id = $1 AND item_id = $2 AND fence = $3 ORDER BY name LIMIT $4
 `
 
@@ -120,7 +120,7 @@ type ListObjectsOfFenceParams struct {
 
 type ListObjectsOfFenceRow struct {
 	Name        string
-	ObjectID    uuid.UUID
+	ID          uuid.UUID
 	Growing     bool
 	CommittedAt *time.Time
 }
@@ -142,7 +142,7 @@ func (q *Queries) ListObjectsOfFence(ctx context.Context, arg ListObjectsOfFence
 		var i ListObjectsOfFenceRow
 		if err := rows.Scan(
 			&i.Name,
-			&i.ObjectID,
+			&i.ID,
 			&i.Growing,
 			&i.CommittedAt,
 		); err != nil {
@@ -157,7 +157,7 @@ func (q *Queries) ListObjectsOfFence(ctx context.Context, arg ListObjectsOfFence
 }
 
 const listObjectsOfItem = `-- name: ListObjectsOfItem :many
-SELECT name, object_id, fence, growing, committed_at FROM kernel.station_objects
+SELECT name, id, fence, growing, committed_at FROM kernel.station_objects
 WHERE org_id = $1 AND item_id = $2 ORDER BY fence, name LIMIT $3
 `
 
@@ -169,7 +169,7 @@ type ListObjectsOfItemParams struct {
 
 type ListObjectsOfItemRow struct {
 	Name        string
-	ObjectID    uuid.UUID
+	ID          uuid.UUID
 	Fence       int64
 	Growing     bool
 	CommittedAt *time.Time
@@ -187,7 +187,7 @@ func (q *Queries) ListObjectsOfItem(ctx context.Context, arg ListObjectsOfItemPa
 		var i ListObjectsOfItemRow
 		if err := rows.Scan(
 			&i.Name,
-			&i.ObjectID,
+			&i.ID,
 			&i.Fence,
 			&i.Growing,
 			&i.CommittedAt,

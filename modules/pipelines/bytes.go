@@ -1,0 +1,685 @@
+package pipelines
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
+)
+
+// The bytes of a step: its log, which a Station writes while the step runs, and the artifacts it keeps, each sent whole at the end. The
+// Station writes them through the kernel's routes for the objects of an item it holds (Item.Writes), under the fence of its hold; when it
+// reports the step's result this module accepts what was written under that fence and nothing else, notes it in its own rows and lets
+// go of whatever any other fence wrote. A member reads a log while it grows and afterwards, and downloads an artifact, through this
+// module's routes: each decided in the module's unit and streamed by the server after it.
+
+// The kinds of stored object of the module, and the names of the objects a Station writes for a step.
+const (
+	// BlobLog is the kind of the stored object of a log; BlobArtifact the kind of an artifact. They live 90 days (the declaration's
+	// default, which an Organization changes in its placement) and a deleted log can be taken back for an hour.
+	BlobLog      = "pipelines-log"
+	BlobArtifact = "pipelines-artifact"
+	// WriteLog is the name of the log a Station writes for a step item.
+	WriteLog = "log"
+	// artifactSlots is how many artifacts a step may keep: the most the definition's limits allow it to name.
+	artifactSlots = 10
+	// KindArtifactDropped is the entry of an artifact a Station sent that the module did not keep, and why.
+	KindArtifactDropped entry.Kind = "pipelines.artifact_dropped"
+)
+
+// The settings that bound the bytes of a step.
+const (
+	// SettingLogMaxBytes is the most one log holds: past it the Station writes one line saying so and the step goes on.
+	SettingLogMaxBytes = "log_max_bytes"
+	// SettingArtifactMaxBytes is the most one named artifact holds.
+	SettingArtifactMaxBytes = "artifact_max_bytes"
+	// SettingArtifactMaxFlightBytes is the most the artifacts of one Flight hold, all its attempts together: the first ones are kept.
+	SettingArtifactMaxFlightBytes = "artifact_max_flight_bytes"
+	// SettingArtifactMaxFiles is the most files one artifact lists.
+	SettingArtifactMaxFiles = "artifact_max_files"
+)
+
+// The bounds of one read.
+const (
+	// MaxLogWait is the longest a read of a log waits for new bytes, in milliseconds.
+	MaxLogWait = 20000
+	// MaxLogRead is the most one read of a log gives: a request for more is cut to it, and the answer says where it ended.
+	MaxLogRead = 16 << 20
+	// MaxLogText is the most the text form of a log read (the one an agent's tool uses) gives.
+	MaxLogText = 64 << 10
+	// defaultLogText is what the text form gives when it is not told.
+	defaultLogText = 16 << 10
+	// maxManifestBytes is the most text one artifact's list of files may be.
+	maxManifestBytes = 1 << 20
+)
+
+// byteStore is what the module needs of the kernel to keep the bytes of its steps: *module.Blobs, behind an interface so the module's own
+// tests can stand a store of their own in its place.
+type byteStore interface {
+	Written(ctx context.Context, u *work.Unit, item uuid.UUID, fence int64) ([]stations.WrittenObject, error)
+	Discard(ctx context.Context, u *work.Unit, item uuid.UUID, keep int64) (int, error)
+	Read(ctx context.Context, u *work.Unit, id uuid.UUID) (objectRead, error)
+	Release(ctx context.Context, u *work.Unit, id, holder uuid.UUID) error
+}
+
+// objectRead is an object decided, in a unit, to be read: how far it has come, and, after the unit, its bytes and a wait for more.
+type objectRead interface {
+	State() blob.Growing
+	Open(ctx context.Context, offset, length int64) (io.ReadCloser, blob.Growing, error)
+	Wait(ctx context.Context, after int64) (blob.Growing, error)
+}
+
+// kernelStore is the store of a server: the module's Blobs.
+type kernelStore struct{ b *module.Blobs }
+
+func (k kernelStore) Written(ctx context.Context, u *work.Unit, item uuid.UUID, fence int64) ([]stations.WrittenObject, error) {
+	return k.b.Written(ctx, u, item, fence)
+}
+
+func (k kernelStore) Discard(ctx context.Context, u *work.Unit, item uuid.UUID, keep int64) (int, error) {
+	return k.b.Discard(ctx, u, item, keep)
+}
+
+func (k kernelStore) Read(ctx context.Context, u *work.Unit, id uuid.UUID) (objectRead, error) {
+	r, err := k.b.Read(ctx, u, id)
+	return kernelRead{r}, err
+}
+
+func (k kernelStore) Release(ctx context.Context, u *work.Unit, id, holder uuid.UUID) error {
+	return k.b.Release(ctx, u, id, holder)
+}
+
+type kernelRead struct{ r blob.Read }
+
+func (k kernelRead) State() blob.Growing { return k.r.State }
+
+func (k kernelRead) Open(ctx context.Context, offset, length int64) (io.ReadCloser, blob.Growing, error) {
+	return k.r.Open(ctx, offset, length)
+}
+
+func (k kernelRead) Wait(ctx context.Context, after int64) (blob.Growing, error) {
+	return k.r.Wait(ctx, after)
+}
+
+// artifactSlot is the name of the object a Station writes the artifact of a place in the step's sorted list of artifacts.
+func artifactSlot(i int) string { return "artifact-" + strconv.Itoa(i+1) }
+
+// blobKinds are the kinds of stored object of the module.
+func blobKinds() []blob.KindDecl {
+	return []blob.KindDecl{
+		{Kind: BlobLog, Class: blob.ClassCustomerContent, Encrypted: true, LifetimeDays: 90, UndoSeconds: 3600},
+		{Kind: BlobArtifact, Class: blob.ClassCustomerContent, Encrypted: true, LifetimeDays: 90, UndoSeconds: 7 * 24 * 3600},
+	}
+}
+
+// stepWrites are the objects a Station may write for a step item: a log that grows in parts, and a slot for each artifact.
+func stepWrites() []module.Write {
+	out := []module.Write{{Name: WriteLog, BlobKind: BlobLog, Growing: true, MaxBytesSetting: SettingLogMaxBytes}}
+	for i := range artifactSlots {
+		out = append(out, module.Write{Name: artifactSlot(i), BlobKind: BlobArtifact, MaxBytesSetting: SettingArtifactMaxBytes})
+	}
+	return out
+}
+
+// byteSettings are the bounds of the bytes of a step.
+func byteSettings() []module.Setting {
+	return []module.Setting{{
+		Name: SettingLogMaxBytes, Explain: "The most one step's log holds, in bytes. Past it the Station keeps no more of the log, says so in a last line, and the step goes on.",
+		Class: blob.ClassOperational, Type: module.SettingInt, Default: "104857600", Min: 1 << 20, Max: 1 << 30, Organization: true,
+	}, {
+		Name: SettingArtifactMaxBytes, Explain: "The most one named artifact holds, in bytes: the files of a set together, as the Station packs them.",
+		Class: blob.ClassOperational, Type: module.SettingInt, Default: "1073741824", Min: 1 << 20, Max: 1 << 32, Organization: true,
+	}, {
+		Name: SettingArtifactMaxFlightBytes, Explain: "The most the artifacts of one Flight hold, in bytes, all its steps and attempts together. The first artifacts are kept and one that would pass it is not.",
+		Class: blob.ClassOperational, Type: module.SettingInt, Default: "4294967296", Min: 1 << 20, Max: 1 << 36, Organization: true,
+	}, {
+		Name: SettingArtifactMaxFiles, Explain: "The most files one named artifact lists. An artifact that lists more is not kept.",
+		Class: blob.ClassOperational, Type: module.SettingInt, Default: "10000", Min: 1, Max: 100000, Organization: true,
+	}}
+}
+
+// ManifestEntry is one file of an artifact as the Station listed it: its path in the workspace, its size, the SHA-256 of its content and
+// its mode.
+type ManifestEntry struct {
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+	Mode   int    `json:"mode"`
+}
+
+// ArtifactResult is an artifact a Station says it wrote: the name the definition gave it and the files in it.
+type ArtifactResult struct {
+	Name     string          `json:"name"`
+	Manifest []ManifestEntry `json:"manifest"`
+}
+
+// Artifact is a kept artifact as the module shows it.
+type Artifact struct {
+	ID        uuid.UUID
+	FlightID  uuid.UUID
+	Step      string
+	Attempt   int
+	Name      string
+	Files     int
+	Bytes     int64
+	Manifest  []ManifestEntry
+	CreatedAt time.Time
+}
+
+// The reasons an artifact is not kept.
+const (
+	dropMissing  = "missing"
+	dropUnknown  = "unknown"
+	dropTooMany  = "too_many_files"
+	dropTooBig   = "too_big"
+	dropOverFlow = "flight_budget"
+	dropManifest = "bad_manifest"
+)
+
+// manifestPathBound is how long the path of a file in a manifest may be.
+const manifestPathBound = 1024
+
+var shaHex = func(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// checkManifest says what is wrong with a list of files, or "": every path relative, plain, bounded and listed once, every size not
+// negative, every digest SHA-256 in lower-case hexadecimal, and every mode a permission.
+func checkManifest(m []ManifestEntry, maxFiles int64) string {
+	if int64(len(m)) > maxFiles {
+		return dropTooMany
+	}
+	seen := make(map[string]bool, len(m))
+	for _, e := range m {
+		switch {
+		case e.Path == "" || len(e.Path) > manifestPathBound || strings.HasPrefix(e.Path, "/") || slices.Contains(strings.Split(e.Path, "/"), "..") ||
+			strings.ContainsRune(e.Path, 0) || !utf8.ValidString(e.Path) || seen[e.Path]:
+			return dropManifest
+		case e.Size < 0 || !shaHex(e.SHA256) || e.Mode < 0 || e.Mode > 0o7777:
+			return dropManifest
+		}
+		seen[e.Path] = true
+	}
+	if raw, err := json.Marshal(m); err != nil || len(raw) > maxManifestBytes {
+		return dropManifest
+	}
+	return ""
+}
+
+// keepBytes accepts what the Station wrote for the attempt's item under the fence it reported under, in the unit that finishes the
+// attempt: it notes the log, keeps each artifact the Station listed that is there, within the settings, and lets go of every object any
+// other fence wrote. It changes nothing of the attempt's outcome: an artifact that cannot be kept is recorded as dropped. attempt is
+// the row as finished, and the result is the Station's.
+func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uuid.UUID, in StepResult) error {
+	if f.blobs == nil {
+		return nil
+	}
+	written, err := f.blobs.Written(ctx, u, item, in.Fence)
+	if err != nil {
+		return err
+	}
+	db := pipelinesdb.New(u.Tx())
+	var logID *uuid.UUID
+	var logBytes pgtype.Int8
+	var logComplete pgtype.Bool
+	byName := map[string]uuid.UUID{}
+	for _, w := range written {
+		byName[w.Name] = w.ID
+	}
+	if id, ok := byName[WriteLog]; ok {
+		if rd, rerr := f.blobs.Read(ctx, u, id); rerr == nil && rd.State().Final {
+			size, complete := rd.State().Size, true
+			logID, logBytes, logComplete = &id, pgtype.Int8{Int64: size, Valid: true}, pgtype.Bool{Bool: complete, Valid: true}
+		} else if rerr != nil && !errors.Is(rerr, blob.ErrNotFound) {
+			return rerr
+		}
+		// A log the Station did not end is kept by nothing: the blob part removes it when it expires.
+	}
+	keptIDs, err := f.keepArtifacts(ctx, u, s, byName, in)
+	if err != nil {
+		return err
+	}
+	if _, err = db.KeepAttemptLog(ctx, pipelinesdb.KeepAttemptLogParams{
+		OrgID: u.Organization(), ID: s.attempt.ID, LogObjectID: logID, LogBytes: logBytes, LogComplete: logComplete, ArtifactCount: clampInt32(int64(len(keptIDs))),
+	}); err != nil {
+		return err
+	}
+	// Whatever another fence wrote, and whatever this one wrote that was not kept, is let go of: the blob part collects it.
+	if _, err = f.blobs.Discard(ctx, u, item, in.Fence); err != nil {
+		return err
+	}
+	for name, id := range byName {
+		if name != WriteLog && !keptIDs[id] {
+			if err = f.blobs.Release(ctx, u, id, s.attempt.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// keepArtifacts keeps the artifacts of the result that are there and within the settings, and says which objects it kept.
+func (f *Flights) keepArtifacts(ctx context.Context, u *work.Unit, s stepOf, byName map[string]uuid.UUID, in StepResult) (map[uuid.UUID]bool, error) {
+	kept := map[uuid.UUID]bool{}
+	if len(in.Artifacts) == 0 {
+		return kept, nil
+	}
+	declared := definedArtifacts(s)
+	maxFiles, err := f.records.settings.Int(ctx, u, SettingArtifactMaxFiles)
+	if err != nil {
+		return nil, err
+	}
+	budget, err := f.records.settings.Int(ctx, u, SettingArtifactMaxFlightBytes)
+	if err != nil {
+		return nil, err
+	}
+	db := pipelinesdb.New(u.Tx())
+	used, err := db.FlightArtifactBytes(ctx, pipelinesdb.FlightArtifactBytesParams{OrgID: u.Organization(), FlightID: s.flight.ID})
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for _, a := range in.Artifacts {
+		slot := slices.Index(declared, a.Name)
+		id, there := byName[artifactSlot(slot)]
+		reason := ""
+		var size int64
+		switch {
+		case slot < 0 || seen[a.Name]:
+			reason = dropUnknown
+		case !there:
+			reason = dropMissing
+		default:
+			reason, size, err = f.sizeOfArtifact(ctx, u, id, a, maxFiles)
+			if err != nil {
+				return nil, err
+			}
+		}
+		seen[a.Name] = true
+		if reason == "" && used+size > budget {
+			reason = dropOverFlow
+		}
+		if reason != "" {
+			if err = f.dropArtifact(ctx, u, s, a.Name, reason, size); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		manifest, merr := json.Marshal(a.Manifest)
+		if merr != nil {
+			return nil, merr
+		}
+		if _, err = db.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{
+			OrgID: u.Organization(), ID: uuid.New(), FlightID: s.flight.ID, AttemptID: s.attempt.ID, Step: s.attempt.Step, Attempt: s.attempt.Attempt,
+			Name: a.Name, ObjectID: id, Files: clampInt32(int64(len(a.Manifest))), Bytes: size, Manifest: manifest,
+		}); err != nil {
+			return nil, err
+		}
+		used += size
+		kept[id] = true
+	}
+	return kept, nil
+}
+
+// sizeOfArtifact checks the manifest and the stored object of an artifact, and says why it cannot be kept, or "" and its size: the size
+// the blob part holds, never the one the Station said.
+func (f *Flights) sizeOfArtifact(ctx context.Context, u *work.Unit, id uuid.UUID, a ArtifactResult, maxFiles int64) (string, int64, error) {
+	if why := checkManifest(a.Manifest, maxFiles); why != "" {
+		return why, 0, nil
+	}
+	rd, err := f.blobs.Read(ctx, u, id)
+	if errors.Is(err, blob.ErrNotFound) {
+		return dropMissing, 0, nil
+	}
+	if err != nil {
+		return "", 0, err
+	}
+	return "", rd.State().Size, nil
+}
+
+// dropArtifact records that an artifact was not kept.
+func (f *Flights) dropArtifact(ctx context.Context, u *work.Unit, s stepOf, name, why string, size int64) error {
+	return u.Record(ctx, entry.Entry{Kind: KindArtifactDropped, Target: flightTarget(s.flight.ID), Facts: map[string]any{
+		"flight": s.flight.ID, "step": s.attempt.Step, "attempt": int64(s.attempt.Attempt), "name": name, "reason": why, "bytes": size,
+	}})
+}
+
+// definedArtifacts are the names of the artifacts the step of the attempt keeps, in the order the definition sorts them, which is the
+// order of the slots a Station writes them to.
+func definedArtifacts(s stepOf) []string {
+	var out []string
+	for _, st := range s.def.Steps {
+		if st.Name == s.attempt.Step {
+			for _, a := range st.Artifacts {
+				out = append(out, a.Name)
+			}
+		}
+	}
+	return out
+}
+
+// logObjectOf finds the object that holds the log of the attempt: the one noted when its result was accepted, or, while it runs, the one its
+// Station is writing for its item under the fence it holds now.
+func (f *Flights) logObjectOf(ctx context.Context, u *work.Unit, a pipelinesdb.PipelinesStepAttempt) (uuid.UUID, error) {
+	if a.LogObjectID != nil {
+		return *a.LogObjectID, nil
+	}
+	if f.blobs == nil || a.ItemID == nil || flight.StepStatus(a.Status).Final() {
+		return uuid.Nil, ErrNoLog
+	}
+	written, err := f.blobs.Written(ctx, u, *a.ItemID, 0)
+	if err != nil {
+		return uuid.Nil, ErrNoLog
+	}
+	for _, w := range written {
+		if w.Name == WriteLog {
+			return w.ID, nil
+		}
+	}
+	if flight.StepStatus(a.Status) == flight.StepRunning {
+		// The step runs and has written nothing yet: its log is there, and empty.
+		return uuid.Nil, nil
+	}
+	return uuid.Nil, ErrNoLog
+}
+
+// ErrNoLog: the attempt has no log: none was written, or the attempt did not run.
+var ErrNoLog = errors.New("pipelines: the attempt has no log")
+
+// LogRead is what a read of a log asks for: the attempt (zero is the latest), where to start, how many bytes at most, the last bytes of it
+// when Tail is set, and how long to wait for more.
+type LogRead struct {
+	Attempt int
+	Offset  int64
+	Length  int64
+	Tail    int64
+	Wait    time.Duration
+}
+
+// attemptOf finds an attempt of a step of a Flight: the one given, or the latest.
+func (f *Flights) attemptOf(ctx context.Context, u *work.Unit, flightID uuid.UUID, step string, attempt int) (pipelinesdb.PipelinesStepAttempt, error) {
+	if _, err := f.GetFlight(ctx, u, flightID); err != nil {
+		return pipelinesdb.PipelinesStepAttempt{}, err
+	}
+	db := pipelinesdb.New(u.Tx())
+	var row pipelinesdb.PipelinesStepAttempt
+	var err error
+	if attempt > 0 {
+		row, err = db.GetAttemptByStep(ctx, pipelinesdb.GetAttemptByStepParams{OrgID: u.Organization(), FlightID: flightID, Step: step, Attempt: clampInt32(int64(attempt))})
+	} else {
+		row, err = db.LatestAttemptOfStep(ctx, pipelinesdb.LatestAttemptOfStepParams{OrgID: u.Organization(), FlightID: flightID, Step: step})
+	}
+	if err != nil {
+		return row, notFound(err)
+	}
+	return row, nil
+}
+
+// LogFile decides, in the unit, a read of the log of an attempt, and gives the file the server streams after it: the part asked for, and
+// the headers that say how long the log is and whether it is ended. A read that waits does so after the unit has ended.
+func (f *Flights) LogFile(ctx context.Context, u *work.Unit, flightID uuid.UUID, step string, in LogRead) (api.File, error) {
+	if f.blobs == nil {
+		return api.File{}, ErrNoLog
+	}
+	a, err := f.attemptOf(ctx, u, flightID, step, in.Attempt)
+	if err != nil {
+		return api.File{}, err
+	}
+	id, err := f.logObjectOf(ctx, u, a)
+	if err != nil {
+		return api.File{}, err
+	}
+	if id == uuid.Nil {
+		return emptyLog(), nil
+	}
+	rd, err := f.blobs.Read(ctx, u, id)
+	if err != nil {
+		return api.File{}, noLogOr(err)
+	}
+	return api.File{Open: func(ctx context.Context, want api.ByteRange) (io.ReadCloser, api.FileInfo, error) {
+		state := rd.State()
+		if in.Wait > 0 && !state.Final && state.Size <= in.Offset {
+			wctx, cancel := context.WithTimeout(ctx, in.Wait)
+			grown, werr := rd.Wait(wctx, in.Offset)
+			cancel()
+			if werr != nil && ctx.Err() != nil {
+				return nil, api.FileInfo{}, werr
+			}
+			if werr == nil {
+				state = grown
+			}
+		}
+		start, length, ok := logPart(state.Size, want, in)
+		if !ok {
+			return nil, api.FileInfo{}, api.NotSatisfiable(state.Size)
+		}
+		body, _, oerr := rd.Open(ctx, start, length)
+		if oerr != nil {
+			return nil, api.FileInfo{}, noLogOr(oerr)
+		}
+		return body, api.FileInfo{
+			Media: "text/plain", Total: state.Size, Start: start, Length: length,
+			Headers: map[string]string{"X-Log-Size": strconv.FormatInt(state.Size, 10), "X-Log-Complete": strconv.FormatBool(state.Final)},
+		}, nil
+	}}, nil
+}
+
+// emptyLog is the log of a step that runs and has written nothing yet: no bytes, not ended.
+func emptyLog() api.File {
+	return api.File{Open: func(_ context.Context, want api.ByteRange) (io.ReadCloser, api.FileInfo, error) {
+		if want.Set {
+			return nil, api.FileInfo{}, api.NotSatisfiable(0)
+		}
+		return io.NopCloser(bytes.NewReader(nil)), api.FileInfo{Media: "text/plain", Headers: map[string]string{"X-Log-Size": "0", "X-Log-Complete": "false"}}, nil
+	}}
+}
+
+// logPart is the part of a log of total bytes a read gives: the Range header when there is one, else the last Tail bytes, else Length
+// bytes from Offset (never more than MaxLogRead, and the whole log when it is not told). A start past the end is not satisfiable, and
+// a start at the end is an empty answer, which is what a follower of a log gets until more is written.
+func logPart(total int64, want api.ByteRange, in LogRead) (start, length int64, ok bool) {
+	switch {
+	case want.Set:
+		start, length, ok = want.Resolve(total)
+	case in.Tail > 0:
+		n := min(in.Tail, total)
+		start, length, ok = total-n, n, true
+	case in.Offset > total:
+		return 0, 0, false
+	default:
+		start, length, ok = in.Offset, total-in.Offset, true
+		if in.Length > 0 {
+			length = min(length, in.Length)
+		}
+	}
+	return start, min(length, MaxLogRead), ok
+}
+
+// noLogOr turns the blob part's not found into no log: another Organization's object and a missing one are the same.
+func noLogOr(err error) error {
+	if errors.Is(err, blob.ErrNotFound) {
+		return ErrNoLog
+	}
+	return err
+}
+
+// LogText is a bounded piece of a log as text, for the reader that has no use for bytes (a tool an agent calls).
+type LogText struct {
+	Attempt    int
+	Offset     int64
+	NextOffset int64
+	Size       int64
+	Complete   bool
+	Text       string
+}
+
+// LogTextOf decides the read in the unit and returns the function that reads it after the unit: at most limit bytes (MaxLogText) from the
+// offset, or the last limit bytes when tail is set, cut to whole characters, with every byte that is not text replaced.
+func (f *Flights) LogTextOf(ctx context.Context, u *work.Unit, flightID uuid.UUID, step string, attempt int, offset, limit int64, tail bool) (func(context.Context) (LogText, error), error) {
+	if f.blobs == nil {
+		return nil, ErrNoLog
+	}
+	a, err := f.attemptOf(ctx, u, flightID, step, attempt)
+	if err != nil {
+		return nil, err
+	}
+	id, err := f.logObjectOf(ctx, u, a)
+	if err != nil {
+		return nil, err
+	}
+	if id == uuid.Nil {
+		return func(context.Context) (LogText, error) { return LogText{Attempt: int(a.Attempt)}, nil }, nil
+	}
+	rd, err := f.blobs.Read(ctx, u, id)
+	if err != nil {
+		return nil, noLogOr(err)
+	}
+	if limit <= 0 {
+		limit = defaultLogText
+	}
+	limit = min(limit, MaxLogText)
+	return func(ctx context.Context) (LogText, error) {
+		size := rd.State().Size
+		start := offset
+		if tail {
+			start = max(0, size-limit)
+		}
+		if start > size {
+			return LogText{}, api.NotSatisfiable(size)
+		}
+		body, _, oerr := rd.Open(ctx, start, min(limit, size-start))
+		if oerr != nil {
+			return LogText{}, noLogOr(oerr)
+		}
+		raw, rerr := io.ReadAll(io.LimitReader(body, limit))
+		if cerr := body.Close(); rerr == nil {
+			rerr = cerr
+		}
+		if rerr != nil {
+			return LogText{}, rerr
+		}
+		next := start + int64(len(raw))
+		raw = whole(raw, next < size)
+		return LogText{Attempt: int(a.Attempt), Offset: start, NextOffset: start + int64(len(raw)), Size: size, Complete: rd.State().Final, Text: strings.ToValidUTF8(string(raw), "\uFFFD")}, nil
+	}, nil
+}
+
+// whole cuts a piece of text that was cut from a longer one at a byte to the last whole character, when more follows.
+func whole(raw []byte, more bool) []byte {
+	if !more {
+		return raw
+	}
+	for i := 1; i <= utf8.UTFMax && i <= len(raw); i++ {
+		if r, size := utf8.DecodeLastRune(raw[:len(raw)-i+1]); r != utf8.RuneError || size != 1 {
+			return raw[:len(raw)-i+1]
+		}
+	}
+	return bytes.Clone(raw)
+}
+
+// ListArtifacts reads a page of the artifacts of a Flight, by step, attempt and name: those after the place given (no step for the first
+// page), at most size of them.
+func (f *Flights) ListArtifacts(ctx context.Context, u *work.Unit, flightID uuid.UUID, afterStep string, afterAttempt int, afterName string, size int32) ([]Artifact, error) {
+	if _, err := f.GetFlight(ctx, u, flightID); err != nil {
+		return nil, err
+	}
+	rows, err := pipelinesdb.New(u.Tx()).ListFlightArtifacts(ctx, pipelinesdb.ListFlightArtifactsParams{
+		OrgID: u.Organization(), FlightID: flightID, AfterStep: afterStep, AfterAttempt: clampInt32(int64(afterAttempt)), AfterName: afterName, PageSize: size,
+	})
+	out := make([]Artifact, 0, len(rows))
+	for _, r := range rows {
+		a, aerr := artifactOf(r)
+		if aerr != nil {
+			return nil, aerr
+		}
+		out = append(out, a)
+	}
+	return out, err
+}
+
+func artifactOf(r pipelinesdb.PipelinesArtifact) (Artifact, error) {
+	a := Artifact{ID: r.ID, FlightID: r.FlightID, Step: r.Step, Attempt: int(r.Attempt), Name: r.Name, Files: int(r.Files), Bytes: r.Bytes, CreatedAt: r.CreatedAt}
+	if err := json.Unmarshal(r.Manifest, &a.Manifest); err != nil {
+		return Artifact{}, fmt.Errorf("the manifest of an artifact: %w", err)
+	}
+	return a, nil
+}
+
+// ErrNoArtifact: the Flight has no such artifact.
+var ErrNoArtifact = errors.New("pipelines: the Flight has no such artifact")
+
+func notFoundArtifact(err error) error {
+	if tenancy.IsNoRows(err) {
+		return ErrNoArtifact
+	}
+	return err
+}
+
+// ArtifactFile decides, in the unit, the download of an artifact, and gives the file the server streams after it, a range of it when the
+// request asked for one. It is saved as <name>.tar, never shown.
+func (f *Flights) ArtifactFile(ctx context.Context, u *work.Unit, flightID, id uuid.UUID) (api.File, Artifact, error) {
+	if f.blobs == nil {
+		return api.File{}, Artifact{}, ErrNoArtifact
+	}
+	if _, err := f.GetFlight(ctx, u, flightID); err != nil {
+		return api.File{}, Artifact{}, err
+	}
+	row, err := pipelinesdb.New(u.Tx()).GetFlightArtifact(ctx, pipelinesdb.GetFlightArtifactParams{OrgID: u.Organization(), FlightID: flightID, ID: id})
+	if err != nil {
+		return api.File{}, Artifact{}, notFoundArtifact(err)
+	}
+	a, err := artifactOf(row)
+	if err != nil {
+		return api.File{}, Artifact{}, err
+	}
+	rd, err := f.blobs.Read(ctx, u, row.ObjectID)
+	if err != nil {
+		if errors.Is(err, blob.ErrNotFound) {
+			return api.File{}, Artifact{}, ErrNoArtifact
+		}
+		return api.File{}, Artifact{}, err
+	}
+	return api.File{Open: func(ctx context.Context, want api.ByteRange) (io.ReadCloser, api.FileInfo, error) {
+		total := rd.State().Size
+		start, length, ok := want.Resolve(total)
+		if !ok {
+			return nil, api.FileInfo{}, api.NotSatisfiable(total)
+		}
+		body, _, oerr := rd.Open(ctx, start, length)
+		if oerr != nil {
+			if errors.Is(oerr, blob.ErrNotFound) {
+				return nil, api.FileInfo{}, ErrNoArtifact
+			}
+			return nil, api.FileInfo{}, oerr
+		}
+		return body, api.FileInfo{Media: "application/octet-stream", Name: a.Name + ".tar", Total: total, Start: start, Length: length}, nil
+	}}, a, nil
+}

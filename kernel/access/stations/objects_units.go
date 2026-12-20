@@ -70,7 +70,7 @@ func (x *ObjectUnits) WrittenIn(ctx context.Context, u *work.Unit, item uuid.UUI
 	}
 	out := make([]WrittenObject, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, WrittenObject{Name: r.Name, ID: r.ObjectID, Growing: r.Growing, Committed: r.CommittedAt != nil, Fence: fence})
+		out = append(out, WrittenObject{Name: r.Name, ID: r.ID, Growing: r.Growing, Committed: r.CommittedAt != nil, Fence: fence})
 	}
 	return out, nil
 }
@@ -93,7 +93,7 @@ func (x *ObjectUnits) DiscardOthersIn(ctx context.Context, u *work.Unit, item uu
 		if r.Fence == keep || r.CommittedAt == nil {
 			continue
 		}
-		if err = x.o.cfg.Blob.Unlink(ctx, k.Tx, k.Scope, r.ObjectID, blob.Holder{Name: u.Module(), ID: subject}); err != nil {
+		if err = x.o.cfg.Blob.Unlink(ctx, k.Tx, k.Scope, r.ID, blob.Holder{Name: u.Module(), ID: subject}); err != nil {
 			return n, err
 		}
 		n++

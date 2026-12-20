@@ -174,7 +174,7 @@ function paramGroup(params: Param[], where: Param["where"]): string {
   return `{\n${fields.join("")}    }`;
 }
 
-type Answer = { status: number; kind: "json" | "stream" | "none"; type: string };
+type Answer = { status: number; kind: "json" | "stream" | "bytes" | "none"; type: string };
 
 function answer(op: Obj, where: string): Answer {
   const responses = obj(op.responses, `${where}.responses`);
@@ -196,6 +196,10 @@ function answer(op: Obj, where: string): Answer {
   }
   if (isObj(content["text/event-stream"])) {
     return { status: ok, kind: "stream", type: "string" };
+  }
+  if (isObj(content["application/octet-stream"]) || isObj(content["text/plain"])) {
+    // A file (x-launchway-answer: bytes): the page saves or shows it by its address, and no call of the typed client reads it.
+    return { status: ok, kind: "bytes", type: "Uint8Array" };
   }
   throw new Error(`contract: ${where} answers ${Object.keys(content).join(", ")}, which the generator does not know`);
 }

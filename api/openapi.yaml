@@ -5457,6 +5457,127 @@ paths:
       x-launchway-permission: pipelines.read
       x-launchway-safety: read
       x-launchway-scope: organization
+  /v1/organizations/{organization}/flights/{flight}/artifacts:
+    get:
+      tags:
+        - pipelines
+      operationId: pipelinesListFlightArtifacts
+      summary: List the artifacts of a Flight
+      description: Returns a page of the artifacts the steps of a Flight kept, ordered by step, attempt and name, each with its size and the list of its files, and a cursor for the next page.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/FlightID'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most artifacts a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list, by step, attempt and name.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - step
+      responses:
+        "200":
+          description: The artifacts of the Flight.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactPage'
+              example:
+                items:
+                  - name: dist
+                    attempt: 1
+                    bytes: 10240
+                    created_at: "2026-01-02T03:04:05Z"
+                    files: 1
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab0
+                    manifest:
+                      - mode: 420
+                        path: dist/hello.txt
+                        sha256: 5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03
+                        size: 6
+                    step: build
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: step
+        max-limit: 100
+        sorts:
+          - step
+      x-launchway-permission: pipelines.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/flights/{flight}/artifacts/{artifact}:
+    get:
+      tags:
+        - pipelines
+      operationId: pipelinesDownloadArtifact
+      summary: Download an artifact
+      description: Gives the files of an artifact as one tar file, saved as its name and never shown (an attachment, of the type application/octet-stream, which a browser is told not to guess), or the part of it a Range header names. Every download is recorded in the Organization's ledger, by who and which artifact, never what was in it.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/FlightID'
+        - $ref: '#/components/parameters/ArtifactID'
+        - description: One range of bytes of the file, as bytes=first-last, bytes=first- or bytes=-count.
+          name: Range
+          in: header
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        "200":
+          description: The artifact, as a tar file.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: A part of the artifact, with Content-Range.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "416":
+          $ref: '#/components/responses/RangeNotSatisfiable'
+      x-launchway-answer: bytes
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: bytes
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - range_not_satisfiable
+      x-launchway-idempotency: none
+      x-launchway-permission: pipelines.read
+      x-launchway-recorded-read: each
+      x-launchway-safety: read
+      x-launchway-scope: organization
   /v1/organizations/{organization}/flights/{flight}/steps:
     get:
       tags:
@@ -5493,8 +5614,12 @@ paths:
                 $ref: '#/components/schemas/FlightStepList'
               example:
                 items:
-                  - attempt: 1
+                  - artifacts: 0
+                    attempt: 1
+                    has_log: false
                     id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                    log_bytes: 0
+                    log_complete: false
                     needs: []
                     status: queued
                     step: build
@@ -5516,6 +5641,175 @@ paths:
         sorts:
           - step
       x-launchway-permission: pipelines.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/flights/{flight}/steps/{step}/log:
+    get:
+      tags:
+        - pipelines
+      operationId: pipelinesReadStepLog
+      summary: Read the log of a step
+      description: 'Gives the bytes of the log of an attempt of a step as plain text, masked on the Station before it left it: the part from an offset (the query offset and length), the last bytes (tail), or the part a Range header names. While the step runs the log grows: with wait_ms the answer is held until there are bytes past the offset, the attempt ends or the time (at most 20 seconds) is up, and an offset at the end of a log is an empty answer, not an error. X-Log-Size says how long the log is now and X-Log-Complete whether the Station ended it. One read gives at most 16 MiB. The attempt is the latest unless attempt names one.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/FlightID'
+        - $ref: '#/components/parameters/StepName'
+        - description: Which try of the step to read; the latest when it is left out.
+          name: attempt
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 1000
+            minimum: 1
+        - description: The byte of the log to start at; zero when it is left out.
+          name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            maximum: 9.007199254740991e+15
+            minimum: 0
+        - description: The most bytes to give; to the end of the log, and at most 16 MiB, when it is left out.
+          name: length
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            maximum: 16777216
+            minimum: 1
+        - description: Give the last this many bytes of the log; it replaces offset and length.
+          name: tail
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            maximum: 16777216
+            minimum: 1
+        - description: How long to wait, in milliseconds, for bytes past the offset when the log has none yet.
+          name: wait_ms
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 20000
+            minimum: 1
+        - description: One range of bytes of the log, as bytes=first-last, bytes=first- or bytes=-count. It replaces offset, length and tail.
+          name: Range
+          in: header
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        "200":
+          description: The log, or the part of it that was asked for, with the headers X-Log-Size and X-Log-Complete.
+          content:
+            text/plain:
+              schema:
+                type: string
+        "206":
+          description: A part of the log, with Content-Range, and the headers X-Log-Size and X-Log-Complete.
+          content:
+            text/plain:
+              schema:
+                type: string
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "416":
+          $ref: '#/components/responses/RangeNotSatisfiable'
+      x-launchway-answer: bytes
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: bytes
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - range_not_satisfiable
+      x-launchway-idempotency: none
+      x-launchway-permission: pipelines.read
+      x-launchway-recorded-read: windowed
+      x-launchway-safety: read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/flights/{flight}/steps/{step}/log-text:
+    get:
+      tags:
+        - pipelines
+      operationId: pipelinesReadStepLogText
+      summary: Read a piece of the log of a step as text
+      description: Gives at most 64 KiB of the log of an attempt of a step as text, from an offset or the last bytes of it, cut to whole characters, with the offset to ask for next. It is the read of a reader that takes no bytes (a tool of an agent); a program that wants the log uses the read of its bytes. The attempt is the latest unless attempt names one.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/FlightID'
+        - $ref: '#/components/parameters/StepName'
+        - description: Which try of the step to read; the latest when it is left out.
+          name: attempt
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 1000
+            minimum: 1
+        - description: The byte of the log to start at; zero when it is left out.
+          name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            maximum: 9.007199254740991e+15
+            minimum: 0
+        - description: The most bytes to give, at most 65536; 16384 when it is left out.
+          name: length
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            maximum: 65536
+            minimum: 1
+        - description: Give the end of the log instead of a part from the offset.
+          name: tail
+          in: query
+          required: false
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: The piece of the log.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogText'
+              example:
+                attempt: 1
+                complete: true
+                next_offset: 13
+                offset: 0
+                size: 13
+                text: |
+                  hello, world
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "416":
+          $ref: '#/components/responses/RangeNotSatisfiable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - range_not_satisfiable
+      x-launchway-idempotency: none
+      x-launchway-permission: pipelines.read
+      x-launchway-recorded-read: windowed
       x-launchway-safety: read
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/disk/reconcile:
@@ -10286,6 +10580,16 @@ components:
       schema:
         type: string
         format: uuid
+    ArtifactID:
+      description: The id of the artifact.
+      name: artifact
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+        pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
     CSRF:
       description: Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin.
       name: X-Launchway-CSRF
@@ -10608,6 +10912,15 @@ components:
       schema:
         type: string
         format: uuid
+    StepName:
+      description: The name of the step in the definition.
+      name: step
+      in: path
+      required: true
+      schema:
+        type: string
+        maxLength: 100
+        pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$
     Token:
       description: The id of an API token.
       name: token
@@ -10762,6 +11075,24 @@ components:
             detail: If-Match is required.
             request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
             status: 428
+    RangeNotSatisfiable:
+      description: The range asked of a file starts at or after its end.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:launchway:problem:range_not_satisfiable
+            title: The range cannot be given
+            code: range_not_satisfiable
+            detail: The file has no bytes at that place.
+            request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
+            status: 416
+      headers:
+        Content-Range:
+          description: bytes */ and the length of the file.
+          schema:
+            type: string
     RateLimited:
       description: Too many requests, or too many streams open at once.
       content:
@@ -10871,6 +11202,82 @@ components:
         type: integer
         minimum: 1
   schemas:
+    Artifact:
+      description: A set of files a step attempt kept, stored as one tar file.
+      required:
+        - id
+        - step
+        - attempt
+        - name
+        - files
+        - bytes
+        - manifest
+        - created_at
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name the definition gave the set of files.
+          type: string
+        attempt:
+          description: The try of the step that kept it.
+          type: integer
+        bytes:
+          description: How many bytes the stored tar file holds.
+          type: integer
+          format: int64
+        created_at:
+          description: When the artifact was kept.
+          type: string
+          format: date-time
+        files:
+          description: How many files it holds.
+          type: integer
+        id:
+          description: The id of the artifact.
+          type: string
+          format: uuid
+        manifest:
+          description: The files it holds.
+          type: array
+          items:
+            $ref: '#/components/schemas/ManifestEntry'
+        step:
+          description: The name of the step that kept it.
+          type: string
+    ArtifactPage:
+      description: A page of the artifacts of a Flight.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The artifacts, ordered by step, attempt and name.
+          type: array
+          items:
+            $ref: '#/components/schemas/Artifact'
+        next_cursor:
+          description: The cursor of the next page, absent on the last one.
+          type: string
+    ArtifactResult:
+      description: 'An artifact the Station wrote for a step: the name the definition gave it and the files in it.'
+      required:
+        - name
+        - manifest
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name the definition gave the set of files.
+          type: string
+          pattern: ^[a-z0-9][a-z0-9._-]{0,62}$
+        manifest:
+          description: The files of the artifact.
+          type: array
+          items:
+            $ref: '#/components/schemas/ManifestEntry'
+          maxItems: 100000
     AssertionCredential:
       description: What navigator.credentials.get returned, in the JSON form of WebAuthn.
       required:
@@ -12518,9 +12925,16 @@ components:
         - attempt
         - status
         - needs
+        - log_bytes
+        - has_log
+        - log_complete
+        - artifacts
       type: object
       additionalProperties: false
       properties:
+        artifacts:
+          description: How many named artifacts the attempt kept.
+          type: integer
         attempt:
           description: Which try of the step this is, from one.
           type: integer
@@ -12534,6 +12948,9 @@ components:
           description: When the attempt ended.
           type: string
           format: date-time
+        has_log:
+          description: True when the attempt kept a log.
+          type: boolean
         id:
           description: The id of the attempt.
           type: string
@@ -12541,6 +12958,13 @@ components:
         image_digest:
           description: The digest of the image the step ran in, as the Station pulled it.
           type: string
+        log_bytes:
+          description: How long the attempt's log is, once its result was accepted; zero before, and while it runs the log is read to see how far it has come.
+          type: integer
+          format: int64
+        log_complete:
+          description: True when the Station ended the log; false when it did not and the log is kept as far as it went.
+          type: boolean
         needs:
           description: The names of the steps this one waits for.
           type: array
@@ -13041,6 +13465,68 @@ components:
           type: string
           maxLength: 90
           pattern: ^lwi_[A-Za-z0-9_-]{86}$
+    LogText:
+      description: A piece of the log of a step as text.
+      required:
+        - attempt
+        - offset
+        - next_offset
+        - size
+        - complete
+        - text
+      type: object
+      additionalProperties: false
+      properties:
+        attempt:
+          description: The try of the step the log is of.
+          type: integer
+        complete:
+          description: True when the Station ended the log, so no more will come.
+          type: boolean
+        next_offset:
+          description: 'The byte to ask for next: the end of this text.'
+          type: integer
+          format: int64
+        offset:
+          description: The byte of the log the text starts at.
+          type: integer
+          format: int64
+        size:
+          description: How long the log is now.
+          type: integer
+          format: int64
+        text:
+          description: The piece of the log, cut to whole characters, with any byte that is not text replaced.
+          type: string
+    ManifestEntry:
+      description: One file of an artifact, as the Station listed it.
+      required:
+        - path
+        - size
+        - sha256
+        - mode
+      type: object
+      additionalProperties: false
+      properties:
+        mode:
+          description: The permission bits of the file.
+          type: integer
+          maximum: 4095
+          minimum: 0
+        path:
+          description: The path of the file in the workspace, relative, with no .. in it.
+          type: string
+          maxLength: 1024
+        sha256:
+          description: The SHA-256 of the content of the file, in lower-case hexadecimal.
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        size:
+          description: How many bytes the file holds.
+          type: integer
+          format: int64
+          maximum: 9.007199254740991e+15
+          minimum: 0
     Me:
       description: The caller.
       required:
@@ -15243,6 +15729,12 @@ components:
       type: object
       additionalProperties: false
       properties:
+        artifacts:
+          description: The artifacts the Station wrote for the step, each by the name the definition gave it. An artifact the definition does not name, or that was not written, is not kept.
+          type: array
+          items:
+            $ref: '#/components/schemas/ArtifactResult'
+          maxItems: 10
         code:
           description: ok with the outcome succeeded; with failed, why the step did not succeed.
           type: string
@@ -15674,6 +16166,10 @@ x-launchway-errors:
     description: The Project holds a resource, or a Project below it and the deletion was not recursive. Nothing changed.
     title: The Project is not empty
     status: 409
+  range_not_satisfiable:
+    description: 'The Range header of a request for a file asks for bytes the file does not have: it starts at or after the end. The Content-Range header of the answer says how long the file is.'
+    title: The range cannot be given
+    status: 416
   rate_limited:
     description: The caller or the Organization sent more requests than it may. The Retry-After header says when to try again.
     title: Too many requests

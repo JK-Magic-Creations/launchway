@@ -3,6 +3,39 @@
 
 /** The schemas of the contract. */
 export interface Schemas {
+  /** A set of files a step attempt kept, stored as one tar file. */
+  readonly Artifact: {
+    /** The name the definition gave the set of files. */
+    readonly name: string;
+    /** The try of the step that kept it. */
+    readonly attempt: number;
+    /** How many bytes the stored tar file holds. */
+    readonly bytes: number;
+    /** When the artifact was kept. */
+    readonly created_at: string;
+    /** How many files it holds. */
+    readonly files: number;
+    /** The id of the artifact. */
+    readonly id: string;
+    /** The files it holds. */
+    readonly manifest: readonly Schemas["ManifestEntry"][];
+    /** The name of the step that kept it. */
+    readonly step: string;
+  };
+  /** A page of the artifacts of a Flight. */
+  readonly ArtifactPage: {
+    /** The artifacts, ordered by step, attempt and name. */
+    readonly items: readonly Schemas["Artifact"][];
+    /** The cursor of the next page, absent on the last one. */
+    readonly next_cursor?: string;
+  };
+  /** An artifact the Station wrote for a step: the name the definition gave it and the files in it. */
+  readonly ArtifactResult: {
+    /** The name the definition gave the set of files. */
+    readonly name: string;
+    /** The files of the artifact. */
+    readonly manifest: readonly Schemas["ManifestEntry"][];
+  };
   /** What navigator.credentials.get returned, in the JSON form of WebAuthn. */
   readonly AssertionCredential: {
     /** Always public-key. */
@@ -680,6 +713,8 @@ export interface Schemas {
   };
   /** One attempt of one step of a Flight. The current state of a step is its latest attempt. */
   readonly FlightStep: {
+    /** How many named artifacts the attempt kept. */
+    readonly artifacts: number;
     /** Which try of the step this is, from one. */
     readonly attempt: number;
     /** A code that says why the attempt failed. */
@@ -688,10 +723,16 @@ export interface Schemas {
     readonly exit_code?: number;
     /** When the attempt ended. */
     readonly finished_at?: string;
+    /** True when the attempt kept a log. */
+    readonly has_log: boolean;
     /** The id of the attempt. */
     readonly id: string;
     /** The digest of the image the step ran in, as the Station pulled it. */
     readonly image_digest?: string;
+    /** How long the attempt's log is, once its result was accepted; zero before, and while it runs the log is read to see how far it has come. */
+    readonly log_bytes: number;
+    /** True when the Station ended the log; false when it did not and the log is kept as far as it went. */
+    readonly log_complete: boolean;
     /** The names of the steps this one waits for. */
     readonly needs: readonly string[];
     /** Why a step was skipped. */
@@ -903,6 +944,32 @@ export interface Schemas {
   readonly InvitationText: {
     /** The invitation: lwi_ and 86 characters. */
     readonly invitation: string;
+  };
+  /** A piece of the log of a step as text. */
+  readonly LogText: {
+    /** The try of the step the log is of. */
+    readonly attempt: number;
+    /** True when the Station ended the log, so no more will come. */
+    readonly complete: boolean;
+    /** The byte to ask for next: the end of this text. */
+    readonly next_offset: number;
+    /** The byte of the log the text starts at. */
+    readonly offset: number;
+    /** How long the log is now. */
+    readonly size: number;
+    /** The piece of the log, cut to whole characters, with any byte that is not text replaced. */
+    readonly text: string;
+  };
+  /** One file of an artifact, as the Station listed it. */
+  readonly ManifestEntry: {
+    /** The permission bits of the file. */
+    readonly mode: number;
+    /** The path of the file in the workspace, relative, with no .. in it. */
+    readonly path: string;
+    /** The SHA-256 of the content of the file, in lower-case hexadecimal. */
+    readonly sha256: string;
+    /** How many bytes the file holds. */
+    readonly size: number;
   };
   /** The caller. */
   readonly Me: {
@@ -1808,6 +1875,8 @@ export interface Schemas {
   };
   /** What a Station reports of the step it held. */
   readonly StepResult: {
+    /** The artifacts the Station wrote for the step, each by the name the definition gave it. An artifact the definition does not name, or that was not written, is not kept. */
+    readonly artifacts?: readonly Schemas["ArtifactResult"][];
     /** ok with the outcome succeeded; with failed, why the step did not succeed. */
     readonly code: "ok" | "script_exit" | "timeout" | "could_not_run" | "refused" | "secret_unavailable" | "other";
     /** The exit code of the commands, when they ran. */
@@ -3270,6 +3339,44 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["Flight"];
   };
+  /** List the artifacts of a Flight */
+  readonly pipelinesListFlightArtifacts: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Flight. */
+      readonly flight: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most artifacts a page holds. */
+      readonly limit?: number;
+      /** The order of the list, by step, attempt and name. */
+      readonly sort?: "step";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["ArtifactPage"];
+  };
+  /** Download an artifact */
+  readonly pipelinesDownloadArtifact: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Flight. */
+      readonly flight: string;
+      /** The id of the artifact. */
+      readonly artifact: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** One range of bytes of the file, as bytes=first-last, bytes=first- or bytes=-count. */
+      readonly Range?: string;
+    };
+    readonly body: undefined;
+    readonly result: Uint8Array;
+  };
   /** List the steps of a Flight */
   readonly pipelinesListFlightSteps: {
     readonly path: {
@@ -3289,6 +3396,59 @@ export interface Operations {
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["FlightStepList"];
+  };
+  /** Read the log of a step */
+  readonly pipelinesReadStepLog: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Flight. */
+      readonly flight: string;
+      /** The name of the step in the definition. */
+      readonly step: string;
+    };
+    readonly query: {
+      /** Which try of the step to read; the latest when it is left out. */
+      readonly attempt?: number;
+      /** The byte of the log to start at; zero when it is left out. */
+      readonly offset?: number;
+      /** The most bytes to give; to the end of the log, and at most 16 MiB, when it is left out. */
+      readonly length?: number;
+      /** Give the last this many bytes of the log; it replaces offset and length. */
+      readonly tail?: number;
+      /** How long to wait, in milliseconds, for bytes past the offset when the log has none yet. */
+      readonly wait_ms?: number;
+    };
+    readonly headers: {
+      /** One range of bytes of the log, as bytes=first-last, bytes=first- or bytes=-count. It replaces offset, length and tail. */
+      readonly Range?: string;
+    };
+    readonly body: undefined;
+    readonly result: Uint8Array;
+  };
+  /** Read a piece of the log of a step as text */
+  readonly pipelinesReadStepLogText: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Flight. */
+      readonly flight: string;
+      /** The name of the step in the definition. */
+      readonly step: string;
+    };
+    readonly query: {
+      /** Which try of the step to read; the latest when it is left out. */
+      readonly attempt?: number;
+      /** The byte of the log to start at; zero when it is left out. */
+      readonly offset?: number;
+      /** The most bytes to give, at most 65536; 16384 when it is left out. */
+      readonly length?: number;
+      /** Give the end of the log instead of a part from the offset. */
+      readonly tail?: boolean;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["LogText"];
   };
   /** Compare the repositories with the disk */
   readonly gitReconcileDisk: {
@@ -5760,11 +5920,55 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 15000,
   },
+  pipelinesListFlightArtifacts: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/flights/{flight}/artifacts",
+    pathParams: ["organization", "flight"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pipelinesDownloadArtifact: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/flights/{flight}/artifacts/{artifact}",
+    pathParams: ["organization", "flight", "artifact"],
+    queryParams: [],
+    headerParams: ["Range"],
+    answer: "bytes",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 120000,
+  },
   pipelinesListFlightSteps: {
     method: "GET",
     path: "/v1/organizations/{organization}/flights/{flight}/steps",
     pathParams: ["organization", "flight"],
     queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pipelinesReadStepLog: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/flights/{flight}/steps/{step}/log",
+    pathParams: ["organization", "flight", "step"],
+    queryParams: ["attempt", "offset", "length", "tail", "wait_ms"],
+    headerParams: ["Range"],
+    answer: "bytes",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 120000,
+  },
+  pipelinesReadStepLogText: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/flights/{flight}/steps/{step}/log-text",
+    pathParams: ["organization", "flight", "step"],
+    queryParams: ["attempt", "offset", "length", "tail"],
     headerParams: [],
     answer: "json",
     status: 200,
@@ -6701,6 +6905,7 @@ export type ErrorCode =
   | "project_archived"
   | "project_limit"
   | "project_not_empty"
+  | "range_not_satisfiable"
   | "rate_limited"
   | "request_timeout"
   | "step_up_required"

@@ -26,8 +26,12 @@ const Name = "pipelines"
 // eraseBatch is how many pipelines one call of the module's erasure removes: the size of a statement, not a limit of anyone's.
 const eraseBatch = 500
 
-// Module is the pipeline records module: hand it to the server's set of modules (module.Load).
-type Module struct{}
+// Module is the pipeline records module: hand it to the server's set of modules (module.Load). The zero value is the module a server
+// serves; its store of bytes is the kernel's (Kit.Blobs).
+type Module struct {
+	// store, set by the module's own tests, stands in for the kernel's way to the bytes of a step.
+	store byteStore
+}
 
 // Manifest says what the module brings: its table, its part of the contract, its kinds of entry, its settings and its part in the
 // deletion of an Organization.
@@ -42,25 +46,30 @@ func (Module) Manifest() module.Manifest {
 			{Kind: JobPlanLost, Explain: "Fails a Flight as lost, once the queue has lost the item that read its definition: the Flight ends failed with the cause station_lost."},
 			{Kind: JobStepLost, Explain: "Fails a step attempt as lost, once the queue has lost the item that ran it: the attempt ends failed with the cause station_lost and the Flight goes on from there."},
 		},
+		Blobs: blobKinds(),
 		Items: []module.ItemKind{{
 			Kind: KindPlanItem, Explain: "Reading the definition of a Flight at its ref: a Station of the pipeline's pool reads the file and reports what it found to the module's own route, which finishes the item.",
 			OnLost: JobPlanLost,
 		}, {
-			Kind: KindStepItem, Explain: "Running one attempt of a step of a Flight: a Station of the pipeline's pool runs it and reports the result to the module's own route, which finishes the item.",
-			OnLost: JobStepLost,
+			Kind: KindStepItem, Explain: "Running one attempt of a step of a Flight: a Station of the pipeline's pool runs it and reports the result to the module's own route, which finishes the item. The Station writes the step's log while it runs and its artifacts at the end, through the kernel's routes for the objects of an item it holds.",
+			OnLost: JobStepLost, Writes: stepWrites(),
 		}},
 		Settings: append([]module.Setting{{
 			Name: SettingMaxPipelines, Explain: "How many pipelines an Organization may hold: live, archived and in the trash alike, until each is removed for good.",
 			Class: blob.ClassOperational, Type: module.SettingInt, Default: "200", Min: 1, Max: 10000, Organization: true,
-		}}, flightSettings()...),
+		}}, append(flightSettings(), byteSettings()...)...),
 		Participant: participant{},
 	}
 }
 
 // Start binds a handler to every operation of the contract.
-func (Module) Start(_ context.Context, kit *module.Kit) error {
+func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	records := New(kit.Settings())
-	h := &handlers{Records: records, Flights: NewFlights(records, kit.Stations())}
+	flights := NewFlights(records, kit.Stations()).WithBlobs(kit.Blobs())
+	if m.store != nil {
+		flights.blobs = m.store
+	}
+	h := &handlers{Records: records, Flights: flights}
 	r := kit.API()
 	return errors.Join(
 		kit.Job(JobPlanLost, PlanLost, jobs.KindOptions{}),
@@ -83,6 +92,10 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "pipelinesListFlights", h.listFlights),
 		api.HandleOrg(r, "pipelinesGetFlight", h.getFlight),
 		api.HandleOrg(r, "pipelinesListFlightSteps", h.listFlightSteps),
+		api.HandleOrgFile(r, "pipelinesReadStepLog", h.readStepLog),
+		api.HandleOrg(r, "pipelinesReadStepLogText", h.readStepLogText),
+		api.HandleOrg(r, "pipelinesListFlightArtifacts", h.listFlightArtifacts),
+		api.HandleOrgFile(r, "pipelinesDownloadArtifact", h.downloadArtifact),
 	)
 }
 

@@ -3551,14 +3551,14 @@ type KernelStationJoinCode struct {
 type KernelStationObject struct {
 	// class=operational
 	OrgID uuid.UUID
+	// class=operational; note=the id of the stored object: the growing object or the upload
+	ID uuid.UUID
 	// class=operational
 	ItemID uuid.UUID
 	// class=operational; note=a code the module declares for the kind of item, never text a Station chose
 	Name string
 	// class=operational
 	Fence int64
-	// class=operational; note=the id of the growing object or of the upload
-	ObjectID uuid.UUID
 	// class=operational
 	Growing bool
 	// class=operational; note=the token of the lease of the growing object, which the kernel writes it under, zero for an object sent whole

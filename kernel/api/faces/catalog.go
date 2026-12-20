@@ -74,6 +74,10 @@ type Command struct {
 	Safety string
 	// List says the answer is a page of items with a cursor for the next one.
 	List bool
+	// FileIn says the operation takes a file as its body (raw bytes, x-launchway-body: bytes), which the command line gives with --in;
+	// FileOut says it gives a file (x-launchway-answer: bytes), which the command line writes where --out says, and a range of which
+	// the flag of its Range header asks for.
+	FileIn, FileOut bool
 
 	cols columns
 	// rivals are the routes of the same method that a path of this command could be taken for: their segments, with the parameters of
@@ -95,6 +99,9 @@ type Catalog struct {
 	Commands []Command
 	// Skipped are the operations with no command, sorted by operation id.
 	Skipped []Skipped
+	// AgentSkipped are the operations that have a command and no tool of an agent's face, with the reason: the parity of the two faces,
+	// listed, so that an operation an agent cannot use is never missing without a word. Sorted by operation id.
+	AgentSkipped []Skipped
 	// Collisions name the operations that lost a name to another: "<operation id> collides with <operation id> on <name>".
 	Collisions []string
 
@@ -156,6 +163,9 @@ func Build(data []byte) (*Catalog, error) {
 		if reason := badName(cmd); reason != "" {
 			cat.Skipped = append(cat.Skipped, Skipped{op.ID, reason})
 			continue
+		}
+		if reason := AgentIneligible(op); reason != "" {
+			cat.AgentSkipped = append(cat.AgentSkipped, Skipped{op.ID, reason})
 		}
 		made = append(made, cmd)
 	}
@@ -294,6 +304,19 @@ func Ineligible(op contract.Operation) string {
 	return ""
 }
 
+// AgentIneligible says why an operation that has a command has no tool for an agent, or "": a tool carries JSON, so an operation that takes
+// or gives a file has none, and an agent is given the log as text by the operation that gives it so (the one the contract lists
+// beside it). The tools endpoint uses this one rule and the parity list of the catalog names what it leaves out.
+func AgentIneligible(op contract.Operation) string {
+	if reason := Ineligible(op); reason != "" {
+		return reason
+	}
+	if op.BytesAnswer || (op.Body != nil && op.Body.Raw) {
+		return "file: the operation takes or gives raw bytes, which a tool cannot carry; an agent reads a log as text through the operation that gives it as JSON, and downloads nothing"
+	}
+	return ""
+}
+
 // plainPath says whether a path template is one the program may put after the server's address: it starts with /v1/ and holds none of
 // the characters that change what an address means (@ for a user, a backslash, ? and # for a query and a fragment, % for an escape), no empty segment and
 // no ".." segment.
@@ -333,7 +356,10 @@ func makeCommand(doc *contract.Document, op contract.Operation, area string, tex
 			c.Flags = append(c.Flags, f)
 		}
 	}
-	if op.Body != nil {
+	c.FileOut = op.BytesAnswer
+	if op.Body != nil && op.Body.Raw {
+		c.FileIn = true
+	} else if op.Body != nil {
 		c.TakesBody, c.BodyRequired = true, op.Body.Required
 		if len(op.Body.Examples) > 0 {
 			c.BodyExample = op.Body.Examples[0]

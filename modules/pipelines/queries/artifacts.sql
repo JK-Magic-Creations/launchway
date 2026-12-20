@@ -17,7 +17,7 @@ RETURNING *;
 -- An artifact of an attempt, kept once for each name.
 INSERT INTO pipelines.artifacts (org_id, id, flight_id, attempt_id, step, attempt, name, object_id, files, bytes, manifest)
 VALUES (@org_id, @id, @flight_id, @attempt_id, @step, @attempt, @name, @object_id, @files, @bytes, @manifest)
-ON CONFLICT (org_id, attempt_id, name) DO NOTHING
+ON CONFLICT (org_id, flight_id, step, attempt, name) DO NOTHING
 RETURNING *;
 
 -- name: FlightArtifactBytes :one

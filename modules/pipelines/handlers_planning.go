@@ -141,6 +141,8 @@ type StepResultBody struct {
 	Code        string `json:"code"`
 	ExitCode    *int   `json:"exit_code,omitempty"`
 	ImageDigest string `json:"image_digest,omitempty"`
+	// Artifacts are the artifacts the Station wrote, by the name the definition gave: the files of each.
+	Artifacts []ArtifactResult `json:"artifacts,omitempty"`
 }
 
 func (h *handlers) heldStep(ctx context.Context, call *api.OrgCall, in PlanFence) (StepWorkBody, error) {

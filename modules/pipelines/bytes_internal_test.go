@@ -1,0 +1,125 @@
+package pipelines
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+)
+
+func entryOf(path string) ManifestEntry {
+	return ManifestEntry{Path: path, Size: 1, SHA256: strings.Repeat("ab", 32), Mode: 0o644}
+}
+
+// A list of the files of an artifact is held to the plain shape the Station is held to: relative paths that stay in the workspace, each
+// once, with a size, a digest and a mode that mean something, and no more files than the setting allows.
+func TestTheManifestOfAnArtifactIsHeldToItsShape(t *testing.T) {
+	long := strings.Repeat("a", manifestPathBound+1)
+	bad := entryOf("dist/a.txt")
+	for name, c := range map[string]struct {
+		m    []ManifestEntry
+		want string
+	}{
+		"a plain list":                 {[]ManifestEntry{entryOf("dist/a.txt"), entryOf("dist/b.txt")}, ""},
+		"no files":                     {nil, ""},
+		"more files than the setting":  {[]ManifestEntry{entryOf("a"), entryOf("b"), entryOf("c")}, dropTooMany},
+		"an absolute path":             {[]ManifestEntry{entryOf("/etc/passwd")}, dropManifest},
+		"a path that leaves the tree":  {[]ManifestEntry{entryOf("a/../../b")}, dropManifest},
+		"an empty path":                {[]ManifestEntry{entryOf("")}, dropManifest},
+		"a path that is too long":      {[]ManifestEntry{entryOf(long)}, dropManifest},
+		"a path with a control byte":   {[]ManifestEntry{entryOf("a\x00b")}, dropManifest},
+		"a path that is not text":      {[]ManifestEntry{entryOf("a\xffb")}, dropManifest},
+		"the same path twice":          {[]ManifestEntry{entryOf("a"), entryOf("a")}, dropManifest},
+		"a negative size":              {[]ManifestEntry{{Path: "a", Size: -1, SHA256: bad.SHA256, Mode: 0o644}}, dropManifest},
+		"a digest that is not SHA-256": {[]ManifestEntry{{Path: "a", Size: 1, SHA256: "xyz", Mode: 0o644}}, dropManifest},
+		"an upper-case digest":         {[]ManifestEntry{{Path: "a", Size: 1, SHA256: strings.ToUpper(bad.SHA256), Mode: 0o644}}, dropManifest},
+		"a mode past the permissions":  {[]ManifestEntry{{Path: "a", Size: 1, SHA256: bad.SHA256, Mode: 0o10000}}, dropManifest},
+		"a negative mode":              {[]ManifestEntry{{Path: "a", Size: 1, SHA256: bad.SHA256, Mode: -1}}, dropManifest},
+	} {
+		if got := checkManifest(c.m, 2); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// A read of a log gives the part it was asked for: the Range header first, then the last bytes, then a length from an offset, never more
+// than the bound of one read; a start at the end is an empty answer and one past the end is refused.
+func TestAReadOfALogGivesThePartItWasAskedFor(t *testing.T) {
+	const total = 100
+	for name, c := range map[string]struct {
+		want         api.ByteRange
+		in           LogRead
+		start, count int64
+		ok           bool
+	}{
+		"the whole log":               {api.ByteRange{}, LogRead{}, 0, total, true},
+		"a length from an offset":     {api.ByteRange{}, LogRead{Offset: 10, Length: 20}, 10, 20, true},
+		"a length past the end":       {api.ByteRange{}, LogRead{Offset: 90, Length: 50}, 90, 10, true},
+		"from an offset to the end":   {api.ByteRange{}, LogRead{Offset: 40}, 40, 60, true},
+		"the end of the log":          {api.ByteRange{}, LogRead{Offset: total}, total, 0, true},
+		"past the end":                {api.ByteRange{}, LogRead{Offset: total + 1}, 0, 0, false},
+		"the last bytes":              {api.ByteRange{}, LogRead{Tail: 30, Offset: 5}, 70, 30, true},
+		"more last bytes than there":  {api.ByteRange{}, LogRead{Tail: 500}, 0, total, true},
+		"a range replaces the query":  {api.ByteRange{Set: true, First: 1, Last: 2}, LogRead{Offset: 50, Tail: 5}, 1, 2, true},
+		"a range that is not in":      {api.ByteRange{Set: true, First: total, Last: -1}, LogRead{}, 0, 0, false},
+		"the last bytes of a range":   {api.ByteRange{Set: true, Suffix: 4}, LogRead{}, total - 4, 4, true},
+		"a log of nothing, asked for": {api.ByteRange{}, LogRead{Tail: 10}, 0, 0, true},
+	} {
+		size := int64(total)
+		if name == "a log of nothing, asked for" {
+			size = 0
+		}
+		start, count, ok := logPart(size, c.want, c.in)
+		if start != c.start || count != c.count || ok != c.ok {
+			t.Errorf("%s: %d, %d, %v; want %d, %d, %v", name, start, count, ok, c.start, c.count, c.ok)
+		}
+	}
+	if _, count, _ := logPart(MaxLogRead*3, api.ByteRange{}, LogRead{}); count != MaxLogRead {
+		t.Errorf("one read of a long log gave %d bytes, want the bound %d", count, MaxLogRead)
+	}
+}
+
+// A piece of a log cut at a byte is cut again to the last whole character when more follows, and left alone when it is the end.
+func TestAPieceOfALogIsCutToWholeCharacters(t *testing.T) {
+	text := []byte("a\u00e9")                             // a, then two bytes
+	if got := whole(text[:2], true); string(got) != "a" { // cut in the middle of the second character
+		t.Errorf("a cut character with more to come: %q", got)
+	}
+	if got := whole(text, true); string(got) != "a\u00e9" {
+		t.Errorf("whole characters with more to come: %q", got)
+	}
+	if got := whole(text[:2], false); len(got) != 2 {
+		t.Errorf("the end of the log is left as it is: %q", got)
+	}
+}
+
+// The module's declarations agree with what the loader checks: every object a Station may write is of a kind the module declares and is
+// bounded by an integer setting of its own, a log grows and an artifact does not, there is a place for every artifact a step may keep, and
+// the kinds live ninety days, a log can be taken back for an hour and an artifact for a week.
+func TestTheModulesDeclarationsOfItsBytesAreComplete(t *testing.T) {
+	set, err := module.Load(Module{})
+	if err != nil {
+		t.Fatalf("the module does not load: %v", err)
+	}
+	writes := set.ItemWrites()[KindStepItem]
+	if len(writes) != 1+artifactSlots {
+		t.Fatalf("a step item may write %d objects, want the log and %d artifacts", len(writes), artifactSlots)
+	}
+	if w := writes[WriteLog]; !w.Growing || w.BlobKind != BlobLog || w.MaxBytesSetting != SettingLogMaxBytes {
+		t.Errorf("the log is declared as %+v", w)
+	}
+	for i := range artifactSlots {
+		if w := writes[artifactSlot(i)]; w.Growing || w.BlobKind != BlobArtifact || w.MaxBytesSetting != SettingArtifactMaxBytes {
+			t.Errorf("the artifact slot %d is declared as %+v", i+1, w)
+		}
+	}
+	for _, k := range set.BlobKinds() {
+		if k.LifetimeDays != 90 || !k.Encrypted {
+			t.Errorf("the kind %s lives %d days, encrypted %v; want 90 days and encrypted", k.Kind, k.LifetimeDays, k.Encrypted)
+		}
+		if want := map[string]int{BlobLog: 3600, BlobArtifact: 7 * 24 * 3600}[k.Kind]; k.UndoSeconds != want {
+			t.Errorf("the kind %s can be taken back for %d seconds, want %d", k.Kind, k.UndoSeconds, want)
+		}
+	}
+}

@@ -108,7 +108,7 @@ func (q *Queries) GetFlightArtifact(ctx context.Context, arg GetFlightArtifactPa
 const insertArtifact = `-- name: InsertArtifact :one
 INSERT INTO pipelines.artifacts (org_id, id, flight_id, attempt_id, step, attempt, name, object_id, files, bytes, manifest)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-ON CONFLICT (org_id, attempt_id, name) DO NOTHING
+ON CONFLICT (org_id, flight_id, step, attempt, name) DO NOTHING
 RETURNING org_id, id, flight_id, attempt_id, step, attempt, name, object_id, files, bytes, manifest, created_at
 `
 

@@ -65,6 +65,8 @@ type StepResult struct {
 	Code        string
 	ExitCode    *int
 	ImageDigest string
+	// Artifacts are the artifacts the Station says it wrote, by the name the definition gave: the files in each.
+	Artifacts []ArtifactResult
 }
 
 func (r StepResult) check() error {
@@ -240,7 +242,14 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 		}
 		return false, err
 	}
-	if err = u.Record(ctx, entry.Entry{Kind: KindStepFinished, Target: flightTarget(s.flight.ID), Facts: stepFinishedFacts(s, in, params.Status)}); err != nil {
+	if err = f.keepBytes(ctx, u, s, item, in); err != nil {
+		return false, err
+	}
+	facts, err := f.finishedFacts(ctx, u, s, in, params.Status)
+	if err != nil {
+		return false, err
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindStepFinished, Target: flightTarget(s.flight.ID), Facts: facts}); err != nil {
 		return false, err
 	}
 	return false, f.advance(ctx, u, s.flight, s.pipe.PoolID, s.def, s.attempt.Step)
@@ -260,6 +269,21 @@ func finishParams(org, attempt uuid.UUID, in StepResult) pipelinesdb.FinishStepA
 		params.ExitCode.Int32, params.ExitCode.Valid = clampInt32(int64(*in.ExitCode)), true
 	}
 	return params
+}
+
+// finishedFacts are the facts of the entry of a step attempt that a Station finished: what stepFinishedFacts says, and how much it kept of
+// its log and how many artifacts. They are read from the row after the bytes were noted, so the entry holds what the module holds.
+func (f *Flights) finishedFacts(ctx context.Context, u *work.Unit, s stepOf, in StepResult, status string) (map[string]any, error) {
+	facts := stepFinishedFacts(s, in, status)
+	row, err := pipelinesdb.New(u.Tx()).GetStepAttempt(ctx, pipelinesdb.GetStepAttemptParams{OrgID: u.Organization(), ID: s.attempt.ID})
+	if err != nil {
+		return nil, err
+	}
+	facts["artifacts"] = int64(row.ArtifactCount)
+	if row.LogBytes.Valid {
+		facts["log_bytes"] = row.LogBytes.Int64
+	}
+	return facts, nil
 }
 
 func stepFinishedFacts(s stepOf, in StepResult, status string) map[string]any {

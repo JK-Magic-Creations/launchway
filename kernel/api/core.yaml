@@ -480,6 +480,24 @@ components:
             detail: There is no such object.
             code: not_found
             request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
+    RangeNotSatisfiable:
+      description: The range asked of a file starts at or after its end.
+      headers:
+        Content-Range:
+          description: "bytes */ and the length of the file."
+          schema:
+            type: string
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: urn:launchway:problem:range_not_satisfiable
+            title: The range cannot be given
+            status: 416
+            detail: The file has no bytes at that place.
+            code: range_not_satisfiable
+            request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
     Conflict:
       description: The request conflicts with the current state.
       content:

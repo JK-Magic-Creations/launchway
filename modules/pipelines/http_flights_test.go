@@ -48,9 +48,12 @@ var flightRoles = roles{byCaller: map[uuid.UUID][]string{
 	maintainer: {"pipelines.read"},
 }}
 
-func newFlightServer(t *testing.T) *flightServer {
+func newFlightServer(t *testing.T) *flightServer { return newFlightServerWith(t, pipelines.Module{}) }
+
+// newFlightServerWith is newFlightServer with the module as given: one with a store of bytes of its own, say.
+func newFlightServerWith(t *testing.T, mod pipelines.Module) *flightServer {
 	t.Helper()
-	set, err := module.Load(pipelines.Module{}, identityStub{})
+	set, err := module.Load(mod, identityStub{})
 	if err != nil {
 		t.Fatal(err)
 	}

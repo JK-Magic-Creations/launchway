@@ -436,3 +436,49 @@ func TestAUsageErrorSaysWhatIsWrongWithoutTheWordsOfTheCommandLine(t *testing.T)
 		t.Errorf("a limit that is not a number: %+v", u)
 	}
 }
+
+// An operation that gives a file is a command that writes it where it is told, with the flag of its Range header beside it; the operations
+// of a Station that take bytes are no command. The catalog names the operations an agent has no tool for, and why, so none is missing
+// without a word.
+func TestAFileIsACommandAndTheAgentFaceListsWhyItIsNoTool(t *testing.T) {
+	cat := catalog(t)
+	cmd, ok := cat.Lookup("pipelines", "download-artifact")
+	if !ok || !cmd.FileOut || cmd.FileIn || cmd.TakesBody {
+		t.Fatalf("the download of an artifact is %+v, %v", cmd, ok)
+	}
+	if !slices.ContainsFunc(cmd.Flags, func(f faces.Flag) bool { return f.Wire == "Range" && f.Source == faces.FromHeader }) {
+		t.Errorf("the command has no flag for the range: %+v", cmd.Flags)
+	}
+	if text := cmd.Help(); !strings.Contains(text, "--out FILE") || strings.Contains(text, "--in FILE") {
+		t.Errorf("the help of the command:\n%s", text)
+	}
+	if log, ok := cat.Lookup("pipelines", "read-step-log"); !ok || !log.FileOut {
+		t.Errorf("the log as bytes is %+v, %v", log, ok)
+	}
+	if text, ok := cat.Lookup("pipelines", "read-step-log-text"); !ok || text.FileOut {
+		t.Errorf("the log as text is %+v, %v", text, ok)
+	}
+	skipped := map[string]string{}
+	for _, s := range cat.AgentSkipped {
+		skipped[s.OperationID] = s.Reason
+	}
+	for _, id := range []string{"pipelinesReadStepLog", "pipelinesDownloadArtifact"} {
+		if !strings.HasPrefix(skipped[id], "file:") {
+			t.Errorf("%s is left out of the agent face with the reason %q", id, skipped[id])
+		}
+	}
+	if _, listed := skipped["pipelinesReadStepLogText"]; listed {
+		t.Error("the log as text is left out of the agent face")
+	}
+	for _, c := range cat.Commands {
+		if _, hasStationRoute := map[string]bool{"appendStationObject": true, "uploadStationObjectPart": true}[c.Operation.ID]; hasStationRoute {
+			t.Errorf("%s, a route of a Station, is a command", c.Operation.ID)
+		}
+	}
+	for _, op := range cat.Document().Operations() {
+		got := faces.AgentIneligible(op)
+		if (op.BytesAnswer || (op.Body != nil && op.Body.Raw)) && got == "" {
+			t.Errorf("%s gives or takes a file and is a tool", op.ID)
+		}
+	}
+}

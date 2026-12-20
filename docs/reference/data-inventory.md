@@ -888,10 +888,10 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_join_codes` | `voided_at` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `created_at` | operational | clear | - | - | - |
 | `kernel.station_objects` | `org_id` | operational | clear | - | - | - |
+| `kernel.station_objects` | `id` | operational | clear | - | - | the id of the stored object: the growing object or the upload |
 | `kernel.station_objects` | `item_id` | operational | clear | - | - | - |
 | `kernel.station_objects` | `name` | operational | clear | - | - | a code the module declares for the kind of item, never text a Station chose |
 | `kernel.station_objects` | `fence` | operational | clear | - | - | - |
-| `kernel.station_objects` | `object_id` | operational | clear | - | - | the id of the growing object or of the upload |
 | `kernel.station_objects` | `growing` | operational | clear | - | - | - |
 | `kernel.station_objects` | `lease_token` | operational | clear | - | - | the token of the lease of the growing object, which the kernel writes it under, zero for an object sent whole |
 | `kernel.station_objects` | `created_at` | operational | clear | - | - | - |

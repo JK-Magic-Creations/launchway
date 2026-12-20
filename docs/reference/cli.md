@@ -24,6 +24,9 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `--output`, `-o` | `table`, `json` or `yaml`; a table on a terminal, JSON otherwise. | `kernel/api/faces/cli/command.go` |
 | `--columns a,b` | The columns of a table, by property name. | `kernel/api/faces/output.go` |
 | `--body FILE` | The request body as JSON from a file, or `-` for standard input; flags are laid over it. | `kernel/api/faces/request.go` |
+| `--out FILE` | Where a command that gives a file writes it: a new file (mode 0600; one that exists is never written over, and a failed or short answer leaves none), or `-` for standard output. Required by such a command, such as `pipelines download-artifact`. | `kernel/api/faces/cli/file.go` |
+| `--in FILE` | The file a command that takes one sends, at most 16 MiB; the SHA-256 the server checks it against is made from it. | `kernel/api/faces/cli/file.go` |
+| `--range bytes=A-B` | On a command that gives a file, the part of it to give (`bytes=0-1023`, `bytes=1024-`, `bytes=-512`); the answer's `Content-Range` is said on standard error. | `kernel/api/faces/cli/file.go` |
 | `--debug` | Prints each request and answer with the credential replaced. | `kernel/api/faces/cli/conn.go` |
 | `--allow-http` | Allows plain http to a machine that is not this one. | `kernel/api/faces/cli/server.go` |
 

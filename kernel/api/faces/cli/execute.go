@@ -29,6 +29,9 @@ func (r *runner) execute(ctx context.Context, s *session, cmd faces.Command, in 
 	if code = r.checkFlags(cmd, in, g); code != exitOK {
 		return code
 	}
+	if code = r.checkFiles(cmd, g); code != exitOK {
+		return code
+	}
 	in, code = r.withETag(ctx, s, cmd, in, g)
 	if code != exitOK {
 		return code
@@ -45,7 +48,12 @@ func (r *runner) execute(ctx context.Context, s *session, cmd faces.Command, in 
 	if code = r.ensureKey(cmd, req); code != exitOK {
 		return code
 	}
-	if g.all {
+	switch {
+	case cmd.FileIn:
+		return r.upload(ctx, s, cmd, req, g, format)
+	case cmd.FileOut:
+		return r.download(ctx, s, req, g)
+	case g.all:
 		return r.allPages(ctx, s, cmd, req, format, g)
 	}
 	res, err := s.conn.send(ctx, req)

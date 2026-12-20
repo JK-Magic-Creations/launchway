@@ -30,7 +30,7 @@ CREATE TABLE pipelines.artifacts (
     CONSTRAINT artifacts_attempt_id_fkey FOREIGN KEY (org_id, attempt_id) REFERENCES pipelines.step_attempts (org_id, id) ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT artifacts_step_check CHECK (length(step) BETWEEN 1 AND 100),
     CONSTRAINT artifacts_attempt_check CHECK (attempt > 0),
-    CONSTRAINT artifacts_name_check CHECK (name ~ '^[a-z][a-z0-9_-]{0,63}$'),
+    CONSTRAINT artifacts_name_check CHECK (name ~ '^[a-z0-9][a-z0-9._-]{0,62}$'),
     CONSTRAINT artifacts_files_check CHECK (files >= 0),
     CONSTRAINT artifacts_bytes_check CHECK (bytes >= 0),
     CONSTRAINT artifacts_manifest_check CHECK (jsonb_typeof(manifest) = 'array' AND octet_length(manifest::text) <= 1048576)

@@ -138,7 +138,7 @@ func (o *Objects) Plan(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, 
 	got, err := db.GetObject(ctx, itemdb.GetObjectParams{OrgID: org, ItemID: item, Name: name, Fence: fence})
 	switch {
 	case err == nil:
-		p.Row = &ObjectRow{ID: got.ObjectID, Growing: got.Growing, Committed: got.CommittedAt != nil, Lease: got.LeaseToken}
+		p.Row = &ObjectRow{ID: got.ID, Growing: got.Growing, Committed: got.CommittedAt != nil, Lease: got.LeaseToken}
 	case !tenancy.IsNoRows(err):
 		return Plan{}, err
 	}
@@ -155,11 +155,11 @@ func (o *Objects) note(ctx context.Context, p Plan, id uuid.UUID, growing bool, 
 	err := tenancy.InOrg(ctx, p.Org, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		db := itemdb.New(tx)
 		org := p.Org.Organization().ID()
-		if _, err := db.InsertObject(ctx, itemdb.InsertObjectParams{OrgID: org, ItemID: p.Item, Name: p.Write.Name, Fence: p.Fence, ObjectID: id, Growing: growing, LeaseToken: lease, Now: o.cfg.Clock.Now()}); err != nil {
+		if _, err := db.InsertObject(ctx, itemdb.InsertObjectParams{OrgID: org, ItemID: p.Item, Name: p.Write.Name, Fence: p.Fence, ID: id, Growing: growing, LeaseToken: lease, Now: o.cfg.Clock.Now()}); err != nil {
 			return err
 		}
 		got, err := db.GetObject(ctx, itemdb.GetObjectParams{OrgID: org, ItemID: p.Item, Name: p.Write.Name, Fence: p.Fence})
-		stands = ObjectRow{ID: got.ObjectID, Growing: got.Growing, Lease: got.LeaseToken, Committed: got.CommittedAt != nil}
+		stands = ObjectRow{ID: got.ID, Growing: got.Growing, Lease: got.LeaseToken, Committed: got.CommittedAt != nil}
 		return err
 	})
 	return stands, err
@@ -307,7 +307,7 @@ func (o *Objects) ObjectsOf(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 	}
 	out := make([]Written, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Written{Name: r.Name, ID: r.ObjectID, Growing: r.Growing, Committed: r.CommittedAt != nil})
+		out = append(out, Written{Name: r.Name, ID: r.ID, Growing: r.Growing, Committed: r.CommittedAt != nil})
 	}
 	return out, nil
 }

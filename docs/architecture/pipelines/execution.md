@@ -158,9 +158,17 @@ Service containers run in the step pod (or the container engine's pod) beside th
 
 Lines from standard output and error are masked whole before they are split, cut at a visible line length, and written as parts of the attempt's log object (STN-8). The first slice writes a part every few seconds and the live view reads stored parts; at scale, parts are larger and a relay between servers carries live lines. The Flight page offers search within a step and across Flights, line permalinks, a warning when a step has printed nothing for five minutes, the structured failure cause and the last lines of a failure.
 
+What is built: the step's output goes through the masker into the Station's own file for the item, and the Station reads that file and sends it as parts of the growing object `log` of the step item, under the fence of its claim, at the next offset, in parts of at most 1 MiB, at every beat of two seconds and when the step ends. The file is the spool: a part the server did not take is read from the file again at the same place, and the server keeps a part it holds once, so a server that is gone for a while loses no byte and keeps none twice. The Station ends the object with its size and the SHA-256 of what it sent before it reports the step's result; the module notes the log on the attempt (`log_object_id`, `log_bytes`, `log_complete`) in the unit that accepts the result, and only the object of the fence it accepts. A log past its limit (the setting `log_max_bytes`, 100 MiB, or the Station's own bound) stops growing with one last line that says so, and the step goes on. A server that refuses the Station (it lost its hold) ends the sending and no log is ended: the step is never failed for its log.
+
+A member reads a log through `pipelinesReadStepLog`, a file answer of the media type `text/plain` (nosniff, never an attachment): the whole log, a part by `offset` and `length`, the last bytes by `tail`, or the part a `Range` header names (206, and 416 with the length of the log when the range starts past it). While the step runs the answer holds the bytes durable when the read began, and `wait_ms` (at most 20 seconds) holds it until there are bytes past the offset, the attempt ends or the time is up; a read at the end of the log is an empty answer. `X-Log-Size` and `X-Log-Complete` say how long the log is now and whether the Station ended it. One read gives at most 16 MiB. `pipelinesReadStepLogText` gives at most 64 KiB of the log as JSON text, cut to whole characters, with the offset to ask for next: it is what an agent's tool reads, and the file form has no tool. Both are reads that are recorded (the first 20 of a caller in a minute one by one, the rest counted), and both ask for `pipelines.read`.
+
 ### Artifacts
 
 A step's `artifacts` are staged, hashed and uploaded with resumable, checked transfers into blob objects of the kind `artifact`, under the Organization's quota and retention. `fetch` places earlier steps' files before a step runs. Keeping a file never changes a step's outcome; failing to fetch one fails the step. HTML report folders are published per Flight and served from an isolated origin. In the first slice bytes pass through the server; before the scale targets, the Station writes directly to object storage under a key the platform derives.
+
+What is built: a step names at most ten sets of files, sorted by name; the Station packs each set from the workspace into one tar file, through `os.Root` so a link that leads out of the workspace is never followed and only regular files are taken, sends it whole to the slot the set's place in the list gives it (`artifact-1` to `artifact-10`) in the parts the server says, ends it with its size and SHA-256, and lists the files of each set (path, size, SHA-256, mode) in the result. A set that cannot be kept (more files than `DefaultArtifactFiles`, a file past `DefaultArtifactFileBytes`, a set past `DefaultArtifactBytes`, a server that refuses) is left out and said in the Station's log. The module, in the unit that accepts the result, keeps each set that is there and within its settings: it reads the size from the blob part and not from the Station, refuses a list of files that is not plain (paths relative and inside the workspace, each once), and records the sets it kept in `pipelines.artifacts`; a set that is not kept is recorded as `pipelines.artifact_dropped` with the reason, and its object is let go of. The artifacts of a Flight are kept up to `artifact_max_flight_bytes` (4 GiB): the first ones are kept and one that would pass it is not. `pipelinesListFlightArtifacts` lists them with their files, and `pipelinesDownloadArtifact` gives one as a tar file, an attachment of the type `application/octet-stream` under the name `<artifact>.tar`, with `Range` for a part. Each download is an entry of the Organization's ledger (who, which Flight and which artifact, never what was in it).
+
+Logs and artifacts live 90 days (the kinds `pipelines-log` and `pipelines-artifact`); a deleted log can be taken back for an hour and an artifact for a week, and an Organization changes the lifetime and the window in its placement of the kind. Both are encrypted under the Organization's keys and erased with it.
 
 ### Caches
 
@@ -227,6 +235,13 @@ erDiagram
 | Lease life | 90 seconds, renewed past half |
 | Station-loss budget | 3 |
 | Log line length | 64 KiB |
+| One part of a log | at most 1 MiB, a beat of 2 seconds |
+| A step's log | 100 MiB (`log_max_bytes`, 1 MiB to 1 GiB) |
+| One named artifact | 1 GiB (`artifact_max_bytes`, 1 MiB to 4 GiB) |
+| The artifacts of a Flight | 4 GiB (`artifact_max_flight_bytes`, 1 MiB to 64 GiB) |
+| Files an artifact lists | 10,000 (`artifact_max_files`, 1 to 100,000) |
+| Sets of files a step keeps | 10 |
+| One read of a log | 16 MiB; 64 KiB as text; a wait of 20 seconds |
 | Spool | 256 MiB and 15 minutes per step |
 | Workspace in a pod | 4 GiB |
 | Image build context | 2 GiB |
