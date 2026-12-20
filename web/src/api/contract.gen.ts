@@ -1502,6 +1502,307 @@ export interface Schemas {
     /** Entries recorded before this moment are final: no other entry will appear among them, and their order will not change. An entry recorded at or after it may still be joined by one recorded earlier, written by work still under way. It is the database's time less the longest a write may take and a margin, 65 seconds. A copy or a follower of the trail keeps only what is before it, and reads the rest again later. */
     readonly settled_before: string;
   };
+  /** An empty body; the operation takes no fields. */
+  readonly InventoryEmpty: Record<string, never>;
+  /** A custom field. */
+  readonly InventoryField: {
+    /** Whether a record must have a value. */
+    readonly required: boolean;
+    /** The type of the field. */
+    readonly type: "text" | "choice" | "number" | "date" | "person" | "group" | "yes_no" | "link";
+    /** The values a choice field takes. */
+    readonly choices: readonly string[];
+    /** When it was defined. */
+    readonly created_at: string;
+    /** Who sets it: manager for anyone who manages the inventory, owner for the owner of the record only. */
+    readonly editable_by: "manager" | "owner";
+    /** The version, to send in If-Match to retire it. */
+    readonly etag: string;
+    /** The key the API names the field by. */
+    readonly key: string;
+    /** The name a screen shows. */
+    readonly label: string;
+    /** A level. */
+    readonly level: "product" | "project";
+    /** Whether the field is retired. */
+    readonly retired: boolean;
+    /** When it was last changed. */
+    readonly updated_at: string;
+  };
+  /** What a custom field is defined with. */
+  readonly InventoryFieldNew: {
+    /** Whether a record must have a value. */
+    readonly required?: boolean;
+    /** The type of the field. */
+    readonly type: "text" | "choice" | "number" | "date" | "person" | "group" | "yes_no" | "link";
+    /** The values a choice field takes; none for any other type. */
+    readonly choices?: readonly string[];
+    /** Who sets it; the manager when not given. */
+    readonly editable_by?: "manager" | "owner";
+    /** The key, lower-case letters, digits and underscores, starting with a letter. */
+    readonly key: string;
+    /** The name a screen shows. */
+    readonly label: string;
+    /** A level. */
+    readonly level: "product" | "project";
+  };
+  /** A page of custom fields. */
+  readonly InventoryFieldPage: {
+    /** The fields of the page. */
+    readonly items: readonly Schemas["InventoryField"][];
+    /** The cursor of the next page; absent on the last page. */
+    readonly next_cursor?: string;
+  };
+  /** The value of a custom field on a record. */
+  readonly InventoryFieldValue: {
+    /** The key of the field. */
+    readonly key: string;
+    /** The value as text: digits for a number, true or false for a yes or no, year-month-day for a date, the id of a member for a person. Empty when changing a record takes the value off. */
+    readonly value: string;
+  };
+  /** An external identifier of a record: a value of a scheme the Organization defined. */
+  readonly InventoryIdentifier: {
+    /** The key of the scheme. */
+    readonly scheme: string;
+    /** The identifier as the other system gives it. */
+    readonly value: string;
+  };
+  /** What an Organization calls one level. */
+  readonly InventoryLevelName: {
+    /** Whether these are the default words. */
+    readonly default: boolean;
+    /** The level. */
+    readonly level: "product" | "project" | "component";
+    /** The name of many records of the level. */
+    readonly plural: string;
+    /** The name of one record of the level. */
+    readonly singular: string;
+  };
+  /** The new names of one level. */
+  readonly InventoryLevelNameChange: {
+    /** The level. */
+    readonly level: "product" | "project" | "component";
+    /** The name of many records. */
+    readonly plural: string;
+    /** The name of one record; empty with the plural empty returns the level to its defaults. */
+    readonly singular: string;
+  };
+  /** The names of the three levels. */
+  readonly InventoryLevelNames: {
+    /** The levels in the order screens show them. */
+    readonly levels: readonly Schemas["InventoryLevelName"][];
+  };
+  /** The levels to name. */
+  readonly InventoryLevelNamesChange: {
+    /** The levels to change; the others stay. */
+    readonly levels: readonly Schemas["InventoryLevelNameChange"][];
+  };
+  /** A link of a Project. */
+  readonly InventoryLink: {
+    /** What the link is. */
+    readonly label: string;
+    /** The http or https address. */
+    readonly url: string;
+  };
+  /** Why an owner is cleared or ownership is taken. */
+  readonly InventoryOwnerReason: {
+    /** The reason, kept in the ledger. */
+    readonly reason: string;
+  };
+  /** A Product of the Organization. */
+  readonly InventoryProduct: {
+    /** What the Product is for. */
+    readonly description: string;
+    /** The name of the Product. */
+    readonly name: string;
+    /** Whether the Product is archived. */
+    readonly archived: boolean;
+    /** When the Product was made. */
+    readonly created_at: string;
+    /** The values of the custom fields of the Product, by the key of each field. */
+    readonly fields: readonly Schemas["InventoryFieldValue"][];
+    /** The id of the Product; it never changes. */
+    readonly id: string;
+    /** The external identifiers of the Product. */
+    readonly identifiers: readonly Schemas["InventoryIdentifier"][];
+    /** How important it is. */
+    readonly importance?: "critical" | "high" | "medium" | "low";
+    /** The id of the member accountable for the Product for the business; absent when none is named. */
+    readonly owner?: string;
+    /** The short name the Product is found by. */
+    readonly slug: string;
+    /** Who wrote it: manual for a person, default for the platform, external for a connected system. */
+    readonly source: "manual" | "default" | "external";
+    /** When the Product was last changed. */
+    readonly updated_at: string;
+    /** True while a background job still rewrites the words of the Product's name in its Projects after a rename, so a search by the new name may miss some of them. */
+    readonly words_pending: boolean;
+  };
+  /** The changes to make; a field left out is not changed. */
+  readonly InventoryProductChange: {
+    /** The new description. */
+    readonly description?: string;
+    /** The new name. */
+    readonly name?: string;
+    /** The custom fields to set, by key; a field given an empty value is cleared. */
+    readonly fields?: readonly Schemas["InventoryFieldValue"][];
+    /** The whole list of identifiers. */
+    readonly identifiers?: readonly Schemas["InventoryIdentifier"][];
+    /** The new importance; an empty text clears it. */
+    readonly importance?: "" | "critical" | "high" | "medium" | "low";
+    /** The id of the new owner; an empty text clears it. */
+    readonly owner?: string;
+  };
+  /** What a Product is made with. */
+  readonly InventoryProductNew: {
+    /** What the Product is for. */
+    readonly description?: string;
+    /** The name. */
+    readonly name: string;
+    /** The values of the custom fields of the Product, by the key of each field; every required field is given one. */
+    readonly fields?: readonly Schemas["InventoryFieldValue"][];
+    /** The external identifiers the Product carries. */
+    readonly identifiers?: readonly Schemas["InventoryIdentifier"][];
+    /** How important it is. */
+    readonly importance?: "critical" | "high" | "medium" | "low";
+    /** The id of the member accountable for the Product; the person who makes it when not given. */
+    readonly owner?: string;
+    /** The short name, lower-case letters, digits and dashes; made from the name when not given. */
+    readonly slug?: string;
+  };
+  /** A page of Products. */
+  readonly InventoryProductPage: {
+    /** The Products of the page. */
+    readonly items: readonly Schemas["InventoryProduct"][];
+    /** The cursor of the next page; absent on the last page. */
+    readonly next_cursor?: string;
+  };
+  /** The Product a Project is part of. */
+  readonly InventoryProductRef: {
+    /** The name of the Product. */
+    readonly name: string;
+    /** The id of the Product. */
+    readonly id: string;
+    /** The short name of the Product. */
+    readonly slug: string;
+  };
+  /** A Project of the Organization with the facts the inventory keeps of it. */
+  readonly InventoryProject: {
+    /** The tags of the Project. */
+    readonly tags: readonly string[];
+    /** What the Project is for. */
+    readonly description: string;
+    /** The name of the Project, the last part of its path. */
+    readonly name: string;
+    /** When the Project was made. */
+    readonly created_at: string;
+    /** Whether this is the Organization's default Project. */
+    readonly default: boolean;
+    /** The name to show; the default Project is shown as the place where nothing has a Project yet. */
+    readonly display_name: string;
+    /** The values of the custom fields of the Project, by the key of each field. */
+    readonly fields: readonly Schemas["InventoryFieldValue"][];
+    /** Whether the Project, or one above it, is archived. */
+    readonly frozen: boolean;
+    /** The id of the Project. */
+    readonly id: string;
+    /** The external identifiers of the Project. */
+    readonly identifiers: readonly Schemas["InventoryIdentifier"][];
+    /** How important it is. */
+    readonly importance?: "critical" | "high" | "medium" | "low";
+    /** The links of the Project. */
+    readonly links: readonly Schemas["InventoryLink"][];
+    /** The id of the member accountable for the Project; absent when none is named. */
+    readonly owner?: string;
+    /** The path of the Project. */
+    readonly path: string;
+    readonly product?: Schemas["InventoryProductRef"];
+    /** Who wrote the facts: manual for a person, default for the platform, external for a connected system, none when nobody described the Project. */
+    readonly source: "manual" | "default" | "external" | "none";
+    /** Whether the caller starred the Project. */
+    readonly starred: boolean;
+    /** The state of the Project of its own. */
+    readonly state: "active" | "archived";
+    /** The group that supports the Project; absent when none is named. */
+    readonly support_group?: string;
+    /** When the Project was last changed. */
+    readonly updated_at: string;
+  };
+  /** The changes to make; a field left out is not changed. */
+  readonly InventoryProjectChange: {
+    /** The whole list of tags. */
+    readonly tags?: readonly string[];
+    /** The new description. */
+    readonly description?: string;
+    /** The custom fields to set, by key; a field given an empty value is cleared. */
+    readonly fields?: readonly Schemas["InventoryFieldValue"][];
+    /** The whole list of identifiers. */
+    readonly identifiers?: readonly Schemas["InventoryIdentifier"][];
+    /** The new importance; an empty text clears it. */
+    readonly importance?: "" | "critical" | "high" | "medium" | "low";
+    /** The whole list of links. */
+    readonly links?: readonly Schemas["InventoryLink"][];
+    /** The id of the new owner; an empty text clears it. */
+    readonly owner?: string;
+    /** The id of the Product the Project is part of; an empty text takes it out of its Product. */
+    readonly product?: string;
+    /** The new support group; an empty text clears it. */
+    readonly support_group?: string;
+  };
+  /** A page of Projects. */
+  readonly InventoryProjectPage: {
+    /** The Projects of the page. */
+    readonly items: readonly Schemas["InventoryProject"][];
+    /** The cursor of the next page; absent on the last page. It is also present on a page that is short or empty when partial is true. */
+    readonly next_cursor?: string;
+    /** True when the call looked at as many entries of the index it walks as its budget allows (the larger of 2,000 and ten for each row asked for) before the page was full, so the page is short and may be empty although the list is not over; next_cursor continues after the last entry looked at, and a client goes on until next_cursor is absent. */
+    readonly partial: boolean;
+  };
+  /** An identifier scheme. */
+  readonly InventoryScheme: {
+    /** When it was defined. */
+    readonly created_at: string;
+    /** The version, to send in If-Match to retire it. */
+    readonly etag: string;
+    /** The key the API names the scheme by. */
+    readonly key: string;
+    /** The name a screen shows. */
+    readonly label: string;
+    /** The levels whose records may carry the scheme. */
+    readonly levels: readonly ("product" | "project")[];
+    /** The pattern a whole value must match; absent when any value fits. */
+    readonly pattern?: string;
+    /** The levels whose records must carry the scheme. */
+    readonly required_levels: readonly ("product" | "project")[];
+    /** Whether the scheme is retired. */
+    readonly retired: boolean;
+    /** Whether a value belongs to one record only in the scheme. */
+    readonly unique: boolean;
+    /** When it was last changed. */
+    readonly updated_at: string;
+  };
+  /** What a scheme is defined with. */
+  readonly InventorySchemeNew: {
+    /** The key, lower-case letters, digits and underscores, starting with a letter. */
+    readonly key: string;
+    /** The name a screen shows. */
+    readonly label: string;
+    /** The levels whose records may carry the scheme. */
+    readonly levels: readonly ("product" | "project")[];
+    /** A regular expression a whole value must match. */
+    readonly pattern?: string;
+    /** The levels whose records must carry the scheme. */
+    readonly required_levels?: readonly ("product" | "project")[];
+    /** Whether a value belongs to one record only in the scheme. */
+    readonly unique?: boolean;
+  };
+  /** A page of identifier schemes. */
+  readonly InventorySchemePage: {
+    /** The schemes of the page. */
+    readonly items: readonly Schemas["InventoryScheme"][];
+    /** The cursor of the next page; absent on the last page. */
+    readonly next_cursor?: string;
+  };
   /** A first Owner's invitation: give the link to the person who will be the Owner, by a way only they read. The answer of a creation leaves it out on a retry once the Organization has a member. */
   readonly InvitationLink: {
     /** When it stops working. */
@@ -4851,6 +5152,437 @@ export interface Operations {
     readonly body: Schemas["GitRestore"];
     readonly result: Schemas["GitRepository"];
   };
+  /** List the custom fields */
+  readonly inventoryListFieldDefinitions: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most items a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "key";
+      /** Only the fields of this level. */
+      readonly level?: "product" | "project";
+      /** Only the fields in this state; left out, every field. */
+      readonly state?: "active" | "retired";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["InventoryFieldPage"];
+  };
+  /** Define a custom field */
+  readonly inventoryDefineFieldDefinition: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["InventoryFieldNew"];
+    readonly result: Schemas["InventoryField"];
+  };
+  /** Retire a custom field */
+  readonly inventoryRetireFieldDefinition: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The level of the records the field is for. */
+      readonly level: "product" | "project";
+      /** The key of the custom field. */
+      readonly key: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["InventoryEmpty"];
+    readonly result: Schemas["InventoryField"];
+  };
+  /** List the identifier schemes */
+  readonly inventoryListIdentifierSchemes: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most items a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "key";
+      /** Only the schemes in this state; left out, every scheme. */
+      readonly state?: "active" | "retired";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["InventorySchemePage"];
+  };
+  /** Define an identifier scheme */
+  readonly inventoryDefineIdentifierScheme: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["InventorySchemeNew"];
+    readonly result: Schemas["InventoryScheme"];
+  };
+  /** Retire an identifier scheme */
+  readonly inventoryRetireIdentifierScheme: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The key of the identifier scheme. */
+      readonly scheme: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["InventoryEmpty"];
+    readonly result: Schemas["InventoryScheme"];
+  };
+  /** Read the names of the levels */
+  readonly inventoryGetLevelNames: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["InventoryLevelNames"];
+  };
+  /** Name the levels */
+  readonly inventorySetLevelNames: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: Schemas["InventoryLevelNamesChange"];
+    readonly result: Schemas["InventoryLevelNames"];
+  };
+  /** List the Products of an Organization */
+  readonly inventoryListProducts: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most items a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "slug";
+      /** Only the Products in this state; left out, every Product. */
+      readonly state?: "active" | "archived";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["InventoryProductPage"];
+  };
+  /** Make a Product */
+  readonly inventoryCreateProduct: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["InventoryProductNew"];
+    readonly result: Schemas["InventoryProduct"];
+  };
+  /** Read a Product */
+  readonly inventoryGetProduct: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The short name of the Product. */
+      readonly product: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["InventoryProduct"];
+  };
+  /** Change a Product */
+  readonly inventoryUpdateProduct: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The short name of the Product. */
+      readonly product: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["InventoryProductChange"];
+    readonly result: Schemas["InventoryProduct"];
+  };
+  /** Archive a Product */
+  readonly inventoryArchiveProduct: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The short name of the Product. */
+      readonly product: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["InventoryEmpty"];
+    readonly result: Schemas["InventoryProduct"];
+  };
+  /** Clear the owner of a Product */
+  readonly inventoryClearProductOwner: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The short name of the Product. */
+      readonly product: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["InventoryOwnerReason"];
+    readonly result: Schemas["InventoryProduct"];
+  };
+  /** Take the ownership of a Product */
+  readonly inventoryTakeProductOwnership: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The short name of the Product. */
+      readonly product: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["InventoryOwnerReason"];
+    readonly result: Schemas["InventoryProduct"];
+  };
+  /** Take a Product out of the archive a Product */
+  readonly inventoryUnarchiveProduct: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The short name of the Product. */
+      readonly product: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["InventoryEmpty"];
+    readonly result: Schemas["InventoryProduct"];
+  };
+  /** List the Projects of an Organization */
+  readonly inventoryListProjects: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most items a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "path";
+      /** Up to three words to find, each a whole word or the first two to twenty characters of one, among the words of the path, the Product's name, tags, support group and description of a Project; one word also finds the paths that start with it. */
+      readonly q?: string;
+      /** Only the Projects that are part of this Product, by its id. */
+      readonly product?: string;
+      /** Only the Projects this member owns, by the member's id. */
+      readonly owner?: string;
+      /** Only the Projects the caller owns. */
+      readonly mine?: boolean;
+      /** Only the Projects with this tag. */
+      readonly tag?: string;
+      /** Only the Projects the caller starred. */
+      readonly starred?: boolean;
+      /** Which Projects: active (the default), archived or all. */
+      readonly state?: "active" | "archived" | "all";
+      /** Only the Projects that carry an identifier: the key of a scheme, a colon and the value. */
+      readonly identifier?: string;
+      /** Only the Projects whose custom field holds a value: the key of the field, a colon and the value. */
+      readonly field?: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["InventoryProjectPage"];
+  };
+  /** Read the facts of a Project */
+  readonly inventoryGetProject: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project. */
+      readonly project: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["InventoryProject"];
+  };
+  /** Change the facts of a Project */
+  readonly inventoryUpdateProject: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project. */
+      readonly project: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["InventoryProjectChange"];
+    readonly result: Schemas["InventoryProject"];
+  };
+  /** Clear the owner of a Project */
+  readonly inventoryClearProjectOwner: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project. */
+      readonly project: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["InventoryOwnerReason"];
+    readonly result: Schemas["InventoryProject"];
+  };
+  /** Take the ownership of a Project */
+  readonly inventoryTakeProjectOwnership: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project. */
+      readonly project: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["InventoryOwnerReason"];
+    readonly result: Schemas["InventoryProject"];
+  };
+  /** Star a Project */
+  readonly inventoryStarProject: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project. */
+      readonly project: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: Schemas["InventoryEmpty"];
+    readonly result: Schemas["InventoryProject"];
+  };
+  /** Take the star off a Project */
+  readonly inventoryUnstarProject: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project. */
+      readonly project: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: Schemas["InventoryProject"];
+  };
   /** List the members of an Organization */
   readonly listMembers: {
     readonly path: {
@@ -7648,6 +8380,272 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  inventoryListFieldDefinitions: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/inventory/field-definitions",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort", "level", "state"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  inventoryDefineFieldDefinition: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/inventory/field-definitions",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  inventoryRetireFieldDefinition: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/inventory/field-definitions/{level}/{key}/retire",
+    pathParams: ["organization", "level", "key"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  inventoryListIdentifierSchemes: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/inventory/identifier-schemes",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort", "state"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  inventoryDefineIdentifierScheme: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/inventory/identifier-schemes",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  inventoryRetireIdentifierScheme: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/inventory/identifier-schemes/{scheme}/retire",
+    pathParams: ["organization", "scheme"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  inventoryGetLevelNames: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/inventory/level-names",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  inventorySetLevelNames: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/inventory/level-names",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  inventoryListProducts: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/inventory/products",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort", "state"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  inventoryCreateProduct: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/inventory/products",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  inventoryGetProduct: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/inventory/products/{product}",
+    pathParams: ["organization", "product"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  inventoryUpdateProduct: {
+    method: "PATCH",
+    path: "/v1/organizations/{organization}/inventory/products/{product}",
+    pathParams: ["organization", "product"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  inventoryArchiveProduct: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/inventory/products/{product}/archive",
+    pathParams: ["organization", "product"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  inventoryClearProductOwner: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/inventory/products/{product}/owner/clear",
+    pathParams: ["organization", "product"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  inventoryTakeProductOwnership: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/inventory/products/{product}/owner/take",
+    pathParams: ["organization", "product"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  inventoryUnarchiveProduct: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/inventory/products/{product}/unarchive",
+    pathParams: ["organization", "product"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  inventoryListProjects: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/inventory/projects",
+    pathParams: ["organization"],
+    queryParams: [
+      "cursor",
+      "limit",
+      "sort",
+      "q",
+      "product",
+      "owner",
+      "mine",
+      "tag",
+      "starred",
+      "state",
+      "identifier",
+      "field",
+    ],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  inventoryGetProject: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/inventory/projects/{project}",
+    pathParams: ["organization", "project"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  inventoryUpdateProject: {
+    method: "PATCH",
+    path: "/v1/organizations/{organization}/inventory/projects/{project}",
+    pathParams: ["organization", "project"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  inventoryClearProjectOwner: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/inventory/projects/{project}/owner/clear",
+    pathParams: ["organization", "project"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  inventoryTakeProjectOwnership: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/inventory/projects/{project}/owner/take",
+    pathParams: ["organization", "project"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  inventoryStarProject: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/inventory/projects/{project}/star",
+    pathParams: ["organization", "project"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  inventoryUnstarProject: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/inventory/projects/{project}/star",
+    pathParams: ["organization", "project"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
     timeoutMs: 15000,
   },
   listMembers: {

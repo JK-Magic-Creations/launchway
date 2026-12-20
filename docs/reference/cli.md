@@ -152,6 +152,34 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `git set-repository-visibility <repository>` | `gitSetRepositoryVisibility` | Set who may read a repository | `git.visibility` |
 | `git update-repository <repository>` | `gitUpdateRepository` | Change a repository | `git.admin` |
 
+### inventory
+
+| Command | Operation | What it does | Permission |
+|---|---|---|---|
+| `inventory archive-product <product>` | `inventoryArchiveProduct` | Archive a Product | `inventory.manage` |
+| `inventory clear-product-owner <product>` | `inventoryClearProductOwner` | Clear the owner of a Product | `inventory.configure` |
+| `inventory clear-project-owner <project>` | `inventoryClearProjectOwner` | Clear the owner of a Project | `inventory.configure` |
+| `inventory create-product` | `inventoryCreateProduct` | Make a Product | `inventory.manage` |
+| `inventory define-field-definition` | `inventoryDefineFieldDefinition` | Define a custom field | `inventory.configure` |
+| `inventory define-identifier-scheme` | `inventoryDefineIdentifierScheme` | Define an identifier scheme | `inventory.configure` |
+| `inventory get-level-names` | `inventoryGetLevelNames` | Read the names of the levels | `inventory.read` |
+| `inventory get-product <product>` | `inventoryGetProduct` | Read a Product | `inventory.read` |
+| `inventory get-project <project>` | `inventoryGetProject` | Read the facts of a Project | `inventory.read` |
+| `inventory list-field-definitions` | `inventoryListFieldDefinitions` | List the custom fields | `inventory.read` |
+| `inventory list-identifier-schemes` | `inventoryListIdentifierSchemes` | List the identifier schemes | `inventory.read` |
+| `inventory list-products` | `inventoryListProducts` | List the Products of an Organization | `inventory.read` |
+| `inventory list-projects` | `inventoryListProjects` | List the Projects of an Organization | `inventory.read` |
+| `inventory retire-field-definition <level> <key>` | `inventoryRetireFieldDefinition` | Retire a custom field | `inventory.configure` |
+| `inventory retire-identifier-scheme <scheme>` | `inventoryRetireIdentifierScheme` | Retire an identifier scheme | `inventory.configure` |
+| `inventory set-level-names` | `inventorySetLevelNames` | Name the levels | `inventory.configure` |
+| `inventory star-project <project>` | `inventoryStarProject` | Star a Project | `inventory.read` |
+| `inventory take-product-ownership <product>` | `inventoryTakeProductOwnership` | Take the ownership of a Product | `inventory.configure` |
+| `inventory take-project-ownership <project>` | `inventoryTakeProjectOwnership` | Take the ownership of a Project | `inventory.configure` |
+| `inventory unarchive-product <product>` | `inventoryUnarchiveProduct` | Take a Product out of the archive a Product | `inventory.manage` |
+| `inventory unstar-project <project>` | `inventoryUnstarProject` | Take the star off a Project | `inventory.read` |
+| `inventory update-product <product>` | `inventoryUpdateProduct` | Change a Product | `inventory.manage` |
+| `inventory update-project <project>` | `inventoryUpdateProject` | Change the facts of a Project | `inventory.manage` |
+
 ### ping
 
 | Command | Operation | What it does | Permission |
