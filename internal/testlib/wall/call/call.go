@@ -8,6 +8,8 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
 // Values makes the values of a call's arguments. The suite implements it.
@@ -95,6 +97,18 @@ func Tune[T any](f TuneFunc, query string, arg *T) {
 	if f != nil {
 		f(query, arg)
 	}
+}
+
+// Sealed is a value of the shape of a sealed one, for a query that writes a sealed column without sealing: it opens under no key.
+// Its shape is the one the column's own check holds a value to, so the write is not refused for the shape.
+func Sealed() crypt.Sealed {
+	b := make([]byte, crypt.MinSealedBytes)
+	b[0], b[1], b[5] = 1, 1, 1
+	s, err := crypt.ParseSealed(b)
+	if err != nil {
+		return crypt.Sealed{}
+	}
+	return s
 }
 
 // Ptr is a pointer to a copy of v.
