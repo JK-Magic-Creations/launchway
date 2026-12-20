@@ -28,6 +28,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/proc"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
@@ -95,7 +96,7 @@ func newPushWorld(t *testing.T) *pushWorld {
 	parts := gitDoorParts{started: started, cell: cell, rec: rec, units: units}
 	door := &gitDoorWorld{started: moduletest.Started{Started: started, Set: set, Jobs: reg}, cell: cell, scope: scope, rec: rec, units: units, parts: parts,
 		storage: storage, runner: runner, root: root, binary: binary, url: url, hosting: hosting, clk: clock.NewFake(time.Unix(1_700_000_000, 0))}
-	records := pipelines.New(set.Settings(pipelines.Name))
+	records := pipelines.New(set.Settings(pipelines.Name)).WithLookups(started.Lookups(pipelines.Name))
 	return &pushWorld{gitDoorWorld: door, records: records, flights: pipelines.NewFlights(records, fix.Units()), fix: fix, pool: pool, station: station, runs: runs}
 }
 
@@ -133,7 +134,7 @@ func (w *pushWorld) listen(t *testing.T) {
 	w.handOver(t)
 	var log lockedBuffer
 	wrap := func(srv *role.Server) (http.Handler, error) {
-		return tuneGitDoor(w.parts, gitDoorAuthn{}, pushPermission{}, gitDoorClock{}, srv, allowPush)
+		return tuneGitDoor(w.parts, gitDoorAuthn{}, pushAndRun{}, gitDoorClock{}, srv, allowPush)
 	}
 	stop, err := startGit(t.Context(), slog.New(slog.NewTextHandler(&log, nil)), gitDoorClock{},
 		gitArgs{listen: "127.0.0.1:0", root: w.root, binary: w.binary}, w.runner, wrap)
@@ -159,7 +160,7 @@ func (w *pushWorld) flightsOf(t *testing.T, pipeline string) []pipelines.Flight 
 	var out []pipelines.Flight
 	units := worktest.Units{Module: pipelines.Name, Recorder: w.rec, Checker: w.units}
 	if err := units.Do(actortest.User(t.Context(), uuid.New(), uuid.New()), w.scope, true, func(ctx context.Context, u *work.Unit) (err error) {
-		out, err = w.flights.ListFlights(ctx, u, pipeline, 0, 100)
+		out, err = w.flights.ListFlights(ctx, u, pipeline, 0, 100, false)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -167,20 +168,20 @@ func (w *pushWorld) flightsOf(t *testing.T, pipeline string) []pipelines.Flight 
 	return out
 }
 
-// waitForFlights waits for the pipeline to hold n Flights, which the job of the push makes after the push's unit has committed: it looks
-// when a job of the queue has ended, and not before the first look.
-func (w *pushWorld) waitForFlights(t *testing.T, pipeline string, n int) []pipelines.Flight {
+// waitForNumber waits for the newest Flight of the pipeline in the default list to have a number of n or more: the job of the push makes it
+// after the push's unit has committed. It looks when a job of the queue has ended, and not before the first look.
+func (w *pushWorld) waitForNumber(t *testing.T, pipeline string, n int64) pipelines.Flight {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	for {
-		if got := w.flightsOf(t, pipeline); len(got) >= n {
-			return got
+		if got := w.flightsOf(t, pipeline); len(got) > 0 && got[0].Number >= n {
+			return got[0]
 		}
 		select {
 		case <-w.runs:
 		case <-ctx.Done():
-			t.Fatalf("the pipeline %s holds %d Flights, want %d", pipeline, len(w.flightsOf(t, pipeline)), n)
+			t.Fatalf("the pipeline %s has no Flight numbered %d: %+v", pipeline, n, w.flightsOf(t, pipeline))
 		}
 	}
 }
@@ -197,12 +198,39 @@ func (w *pushWorld) git(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out.Stdout))
 }
 
-// makePipelines makes a pipeline of the world's pool for each name, linked to the repository it names.
-func (w *pushWorld) makePipelines(t *testing.T, links map[string]uuid.UUID) {
+// pushTagTwice pushes a tag at the commit, deletes it and pushes it again at the same commit: the second push is another push, so it starts
+// another Flight, which is the one the pipeline lists newest.
+func (w *pushWorld) pushTagTwice(t *testing.T, dir, remote, commit string) {
+	t.Helper()
+	w.git(t, dir, "tag", "v1")
+	w.git(t, dir, "push", "--quiet", remote, "v1")
+	if got := w.waitForNumber(t, "linked", 3); got.Trigger == nil || got.Trigger.RefKind != pipelines.RefTag || got.Ref != "v1" {
+		t.Fatalf("the Flight of the tag: %+v %+v", got, got.Trigger)
+	}
+	w.git(t, dir, "push", "--quiet", remote, ":refs/tags/v1")
+	w.git(t, dir, "push", "--quiet", remote, "v1")
+	if got := w.waitForNumber(t, "linked", 4); got.Trigger == nil || got.Trigger.Commit != commit || got.Ref != "v1" {
+		t.Fatalf("the Flight of the same move again: %+v", got)
+	}
+}
+
+// pushAndRun is the authorizer of a pusher who may push and may run what a push starts.
+type pushAndRun struct{}
+
+func (pushAndRun) Authorize(_ context.Context, req api.AuthzRequest) error {
+	if req.Principal == gitDoorPrincipal && (req.Permission == "git.push" || req.Permission == pipelines.PermissionRun) {
+		return nil
+	}
+	return api.ErrDenied
+}
+
+// makePipelines makes a pipeline of the world's pool for each name, linked to the repository of the id and read from the address of the repository
+// named.
+func (w *pushWorld) makePipelines(t *testing.T, links map[string]uuid.UUID, repository string) {
 	t.Helper()
 	units := worktest.Units{Module: pipelines.Name, Recorder: w.rec, Checker: w.units}
 	for name, link := range links {
-		in := pipelines.NewPipeline{Name: name, RepositoryURL: "https://git.example.com/acme/open.git", PoolID: w.pool, RepositoryID: link}
+		in := pipelines.NewPipeline{Name: name, RepositoryURL: "https://git.example.com/acme/" + repository + ".git", PoolID: w.pool, RepositoryID: link}
 		if err := units.Do(actortest.User(t.Context(), uuid.New(), uuid.New()), w.scope, false, func(ctx context.Context, u *work.Unit) error {
 			_, err := w.records.Create(ctx, u, in)
 			return err
@@ -229,12 +257,15 @@ func (w *pushWorld) commit(t *testing.T, dir, message string, files map[string]s
 }
 
 // A push with the Git program over HTTP, with the credential, moves the ref; the module records it and its signal in the unit of the
-// record, and the job of the pipelines module starts a queued Flight of the pipeline linked to the repository, at the pushed commit,
-// with the paths the push changed read by Git when the ref moved, and no Flight of a pipeline that is not linked.
+// record, and the job of the pipelines module starts a queued Flight of the pipeline linked to the repository, as the pusher, at the
+// pushed commit, with the paths the push changed read by Git when the ref moved, and no Flight of a pipeline that is not linked. A push
+// of the same move again (a tag deleted and made again at the same commit) is another push and starts another Flight.
 func TestAGitPushStartsAQueuedFlightOfTheLinkedPipeline(t *testing.T) {
 	w := newPushWorld(t)
 	made := w.create(t, "open", gitmodule.Private)
-	w.makePipelines(t, map[string]uuid.UUID{"linked": made.ID, "elsewhere": uuid.New()})
+	elsewhere := w.create(t, "other", gitmodule.Private)
+	w.makePipelines(t, map[string]uuid.UUID{"linked": made.ID}, "open")
+	w.makePipelines(t, map[string]uuid.UUID{"elsewhere": elsewhere.ID}, "other")
 	w.runner.set(true, nil)
 	w.listen(t)
 	dir := t.TempDir()
@@ -243,9 +274,12 @@ func TestAGitPushStartsAQueuedFlightOfTheLinkedPipeline(t *testing.T) {
 	remote := "http://" + w.address + "/acme/open.git"
 	w.git(t, dir, "push", "--quiet", remote, "main")
 
-	f := w.waitForFlights(t, "linked", 1)[0]
+	f := w.waitForNumber(t, "linked", 1)
 	if f.Status != flight.Queued || f.Ref != "main" || f.Trigger == nil || f.Trigger.Commit != first || f.Trigger.RefKind != pipelines.RefBranch || f.Trigger.ChangedKnown {
 		t.Fatalf("the Flight of the first push: %+v %+v", f, f.Trigger)
+	}
+	if f.StartedBy != gitDoorPrincipal.ID || f.StartedByKind != entry.ActorPerson {
+		t.Errorf("the Flight runs as %s %s, want the pusher", f.StartedByKind, f.StartedBy)
 	}
 	if item, _ := w.fix.ClaimQueued(t, w.station); item == uuid.Nil {
 		t.Error("no plan work was queued for the Flight")
@@ -253,10 +287,11 @@ func TestAGitPushStartsAQueuedFlightOfTheLinkedPipeline(t *testing.T) {
 
 	second := w.commit(t, dir, "two", map[string]string{"a.txt": "two", "src/b.go": "package b"})
 	w.git(t, dir, "push", "--quiet", remote, "main")
-	newest := w.waitForFlights(t, "linked", 2)[0]
+	newest := w.waitForNumber(t, "linked", 2)
 	if newest.Trigger == nil || newest.Trigger.Commit != second || !newest.Trigger.ChangedKnown || !slices.Equal(newest.Trigger.Changed, []string{"a.txt", "src/b.go"}) {
 		t.Fatalf("the Flight of the second push: %+v %+v", newest, newest.Trigger)
 	}
+	w.pushTagTwice(t, dir, remote, second)
 	if got := w.flightsOf(t, "elsewhere"); len(got) != 0 {
 		t.Errorf("a pipeline linked to no repository of this push started %d Flights", len(got))
 	}

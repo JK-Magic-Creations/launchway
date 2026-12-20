@@ -31,6 +31,7 @@ type PipelineBody struct {
 	Settings       json.RawMessage `json:"settings"`
 	PoolID         string          `json:"pool_id,omitempty"`
 	RepositoryID   string          `json:"repository_id,omitempty"`
+	SecretRefs     []string        `json:"secret_refs,omitempty"`
 	Archived       bool            `json:"archived"`
 	CreatedAt      time.Time       `json:"created_at"`
 	UpdatedAt      time.Time       `json:"updated_at"`
@@ -67,6 +68,8 @@ type NewPipelineBody struct {
 	PoolID         string          `json:"pool_id,omitempty"`
 	// RepositoryID is the id of the hosted repository whose pushes start the pipeline.
 	RepositoryID string `json:"repository_id,omitempty"`
+	// SecretRefs are patterns on full ref names the pipeline's secrets may be used on besides the default branch.
+	SecretRefs []string `json:"secret_refs,omitempty"`
 }
 
 // ChangeBody is the body of pipelinesUpdatePipeline. A credential given as an empty object clears the reference.
@@ -80,6 +83,8 @@ type ChangeBody struct {
 	PoolID *string `json:"pool_id,omitempty"`
 	// RepositoryID links the pipeline to a hosted repository; an empty string removes the link.
 	RepositoryID *string `json:"repository_id,omitempty"`
+	// SecretRefs replaces the refs the pipeline's secrets may be used on besides the default branch; an empty list means the default branch only.
+	SecretRefs *[]string `json:"secret_refs,omitempty"`
 }
 
 // RestoreBody is the body of pipelinesRestorePipeline; a restore is under the name the pipeline had.
@@ -93,7 +98,7 @@ type PurgeBody struct {
 func bodyOf(p Pipeline) PipelineBody {
 	out := PipelineBody{
 		ID: p.ID.String(), Name: p.Name, RepositoryURL: p.RepositoryURL, DefaultBranch: p.DefaultBranch,
-		DefinitionPath: p.DefinitionPath, Settings: p.Settings, Archived: p.Archived, CreatedAt: p.CreatedAt.UTC(), UpdatedAt: p.UpdatedAt.UTC(),
+		DefinitionPath: p.DefinitionPath, Settings: p.Settings, SecretRefs: p.SecretRefs, Archived: p.Archived, CreatedAt: p.CreatedAt.UTC(), UpdatedAt: p.UpdatedAt.UTC(),
 	}
 	if p.PoolID != uuid.Nil {
 		out.PoolID = p.PoolID.String()
@@ -126,6 +131,8 @@ func problem(err error) error {
 		return nil
 	case errors.Is(err, ErrNotFound):
 		return api.NewError("not_found", "There is no such pipeline.")
+	case errors.Is(err, ErrNoRepository):
+		return api.NewError("not_found", "There is no such repository.")
 	case errors.Is(err, ErrTaken):
 		return api.NewError("already_exists", sentence(err))
 	case errors.Is(err, ErrOpenFlights):
@@ -178,7 +185,7 @@ func (h *handlers) createPipeline(ctx context.Context, call *api.OrgCall, in New
 	}
 	p, err := h.Create(ctx, call.Unit, NewPipeline{
 		Name: in.Name, RepositoryURL: in.RepositoryURL, Credential: credentialOfBody(in.Credential), DefaultBranch: in.DefaultBranch,
-		DefinitionPath: in.DefinitionPath, Settings: in.Settings, PoolID: pool, RepositoryID: repository,
+		DefinitionPath: in.DefinitionPath, Settings: in.Settings, PoolID: pool, RepositoryID: repository, SecretRefs: in.SecretRefs,
 	})
 	if err != nil {
 		return PipelineBody{}, problem(err)
@@ -244,7 +251,7 @@ func (h *handlers) updatePipeline(ctx context.Context, call *api.OrgCall, in Cha
 	if err != nil {
 		return PipelineBody{}, err
 	}
-	c := Change{RepositoryURL: in.RepositoryURL, DefaultBranch: in.DefaultBranch, DefinitionPath: in.DefinitionPath, Settings: in.Settings}
+	c := Change{RepositoryURL: in.RepositoryURL, DefaultBranch: in.DefaultBranch, DefinitionPath: in.DefinitionPath, Settings: in.Settings, SecretRefs: in.SecretRefs}
 	if in.Credential != nil {
 		ref := *in.Credential
 		c.Credential = &ref

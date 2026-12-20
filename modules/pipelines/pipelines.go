@@ -39,9 +39,11 @@ func (Module) Manifest() module.Manifest {
 		Contract:      contractYAML,
 		Records:       append(append(kinds(), flightKinds()...), triggerKinds()...),
 		Needs:         []string{"git"},
-		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: JobPush}},
+		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: JobPush}, {Signal: SignalRemoved, Job: JobUnlink}},
 		Jobs: []module.JobKind{
-			{Kind: JobPush, Explain: "Starts a Flight of each pipeline linked to a repository for a push to one of its branches or tags, once for each pipeline however often the push is delivered; the definition read at the pushed commit decides whether the push was wanted."},
+			{Kind: JobUnlink, Explain: "Takes the link to a hosted repository off the pipelines linked to it, once the repository is removed for good, and records why."},
+			{Kind: JobPushStart, Explain: "Starts the Flight of one pipeline for one push, as the pusher, once; it records why when it starts none, and is retried when the pipeline or its repository is at a limit."},
+			{Kind: JobPush, Explain: "Queues the start of a Flight for each pipeline linked to a repository, for a push to one of its branches or tags, once for each pipeline however often the push is delivered."},
 			{Kind: JobPlanLost, Explain: "Fails a Flight as lost, once the queue has lost the item that read its definition: the Flight ends failed with the cause station_lost."},
 			{Kind: JobStepLost, Explain: "Fails a step attempt as lost, once the queue has lost the item that ran it: the attempt ends failed with the cause station_lost and the Flight goes on from there."},
 		},
@@ -62,11 +64,13 @@ func (Module) Manifest() module.Manifest {
 
 // Start binds a handler to every operation of the contract.
 func (Module) Start(_ context.Context, kit *module.Kit) error {
-	records := New(kit.Settings())
-	h := &handlers{Records: records, Flights: NewFlights(records, kit.Stations())}
+	records := New(kit.Settings()).WithLookups(kit.Lookups())
+	h := &handlers{Records: records, Flights: NewFlights(records, kit.Stations()).WithJobs(kit.Jobs())}
 	r := kit.API()
 	return errors.Join(
 		kit.Job(JobPush, h.OnPush, jobs.KindOptions{}),
+		kit.Job(JobPushStart, h.StartPush, jobs.KindOptions{}),
+		kit.Job(JobUnlink, Unlink, jobs.KindOptions{}),
 		kit.Job(JobPlanLost, PlanLost, jobs.KindOptions{}),
 		kit.Job(JobStepLost, h.StepLost, jobs.KindOptions{}),
 		api.HandleOrg(r, "pipelinesHeldPlan", h.heldPlan),

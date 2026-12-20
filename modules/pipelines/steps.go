@@ -52,13 +52,17 @@ type StepWork struct {
 	// Ref, RefKind and Event say what the Flight is for: the branch or tag name (or the commit), what it is, and what started it (EventPush
 	// or EventManual). A rule of a Station that is limited by branch or event reads them.
 	Ref, RefKind, Event string
-	Checkout            definition.Checkout
-	Image               definition.Image
-	Run                 string
-	Env                 map[string]string
-	Secrets             map[string]keys.SecretRef
-	TimeoutSeconds      int
-	Artifacts           []definition.Artifact
+	// SecretRefs are the patterns on full ref names the secrets may be used on; SecretsWithheld says the Flight's ref matches none, so the
+	// step is given no secrets.
+	SecretRefs      []string
+	SecretsWithheld bool
+	Checkout        definition.Checkout
+	Image           definition.Image
+	Run             string
+	Env             map[string]string
+	Secrets         map[string]keys.SecretRef
+	TimeoutSeconds  int
+	Artifacts       []definition.Artifact
 }
 
 // StepResult is what a Station reports of a step item.
@@ -198,12 +202,15 @@ func stepWorkOf(s stepOf) (StepWork, error) {
 	}
 	out := StepWork{
 		FlightID: s.flight.ID, Step: step.Name, Attempt: int(s.attempt.Attempt), RepositoryURL: s.pipe.RepositoryUrl, Commit: deref(s.flight.Revision),
-		Ref: s.flight.Ref, RefKind: refKindOf(s.flight), Event: eventOf(s.flight),
+		Ref: fullRefOf(s.flight), RefKind: refKindOf(s.flight), Event: eventOf(s.flight), SecretRefs: secretRefPatterns(s.pipe),
 		Checkout: s.def.Checkout, Image: step.Image, Run: step.Run, Env: step.Env, Secrets: step.Secrets, TimeoutSeconds: step.TimeoutSeconds, Artifacts: step.Artifacts,
+	}
+	if len(out.Secrets) > 0 && !secretsAllowed(s.pipe, s.flight) {
+		out.Secrets, out.SecretsWithheld = nil, true // the pipeline file was read at a ref no pattern names: it is given no secrets
 	}
 	if s.pipe.CredentialStore != nil && s.pipe.CredentialKey != nil {
 		ref := keys.SecretRef{Store: *s.pipe.CredentialStore, Key: *s.pipe.CredentialKey, Field: deref(s.pipe.CredentialField)}
-		out.Credential = &ref
+		out.Credential = &ref // the credential to clone the repository is not one of the step's secrets
 	}
 	return out, nil
 }

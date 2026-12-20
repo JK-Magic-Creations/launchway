@@ -41,6 +41,9 @@ type RefUpdate struct {
 	Old, New     string
 	Changed      []string
 	ChangedKnown bool
+	// Held is which of the config's RecordPermissions the principal who pushed holds in the Organization; the same list for every ref
+	// of a push.
+	Held []string
 }
 
 // TransportRecord records the refs a receive acknowledged, keyed by full ref name with old and new object ids. It runs in a
@@ -108,6 +111,10 @@ type TransportConfig struct {
 	Prefixes []string
 	// Reserved says whether no Organization can hold a word; it is required with a prefix that is not empty.
 	Reserved func(word string) bool
+	// RecordPermissions are permissions the door asks the Authorizer about, for the principal who pushed and in the Organization of the
+	// push, when it records the push; the record is told which the pusher holds (RefUpdate.Held). A module whose work follows a push
+	// reads them to act only as far as the pusher could have acted. An Authorizer that fails (not a refusal) fails the record.
+	RecordPermissions []string
 }
 
 type transportDoor struct {
@@ -449,21 +456,47 @@ func (d *transportDoor) decide(ctx context.Context, r *http.Request, call *Trans
 		return
 	}
 	if call.Allowed && a.operation == TransportReceive && d.cfg.Record != nil && !who.IsZero() {
-		call.Record = d.recordFunc(org, call.Repository, *caller)
+		call.Record = d.recordFunc(org, call.Repository, *caller, who, r.Method)
 	}
 }
 
 // recordFunc closes over values, never the decide unit. The role calls it under its server-life context after the request may
 // have ended; this function adds its own short deadline and synchronously commits before returning.
-func (d *transportDoor) recordFunc(org tenancy.Organization, repository uuid.UUID, caller door.Caller) func(context.Context, map[string]RefUpdate) error {
+func (d *transportDoor) recordFunc(org tenancy.Organization, repository uuid.UUID, caller door.Caller, who Principal, method string) func(context.Context, map[string]RefUpdate) error {
 	return func(ctx context.Context, updates map[string]RefUpdate) error {
 		ctx, cancel := context.WithTimeout(ctx, d.cfg.RecordTimeout)
 		defer cancel()
+		held, err := d.held(ctx, org, who, method)
+		if err != nil {
+			return err
+		}
+		for ref, u := range updates {
+			u.Held = held
+			updates[ref] = u
+		}
 		return door.Org(ctx, d.cfg.Organizations.Scope(org), false, d.cfg.Recorder, door.Unit{Module: d.cfg.Module, Checker: d.cfg.Units, Clock: d.cfg.Clock}, &caller,
 			func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
 				return false, d.cfg.Record(ctx, u, repository, updates)
 			})
 	}
+}
+
+// held says which of the RecordPermissions the principal holds in the Organization. A principal that is nobody holds none.
+func (d *transportDoor) held(ctx context.Context, org tenancy.Organization, who Principal, method string) ([]string, error) {
+	out := []string{}
+	for _, permission := range d.cfg.RecordPermissions {
+		if who.IsZero() {
+			break
+		}
+		err := d.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: who, OperationID: "gitTransport", Method: method, Permission: permission, Safety: contract.SafetyChange, Organization: org})
+		switch {
+		case err == nil:
+			out = append(out, permission)
+		case !errors.Is(err, ErrDenied):
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 func transportCaller(who Principal, operation, method string) *door.Caller {

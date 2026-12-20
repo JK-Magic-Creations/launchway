@@ -34,6 +34,10 @@ DELETE FROM git.aliases WHERE org_id = @org_id AND id = @id;
 -- An old name of one repository ends; no row when the name is not an old name of that repository.
 DELETE FROM git.aliases WHERE org_id = @org_id AND repository_id = @repository_id AND name_key = @name_key;
 
+-- name: LiveByID :one
+-- The live repository of an id, read and not locked.
+SELECT * FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = 'live';
+
 -- name: LockLive :one
 -- The live repository of an id, locked for a change: changes of one repository run one after the other.
 SELECT * FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = 'live' FOR UPDATE;

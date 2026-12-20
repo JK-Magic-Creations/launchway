@@ -178,6 +178,12 @@ A cache entry is keyed by the author's key, the image identity, the tool version
 
 The server never sends credential values to a Station (STN-5).
 
+#### Which refs may use a secret
+
+A pipeline file is read from the ref the Flight runs for, so whoever can push a branch can write what a step does with a secret. A secret is therefore usable only on the repository's default branch, and on the refs the pipeline names (`secret_refs`: patterns on full ref names, such as `refs/heads/release/*` or `refs/tags/v*`; protected refs of the repository will be among the defaults when the Git module has rules that protect refs). A Flight at any other ref is given no secrets: its step work says `secrets_withheld` and lists none. The patterns are matched on the whole name of the ref, so a tag named `main` (`refs/tags/main`) never matches the rule for the branch `main` (`refs/heads/main`), and a Flight at a commit matches none. The credential that clones the repository is not one of the step's secrets and is always given.
+
+The server sends the full `ref`, the `ref_kind` (branch, tag or commit) and the `event` (push or manual) in the step work, and with each secret the `refs` patterns it may be used on. What a Station enforces, as a second line behind the server: it resolves a secret reference only for a step whose `ref` matches one of that secret's `refs`, comparing the whole string (`*` stands for any characters within one name of the ref, never across a `/`); a step with an empty `ref`, or whose `ref_kind` is commit, resolves none; and a rule of the Station's own ceiling that is limited by branch or event reads `ref`, `ref_kind` and `event` and fails closed when it is not sent.
+
 ### Isolation and egress
 
 The Station records every network destination a step reaches. An Organization may turn on an allow-list per step or pipeline, enforced by the Station; the default is "record" first. Fork and first-time Flights are restricted (STN-15).

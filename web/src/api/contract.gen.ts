@@ -977,6 +977,8 @@ export interface Schemas {
     readonly repository_id?: string;
     /** The address of the repository, as given. */
     readonly repository_url: string;
+    /** The refs the pipeline's secrets may be used on besides the default branch. */
+    readonly secret_refs?: readonly string[];
     readonly settings: Schemas["PipelineSettings"];
     /** When the pipeline was last changed. */
     readonly updated_at: string;
@@ -999,6 +1001,8 @@ export interface Schemas {
     readonly repository_id?: string;
     /** The new address of the repository. */
     readonly repository_url?: string;
+    /** Patterns on full ref names (refs/heads/release/*, refs/tags/v*) that the pipeline's secrets may be used on besides the repository's default branch, where they always may. A Flight at any other ref is given none. An empty list means the default branch only; the list given replaces the one held. */
+    readonly secret_refs?: readonly string[];
     readonly settings?: Schemas["PipelineSettings"];
   };
   /** An empty body; the operation takes no fields. */
@@ -1018,6 +1022,8 @@ export interface Schemas {
     readonly repository_id?: string;
     /** The address of the repository, https or ssh, kept as given. */
     readonly repository_url: string;
+    /** Patterns on full ref names (refs/heads/release/*, refs/tags/v*) that the pipeline's secrets may be used on besides the repository's default branch, where they always may. A Flight at any other ref is given none. Empty means the default branch only. */
+    readonly secret_refs?: readonly string[];
     readonly settings?: Schemas["PipelineSettings"];
   };
   /** A page of live pipelines. */
@@ -1064,6 +1070,8 @@ export interface Schemas {
     readonly repository_id?: string;
     /** The address of the repository, as given. */
     readonly repository_url: string;
+    /** The refs the pipeline's secrets may be used on besides the default branch. */
+    readonly secret_refs?: readonly string[];
     readonly settings: Schemas["PipelineSettings"];
     /** When the pipeline was moved to the trash. */
     readonly trashed_at: string;
@@ -1111,7 +1119,7 @@ export interface Schemas {
     readonly definition_path: string;
     /** What started the Flight. */
     readonly event: "push" | "manual";
-    /** The ref the Flight was asked to run at, as given; for a Flight a push started, the name of the branch or the tag. */
+    /** The full name of the ref the Flight runs for, as for a step; empty while it is not known what a ref asked for by hand is. */
     readonly flight_ref: string;
     /** The branch, tag or commit the definition is read at; for a Flight a push started, the commit the push moved the ref to. */
     readonly ref: string;
@@ -1643,7 +1651,7 @@ export interface Schemas {
       /** The reference as written. A tag is pinned to a digest by the Station when the step starts. */
       readonly ref: string;
     };
-    /** The ref the Flight runs for, as given. It is the name of the branch or the tag a push moved, or what the person asked for. */
+    /** The full name of the ref the Flight runs for (refs/heads/main for the branch main, refs/tags/v1 for a tag), or the commit id for a Flight at a commit; empty while the kind of a ref asked for by hand is not known yet. */
     readonly ref: string;
     /** What the ref is; absent only for a Flight started by hand whose ref the Station has not told apart. */
     readonly ref_kind?: "branch" | "tag" | "commit";
@@ -1656,8 +1664,12 @@ export interface Schemas {
       readonly name: string;
       readonly field?: string;
       readonly key: string;
+      /** The patterns on full ref names the secret may be used on. A Station resolves the secret only when the ref of the step matches one of them, matching the whole name; a tag named main does not match refs/heads/main. */
+      readonly refs: readonly string[];
       readonly store: string;
     }[];
+    /** True when the step names secrets and was given none, because the ref of the Flight is not one they may be used on. */
+    readonly secrets_withheld: boolean;
     /** The name of the step. */
     readonly step: string;
     /** How long the step may run. */
@@ -3422,6 +3434,8 @@ export interface Operations {
       readonly limit?: number;
       /** The order of the list, newest first. */
       readonly sort?: "number";
+      /** Whether to list the Flights a push started that the definition did not want (cause not_triggered) or that a newer push to the same ref replaced (cause superseded); they are left out unless this is true. */
+      readonly include_skipped?: boolean;
     };
     readonly headers: Record<string, never>;
     readonly body: undefined;
@@ -5396,7 +5410,7 @@ export const operations = {
     method: "GET",
     path: "/v1/organizations/{organization}/pipelines/{pipeline}/flights",
     pathParams: ["organization", "pipeline"],
-    queryParams: ["cursor", "limit", "sort"],
+    queryParams: ["cursor", "limit", "sort", "include_skipped"],
     headerParams: [],
     answer: "json",
     status: 200,

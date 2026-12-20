@@ -113,7 +113,8 @@ func (m Module) Manifest() module.Manifest {
 		Migrations: &module.Migrations{FS: migrations},
 		Contract:   contractYAML,
 		Records:    kinds(),
-		Signals:    []module.SignalKind{{Kind: SignalRefUpdated, Explain: "A push moved a ref of a repository: the repository, the full ref, the commits it moved from and to and the paths the move changed (or that they are unknown)."}},
+		Lookups:    []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}},
+		Signals:    []module.SignalKind{{Kind: SignalRemoved, Explain: "A repository was removed for good: its id, so that what is linked to it can let go."}, {Kind: SignalRefUpdated, Explain: "A push moved a ref of a repository: the repository, the full ref, the commits it moved from and to and the paths the move changed (or that they are unknown)."}},
 		Jobs: []module.JobKind{
 			{Kind: KindDiskSync, Long: true,
 				Explain: "Brings one repository on disk to what its record says: makes it for a new repository, removes it for a purged one."},
@@ -144,6 +145,9 @@ func (m Module) start(kit *module.Kit, recordsOnly bool) error {
 		h.disk, h.jobs, h.log = m.Disk, kit.Jobs(), kit.Logger()
 	}
 	h.signals = kit.Signals()
+	if err = kit.Lookup(LookupRepository, h.lookupRepository); err != nil {
+		return err
+	}
 	r := kit.API()
 	return errors.Join(
 		kit.JobLong(KindDiskSync, h.diskSync, jobs.KindOptions{}),

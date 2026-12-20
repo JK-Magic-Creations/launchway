@@ -39,6 +39,8 @@ type Kit struct {
 	jobs      *jobs.Registry
 	enqueue   *Jobs
 	signals   *Signals
+	finders   *Lookups
+	set       *Set
 	places    *projects.Units
 	clock     clock.Clock
 	logger    *slog.Logger
@@ -212,6 +214,7 @@ type Started struct {
 	api        []api.Module
 	ready      []api.ReadyCheck
 	transports map[string]transportBinding
+	finders    map[string]*Lookups
 }
 
 // API are the modules as the API part takes them: name, contract part and the handlers each bound.
@@ -238,7 +241,7 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 	if budget <= 0 {
 		budget = StartBudget
 	}
-	out := &Started{transports: map[string]transportBinding{}}
+	out := &Started{transports: map[string]transportBinding{}, finders: map[string]*Lookups{}}
 	for i, m := range s.mods {
 		man := s.manifests[i]
 		if len(man.Resources) > 0 && d.Projects == nil {
@@ -253,7 +256,7 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 			return nil, err
 		}
 		k := &Kit{
-			name: man.Name, declare: man, api: api.RegistryFor(api.NewRegistry(), man.Name), jobs: d.Jobs, enqueue: newJobs(man, d.Queue), signals: newSignals(man, s.subscribers(), d.Queue), clock: d.Clock, places: places,
+			name: man.Name, declare: man, api: api.RegistryFor(api.NewRegistry(), man.Name), jobs: d.Jobs, enqueue: newJobs(man, d.Queue), signals: newSignals(man, s.subscribers(), d.Queue), finders: s.newLookups(man), set: s, clock: d.Clock, places: places,
 			logger: d.Logger.With(slog.String("module", man.Name)), bound: map[string]bool{}, health: map[string]func(context.Context) error{},
 			settings: s.Settings(man.Name), stations: d.Stations, sealer: forms,
 		}
@@ -271,6 +274,7 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 		if err = k.complete(); err != nil {
 			return nil, err
 		}
+		out.finders[man.Name] = k.finders
 		if k.transport != nil {
 			out.transports[man.Name] = *k.transport
 		}
@@ -285,6 +289,9 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 
 // complete refuses a module that left a declared kind of job or health check without its handler.
 func (k *Kit) complete() error {
+	if err := k.completeLookups(); err != nil {
+		return err
+	}
 	for _, j := range k.declare.Jobs {
 		if !k.bound[j.Kind] {
 			return fmt.Errorf("%w: module %s declares kind %s and bound no handler for it", ErrStart, k.name, j.Kind)

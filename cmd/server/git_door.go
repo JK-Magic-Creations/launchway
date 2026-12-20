@@ -50,6 +50,8 @@ func tuneGitDoor(p gitDoorParts, authn api.TransportAuthenticator, authz api.Aut
 		Module: gitmodule.Name, Path: path, Routes: routes, ValidateName: validate, Decide: decide, Record: record, Backend: roleTransport{srv: srv},
 		Organizations: api.CellOrganizations(p.cell), Authenticator: authn, Authorizer: authz, Recorder: p.rec, Logger: p.log, Units: p.units, Clock: clk,
 		Prefixes: p.prefixes, Reserved: admin.CannotBeSlug,
+		// A push starts Flights of the pipelines linked to the repository, as far as the pusher could have started them (pipelines.run).
+		RecordPermissions: []string{"pipelines.run"},
 	}
 	if tune != nil {
 		tune(&cfg)

@@ -634,6 +634,12 @@ paths:
           schema:
             type: string
             enum: [number]
+        - name: include_skipped
+          in: query
+          required: false
+          description: Whether to list the Flights a push started that the definition did not want (cause not_triggered) or that a newer push to the same ref replaced (cause superseded); they are left out unless this is true.
+          schema:
+            type: boolean
       responses:
         "200":
           description: A page of Flights.
@@ -861,7 +867,8 @@ paths:
                   field: token
                 ref: main
                 definition_path: .launchway/pipeline.yml
-                flight_ref: main
+                flight_ref: refs/heads/main
+                ref_kind: branch
                 event: manual
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -978,7 +985,7 @@ paths:
                 attempt: 1
                 repository_url: https://git.example.com/acme/payments.git
                 commit: 0123456789abcdef0123456789abcdef01234567
-                ref: main
+                ref: refs/heads/main
                 ref_kind: branch
                 event: push
                 checkout: {enabled: true, depth: 1, sparse: [], submodules: "off", large_files: false}
@@ -986,6 +993,7 @@ paths:
                 run: go build ./...
                 env: []
                 secrets: []
+                secrets_withheld: false
                 timeout_seconds: 3600
                 artifacts: []
         "400":
@@ -1159,6 +1167,14 @@ components:
           description: The id of the hosted repository whose pushes start the pipeline's Flights (its branches, tags and paths come from the definition's on.push). Absent for a pipeline that only people start.
           minLength: 36
           maxLength: 36
+        secret_refs:
+          type: array
+          maxItems: 20
+          description: Patterns on full ref names (refs/heads/release/*, refs/tags/v*) that the pipeline's secrets may be used on besides the repository's default branch, where they always may. A Flight at any other ref is given none. Empty means the default branch only.
+          items:
+            type: string
+            minLength: 11
+            maxLength: 256
     PipelineChange:
       type: object
       description: The changes to make; a field left out is not changed.
@@ -1203,6 +1219,14 @@ components:
           type: string
           description: The id of the hosted repository whose pushes start the pipeline; an empty string removes the link.
           maxLength: 36
+        secret_refs:
+          type: array
+          maxItems: 20
+          description: Patterns on full ref names (refs/heads/release/*, refs/tags/v*) that the pipeline's secrets may be used on besides the repository's default branch, where they always may. A Flight at any other ref is given none. An empty list means the default branch only; the list given replaces the one held.
+          items:
+            type: string
+            minLength: 11
+            maxLength: 256
     PipelinePurge:
       type: object
       description: The confirmation of a removal for good.
@@ -1248,6 +1272,11 @@ components:
           type: string
           format: uuid
           description: The id of the hosted repository whose pushes start the pipeline's Flights; absent when none is linked.
+        secret_refs:
+          type: array
+          description: The refs the pipeline's secrets may be used on besides the default branch.
+          items:
+            type: string
         archived:
           type: boolean
           description: Whether the pipeline is archived.
@@ -1293,6 +1322,11 @@ components:
           type: string
           format: uuid
           description: The id of the hosted repository whose pushes start the pipeline's Flights; absent when none is linked.
+        secret_refs:
+          type: array
+          description: The refs the pipeline's secrets may be used on besides the default branch.
+          items:
+            type: string
         archived:
           type: boolean
           description: Whether the pipeline was archived.
@@ -1397,7 +1431,7 @@ components:
           maxLength: 256
         flight_ref:
           type: string
-          description: The ref the Flight was asked to run at, as given; for a Flight a push started, the name of the branch or the tag.
+          description: The full name of the ref the Flight runs for, as for a step; empty while it is not known what a ref asked for by hand is.
           maxLength: 256
         ref_kind:
           type: string
@@ -1490,7 +1524,7 @@ components:
       type: object
       description: Everything a Station needs to run one attempt of a step.
       additionalProperties: false
-      required: [flight, step, attempt, repository_url, commit, ref, event, checkout, image, run, env, secrets, timeout_seconds, artifacts]
+      required: [flight, step, attempt, repository_url, commit, ref, event, checkout, image, run, env, secrets, secrets_withheld, timeout_seconds, artifacts]
       properties:
         flight:
           type: string
@@ -1516,7 +1550,7 @@ components:
           maxLength: 64
         ref:
           type: string
-          description: The ref the Flight runs for, as given. It is the name of the branch or the tag a push moved, or what the person asked for.
+          description: The full name of the ref the Flight runs for (refs/heads/main for the branch main, refs/tags/v1 for a tag), or the commit id for a Flight at a commit; empty while the kind of a ref asked for by hand is not known yet.
           maxLength: 256
         ref_kind:
           type: string
@@ -1593,7 +1627,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [name, store, key]
+            required: [name, store, key, refs]
             properties:
               name:
                 type: string
@@ -1607,6 +1641,16 @@ components:
               field:
                 type: string
                 maxLength: 128
+              refs:
+                type: array
+                maxItems: 21
+                description: The patterns on full ref names the secret may be used on. A Station resolves the secret only when the ref of the step matches one of them, matching the whole name; a tag named main does not match refs/heads/main.
+                items:
+                  type: string
+                  maxLength: 256
+        secrets_withheld:
+          type: boolean
+          description: True when the step names secrets and was given none, because the ref of the Flight is not one they may be used on.
         timeout_seconds:
           type: integer
           minimum: 0

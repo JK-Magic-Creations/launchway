@@ -43,7 +43,8 @@ func (q *Queries) CountFlightHoldings(ctx context.Context, orgID uuid.UUID) (Cou
 
 const countOpenFlights = `-- name: CountOpenFlights :one
 SELECT count(*)::bigint AS open FROM (
-    SELECT 1 FROM pipelines.flights WHERE org_id = $1 AND pipeline_id = $2 AND status IN ('queued', 'running') LIMIT $3::int
+    SELECT 1 FROM pipelines.flights WHERE org_id = $1 AND pipeline_id = $2 AND status IN ('queued', 'running')
+        AND NOT (trigger_event IS NOT NULL AND definition_id IS NULL) LIMIT $3::int
 ) AS held
 `
 
@@ -53,12 +54,36 @@ type CountOpenFlightsParams struct {
 	Most       int32
 }
 
-// How many Flights of a pipeline are not final, counted up to most and no further.
+// How many Flights of a pipeline are not final, counted up to most and no further. A Flight a push started that still waits for its
+// definition to be read is not counted: it has not been wanted yet.
 func (q *Queries) CountOpenFlights(ctx context.Context, arg CountOpenFlightsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countOpenFlights, arg.OrgID, arg.PipelineID, arg.Most)
 	var open int64
 	err := row.Scan(&open)
 	return open, err
+}
+
+const countWaitingPushes = `-- name: CountWaitingPushes :one
+SELECT count(*)::bigint AS waiting FROM (
+    SELECT 1 FROM pipelines.flights f JOIN pipelines.pipelines p ON p.org_id = f.org_id AND p.id = f.pipeline_id
+    WHERE f.org_id = $1 AND p.repository_id = $2 AND f.status = 'queued' AND f.trigger_event IS NOT NULL AND f.definition_id IS NULL
+    LIMIT $3::int
+) AS held
+`
+
+type CountWaitingPushesParams struct {
+	OrgID        uuid.UUID
+	RepositoryID *uuid.UUID
+	Most         int32
+}
+
+// How many Flights that pushes to a repository started wait for their definition to be read, in all the pipelines linked to it, counted
+// up to most and no further.
+func (q *Queries) CountWaitingPushes(ctx context.Context, arg CountWaitingPushesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countWaitingPushes, arg.OrgID, arg.RepositoryID, arg.Most)
+	var waiting int64
+	err := row.Scan(&waiting)
+	return waiting, err
 }
 
 const endFlight = `-- name: EndFlight :one
@@ -364,7 +389,7 @@ func (q *Queries) GetFlight(ctx context.Context, arg GetFlightParams) (Pipelines
 }
 
 const getPipelineByID = `-- name: GetPipelineByID :one
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id FROM pipelines.pipelines WHERE org_id = $1 AND id = $2
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs FROM pipelines.pipelines WHERE org_id = $1 AND id = $2
 `
 
 type GetPipelineByIDParams struct {
@@ -396,6 +421,7 @@ func (q *Queries) GetPipelineByID(ctx context.Context, arg GetPipelineByIDParams
 		&i.UpdatedAt,
 		&i.PoolID,
 		&i.RepositoryID,
+		&i.SecretRefs,
 	)
 	return i, err
 }
@@ -767,23 +793,27 @@ func (q *Queries) ListFlightSteps(ctx context.Context, arg ListFlightStepsParams
 const listFlights = `-- name: ListFlights :many
 SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed FROM pipelines.flights
 WHERE org_id = $1 AND pipeline_id = $2 AND number < $3::bigint
+  AND ($4::bool OR cause IS NULL OR cause NOT IN ('not_triggered', 'superseded'))
 ORDER BY number DESC
-LIMIT $4::int
+LIMIT $5::int
 `
 
 type ListFlightsParams struct {
-	OrgID      uuid.UUID
-	PipelineID uuid.UUID
-	Before     int64
-	PageSize   int32
+	OrgID          uuid.UUID
+	PipelineID     uuid.UUID
+	Before         int64
+	IncludeSkipped bool
+	PageSize       int32
 }
 
 // A page of the Flights of a pipeline, newest first, those with a number below the last one seen (the largest number for the first page).
+// A Flight a push started and the definition did not want (not_triggered), or a newer push replaced (superseded), is left out unless asked for.
 func (q *Queries) ListFlights(ctx context.Context, arg ListFlightsParams) ([]PipelinesFlight, error) {
 	rows, err := q.db.Query(ctx, listFlights,
 		arg.OrgID,
 		arg.PipelineID,
 		arg.Before,
+		arg.IncludeSkipped,
 		arg.PageSize,
 	)
 	if err != nil {
@@ -831,7 +861,7 @@ func (q *Queries) ListFlights(ctx context.Context, arg ListFlightsParams) ([]Pip
 }
 
 const livePipelinesOfRepository = `-- name: LivePipelinesOfRepository :many
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id FROM pipelines.pipelines
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs FROM pipelines.pipelines
 WHERE org_id = $1 AND repository_id = $2 AND state = 'live' AND NOT is_archived
 ORDER BY created_at, id
 LIMIT $3::int
@@ -873,6 +903,7 @@ func (q *Queries) LivePipelinesOfRepository(ctx context.Context, arg LivePipelin
 			&i.UpdatedAt,
 			&i.PoolID,
 			&i.RepositoryID,
+			&i.SecretRefs,
 		); err != nil {
 			return nil, err
 		}
@@ -928,7 +959,7 @@ func (q *Queries) LockFlight(ctx context.Context, arg LockFlightParams) (Pipelin
 }
 
 const lockLiveShared = `-- name: LockLiveShared :one
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'live' FOR SHARE
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'live' FOR SHARE
 `
 
 type LockLiveSharedParams struct {
@@ -961,8 +992,75 @@ func (q *Queries) LockLiveShared(ctx context.Context, arg LockLiveSharedParams) 
 		&i.UpdatedAt,
 		&i.PoolID,
 		&i.RepositoryID,
+		&i.SecretRefs,
 	)
 	return i, err
+}
+
+const lockWaitingPushes = `-- name: LockWaitingPushes :many
+SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed FROM pipelines.flights
+WHERE org_id = $1 AND pipeline_id = $2 AND ref = $3 AND trigger_ref_kind = $4::text
+    AND status = 'queued' AND trigger_event IS NOT NULL AND definition_id IS NULL
+FOR UPDATE
+`
+
+type LockWaitingPushesParams struct {
+	OrgID          uuid.UUID
+	PipelineID     uuid.UUID
+	Ref            string
+	TriggerRefKind string
+}
+
+// The Flights of a pipeline that a push to the same ref started and that still wait for their definition, locked: a newer push replaces them.
+func (q *Queries) LockWaitingPushes(ctx context.Context, arg LockWaitingPushesParams) ([]PipelinesFlight, error) {
+	rows, err := q.db.Query(ctx, lockWaitingPushes,
+		arg.OrgID,
+		arg.PipelineID,
+		arg.Ref,
+		arg.TriggerRefKind,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PipelinesFlight{}
+	for rows.Next() {
+		var i PipelinesFlight
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.PipelineID,
+			&i.Number,
+			&i.Status,
+			&i.WaitReason,
+			&i.Ref,
+			&i.Revision,
+			&i.DefinitionID,
+			&i.StartedByKind,
+			&i.StartedBy,
+			&i.IsCancelRequested,
+			&i.CancelReason,
+			&i.DeadlineAt,
+			&i.Version,
+			&i.CreatedAt,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.RefKind,
+			&i.Cause,
+			&i.Problems,
+			&i.TriggerEvent,
+			&i.TriggerCommit,
+			&i.TriggerRefKind,
+			&i.TriggerChanged,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const planFlight = `-- name: PlanFlight :one

@@ -181,7 +181,7 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	if err != nil {
 		return PlanWork{}, notFound(err)
 	}
-	out := PlanWork{RepositoryURL: pr.RepositoryUrl, Ref: planRef(fl), DefinitionPath: pr.DefinitionPath, FlightRef: fl.Ref, RefKind: refKindOf(fl), Event: eventOf(fl)}
+	out := PlanWork{RepositoryURL: pr.RepositoryUrl, Ref: planRef(fl), DefinitionPath: pr.DefinitionPath, FlightRef: fullRefOf(fl), RefKind: refKindOf(fl), Event: eventOf(fl)}
 	if pr.CredentialStore != nil && pr.CredentialKey != nil {
 		ref := keys.SecretRef{Store: *pr.CredentialStore, Key: *pr.CredentialKey}
 		if pr.CredentialField != nil {

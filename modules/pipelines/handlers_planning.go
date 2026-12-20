@@ -87,22 +87,24 @@ func (h *handlers) finishPlan(ctx context.Context, call *api.OrgCall, in PlanRes
 
 // StepWorkBody is what a Station reads of a step item: everything to run. Secrets are references to be resolved on the Station, never values.
 type StepWorkBody struct {
-	Flight         string             `json:"flight"`
-	Step           string             `json:"step"`
-	Attempt        int                `json:"attempt"`
-	RepositoryURL  string             `json:"repository_url"`
-	Credential     *CredentialRefBody `json:"credential,omitempty"`
-	Commit         string             `json:"commit"`
-	Ref            string             `json:"ref"`
-	RefKind        string             `json:"ref_kind,omitempty"`
-	Event          string             `json:"event"`
-	Checkout       CheckoutBody       `json:"checkout"`
-	Image          ImageBody          `json:"image"`
-	Run            string             `json:"run"`
-	Env            []EnvBody          `json:"env"`
-	Secrets        []SecretBody       `json:"secrets"`
-	TimeoutSeconds int                `json:"timeout_seconds"`
-	Artifacts      []ArtifactBody     `json:"artifacts"`
+	Flight        string             `json:"flight"`
+	Step          string             `json:"step"`
+	Attempt       int                `json:"attempt"`
+	RepositoryURL string             `json:"repository_url"`
+	Credential    *CredentialRefBody `json:"credential,omitempty"`
+	Commit        string             `json:"commit"`
+	Ref           string             `json:"ref"`
+	RefKind       string             `json:"ref_kind,omitempty"`
+	Event         string             `json:"event"`
+	Checkout      CheckoutBody       `json:"checkout"`
+	Image         ImageBody          `json:"image"`
+	Run           string             `json:"run"`
+	Env           []EnvBody          `json:"env"`
+	Secrets       []SecretBody       `json:"secrets"`
+	// SecretsWithheld says the step names secrets and was given none, because the ref of the Flight is not one they may be used on.
+	SecretsWithheld bool           `json:"secrets_withheld"`
+	TimeoutSeconds  int            `json:"timeout_seconds"`
+	Artifacts       []ArtifactBody `json:"artifacts"`
 }
 
 // EnvBody is one variable of the environment the author wrote. It is text, not a secret.
@@ -117,6 +119,8 @@ type SecretBody struct {
 	Store string `json:"store"`
 	Key   string `json:"key"`
 	Field string `json:"field,omitempty"`
+	// Refs are the patterns on full ref names the secret may be used on; a Station resolves it only for a step whose ref matches one.
+	Refs []string `json:"refs"`
 }
 
 // CheckoutBody is the options of the clone a Station makes for a step.
@@ -163,7 +167,7 @@ func (h *handlers) heldStep(ctx context.Context, call *api.OrgCall, in PlanFence
 
 func stepWorkBodyOf(w StepWork) StepWorkBody {
 	out := StepWorkBody{
-		Flight: w.FlightID.String(), Step: w.Step, Attempt: w.Attempt, RepositoryURL: w.RepositoryURL, Commit: w.Commit, Ref: w.Ref, RefKind: w.RefKind, Event: w.Event, Run: w.Run,
+		Flight: w.FlightID.String(), Step: w.Step, Attempt: w.Attempt, RepositoryURL: w.RepositoryURL, Commit: w.Commit, Ref: w.Ref, RefKind: w.RefKind, Event: w.Event, SecretsWithheld: w.SecretsWithheld, Run: w.Run,
 		Checkout: CheckoutBody{Enabled: w.Checkout.Enabled, Depth: w.Checkout.Depth, Sparse: nonNil(w.Checkout.Sparse), Submodules: w.Checkout.Submodules, LargeFiles: w.Checkout.LargeFiles},
 		Image:    ImageBody{Ref: w.Image.Ref, Digest: w.Image.Digest}, TimeoutSeconds: w.TimeoutSeconds,
 		Env: []EnvBody{}, Secrets: []SecretBody{}, Artifacts: []ArtifactBody{},
@@ -176,7 +180,7 @@ func stepWorkBodyOf(w StepWork) StepWorkBody {
 	}
 	for _, name := range slices.Sorted(maps.Keys(w.Secrets)) {
 		ref := w.Secrets[name]
-		out.Secrets = append(out.Secrets, SecretBody{Name: name, Store: ref.Store, Key: ref.Key, Field: ref.Field})
+		out.Secrets = append(out.Secrets, SecretBody{Name: name, Store: ref.Store, Key: ref.Key, Field: ref.Field, Refs: w.SecretRefs})
 	}
 	for _, a := range w.Artifacts {
 		out.Artifacts = append(out.Artifacts, ArtifactBody{Name: a.Name, Paths: nonNil(a.Paths)})

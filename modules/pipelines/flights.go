@@ -32,6 +32,8 @@ var (
 	ErrNoQueue = errors.New("pipelines: the server has no queue of Station work")
 	// ErrFlightLimit means the pipeline already has as many Flights that have not ended as the Organization's setting allows.
 	ErrFlightLimit = errors.New("pipelines: the pipeline holds its limit of open Flights")
+	// ErrWaitingLimit: the pipelines of a repository hold the most Flights that wait for their definition to be read.
+	ErrWaitingLimit = errors.New("pipelines: the pipelines of the repository hold their limit of Flights that wait for their definition")
 )
 
 // The settings of the Flights.
@@ -40,6 +42,9 @@ const (
 	SettingMaxFlightHours = "max_flight_hours"
 	// SettingMaxOpenFlights is how many Flights of one pipeline may be open at once.
 	SettingMaxOpenFlights = "max_open_flights"
+	// SettingMaxWaitingPushes is how many Flights that pushes to one repository may wait for their definition to be read, in all the
+	// pipelines linked to it.
+	SettingMaxWaitingPushes = "max_waiting_pushes"
 )
 
 // KindFlightStarted is the kind of entry of a Flight that was started; TargetFlight is the kind of its target.
@@ -126,6 +131,7 @@ type Step struct {
 type Flights struct {
 	records *Records
 	units   *stations.Units
+	queue   jobEnqueuer
 }
 
 // NewFlights makes the module's work on Flights from the records of its pipelines and the queue of Station work the kernel hands the
@@ -275,13 +281,12 @@ func (f *Flights) Start(ctx context.Context, u *work.Unit, pipeline, ref string)
 	if err != nil {
 		return Flight{}, err
 	}
-	return f.begin(ctx, u, row, pool, ref, number, hours, nil)
+	return f.begin(ctx, u, row, pool, ref, number, hours, by, nil)
 }
 
 // begin makes the Flight of a pipeline at ref, with the number and the hours admit gave, queues the work that reads its definition and
-// records it. trigger is what a push told, nil for a Flight a principal asked for.
-func (f *Flights) begin(ctx context.Context, u *work.Unit, row pipelinesdb.PipelinesPipeline, pool uuid.UUID, ref string, number, hours int64, trigger *PushTrigger) (Flight, error) {
-	by := u.Actor()
+// records it, as by. trigger is what a push told, nil for a Flight a principal asked for.
+func (f *Flights) begin(ctx context.Context, u *work.Unit, row pipelinesdb.PipelinesPipeline, pool uuid.UUID, ref string, number, hours int64, by entry.Actor, trigger *PushTrigger) (Flight, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return Flight{}, err
@@ -336,9 +341,9 @@ func (f *Flights) live(ctx context.Context, u *work.Unit, pipeline string) (pipe
 	return row, pool, nil
 }
 
-// admit takes the next number of the pipeline's Flights and refuses a start over the limit of open Flights. It answers the hours a
-// Flight may last and the number. The number is taken first: the counter row is locked until the unit ends, so the count of open Flights
-// is of a pipeline no other start is changing, and two starts at once cannot both take the last place.
+// admit takes the next number of the pipeline's Flights and refuses a start over the limit of open Flights. The refusal ends the unit, which
+// rolls back, so a start that is refused takes no number. It answers the hours a Flight may last and the number. The counter row is locked from the take until the unit ends, so
+// the count of open Flights is of a pipeline no other start is changing, and two starts at once cannot both take the last place.
 func (f *Flights) admit(ctx context.Context, u *work.Unit, pipeline uuid.UUID) (hours, number int64, err error) {
 	if hours, err = f.records.settings.Int(ctx, u, SettingMaxFlightHours); err != nil {
 		return 0, 0, err
@@ -394,7 +399,7 @@ func (*Flights) GetFlight(ctx context.Context, u *work.Unit, id uuid.UUID) (Flig
 
 // ListFlights reads a page of the Flights of the live pipeline with the name given, newest first: those with a number below before (zero
 // for the first page), at most size of them.
-func (f *Flights) ListFlights(ctx context.Context, u *work.Unit, pipeline string, before int64, size int32) ([]Flight, error) {
+func (f *Flights) ListFlights(ctx context.Context, u *work.Unit, pipeline string, before int64, size int32, includeSkipped bool) ([]Flight, error) {
 	found, err := f.records.Find(ctx, u, pipeline)
 	if err != nil {
 		return nil, err
@@ -403,7 +408,7 @@ func (f *Flights) ListFlights(ctx context.Context, u *work.Unit, pipeline string
 		before = 1<<63 - 1
 	}
 	rows, err := pipelinesdb.New(u.Tx()).ListFlights(ctx, pipelinesdb.ListFlightsParams{
-		OrgID: u.Organization(), PipelineID: found.ID, Before: before, PageSize: size,
+		OrgID: u.Organization(), PipelineID: found.ID, Before: before, PageSize: size, IncludeSkipped: includeSkipped,
 	})
 	out := make([]Flight, 0, len(rows))
 	for _, r := range rows {
@@ -440,5 +445,8 @@ func flightSettings() []module.Setting {
 	}, {
 		Name: SettingMaxOpenFlights, Explain: "How many Flights of one pipeline may be open at once: queued or running. A start past it is refused.",
 		Class: blob.ClassOperational, Type: module.SettingInt, Default: "100", Min: 1, Max: 10000, Organization: true,
+	}, {
+		Name: SettingMaxWaitingPushes, Explain: "How many Flights that pushes to one repository may wait for their definition to be read, in all the pipelines linked to it. They do not count as open Flights until the definition is read and wants the push; a newer push to the same ref replaces an older one that waits.",
+		Class: blob.ClassOperational, Type: module.SettingInt, Default: "50", Min: 1, Max: 10000, Organization: true,
 	}}
 }

@@ -12,7 +12,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb.
 func Calls() call.Table[gitdb.Queries] {
 	return call.Table[gitdb.Queries]{
-		Names: []string{"AddAlias", "AliasByKey", "CreateDefaultServer", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "EraseAliases", "EraseRepositories", "EraseServers", "ListLive", "ListServers", "ListTrashed", "LiveByAlias", "LiveByKey", "LockLive", "LockTrashed", "PurgeRepository", "ReconcilePage", "ReleaseAlias", "RepositoryExists", "RestoreRepository", "SearchLive", "ServerByID", "TrashRepository", "UpdateRepository"},
+		Names: []string{"AddAlias", "AliasByKey", "CreateDefaultServer", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "EraseAliases", "EraseRepositories", "EraseServers", "ListLive", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockLive", "LockTrashed", "PurgeRepository", "ReconcilePage", "ReleaseAlias", "RepositoryExists", "RestoreRepository", "SearchLive", "ServerByID", "TrashRepository", "UpdateRepository"},
 		Calls: []call.Call[gitdb.Queries]{
 			{Name: "AddAlias", Run: runAddAlias},
 			{Name: "AliasByKey", Run: runAliasByKey},
@@ -28,6 +28,7 @@ func Calls() call.Table[gitdb.Queries] {
 			{Name: "ListServers", Run: runListServers},
 			{Name: "ListTrashed", Run: runListTrashed},
 			{Name: "LiveByAlias", Run: runLiveByAlias},
+			{Name: "LiveByID", Run: runLiveByID},
 			{Name: "LiveByKey", Run: runLiveByKey},
 			{Name: "LockLive", Run: runLockLive},
 			{Name: "LockTrashed", Run: runLockTrashed},
@@ -191,6 +192,17 @@ func runLiveByAlias(ctx context.Context, qr *gitdb.Queries, v call.Values, tune 
 	call.Tune(tune, "LiveByAlias", &a1)
 	collectgitdbLiveByAliasParams(&out.Given, a1)
 	r0, err := qr.LiveByAlias(ctx, a1)
+	out.Err = err
+	collectgitdbGitRepository(&out.Returned, r0)
+	return out
+}
+
+func runLiveByID(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbLiveByIDParams(v)
+	call.Tune(tune, "LiveByID", &a1)
+	collectgitdbLiveByIDParams(&out.Given, a1)
+	r0, err := qr.LiveByID(ctx, a1)
 	out.Err = err
 	collectgitdbGitRepository(&out.Returned, r0)
 	return out
@@ -534,6 +546,18 @@ func makegitdbLiveByAliasParams(v call.Values) gitdb.LiveByAliasParams {
 func collectgitdbLiveByAliasParams(dst *[]string, v gitdb.LiveByAliasParams) {
 	call.ID(dst, v.OrgID)
 	call.Bytes(dst, v.NameKey)
+}
+
+func makegitdbLiveByIDParams(v call.Values) gitdb.LiveByIDParams {
+	var out gitdb.LiveByIDParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectgitdbLiveByIDParams(dst *[]string, v gitdb.LiveByIDParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
 }
 
 func makegitdbLiveByKeyParams(v call.Values) gitdb.LiveByKeyParams {

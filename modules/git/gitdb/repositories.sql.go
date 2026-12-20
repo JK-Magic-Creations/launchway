@@ -307,6 +307,37 @@ func (q *Queries) LiveByAlias(ctx context.Context, arg LiveByAliasParams) (GitRe
 	return i, err
 }
 
+const liveByID = `-- name: LiveByID :one
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'live'
+`
+
+type LiveByIDParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// The live repository of an id, read and not locked.
+func (q *Queries) LiveByID(ctx context.Context, arg LiveByIDParams) (GitRepository, error) {
+	row := q.db.QueryRow(ctx, liveByID, arg.OrgID, arg.ID)
+	var i GitRepository
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.Name,
+		&i.NameKey,
+		&i.Visibility,
+		&i.DefaultBranch,
+		&i.IsArchived,
+		&i.GitServerID,
+		&i.State,
+		&i.Version,
+		&i.TrashedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const liveByKey = `-- name: LiveByKey :one
 SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at FROM git.repositories WHERE org_id = $1 AND name_key = $2 AND state = 'live'
 `

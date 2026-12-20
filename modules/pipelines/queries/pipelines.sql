@@ -1,10 +1,16 @@
 -- name: CreatePipeline :one
 -- A new live pipeline. A name another live pipeline holds is refused by the unique index.
 INSERT INTO pipelines.pipelines (org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field,
-    default_branch, definition_path, settings, pool_id, repository_id, created_at, updated_at)
+    default_branch, definition_path, settings, pool_id, repository_id, secret_refs, created_at, updated_at)
 VALUES (@org_id, @id, @name, @name_key, @repository_url, sqlc.narg('credential_store'), sqlc.narg('credential_key'),
-    sqlc.narg('credential_field'), @default_branch, @definition_path, @settings::jsonb, sqlc.narg('pool_id'), sqlc.narg('repository_id'), now(), now())
+    sqlc.narg('credential_field'), @default_branch, @definition_path, @settings::jsonb, sqlc.narg('pool_id'), sqlc.narg('repository_id'), sqlc.narg('secret_refs')::text[], now(), now())
 RETURNING *;
+
+-- name: UnlinkRepository :many
+-- Takes the link to a hosted repository off every pipeline of the Organization that has it, trashed ones too, and answers which.
+UPDATE pipelines.pipelines SET repository_id = NULL, version = version + 1, updated_at = now()
+WHERE org_id = @org_id AND repository_id = @repository_id
+RETURNING id;
 
 -- name: LiveByKey :one
 -- The live pipeline of a name.
@@ -23,7 +29,7 @@ SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state 
 UPDATE pipelines.pipelines
 SET repository_url = @repository_url, credential_store = sqlc.narg('credential_store'), credential_key = sqlc.narg('credential_key'),
     credential_field = sqlc.narg('credential_field'), default_branch = @default_branch, definition_path = @definition_path,
-    settings = @settings::jsonb, pool_id = sqlc.narg('pool_id'), repository_id = sqlc.narg('repository_id'), is_archived = @is_archived, version = version + 1, updated_at = now()
+    settings = @settings::jsonb, pool_id = sqlc.narg('pool_id'), repository_id = sqlc.narg('repository_id'), secret_refs = sqlc.narg('secret_refs')::text[], is_archived = @is_archived, version = version + 1, updated_at = now()
 WHERE org_id = @org_id AND id = @id AND state = 'live' AND version = @version
 RETURNING *;
 

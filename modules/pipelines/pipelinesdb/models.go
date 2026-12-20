@@ -143,6 +143,8 @@ type PipelinesPipeline struct {
 	PoolID *uuid.UUID
 	// class=operational; note=the id of the hosted repository whose pushes start the pipeline, none for a pipeline that only people start
 	RepositoryID *uuid.UUID
+	// class=operational; note=patterns on full ref names that a secret of the pipeline may be used on besides the default branch, none for the default branch only
+	SecretRefs []string
 }
 
 // class=operational; about=the tries of the steps of a Flight, each with its status and how it ended

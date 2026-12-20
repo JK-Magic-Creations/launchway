@@ -4,13 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
@@ -23,13 +27,49 @@ const (
 	zeroID = "0000000000000000000000000000000000000000"
 )
 
-// push is the payload of the job a Git push is handed to, as the kernel writes it for the signal of the Git module.
+// pusherID is the person who pushes in these tests.
+var pusherID = uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61")
+
+// fakeRepos answers the Git module's lookup of a repository in the tests of this module, which never import it.
+type fakeRepos struct{ names map[uuid.UUID]string }
+
+func (r *fakeRepos) Find(_ context.Context, _ *work.Unit, kind string, id uuid.UUID) (module.Found, bool, error) {
+	name, ok := r.names[id]
+	if kind != pipelines.LookupRepository {
+		return module.Found{}, false, errors.New("an unknown lookup")
+	}
+	return module.Found{Name: name}, ok, nil
+}
+
+// recordedJobs keeps the jobs the module queues for itself, to be run by the test one at a time, each in a unit of its own.
+type recordedJobs struct{ jobs []queuedJob }
+
+type queuedJob struct {
+	kind    string
+	payload []byte
+}
+
+func (r *recordedJobs) EnqueueFor(_ context.Context, _ *work.Unit, kind string, payload any, _ ...jobs.Option) (jobs.JobID, error) {
+	raw, err := json.Marshal(payload)
+	r.jobs = append(r.jobs, queuedJob{kind, raw})
+	return jobs.JobID{}, err
+}
+
+// push is the payload of the job a Git push is handed to, as the kernel writes it for the signal of the Git module, from a pusher who
+// holds pipelines.run.
 func push(t *testing.T, event uuid.UUID, repository uuid.UUID, ref, from, to string, changed []string, known bool) []byte {
+	t.Helper()
+	return pushAs(t, event, repository, ref, from, to, changed, known, []string{pipelines.PermissionRun})
+}
+
+// pushAs is push by a pusher who holds the permissions given.
+func pushAs(t *testing.T, event uuid.UUID, repository uuid.UUID, ref, from, to string, changed []string, known bool, holds []string) []byte {
 	t.Helper()
 	if changed == nil {
 		changed = []string{}
 	}
-	inner, err := json.Marshal(map[string]any{"repository": repository, "ref": ref, "old": from, "new": to, "changed": changed, "changed_known": known})
+	inner, err := json.Marshal(map[string]any{"repository": repository, "ref": ref, "old": from, "new": to, "changed": changed, "changed_known": known,
+		"push": uuid.New(), "pusher_kind": "person", "pusher": pusherID, "holds": holds})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,19 +80,41 @@ func push(t *testing.T, event uuid.UUID, repository uuid.UUID, ref, from, to str
 	return raw
 }
 
-// onPush runs the job of a push, as the system by way of the job, for the first Organization.
+// onPush runs the job of a push as the system by way of the job, for the first Organization, and then each start it queued, one at a
+// time, each in a unit of its own. It answers the errors of the starts together: a failing start leaves the others to run.
 func (w *flightWorld) onPush(t *testing.T, raw []byte) error {
 	t.Helper()
-	return w.units.Do(actortest.Job(t.Context(), pipelines.JobPush, uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error {
+	w.queued.jobs = nil
+	if err := w.units.Do(actortest.Job(t.Context(), pipelines.JobPush, uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error {
 		return w.flights.OnPush(ctx, u, raw)
-	})
+	}); err != nil {
+		return err
+	}
+	var errs []error
+	for _, j := range w.queued.jobs {
+		errs = append(errs, w.units.Do(actortest.Job(t.Context(), j.kind, uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error {
+			return w.flights.StartPush(ctx, u, j.payload)
+		}))
+	}
+	return errors.Join(errs...)
 }
 
-// linked makes a pipeline of the world's pool that a repository's pushes start.
+// repository makes the Git module's lookup know a repository of the first Organization.
+func (w *flightWorld) repository(name string) uuid.UUID {
+	id := uuid.New()
+	w.repos.names[id] = name
+	return id
+}
+
+// linked makes a pipeline of the world's pool that the pushes of a repository start, and that reads it from the address that names it.
 func (w *flightWorld) linked(t *testing.T, name string, repository uuid.UUID) pipelines.Pipeline {
 	t.Helper()
+	if _, ok := w.repos.names[repository]; !ok {
+		w.repos.names[repository] = "repo"
+	}
 	in := pipe(name)
 	in.PoolID, in.RepositoryID = w.pool, repository
+	in.RepositoryURL = "https://git.example.com/flights-a/" + w.repos.names[repository] + ".git"
 	return w.createPlain(t, w.a, in)
 }
 
@@ -60,7 +122,7 @@ func (w *flightWorld) flightsOf(t *testing.T, pipeline string) []pipelines.Fligh
 	t.Helper()
 	var out []pipelines.Flight
 	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) (err error) {
-		out, err = w.flights.ListFlights(ctx, u, pipeline, 0, 100)
+		out, err = w.flights.ListFlights(ctx, u, pipeline, 0, 100, false)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -94,12 +156,12 @@ func TestAPushStartsOneFlightOfEachLinkedPipelineAndNoMore(t *testing.T) {
 		!f.Trigger.ChangedKnown || len(f.Trigger.Changed) != 1 {
 		t.Errorf("the Flight: %+v %+v", f, f.Trigger)
 	}
-	// another push is another event, and starts another Flight
-	if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/main", pushB, pushA, nil, false)); err != nil {
+	// another push, to another ref, is another event, and starts another Flight
+	if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/dev", pushB, pushA, nil, false)); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.flightsOf(t, "one"); len(got) != 2 {
-		t.Errorf("%d Flights after a second push", len(got))
+		t.Errorf("%d Flights after a second push to another ref", len(got))
 	}
 }
 
@@ -129,9 +191,9 @@ func TestAPushOfNoBranchOrTagOrOfADeletedRefStartsNothing(t *testing.T) {
 // A pipeline that is archived, or has no pool, or holds its limit of open Flights starts no Flight for a push, and the last two say why.
 func TestAPushThatCannotStartAFlightSaysWhy(t *testing.T) {
 	w := newFlightWorld(t)
-	repo := uuid.New()
+	repo := w.repository("repo")
 	in := pipe("nopool")
-	in.RepositoryID = repo
+	in.RepositoryID, in.RepositoryURL = repo, "https://git.example.com/flights-a/repo.git"
 	w.createPlain(t, w.a, in)
 	w.linked(t, "fine", repo)
 	if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/main", pushA, pushB, nil, false)); err != nil {
@@ -200,12 +262,7 @@ func TestTheDefinitionReadAtThePushedCommitDecidesWhetherThePushWasWanted(t *tes
 			if len(rows) != 1 || !strings.Contains(string(rows[0].Facts), c.reason) {
 				t.Fatalf("the decision: %v, want the reason %q", rows, c.reason)
 			}
-			if c.wanted && (got.Status.Final() || got.Commit != pushB || got.DefinitionID == uuid.Nil) {
-				t.Errorf("a push that was wanted: %+v", got)
-			}
-			if !c.wanted && (got.Status != flight.Canceled || got.Cause != pipelines.CauseNotTriggered) {
-				t.Errorf("a push that was not wanted: %+v", got)
-			}
+			w.checkDecision(t, got, c.wanted)
 		})
 	}
 }
@@ -253,28 +310,6 @@ func TestDecidePushOverTheDefinitionsOwnTrigger(t *testing.T) {
 	}
 }
 
-// A push that finds its pipeline holding its limit of open Flights starts none and says so; the push is not retried for it.
-func TestAPushPastAPipelinesLimitOfOpenFlightsIsSkippedWithItsReason(t *testing.T) {
-	w := newFlightWorld(t)
-	repo := uuid.New()
-	w.linked(t, "p", repo)
-	if err := w.cell.SetModuleSetting(t.Context(), w.a.Organization(), pipelines.Name, pipelines.SettingMaxOpenFlights, "1"); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/main", pushA, pushB, nil, false)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := w.flightsOf(t, "p"); len(got) != 1 {
-		t.Errorf("%d Flights, want 1", len(got))
-	}
-	rows := w.entriesOf(pipelines.KindTriggerDecided)
-	if len(rows) != 1 || !strings.Contains(string(rows[0].Facts), "limit of Flights") {
-		t.Errorf("the decisions: %v", rows)
-	}
-}
-
 // A step of a Flight a push started is told the ref, what the ref is and the event: a push to the branch main gives ref main, kind branch
 // and event push; a tag that is named main gives kind tag; a Flight started by hand is told the event manual and, once its definition has
 // been read, the kind the Station reported.
@@ -306,7 +341,7 @@ func TestAStepIsToldTheRefItsKindAndTheEventThatStartedTheFlight(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if plan.Event != c.event || plan.FlightRef != "main" && c.ref != "" {
+			if plan.Event != c.event || c.ref != "" && plan.FlightRef != c.ref {
 				t.Errorf("the plan work: %+v", plan)
 			}
 			in := readResult(fence, source)
@@ -317,9 +352,277 @@ func TestAStepIsToldTheRefItsKindAndTheEventThatStartedTheFlight(t *testing.T) {
 				t.Fatal(err)
 			}
 			h := w.take(t)
-			if c.ref != "" && h.work.Ref != "main" || h.work.RefKind != c.kind || h.work.Event != c.event {
+			if c.ref != "" && h.work.Ref != c.ref || h.work.RefKind != c.kind || h.work.Event != c.event {
 				t.Errorf("the step work: ref %q kind %q event %q, want kind %q event %q", h.work.Ref, h.work.RefKind, h.work.Event, c.kind, c.event)
 			}
 		})
+	}
+}
+
+// A Flight a push started runs as the one who pushed, and a push by someone who does not hold pipelines.run starts none and says why: the
+// right to push is not the right to run what the pushed file names.
+func TestAPushStartsAFlightOnlyAsAPusherWhoMayRunIt(t *testing.T) {
+	w := newFlightWorld(t)
+	repo := uuid.New()
+	w.linked(t, "p", repo)
+	if err := w.onPush(t, pushAs(t, uuid.New(), repo, "refs/heads/main", pushA, pushB, nil, false, []string{})); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.flightsOf(t, "p"); len(got) != 0 {
+		t.Fatalf("a pusher who may not run started %d Flights", len(got))
+	}
+	rows := w.entriesOf(pipelines.KindTriggerDecided)
+	if len(rows) != 1 || !strings.Contains(string(rows[0].Facts), "pusher_may_not_run") {
+		t.Fatalf("the decisions: %v", rows)
+	}
+	if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/main", pushA, pushB, nil, false)); err != nil {
+		t.Fatal(err)
+	}
+	got := w.flightsOf(t, "p")
+	if len(got) != 1 || got[0].StartedBy != pusherID || got[0].StartedByKind != entry.ActorPerson {
+		t.Errorf("the Flight of a pusher who may run: %+v", got)
+	}
+}
+
+// Flights that wait for their definition after a push are not open Flights, so unwanted pushes do not crowd wanted ones out; the waiting
+// have a cap of their own for the repository, past which a start is refused with an error and so retried, and takes no Flight number.
+func TestWaitingPushesAreNotOpenFlightsAndHaveACapOfTheirOwn(t *testing.T) {
+	w := newFlightWorld(t)
+	repo := uuid.New()
+	w.linked(t, "p", repo)
+	if err := w.cell.SetModuleSetting(t.Context(), w.a.Organization(), pipelines.Name, pipelines.SettingMaxOpenFlights, "1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.cell.SetModuleSetting(t.Context(), w.a.Organization(), pipelines.Name, pipelines.SettingMaxWaitingPushes, "2"); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{"refs/heads/one", "refs/heads/two"} {
+		if err := w.onPush(t, push(t, uuid.New(), repo, ref, pushA, pushB, nil, false)); err != nil {
+			t.Fatalf("%s: %v", ref, err)
+		}
+	}
+	if got := w.flightsOf(t, "p"); len(got) != 2 {
+		t.Fatalf("two pushes that wait are %d Flights with a limit of one open Flight", len(got))
+	}
+	if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/three", pushA, pushB, nil, false)); !errors.Is(err, pipelines.ErrWaitingLimit) {
+		t.Fatalf("a push past the cap of waiting Flights: %v", err)
+	}
+	if got := w.flightsOf(t, "p"); len(got) != 2 {
+		t.Errorf("%d Flights after a refused start", len(got))
+	}
+}
+
+// A newer push to the same ref replaces an older one that still waits for its definition: the older ends canceled with the cause
+// superseded, and the default list leaves it out unless it is asked for.
+func TestANewerPushToTheSameRefSupersedesOneThatWaits(t *testing.T) {
+	w := newFlightWorld(t)
+	repo := uuid.New()
+	w.linked(t, "p", repo)
+	for range 3 {
+		if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/main", pushA, pushB, nil, false)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := w.flightsOf(t, "p"); len(got) != 1 || got[0].Number != 3 {
+		t.Fatalf("the default list holds %+v, want only the newest", got)
+	}
+	var all []pipelines.Flight
+	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) (err error) {
+		all, err = w.flights.ListFlights(ctx, u, "p", 0, 100, true)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 3 || all[1].Status != flight.Canceled || all[1].Cause != pipelines.CauseSuperseded || all[2].Cause != pipelines.CauseSuperseded {
+		t.Errorf("the list with the skipped: %+v", all)
+	}
+}
+
+// A start refused at the pipeline's limit of open Flights takes no Flight number, as the unit of the job that is refused and tries again
+// rolls back: the Flight started once there is room has the number next after the last.
+func TestAStartRefusedAtTheLimitOfOpenFlightsTakesNoNumber(t *testing.T) {
+	w := newFlightWorld(t)
+	w.pipeline(t, w.a, "p")
+	if err := w.cell.SetModuleSetting(t.Context(), w.a.Organization(), pipelines.Name, pipelines.SettingMaxOpenFlights, "1"); err != nil {
+		t.Fatal(err)
+	}
+	first := w.mustStart(t, w.a, "p", "")
+	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.flights.Start(ctx, u, "p", "")
+		return err
+	}); !errors.Is(err, pipelines.ErrFlightLimit) {
+		t.Fatalf("the start past the limit: %v", err)
+	}
+	item, fence := w.fix.ClaimQueued(t, w.station)
+	if _, err := w.report(t, item, pipelines.PlanResult{Fence: fence, Outcome: stations.OutcomeFailed, Code: pipelines.CodeNoRef}); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.flightOf(t, first.ID); !got.Status.Final() {
+		t.Fatalf("the first Flight: %+v", got)
+	}
+	if second := w.mustStart(t, w.a, "p", ""); second.Number != 2 {
+		t.Errorf("the next Flight is number %d, want 2", second.Number)
+	}
+}
+
+// A pipeline is linked only to a repository of the Organization, which the Git module says exists, by an address that names it; a link
+// to none, or to a repository the address does not name, is refused, when the pipeline is made and when it is changed.
+func TestAPipelineIsLinkedOnlyToARepositoryItsAddressNames(t *testing.T) {
+	w := newFlightWorld(t)
+	repo := w.repository("tools")
+	try := func(change func(*pipelines.NewPipeline)) error {
+		in := pipe("q")
+		in.PoolID = w.pool
+		change(&in)
+		return w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+			_, err := w.records.Create(ctx, u, in)
+			return err
+		})
+	}
+	if err := try(func(in *pipelines.NewPipeline) {
+		in.RepositoryID, in.RepositoryURL = uuid.New(), "https://git.example.com/flights-a/tools.git"
+	}); !errors.Is(err, pipelines.ErrNoRepository) {
+		t.Errorf("a link to no repository: %v", err)
+	}
+	if err := try(func(in *pipelines.NewPipeline) {
+		in.RepositoryID, in.RepositoryURL = repo, "https://git.example.com/flights-a/other.git"
+	}); !errors.Is(err, pipelines.ErrInvalid) {
+		t.Errorf("an address that names another repository: %v", err)
+	}
+	if err := try(func(in *pipelines.NewPipeline) {
+		in.RepositoryID, in.RepositoryURL = repo, "https://git.example.com/globex/tools.git"
+	}); !errors.Is(err, pipelines.ErrInvalid) {
+		t.Errorf("an address that names another Organization's: %v", err)
+	}
+	if err := try(func(in *pipelines.NewPipeline) {
+		in.RepositoryID, in.RepositoryURL = repo, "https://git.example.com/flights-a/tools"
+	}); err != nil {
+		t.Errorf("a link to a repository its address names: %v", err)
+	}
+	made := w.createPlain(t, w.a, pipe("plain"))
+	other := uuid.New()
+	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.records.Update(ctx, u, made.ID, made.Version, pipelines.Change{RepositoryID: &other})
+		return err
+	}); !errors.Is(err, pipelines.ErrNoRepository) {
+		t.Errorf("a change to a link to no repository: %v", err)
+	}
+}
+
+// A repository removed for good unlinks the pipelines linked to it, and each says why in the ledger.
+func TestARemovedRepositoryUnlinksItsPipelines(t *testing.T) {
+	w := newFlightWorld(t)
+	repo := uuid.New()
+	w.linked(t, "p", repo)
+	w.linked(t, "q", repo)
+	other := w.linked(t, "kept", uuid.New())
+	inner, err := json.Marshal(map[string]any{"repository": repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(module.SignalBody{Version: 1, Signal: pipelines.SignalRemoved, ID: repo, Payload: inner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = w.units.Do(actortest.Job(t.Context(), pipelines.JobUnlink, uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error {
+		return pipelines.Unlink(ctx, u, raw)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if rows := w.entriesOf(pipelines.KindUnlinked); len(rows) != 2 || !strings.Contains(string(rows[0].Facts), "removed for good") {
+		t.Errorf("the entries: %v", rows)
+	}
+	for _, name := range []string{"p", "q"} {
+		var p pipelines.Pipeline
+		if err = w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) (e error) {
+			p, e = w.records.Find(ctx, u, name)
+			return e
+		}); err != nil || p.RepositoryID != uuid.Nil {
+			t.Errorf("%s: %+v %v", name, p, err)
+		}
+	}
+	if err = w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
+		p, e := w.records.Find(ctx, u, other.Name)
+		if e == nil && p.RepositoryID == uuid.Nil {
+			t.Error("the pipeline of another repository was unlinked")
+		}
+		return e
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A step is given its pipeline's secrets only at a ref they may be used on: the default branch always, and a ref the pipeline names, by
+// the whole name of the ref; at any other ref, and at a tag that is named like the default branch, it is given none and told so.
+func TestAStepIsGivenSecretsOnlyAtARefTheyMayBeUsedOn(t *testing.T) {
+	const source = "defaults: {image: 'registry.example/tool:1'}\non: {push: {branches: ['*'], tags: ['*']}}\nsteps:\n  deploy: {run: make, secrets: {TOKEN: {store: vault, key: k}}}\n"
+	for name, c := range map[string]struct {
+		ref      string
+		patterns []string
+		given    bool
+	}{
+		"the default branch":           {"refs/heads/main", nil, true},
+		"another branch":               {"refs/heads/feature", nil, false},
+		"a tag named like the default": {"refs/tags/main", nil, false},
+		"a branch the pipeline names":  {"refs/heads/release", []string{"refs/heads/release"}, true},
+		"a pattern the pipeline names": {"refs/heads/release-1", []string{"refs/heads/release-*"}, true},
+		"a tag the pipeline names":     {"refs/tags/v1", []string{"refs/tags/v*"}, true},
+		"a branch like a tag rule":     {"refs/heads/v1", []string{"refs/tags/v*"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newFlightWorld(t)
+			repo := w.repository("repo")
+			in := pipe("p")
+			in.PoolID, in.RepositoryID, in.SecretRefs = w.pool, repo, c.patterns
+			in.RepositoryURL = "https://git.example.com/flights-a/repo.git"
+			w.createPlain(t, w.a, in)
+			if err := w.onPush(t, push(t, uuid.New(), repo, c.ref, pushA, pushB, nil, false)); err != nil {
+				t.Fatal(err)
+			}
+			item, fence := w.fix.ClaimQueued(t, w.station)
+			r := readResult(fence, source)
+			r.Commit, r.RefKind = pushB, pipelines.RefCommit
+			if _, err := w.report(t, item, r); err != nil {
+				t.Fatal(err)
+			}
+			h := w.take(t)
+			if h.work.Ref != c.ref {
+				t.Errorf("the step's ref is %q, want the full name %q", h.work.Ref, c.ref)
+			}
+			if given := len(h.work.Secrets) == 1; given != c.given || h.work.SecretsWithheld == c.given {
+				t.Errorf("secrets %v withheld %v, want given %v", h.work.Secrets, h.work.SecretsWithheld, c.given)
+			}
+			if !slices.Contains(h.work.SecretRefs, "refs/heads/main") {
+				t.Errorf("the patterns the Station is told: %v", h.work.SecretRefs)
+			}
+		})
+	}
+}
+
+// The patterns a pipeline names for its secrets are patterns on full refs: anything else is refused.
+func TestSecretRefsOfAPipelineAreFullRefPatterns(t *testing.T) {
+	w := newFlightWorld(t)
+	for _, bad := range [][]string{{"main"}, {"refs/heads/"}, {"refs/heads/[x"}, {"heads/main"}, make([]string, 21)} {
+		in := pipe("p")
+		in.SecretRefs = bad
+		if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+			_, err := w.records.Create(ctx, u, in)
+			return err
+		}); !errors.Is(err, pipelines.ErrInvalid) {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}
+
+// checkDecision holds a Flight a push started to what its decision was: planned from the pushed commit and listed when the push was
+// wanted; canceled, not triggered and left out of the default list when it was not.
+func (w *flightWorld) checkDecision(t *testing.T, got pipelines.Flight, wanted bool) {
+	t.Helper()
+	listed := len(w.flightsOf(t, "p"))
+	switch {
+	case wanted && (got.Status.Final() || got.Commit != pushB || got.DefinitionID == uuid.Nil || listed != 1):
+		t.Errorf("a push that was wanted: %+v, %d listed", got, listed)
+	case !wanted && (got.Status != flight.Canceled || got.Cause != pipelines.CauseNotTriggered || listed != 0):
+		t.Errorf("a push that was not wanted: %+v, %d listed", got, listed)
 	}
 }

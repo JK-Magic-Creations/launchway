@@ -14,7 +14,9 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
 )
 
 // decideTransport resolves the name in the door's read-only unit. A refusal to read and a missing repository both return no id
@@ -119,24 +121,34 @@ type RefUpdatedSignal struct {
 	New          string    `json:"new"`
 	Changed      []string  `json:"changed"`
 	ChangedKnown bool      `json:"changed_known"`
+	// Push is the id of the push the ref moved in, the same for every ref of it and different for every push, even of the same move.
+	Push uuid.UUID `json:"push"`
+	// PusherKind and Pusher name who pushed, and Holds lists the permissions the door asked after that the pusher holds.
+	PusherKind string    `json:"pusher_kind"`
+	Pusher     uuid.UUID `json:"pusher"`
+	Holds      []string  `json:"holds"`
 }
 
 // sendRefUpdated sends the signal of one ref, in the unit that recorded it, so the signal and the record exist together or not at all.
-// The signal's id is made from the repository and the move, so the same move is one signal. A ref whose name is not text (Git allows
+// The signal's id is made from the push and the ref, so a push is one signal for each ref and a later push of the same move (a tag
+// deleted and made again at the same commit, a branch that goes from A to B to A to B) is another. A ref whose name is not text (Git allows
 // any bytes) is not signaled: its entry holds its name, and no filter a person writes names it. A list of paths that would not fit
 // the signal is sent as unknown.
 func (h *Hosting) sendRefUpdated(ctx context.Context, u *work.Unit, repository uuid.UUID, name string, ids api.RefUpdate) error {
 	if h.signals == nil || !utf8.ValidString(name) {
 		return nil
 	}
-	body := RefUpdatedSignal{Repository: repository, Ref: name, Old: ids.Old, New: ids.New, Changed: []string{}, ChangedKnown: ids.ChangedKnown}
+	by := u.Actor()
+	push := uuid.NewSHA1(repository, []byte(u.Call().Request))
+	body := RefUpdatedSignal{Repository: repository, Ref: name, Old: ids.Old, New: ids.New, Changed: []string{}, ChangedKnown: ids.ChangedKnown,
+		Push: push, PusherKind: string(by.Kind), Pusher: by.Ref, Holds: append([]string{}, ids.Held...)}
 	if ids.ChangedKnown {
 		body.Changed = ids.Changed
 		if raw, err := json.Marshal(body); err != nil || len(raw) > module.MaxSignalPayload-1024 {
 			body.Changed, body.ChangedKnown = []string{}, false
 		}
 	}
-	id := uuid.NewSHA1(repository, []byte(name+"\x00"+ids.Old+"\x00"+ids.New))
+	id := uuid.NewSHA1(push, []byte(name))
 	return h.signals.Send(ctx, u, SignalRefUpdated, id, body)
 }
 
@@ -153,4 +165,35 @@ func validTransportObjectIDs(ids [2]string) bool {
 		}
 	}
 	return true
+}
+
+// SignalRemoved is the signal of a repository removed for good (RemovedSignal is its payload).
+const SignalRemoved = "git.repository_removed"
+
+// RemovedSignal is the payload of SignalRemoved.
+type RemovedSignal struct {
+	Repository uuid.UUID `json:"repository"`
+}
+
+// sendRemoved tells the modules that subscribed that a repository is gone for good, in the unit that removed it.
+func (h *Hosting) sendRemoved(ctx context.Context, u *work.Unit, repository uuid.UUID) error {
+	if h.signals == nil {
+		return nil
+	}
+	return h.signals.Send(ctx, u, SignalRemoved, repository, RemovedSignal{Repository: repository})
+}
+
+// LookupRepository is the lookup of a live repository by id, for the modules that link to one.
+const LookupRepository = "git.repository"
+
+// lookupRepository says whether an id names a live repository of the unit's Organization.
+func (*Hosting) lookupRepository(ctx context.Context, u *work.Unit, id uuid.UUID) (module.Found, bool, error) {
+	row, err := gitdb.New(u.Tx()).LiveByID(ctx, gitdb.LiveByIDParams{OrgID: u.Organization(), ID: id})
+	if tenancy.IsNoRows(err) {
+		return module.Found{}, false, nil
+	}
+	if err != nil {
+		return module.Found{}, false, err
+	}
+	return module.Found{Name: row.Name}, true, nil
 }

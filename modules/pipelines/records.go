@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -49,10 +52,13 @@ type Pipeline struct {
 	PoolID uuid.UUID
 	// RepositoryID is the hosted repository whose pushes start the pipeline's Flights; the nil id when the pipeline is linked to none.
 	RepositoryID uuid.UUID
-	Archived     bool
-	Version      int64
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// SecretRefs are patterns on full ref names (refs/heads/release/*, refs/tags/v*) that the pipeline's secrets may be used on besides the
+	// default branch, which they always may. A Flight at any other ref gets none.
+	SecretRefs []string
+	Archived   bool
+	Version    int64
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 	// TrashedAt is when the pipeline was moved to the trash; nil for a live one.
 	TrashedAt *time.Time
 }
@@ -70,6 +76,8 @@ type NewPipeline struct {
 	PoolID uuid.UUID
 	// RepositoryID is the hosted repository whose pushes start the pipeline's Flights; the nil id links none.
 	RepositoryID uuid.UUID
+	// SecretRefs are the refs the pipeline's secrets may be used on besides the default branch (see Pipeline).
+	SecretRefs []string
 }
 
 // Change is a change of a pipeline: each field that is not nil is the new value. A credential that is empty clears the reference.
@@ -83,7 +91,9 @@ type Change struct {
 	PoolID *uuid.UUID
 	// RepositoryID is the new link to a hosted repository; a pointer to the nil id removes the link.
 	RepositoryID *uuid.UUID
-	Archived     *bool
+	// SecretRefs replaces the refs the pipeline's secrets may be used on; a pointer to an empty list means the default branch only.
+	SecretRefs *[]string
+	Archived   *bool
 }
 
 // The kinds of entry the module records, and the kind of target of each.
@@ -121,6 +131,48 @@ func kinds() []entry.Spec {
 // Records is the module's work on pipelines, held to the module's settings.
 type Records struct {
 	settings *module.Settings
+	lookups  finder
+}
+
+// finder is how the module asks whether a repository exists (module.Lookups).
+type finder interface {
+	Find(ctx context.Context, u *work.Unit, kind string, id uuid.UUID) (module.Found, bool, error)
+}
+
+// LookupRepository is the lookup of the Git module that says whether an id names a live repository of the Organization.
+const LookupRepository = "git.repository"
+
+// ErrNoRepository means the repository a pipeline is to be linked to is not one of the Organization.
+var ErrNoRepository = errors.New("pipelines: no such repository")
+
+// WithLookups gives the records the way to ask the Git module whether a repository exists, which linking a pipeline to one needs.
+func (r *Records) WithLookups(f finder) *Records {
+	r.lookups = f
+	return r
+}
+
+// checkLink holds a pipeline's link to a hosted repository to the repository: it exists in the unit's Organization, and the address the
+// pipeline reads it from names it (the path of the address ends with the Organization's slug and the repository's name, a .git after
+// it or not). A pipeline with no link is not asked.
+func (r *Records) checkLink(ctx context.Context, u *work.Unit, link uuid.UUID, address string) error {
+	if link == uuid.Nil {
+		return nil
+	}
+	if r.lookups == nil {
+		return fmt.Errorf("%w: there is no way to ask the Git module", ErrNoRepository)
+	}
+	found, ok, err := r.lookups.Find(ctx, u, LookupRepository, link)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNoRepository
+	}
+	named := strings.TrimSuffix(strings.TrimSuffix(address, "/"), ".git")
+	if !strings.HasSuffix(named, "/"+u.Slug()+"/"+found.Name) && !strings.HasSuffix(named, ":"+u.Slug()+"/"+found.Name) {
+		return refuse(ErrInvalid, fmt.Sprintf("the repository_url does not name the repository: it ends with %s/%s", u.Slug(), found.Name))
+	}
+	return nil
 }
 
 // New makes the module's work with its settings, which the module's Start has from the kernel.
@@ -169,7 +221,7 @@ func credentialOf(store, key, field *string) keys.SecretRef {
 func fromRow(r pipelinesdb.PipelinesPipeline) Pipeline {
 	return Pipeline{
 		ID: r.ID, Name: r.Name, RepositoryURL: r.RepositoryUrl, Credential: credentialOf(r.CredentialStore, r.CredentialKey, r.CredentialField),
-		DefaultBranch: r.DefaultBranch, DefinitionPath: r.DefinitionPath, Settings: json.RawMessage(r.Settings), PoolID: poolOf(r.PoolID), RepositoryID: poolOf(r.RepositoryID), Archived: r.IsArchived,
+		DefaultBranch: r.DefaultBranch, DefinitionPath: r.DefinitionPath, Settings: json.RawMessage(r.Settings), PoolID: poolOf(r.PoolID), RepositoryID: poolOf(r.RepositoryID), SecretRefs: r.SecretRefs, Archived: r.IsArchived,
 		Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, TrashedAt: r.TrashedAt,
 	}
 }
@@ -187,11 +239,8 @@ func (r *Records) Create(ctx context.Context, u *work.Unit, in NewPipeline) (Pip
 	if err != nil {
 		return Pipeline{}, err
 	}
-	for _, check := range []error{validName(in.Name), validURL(in.RepositoryURL), validCredential(in.Credential),
-		validBranch(in.DefaultBranch), validPath(in.DefinitionPath)} {
-		if check != nil {
-			return Pipeline{}, check
-		}
+	if err = r.checkNew(ctx, u, in); err != nil {
+		return Pipeline{}, err
 	}
 	q, org := pipelinesdb.New(u.Tx()), u.Organization()
 	if _, err = q.LiveByKey(ctx, pipelinesdb.LiveByKeyParams{OrgID: org, NameKey: nameKey(in.Name)}); err == nil {
@@ -220,7 +269,7 @@ func (r *Records) Create(ctx context.Context, u *work.Unit, in NewPipeline) (Pip
 	row, err := q.CreatePipeline(ctx, pipelinesdb.CreatePipelineParams{
 		OrgID: org, ID: id, Name: in.Name, NameKey: nameKey(in.Name), RepositoryUrl: in.RepositoryURL,
 		CredentialStore: nullable(in.Credential.Store), CredentialKey: nullable(in.Credential.Key), CredentialField: nullable(in.Credential.Field),
-		DefaultBranch: in.DefaultBranch, DefinitionPath: in.DefinitionPath, Settings: settings, PoolID: poolColumn(in.PoolID), RepositoryID: poolColumn(in.RepositoryID),
+		DefaultBranch: in.DefaultBranch, DefinitionPath: in.DefinitionPath, Settings: settings, PoolID: poolColumn(in.PoolID), RepositoryID: poolColumn(in.RepositoryID), SecretRefs: secretRefsColumn(in.SecretRefs),
 	})
 	if err != nil {
 		if tenancy.IsDuplicate(err) {
@@ -232,6 +281,17 @@ func (r *Records) Create(ctx context.Context, u *work.Unit, in NewPipeline) (Pip
 		"name": in.Name, "default_branch": in.DefaultBranch, "definition_path": in.DefinitionPath,
 	}})
 	return fromRow(row), err
+}
+
+// checkNew holds the values of a new pipeline to their rules, and its link to a hosted repository to the repository.
+func (r *Records) checkNew(ctx context.Context, u *work.Unit, in NewPipeline) error {
+	for _, check := range []error{validName(in.Name), validURL(in.RepositoryURL), validCredential(in.Credential),
+		validBranch(in.DefaultBranch), validPath(in.DefinitionPath), validSecretRefs(in.SecretRefs)} {
+		if check != nil {
+			return check
+		}
+	}
+	return r.checkLink(ctx, u, in.RepositoryID, in.RepositoryURL)
 }
 
 // Find finds a live pipeline of the unit's Organization by its name, in any case.
@@ -280,7 +340,7 @@ func lockLive(ctx context.Context, q *pipelinesdb.Queries, org, id uuid.UUID, ve
 
 // Update changes a live pipeline of the unit's Organization, made against version, and records each change as an entry of its own.
 // A change to the values a pipeline has changes nothing and records nothing. A credential is recorded as a field name only.
-func (*Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, c Change) (Pipeline, error) {
+func (r *Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, c Change) (Pipeline, error) {
 	q, org := pipelinesdb.New(u.Tx()), u.Organization()
 	row, err := lockLive(ctx, q, org, id, version)
 	if err != nil {
@@ -290,11 +350,16 @@ func (*Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, version 
 	if err != nil || len(entries) == 0 {
 		return fromRow(row), err
 	}
+	if c.RepositoryID != nil || c.RepositoryURL != nil {
+		if err = r.checkLink(ctx, u, next.RepositoryID, next.RepositoryURL); err != nil {
+			return Pipeline{}, err
+		}
+	}
 	updated, err := q.UpdatePipeline(ctx, pipelinesdb.UpdatePipelineParams{
 		OrgID: org, ID: id, Version: version, RepositoryUrl: next.RepositoryURL,
 		CredentialStore: nullable(next.Credential.Store), CredentialKey: nullable(next.Credential.Key),
 		CredentialField: nullable(next.Credential.Field), DefaultBranch: next.DefaultBranch, DefinitionPath: next.DefinitionPath,
-		Settings: next.Settings, PoolID: poolColumn(next.PoolID), RepositoryID: poolColumn(next.RepositoryID), IsArchived: next.Archived,
+		Settings: next.Settings, PoolID: poolColumn(next.PoolID), RepositoryID: poolColumn(next.RepositoryID), SecretRefs: secretRefsColumn(next.SecretRefs), IsArchived: next.Archived,
 	})
 	if err != nil {
 		return Pipeline{}, err
@@ -312,7 +377,7 @@ func (*Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, version 
 func apply(p Pipeline, c Change) (Pipeline, []entry.Entry, error) {
 	var out []entry.Entry
 	for _, step := range []func(*Pipeline, Change) (string, bool, error){
-		setRepositoryURL, setCredential, setDefaultBranch, setDefinitionPath, setSettings, setPool, setRepository,
+		setRepositoryURL, setCredential, setDefaultBranch, setDefinitionPath, setSettings, setPool, setRepository, setSecretRefs,
 	} {
 		field, changed, err := step(&p, c)
 		if err != nil {
@@ -401,6 +466,48 @@ func setPool(p *Pipeline, c Change) (string, bool, error) {
 	}
 	p.PoolID = *c.PoolID
 	return "pool", true, nil
+}
+
+func setSecretRefs(p *Pipeline, c Change) (string, bool, error) {
+	if c.SecretRefs == nil || slices.Equal(*c.SecretRefs, p.SecretRefs) {
+		return "", false, nil
+	}
+	if err := validSecretRefs(*c.SecretRefs); err != nil {
+		return "", false, err
+	}
+	p.SecretRefs = slices.Clone(*c.SecretRefs)
+	return "secret_refs", true, nil
+}
+
+// maxSecretRefs is how many patterns a pipeline lists, and secretRefBound the longest of them.
+const (
+	maxSecretRefs  = 20
+	secretRefBound = 256
+)
+
+// validSecretRefs holds the patterns a secret may be used on to what can be matched: each names a full ref (refs/heads/... or
+// refs/tags/...), is a pattern path.Match reads, and there are few of them.
+func validSecretRefs(refs []string) error {
+	if len(refs) > maxSecretRefs {
+		return refuse(ErrInvalid, fmt.Sprintf("at most %d refs may be named for secrets", maxSecretRefs))
+	}
+	for _, p := range refs {
+		_, err := path.Match(p, "")
+		heads := strings.HasPrefix(p, "refs/heads/") && len(p) > len("refs/heads/")
+		tags := strings.HasPrefix(p, "refs/tags/") && len(p) > len("refs/tags/")
+		if err != nil || len(p) > secretRefBound || !heads && !tags {
+			return refuse(ErrInvalid, fmt.Sprintf("%q is not a pattern on a full ref: write refs/heads/... or refs/tags/..., with * within one name", p))
+		}
+	}
+	return nil
+}
+
+// secretRefsColumn is the value of the secret refs column: no value for none.
+func secretRefsColumn(s []string) []string {
+	if len(s) == 0 {
+		return nil
+	}
+	return s
 }
 
 func setRepository(p *Pipeline, c Change) (string, bool, error) {
