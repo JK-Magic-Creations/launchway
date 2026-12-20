@@ -130,6 +130,14 @@ func (s *Server) sshAuthorize(r SSHRequest, c *call, say func(string, ...any)) b
 		if s.sshEndedEarly(c, say) {
 			return false
 		}
+		var refused CredentialRefused
+		if errors.As(err, &refused) {
+			// The credential of the connection is no longer good (its key was removed or has ended): a refusal, not a failure of the server.
+			s.log.Info("ssh: a command was refused: the credential is no longer accepted", "organization", c.req.org, "repository", c.req.repo)
+			c.outcome = OutcomeDenied
+			say("Your key is no longer accepted. Sign in again with a key that is.")
+			return false
+		}
 		s.log.Error("deciding who may use a repository", "error", err)
 		c.outcome = OutcomeError
 		say("Access to this repository could not be checked just now. Try again in a minute.")

@@ -131,9 +131,9 @@ func (s *Server) failed(src string) {
 	if len(f.times) >= s.c.FailLimit {
 		f.until, f.times = now.Add(s.c.BanFor), nil
 	}
-	if len(s.fails) > 4096 { // addresses that went quiet are forgotten
+	if len(s.fails) > 4096 { // addresses that went quiet are forgotten: no ban in force and no failure within the window
 		for a, g := range s.fails {
-			if len(g.times) == 0 && now.After(g.until) {
+			if now.After(g.until) && (len(g.times) == 0 || now.Sub(g.times[len(g.times)-1]) >= s.c.FailWindow) {
 				delete(s.fails, a)
 			}
 		}

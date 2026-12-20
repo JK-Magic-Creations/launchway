@@ -159,6 +159,17 @@ func (s *Service) AddMemberSSHKey(ctx context.Context, m Member, name, text stri
 		if _, lerr := q.LockPerson(ctx, m.Person); lerr != nil {
 			return ctx, nil, lerr
 		}
+		// One fingerprint names one key in the whole installation, a deploy key's too: additions of it run one after the other.
+		if lerr := q.LockSSHFingerprint(ctx, info.Fingerprint); lerr != nil {
+			return ctx, nil, lerr
+		}
+		held, herr := q.DeployKeyHoldsFingerprint(ctx, info.Fingerprint)
+		if herr != nil {
+			return ctx, nil, herr
+		}
+		if held {
+			return ctx, nil, ErrSSHKeyRegistered
+		}
 		n, cerr := q.CountSSHKeys(ctx, m.Person)
 		if cerr != nil {
 			return ctx, nil, cerr
@@ -202,19 +213,23 @@ func (s *Service) RemoveMemberSSHKey(ctx context.Context, m Member, key uuid.UUI
 	})
 }
 
-// SSHKeyOwner is the person a key signs in as: what a connection over SSH keeps from its sign-in.
+// SSHKeyOwner is who a key signs in as: what a connection over SSH keeps from its sign-in. A person's key names the Person; a deploy
+// key sets Deploy and names the Organization it belongs to (Org), and no person.
 type SSHKeyOwner struct {
 	Key, Person uuid.UUID
+	Org         uuid.UUID
+	Deploy      bool
 }
 
-// SSHKeyOwnerOf finds the person who holds the key with a SHA256 fingerprint, as a sign-in over SSH asks. An unknown key is
-// ErrSSHKeyUnknown.
+// SSHKeyOwnerOf finds who holds the key with a SHA256 fingerprint, a person or an Organization's deploy key, as a sign-in over SSH
+// asks. An unknown key, and a deploy key that has ended, is ErrSSHKeyUnknown.
 func (s *Service) SSHKeyOwnerOf(ctx context.Context, fingerprint string) (SSHKeyOwner, error) {
 	var out SSHKeyOwner
 	err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		row, err := accessdb.New(tx).GetSSHKeyByFingerprint(ctx, fingerprint)
 		if tenancy.IsNoRows(err) {
-			return ErrSSHKeyUnknown
+			out, err = s.deployKeyOwnerOf(ctx, tx, fingerprint)
+			return err
 		}
 		if err != nil {
 			return err
@@ -226,10 +241,13 @@ func (s *Service) SSHKeyOwnerOf(ctx context.Context, fingerprint string) (SSHKey
 }
 
 // UsedSSHKey notes that a key signed in, in the bookkeeping that is not recorded: at most once an hour for one key.
-func (s *Service) UsedSSHKey(ctx context.Context, key uuid.UUID) error {
+func (s *Service) UsedSSHKey(ctx context.Context, owner SSHKeyOwner) error {
 	now := s.clock.Now()
 	return s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
-		_, err := accessdb.New(tx).UseSSHKey(ctx, accessdb.UseSSHKeyParams{ID: key, UsedAt: now, Before: now.Add(-sshUsedEvery)})
+		if owner.Deploy {
+			return s.useDeployKey(ctx, tx, owner.Key)
+		}
+		_, err := accessdb.New(tx).UseSSHKey(ctx, accessdb.UseSSHKeyParams{ID: owner.Key, UsedAt: now, Before: now.Add(-sshUsedEvery)})
 		return err
 	})
 }
@@ -239,6 +257,9 @@ func (s *Service) UsedSSHKey(ctx context.Context, key uuid.UUID) error {
 // Organization stands for no one there: the zero Principal, which the transport's door treats as it does any anonymous caller. What
 // the member may do is the Authorizer's, as for a member signed in with a passkey.
 func (s *Service) SSHPrincipal(ctx context.Context, owner SSHKeyOwner, org uuid.UUID) (api.Principal, error) {
+	if owner.Deploy {
+		return s.deployKeyPrincipal(ctx, owner, org)
+	}
 	var member uuid.UUID
 	err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		// The key is looked up again for every command: a connection that was signed in with a key that has been removed since (by its

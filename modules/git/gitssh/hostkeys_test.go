@@ -94,3 +94,22 @@ func openssh(t *testing.T) []byte {
 	}
 	return pem.EncodeToMemory(block)
 }
+
+// Bytes in the file that are no PEM block are not skipped over: a key behind them would never be read, and the server would present
+// fewer keys than the file seems to hold.
+func TestAHostKeyFileWithTextThatIsNoKeyIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string][]byte{
+		"text after the key":  append(openssh(t), []byte("this is not a key\n")...),
+		"text before the key": append([]byte("this is not a key\n"), openssh(t)...),
+		"a block cut short":   append(openssh(t), []byte("-----BEGIN PRIVATE KEY-----\nAAAA\n")...),
+	} {
+		path := filepath.Join(dir, "k")
+		if err := os.WriteFile(path, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadHostKeys(path, false); !errors.Is(err, ErrHostKey) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

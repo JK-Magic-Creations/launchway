@@ -3317,6 +3317,148 @@ paths:
       x-launchway-recorded-read: each
       x-launchway-safety: read
       x-launchway-scope: organization
+  /v1/organizations/{organization}/deploy-keys:
+    get:
+      tags:
+        - access
+      operationId: listDeployKeys
+      summary: List the deploy keys of the Organization
+      description: 'Returns the deploy keys of the Organization, oldest first, at most a hundred: each with its name, type, SHA256 fingerprint, access level (read or write), the ids of the repositories it names, when it expires if it does, and when it last signed in to the hour; never the key.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+      responses:
+        "200":
+          description: The deploy keys.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployKeyList'
+              example:
+                keys:
+                  - name: deploy tool
+                    type: ssh-ed25519
+                    access: read
+                    created_at: "2026-01-02T03:04:05Z"
+                    fingerprint: SHA256:0123456789abcdefghijklmnopqrstuvwxyzABCDEFG
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91
+                    repositories:
+                      - 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a92
+                    trashed_repositories: []
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: quick
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: deploy_keys.manage
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    post:
+      tags:
+        - access
+      operationId: addDeployKey
+      summary: Add a deploy key to the Organization
+      description: 'Registers a public key as a deploy key of the Organization: a program that holds the private half clones over SSH as git@host:organization/name.git, and only the repositories named here, which it reaches read-only unless access is write. A write key still obeys every rule a push obeys. The key is one line of the OpenSSH format (ed25519, ECDSA or RSA of at least 3072 bits) and is refused when any person or deploy key has registered it. Each repository must be a live repository of this Organization (an id that is not is refused, naming it). The key does not expire unless expires_at asks for it. It needs a passkey assertion of the last five minutes and a session: a token never adds a key.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeployKeyAdd'
+            example:
+              name: deploy tool
+              public_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+              repositories:
+                - 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a92
+      responses:
+        "201":
+          description: The key is registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployKeyInfo'
+              example:
+                name: deploy tool
+                type: ssh-ed25519
+                access: read
+                created_at: "2026-01-02T03:04:05Z"
+                fingerprint: SHA256:0123456789abcdefghijklmnopqrstuvwxyzABCDEFG
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91
+                repositories:
+                  - 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a92
+                trashed_repositories: []
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - already_exists
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - step_up_required
+      x-launchway-idempotency: optional
+      x-launchway-permission: deploy_keys.manage
+      x-launchway-records:
+        - access.deploy_key.added
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
+  /v1/organizations/{organization}/deploy-keys/{key}:
+    delete:
+      tags:
+        - access
+      operationId: removeDeployKey
+      summary: Remove a deploy key of the Organization
+      description: 'Removes a deploy key: it signs in no more, and a clone or push it has running ends with its own limits. The next command of a connection that is open is refused. A key of another Organization, or one that is not there, is not found.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/DeployKey'
+      responses:
+        "204":
+          description: The key is removed.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: quick
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - organization_suspended
+      x-launchway-idempotency: none
+      x-launchway-permission: deploy_keys.manage
+      x-launchway-records:
+        - access.deploy_key.removed
+      x-launchway-safety: destructive
+      x-launchway-scope: organization
   /v1/organizations/{organization}/device-assignments:
     get:
       tags:
@@ -9649,6 +9791,14 @@ components:
       schema:
         type: string
         maxLength: 1024
+    DeployKey:
+      description: The id of a deploy key.
+      name: key
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     DevicesAssignmentID:
       description: The id of the assignment.
       name: assignment
@@ -10229,6 +10379,7 @@ components:
             - operator
             - vendor
             - role
+            - deploy_key
         on_behalf_of:
           description: The person an agent or a service acted for, when there was one.
           type: string
@@ -10661,6 +10812,116 @@ components:
           type: boolean
         organization:
           $ref: '#/components/schemas/OrganizationInfo'
+    DeployKeyAdd:
+      description: A deploy key to register.
+      required:
+        - public_key
+        - repositories
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: What to call the key, such as the tool that uses it; the key's own comment when left out.
+          type: string
+          maxLength: 60
+        access:
+          description: read (the default) or write. Write must be asked for.
+          type: string
+          enum:
+            - read
+            - write
+        expires_at:
+          description: When the key stops signing in; left out, it does not expire.
+          type: string
+          format: date-time
+        public_key:
+          description: 'The public key: one line of the OpenSSH format, as a .pub file holds it.'
+          type: string
+          maxLength: 4096
+        repositories:
+          description: 'The ids of the repositories the key may reach: at least one, at most a hundred.'
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 100
+          minItems: 1
+    DeployKeyInfo:
+      description: 'A deploy key of an Organization: never the key itself.'
+      required:
+        - id
+        - name
+        - type
+        - fingerprint
+        - access
+        - repositories
+        - trashed_repositories
+        - created_at
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: What the Organization called the key.
+          type: string
+          maxLength: 60
+        type:
+          description: The key's type, such as ssh-ed25519.
+          type: string
+          maxLength: 40
+        access:
+          description: 'What the key may do on its repositories: read (clone and fetch) or write (push as well).'
+          type: string
+          enum:
+            - read
+            - write
+        created_at:
+          description: When it was registered.
+          type: string
+          format: date-time
+        expires_at:
+          description: When it stops signing in; left out for a key that does not expire.
+          type: string
+          format: date-time
+        fingerprint:
+          description: The SHA256 fingerprint of the public key, as ssh-keygen -l shows it.
+          type: string
+          maxLength: 50
+          pattern: ^SHA256:[A-Za-z0-9+/]{43}$
+        id:
+          description: The key.
+          type: string
+          format: uuid
+        last_used_at:
+          description: When it last signed in, to the hour.
+          type: string
+          format: date-time
+        repositories:
+          description: The ids of the repositories the key names; it reaches no other.
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 100
+        trashed_repositories:
+          description: 'Those of the repositories that are in the trash: the key reaches none of them until they are restored, and then reaches them again.'
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 100
+    DeployKeyList:
+      description: Deploy keys.
+      required:
+        - keys
+      type: object
+      additionalProperties: false
+      properties:
+        keys:
+          description: The keys, oldest first.
+          type: array
+          items:
+            $ref: '#/components/schemas/DeployKeyInfo'
+          maxItems: 100
     DevicesAssignment:
       description: A version of a profile assigned to a target.
       required:
@@ -14453,6 +14714,12 @@ x-launchway-permissions:
   cell.read:
     description: 'Lets an operator read the installation''s own trail: what was done to the cell and its Organizations.'
     held: installation
+  deploy_keys.manage:
+    description: 'Lets a member add, list and remove the deploy keys of the Organization: SSH keys of programs that reach the repositories they name over SSH, read-only unless write was asked for.'
+    held: organization
+    roles:
+      - maintainer
+      - owner
   devices.manage:
     description: Lets a member make and change the Organization's devices, configuration profiles and their versions, targets and assignments, and retire them.
     held: organization

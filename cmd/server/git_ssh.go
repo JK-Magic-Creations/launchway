@@ -73,7 +73,7 @@ func loopbackAddress(address string) bool {
 // sshAccess is what the door asks of the identity part.
 type sshAccess interface {
 	SSHKeyOwnerOf(ctx context.Context, fingerprint string) (access.SSHKeyOwner, error)
-	UsedSSHKey(ctx context.Context, key uuid.UUID) error
+	UsedSSHKey(ctx context.Context, owner access.SSHKeyOwner) error
 	SSHPrincipal(ctx context.Context, owner access.SSHKeyOwner, org uuid.UUID) (api.Principal, error)
 }
 
@@ -102,7 +102,7 @@ func (h sshHandler) Used(ctx context.Context, id gitssh.Identity, _ netip.Addr) 
 	if !ok {
 		return
 	}
-	if err := h.access.UsedSSHKey(ctx, owner.Key); err != nil {
+	if err := h.access.UsedSSHKey(ctx, owner); err != nil {
 		h.log.Warn("noting that an SSH key was used", "error", err)
 	}
 }
@@ -131,7 +131,12 @@ func (h sshHandler) Serve(ctx context.Context, s gitssh.Session, c gitssh.Comman
 		return 1
 	}
 	call, err := h.door.ResolveNamed(c.Organization, c.Repository, operation, func(ctx context.Context, org uuid.UUID) (api.Principal, error) {
-		return h.access.SSHPrincipal(ctx, owner, org)
+		who, perr := h.access.SSHPrincipal(ctx, owner, org)
+		if errors.Is(perr, access.ErrSSHKeyUnknown) {
+			// A key removed or ended since the connection signed in: the credential is refused, as a revoked token is.
+			return who, fmt.Errorf("%w: %w", api.ErrUnauthenticated, perr)
+		}
+		return who, perr
 	})
 	if err != nil {
 		say("The repository address is not one this server serves. It is organization/name.git.")

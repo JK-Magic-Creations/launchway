@@ -104,6 +104,9 @@ func (gitAuthorizer) Authorize(ctx context.Context, a role.Access) (role.Decisio
 	if errors.As(call.Err, &limited) {
 		return role.Decision{}, role.RateLimited{RetryAfter: limited.RetryAfter}
 	}
+	if errors.Is(call.Err, api.ErrUnauthenticated) {
+		return role.Decision{}, role.CredentialRefused{}
+	}
 	if call.Err != nil {
 		return role.Decision{}, call.Err
 	}

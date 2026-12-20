@@ -102,7 +102,7 @@ func TestEveryOperationOfTheBuiltContractCarriesItsMarks(t *testing.T) {
 // policy, and purging. A new decision, or one made a lesser kind of call, changes this list and so is seen by whoever reviews it.
 func TestTheDecisionsAreTheOnesTheRulingNames(t *testing.T) {
 	want := []string{
-		"addMemberSSHKey", "beginOrganizationDeletion", "changeMemberRole", "confirmInstallationRoleReplica", "confirmRoleReplica",
+		"addDeployKey", "addMemberSSHKey", "beginOrganizationDeletion", "changeMemberRole", "confirmInstallationRoleReplica", "confirmRoleReplica",
 		"createInstallationRoleServer", "createOrganization", "createPersonalToken", "createRoleServer", "createServiceAccount",
 		"createServiceAccountToken", "devicesCreateAssignment", "devicesCreateProfile", "devicesCreateProfileVersion",
 		"devicesRetireAssignment", "devicesRetireProfile", "devicesRetireProfileVersion", "devicesUpdateAssignment",

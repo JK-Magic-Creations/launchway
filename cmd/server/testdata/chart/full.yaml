@@ -456,6 +456,7 @@ spec:
   loadBalancerClass: "io.cilium/l2-announcer"
   loadBalancerIP: "192.0.2.42"
   allocateLoadBalancerNodePorts: false
+  externalTrafficPolicy: Local
   selector:
     app.kubernetes.io/name: launchway
     app.kubernetes.io/instance: lw

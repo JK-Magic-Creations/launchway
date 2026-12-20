@@ -676,6 +676,12 @@ type RateLimited struct{ RetryAfter time.Duration }
 
 func (RateLimited) Error() string { return "role: the caller is over its limit" }
 
+// CredentialRefused is what an Authorizer returns when the credential a connection signed in with is no longer accepted (a key that was
+// removed, or has ended, since): the command is refused with a sentence, and logged as the refusal it is, not as a failure to check access.
+type CredentialRefused struct{}
+
+func (CredentialRefused) Error() string { return "role: the credential is no longer accepted" }
+
 // authFailed answers an Authorizer that failed, with no detail in the answer; one that says the caller is over its limit
 // (RateLimited) is answered 429 with Retry-After.
 func (s *Server) authFailed(w http.ResponseWriter, c *call, err error) {

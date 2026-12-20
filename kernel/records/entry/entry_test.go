@@ -348,7 +348,7 @@ func TestOutcomeAndActorWordsAreClosed(t *testing.T) {
 	if entry.Outcome("").Resolved() != entry.Succeeded || !entry.Outcome("").Valid() || entry.Outcome("x").Valid() {
 		t.Error("the zero outcome is succeeded and no other word is one")
 	}
-	if len(entry.Actors()) != 8 || len(entry.Vias()) != 9 {
+	if len(entry.Actors()) != 9 || len(entry.Vias()) != 9 {
 		t.Errorf("%d actor kinds and %d ways in", len(entry.Actors()), len(entry.Vias()))
 	}
 }

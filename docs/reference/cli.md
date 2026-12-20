@@ -58,12 +58,14 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `access create-service-account` | `createServiceAccount` | Make a service account or an agent | `service_accounts.manage` |
 | `access create-station-pool` | `createStationPool` | Make a pool of Stations | `stations.manage` |
 | `access disable-service-account <account>` | `disableServiceAccount` | Disable a service account | `service_accounts.manage` |
+| `access list-deploy-keys` | `listDeployKeys` | List the deploy keys of the Organization | `deploy_keys.manage` |
 | `access list-members` | `listMembers` | List the members of an Organization | `member.read` |
 | `access list-my-tokens` | `listMyTokens` | List the caller's API tokens | `tokens.manage` |
 | `access list-service-account-tokens <account>` | `listServiceAccountTokens` | List the API tokens of a service account | `service_accounts.read` |
 | `access list-service-accounts` | `listServiceAccounts` | List the service accounts of an Organization | `service_accounts.read` |
 | `access list-station-pools` | `listStationPools` | List the pools of Stations of an Organization | `stations.read` |
 | `access list-stations <pool>` | `listStations` | List the Stations of a pool | `stations.read` |
+| `access remove-deploy-key <key>` | `removeDeployKey` | Remove a deploy key of the Organization | `deploy_keys.manage` |
 | `access revoke-my-token <token>` | `revokeMyToken` | Revoke one of the caller's API tokens | `tokens.manage` |
 | `access revoke-service-account-token <account> <token>` | `revokeServiceAccountToken` | Revoke a token of a service account | `service_accounts.manage` |
 | `access revoke-station <station>` | `revokeStation` | Revoke a Station | `stations.manage` |
@@ -163,6 +165,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 
 | Operation | Why it has none |
 |---|---|
+| `addDeployKey` | the route does not take a bearer token |
 | `addMemberSSHKey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `beginOrganizationDeletion` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `changeMemberRole` | the route does not take a bearer token |
@@ -210,8 +213,8 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `listInstallationTrail` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listInstallationTrailKinds` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listMemberPasskeys` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
-| `listMemberSessions` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `listMemberSSHKeys` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
+| `listMemberSessions` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `listOperatorPasskeys` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listOperatorSessions` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listOrganizationOwners` | an operator's route outside every Organization: the command line makes no commands for these yet |

@@ -39,6 +39,9 @@
 {{- if and (ne $v.git.ssh.service.type "LoadBalancer") (or $v.git.ssh.service.loadBalancerIP $v.git.ssh.service.loadBalancerClass (ne (toString $v.git.ssh.service.allocateLoadBalancerNodePorts) "") $v.git.ssh.service.loadBalancerSourceRanges) -}}
 {{- fail "git.ssh.service.loadBalancerIP, loadBalancerClass, allocateLoadBalancerNodePorts and loadBalancerSourceRanges are for a Service of type LoadBalancer" -}}
 {{- end -}}
+{{- if and (eq $v.git.ssh.service.type "ClusterIP") $v.git.ssh.service.externalTrafficPolicy -}}
+{{- fail "git.ssh.service.externalTrafficPolicy is for a Service of type LoadBalancer or NodePort" -}}
+{{- end -}}
 {{- end -}}
 {{- /* The server's stop: the wait before the signal, then the drain, the requests, the jobs and the closing (69 s). */ -}}
 {{- if le (int $v.server.terminationGracePeriodSeconds) (add (int $v.server.preStopSeconds) 69) -}}
