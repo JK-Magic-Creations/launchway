@@ -251,6 +251,11 @@ func TestAModuleAsksWhetherTheActorOfItsUnitHoldsAPermission(t *testing.T) {
 	if len(asked) != 3 || asked[0].Principal.ID != person || asked[0].Organization.ID() != w.a.Organization().ID() || asked[0].Permission != "things.read" {
 		t.Errorf("what was asked: %+v", asked)
 	}
+	// The principal is bound to the Organization of the unit, as the door binds the caller of a request: an authorizer that decides for a
+	// member of one Organization refuses one that is not bound to it.
+	if asked[0].Principal.Organization != w.a.Organization().ID().String() {
+		t.Errorf("the principal is bound to %q, want the Organization of the unit", asked[0].Principal.Organization)
+	}
 }
 
 type authzAnswering struct {

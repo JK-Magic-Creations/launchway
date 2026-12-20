@@ -10,6 +10,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -65,7 +66,7 @@ func (k *Kit) Authorize(ctx context.Context, u *work.Unit, permission string) (b
 		return false, fmt.Errorf("the Organization of the unit: %w", err)
 	}
 	err = k.authz.Authorize(ctx, api.AuthzRequest{
-		Principal:   api.Principal{ID: a.Ref, Kind: a.Kind, Via: a.Via, OnBehalfOf: a.OnBehalfOf, TokenRef: a.TokenRef},
+		Principal:   principalOf(a, org),
 		OperationID: "module/" + k.name, Method: "UNIT", Permission: permission, Safety: "read", Organization: org,
 	})
 	switch {
@@ -75,4 +76,14 @@ func (k *Kit) Authorize(ctx context.Context, u *work.Unit, permission string) (b
 		return false, nil
 	}
 	return false, err
+}
+
+// principalOf is the principal the door would have made of the actor of a unit in the Organization: bound to it, as the credential of a
+// member's session or a token of the Organization is. An operator is bound to none.
+func principalOf(a entry.Actor, org tenancy.Organization) api.Principal {
+	p := api.Principal{ID: a.Ref, Kind: a.Kind, Via: a.Via, OnBehalfOf: a.OnBehalfOf, TokenRef: a.TokenRef}
+	if a.Kind != entry.ActorOperator {
+		p.Organization = org.ID().String()
+	}
+	return p
 }

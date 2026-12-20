@@ -366,7 +366,8 @@ func TestATimedOutOrKilledStepHasItsOwnCode(t *testing.T) {
 // The value is resolved on the Station, put in the step's environment and in the masker, and is in no request to the server and no log.
 func TestASecretValueNeverLeavesTheStation(t *testing.T) {
 	r := newRig(t, func(w *stepWork) {
-		w.Secrets = []secretWork{{Name: "DEPLOY_KEY", Store: "inline", Key: "deploy"}}
+		w.Ref, w.RefKind, w.Event = "refs/heads/main", "branch", "push"
+		w.Secrets = []secretWork{{Name: "DEPLOY_KEY", Store: "inline", Key: "deploy", Refs: []string{"refs/heads/main"}}}
 	}, func(out io.Writer, _ agent.Step) (agent.Outcome, error) {
 		_, err := io.WriteString(out, "the key is "+fakeValue+"\n")
 		return agent.Outcome{}, err
@@ -568,14 +569,14 @@ func TestACeilingRuleByBranchAndEventMatchesTheRunTheServerNamed(t *testing.T) {
 		mutate func(*stepWork)
 		code   string
 	}{
-		"a push to main":        {func(w *stepWork) { w.Ref, w.RefKind, w.Event = "main", "branch", "push" }, "ok"},
-		"another branch":        {func(w *stepWork) { w.Ref, w.RefKind, w.Event = "dev", "branch", "push" }, "secret_unavailable"},
-		"a tag of that name":    {func(w *stepWork) { w.Ref, w.RefKind, w.Event = "main", "tag", "push" }, "secret_unavailable"},
-		"another event":         {func(w *stepWork) { w.Ref, w.RefKind, w.Event = "main", "branch", "manual" }, "secret_unavailable"},
+		"a push to main":        {func(w *stepWork) { w.Ref, w.RefKind, w.Event = "refs/heads/main", "branch", "push" }, "ok"},
+		"another branch":        {func(w *stepWork) { w.Ref, w.RefKind, w.Event = "refs/heads/dev", "branch", "push" }, "secret_unavailable"},
+		"a tag of that name":    {func(w *stepWork) { w.Ref, w.RefKind, w.Event = "refs/tags/main", "tag", "push" }, "secret_unavailable"},
+		"another event":         {func(w *stepWork) { w.Ref, w.RefKind, w.Event = "refs/heads/main", "branch", "manual" }, "secret_unavailable"},
 		"nothing said of a run": {func(*stepWork) {}, "secret_unavailable"},
 	} {
 		r := newRig(t, func(w *stepWork) {
-			w.Secrets = []secretWork{{Name: "DEPLOY_KEY", Store: "inline", Key: "deploy"}}
+			w.Secrets = []secretWork{{Name: "DEPLOY_KEY", Store: "inline", Key: "deploy", Refs: []string{"refs/heads/*", "refs/tags/*"}}}
 			c.mutate(w)
 		}, nil)
 		w := work(t, 1)
@@ -584,5 +585,85 @@ func TestACeilingRuleByBranchAndEventMatchesTheRunTheServerNamed(t *testing.T) {
 		if err != nil || sent.Code != c.code {
 			t.Errorf("%s: %+v, %v; want %s", name, sent, err, c.code)
 		}
+	}
+}
+
+// A secret is resolved only when the step's full ref matches one of the secret's refs, the whole string, a star standing inside one name
+// and never across a slash; a step with no ref, or at a commit, resolves none; a secret with no refs resolves at none. The step fails
+// as secret_unavailable before anything is cloned or pulled.
+func TestASecretIsResolvedOnlyAtARefItsRefsName(t *testing.T) {
+	for name, c := range map[string]struct {
+		ref, kind string
+		refs      []string
+		code      string
+	}{
+		"the exact ref":                 {"refs/heads/main", "branch", []string{"refs/heads/main"}, "ok"},
+		"a pattern":                     {"refs/heads/release-1", "branch", []string{"refs/heads/release-*"}, "ok"},
+		"a tag pattern":                 {"refs/tags/v1", "tag", []string{"refs/tags/v*"}, "ok"},
+		"one of several":                {"refs/heads/main", "branch", []string{"refs/heads/dev", "refs/heads/main"}, "ok"},
+		"another ref":                   {"refs/heads/dev", "branch", []string{"refs/heads/main"}, "secret_unavailable"},
+		"a star does not cross a slash": {"refs/heads/release/1", "branch", []string{"refs/heads/*"}, "secret_unavailable"},
+		"a tag of the branch's name":    {"refs/tags/main", "tag", []string{"refs/heads/main"}, "secret_unavailable"},
+		"no ref":                        {"", "", []string{"refs/heads/*"}, "secret_unavailable"},
+		"a commit":                      {"refs/heads/main", "commit", []string{"refs/heads/main"}, "secret_unavailable"},
+		"no kind":                       {"refs/heads/main", "", []string{"refs/heads/main"}, "secret_unavailable"},
+		"a secret with no refs":         {"refs/heads/main", "branch", nil, "secret_unavailable"},
+		"a short name is not a ref":     {"main", "branch", []string{"refs/heads/main"}, "secret_unavailable"},
+	} {
+		r := newRig(t, func(w *stepWork) {
+			w.Ref, w.RefKind, w.Event = c.ref, c.kind, "push"
+			w.Secrets = []secretWork{{Name: "DEPLOY_KEY", Store: "inline", Key: "deploy", Refs: c.refs}}
+		}, nil)
+		w := work(t, 1)
+		w.Secrets = r.layer()
+		_, sent, err := r.handle(w)
+		if err != nil || sent.Code != c.code {
+			t.Errorf("%s: %+v, %v; want %s", name, sent, err, c.code)
+		}
+		if c.code != "ok" && (len(r.g.sources) != 0 || r.e.pulls != 0) {
+			t.Errorf("%s: something started: clones %d pulls %d", name, len(r.g.sources), r.e.pulls)
+		}
+	}
+}
+
+// What the server withheld, and what to grant, is written at the head of the step's log: names and the hint, no value, on lines the
+// server cannot shape, and the clone runs with none of the credential the server withheld.
+func TestWhatTheServerWithheldIsShownInTheStepsLog(t *testing.T) {
+	r := newRig(t, func(w *stepWork) {
+		w.Credential = nil
+		w.SecretsWithheld, w.CredentialWithheld = "no_grant", "no_grant"
+		w.Withheld = []withheldWork{{Name: "TOKEN", Store: "vault", Key: "apps/pay/robot"}}
+		w.GrantHint = "make a grant of vault/apps/pay/robot for the pipeline:\nPOST /secret-grants"
+	}, nil)
+	w := work(t, 1)
+	if _, sent, err := r.handle(w); err != nil || sent.Outcome != "succeeded" {
+		t.Fatalf("%+v, %v", sent, err)
+	}
+	log, err := os.ReadFile(filepath.Join(r.dirs.logs, w.Item.String()+".log"))
+	text := string(log)
+	for _, want := range []string{"secrets withheld by the server (no_grant): 1", "TOKEN from vault/apps/pay/robot", "to grant: make a grant of vault/apps/pay/robot for the pipeline: POST /secret-grants", "clone credential withheld by the server (no_grant)"} {
+		if err != nil || !strings.Contains(text, want) {
+			t.Errorf("the log has no %q: %q, %v", want, text, err)
+		}
+	}
+	if strings.Contains(text, "\nPOST") {
+		t.Errorf("the hint shaped the log: %q", text)
+	}
+}
+
+// A read of the step that the stop or a lost lease cut short may have been heard and begun the step, which the server will not take back:
+// the item is left to its lease and nothing is handed back. A read that failed with the context alive is handed back as before.
+func TestAReadCutShortByTheStopIsLeftToTheLeaseAndNotHandedBack(t *testing.T) {
+	r := newRig(t, nil, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	r.m.failure = map[string]error{"step": errors.New("context canceled")}
+	cancel()
+	if res, err := r.h.Handle(ctx, work(t, 1)); err == nil || res.Release || !res.Started || res.Reported {
+		t.Errorf("a read cut short: %+v, %v", res, err)
+	}
+	pr := &PlanHandler{Git: r.g, Caller: callerOfModule(r.m)}
+	r.m.failure = map[string]error{"plan": errors.New("context canceled")}
+	if res, err := pr.Handle(ctx, work(t, 1)); err == nil || res.Release || !res.Started {
+		t.Errorf("a plan read cut short: %+v, %v", res, err)
 	}
 }

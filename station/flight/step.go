@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -80,7 +81,7 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 	}
 	var work stepWork
 	if err = call(ctx, c, w.Item, "step", fenceBody{Fence: w.Fence}, &work); err != nil {
-		return readFailed(err)
+		return readFailed(ctx, err)
 	}
 	workspace := filepath.Join(h.Workspaces, w.Item.String())
 	// The workspace goes after the result is accepted, whether it was or not: a Station keeps no checkout of work it has finished with.
@@ -121,9 +122,10 @@ func (h *StepHandler) prepare(ctx context.Context, w agent.Work, work stepWork, 
 	}
 	run := secrets.Request{Repository: repositoryName(work.RepositoryURL), Event: work.Event}
 	if work.RefKind == "branch" {
-		run.Branch = work.Ref
+		run.Branch = strings.TrimPrefix(work.Ref, "refs/heads/") // the full name of the ref, as a rule of the ceiling names a branch
 	}
-	step := agent.Step{Image: work.Image.Ref, Commands: []string{work.Run}, Timeout: time.Duration(work.TimeoutSeconds) * time.Second}
+	step := agent.Step{Image: work.Image.Ref, Commands: []string{work.Run}, Timeout: time.Duration(work.TimeoutSeconds) * time.Second,
+		Notes: withheldNotes(work)}
 	for _, e := range work.Env {
 		if !envName.MatchString(e.Name) || strings.ContainsRune(e.Value, 0) {
 			return agent.Step{}, stepCouldNotRun
@@ -131,6 +133,10 @@ func (h *StepHandler) prepare(ctx context.Context, w agent.Work, work stepWork, 
 		step.Env = append(step.Env, e.Name+"="+e.Value)
 	}
 	for _, s := range work.Secrets {
+		// The second line behind the server: a secret is resolved only for a step whose full ref is one the secret may be used on.
+		if !refAllowed(work.Ref, work.RefKind, s.Refs) {
+			return agent.Step{}, stepSecretUnavailable
+		}
 		value, ok := secret(ctx, w, s, run)
 		if !ok || !envName.MatchString(s.Name) {
 			return agent.Step{}, stepSecretUnavailable
@@ -142,6 +148,56 @@ func (h *StepHandler) prepare(ctx context.Context, w agent.Work, work stepWork, 
 		return agent.Step{}, code
 	}
 	return step, ""
+}
+
+// refAllowed says whether a secret may be used at the ref: the step has a full ref that is not a commit, and one of the secret's patterns
+// matches the whole of it, a star standing for any characters inside one name of the ref and never across a slash. A step with no ref, a
+// commit, or a secret with no pattern is refused: nothing the server did not say is allowed.
+func refAllowed(ref, kind string, patterns []string) bool {
+	if ref == "" || kind == "commit" || kind == "" {
+		return false
+	}
+	for _, p := range patterns {
+		if ok, err := path.Match(p, ref); err == nil && ok {
+			return true
+		}
+	}
+	return false
+}
+
+// noteBound is the longest note the Station writes in the log, and a line holds no control character, so the server cannot shape the log.
+const noteBound = 400
+
+// withheldNotes are the lines for the head of the step's log that say what the server withheld and what to grant: names, never values.
+func withheldNotes(w stepWork) []string {
+	var out []string
+	if w.SecretsWithheld != "" {
+		out = append(out, fmt.Sprintf("secrets withheld by the server (%s): %d", oneLine(w.SecretsWithheld), len(w.Withheld)))
+		for _, s := range w.Withheld {
+			out = append(out, "  "+oneLine(s.Name)+" from "+oneLine(s.Store)+"/"+oneLine(s.Key))
+		}
+		if w.GrantHint != "" {
+			out = append(out, "to grant: "+oneLine(w.GrantHint))
+		}
+	}
+	if w.CredentialWithheld != "" {
+		out = append(out, "clone credential withheld by the server ("+oneLine(w.CredentialWithheld)+"): the clone ran with none")
+	}
+	return out
+}
+
+// oneLine is the text on one line with no control character, cut at noteBound.
+func oneLine(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, s)
+	if len(s) > noteBound {
+		s = s[:noteBound]
+	}
+	return s
 }
 
 // secret resolves one reference of the step through the Station's layer, as a value of its environment.
@@ -217,10 +273,15 @@ func resultOf(r agent.Result, err error) stepResult {
 // readFailed is the result of a read of the step that failed. A server that answered refused the read, so it knows what it decided and
 // nothing is written; one that could not be reached may not have heard it, and the item is handed back, which the server refuses if the
 // read did arrive and begun the step (the lease then ends it).
-func readFailed(err error) (agent.Result, error) {
+func readFailed(ctx context.Context, err error) (agent.Result, error) {
 	var answer *client.Error
 	if errors.As(err, &answer) {
 		return agent.Result{Reported: true}, fmt.Errorf("flight: reading the step work: %w", err)
+	}
+	if ctx.Err() != nil {
+		// The lease is lost or the Station is stopping: the request may have been heard and begun the step, which the server refuses to
+		// take back, so nothing is asked of it; the item is left to its lease.
+		return agent.Result{Started: true}, fmt.Errorf("flight: reading the step work: %w", err)
 	}
 	return agent.Result{Release: true}, fmt.Errorf("flight: reading the step work: %w", err)
 }

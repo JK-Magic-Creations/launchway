@@ -60,6 +60,16 @@ type secretWork struct {
 	Store string `json:"store"`
 	Key   string `json:"key"`
 	Field string `json:"field,omitempty"`
+	// Refs are the patterns on full ref names the secret may be used on, as the server says them; the Station checks them again.
+	Refs []string `json:"refs"`
+}
+
+// withheldWork is a secret the step names and the server gave none of: its name and where it is kept, never a value.
+type withheldWork struct {
+	Name  string `json:"name"`
+	Store string `json:"store"`
+	Key   string `json:"key"`
+	Field string `json:"field,omitempty"`
 }
 
 // stepWork is everything needed to run one attempt of a step.
@@ -84,6 +94,13 @@ type stepWork struct {
 	Env            []envWork    `json:"env"`
 	Secrets        []secretWork `json:"secrets"`
 	TimeoutSeconds int          `json:"timeout_seconds"`
+	// SecretsWithheld says why the server gave the step none of the secrets it names (unlinked, ref_not_allowed, no_grant), Withheld lists
+	// them, GrantHint says what grant is missing, and CredentialWithheld says why the clone credential was not given. Names and hints
+	// only: the Station shows them in the step's log line.
+	SecretsWithheld    string         `json:"secrets_withheld,omitempty"`
+	Withheld           []withheldWork `json:"withheld,omitempty"`
+	GrantHint          string         `json:"grant_hint,omitempty"`
+	CredentialWithheld string         `json:"credential_withheld,omitempty"`
 }
 
 // stepResult is how an attempt ended.

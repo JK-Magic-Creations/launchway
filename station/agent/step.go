@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -87,7 +88,7 @@ func (h *StepHandler) Handle(ctx context.Context, w Work) (res Result, err error
 	}
 	// A close that fails may be the loss of the log's last writes, so it is an error of the step like any other.
 	defer func() { err = errors.Join(err, logf.Close()) }()
-	if _, err := fmt.Fprintf(logf, "image %s\n", s.Image); err != nil {
+	if err := writeHead(logf, s); err != nil {
 		return Result{}, err
 	}
 	// Each stream goes to the log through a masking writer of its own, over the one matcher: a secret the step prints whole on a stream is
@@ -143,4 +144,17 @@ func imageAt(image, digest string) string {
 		name = name[:i]
 	}
 	return name + "@" + digest
+}
+
+// writeHead writes the head of the step's log: the image it runs, and the notes the handler has for the reader.
+func writeHead(w io.Writer, s Step) error {
+	if _, err := fmt.Fprintf(w, "image %s\n", s.Image); err != nil {
+		return err
+	}
+	for _, note := range s.Notes {
+		if _, err := fmt.Fprintf(w, "note %s\n", note); err != nil {
+			return err
+		}
+	}
+	return nil
 }
