@@ -175,7 +175,8 @@ git:
       loadBalancerIP: ""
       # true, false, or empty for the cluster's default.
       allocateLoadBalancerNodePorts: ""
-      # Cluster or Local, or empty for the cluster's default.
+      # Cluster or Local, for a Service of type LoadBalancer or NodePort; empty is Local, so the address of the client survives to the
+      # server, which limits and bans by address. Cluster hides the client behind the node's address.
       externalTrafficPolicy: ""
       loadBalancerSourceRanges: []
   nodeSelector: {}

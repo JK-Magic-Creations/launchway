@@ -71,6 +71,7 @@ type (
 		LoadBalancerClass             string   `yaml:"loadBalancerClass"`
 		LoadBalancerIP                string   `yaml:"loadBalancerIP"`
 		AllocateLoadBalancerNodePorts *bool    `yaml:"allocateLoadBalancerNodePorts"`
+		ExternalTrafficPolicy         string   `yaml:"externalTrafficPolicy"`
 		LoadBalancerSourceRanges      []string `yaml:"loadBalancerSourceRanges"`
 		AccessModes                   []string `yaml:"accessModes"`
 		Strategy                      struct {
@@ -1671,6 +1672,20 @@ func sshServiceProblems(r chartRender, service chartObject) []string {
 	}
 	if service.Spec.Type == "LoadBalancer" && r.name == "full" && !poolSettingsHeld(service) {
 		out = append(out, service.label()+" leaves out a setting the address pool reads")
+	}
+	out = append(out, sshTrafficPolicyProblems(service)...)
+	return out
+}
+
+// sshTrafficPolicyProblems checks a Service with node ports keeps the address of the client, which the server limits and bans by, unless the
+// values say otherwise, and that one without node ports sets no policy.
+func sshTrafficPolicyProblems(service chartObject) []string {
+	var out []string
+	if (service.Spec.Type == "LoadBalancer" || service.Spec.Type == "NodePort") && service.Spec.ExternalTrafficPolicy != "Local" {
+		out = append(out, service.label()+" does not keep the address of the client (externalTrafficPolicy is not Local)")
+	}
+	if service.Spec.Type == "ClusterIP" && service.Spec.ExternalTrafficPolicy != "" {
+		out = append(out, service.label()+" sets an external traffic policy on a Service that has no node ports")
 	}
 	return out
 }

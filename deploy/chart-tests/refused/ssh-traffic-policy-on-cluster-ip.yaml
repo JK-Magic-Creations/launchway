@@ -1,0 +1,14 @@
+# schema: -
+# template: git.ssh.service.externalTrafficPolicy is for a Service of type LoadBalancer or NodePort
+images:
+  git: registry.internal.example/launchway/server-git:v0.1.0@sha256:2222222222222222222222222222222222222222222222222222222222222222
+blobs:
+  pvc: {accessModes: [ReadWriteMany]}
+networkPolicy:
+  ingressFrom: [{cidr: 192.0.2.0/24}]
+git:
+  enabled: true
+  ssh:
+    enabled: true
+    hostKey: {secret: {name: launchway-ssh, key: ssh-host-key}}
+    service: {type: ClusterIP, externalTrafficPolicy: Cluster}

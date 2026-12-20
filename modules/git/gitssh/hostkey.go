@@ -1,6 +1,7 @@
 package gitssh
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
@@ -49,11 +50,14 @@ func LoadHostKeys(path string, generate bool) ([]ssh.Signer, error) {
 	var signers []ssh.Signer
 	seen := map[string]bool{}
 	for rest := data; ; {
-		var block *pem.Block
-		block, rest = pem.Decode(rest)
+		block, remaining, berr := nextPEMBlock(rest, path)
+		if berr != nil {
+			return nil, berr
+		}
 		if block == nil {
 			break
 		}
+		rest = remaining
 		signer, perr := ssh.ParsePrivateKey(pem.EncodeToMemory(block))
 		if perr != nil {
 			// The text of the parser may quote nothing of the key, and is kept short of it anyway.
@@ -101,4 +105,21 @@ func generateHostKey(path string) error {
 		return errors.Join(fmt.Errorf("%w: %w", ErrHostKey, err), f.Close())
 	}
 	return f.Close()
+}
+
+// nextPEMBlock reads the next PEM block of a host key file, and none (nil) at its end. Bytes between the blocks, or after the last, that
+// are no PEM block would be skipped, and a key behind them never read: the file is refused instead.
+func nextPEMBlock(rest []byte, path string) (*pem.Block, []byte, error) {
+	rest = bytes.TrimSpace(rest)
+	if len(rest) == 0 {
+		return nil, nil, nil
+	}
+	if !bytes.HasPrefix(rest, []byte("-----BEGIN ")) {
+		return nil, nil, fmt.Errorf("%w: %s holds text that is not a PEM block, which a server does not skip over", ErrHostKey, path)
+	}
+	block, remaining := pem.Decode(rest)
+	if block == nil {
+		return nil, nil, fmt.Errorf("%w: %s holds a PEM block that is cut short or not well formed", ErrHostKey, path)
+	}
+	return block, remaining, nil
 }

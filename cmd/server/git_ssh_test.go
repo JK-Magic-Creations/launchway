@@ -49,6 +49,7 @@ type sshWorld struct {
 	home    string
 	keyFile string
 	known   string
+	hostKey ssh.PublicKey
 	denied  *atomic.Bool
 	binary  string
 	// sshBinary is the OpenSSH client.
@@ -79,7 +80,14 @@ func ownerKey(t *testing.T, dir, name string) (string, string) {
 
 func startSSHWorld(t *testing.T) *sshWorld {
 	t.Helper()
-	w := &sshWorld{t: t, cookies: map[string]string{}, denied: new(atomic.Bool), binary: testlib.NeedTool(t, "git")}
+	denied := new(atomic.Bool)
+	return startSSHWorldWith(t, denied, pushDenied{denied: denied})
+}
+
+// startSSHWorldWith is startSSHWorld with the Authorizer given: nil is the identity part's own.
+func startSSHWorldWith(t *testing.T, denied *atomic.Bool, authorizer api.Authorizer) *sshWorld {
+	t.Helper()
+	w := &sshWorld{t: t, cookies: map[string]string{}, denied: denied, binary: testlib.NeedTool(t, "git")}
 	w.sshBinary = testlib.NeedTool(t, "ssh")
 	w.home = t.TempDir()
 	hostFile := filepath.Join(w.home, "host_key")
@@ -88,7 +96,7 @@ func startSSHWorld(t *testing.T) *sshWorld {
 	s := newSetup(t)
 	s.args = append(s.args, "-git-listen", freeAddress(t), "-git-root", privateRoot(t), "-git-binary", w.binary,
 		"-git-ssh-listen", w.address, "-git-ssh-host-key-file", hostFile, "-git-ssh-generate-host-key")
-	w.r = launchLogging(ctx, t, s, wiring{clock: gitDoorClock{}, gitRunner: gitRunner{clk: gitDoorClock{}}, authorizer: pushDenied{denied: w.denied}}, stop, testLog{t})
+	w.r = launchLogging(ctx, t, s, wiring{clock: gitDoorClock{}, gitRunner: gitRunner{clk: gitDoorClock{}}, authorizer: authorizer}, stop, testLog{t})
 	t.Cleanup(func() {
 		w.r.stop()
 		<-w.r.done
@@ -99,6 +107,7 @@ func startSSHWorld(t *testing.T) *sshWorld {
 	}
 	host, port, _ := strings.Cut(w.address, ":")
 	w.known = filepath.Join(w.home, "known_hosts")
+	w.hostKey = signers[0].PublicKey()
 	line := "[" + host + "]:" + port + " " + string(ssh.MarshalAuthorizedKey(signers[0].PublicKey()))
 	if err = os.WriteFile(w.known, []byte(line), 0o600); err != nil {
 		t.Fatal(err)
@@ -112,6 +121,13 @@ func startSSHWorld(t *testing.T) *sshWorld {
 
 // browseWith is browse with more headers.
 func (w *sshWorld) call(method, path string, body any, headers ...string) (int, []byte) {
+	w.t.Helper()
+	status, text, _ := w.callFull(method, path, body, headers...)
+	return status, text
+}
+
+// callFull is call with the answer's headers.
+func (w *sshWorld) callFull(method, path string, body any, headers ...string) (int, []byte, http.Header) {
 	w.t.Helper()
 	var rd io.Reader
 	if body != nil {
@@ -158,7 +174,7 @@ func (w *sshWorld) call(method, path string, body any, headers ...string) (int, 
 			w.cookies[c.Name] = c.Value
 		}
 	}
-	return res.StatusCode, text
+	return res.StatusCode, text, res.Header
 }
 
 // makeOwner makes the Organization acme and its first Owner, signed in with a passkey, who has just proven it.

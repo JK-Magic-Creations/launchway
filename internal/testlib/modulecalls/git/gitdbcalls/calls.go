@@ -12,7 +12,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb.
 func Calls() call.Table[gitdb.Queries] {
 	return call.Table[gitdb.Queries]{
-		Names: []string{"AddAlias", "AliasByKey", "CreateDefaultServer", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "EraseAliases", "EraseRepositories", "EraseServers", "ListLive", "ListServers", "ListTrashed", "LiveByAlias", "LiveByKey", "LockLive", "LockTrashed", "PurgeRepository", "ReconcilePage", "ReleaseAlias", "RepositoryExists", "RestoreRepository", "SearchLive", "ServerByID", "TrashRepository", "UpdateRepository"},
+		Names: []string{"AddAlias", "AliasByKey", "CreateDefaultServer", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "EraseAliases", "EraseRepositories", "EraseServers", "ListLive", "ListServers", "ListTrashed", "LiveByAlias", "LiveByKey", "LockLive", "LockTrashed", "PurgeRepository", "ReconcilePage", "ReleaseAlias", "RepositoryExists", "RepositoryStatesOf", "RestoreRepository", "SearchLive", "ServerByID", "TrashRepository", "UpdateRepository"},
 		Calls: []call.Call[gitdb.Queries]{
 			{Name: "AddAlias", Run: runAddAlias},
 			{Name: "AliasByKey", Run: runAliasByKey},
@@ -35,6 +35,7 @@ func Calls() call.Table[gitdb.Queries] {
 			{Name: "ReconcilePage", Run: runReconcilePage},
 			{Name: "ReleaseAlias", Run: runReleaseAlias},
 			{Name: "RepositoryExists", Run: runRepositoryExists},
+			{Name: "RepositoryStatesOf", Run: runRepositoryStatesOf},
 			{Name: "RestoreRepository", Run: runRestoreRepository},
 			{Name: "SearchLive", Run: runSearchLive},
 			{Name: "ServerByID", Run: runServerByID},
@@ -270,6 +271,17 @@ func runRepositoryExists(ctx context.Context, qr *gitdb.Queries, v call.Values, 
 	r0, err := qr.RepositoryExists(ctx, a1)
 	out.Err = err
 	collectgitdbGitRepository(&out.Returned, r0)
+	return out
+}
+
+func runRepositoryStatesOf(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbRepositoryStatesOfParams(v)
+	call.Tune(tune, "RepositoryStatesOf", &a1)
+	collectgitdbRepositoryStatesOfParams(&out.Given, a1)
+	r0, err := qr.RepositoryStatesOf(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectgitdbRepositoryStatesOfRow)
 	return out
 }
 
@@ -626,6 +638,23 @@ func makegitdbRepositoryExistsParams(v call.Values) gitdb.RepositoryExistsParams
 func collectgitdbRepositoryExistsParams(dst *[]string, v gitdb.RepositoryExistsParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func makegitdbRepositoryStatesOfParams(v call.Values) gitdb.RepositoryStatesOfParams {
+	var out gitdb.RepositoryStatesOfParams
+	out.OrgID = v.OrgID()
+	out.Ids = v.IDs()
+	return out
+}
+
+func collectgitdbRepositoryStatesOfParams(dst *[]string, v gitdb.RepositoryStatesOfParams) {
+	call.ID(dst, v.OrgID)
+	call.IDs(dst, v.Ids)
+}
+
+func collectgitdbRepositoryStatesOfRow(dst *[]string, v gitdb.RepositoryStatesOfRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.State)
 }
 
 func makegitdbRestoreRepositoryParams(v call.Values) gitdb.RestoreRepositoryParams {

@@ -74,6 +74,9 @@ var (
 
 // Config is what a Service is made from.
 type Config struct {
+	// Repositories tells what the Git part holds for an Organization, so that a deploy key names live repositories only. Without it no
+	// deploy key can be added.
+	Repositories RepositoryDirectory
 	// Door is the directory's door of the cell.
 	Door *directory.Door
 	// Keys seals the identity part's values under the directory's key; the directory's key store must be configured on it.
@@ -136,6 +139,7 @@ type Organizations interface {
 
 // Service is the identity part of one server.
 type Service struct {
+	repos    RepositoryDirectory
 	door     *directory.Door
 	keys     *crypt.Service
 	rp       webauthn.RelyingParty
@@ -206,6 +210,23 @@ type columns struct {
 	joinCode, apiToken, roleCode, tokenUse                                                                    crypt.Column
 }
 
+// RepositoryState is what a repository is to an Organization.
+type RepositoryState int
+
+// The states of a repository: not there (never made, purged, or another Organization's), live, or in the trash.
+const (
+	RepositoryGone RepositoryState = iota
+	RepositoryLive
+	RepositoryTrashed
+)
+
+// RepositoryDirectory says what the Git part holds for an Organization, in the transaction of the call: the identity part names no
+// table of a module, so the server gives it this.
+type RepositoryDirectory interface {
+	// States returns the state of each id that is a repository of the Organization, live or trashed; the others are not in the map.
+	States(ctx context.Context, tx tenancy.Tx, org uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]RepositoryState, error)
+}
+
 // New makes the identity part.
 func New(cfg Config) (*Service, error) {
 	if cfg.Door == nil || cfg.Keys == nil || cfg.Clock == nil || cfg.Pacer == nil || cfg.Logger == nil {
@@ -248,6 +269,7 @@ func New(cfg Config) (*Service, error) {
 	s.joinTries, s.roleJoinTries, s.queue, s.waiters = newAddressTries(), newAddressTries(), cfg.Queue, cfg.Waiters
 	s.replays, s.roleReplays = newReplays(s.stationLimits.ReplayMemory, s.stationLimits.ReplayShare), newReplays(s.stationLimits.ReplayMemory, s.stationLimits.ReplayShare)
 	s.jobs = cfg.Jobs
+	s.repos = cfg.Repositories
 	for _, p := range cfg.Permissions {
 		if p.Held != contract.HeldInOrganization {
 			continue

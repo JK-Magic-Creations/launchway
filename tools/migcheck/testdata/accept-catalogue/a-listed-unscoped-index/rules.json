@@ -94,6 +94,14 @@
       "reason": "the SSH keys of the people"
     },
     {
+      "table": "kernel.deploy_keys",
+      "reason": "the deploy keys of the Organizations"
+    },
+    {
+      "table": "kernel.deploy_key_repositories",
+      "reason": "the repositories of the deploy keys"
+    },
+    {
       "table": "kernel.memberships",
       "reason": "the memberships of the people"
     },

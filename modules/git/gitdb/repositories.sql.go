@@ -508,6 +508,41 @@ func (q *Queries) RepositoryExists(ctx context.Context, arg RepositoryExistsPara
 	return i, err
 }
 
+const repositoryStatesOf = `-- name: RepositoryStatesOf :many
+SELECT id, state FROM git.repositories WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type RepositoryStatesOfParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+type RepositoryStatesOfRow struct {
+	ID    uuid.UUID
+	State string
+}
+
+// The state (live or trashed) of each of the given repositories of an Organization; an id that is gone has no row.
+func (q *Queries) RepositoryStatesOf(ctx context.Context, arg RepositoryStatesOfParams) ([]RepositoryStatesOfRow, error) {
+	rows, err := q.db.Query(ctx, repositoryStatesOf, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RepositoryStatesOfRow{}
+	for rows.Next() {
+		var i RepositoryStatesOfRow
+		if err := rows.Scan(&i.ID, &i.State); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const restoreRepository = `-- name: RestoreRepository :one
 UPDATE git.repositories
 SET state = 'live', trashed_at = NULL, name = $1, name_key = $2, visibility = 'private', version = version + 1, updated_at = now()

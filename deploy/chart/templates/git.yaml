@@ -100,8 +100,9 @@ spec:
   {{- if ne (toString $svc.allocateLoadBalancerNodePorts) "" }}
   allocateLoadBalancerNodePorts: {{ $svc.allocateLoadBalancerNodePorts }}
   {{- end }}
-  {{- with $svc.externalTrafficPolicy }}
-  externalTrafficPolicy: {{ . }}
+  {{- /* The client's address is what the per-address limits and the ban count, so a Service that has node ports keeps it: Local unless the values say otherwise. */}}
+  {{- if or (eq $svc.type "LoadBalancer") (eq $svc.type "NodePort") }}
+  externalTrafficPolicy: {{ default "Local" $svc.externalTrafficPolicy }}
   {{- end }}
   selector:
     {{- include "launchway.selectorLabels" (dict "root" . "component" "git") | nindent 4 }}

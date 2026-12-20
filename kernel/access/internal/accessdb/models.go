@@ -3,3 +3,15 @@
 //   sqlc v1.31.1
 
 package accessdb
+
+import (
+	"github.com/google/uuid"
+)
+
+// class=operational; about=the repositories each deploy key may reach, by id
+type KernelDeployKeyRepository struct {
+	// class=operational
+	KeyID uuid.UUID
+	// class=operational
+	RepositoryID uuid.UUID
+}
