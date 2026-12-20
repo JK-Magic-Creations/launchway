@@ -81,10 +81,11 @@ type MirrorPushHeld struct {
 	// ref under a prefix. A mirror that has never been pushed never prunes.
 	Prune          bool `json:"prune"`
 	AllowDeleteAll bool `json:"allow_delete_all"`
-	// SourceURL is where the Station reads the repository from, and SourceCredential the reference to the credential it reads it with.
-	// Both are empty when the installation has no source configured.
-	SourceURL        string          `json:"source_url,omitempty"`
-	SourceCredential *keys.SecretRef `json:"source_credential,omitempty"`
+	// SourceURL is where the Station reads the repository from, and SourceToken the credential it reads it with: made for this push, one
+	// repository, read only, and good only while the Station holds the item. Both are empty when the installation has no source
+	// configured. The token is a secret: it is in this answer and nowhere else, and neither side logs or records it.
+	SourceURL   string `json:"source_url,omitempty"`
+	SourceToken string `json:"source_token,omitempty"`
 }
 
 // MirrorPushResult is the body of a Station's finish of a mirror push.
@@ -311,7 +312,7 @@ func (h *Hosting) held(ctx context.Context, u *work.Unit, item uuid.UUID, fence 
 	if err != nil {
 		return MirrorPushHeld{}, stationItemError(err)
 	}
-	out, err := h.describePush(ctx, u, item, held)
+	out, err := h.describePush(ctx, u, item, fence, held)
 	if err != nil {
 		return MirrorPushHeld{}, err
 	}
@@ -324,7 +325,7 @@ func (h *Hosting) held(ctx context.Context, u *work.Unit, item uuid.UUID, fence 
 	return out, nil
 }
 
-func (h *Hosting) describePush(ctx context.Context, u *work.Unit, item uuid.UUID, held stations.Held) (MirrorPushHeld, error) {
+func (h *Hosting) describePush(ctx context.Context, u *work.Unit, item uuid.UUID, fence int64, held stations.Held) (MirrorPushHeld, error) {
 	gone := api.NewError("conflict", "The Station does not hold this item under that fence.")
 	row, err := lockMirrorByID(ctx, u, held.Subject)
 	if err != nil {
@@ -344,8 +345,11 @@ func (h *Hosting) describePush(ctx context.Context, u *work.Unit, item uuid.UUID
 	out := MirrorPushHeld{Mirror: m.ID.String(), Repository: name, URL: m.URL, Credential: m.Credential, Refs: m.Refs, Attempt: held.Attempt, AllowInternal: m.AllowInternal,
 		Prune: m.Prune != PruneOff && row.st.LastSuccessAt != nil, AllowDeleteAll: m.Prune == PruneOnEvenIfAll}
 	if base := h.cfg.MirrorSourceURL; base != "" {
-		cred := h.cfg.MirrorSourceCredential
-		out.SourceURL, out.SourceCredential = strings.TrimRight(base, "/")+"/"+u.Slug()+"/"+name+".git", &cred
+		cred, merr := h.stations.MintReadIn(ctx, u, u.Actor().Ref, item, fence, row.set.RepositoryID)
+		if merr != nil {
+			return MirrorPushHeld{}, stationItemError(merr)
+		}
+		out.SourceURL, out.SourceToken = strings.TrimRight(base, "/")+"/"+u.Slug()+"/"+name+".git", cred.Text
 	}
 	return out, nil
 }

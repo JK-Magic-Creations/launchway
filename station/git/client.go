@@ -209,7 +209,10 @@ type Source struct {
 // HTTP basic authentication. The value is sent only to the origin of the URL, and redirects are refused.
 type Auth struct {
 	Credential string
-	User       string
+	// Token is a credential the caller holds in memory (the read credential the server made for one item): it is sent as Credential is,
+	// to the one address of the URL and below its path only, and masked from every output. It is given instead of Credential, never with it.
+	Token string
+	User  string
 	// Hosts is the list the platform holds for the credential's entry: the addresses it may be sent to, each "host", "host:port" or
 	// either followed by a path prefix of one or more segments ("github.com/acme"). A prefix limits the credential to addresses whose
 	// path is the prefix or is under it at a segment boundary. An empty list sends the credential nowhere. The Station's ceiling

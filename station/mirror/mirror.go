@@ -88,9 +88,9 @@ type pushWork struct {
 	AllowDeleteAll bool          `json:"allow_delete_all"`
 	// AllowInternal is the choice of the mirror, made with a fresh passkey, to push to a name or an address inside a network. The Station
 	// pushes to one only when its own list of hosts allows the host as well.
-	AllowInternal    bool           `json:"allow_internal"`
-	SourceURL        string         `json:"source_url"`
-	SourceCredential *credentialRef `json:"source_credential"`
+	AllowInternal bool   `json:"allow_internal"`
+	SourceURL     string `json:"source_url"`
+	SourceToken   string `json:"source_token"`
 }
 
 type pushResult struct {
@@ -137,10 +137,10 @@ func (h *Handler) callerOf(w agent.Work) (Caller, error) {
 
 // push makes the copy and says what came of it.
 func (h *Handler) push(ctx context.Context, work pushWork) pushResult {
-	if work.SourceURL == "" || work.SourceCredential == nil {
+	if work.SourceURL == "" || work.SourceToken == "" {
 		return failed(CodeNoSource)
 	}
-	from, ok := sourceOf(work.SourceURL, work.SourceCredential)
+	from, ok := sourceWithToken(work.SourceURL, work.SourceToken)
 	if !ok {
 		return failed(CodeRefused)
 	}
@@ -162,6 +162,16 @@ func (h *Handler) push(ctx context.Context, work pushWork) pushResult {
 }
 
 func failed(code string) pushResult { return pushResult{Outcome: outcomeFailed, Code: code} }
+
+// sourceWithToken is the repository address the server named, with the read credential it made for this push: https, no user part, and the
+// token goes to that address only (git.Auth.Token).
+func sourceWithToken(raw, token string) (git.Source, bool) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return git.Source{}, false
+	}
+	return git.Source{URL: raw, Auth: git.Auth{Token: token}}, true
+}
 
 // sourceOf is a repository address with the credential it may be read or written with: the reference, and the one address it may be
 // sent to (host and path of the address itself). A field of a credential, or an address that is not https, is not one a Git credential

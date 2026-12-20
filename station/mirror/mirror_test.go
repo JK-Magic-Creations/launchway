@@ -61,9 +61,14 @@ func publicResolver(context.Context, string) ([]netip.Addr, error) {
 	return []netip.Addr{netip.MustParseAddr("140.82.112.3")}, nil
 }
 
-const goodWork = `{"mirror":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80","repository":"payments","url":"https://github.com/example/payments.git",
+// fixtureToken is a made-up read credential, put together when it is asked for, so that no text of the shape of a credential is in the source.
+func fixtureToken() string { return strings.Join([]string{"lwj", "fixture", "of", "a", "token"}, "-") }
+
+func goodWork() string {
+	return `{"mirror":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80","repository":"payments","url":"https://github.com/example/payments.git",
 "credential":{"store":"vault","key":"mirrors/github"},"refs":["refs/heads/","refs/tags/"],"attempt":1,
-"source_url":"https://git.example.com/acme/payments.git","source_credential":{"store":"file","key":"readonly"}}`
+"source_url":"https://git.example.com/acme/payments.git","source_token":"` + fixtureToken() + `"}`
+}
 
 func run(t *testing.T, srv *server, cp *copier) (agent.Result, map[string]any, error) {
 	t.Helper()
@@ -81,7 +86,7 @@ func run(t *testing.T, srv *server, cp *copier) (agent.Result, map[string]any, e
 // The handler asks for the work under its fence, reads from the platform with the source credential and pushes to the mirror with the
 // mirror's, each credential going to its own address only, and reports a success with the fence.
 func TestAPushIsReadAndPushedAndReported(t *testing.T) {
-	srv, cp := &server{work: goodWork}, &copier{}
+	srv, cp := &server{work: goodWork()}, &copier{}
 	res, out, err := run(t, srv, cp)
 	if err != nil || res.Outcome != "succeeded" || res.Code != CodePushed || !res.Reported {
 		t.Fatalf("the result: %+v, %v", res, err)
@@ -102,15 +107,15 @@ func TestAFailedPushIsReportedWithACodeAndNoText(t *testing.T) {
 		err  error
 		code string
 	}{
-		"no source configured":    {work: strings.Replace(goodWork, `"source_url":"https://git.example.com/acme/payments.git",`, "", 1), code: CodeNoSource},
-		"a credential refused":    {work: goodWork, err: secrets.ErrNotAllowed, code: CodeRefused},
-		"a store unknown":         {work: goodWork, err: git.ErrUnknownStore, code: CodeRefused},
-		"an address not https":    {work: strings.Replace(goodWork, "https://github.com/example", "ssh://git@github.com/example", 1), code: CodeUnsupported},
-		"a field of a credential": {work: strings.Replace(goodWork, `"key":"mirrors/github"}`, `"key":"mirrors/github","field":"token"}`, 1), code: CodeUnsupported},
-		"a read that git refused": {work: goodWork, err: &git.CommandError{Op: "fetch", Output: "secret words"}, code: CodeReadFailed},
-		"a push that git refused": {work: goodWork, err: &git.CommandError{Op: "push", Output: "remote: secret words"}, code: CodePushFailed},
-		"a source with no ref":    {work: goodWork, err: git.ErrSourceEmpty, code: CodeSourceEmpty},
-		"a push that takes all":   {work: goodWork, err: git.ErrWouldDeleteAll, code: CodeWouldDeleteAll},
+		"no source configured":    {work: strings.Replace(goodWork(), `"source_url":"https://git.example.com/acme/payments.git",`, "", 1), code: CodeNoSource},
+		"a credential refused":    {work: goodWork(), err: secrets.ErrNotAllowed, code: CodeRefused},
+		"a store unknown":         {work: goodWork(), err: git.ErrUnknownStore, code: CodeRefused},
+		"an address not https":    {work: strings.Replace(goodWork(), "https://github.com/example", "ssh://git@github.com/example", 1), code: CodeUnsupported},
+		"a field of a credential": {work: strings.Replace(goodWork(), `"key":"mirrors/github"}`, `"key":"mirrors/github","field":"token"}`, 1), code: CodeUnsupported},
+		"a read that git refused": {work: goodWork(), err: &git.CommandError{Op: "fetch", Output: "secret words"}, code: CodeReadFailed},
+		"a push that git refused": {work: goodWork(), err: &git.CommandError{Op: "push", Output: "remote: secret words"}, code: CodePushFailed},
+		"a source with no ref":    {work: goodWork(), err: git.ErrSourceEmpty, code: CodeSourceEmpty},
+		"a push that takes all":   {work: goodWork(), err: git.ErrWouldDeleteAll, code: CodeWouldDeleteAll},
 	}
 	for name, c := range cases {
 		srv, cp := &server{work: c.work}, &copier{err: c.err}
@@ -129,7 +134,7 @@ func TestAFailedPushIsReportedWithACodeAndNoText(t *testing.T) {
 
 // A server that cannot be reached for the work is an error, not a result: the item is left to its lease, and nothing is reported.
 func TestAnUnreachableServerIsAnErrorAndReportsNothing(t *testing.T) {
-	srv, cp := &server{work: goodWork, fail: errors.New("down")}, &copier{}
+	srv, cp := &server{work: goodWork(), fail: errors.New("down")}, &copier{}
 	if _, _, err := run(t, srv, cp); err == nil {
 		t.Error("an error was expected")
 	}
@@ -140,7 +145,7 @@ func TestAnUnreachableServerIsAnErrorAndReportsNothing(t *testing.T) {
 
 // A canceled context (the lease lost) is not reported as a failed push.
 func TestACanceledPushIsNotReported(t *testing.T) {
-	srv := &server{work: goodWork}
+	srv := &server{work: goodWork()}
 	ctx, cancel := context.WithCancel(t.Context())
 	cp := &copier{err: context.Canceled}
 	h := &Handler{Git: cp, Resolve: publicResolver, Caller: func(agent.Work) Caller { return srv }}
@@ -154,7 +159,7 @@ func TestACanceledPushIsNotReported(t *testing.T) {
 // credential limited to the address it is for.
 func checkSources(t *testing.T, cp *copier) {
 	t.Helper()
-	if cp.from.URL != "https://git.example.com/acme/payments.git" || cp.from.Auth.Credential != "file:readonly" || cp.from.Auth.Hosts[0] != "git.example.com/acme/payments.git" {
+	if cp.from.URL != "https://git.example.com/acme/payments.git" || cp.from.Auth.Token != fixtureToken() || cp.from.Auth.Credential != "" {
 		t.Errorf("the source: %+v", cp.from)
 	}
 	if cp.to.URL != "https://github.com/example/payments.git" || cp.to.Auth.Credential != "vault:mirrors/github" || cp.to.Auth.Hosts[0] != "github.com/example/payments.git" {
@@ -178,7 +183,7 @@ func TestTheAddressOfAMirrorIsCheckedAndPinned(t *testing.T) {
 		}
 	}
 	refusedAddresses(t, answer)
-	srv, cp := &server{work: goodWork}, &copier{}
+	srv, cp := &server{work: goodWork()}, &copier{}
 	h := &Handler{Git: cp, Resolve: answer("140.82.112.3", "2606:50c0:8000::154"), Caller: func(agent.Work) Caller { return srv }}
 	if res, err := h.Handle(t.Context(), agent.Work{Item: uuid.New(), Fence: 1}); err != nil || res.Code != CodePushed {
 		t.Fatalf("a public name: %+v %v", res, err)
@@ -197,7 +202,7 @@ func refusedAddresses(t *testing.T, answer func(...string) Resolver) {
 		"this network": {"0.0.0.0"}, "multicast": {"224.0.0.1"}, "nat64": {"64:ff9b::7f00:1"}, "ipv4 mapped": {"::ffff:127.0.0.1"},
 		"ipv4 compatible": {"::7f00:1"}, "unique local": {"fd00::1"}, "one bad of two": {"140.82.112.3", "192.168.0.9"},
 	} {
-		srv, cp := &server{work: goodWork}, &copier{}
+		srv, cp := &server{work: goodWork()}, &copier{}
 		h := &Handler{Git: cp, Resolve: answer(addrs...), Caller: func(agent.Work) Caller { return srv }}
 		res, err := h.Handle(t.Context(), agent.Work{Item: uuid.New(), Fence: 1})
 		if err != nil || res.Code != CodeAddressRefused || cp.calls != 0 {
@@ -209,18 +214,17 @@ func refusedAddresses(t *testing.T, answer func(...string) Resolver) {
 // namedAndLiteralAndUnresolved checks a host the operator named, a literal loopback address and a host that does not resolve.
 func namedAndLiteralAndUnresolved(t *testing.T, answer func(...string) Resolver) {
 	t.Helper()
-	srv, cp := &server{work: goodWork}, &copier{}
-	srv.work = strings.Replace(goodWork, `"attempt":1,`, `"attempt":1,"allow_internal":true,`, 1)
+	srv, cp := &server{work: strings.Replace(goodWork(), `"attempt":1,`, `"attempt":1,"allow_internal":true,`, 1)}, &copier{}
 	h := &Handler{Git: cp, Resolve: answer("10.0.0.7"), AllowHosts: []string{"github.com"}, Caller: func(agent.Work) Caller { return srv }}
 	if res, err := h.Handle(t.Context(), agent.Work{Item: uuid.New(), Fence: 1}); err != nil || res.Code != CodePushed || cp.to.Pin[0] != "github.com:443:10.0.0.7" {
 		t.Errorf("a host the operator named: %+v %v %v", res, err, cp.to.Pin)
 	}
-	srv, cp = &server{work: strings.Replace(goodWork, "github.com", "127.0.0.1", 1)}, &copier{}
+	srv, cp = &server{work: strings.Replace(goodWork(), "github.com", "127.0.0.1", 1)}, &copier{}
 	h = &Handler{Git: cp, Resolve: publicResolver, Caller: func(agent.Work) Caller { return srv }}
 	if res, err := h.Handle(t.Context(), agent.Work{Item: uuid.New(), Fence: 1}); err != nil || res.Code != CodeAddressRefused || cp.calls != 0 {
 		t.Errorf("a literal loopback address: %+v %v", res, err)
 	}
-	srv, cp = &server{work: goodWork}, &copier{}
+	srv, cp = &server{work: goodWork()}, &copier{}
 	h = &Handler{Git: cp, Resolve: func(context.Context, string) ([]netip.Addr, error) { return nil, errors.New("no such host") }, Caller: func(agent.Work) Caller { return srv }}
 	if res, err := h.Handle(t.Context(), agent.Work{Item: uuid.New(), Fence: 1}); err != nil || res.Code != CodeUnresolved {
 		t.Errorf("a host that does not resolve: %+v %v", res, err)
@@ -230,7 +234,7 @@ func namedAndLiteralAndUnresolved(t *testing.T, answer func(...string) Resolver)
 // The options of the push come from the server's words: prune and allow_delete_all are passed on as they were said, and a failure is
 // logged on the Station with git's words, never reported with them.
 func TestThePruneOptionsArePassedOnAndAFailureIsLogged(t *testing.T) {
-	work := strings.Replace(goodWork, `"attempt":1,`, `"attempt":1,"prune":true,"allow_delete_all":true,`, 1)
+	work := strings.Replace(goodWork(), `"attempt":1,`, `"attempt":1,"prune":true,"allow_delete_all":true,`, 1)
 	srv, cp := &server{work: work}, &copier{err: &git.CommandError{Op: "push", Output: "remote: refused here"}}
 	var logged bytes.Buffer
 	h := &Handler{Git: cp, Resolve: publicResolver, Log: slog.New(slog.NewTextHandler(&logged, nil)), Caller: func(agent.Work) Caller { return srv }}
@@ -243,7 +247,7 @@ func TestThePruneOptionsArePassedOnAndAFailureIsLogged(t *testing.T) {
 	if !strings.Contains(logged.String(), "refused here") || strings.Contains(string(srv.resultRaw), "refused here") {
 		t.Errorf("the log %q, the report %s", logged.String(), srv.resultRaw)
 	}
-	srv, cp = &server{work: goodWork}, &copier{}
+	srv, cp = &server{work: goodWork()}, &copier{}
 	h = &Handler{Git: cp, Resolve: publicResolver, Caller: func(agent.Work) Caller { return srv }}
 	if _, err := h.Handle(t.Context(), agent.Work{Item: uuid.New(), Fence: 1}); err != nil || cp.opts.Prune || cp.opts.AllowDeleteAll {
 		t.Errorf("a push the server did not ask to prune: %+v %v", cp.opts, err)
@@ -280,7 +284,7 @@ func TestAnAllowedHostReachesOnlyPrivateAddressesAndOnlyWhenTheMirrorChoseIt(t *
 		"multicast":                        {"224.0.0.1", "true", true, CodeAddressRefused},
 		"loopback written as IPv4 in IPv6": {"::ffff:127.0.0.1", "true", true, CodeAddressRefused},
 	} {
-		work := strings.Replace(goodWork, `"attempt":1,`, `"attempt":1,"allow_internal":`+c.chosen+`,`, 1)
+		work := strings.Replace(goodWork(), `"attempt":1,`, `"attempt":1,"allow_internal":`+c.chosen+`,`, 1)
 		srv, cp := &server{work: work}, &copier{}
 		h := &Handler{Git: cp, Resolve: answer(c.addr), Caller: func(agent.Work) Caller { return srv }}
 		if c.listed {

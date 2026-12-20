@@ -61,7 +61,7 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 	if err != nil || u.User != nil || hasSecretQuery(u) {
 		return nil, ErrURL
 	}
-	s := &session{c: c, url: src.URL, argv: c.argv(src.AllowHTTP), auth: src.Auth.Credential != "", allowHTTP: src.AllowHTTP}
+	s := &session{c: c, url: src.URL, argv: c.argv(src.AllowHTTP), auth: src.Auth.Credential != "" || src.Auth.Token != "", allowHTTP: src.AllowHTTP}
 	if err = s.checkAddress(u, c.cfg.AllowLocal); err != nil {
 		return nil, err
 	}
@@ -81,9 +81,14 @@ func (c *Client) session(ctx context.Context, src Source) (*session, error) {
 	// to http or to a private address, so git follows none.
 	cfg := []string{"http.followRedirects", "false"}
 	allow, masked := "", []string(nil)
-	if src.Auth.Credential != "" {
+	if src.Auth.Credential != "" || src.Auth.Token != "" {
 		var credCfg []string
-		if allow, s.credPrefix, credCfg, masked, err = c.credentialSettings(ctx, src.Auth, u); err != nil {
+		if src.Auth.Token != "" {
+			allow, s.credPrefix, credCfg, masked, err = c.tokenSettings(src.Auth, u)
+		} else {
+			allow, s.credPrefix, credCfg, masked, err = c.credentialSettings(ctx, src.Auth, u)
+		}
+		if err != nil {
 			return nil, err
 		}
 		s.credHost, _ = hostPort(u)
@@ -153,6 +158,32 @@ func (c *Client) credentialSettings(ctx context.Context, auth Auth, u *url.URL) 
 	// The header is scoped to the entry's address, prefix included, so git itself sends it only under that prefix: a submodule on the
 	// same host outside the prefix gets none.
 	return "https", scope, []string{"http.https://" + u.Host + scope + "/.extraHeader", header}, masked, nil
+}
+
+// tokenSettings is credentialSettings for a token the caller holds: there is no store to read and no list to check, so the header is scoped
+// to the address itself, its host and port and its path, and git sends it nowhere else. The value is one line of at least four characters,
+// as a stored one is, so it can be hidden in git's output.
+func (c *Client) tokenSettings(auth Auth, u *url.URL) (allow, prefix string, cfg, masked []string, err error) {
+	if u.Host == "" || u.Scheme != "https" || auth.Credential != "" {
+		return "", "", nil, nil, ErrURL
+	}
+	path, err := plainPath(u)
+	if err != nil {
+		return "", "", nil, nil, err
+	}
+	switch {
+	case path == "":
+		return "", "", nil, nil, ErrCredentialPath // a token is for one repository's address, never for a whole host
+	case auth.Token == "" || strings.ContainsAny(auth.Token, "\r\n\x00"):
+		return "", "", nil, nil, ErrNoCredential
+	case len(auth.Token) < 4:
+		return "", "", nil, nil, ErrShortCredential
+	}
+	header, masked, err := c.credential(auth, auth.Token)
+	if err != nil {
+		return "", "", nil, nil, err
+	}
+	return "https", path, []string{"http.https://" + u.Host + path + "/.extraHeader", header}, masked, nil
 }
 
 // credentialError turns the layer's answer into this package's errors. Every cause the layer gives carries no text from a store; the

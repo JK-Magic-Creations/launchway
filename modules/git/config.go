@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
 
@@ -48,9 +47,8 @@ type Config struct {
 	// transport, https, with no user part ("https://git.example.com"). The repository is read at it as /{organization}/{repository}.git.
 	// Empty means no mirror can be pushed: a Station is told there is no source.
 	MirrorSourceURL string
-	// MirrorSourceCredential is the reference to the read credential the Station resolves in its own stores to read the repository, until
-	// a credential bound to one repository and one item exists (it does not yet). It is a reference, never a value.
-	MirrorSourceCredential keys.SecretRef
+	// The Station reads with a credential made for the push it holds: one repository, that item, read only, ending with the item
+	// (stations.Units.MintReadIn). No credential is configured or stored for it.
 }
 
 // DefaultConfig is the Config of a module made with none.
@@ -179,9 +177,6 @@ func checkMirrorSource(c Config) error {
 	u, err := url.Parse(c.MirrorSourceURL)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" && u.Path != "/" {
 		return fmt.Errorf("git: MirrorSourceURL is an https address with a host only, not %q", c.MirrorSourceURL)
-	}
-	if c.MirrorSourceCredential.Field != "" || validCredential(c.MirrorSourceCredential) != nil {
-		return errors.New("git: MirrorSourceCredential is a store and a key, with no field")
 	}
 	return nil
 }

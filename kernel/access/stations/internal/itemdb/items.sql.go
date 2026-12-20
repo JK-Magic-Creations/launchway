@@ -269,6 +269,41 @@ func (q *Queries) GetItem(ctx context.Context, arg GetItemParams) (GetItemRow, e
 	return i, err
 }
 
+const getItemRead = `-- name: GetItemRead :one
+SELECT i.topic, i.state, i.fence, i.station_id, i.lease_expires_at, (s.revoked_at IS NOT NULL)::boolean AS station_revoked
+FROM kernel.station_items i LEFT JOIN kernel.stations s ON s.org_id = i.org_id AND s.id = i.station_id
+WHERE i.org_id = $1 AND i.id = $2
+`
+
+type GetItemReadParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type GetItemReadRow struct {
+	Topic          string
+	State          string
+	Fence          int64
+	StationID      *uuid.UUID
+	LeaseExpiresAt *time.Time
+	StationRevoked bool
+}
+
+// What decides whether a read credential still works: the item's state, holder, fence and lease, and whether the holder is revoked.
+func (q *Queries) GetItemRead(ctx context.Context, arg GetItemReadParams) (GetItemReadRow, error) {
+	row := q.db.QueryRow(ctx, getItemRead, arg.OrgID, arg.ID)
+	var i GetItemReadRow
+	err := row.Scan(
+		&i.Topic,
+		&i.State,
+		&i.Fence,
+		&i.StationID,
+		&i.LeaseExpiresAt,
+		&i.StationRevoked,
+	)
+	return i, err
+}
+
 const notifyLost = `-- name: NotifyLost :many
 WITH n AS MATERIALIZED (
     SELECT q.org_id, q.id FROM kernel.station_items q

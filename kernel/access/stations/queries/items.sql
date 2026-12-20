@@ -118,3 +118,9 @@ UPDATE kernel.station_items i SET lost_notified_at = @now::timestamptz
 FROM n
 WHERE i.org_id = n.org_id AND i.id = n.id
 RETURNING i.id, i.topic, i.subject, i.attempts, i.fence, i.result_code;
+
+-- name: GetItemRead :one
+-- What decides whether a read credential still works: the item's state, holder, fence and lease, and whether the holder is revoked.
+SELECT i.topic, i.state, i.fence, i.station_id, i.lease_expires_at, (s.revoked_at IS NOT NULL)::boolean AS station_revoked
+FROM kernel.station_items i LEFT JOIN kernel.stations s ON s.org_id = i.org_id AND s.id = i.station_id
+WHERE i.org_id = @org_id AND i.id = @id;

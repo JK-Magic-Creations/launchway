@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -259,3 +260,42 @@ func TestMirrorPushesAllItsRefsOrNone(t *testing.T) {
 		t.Errorf("%d pushes, want one", pushes)
 	}
 }
+
+// A token the caller holds is sent, as a bearer header, to the address it was given for and its path and no other, and is hidden from what
+// git writes; it is refused for an address that is not https or has no path, and when it is given with a stored credential.
+func TestATokenIsScopedToTheAddressAndMasked(t *testing.T) {
+	c := newClient(t, execRunner{}, nil)
+	u := mustParseURL(t, "https://git.example.com/acme/payments.git")
+	allow, prefix, cfg, masked, err := c.tokenSettings(Auth{Token: fixtureToken()}, u)
+	if err != nil || allow != "https" || prefix != "/acme/payments.git" || len(cfg) != 2 || cfg[0] != "http.https://git.example.com/acme/payments.git/.extraHeader" ||
+		cfg[1] != "Authorization: Bearer "+fixtureToken() || len(masked) != 1 || masked[0] != fixtureToken() {
+		t.Fatalf("the settings of a token: %q %q %q %q %v", allow, prefix, cfg, masked, err)
+	}
+	for name, c2 := range map[string]struct {
+		auth Auth
+		url  string
+		want error
+	}{
+		"a host with no path": {Auth{Token: fixtureToken()}, "https://git.example.com", ErrCredentialPath},
+		"http":                {Auth{Token: fixtureToken()}, "http://git.example.com/a/b.git", ErrURL},
+		"a short token":       {Auth{Token: "abc"}, "https://git.example.com/a/b.git", ErrShortCredential},
+		"two lines":           {Auth{Token: fixtureToken() + "\n" + fixtureToken()}, "https://git.example.com/a/b.git", ErrNoCredential},
+		"with a reference":    {Auth{Token: fixtureToken(), Credential: "vault:k"}, "https://git.example.com/a/b.git", ErrURL},
+	} {
+		if _, _, _, _, err := c.tokenSettings(c2.auth, mustParseURL(t, c2.url)); !errors.Is(err, c2.want) {
+			t.Errorf("%s: %v, want %v", name, err, c2.want)
+		}
+	}
+}
+
+func mustParseURL(t *testing.T, raw string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+// fixtureToken is a made-up read credential, put together when it is asked for, so that no text of the shape of a credential is in the source.
+func fixtureToken() string { return strings.Join([]string{"lwj", "fixture", "of", "a", "token"}, "-") }

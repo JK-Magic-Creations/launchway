@@ -686,29 +686,34 @@ func (w *mirrorWorld) resync(t *testing.T, id uuid.UUID) {
 	w.do(t, func(ctx context.Context, u *work.Unit) error { return w.h.ResyncMirror(ctx, u, raw) })
 }
 
-// With a source configured, a Station is told where to read the repository (this installation's address, the Organization and the
-// repository) and which credential reference to read it with; with none, it is told nothing of a source.
+// With no source configured a Station is told nothing of one. With one, it is told where to read the repository and given the read credential
+// made for this push; a queue that has no key service cannot make one, and the answer is then a refusal, never a push with no credential
+// (the whole of it, with a real key service, is proved through the real server in cmd/server).
 func TestAStationIsToldWhereToReadTheRepository(t *testing.T) {
-	for _, source := range []string{"", "https://git.example.com/"} {
-		w := newMirrorWorldWith(t, git.Config{MirrorSourceURL: source, MirrorSourceCredential: keys.SecretRef{Store: "file", Key: "readonly"}})
-		w.create(t, w.settings())
-		item, fence := w.claim(t)
-		var held git.MirrorPushHeld
-		if err := w.asStation(t, func(ctx context.Context, u *work.Unit) (err error) {
-			held, err = w.h.Held(ctx, u, item, fence)
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
-		switch {
-		case source == "" && (held.SourceURL != "" || held.SourceCredential != nil):
-			t.Errorf("a source with none configured: %+v", held)
-		case source != "" && (held.SourceURL != "https://git.example.com/git-mirrors/payments.git" || held.SourceCredential == nil || held.SourceCredential.Key != "readonly"):
-			t.Errorf("the source: %+v", held)
-		}
+	w := newMirrorWorld(t)
+	w.create(t, w.settings())
+	item, fence := w.claim(t)
+	var held git.MirrorPushHeld
+	if err := w.asStation(t, func(ctx context.Context, u *work.Unit) (err error) {
+		held, err = w.h.Held(ctx, u, item, fence)
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
-	for _, bad := range []git.Config{{MirrorSourceURL: "http://git.example.com"}, {MirrorSourceURL: "https://user@git.example.com"}, {MirrorSourceURL: "https://git.example.com/x"},
-		{MirrorSourceURL: "https://git.example.com", MirrorSourceCredential: keys.SecretRef{Store: "file", Key: "k", Field: "f"}}} {
+	if held.SourceURL != "" || held.SourceToken != "" {
+		t.Errorf("a source with none configured: %+v", held)
+	}
+	withSource := newMirrorWorldWith(t, git.Config{MirrorSourceURL: "https://git.example.com/"})
+	withSource.create(t, withSource.settings())
+	item, fence = withSource.claim(t)
+	err := withSource.asStation(t, func(ctx context.Context, u *work.Unit) error {
+		_, err := withSource.h.Held(ctx, u, item, fence)
+		return err
+	})
+	if !errors.Is(err, stations.ErrConfig) {
+		t.Errorf("a source, and no key service to make the credential with: %v, want ErrConfig", err)
+	}
+	for _, bad := range []git.Config{{MirrorSourceURL: "http://git.example.com"}, {MirrorSourceURL: "https://user@git.example.com"}, {MirrorSourceURL: "https://git.example.com/x"}} {
 		if _, err := git.New(bad); err == nil {
 			t.Errorf("a source of %+v was accepted", bad)
 		}

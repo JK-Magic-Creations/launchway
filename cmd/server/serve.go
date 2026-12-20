@@ -501,7 +501,7 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, fmt.Errorf("the blob part: %w", err)
 	}
-	sp, err := newStationParts(pool, clk, log, rec, set.ItemKinds())
+	sp, err := newStationParts(pool, clk, log, rec, set.ItemKinds(), keys)
 	if err != nil {
 		return nil, err
 	}
