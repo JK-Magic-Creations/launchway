@@ -124,7 +124,8 @@ func kinds() []entry.Spec {
 		{Kind: KindUnarchived, Explain: "A pipeline was taken out of the archive."},
 		{Kind: KindTrashed, Explain: "A pipeline was moved to the trash; its name is free from then on.", Fields: []entry.Field{name}},
 		{Kind: KindRestored, Explain: "A pipeline was restored from the trash under the name it had.", Fields: []entry.Field{name}},
-		{Kind: KindPurged, Explain: "A pipeline of the trash was removed for good.", Fields: []entry.Field{name}},
+		{Kind: KindPurged, Explain: "A pipeline of the trash was removed for good, and its stored logs and artifacts were let go of: the entry counts them, and the jobs queued for the ones past the first batch",
+			Fields: []entry.Field{name, {Name: "objects", Type: entry.FieldInt}, {Name: "release_jobs", Type: entry.FieldInt}}},
 	}
 }
 
@@ -133,6 +134,11 @@ type Records struct {
 	settings *module.Settings
 	lookups  finder
 	authz    authorizer
+	// blobs and queue are the way to the bytes of the steps and the queue of the module's jobs, which the removal of a pipeline needs; nil
+	// where a server gives no bytes. releaseBatch is how many objects one step of a removal lets go of (zero: the module's bound).
+	blobs        byteStore
+	queue        jobEnqueuer
+	releaseBatch int
 }
 
 // finder is how the module asks whether a repository exists (module.Lookups).
@@ -399,7 +405,7 @@ func (*Records) List(ctx context.Context, u *work.Unit, after []byte, size int32
 
 // lockLive locks a live pipeline at the version a change was made against.
 func lockLive(ctx context.Context, q *pipelinesdb.Queries, org, id uuid.UUID, version int64) (pipelinesdb.PipelinesPipeline, error) {
-	row, err := q.LockLive(ctx, pipelinesdb.LockLiveParams{OrgID: org, ID: id})
+	row, err := q.LockPipeline(ctx, pipelinesdb.LockPipelineParams{OrgID: org, ID: id, State: "live"})
 	switch {
 	case tenancy.IsNoRows(err):
 		return row, ErrNotFound
@@ -624,7 +630,7 @@ func (*Records) Trash(ctx context.Context, u *work.Unit, id uuid.UUID, version i
 
 // lockTrashed locks a pipeline of the trash at the version read, so a restore and a purge of it run one after the other.
 func lockTrashed(ctx context.Context, q *pipelinesdb.Queries, org, id uuid.UUID, version int64) (pipelinesdb.PipelinesPipeline, error) {
-	row, err := q.LockTrashed(ctx, pipelinesdb.LockTrashedParams{OrgID: org, ID: id})
+	row, err := q.LockPipeline(ctx, pipelinesdb.LockPipelineParams{OrgID: org, ID: id, State: "trashed"})
 	switch {
 	case tenancy.IsNoRows(err):
 		return row, ErrNotFound
@@ -658,7 +664,7 @@ func (*Records) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, version
 
 // Purge removes a pipeline of the trash for good, and records it. The name typed must be the pipeline's name, so a removal is never
 // made by accident.
-func (*Records) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, confirm string) error {
+func (r *Records) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, confirm string) error {
 	q, org := pipelinesdb.New(u.Tx()), u.Organization()
 	row, err := lockTrashed(ctx, q, org, id, version)
 	if err != nil {
@@ -675,6 +681,11 @@ func (*Records) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version i
 	if open > 0 {
 		return refuse(ErrOpenFlights, "the pipeline has a Flight that has not ended: cancel it or wait for it, then remove the pipeline")
 	}
+	// The rows that name the stored logs and artifacts go with the pipeline, so they are let go of first.
+	objects, queued, err := r.releaseBytesOf(ctx, u, id)
+	if err != nil {
+		return err
+	}
 	if _, err = q.PurgePipeline(ctx, pipelinesdb.PurgePipelineParams{OrgID: org, ID: id}); err != nil {
 		return err
 	}
@@ -684,12 +695,12 @@ func (*Records) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version i
 	if err = removeGrantsOf(ctx, u, GrantToPipeline, id); err != nil {
 		return err
 	}
-	return u.Record(ctx, entry.Entry{Kind: KindPurged, Target: target(id), Facts: map[string]any{"name": row.Name}})
+	return u.Record(ctx, entry.Entry{Kind: KindPurged, Target: target(id), Facts: map[string]any{"name": row.Name, "objects": int64(objects), "release_jobs": int64(queued)}})
 }
 
 // FindTrashed reads a pipeline of the trash of the unit's Organization by its id.
 func (*Records) FindTrashed(ctx context.Context, u *work.Unit, id uuid.UUID) (Pipeline, error) {
-	row, err := pipelinesdb.New(u.Tx()).LockTrashed(ctx, pipelinesdb.LockTrashedParams{OrgID: u.Organization(), ID: id})
+	row, err := pipelinesdb.New(u.Tx()).LockPipeline(ctx, pipelinesdb.LockPipelineParams{OrgID: u.Organization(), ID: id, State: "trashed"})
 	if tenancy.IsNoRows(err) {
 		return Pipeline{}, ErrNotFound
 	}

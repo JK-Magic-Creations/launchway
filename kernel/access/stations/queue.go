@@ -507,14 +507,15 @@ func (q *Queue) cancel(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, 
 
 // Sweep removes a batch of the Organization's items that finished longer than Retention ago and says how many it removed.
 func (q *Queue) Sweep(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (int64, error) {
-	n, err := itemdb.New(tx).SweepFinished(ctx, itemdb.SweepFinishedParams{
+	ids, err := itemdb.New(tx).SweepFinished(ctx, itemdb.SweepFinishedParams{
 		OrgID: scope.Organization().ID(), Before: ptr(q.clock.Now().Add(-q.limits.Retention)), Batch: clamp32(q.limits.SweepBatch),
 	})
+	n := int64(len(ids))
 	if err != nil || n == 0 {
 		return n, err
 	}
 	// The notes of the objects Stations wrote for the items just removed go with them (the objects themselves are the blob part's).
-	if _, err = itemdb.New(tx).DeleteObjectsOfItems(ctx, itemdb.DeleteObjectsOfItemsParams{OrgID: scope.Organization().ID(), Batch: clamp32(q.limits.SweepBatch)}); err != nil {
+	if _, err = itemdb.New(tx).DeleteObjectsOfItems(ctx, itemdb.DeleteObjectsOfItemsParams{OrgID: scope.Organization().ID(), ItemIds: ids}); err != nil {
 		return n, err
 	}
 	return n, q.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindItemsSwept, Target: entry.Ref{Kind: "organization", ID: scope.Organization().ID()}, Facts: map[string]any{"items": n}})

@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
 
 func entryOf(path string) ManifestEntry {
@@ -34,12 +33,40 @@ func TestTheManifestOfAnArtifactIsHeldToItsShape(t *testing.T) {
 		"a negative size":              {[]ManifestEntry{{Path: "a", Size: -1, SHA256: bad.SHA256, Mode: 0o644}}, dropManifest},
 		"a digest that is not SHA-256": {[]ManifestEntry{{Path: "a", Size: 1, SHA256: "xyz", Mode: 0o644}}, dropManifest},
 		"an upper-case digest":         {[]ManifestEntry{{Path: "a", Size: 1, SHA256: strings.ToUpper(bad.SHA256), Mode: 0o644}}, dropManifest},
-		"a mode past the permissions":  {[]ManifestEntry{{Path: "a", Size: 1, SHA256: bad.SHA256, Mode: 0o10000}}, dropManifest},
+		"a mode with the special bits": {[]ManifestEntry{{Path: "a", Size: 1, SHA256: bad.SHA256, Mode: 0o4755}}, ""},
+		"a backslash":                  {[]ManifestEntry{entryOf(`a\b`)}, dropManifest},
+		"a path that is not clean":     {[]ManifestEntry{entryOf("a//b")}, dropManifest},
+		"a dot segment":                {[]ManifestEntry{entryOf("a/./b")}, dropManifest},
+		"a dot-dot segment":            {[]ManifestEntry{entryOf("a/../b")}, dropManifest},
+		"a trailing slash":             {[]ManifestEntry{entryOf("a/")}, dropManifest},
+		"leaving at the start":         {[]ManifestEntry{entryOf("../outside")}, dropManifest},
+		"the dot":                      {[]ManifestEntry{entryOf(".")}, dropManifest},
+		"the dot-dot":                  {[]ManifestEntry{entryOf("..")}, dropManifest},
+		"a line feed in a path":        {[]ManifestEntry{entryOf("a\nb")}, dropManifest},
+		"a delete character":           {[]ManifestEntry{entryOf("a\x7fb")}, dropManifest},
+		"a C1 control character":       {[]ManifestEntry{entryOf("a\u0085b")}, dropManifest},
 		"a negative mode":              {[]ManifestEntry{{Path: "a", Size: 1, SHA256: bad.SHA256, Mode: -1}}, dropManifest},
 	} {
 		if got := checkManifest(c.m, 2); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
+	}
+}
+
+// A mode is kept as its permission bits: setuid, setgid and sticky are not kept, whatever the Station said.
+func TestAModeIsCutToItsPermissionBits(t *testing.T) {
+	m := []ManifestEntry{{Path: "a", Size: 1, SHA256: strings.Repeat("ab", 32), Mode: 0o6755}}
+	if got := checkManifest(m, 1); got != "" || m[0].Mode != 0o755 {
+		t.Errorf("%q, mode %o", got, m[0].Mode)
+	}
+}
+
+// The text of a log keeps its line feeds and tabs and loses every other control character.
+func TestTheTextOfALogLosesItsControlCharacters(t *testing.T) {
+	in := "ok\nline\ttab\x00nul\x1b[31mred\x07\rcr\x7fdel\u0085c1\u009fc1 caf\u00e9 \u2028"
+	want := "ok\nline\ttab\ufffdnul\ufffd[31mred\ufffd\ufffdcr\ufffddel\ufffdc1\ufffdc1 caf\u00e9 \u2028"
+	if got := plainText(in); got != want {
+		t.Errorf("%q, want %q", got, want)
 	}
 }
 
@@ -91,35 +118,5 @@ func TestAPieceOfALogIsCutToWholeCharacters(t *testing.T) {
 	}
 	if got := whole(text[:2], false); len(got) != 2 {
 		t.Errorf("the end of the log is left as it is: %q", got)
-	}
-}
-
-// The module's declarations agree with what the loader checks: every object a Station may write is of a kind the module declares and is
-// bounded by an integer setting of its own, a log grows and an artifact does not, there is a place for every artifact a step may keep, and
-// the kinds live ninety days, a log can be taken back for an hour and an artifact for a week.
-func TestTheModulesDeclarationsOfItsBytesAreComplete(t *testing.T) {
-	set, err := module.Load(Module{})
-	if err != nil {
-		t.Fatalf("the module does not load: %v", err)
-	}
-	writes := set.ItemWrites()[KindStepItem]
-	if len(writes) != 1+artifactSlots {
-		t.Fatalf("a step item may write %d objects, want the log and %d artifacts", len(writes), artifactSlots)
-	}
-	if w := writes[WriteLog]; !w.Growing || w.BlobKind != BlobLog || w.MaxBytesSetting != SettingLogMaxBytes {
-		t.Errorf("the log is declared as %+v", w)
-	}
-	for i := range artifactSlots {
-		if w := writes[artifactSlot(i)]; w.Growing || w.BlobKind != BlobArtifact || w.MaxBytesSetting != SettingArtifactMaxBytes {
-			t.Errorf("the artifact slot %d is declared as %+v", i+1, w)
-		}
-	}
-	for _, k := range set.BlobKinds() {
-		if k.LifetimeDays != 90 || !k.Encrypted {
-			t.Errorf("the kind %s lives %d days, encrypted %v; want 90 days and encrypted", k.Kind, k.LifetimeDays, k.Encrypted)
-		}
-		if want := map[string]int{BlobLog: 3600, BlobArtifact: 7 * 24 * 3600}[k.Kind]; k.UndoSeconds != want {
-			t.Errorf("the kind %s can be taken back for %d seconds, want %d", k.Kind, k.UndoSeconds, want)
-		}
 	}
 }

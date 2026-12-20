@@ -165,12 +165,14 @@ func TestTheTextOfALogIsReadOverTheWire(t *testing.T) {
 		NextOffset int64  `json:"next_offset"`
 		Size       int64  `json:"size"`
 		Complete   bool   `json:"complete"`
+		Untrusted  bool   `json:"untrusted"`
+		Source     string `json:"source"`
 		Text       string `json:"text"`
 	}
-	if err := json.Unmarshal([]byte(body), &got); err != nil || status != 200 || got.Text != "first" || got.NextOffset != 5 || got.Size != int64(len(logText)) || !got.Complete || got.Attempt != 1 {
+	if err := json.Unmarshal([]byte(body), &got); err != nil || status != 200 || !got.Untrusted || got.Source != "step output" || got.Text != "first" || got.NextOffset != 5 || got.Size != int64(len(logText)) || !got.Complete || got.Attempt != 1 {
 		t.Fatalf("the text: %d %s %v", status, body, err)
 	}
-	if status, body, _ = b.raw(t, "maintainer", path+"?tail=true&length=7"); status != 200 || !strings.Contains(body, `"text":"d line\n"`) {
+	if status, body, _ = b.raw(t, "maintainer", path+"?tail=7"); status != 200 || !strings.Contains(body, `"text":"d line\n"`) {
 		t.Errorf("the end of the log as text: %d %s", status, body)
 	}
 	for name, c := range map[string]struct {
@@ -199,10 +201,15 @@ func (b *bytesServer) listArtifacts(t *testing.T) []listedArtifact {
 	t.Helper()
 	status, body, _ := b.raw(t, "maintainer", "/flights/"+b.flight+"/artifacts")
 	var page struct {
-		Items []listedArtifact `json:"items"`
+		Untrusted bool             `json:"untrusted"`
+		Source    string           `json:"source"`
+		Items     []listedArtifact `json:"items"`
 	}
 	if err := json.Unmarshal([]byte(body), &page); err != nil || status != 200 {
 		t.Fatalf("the list: %d %s %v", status, body, err)
+	}
+	if !page.Untrusted || page.Source != "step output" {
+		t.Errorf("the list is not marked as untrusted content: %s", body)
 	}
 	return page.Items
 }

@@ -12,37 +12,21 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const flightArtifactBytes = `-- name: FlightArtifactBytes :one
-SELECT COALESCE(SUM(bytes), 0)::int8 AS total FROM pipelines.artifacts WHERE org_id = $1 AND flight_id = $2
+const attemptOfStep = `-- name: AttemptOfStep :one
+SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2 AND step = $3 AND ($4::int = 0 OR attempt = $4::int)
+ORDER BY attempt DESC LIMIT 1
 `
 
-type FlightArtifactBytesParams struct {
-	OrgID    uuid.UUID
-	FlightID uuid.UUID
-}
-
-// How many bytes the artifacts of a Flight hold, all of its attempts together.
-func (q *Queries) FlightArtifactBytes(ctx context.Context, arg FlightArtifactBytesParams) (int64, error) {
-	row := q.db.QueryRow(ctx, flightArtifactBytes, arg.OrgID, arg.FlightID)
-	var total int64
-	err := row.Scan(&total)
-	return total, err
-}
-
-const getAttemptByStep = `-- name: GetAttemptByStep :one
-SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2 AND step = $3 AND attempt = $4
-`
-
-type GetAttemptByStepParams struct {
+type AttemptOfStepParams struct {
 	OrgID    uuid.UUID
 	FlightID uuid.UUID
 	Step     string
 	Attempt  int32
 }
 
-// One attempt of a step of a Flight, by the step's name and the attempt's number.
-func (q *Queries) GetAttemptByStep(ctx context.Context, arg GetAttemptByStepParams) (PipelinesStepAttempt, error) {
-	row := q.db.QueryRow(ctx, getAttemptByStep,
+// One attempt of a step of a Flight, by the step's name and the attempt's number; the latest attempt when the number is zero.
+func (q *Queries) AttemptOfStep(ctx context.Context, arg AttemptOfStepParams) (PipelinesStepAttempt, error) {
+	row := q.db.QueryRow(ctx, attemptOfStep,
 		arg.OrgID,
 		arg.FlightID,
 		arg.Step,
@@ -70,6 +54,30 @@ func (q *Queries) GetAttemptByStep(ctx context.Context, arg GetAttemptByStepPara
 		&i.LogBytes,
 		&i.ArtifactCount,
 	)
+	return i, err
+}
+
+const flightBytes = `-- name: FlightBytes :one
+SELECT
+    (SELECT COALESCE(SUM(x.bytes), 0) FROM pipelines.artifacts x WHERE x.org_id = $1 AND x.flight_id = $2)::int8 AS artifact_bytes,
+    (SELECT COALESCE(SUM(a.log_bytes), 0) FROM pipelines.step_attempts a WHERE a.org_id = $1 AND a.flight_id = $2)::int8 AS log_bytes
+`
+
+type FlightBytesParams struct {
+	OrgID    uuid.UUID
+	FlightID uuid.UUID
+}
+
+type FlightBytesRow struct {
+	ArtifactBytes int64
+	LogBytes      int64
+}
+
+// How many bytes the artifacts and the logs of a Flight hold, all of its attempts together.
+func (q *Queries) FlightBytes(ctx context.Context, arg FlightBytesParams) (FlightBytesRow, error) {
+	row := q.db.QueryRow(ctx, flightBytes, arg.OrgID, arg.FlightID)
+	var i FlightBytesRow
+	err := row.Scan(&i.ArtifactBytes, &i.LogBytes)
 	return i, err
 }
 
@@ -204,44 +212,6 @@ func (q *Queries) KeepAttemptLog(ctx context.Context, arg KeepAttemptLogParams) 
 	return i, err
 }
 
-const latestAttemptOfStep = `-- name: LatestAttemptOfStep :one
-SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2 AND step = $3 ORDER BY attempt DESC LIMIT 1
-`
-
-type LatestAttemptOfStepParams struct {
-	OrgID    uuid.UUID
-	FlightID uuid.UUID
-	Step     string
-}
-
-// The latest attempt of a step of a Flight.
-func (q *Queries) LatestAttemptOfStep(ctx context.Context, arg LatestAttemptOfStepParams) (PipelinesStepAttempt, error) {
-	row := q.db.QueryRow(ctx, latestAttemptOfStep, arg.OrgID, arg.FlightID, arg.Step)
-	var i PipelinesStepAttempt
-	err := row.Scan(
-		&i.OrgID,
-		&i.ID,
-		&i.FlightID,
-		&i.Step,
-		&i.Attempt,
-		&i.Status,
-		&i.Needs,
-		&i.ItemID,
-		&i.ImageReference,
-		&i.ExitCode,
-		&i.Cause,
-		&i.SkipKind,
-		&i.LogObjectID,
-		&i.StationID,
-		&i.CreatedAt,
-		&i.StartedAt,
-		&i.FinishedAt,
-		&i.LogBytes,
-		&i.ArtifactCount,
-	)
-	return i, err
-}
-
 const listFlightArtifacts = `-- name: ListFlightArtifacts :many
 SELECT org_id, id, flight_id, attempt_id, step, attempt, name, object_id, files, bytes, manifest, created_at FROM pipelines.artifacts WHERE org_id = $1 AND flight_id = $2
   AND ($3::text = '' OR (step, attempt, name) > ($3::text, $4::int, $5::text))
@@ -289,6 +259,60 @@ func (q *Queries) ListFlightArtifacts(ctx context.Context, arg ListFlightArtifac
 			&i.Manifest,
 			&i.CreatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const objectsOfPipeline = `-- name: ObjectsOfPipeline :many
+SELECT o.object_id::uuid AS object_id, o.holder_id::uuid AS holder_id FROM (
+    SELECT a.log_object_id AS object_id, a.id AS holder_id
+    FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
+    WHERE a.org_id = $1 AND f.pipeline_id = $2 AND a.log_object_id IS NOT NULL
+    UNION ALL
+    SELECT x.object_id, x.attempt_id
+    FROM pipelines.artifacts x JOIN pipelines.flights f ON f.org_id = x.org_id AND f.id = x.flight_id
+    WHERE x.org_id = $1 AND f.pipeline_id = $2
+) o
+WHERE o.object_id > $3::uuid
+ORDER BY o.object_id
+LIMIT $4::int
+`
+
+type ObjectsOfPipelineParams struct {
+	OrgID      uuid.UUID
+	PipelineID uuid.UUID
+	After      uuid.UUID
+	PageSize   int32
+}
+
+type ObjectsOfPipelineRow struct {
+	ObjectID uuid.UUID
+	HolderID uuid.UUID
+}
+
+// A page of the stored objects the attempts of a pipeline's Flights hold (their logs and their artifacts), each with the attempt that holds it,
+// in the order of the object ids, after the one given (the nil id for the first page).
+func (q *Queries) ObjectsOfPipeline(ctx context.Context, arg ObjectsOfPipelineParams) ([]ObjectsOfPipelineRow, error) {
+	rows, err := q.db.Query(ctx, objectsOfPipeline,
+		arg.OrgID,
+		arg.PipelineID,
+		arg.After,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ObjectsOfPipelineRow{}
+	for rows.Next() {
+		var i ObjectsOfPipelineRow
+		if err := rows.Scan(&i.ObjectID, &i.HolderID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

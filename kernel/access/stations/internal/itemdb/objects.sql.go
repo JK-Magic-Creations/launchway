@@ -13,21 +13,18 @@ import (
 )
 
 const deleteObjectsOfItems = `-- name: DeleteObjectsOfItems :execrows
-DELETE FROM kernel.station_objects o WHERE (o.org_id, o.id) IN (
-    SELECT s.org_id, s.id FROM kernel.station_objects s
-    WHERE s.org_id = $1 AND NOT EXISTS (SELECT 1 FROM kernel.station_items i WHERE i.org_id = s.org_id AND i.id = s.item_id)
-    LIMIT $2
-)
+DELETE FROM kernel.station_objects WHERE org_id = $1 AND item_id = ANY($2::uuid[])
 `
 
 type DeleteObjectsOfItemsParams struct {
-	OrgID uuid.UUID
-	Batch int32
+	OrgID   uuid.UUID
+	ItemIds []uuid.UUID
 }
 
-// Removes the notes of at most batch items of the Organization that no longer exist, so the table does not outlive its items.
+// Removes the notes of the objects of the items just removed (their ids), so the table does not outlive its items: the work is the size of
+// the batch of items, through the unique key of the table, and not of the table.
 func (q *Queries) DeleteObjectsOfItems(ctx context.Context, arg DeleteObjectsOfItemsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteObjectsOfItems, arg.OrgID, arg.Batch)
+	result, err := q.db.Exec(ctx, deleteObjectsOfItems, arg.OrgID, arg.ItemIds)
 	if err != nil {
 		return 0, err
 	}

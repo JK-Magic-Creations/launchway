@@ -18,9 +18,8 @@ CREATE TABLE kernel.station_objects (
     CONSTRAINT station_objects_fence_check CHECK (fence >= 1)
 );
 
--- An item has one object of a name under a fence, whoever writes the first part first; the parts of an item are listed by fence.
+-- An item has one object of a name under a fence, whoever writes the first part first. The key starts with the item, so the notes of an item, and of a batch of items, are found through it.
 CREATE UNIQUE INDEX station_objects_org_id_item_id_name_fence_key ON kernel.station_objects (org_id, item_id, name, fence);
-CREATE INDEX station_objects_org_id_item_id_fence_idx ON kernel.station_objects (org_id, item_id, fence);
 
 SELECT kernel.wall('kernel.station_objects');
 

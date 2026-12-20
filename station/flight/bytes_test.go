@@ -143,7 +143,8 @@ func logRun(t *testing.T) (*rig, *fakeObjects, agent.Work) {
 	t.Helper()
 	out := strings.Repeat("a line of the log that is long enough to fill the parts\n", 50000) // 2.7 MiB
 	r := newRig(t, func(w *stepWork) {
-		w.Secrets = []secretWork{{Name: "DEPLOY_KEY", Store: "inline", Key: "deploy"}}
+		w.Ref, w.RefKind, w.Event = "refs/heads/main", "branch", "push"
+		w.Secrets = []secretWork{{Name: "DEPLOY_KEY", Store: "inline", Key: "deploy", Refs: []string{"refs/heads/main"}}}
 	}, func(w io.Writer, _ agent.Step) (agent.Outcome, error) {
 		if _, err := io.WriteString(w, "the key is "+fakeValue+"\n"); err != nil {
 			return agent.Outcome{}, err

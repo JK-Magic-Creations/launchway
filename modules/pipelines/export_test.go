@@ -26,3 +26,6 @@ func (f *Flights) UseByteStore(s ByteStore) *Flights {
 	f.blobs = s
 	return f
 }
+
+// SetReleaseBatch sets how many objects one step of a removal lets go of.
+func (r *Records) SetReleaseBatch(n int) { r.releaseBatch = n }

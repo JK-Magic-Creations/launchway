@@ -12,30 +12,38 @@ import (
 
 // KeptArtifactBody is a kept artifact as the API shows it: where it came from, how many files and bytes it holds, and the files.
 type KeptArtifactBody struct {
-	ID        string          `json:"id"`
-	Step      string          `json:"step"`
-	Attempt   int             `json:"attempt"`
-	Name      string          `json:"name"`
-	Files     int             `json:"files"`
-	Bytes     int64           `json:"bytes"`
-	Manifest  []ManifestEntry `json:"manifest"`
-	CreatedAt time.Time       `json:"created_at"`
+	ID       string          `json:"id"`
+	Step     string          `json:"step"`
+	Attempt  int             `json:"attempt"`
+	Name     string          `json:"name"`
+	Files    int             `json:"files"`
+	Bytes    int64           `json:"bytes"`
+	Manifest []ManifestEntry `json:"manifest"`
+	// Expired says the stored tar file is gone (its lifetime ended): the listing keeps saying so, and no link to it works.
+	Expired   bool      `json:"expired"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // KeptArtifactPage is a page of the artifacts of a Flight.
 type KeptArtifactPage struct {
+	// Untrusted is always true and Source says "step output": the paths of the files are chosen by the Station that ran the step.
+	Untrusted  bool               `json:"untrusted"`
+	Source     string             `json:"source"`
 	Items      []KeptArtifactBody `json:"items"`
 	NextCursor *string            `json:"next_cursor,omitempty"`
 }
 
 // LogTextBody is a bounded piece of a step's log as text.
 type LogTextBody struct {
-	Attempt    int    `json:"attempt"`
-	Offset     int64  `json:"offset"`
-	NextOffset int64  `json:"next_offset"`
-	Size       int64  `json:"size"`
-	Complete   bool   `json:"complete"`
-	Text       string `json:"text"`
+	Attempt    int   `json:"attempt"`
+	Offset     int64 `json:"offset"`
+	NextOffset int64 `json:"next_offset"`
+	Size       int64 `json:"size"`
+	Complete   bool  `json:"complete"`
+	// Untrusted is always true and Source says "step output": the text is what the customer's code printed, and a reader treats it as data.
+	Untrusted bool   `json:"untrusted"`
+	Source    string `json:"source"`
+	Text      string `json:"text"`
 }
 
 func keptArtifactBodyOf(a Artifact) KeptArtifactBody {
@@ -43,7 +51,7 @@ func keptArtifactBodyOf(a Artifact) KeptArtifactBody {
 	if m == nil {
 		m = []ManifestEntry{}
 	}
-	return KeptArtifactBody{ID: a.ID.String(), Step: a.Step, Attempt: a.Attempt, Name: a.Name, Files: a.Files, Bytes: a.Bytes, Manifest: m, CreatedAt: a.CreatedAt.UTC()}
+	return KeptArtifactBody{ID: a.ID.String(), Step: a.Step, Attempt: a.Attempt, Name: a.Name, Files: a.Files, Bytes: a.Bytes, Manifest: m, Expired: a.Expired, CreatedAt: a.CreatedAt.UTC()}
 }
 
 // logAsked reads what a read of a log asks for from the query: the attempt, where to start, how much, the last bytes, and how long to wait.
@@ -67,6 +75,7 @@ func logAsked(call *api.OrgCall) LogRead {
 	return in
 }
 
+// SEAM(repository-permissions): the read of a log's bytes asks for pipelines.read of the Organization; when permissions per repository arrive, it follows them.
 func (h *handlers) readStepLog(ctx context.Context, call *api.OrgCall, _ api.None) (api.File, error) {
 	id, err := flightID(call)
 	if err != nil {
@@ -80,6 +89,7 @@ func (h *handlers) readStepLog(ctx context.Context, call *api.OrgCall, _ api.Non
 	return file, nil
 }
 
+// SEAM(repository-permissions): the read of a log as text asks for pipelines.read of the Organization; when permissions per repository arrive, it follows them.
 func (h *handlers) readStepLogText(ctx context.Context, call *api.OrgCall, _ api.None) (LogTextBody, error) {
 	id, err := flightID(call)
 	if err != nil {
@@ -87,8 +97,7 @@ func (h *handlers) readStepLogText(ctx context.Context, call *api.OrgCall, _ api
 	}
 	call.SetReadTarget(TargetFlight, id)
 	asked := logAsked(call)
-	tail, _ := call.Query("tail")
-	read, err := h.LogTextOf(ctx, call.Unit, id, call.Path("step"), asked.Attempt, asked.Offset, asked.Length, tail == "true")
+	read, err := h.LogTextOf(ctx, call.Unit, id, call.Path("step"), asked.Attempt, asked.Offset, asked.Length, asked.Tail)
 	if err != nil {
 		return LogTextBody{}, flightProblem(err)
 	}
@@ -102,6 +111,7 @@ func (h *handlers) readStepLogText(ctx context.Context, call *api.OrgCall, _ api
 	return LogTextBody{}, nil
 }
 
+// SEAM(repository-permissions): the listing of the artifacts asks for pipelines.read of the Organization; when permissions per repository arrive, it follows them.
 func (h *handlers) listFlightArtifacts(ctx context.Context, call *api.OrgCall, _ api.None) (KeptArtifactPage, error) {
 	id, err := flightID(call)
 	if err != nil {
@@ -127,13 +137,14 @@ func (h *handlers) listFlightArtifacts(ctx context.Context, call *api.OrgCall, _
 		return KeptArtifactPage{}, flightProblem(err)
 	}
 	rows, next, err := api.Paginate(page, rows, func(a Artifact) []string { return []string{a.Step, strconv.Itoa(a.Attempt), a.Name} })
-	out := KeptArtifactPage{Items: make([]KeptArtifactBody, 0, len(rows)), NextCursor: next}
+	out := KeptArtifactPage{Untrusted: true, Source: UntrustedSource, Items: make([]KeptArtifactBody, 0, len(rows)), NextCursor: next}
 	for _, a := range rows {
 		out.Items = append(out.Items, keptArtifactBodyOf(a))
 	}
 	return out, err
 }
 
+// SEAM(repository-permissions): the download of an artifact asks for pipelines.read of the Organization; when permissions per repository arrive, it follows them.
 func (h *handlers) downloadArtifact(ctx context.Context, call *api.OrgCall, _ api.None) (api.File, error) {
 	flightID, err := flightID(call)
 	if err != nil {

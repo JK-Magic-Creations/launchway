@@ -7,6 +7,8 @@ package stations_test
 import (
 	"context"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb"
 )
@@ -179,7 +181,7 @@ func runSweepFinished(ctx context.Context, qr *itemdb.Queries, v call.Values, tu
 	collectitemdbSweepFinishedParams(&out.Given, a1)
 	r0, err := qr.SweepFinished(ctx, a1)
 	out.Err = err
-	out.Number, out.HasNumber = r0, true
+	out.Number, out.HasNumber = int64(len(r0)), true
 	return out
 }
 
@@ -384,7 +386,7 @@ func collectitemdbTouchSeenParams(dst *[]string, v itemdb.TouchSeenParams) {
 
 func runDeleteObjectsOfItems(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := itemdb.DeleteObjectsOfItemsParams{OrgID: v.OrgID(), Batch: int32(100)}
+	a1 := itemdb.DeleteObjectsOfItemsParams{OrgID: v.OrgID(), ItemIds: []uuid.UUID{uuid.New()}}
 	call.Tune(tune, "DeleteObjectsOfItems", &a1)
 	call.ID(&out.Given, a1.OrgID)
 	r0, err := qr.DeleteObjectsOfItems(ctx, a1)

@@ -49,6 +49,7 @@ func (Module) Manifest() module.Manifest {
 			{Kind: JobPushStart, Explain: "Starts the Flight of one pipeline for one push, as the pusher, once; it records why when it starts none, and is retried when the pipeline or its repository is at a limit."},
 			{Kind: JobPush, Explain: "Queues the start of a Flight for each pipeline linked to a repository, for a push to one of its branches or tags, once for each pipeline however often the push is delivered."},
 			{Kind: JobPlanLost, Explain: "Fails a Flight as lost, once the queue has lost the item that read its definition: the Flight ends failed with the cause station_lost."},
+			{Kind: JobReleaseBytes, Explain: "Lets go of a batch of the stored logs and artifacts of a pipeline that was removed for good, so the blob part collects them and they stop counting against the Organization."},
 			{Kind: JobStepLost, Explain: "Fails a step attempt as lost, once the queue has lost the item that ran it: the attempt ends failed with the cause station_lost and the Flight goes on from there."},
 		},
 		Blobs: blobKinds(),
@@ -74,6 +75,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	if m.store != nil {
 		flights.blobs = m.store
 	}
+	records.WithBytes(flights.blobs, kit.Jobs())
 	h := &handlers{Records: records, Flights: flights}
 	r := kit.API()
 	return errors.Join(
@@ -82,6 +84,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		kit.Job(JobUnlink, Unlink, jobs.KindOptions{}),
 		kit.Job(JobPlanLost, PlanLost, jobs.KindOptions{}),
 		kit.Job(JobStepLost, h.StepLost, jobs.KindOptions{}),
+		kit.Job(JobReleaseBytes, records.ReleaseBytes, jobs.KindOptions{}),
 		api.HandleOrg(r, "pipelinesHeldPlan", h.heldPlan),
 		api.HandleOrg(r, "pipelinesFinishPlan", h.finishPlan),
 		api.HandleOrg(r, "pipelinesHeldStep", h.heldStep),
@@ -150,9 +153,6 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 			}
 		}
 		// The rows are gone, so the counts go with them.
-		if _, eraseErr := q.EraseGrantCounts(ctx, org); eraseErr != nil {
-			return eraseErr
-		}
 		_, eraseErr := q.EraseCounts(ctx, org)
 		done = eraseErr == nil
 		return eraseErr

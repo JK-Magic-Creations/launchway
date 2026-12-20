@@ -186,7 +186,7 @@ func flightKinds() []entry.Spec {
 			{Name: "image_digest", Type: entry.FieldString, Max: 80}, {Name: "log_bytes", Type: entry.FieldInt}, {Name: "artifacts", Type: entry.FieldInt},
 		},
 	}, {
-		Kind: KindArtifactDropped, Explain: "An artifact a Station sent for a step attempt was not kept, and why: it was not there, the definition does not name it, its list of files was refused, it was over a limit, or the Flight's budget of artifacts was used up.",
+		Kind: KindArtifactDropped, Explain: "An artifact or a log a Station sent for a step attempt was not kept, and why: it was missing, unlisted, refused, not the files listed, over a limit, or past the Flight's budget",
 		Fields: []entry.Field{
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "attempt", Type: entry.FieldInt},
 			{Name: "name", Type: entry.FieldString, Max: 64}, {Name: "reason", Type: entry.FieldString, Max: 32}, {Name: "bytes", Type: entry.FieldInt},

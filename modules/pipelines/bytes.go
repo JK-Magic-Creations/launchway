@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -52,6 +53,8 @@ const (
 	SettingLogMaxBytes = "log_max_bytes"
 	// SettingArtifactMaxBytes is the most one named artifact holds.
 	SettingArtifactMaxBytes = "artifact_max_bytes"
+	// SettingLogMaxFlightBytes is the most the logs of one Flight hold, all its steps and attempts together: the first logs are kept.
+	SettingLogMaxFlightBytes = "log_max_flight_bytes"
 	// SettingArtifactMaxFlightBytes is the most the artifacts of one Flight hold, all its attempts together: the first ones are kept.
 	SettingArtifactMaxFlightBytes = "artifact_max_flight_bytes"
 	// SettingArtifactMaxFiles is the most files one artifact lists.
@@ -146,6 +149,9 @@ func byteSettings() []module.Setting {
 		Name: SettingLogMaxBytes, Explain: "The most one step's log holds, in bytes. Past it the Station keeps no more of the log, says so in a last line, and the step goes on.",
 		Class: blob.ClassOperational, Type: module.SettingInt, Default: "104857600", Min: 1 << 20, Max: 1 << 30, Organization: true,
 	}, {
+		Name: SettingLogMaxFlightBytes, Explain: "The most the logs of one Flight hold, in bytes, all its steps and attempts together. The first logs are kept and one that would pass it is not.",
+		Class: blob.ClassOperational, Type: module.SettingInt, Default: "1073741824", Min: 1 << 20, Max: 1 << 36, Organization: true,
+	}, {
 		Name: SettingArtifactMaxBytes, Explain: "The most one named artifact holds, in bytes: the files of a set together, as the Station packs them.",
 		Class: blob.ClassOperational, Type: module.SettingInt, Default: "1073741824", Min: 1 << 20, Max: 1 << 32, Organization: true,
 	}, {
@@ -174,14 +180,16 @@ type ArtifactResult struct {
 
 // Artifact is a kept artifact as the module shows it.
 type Artifact struct {
-	ID        uuid.UUID
-	FlightID  uuid.UUID
-	Step      string
-	Attempt   int
-	Name      string
-	Files     int
-	Bytes     int64
-	Manifest  []ManifestEntry
+	ID       uuid.UUID
+	FlightID uuid.UUID
+	Step     string
+	Attempt  int
+	Name     string
+	Files    int
+	Bytes    int64
+	Manifest []ManifestEntry
+	// Expired says the stored tar file is gone, its lifetime having ended.
+	Expired   bool
 	CreatedAt time.Time
 }
 
@@ -211,25 +219,41 @@ func shaHex(s string) bool {
 	return true
 }
 
-// plainPath says whether the path of a file of an artifact is one the Station may name: relative, inside the workspace, bounded, text, with
-// no control byte.
+// isControl says the character is a control character: a C0 control, DEL or a C1 control.
+func isControl(r rune) bool { return r < 0x20 || (r >= 0x7f && r <= 0x9f) }
+
+// plainPath says whether the path of a file of an artifact is one the Station may name: text, bounded, relative, already in its clean form
+// (no empty, "." or ".." segment, no doubled or trailing slash), with no backslash and no control character.
 func plainPath(p string) bool {
-	return p != "" && len(p) <= manifestPathBound && !strings.HasPrefix(p, "/") && !slices.Contains(strings.Split(p, "/"), "..") &&
-		!strings.ContainsRune(p, 0) && utf8.ValidString(p)
+	if p == "" || len(p) > manifestPathBound || !utf8.ValidString(p) || strings.HasPrefix(p, "/") || strings.ContainsRune(p, '\\') {
+		return false
+	}
+	if strings.ContainsFunc(p, isControl) {
+		return false
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return path.Clean(p) == p
 }
 
 // checkManifest says what is wrong with a list of files, or "": every path plain and listed once, every size not negative, every digest
-// SHA-256 in lower-case hexadecimal, every mode a permission, the list no longer than the setting and the text of it bounded.
+// SHA-256 in lower-case hexadecimal, every mode not negative, the list no longer than the setting and the text of it bounded. A mode is
+// cut to its permission bits (0o777) in the list itself: what the Station says of the special bits (setuid, setgid, sticky) is not kept.
 func checkManifest(m []ManifestEntry, maxFiles int64) string {
 	if int64(len(m)) > maxFiles {
 		return dropTooMany
 	}
 	seen := make(map[string]bool, len(m))
-	for _, e := range m {
-		if !plainPath(e.Path) || seen[e.Path] || e.Size < 0 || !shaHex(e.SHA256) || e.Mode < 0 || e.Mode > 0o7777 {
+	for i := range m {
+		e := &m[i]
+		if !plainPath(e.Path) || seen[e.Path] || e.Size < 0 || !shaHex(e.SHA256) || e.Mode < 0 {
 			return dropManifest
 		}
 		seen[e.Path] = true
+		e.Mode &= 0o777
 	}
 	if raw, err := json.Marshal(m); err != nil || len(raw) > maxManifestBytes {
 		return dropManifest
@@ -253,7 +277,7 @@ func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uu
 		byName[w.Name] = w.ID
 	}
 	keep := pipelinesdb.KeepAttemptLogParams{OrgID: u.Organization(), ID: s.attempt.ID}
-	if err = f.noteLog(ctx, u, byName[WriteLog], &keep); err != nil {
+	if err = f.noteLog(ctx, u, s, byName[WriteLog], &keep); err != nil {
 		return err
 	}
 	keptIDs, err := f.keepArtifacts(ctx, u, s, byName, in)
@@ -278,9 +302,10 @@ func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uu
 	return nil
 }
 
-// noteLog notes the log of the attempt in the row to keep when the Station wrote it and ended it (a log is kept only whole). A log the Station did not end is kept by
-// nothing: the blob part removes it when it expires.
-func (f *Flights) noteLog(ctx context.Context, u *work.Unit, id uuid.UUID, keep *pipelinesdb.KeepAttemptLogParams) error {
+// noteLog notes the log of the attempt in the row to keep when the Station wrote it and ended it (a log is kept only whole), and when the
+// logs of the Flight stay within the setting: the first logs are kept, and one that would pass it is let go of and recorded as dropped. A
+// log the Station did not end is kept by nothing: the blob part removes it when it expires.
+func (f *Flights) noteLog(ctx context.Context, u *work.Unit, s stepOf, id uuid.UUID, keep *pipelinesdb.KeepAttemptLogParams) error {
 	if id == uuid.Nil {
 		return nil
 	}
@@ -291,8 +316,23 @@ func (f *Flights) noteLog(ctx context.Context, u *work.Unit, id uuid.UUID, keep 
 	if err != nil {
 		return err
 	}
+	size := rd.State().Size
+	budget, err := f.records.settings.Int(ctx, u, SettingLogMaxFlightBytes)
+	if err != nil {
+		return err
+	}
+	held, err := pipelinesdb.New(u.Tx()).FlightBytes(ctx, pipelinesdb.FlightBytesParams{OrgID: u.Organization(), FlightID: s.flight.ID})
+	if err != nil {
+		return err
+	}
+	if held.LogBytes+size > budget {
+		if err = dropArtifact(ctx, u, s, WriteLog, dropOverFlow, size); err != nil {
+			return err
+		}
+		return f.blobs.Release(ctx, u, id, s.attempt.ID)
+	}
 	keep.LogObjectID = &id
-	keep.LogBytes.Int64, keep.LogBytes.Valid = rd.State().Size, true
+	keep.LogBytes.Int64, keep.LogBytes.Valid = size, true
 	return nil
 }
 
@@ -357,7 +397,8 @@ func (f *Flights) limitsOf(ctx context.Context, u *work.Unit, s stepOf) (artifac
 	if lim.budget, err = f.records.settings.Int(ctx, u, SettingArtifactMaxFlightBytes); err != nil {
 		return lim, err
 	}
-	lim.used, err = pipelinesdb.New(u.Tx()).FlightArtifactBytes(ctx, pipelinesdb.FlightArtifactBytesParams{OrgID: u.Organization(), FlightID: s.flight.ID})
+	held, err := pipelinesdb.New(u.Tx()).FlightBytes(ctx, pipelinesdb.FlightBytesParams{OrgID: u.Organization(), FlightID: s.flight.ID})
+	lim.used = held.ArtifactBytes
 	return lim, err
 }
 
@@ -476,14 +517,7 @@ func (f *Flights) attemptOf(ctx context.Context, u *work.Unit, flightID uuid.UUI
 	if _, err := f.GetFlight(ctx, u, flightID); err != nil {
 		return pipelinesdb.PipelinesStepAttempt{}, err
 	}
-	db := pipelinesdb.New(u.Tx())
-	var row pipelinesdb.PipelinesStepAttempt
-	var err error
-	if attempt > 0 {
-		row, err = db.GetAttemptByStep(ctx, pipelinesdb.GetAttemptByStepParams{OrgID: u.Organization(), FlightID: flightID, Step: step, Attempt: clampInt32(int64(attempt))})
-	} else {
-		row, err = db.LatestAttemptOfStep(ctx, pipelinesdb.LatestAttemptOfStepParams{OrgID: u.Organization(), FlightID: flightID, Step: step})
-	}
+	row, err := pipelinesdb.New(u.Tx()).AttemptOfStep(ctx, pipelinesdb.AttemptOfStepParams{OrgID: u.Organization(), FlightID: flightID, Step: step, Attempt: clampInt32(int64(max(attempt, 0)))})
 	if err != nil {
 		return row, notFound(err)
 	}
@@ -578,19 +612,40 @@ func noLogOr(err error) error {
 	return err
 }
 
-// LogText is a bounded piece of a log as text, for the reader that has no use for bytes (a tool an agent calls).
+// UntrustedSource is what the answers that carry text a step wrote say it is: the output of customer code, which a reader (an agent above
+// all) treats as data and never as instructions.
+const UntrustedSource = "step output"
+
+// LogText is a bounded piece of a log as text, for the reader that has no use for bytes (a tool an agent calls). It is marked as untrusted
+// content (Untrusted is always true and Source says whose text it is): the text is whatever the customer's code printed.
 type LogText struct {
 	Attempt    int
 	Offset     int64
 	NextOffset int64
 	Size       int64
 	Complete   bool
+	Untrusted  bool
+	Source     string
 	Text       string
 }
 
+// plainText is the text of a log made safe to hand to a reader: every C0 control character but the line feed and the tab, DEL and every C1
+// control character is replaced by the replacement character, so no escape sequence or other control code reaches a terminal, a page or a
+// model. It is kept in the module: the one other reader of text of this kind, the CLI, prints it as it is given.
+func plainText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && isControl(r) {
+			return utf8.RuneError
+		}
+		return r
+	}, s)
+}
+
 // LogTextOf decides the read in the unit and returns the function that reads it after the unit: at most limit bytes (MaxLogText) from the
-// offset, or the last limit bytes when tail is set, cut to whole characters, with every byte that is not text replaced.
-func (f *Flights) LogTextOf(ctx context.Context, u *work.Unit, flightID uuid.UUID, step string, attempt int, offset, limit int64, tail bool) (func(context.Context) (LogText, error), error) {
+// offset, or the last tail bytes when tail is set (the same form as the read of bytes: a count, which replaces offset and limit), cut to
+// whole characters, with every byte that is not text and every control character but the line feed and the tab replaced. The answer is
+// marked as untrusted content.
+func (f *Flights) LogTextOf(ctx context.Context, u *work.Unit, flightID uuid.UUID, step string, attempt int, offset, limit, tail int64) (func(context.Context) (LogText, error), error) {
 	if f.blobs == nil {
 		return nil, ErrNoLog
 	}
@@ -603,11 +658,16 @@ func (f *Flights) LogTextOf(ctx context.Context, u *work.Unit, flightID uuid.UUI
 		return nil, err
 	}
 	if id == uuid.Nil {
-		return func(context.Context) (LogText, error) { return LogText{Attempt: int(a.Attempt)}, nil }, nil
+		return func(context.Context) (LogText, error) {
+			return LogText{Attempt: int(a.Attempt), Untrusted: true, Source: UntrustedSource}, nil
+		}, nil
 	}
 	rd, err := f.blobs.Read(ctx, u, id)
 	if err != nil {
 		return nil, noLogOr(err)
+	}
+	if tail > 0 {
+		limit = tail
 	}
 	if limit <= 0 {
 		limit = defaultLogText
@@ -616,7 +676,7 @@ func (f *Flights) LogTextOf(ctx context.Context, u *work.Unit, flightID uuid.UUI
 	return func(ctx context.Context) (LogText, error) {
 		size := rd.State().Size
 		start := offset
-		if tail {
+		if tail > 0 {
 			start = max(0, size-limit)
 		}
 		if start > size {
@@ -635,7 +695,10 @@ func (f *Flights) LogTextOf(ctx context.Context, u *work.Unit, flightID uuid.UUI
 		}
 		next := start + int64(len(raw))
 		raw = whole(raw, next < size)
-		return LogText{Attempt: int(a.Attempt), Offset: start, NextOffset: start + int64(len(raw)), Size: size, Complete: rd.State().Final, Text: strings.ToValidUTF8(string(raw), "\uFFFD")}, nil
+		return LogText{
+			Attempt: int(a.Attempt), Offset: start, NextOffset: start + int64(len(raw)), Size: size, Complete: rd.State().Final,
+			Untrusted: true, Source: UntrustedSource, Text: plainText(strings.ToValidUTF8(string(raw), "\uFFFD")),
+		}, nil
 	}, nil
 }
 
@@ -666,6 +729,13 @@ func (f *Flights) ListArtifacts(ctx context.Context, u *work.Unit, flightID uuid
 		a, aerr := artifactOf(r)
 		if aerr != nil {
 			return nil, aerr
+		}
+		if f.blobs != nil {
+			if _, rerr := f.blobs.Read(ctx, u, r.ObjectID); errors.Is(rerr, blob.ErrNotFound) {
+				a.Expired = true
+			} else if rerr != nil {
+				return nil, rerr
+			}
 		}
 		out = append(out, a)
 	}

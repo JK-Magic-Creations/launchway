@@ -195,25 +195,13 @@ func (q *Queries) EraseBatch(ctx context.Context, arg EraseBatchParams) (int64, 
 }
 
 const eraseCounts = `-- name: EraseCounts :execrows
-DELETE FROM pipelines.org_counts WHERE org_id = $1
+WITH grants AS (DELETE FROM pipelines.grant_counts g WHERE g.org_id = $1)
+DELETE FROM pipelines.org_counts o WHERE o.org_id = $1
 `
 
-// The count of an Organization, for its deletion.
+// The counts of an Organization (its pipelines and its grants), for its deletion.
 func (q *Queries) EraseCounts(ctx context.Context, orgID uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, eraseCounts, orgID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const eraseGrantCounts = `-- name: EraseGrantCounts :execrows
-DELETE FROM pipelines.grant_counts WHERE org_id = $1
-`
-
-// The count of grants of an Organization, for its deletion.
-func (q *Queries) EraseGrantCounts(ctx context.Context, orgID uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, eraseGrantCounts, orgID)
 	if err != nil {
 		return 0, err
 	}
@@ -581,56 +569,20 @@ func (q *Queries) LiveByKey(ctx context.Context, arg LiveByKeyParams) (Pipelines
 	return i, err
 }
 
-const lockLive = `-- name: LockLive :one
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'live' FOR UPDATE
+const lockPipeline = `-- name: LockPipeline :one
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = $3::text FOR UPDATE
 `
 
-type LockLiveParams struct {
+type LockPipelineParams struct {
 	OrgID uuid.UUID
 	ID    uuid.UUID
+	State string
 }
 
-// The live pipeline of an id, locked for a change: changes of one pipeline run one after the other.
-func (q *Queries) LockLive(ctx context.Context, arg LockLiveParams) (PipelinesPipeline, error) {
-	row := q.db.QueryRow(ctx, lockLive, arg.OrgID, arg.ID)
-	var i PipelinesPipeline
-	err := row.Scan(
-		&i.OrgID,
-		&i.ID,
-		&i.Name,
-		&i.NameKey,
-		&i.RepositoryUrl,
-		&i.CredentialStore,
-		&i.CredentialKey,
-		&i.CredentialField,
-		&i.DefaultBranch,
-		&i.DefinitionPath,
-		&i.Settings,
-		&i.IsArchived,
-		&i.State,
-		&i.Version,
-		&i.TrashedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.PoolID,
-		&i.RepositoryID,
-		&i.SecretRefs,
-	)
-	return i, err
-}
-
-const lockTrashed = `-- name: LockTrashed :one
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'trashed' FOR UPDATE
-`
-
-type LockTrashedParams struct {
-	OrgID uuid.UUID
-	ID    uuid.UUID
-}
-
-// The pipeline of an id in the trash, locked, so a restore and a purge of it run one after the other.
-func (q *Queries) LockTrashed(ctx context.Context, arg LockTrashedParams) (PipelinesPipeline, error) {
-	row := q.db.QueryRow(ctx, lockTrashed, arg.OrgID, arg.ID)
+// The pipeline of an id in a state ('live' or 'trashed'), locked for a change: changes of one pipeline run one after the other, and a
+// restore and a purge of one in the trash do too.
+func (q *Queries) LockPipeline(ctx context.Context, arg LockPipelineParams) (PipelinesPipeline, error) {
+	row := q.db.QueryRow(ctx, lockPipeline, arg.OrgID, arg.ID, arg.State)
 	var i PipelinesPipeline
 	err := row.Scan(
 		&i.OrgID,
