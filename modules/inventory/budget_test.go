@@ -178,10 +178,12 @@ func (w *world) holdOpen(t *testing.T, fn func(ctx context.Context, u *work.Unit
 	return started, release, done
 }
 
-// stillBlocked says whether the work that reports on done has not finished after a moment.
-func stillBlocked(done <-chan error) bool {
+// stillBlocked says whether the work that reports on done (a channel with room for its one answer) has not finished after a moment;
+// an answer it did give is put back for the caller to read.
+func stillBlocked(done chan error) bool {
 	select {
-	case <-done:
+	case err := <-done:
+		done <- err
 		return false
 	case <-time.After(700 * time.Millisecond):
 		return true
@@ -316,8 +318,7 @@ func withLimit(q inventory.ProjectQuery, n int) inventory.ProjectQuery {
 
 // isPartial is the partial of a page of the answer.
 func isPartial(body map[string]any) bool {
-	partial, _ := body["partial"].(bool)
-	return partial
+	return body["partial"] == any(true)
 }
 
 // explainsWithin holds the statement of the lists to the budget for the two lists whose filters meet in almost nothing. The index the
@@ -339,5 +340,36 @@ func explainsWithin(t *testing.T, w *world, a inventory.Product, budget int64) {
 		if plan.Read > c.most || len(plan.SeqScans) != 0 {
 			t.Errorf("%s reads %d rows (scans from beginning to end: %v), more than the %d the budget of %d allows", name, plan.Read, plan.SeqScans, c.most, budget)
 		}
+	}
+}
+
+// followsCursors pages through a list with budgets of 2,000 (the default) and 300 entries and pages of 10 and 3, and holds it to what
+// the lists of its filters have in common: every match once, in order, and, where the budget is too small for the index, short pages.
+func followsCursors(t *testing.T, w *world, name string, query inventory.ProjectQuery, want []string) {
+	t.Helper()
+	for _, setting := range []string{"", "300"} {
+		if setting != "" {
+			if err := w.cellSetting(t, w.a, inventory.SettingMaxScan, setting); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, size := range []int{10, 3} {
+			query.Limit = size + 1
+			rows, partials := w.walkPages(t, w.a, query)
+			if got := paths(rows); !slices.Equal(got, want) {
+				t.Errorf("%s, budget %q, pages of %d: %d found, want %d: %v", name, setting, size, len(got), len(want), got)
+			}
+			if least := map[string]int{"": 1, "300": 5}[setting]; partials < least && (setting != "" || size == 10) {
+				t.Errorf("%s, budget %q, pages of %d: %d short pages, want at least %d: the budget cut nothing", name, setting, size, partials, least)
+			}
+		}
+	}
+}
+
+// sweep runs the sweep of the words jobs in a unit of the module, as the queue would.
+func (w *world) sweep(t *testing.T) {
+	t.Helper()
+	if err := w.as(t, alice, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.r.SweepWords(ctx, u, nil) }); err != nil {
+		t.Fatal(err)
 	}
 }
