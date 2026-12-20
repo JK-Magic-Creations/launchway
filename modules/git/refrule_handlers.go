@@ -24,6 +24,7 @@ type RefRuleBody struct {
 	BypassReason string    `json:"bypass_reason,omitempty"`
 	Default      bool      `json:"default"`
 	CreatedAt    time.Time `json:"created_at"`
+	MadeBy       string    `json:"made_by,omitempty"`
 }
 
 // RefRulePage is a page of rules of refs.
@@ -72,7 +73,7 @@ func ruleBodyOf(r RefRule) RefRuleBody {
 		scope = "repository"
 	}
 	return RefRuleBody{ID: r.ID.String(), Scope: scope, Pattern: r.Pattern, AllowDelete: r.AllowDelete, AllowForce: r.AllowForce, AllowDirect: r.AllowDirect,
-		AllowCreate: r.AllowCreate, Creators: ids(r.Creators), Bypass: ids(r.Bypass), BypassReason: r.BypassReason, Default: r.Default, CreatedAt: r.CreatedAt.UTC()}
+		AllowCreate: r.AllowCreate, Creators: ids(r.Creators), Bypass: ids(r.Bypass), BypassReason: r.BypassReason, Default: r.Default, CreatedAt: r.CreatedAt.UTC(), MadeBy: madeBy(r.MadeBy)}
 }
 
 func parseIDs(in []string) ([]uuid.UUID, error) {
@@ -256,4 +257,12 @@ func (h *Hosting) deleteRepoRule(ctx context.Context, c *api.OrgCall, _ api.None
 }
 func (h *Hosting) deleteOrgRule(ctx context.Context, c *api.OrgCall, _ api.None) (RefRuleRemoved, error) {
 	return h.deleteRule(ctx, c, false)
+}
+
+// madeBy is the id of who made a rule as the API says it, or nothing for a rule a migration made.
+func madeBy(id uuid.UUID) string {
+	if id == uuid.Nil {
+		return ""
+	}
+	return id.String()
 }

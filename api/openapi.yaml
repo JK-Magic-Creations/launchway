@@ -5827,6 +5827,7 @@ paths:
       x-launchway-error-codes:
         - unprocessable
         - already_exists
+        - step_up_required
         - organization_suspended
         - idempotency_key_reuse
         - not_found
@@ -5834,8 +5835,9 @@ paths:
       x-launchway-permission: git.admin
       x-launchway-records:
         - git.ref_rule_created
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: organization
+      x-launchway-step-up: 300
   /v1/organizations/{organization}/git/ref-rules/{rule}:
     delete:
       tags:
@@ -7221,6 +7223,7 @@ paths:
       x-launchway-error-codes:
         - unprocessable
         - already_exists
+        - step_up_required
         - organization_suspended
         - idempotency_key_reuse
         - not_found
@@ -7228,8 +7231,9 @@ paths:
       x-launchway-permission: git.admin
       x-launchway-records:
         - git.ref_rule_created
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: organization
+      x-launchway-step-up: 300
   /v1/organizations/{organization}/git/repositories/{repository}/ref-rules/{rule}:
     delete:
       tags:
@@ -15202,6 +15206,10 @@ components:
           type: boolean
         id:
           description: The id of the rule.
+          type: string
+          format: uuid
+        made_by:
+          description: The person, service account or token that made the rule, by id. Left out for a rule a migration made.
           type: string
           format: uuid
         pattern:

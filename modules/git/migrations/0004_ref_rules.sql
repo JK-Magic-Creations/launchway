@@ -18,6 +18,7 @@ CREATE TABLE git.ref_rules (
     bypass_reason text NOT NULL DEFAULT '',
     is_default boolean NOT NULL DEFAULT false,
     created_at timestamptz NOT NULL DEFAULT now(),
+    made_by uuid NOT NULL,
     CONSTRAINT ref_rules_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT ref_rules_repository_fkey FOREIGN KEY (org_id, repository_id) REFERENCES git.repositories (org_id, id)
         ON DELETE CASCADE ON UPDATE CASCADE,
@@ -36,8 +37,8 @@ CREATE UNIQUE INDEX ref_rules_org_id_pattern_key ON git.ref_rules (org_id, patte
 -- refuses a statement that is not the module's own. A default branch that is not a plain name (it holds a character a pattern gives a
 -- meaning to) is left out, and the storage's own floor, which refuses the deletion and the forced update of the default branch whatever
 -- the rules say, still holds for it.
-INSERT INTO git.ref_rules (org_id, id, repository_id, pattern, allow_delete, allow_force, is_default)
-SELECT r.org_id, gen_random_uuid(), r.id, 'refs/heads/' || r.default_branch, false, false, true
+INSERT INTO git.ref_rules (org_id, id, repository_id, pattern, allow_delete, allow_force, is_default, made_by)
+SELECT r.org_id, gen_random_uuid(), r.id, 'refs/heads/' || r.default_branch, false, false, true, '00000000-0000-0000-0000-000000000000'
 FROM git.repositories r
 WHERE r.state = 'live' AND r.default_branch !~ '[*?\[\]~^:{}\\ ]';
 
@@ -57,3 +58,4 @@ COMMENT ON COLUMN git.ref_rules.bypass_ids IS 'class=operational; note=who may d
 COMMENT ON COLUMN git.ref_rules.bypass_reason IS 'class=operational; note=why those may bypass the rule, shown with every use';
 COMMENT ON COLUMN git.ref_rules.is_default IS 'class=operational; note=made with the repository for its default branch, not by a person';
 COMMENT ON COLUMN git.ref_rules.created_at IS 'class=operational';
+COMMENT ON COLUMN git.ref_rules.made_by IS 'class=operational; note=who made the rule, by id of the person, service account or token that acted, all zeros for a rule the migration made';

@@ -45,126 +45,163 @@ func (w *gitTokenWorld) commitMore(t *testing.T, dir, text string) string {
 	return w.must(t, dir, "", "rev-parse", "HEAD")
 }
 
+// tour is a clone of a repository the Owner pushes from, with the checks the tests of the rules make of what the server held or refused.
+type tour struct {
+	t             *testing.T
+	w             *gitTokenWorld
+	name          string
+	local, remote string
+}
+
+// push pushes with the Owner's token and says what Git wrote and whether the push was taken.
+func (o *tour) push(args ...string) (string, bool) {
+	o.t.Helper()
+	out, err := o.w.git(o.t, o.local, o.w.owner.Text, append([]string{"push"}, args...)...)
+	return out, err == nil
+}
+
+// refused pushes and fails the test unless the push was refused with every one of the words.
+func (o *tour) refused(what string, args []string, words ...string) {
+	o.t.Helper()
+	out, taken := o.push(args...)
+	if taken {
+		o.t.Fatalf("%s was taken: %s", what, out)
+	}
+	for _, word := range words {
+		if !strings.Contains(out, word) {
+			o.t.Fatalf("%s: the refusal does not say %q:\n%s", what, word, out)
+		}
+	}
+}
+
+// taken pushes and fails the test unless the push was taken.
+func (o *tour) taken(args ...string) {
+	o.t.Helper()
+	if out, ok := o.push(append([]string{"-q"}, args...)...); !ok {
+		o.t.Fatalf("a push %v was refused: %s", args, out)
+	}
+}
+
+func (o *tour) git(args ...string) string {
+	o.t.Helper()
+	return o.w.must(o.t, o.local, "", args...)
+}
+
+// held is what the server holds for a ref.
+func (o *tour) held(ref string) string { return o.w.remoteRef(o.t, o.local, o.name, ref) }
+
+// stays fails the test unless the server holds for the ref what it held before.
+func (o *tour) stays(ref, before string) {
+	o.t.Helper()
+	if got := o.held(ref); got != before {
+		o.t.Fatalf("%s moved: %q, was %q", ref, got, before)
+	}
+}
+
 // The rules of refs hold every push over the Git door, with a real Git client and a real token: the default branch cannot be deleted or
 // forced from the day the repository is made; a rule of the repository refuses a direct push, a deletion or the making of the refs it
-// covers, in words that name the ref and the rule, and a push that breaks a rule at one ref moves none of its refs; a rule of the
-// Organization covers every repository; a tag named like a protected branch is free of that branch's rule; and the one a rule names as
-// able to bypass it moves what it forbids, each use on the trail with the rule and the reason.
+// covers, in words that name the ref and the rule, and a push that breaks a rule at one ref moves none of its refs; where no rule covers
+// a ref a branch is not forced and a tag is not moved; a rule of the Organization covers every repository; a tag named like a protected
+// branch is free of that branch's rule; the one a rule names as able to bypass it moves what it forbids, each use on the trail with the
+// rule and the reason; and every push a rule refused is on the trail.
 func TestTheRulesOfRefsHoldEveryPushOverTheGitDoor(t *testing.T) {
 	w := newGitTokenWorld(t)
 	w.repository(t, "shop", gitmodule.Private)
-	remote := w.url("acme", "shop")
-	local, first := w.local(t)
-	w.must(t, local, w.owner.Text, "push", "-q", remote, "main")
+	local, _ := w.local(t)
+	o := &tour{t: t, w: w, name: "shop", local: local, remote: w.url("acme", "shop")}
+	o.taken(o.remote, "main")
+	o.theDefaultBranch()
+	o.rulesOfTheRepository()
+	o.whereNoRuleCovers()
+	o.rulesOfTheOrganizationAndOfForce()
+	o.bypassAndTheTrail()
+}
 
-	// The default branch, from the rule made with the repository.
-	w.commitMore(t, local, "second\n")
-	w.must(t, local, w.owner.Text, "push", "-q", remote, "main")
-	first = w.must(t, local, "", "rev-parse", "HEAD")
-	w.must(t, local, "", "commit", "-q", "--amend", "-m", "rewritten")
-	if out, err := w.git(t, local, w.owner.Text, "push", "-q", "--force", remote, "main"); err == nil {
-		t.Fatalf("a forced update of the default branch was taken: %s", out)
+func (o *tour) theDefaultBranch() {
+	o.w.commitMore(o.t, o.local, "second\n")
+	o.taken(o.remote, "main")
+	second := o.git("rev-parse", "HEAD")
+	o.git("commit", "-q", "--amend", "-m", "rewritten")
+	o.refused("a forced update of the default branch", []string{"--force", o.remote, "main"})
+	if got := o.held("refs/heads/main"); !strings.HasPrefix(got, second) {
+		o.t.Fatalf("the default branch moved: %s", got)
 	}
-	if got := w.remoteRef(t, local, "shop", "refs/heads/main"); !strings.HasPrefix(got, first) {
-		t.Fatalf("the default branch moved: %s", got)
-	}
-	if out, err := w.git(t, local, w.owner.Text, "push", remote, ":main"); err == nil || !strings.Contains(out, "cannot be deleted") {
-		t.Fatalf("the deletion of the default branch: %v\n%s", err, out)
-	}
+	o.refused("the deletion of the default branch", []string{o.remote, ":main"}, "cannot be deleted")
+}
 
-	// A rule of the repository, with no direct push to release branches and none making a tag named v*.
-	w.makeRule(t, "shop", `{"pattern":"refs/heads/release/**","allow_direct":false}`)
-	w.makeRule(t, "shop", `{"pattern":"refs/tags/v*","allow_create":false}`)
-	out, err := w.git(t, local, w.owner.Text, "push", remote, "main:refs/heads/release/1")
-	if err == nil || !strings.Contains(out, "refs/heads/release/1") || !strings.Contains(out, "pushed to directly") || !strings.Contains(out, "refs/heads/release/**") {
-		t.Fatalf("a push to a protected branch: %v\n%s", err, out)
-	}
-	if got := w.remoteRef(t, local, "shop", "refs/heads/release/1"); got != "" {
-		t.Fatalf("the refused push made a ref: %s", got)
-	}
+// A rule of the repository, with no direct push to release branches and none making a tag named v*.
+func (o *tour) rulesOfTheRepository() {
+	o.w.makeRule(o.t, o.name, `{"pattern":"refs/heads/release/**","allow_direct":false}`)
+	o.w.makeRule(o.t, o.name, `{"pattern":"refs/tags/v*","allow_create":false}`)
+	o.refused("a push to a protected branch", []string{o.remote, "main:refs/heads/release/1"}, "refs/heads/release/1", "pushed to directly", "refs/heads/release/**")
+	o.stays("refs/heads/release/1", "")
 	// A push of many refs that breaks the rule at one moves none, and names only the one.
-	out, err = w.git(t, local, w.owner.Text, "push", remote, "main:refs/heads/fine", "main:refs/heads/release/2")
-	if err == nil || !strings.Contains(out, "refs/heads/release/2") || strings.Contains(out, "refs/heads/fine:") {
-		t.Fatalf("a push of many refs with one that breaks a rule: %v\n%s", err, out)
+	out, taken := o.push(o.remote, "main:refs/heads/fine", "main:refs/heads/release/2")
+	if taken || !strings.Contains(out, "refs/heads/release/2") || strings.Contains(out, "refs/heads/fine:") {
+		o.t.Fatalf("a push of many refs with one that breaks a rule: taken %v\n%s", taken, out)
 	}
-	if got := w.remoteRef(t, local, "shop", "refs/heads/fine"); got != "" {
-		t.Fatalf("a ref of a push the rules refused was made: %s", got)
-	}
-	w.must(t, local, w.owner.Text, "push", "-q", remote, "main:refs/heads/fine")
-
+	o.stays("refs/heads/fine", "")
+	o.taken(o.remote, "main:refs/heads/fine")
 	// A tag the rule forbids to make, and a tag named like a protected branch, which no rule of the branch covers.
-	w.must(t, local, "", "tag", "v1")
-	if out, err = w.git(t, local, w.owner.Text, "push", remote, "v1"); err == nil || !strings.Contains(out, "may not be made") {
-		t.Fatalf("the making of a tag the rule forbids: %v\n%s", err, out)
-	}
-	w.must(t, local, "", "tag", "release/1")
-	w.must(t, local, w.owner.Text, "push", "-q", remote, "refs/tags/release/1")
+	o.git("tag", "v1")
+	o.refused("the making of a tag the rule forbids", []string{o.remote, "v1"}, "may not be made")
+	o.git("tag", "release/1")
+	o.taken(o.remote, "refs/tags/release/1")
+}
 
-	// Where no rule covers a ref, a branch is not forced either, and a tag is not moved: the rule is the way to allow it.
-	w.must(t, local, "", "checkout", "-q", "-b", "side", "main~1")
-	w.commitMore(t, local, "side\n")
-	fine := w.remoteRef(t, local, "shop", "refs/heads/fine")
-	if out, err = w.git(t, local, w.owner.Text, "push", "--force", remote, "side:refs/heads/fine"); err == nil {
-		t.Fatalf("a forced update of a branch no rule covers was taken: %s", out)
-	}
-	if got := w.remoteRef(t, local, "shop", "refs/heads/fine"); got != fine {
-		t.Fatalf("the uncovered branch moved: %s, was %s", got, fine)
-	}
-	w.must(t, local, "", "tag", "loose")
-	w.must(t, local, w.owner.Text, "push", "-q", remote, "refs/tags/loose")
-	w.must(t, local, "", "tag", "-f", "loose", "main")
-	if out, err = w.git(t, local, w.owner.Text, "push", "--force", remote, "refs/tags/loose"); err == nil || !strings.Contains(out, "may not be forced") || !strings.Contains(out, "no rule covers this tag") {
-		t.Fatalf("the move of a tag no rule covers: %v\n%s", err, out)
-	}
-	w.must(t, local, "", "checkout", "-q", "main")
+// Where no rule covers a ref, a branch is not forced either, and a tag is not moved: a rule is the way to allow it.
+func (o *tour) whereNoRuleCovers() {
+	o.git("checkout", "-q", "-b", "side", "main~1")
+	o.w.commitMore(o.t, o.local, "side\n")
+	fine := o.held("refs/heads/fine")
+	o.refused("a forced update of a branch no rule covers", []string{"--force", o.remote, "side:refs/heads/fine"})
+	o.stays("refs/heads/fine", fine)
+	o.git("tag", "loose")
+	o.taken(o.remote, "refs/tags/loose")
+	o.git("tag", "-f", "loose", "main")
+	o.refused("the move of a tag no rule covers", []string{"--force", o.remote, "refs/tags/loose"}, "may not be forced", "no rule covers this tag")
+	o.git("checkout", "-q", "main")
+}
 
+func (o *tour) rulesOfTheOrganizationAndOfForce() {
 	// The Organization's rule covers every repository: the tags may not be deleted.
-	w.makeRule(t, "", `{"pattern":"refs/tags/**","allow_force":true,"allow_direct":true}`)
-	if out, err = w.git(t, local, w.owner.Text, "push", remote, ":refs/tags/release/1"); err == nil || !strings.Contains(out, "the Organization") {
-		t.Fatalf("the deletion of a tag the Organization protects: %v\n%s", err, out)
-	}
-
+	o.w.makeRule(o.t, "", `{"pattern":"refs/tags/**","allow_force":true,"allow_direct":true}`)
+	o.refused("the deletion of a tag the Organization protects", []string{o.remote, ":refs/tags/release/1"}, "the Organization")
 	// A branch no rule lets be forced: the rule's answer is that Git runs with the refusal of non-fast-forward updates, so Git itself refuses.
-	w.makeRule(t, "shop", `{"pattern":"refs/heads/steady","allow_delete":true,"allow_direct":true}`)
-	w.must(t, local, w.owner.Text, "push", "-q", remote, "main:refs/heads/steady")
-	steady := w.remoteRef(t, local, "shop", "refs/heads/steady")
-	w.must(t, local, "", "checkout", "-q", "-b", "other", "main~1")
-	w.commitMore(t, local, "diverged\n")
-	if out, err = w.git(t, local, w.owner.Text, "push", "--force", remote, "other:refs/heads/steady"); err == nil {
-		t.Fatalf("a forced update of a branch the rule keeps from being forced was taken: %s", out)
-	}
-	if got := w.remoteRef(t, local, "shop", "refs/heads/steady"); got != steady {
-		t.Fatalf("the branch moved: %s, was %s", got, steady)
-	}
-	w.must(t, local, "", "checkout", "-q", "main")
-
+	o.w.makeRule(o.t, o.name, `{"pattern":"refs/heads/steady","allow_delete":true,"allow_direct":true}`)
+	o.taken(o.remote, "main:refs/heads/steady")
+	steady := o.held("refs/heads/steady")
+	o.git("checkout", "-q", "-b", "other", "main~1")
+	o.w.commitMore(o.t, o.local, "diverged\n")
+	o.refused("a forced update of a branch the rule keeps from being forced", []string{"--force", o.remote, "other:refs/heads/steady"})
+	o.stays("refs/heads/steady", steady)
+	o.git("checkout", "-q", "main")
 	// A tag that no rule lets be forced stays where it is: Git's own check of fast-forward is for branches only, so this is held by name.
-	w.makeRule(t, "shop", `{"pattern":"refs/tags/pinned-*","allow_delete":true,"allow_direct":true}`)
-	w.must(t, local, "", "tag", "pinned-1")
-	w.must(t, local, w.owner.Text, "push", "-q", remote, "refs/tags/pinned-1")
-	pinned := w.remoteRef(t, local, "shop", "refs/tags/pinned-1")
-	w.commitMore(t, local, "third\n")
-	w.must(t, local, "", "tag", "-f", "pinned-1")
-	if out, err = w.git(t, local, w.owner.Text, "push", "--force", remote, "refs/tags/pinned-1"); err == nil || !strings.Contains(out, "may not be forced") {
-		t.Fatalf("the forced update of a tag the rule pins: %v\n%s", err, out)
-	}
-	if got := w.remoteRef(t, local, "shop", "refs/tags/pinned-1"); got != pinned {
-		t.Fatalf("the pinned tag moved: %s, was %s", got, pinned)
-	}
+	o.w.makeRule(o.t, o.name, `{"pattern":"refs/tags/pinned-*","allow_delete":true,"allow_direct":true}`)
+	o.git("tag", "pinned-1")
+	o.taken(o.remote, "refs/tags/pinned-1")
+	pinned := o.held("refs/tags/pinned-1")
+	o.w.commitMore(o.t, o.local, "third\n")
+	o.git("tag", "-f", "pinned-1")
+	o.refused("the forced update of a tag the rule pins", []string{"--force", o.remote, "refs/tags/pinned-1"}, "may not be forced")
+	o.stays("refs/tags/pinned-1", pinned)
+}
 
-	// The one the rule names bypasses it, and the use is on the trail.
+// The one the rule names bypasses it, and the use is on the trail; so is each push a rule refused.
+func (o *tour) bypassAndTheTrail() {
+	w, t := o.w, o.t
 	member, err := w.svc.SoleOwner(t.Context(), w.acme.Organization().ID())
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.makeRule(t, "shop", fmt.Sprintf(`{"pattern":"refs/heads/frozen","allow_direct":false,"bypass":[%q],"bypass_reason":"the release manager"}`, member.String()))
-	w.must(t, local, w.owner.Text, "push", "-q", remote, "main:refs/heads/frozen")
-	used := w.auditEntries(t, "git.ref_rule_bypassed", 1)
-	if len(used) != 1 {
+	w.makeRule(t, o.name, fmt.Sprintf(`{"pattern":"refs/heads/frozen","allow_direct":false,"bypass":[%q],"bypass_reason":"the release manager"}`, member.String()))
+	o.taken(o.remote, "main:refs/heads/frozen")
+	if used := w.auditEntries(t, "git.ref_rule_bypassed", 1); len(used) != 1 {
 		t.Fatalf("the uses of a bypass on the trail: %d", len(used))
 	}
-	w.auditEntries(t, "git.ref_rule_created", 6) // the default rule, and the five made here
-	// Each refusal of a rule (the default branch's deletion is the storage's own, before the rules) is on the trail, as the act of the token that pushed, with the rule that refused and what it forbade.
+	w.auditEntries(t, "git.ref_rule_created", 7) // the default rule, and the six made here
+	// Each refusal of a rule (the default branch's deletion is the storage's own, before the rules) is on the trail, as the act of the token
+	// that pushed, with the rule that refused and what it forbade.
 	refused := w.auditEntries(t, "git.push_refused", 6)
 	if len(refused) != 6 {
 		t.Fatalf("the refused pushes on the trail: %d, want 6", len(refused))

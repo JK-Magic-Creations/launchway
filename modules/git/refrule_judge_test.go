@@ -114,33 +114,34 @@ func TestEachRuleRefusesWhatItForbidsAndATagNamedLikeABranchIsNotCovered(t *test
 	w.rule(t, false, git.RefRuleSettings{Pattern: "refs/heads/frozen/**", AllowDelete: true, AllowForce: true, AllowDirect: false, AllowCreate: true})
 	w.rule(t, false, git.RefRuleSettings{Pattern: "refs/tags/v*", AllowDelete: true, AllowForce: false, AllowDirect: true, AllowCreate: false})
 
-	msg := func(changes ...api.RefChange) string {
-		t.Helper()
-		_, err := w.judge(t, person, changes...)
-		return refused(t, err)
-	}
-	if m := msg(del("refs/heads/main")); !strings.Contains(m, "refs/heads/main: it may not be deleted") || !strings.Contains(m, "nothing was changed") {
-		t.Errorf("a deletion of a protected branch: %q", m)
-	}
-	if m := msg(update("refs/heads/frozen/a")); !strings.Contains(m, "pushed to directly") {
-		t.Errorf("a direct push: %q", m)
-	}
-	if m := msg(make1("refs/tags/v1")); !strings.Contains(m, "refs/tags/v1: it may not be made") {
-		t.Errorf("the making of a tag: %q", m)
+	for _, c := range []struct {
+		what   string
+		change api.RefChange
+		says   []string
+		not    string
+	}{
+		{"a deletion of a protected branch", del("refs/heads/main"), []string{"refs/heads/main: it may not be deleted", "nothing was changed"}, ""},
+		{"a direct push", update("refs/heads/frozen/a"), []string{"pushed to directly"}, ""},
+		{"the making of a tag", make1("refs/tags/v1"), []string{"refs/tags/v1: it may not be made"}, ""},
+		{"a forced update of a protected tag, held by name", update("refs/tags/v1"), []string{"refs/tags/v1: it may not be forced", `the rule "refs/tags/v*"`}, ""},
+		{"a tag named like a protected branch, held to the default", update("refs/tags/main"), []string{"no rule covers this tag"}, "refs/heads/main"},
+		{"the deletion of a tag no rule covers", del("refs/tags/main"), []string{"refs/tags/main: it may not be deleted (no rule covers this tag"}, ""},
+	} {
+		_, err := w.judge(t, person, c.change)
+		m := refused(t, err)
+		for _, says := range c.says {
+			if !strings.Contains(m, says) {
+				t.Errorf("%s: the refusal does not say %q: %q", c.what, says, m)
+			}
+		}
+		if c.not != "" && strings.Contains(m, c.not) {
+			t.Errorf("%s: the refusal says %q: %q", c.what, c.not, m)
+		}
 	}
 	for _, free := range []api.RefChange{update("refs/heads/main"), make1("refs/heads/dev"), del("refs/heads/dev"), make1("refs/tags/main"), update("refs/notes/commits")} {
 		if _, err := w.judge(t, person, free); err != nil {
 			t.Errorf("%s moved by %s was refused: %v", free.Ref, free.Old[:4], err)
 		}
-	}
-	if m := msg(update("refs/tags/v1")); !strings.Contains(m, "refs/tags/v1: it may not be forced") || !strings.Contains(m, "the rule \"refs/tags/v*\"") {
-		t.Errorf("a forced update of a protected tag is held by name: %q", m)
-	}
-	if m := msg(update("refs/tags/main")); !strings.Contains(m, "no rule covers this tag") || strings.Contains(m, "refs/heads/main") {
-		t.Errorf("a tag named like a protected branch is held to the default: %q", m)
-	}
-	if m := msg(del("refs/tags/main")); !strings.Contains(m, "refs/tags/main: it may not be deleted (no rule covers this tag") {
-		t.Errorf("the deletion of a tag no rule covers: %q", m)
 	}
 	plan, err := w.judge(t, person, update("refs/heads/dev"))
 	if err != nil || !plan.DenyNonFastForward {
@@ -238,7 +239,7 @@ func TestTheRecordOfAPushCarriesTheBypassesOfItsRefs(t *testing.T) {
 	})
 	var bypassed []entry.Row
 	for _, e := range w.rec.Entries() {
-		if e.Kind == git.KindRefRuleBypassed {
+		if e.Kind == git.KindRefRuleOverridden {
 			bypassed = append(bypassed, e)
 		}
 	}

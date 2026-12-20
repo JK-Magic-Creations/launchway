@@ -21,8 +21,8 @@ SELECT count(*) FROM git.ref_rules WHERE org_id = @org_id AND repository_id IS N
 
 -- name: CreateRefRule :one
 -- A new rule.
-INSERT INTO git.ref_rules (org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at)
-VALUES (@org_id, @id, sqlc.narg(repository_id)::uuid, @pattern, @allow_delete, @allow_force, @allow_direct, @allow_create, @creator_ids::uuid[], @bypass_ids::uuid[], @bypass_reason, @is_default, @now::timestamptz)
+INSERT INTO git.ref_rules (org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by)
+VALUES (@org_id, @id, sqlc.narg(repository_id)::uuid, @pattern, @allow_delete, @allow_force, @allow_direct, @allow_create, @creator_ids::uuid[], @bypass_ids::uuid[], @bypass_reason, @is_default, @now::timestamptz, @made_by)
 RETURNING *;
 
 -- name: UpdateRefRule :one

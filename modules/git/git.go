@@ -12,7 +12,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
-	"github.com/jk-magic-creations/launchway-kernel/modules/git/refrule"
 )
 
 //go:embed contract.yaml
@@ -57,7 +56,7 @@ func kinds() []entry.Spec {
 	name := entry.Field{Name: "name", Type: entry.FieldString, Max: nameBound}
 	from := func(n int) entry.Field { return entry.Field{Name: "from", Type: entry.FieldString, Max: n} }
 	to := func(n int) entry.Field { return entry.Field{Name: "to", Type: entry.FieldString, Max: n} }
-	return []entry.Spec{
+	return append(refRuleKinds(), []entry.Spec{
 		{Kind: KindCreated, Explain: "A repository was made.", Fields: []entry.Field{
 			name, {Name: "visibility", Type: entry.FieldString}, {Name: "default_branch", Type: entry.FieldString, Max: branchBound},
 			{Name: "git_server", Type: entry.FieldString, Max: 36},
@@ -106,15 +105,6 @@ func kinds() []entry.Spec {
 			Fields: []entry.Field{{Name: "repository", Type: entry.FieldUUID}, {Name: "pool", Type: entry.FieldUUID}, {Name: "reason", Type: entry.FieldString, Max: 64}}},
 		{Kind: KindMirrorNoSource, Explain: "A push mirror was put to rest because the installation has no address its Stations read repositories from; it is pushed again when a person changes it or asks for a push.",
 			Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}, {Name: "reason", Type: entry.FieldString, Max: 80}}},
-		{Kind: KindRefRuleCreated, Explain: "A rule of refs was made, for a repository or for the Organization: the pattern, what it forbids and how many may bypass it.", Fields: refRuleFields()},
-		{Kind: KindRefRuleChanged, Explain: "A rule of refs was changed.", Fields: refRuleFields()},
-		{Kind: KindRefRuleDeleted, Explain: "A rule of refs was removed.", Fields: refRuleFields()},
-		{Kind: KindRefRuleBypassed, Explain: "A push used the bypass of a rule: who, which ref, which rule and why they may.",
-			Fields: append(refNameFields(), entry.Field{Name: "rule", Type: entry.FieldUUID}, entry.Field{Name: "forbade", Type: entry.FieldString, Max: 16},
-				entry.Field{Name: "reason", Type: entry.FieldString, Max: refrule.MaxReasons}, entry.Field{Name: "repository", Type: entry.FieldUUID})},
-		{Kind: KindPushRefused, Explain: "A push was refused by the rules of refs, and nothing of it was stored: who pushed, how many of its refs broke a rule, and the first of them with the rule and what it forbade.",
-			Fields: append(refNameFields(), entry.Field{Name: "rule", Type: entry.FieldUUID}, entry.Field{Name: "forbade", Type: entry.FieldString, Max: 16},
-				entry.Field{Name: "refs", Type: entry.FieldInt}, entry.Field{Name: "repository", Type: entry.FieldUUID})},
 		{Kind: KindMirrorPushed, Explain: "A Station pushed a mirror and reported that it did.",
 			Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}, {Name: "result_code", Type: entry.FieldString, Max: 64}}},
 		{Kind: KindMirrorFailed, Explain: "The push of a mirror failed, or was lost; it is tried again after the backoff.",
@@ -125,7 +115,7 @@ func kinds() []entry.Spec {
 		{Kind: KindDiskReconciled, Explain: "A pass of the disk reconciler found repositories missing on disk (it queued their making) or directories with no record (it removed nothing); orphan_ids holds the first of them.",
 			Fields: []entry.Field{{Name: "checked", Type: entry.FieldInt}, {Name: "missing", Type: entry.FieldInt}, {Name: "unreadable", Type: entry.FieldInt},
 				{Name: "orphans", Type: entry.FieldInt}, {Name: "orphan_ids", Type: entry.FieldString, Max: orphanIDsBound}}},
-	}
+	}...)
 }
 
 // Module is the Git hosting module: hand it to the server's set of modules (module.Load). Config holds its limits; the defaults
@@ -205,17 +195,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		api.HandleOrg(r, "gitUpdateMirror", h.updateMirror),
 		api.HandleOrg(r, "gitDeleteMirror", h.deleteMirror),
 		api.HandleOrg(r, "gitSyncMirror", h.syncMirror),
-		api.HandleOrg(r, "gitListRefRules", h.listRepoRules),
-		api.HandleOrg(r, "gitCreateRefRule", h.createRepoRule),
-		api.HandleOrg(r, "gitGetRefRule", h.getRepoRule),
-		api.HandleOrg(r, "gitUpdateRefRule", h.updateRepoRule),
-		api.HandleOrg(r, "gitDeleteRefRule", h.deleteRepoRule),
-		api.HandleOrg(r, "gitGetRefProtection", h.getRefProtection),
-		api.HandleOrg(r, "gitListOrgRefRules", h.listOrgRules),
-		api.HandleOrg(r, "gitCreateOrgRefRule", h.createOrgRule),
-		api.HandleOrg(r, "gitGetOrgRefRule", h.getOrgRule),
-		api.HandleOrg(r, "gitUpdateOrgRefRule", h.updateOrgRule),
-		api.HandleOrg(r, "gitDeleteOrgRefRule", h.deleteOrgRule),
+		h.refRuleRoutes(r),
 		api.HandleOrg(r, "gitGetMirrorPush", h.heldMirrorPush),
 		api.HandleOrg(r, "gitFinishMirrorPush", h.finishMirrorPush),
 		kit.JobLong(KindDiskSync, h.diskSync, jobs.KindOptions{}),

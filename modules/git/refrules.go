@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/refs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -27,10 +28,10 @@ const TargetRefRule = "git.ref_rule"
 
 // The kinds of entry of the rules of refs.
 const (
-	KindRefRuleCreated  entry.Kind = "git.ref_rule_created"
-	KindRefRuleChanged  entry.Kind = "git.ref_rule_changed"
-	KindRefRuleDeleted  entry.Kind = "git.ref_rule_deleted"
-	KindRefRuleBypassed entry.Kind = "git.ref_rule_bypassed"
+	KindRefRuleCreated    entry.Kind = "git.ref_rule_created"
+	KindRefRuleChanged    entry.Kind = "git.ref_rule_changed"
+	KindRefRuleDeleted    entry.Kind = "git.ref_rule_deleted"
+	KindRefRuleOverridden entry.Kind = "git.ref_rule_bypassed"
 	// KindPushRefused is a push the rules of refs refused whole: nothing of it was stored.
 	KindPushRefused entry.Kind = "git.push_refused"
 )
@@ -52,6 +53,8 @@ type RefRule struct {
 	// Default says the rule was made with the repository, for its default branch, and not by a person.
 	Default   bool
 	CreatedAt time.Time
+	// MadeBy is who made the rule, by the id of the person, service account or token that acted; all zeros for a rule a migration made.
+	MadeBy uuid.UUID
 }
 
 // RefRuleSettings are what a person gives a rule.
@@ -70,7 +73,7 @@ const MaxRefRules = refrule.MaxRules
 
 func ruleOf(r gitdb.GitRefRule) RefRule {
 	out := RefRule{ID: r.ID, Pattern: r.Pattern, AllowDelete: r.AllowDelete, AllowForce: r.AllowForce, AllowDirect: r.AllowDirect, AllowCreate: r.AllowCreate,
-		Creators: r.CreatorIds, Bypass: r.BypassIds, BypassReason: r.BypassReason, Default: r.IsDefault, CreatedAt: r.CreatedAt}
+		Creators: r.CreatorIds, Bypass: r.BypassIds, BypassReason: r.BypassReason, Default: r.IsDefault, CreatedAt: r.CreatedAt, MadeBy: r.MadeBy}
 	if r.RepositoryID != nil {
 		out.Repository = *r.RepositoryID
 	}
@@ -188,7 +191,7 @@ func (*Hosting) insertRefRule(ctx context.Context, u *work.Unit, q *gitdb.Querie
 	in.Creators, in.Bypass = nonNil(in.Creators), nonNil(in.Bypass)
 	row, err := q.CreateRefRule(ctx, gitdb.CreateRefRuleParams{OrgID: u.Organization(), ID: id, RepositoryID: scopeOf(repo), Pattern: in.Pattern, AllowDelete: in.AllowDelete,
 		AllowForce: in.AllowForce, AllowDirect: in.AllowDirect, AllowCreate: in.AllowCreate, CreatorIds: in.Creators, BypassIds: in.Bypass, BypassReason: in.BypassReason,
-		IsDefault: isDefault, Now: u.Now()})
+		IsDefault: isDefault, Now: u.Now(), MadeBy: u.Actor().Ref})
 	if err != nil {
 		return RefRule{}, taken(err, "a rule of this place already covers that pattern")
 	}
@@ -274,11 +277,16 @@ func (h *Hosting) EffectiveRefRules(ctx context.Context, u *work.Unit, repo uuid
 // change or remove. A branch whose name is not a plain one gets none, and the storage's own floor still holds for it.
 func (h *Hosting) defaultRefRule(ctx context.Context, u *work.Unit, q *gitdb.Queries, repo uuid.UUID, branch string) error {
 	pattern := "refs/heads/" + branch
-	if refs.ValidPattern(pattern) != nil || containsPatternSyntax(branch) {
+	if !isPlainPattern(pattern, branch) {
 		return nil
 	}
 	_, err := h.insertRefRule(ctx, u, q, repo, RefRuleSettings{Pattern: pattern, AllowDelete: false, AllowForce: false, AllowDirect: true, AllowCreate: true}, true)
 	return err
+}
+
+// isPlainPattern says whether the pattern made of a default branch's name is one that covers that branch alone.
+func isPlainPattern(pattern, branch string) bool {
+	return refs.ValidPattern(pattern) == nil && !containsPatternSyntax(branch)
 }
 
 func containsPatternSyntax(s string) bool {
@@ -303,4 +311,36 @@ func nonNil(ids []uuid.UUID) []uuid.UUID {
 		return []uuid.UUID{}
 	}
 	return ids
+}
+
+// refRuleKinds are the kinds of entry of the rules of refs and of the pushes they refuse.
+func refRuleKinds() []entry.Spec {
+	return []entry.Spec{
+		{Kind: KindRefRuleCreated, Explain: "A rule of refs was made, for a repository or for the Organization: the pattern, what it forbids and how many may bypass it.", Fields: refRuleFields()},
+		{Kind: KindRefRuleChanged, Explain: "A rule of refs was changed.", Fields: refRuleFields()},
+		{Kind: KindRefRuleDeleted, Explain: "A rule of refs was removed.", Fields: refRuleFields()},
+		{Kind: KindRefRuleOverridden, Explain: "A push used the bypass of a rule: who, which ref, which rule and why they may.",
+			Fields: append(refNameFields(), entry.Field{Name: "rule", Type: entry.FieldUUID}, entry.Field{Name: "forbade", Type: entry.FieldString, Max: 16},
+				entry.Field{Name: "reason", Type: entry.FieldString, Max: refrule.MaxReasons}, entry.Field{Name: "repository", Type: entry.FieldUUID})},
+		{Kind: KindPushRefused, Explain: "A push was refused by the rules of refs, and nothing of it was stored: who pushed, how many of its refs broke a rule, and the first of them with the rule and what it forbade.",
+			Fields: append(refNameFields(), entry.Field{Name: "rule", Type: entry.FieldUUID}, entry.Field{Name: "forbade", Type: entry.FieldString, Max: 16},
+				entry.Field{Name: "refs", Type: entry.FieldInt}, entry.Field{Name: "repository", Type: entry.FieldUUID})},
+	}
+}
+
+// refRuleRoutes serves the operations of the rules of refs.
+func (h *Hosting) refRuleRoutes(r *api.Registry) error {
+	return errors.Join(
+		api.HandleOrg(r, "gitListRefRules", h.listRepoRules),
+		api.HandleOrg(r, "gitCreateRefRule", h.createRepoRule),
+		api.HandleOrg(r, "gitGetRefRule", h.getRepoRule),
+		api.HandleOrg(r, "gitUpdateRefRule", h.updateRepoRule),
+		api.HandleOrg(r, "gitDeleteRefRule", h.deleteRepoRule),
+		api.HandleOrg(r, "gitGetRefProtection", h.getRefProtection),
+		api.HandleOrg(r, "gitListOrgRefRules", h.listOrgRules),
+		api.HandleOrg(r, "gitCreateOrgRefRule", h.createOrgRule),
+		api.HandleOrg(r, "gitGetOrgRefRule", h.getOrgRule),
+		api.HandleOrg(r, "gitUpdateOrgRefRule", h.updateOrgRule),
+		api.HandleOrg(r, "gitDeleteOrgRefRule", h.deleteOrgRule),
+	)
 }

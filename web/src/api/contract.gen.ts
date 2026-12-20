@@ -1095,6 +1095,8 @@ export interface Schemas {
     readonly default: boolean;
     /** The id of the rule. */
     readonly id: string;
+    /** The person, service account or token that made the rule, by id. Left out for a rule a migration made. */
+    readonly made_by?: string;
     /** The full ref names the rule covers. */
     readonly pattern: string;
     /** Where the rule is made, in one repository or in the Organization (which every repository inherits). */

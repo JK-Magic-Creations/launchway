@@ -518,13 +518,18 @@ func (d *transportDoor) decide(request context.Context, method string, call *Tra
 		return
 	}
 	if call.Allowed && a.operation == TransportReceive && !who.IsZero() {
-		judged := &judgement{}
-		if d.cfg.Judge != nil {
-			call.Judge = d.judgeFunc(org, call.Repository, *caller, judged)
-		}
-		if d.cfg.Record != nil {
-			call.Record = d.recordFunc(org, call.Repository, *caller, who, method, judged)
-		}
+		d.attachReceive(call, org, *caller, who, method)
+	}
+}
+
+// attachReceive gives an allowed receive its judge and its record, which share what the judge said of the push.
+func (d *transportDoor) attachReceive(call *TransportCall, org tenancy.Organization, caller door.Caller, who Principal, method string) {
+	judged := &judgement{}
+	if d.cfg.Judge != nil {
+		call.Judge = d.judgeFunc(org, call.Repository, caller, judged)
+	}
+	if d.cfg.Record != nil {
+		call.Record = d.recordFunc(org, call.Repository, caller, who, method, judged)
 	}
 }
 

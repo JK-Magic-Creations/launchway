@@ -26,6 +26,17 @@ func ValidPattern(p string) error {
 			return fmt.Errorf("%w: %q holds a character a ref name cannot", ErrPattern, r)
 		}
 	}
+	if err := validSegments(p); err != nil {
+		return err
+	}
+	if strings.Contains(p, "..") || strings.Contains(p, "@{") {
+		return fmt.Errorf("%w: a name cannot hold .. or @{", ErrPattern)
+	}
+	return nil
+}
+
+// validSegments holds each part of the pattern, between slashes, to what a part of a name may be, with "**" only as a whole part.
+func validSegments(p string) error {
 	for _, seg := range strings.Split(p, "/") {
 		switch {
 		case seg == "" || strings.HasPrefix(seg, ".") || strings.HasSuffix(seg, ".lock"):
@@ -33,9 +44,6 @@ func ValidPattern(p string) error {
 		case strings.Contains(seg, "**") && seg != "**":
 			return fmt.Errorf("%w: ** stands for whole parts of the name, between slashes", ErrPattern)
 		}
-	}
-	if strings.Contains(p, "..") || strings.Contains(p, "@{") {
-		return fmt.Errorf("%w: a name cannot hold .. or @{", ErrPattern)
 	}
 	return nil
 }

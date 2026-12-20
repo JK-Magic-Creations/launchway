@@ -94,7 +94,7 @@ func (*Hosting) recordBypasses(ctx context.Context, u *work.Unit, repo uuid.UUID
 	for _, b := range ids.Bypassed {
 		facts := map[string]any{"rule": b.Rule, "forbade": b.Kind, "reason": b.Reason, "repository": repo}
 		putRefName(facts, name)
-		if err := u.Record(ctx, entry.Entry{Kind: KindRefRuleBypassed, Target: entry.Ref{Kind: TargetRefRule, ID: b.Rule}, Facts: facts}); err != nil {
+		if err := u.Record(ctx, entry.Entry{Kind: KindRefRuleOverridden, Target: entry.Ref{Kind: TargetRefRule, ID: b.Rule}, Facts: facts}); err != nil {
 			return err
 		}
 	}

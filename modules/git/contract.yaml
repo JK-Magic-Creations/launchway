@@ -1732,9 +1732,10 @@ paths:
       x-launchway-permission: git.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-records: [git.ref_rule_created]
-      x-launchway-error-codes: [unprocessable, already_exists, organization_suspended, idempotency_key_reuse, not_found]
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [unprocessable, already_exists, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -2044,9 +2045,10 @@ paths:
       x-launchway-permission: git.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-records: [git.ref_rule_created]
-      x-launchway-error-codes: [unprocessable, already_exists, organization_suspended, idempotency_key_reuse, not_found]
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [unprocessable, already_exists, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -2688,6 +2690,10 @@ components:
           type: string
           format: date-time
           description: When the rule was made.
+        made_by:
+          type: string
+          format: uuid
+          description: The person, service account or token that made the rule, by id. Left out for a rule a migration made.
     GitRefRulePage:
       type: object
       description: A page of rules of refs.

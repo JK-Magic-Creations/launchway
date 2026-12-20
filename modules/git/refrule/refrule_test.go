@@ -94,7 +94,7 @@ func TestARuleOfARepositoryNeverLoosensARuleOfTheOrganization(t *testing.T) {
 		r.AllowDelete = false
 		r.AllowForce = false
 	})
-	repo := with("refs/heads/main", func(r *refrule.Rule) {}) // allows everything
+	repo := with("refs/heads/main", func(*refrule.Rule) {}) // allows everything
 	for _, rules := range [][]refrule.Rule{{org, repo}, {repo, org}} {
 		if v := refrule.Judge(rules, refrule.Actor{ID: ann}, refrule.Change{Ref: "refs/heads/main", Deleted: true}); v.Allowed() {
 			t.Error("the repository's rule made a deletion the Organization forbids")
