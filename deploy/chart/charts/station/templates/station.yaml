@@ -143,9 +143,17 @@ spec:
             {{- if $v.ca.configMap.name }}
             - {{ printf "--ca-file=/etc/station/ca/%s" $v.ca.configMap.key | quote }}
             {{- end }}
+            - "--executor=kubernetes"
+            - {{ printf "--namespace=%s" (include "station.executorNamespace" .) | quote }}
+            - {{ printf "--helper-image=%s" (include "station.image" $v.helperImage) | quote }}
+            - {{ printf "--git=%s" $v.gitProgram | quote }}
+            - "--work-dir=/work"
             {{- if $v.secretStores.enabled }}
             - "--secret-stores=/run/station/cfg/stores.json"
             - "--ceiling=/run/station/cfg/ceiling.json"
+            {{- else }}
+            # Without stores the steps read no secret: the program requires that to be said.
+            - "--no-secrets"
             {{- end }}
           securityContext:
             {{- include "station.containerSecurityContext" . | nindent 12 }}
@@ -156,6 +164,8 @@ spec:
               mountPath: /var/lib/station
             - name: tmp
               mountPath: /tmp
+            - name: work
+              mountPath: /work
             {{- if $cfg }}
             - name: config
               mountPath: /run/station
@@ -170,6 +180,11 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 256Mi
+        # --work-dir: the workspaces of the steps, their logs and Git's scratch space. Lost with the pod, by design: the identity is in
+        # the state volume alone.
+        - name: work
+          emptyDir:
+            sizeLimit: {{ $v.work.size | quote }}
         {{- if $cfg }}
         - name: config
           emptyDir:

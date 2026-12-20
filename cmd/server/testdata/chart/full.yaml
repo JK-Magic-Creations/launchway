@@ -876,6 +876,11 @@ spec:
             - "--grace=30s"
             - "--log-format=json"
             - "--ca-file=/etc/station/ca/ca.pem"
+            - "--executor=kubernetes"
+            - "--namespace=launchway-steps"
+            - "--helper-image=registry.internal.example/launchway/helper:v0.1.0@sha256:5555555555555555555555555555555555555555555555555555555555555555"
+            - "--git=/usr/bin/git"
+            - "--work-dir=/work"
             - "--secret-stores=/run/station/cfg/stores.json"
             - "--ceiling=/run/station/cfg/ceiling.json"
           securityContext:
@@ -897,6 +902,8 @@ spec:
               mountPath: /var/lib/station
             - name: tmp
               mountPath: /tmp
+            - name: work
+              mountPath: /work
             - name: config
               mountPath: /run/station
               readOnly: true
@@ -907,6 +914,11 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 256Mi
+        # --work-dir: the workspaces of the steps, their logs and Git's scratch space. Lost with the pod, by design: the identity is in
+        # the state volume alone.
+        - name: work
+          emptyDir:
+            sizeLimit: "2Gi"
         - name: config
           emptyDir:
             medium: Memory

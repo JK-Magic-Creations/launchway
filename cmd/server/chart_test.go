@@ -1056,6 +1056,34 @@ func mountOf(c chartContainer, volume string) (where string, readOnly bool) {
 	return "", false
 }
 
+// stationRunFlagProblems check the flags `station run` refuses to start without (cmd/station): an executor, a work directory on a
+// volume of its own and not the identity's, the absolute path of git, and either the secret files or --no-secrets.
+func stationRunFlagProblems(main chartContainer) (out []string) {
+	have := map[string]string{}
+	for _, a := range main.Args {
+		k, v, _ := strings.Cut(a, "=")
+		have[k] = v
+	}
+	for _, k := range []string{"--executor", "--namespace", "--helper-image", "--work-dir", "--git"} {
+		if have[k] == "" {
+			out = append(out, "the Station's run container is not given "+k+", which the program requires")
+		}
+	}
+	if _, no := have["--no-secrets"]; no == (have["--secret-stores"] != "") {
+		out = append(out, "the Station's run container needs --secret-stores and --ceiling, or --no-secrets, and not both")
+	}
+	if !strings.HasPrefix(have["--git"], "/") {
+		out = append(out, "--git is not an absolute path")
+	}
+	if where, _ := mountOf(main, "work"); where == "" || where != have["--work-dir"] {
+		out = append(out, "--work-dir is not the mount of the work volume")
+	}
+	if where, _ := mountOf(main, "state"); strings.HasPrefix(have["--work-dir"], where+"/") || have["--work-dir"] == where {
+		out = append(out, "--work-dir is on the identity volume")
+	}
+	return out
+}
+
 // stationProblems check what the Station program requires of its files: a state directory the program makes 0700 itself below its
 // volume, that the kubelet never rewrites, and a store file and a ceiling in a directory one level below a memory volume the program
 // mounts read-only.
@@ -1078,6 +1106,7 @@ func stationProblems(o chartObject) (flags stationFlags, step chartContainer, ou
 	if (flags.stores == "") != (flags.ceiling == "") {
 		out = append(out, "the program needs the store file and the ceiling together")
 	}
+	out = append(out, stationRunFlagProblems(main)...)
 	mount, readOnly := mountOf(main, "config")
 	for _, f := range []string{flags.stores, flags.ceiling} {
 		if f != "" && (path.Dir(path.Dir(f)) != mount || !readOnly) {

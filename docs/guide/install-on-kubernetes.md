@@ -25,7 +25,7 @@ The chart makes no secret and takes none as a value. Every address, key and toke
 | SSH for Git | Planned | The values render the Service port map (22 to 2222) when `git.ssh.enabled` is true, and nothing listens behind it |
 | Station: join, run, key rotation | Built | `station join` and `station run` |
 | Station secret stores and ceiling (`--secret-stores`, `--ceiling`) | Built | Rendered when `station.secretStores.enabled` is true |
-| Station Kubernetes executor | Built as a package, not started by `station run` | The Role it needs renders when `station.executor.kubernetes.enabled` is true |
+| Station Kubernetes executor | Built | The chart starts `station run` with it: it is required, and the Role it needs renders in the step namespace |
 | First Owner token from a host command | Planned | Operators sign in with a passkey until it exists |
 | `/metrics`, backup and restore jobs, support bundle | Planned | The chart has no resources for them |
 | Station image | Built | `deploy/images/station/Containerfile`, built with `make station-image`; its digest is a required value |
@@ -145,7 +145,7 @@ The server's user does not own a new volume, so the pod sets `fsGroup`, and Kube
 
 ## Add a Station
 
-Set `station.enabled: true` with the Station's image, the server's public address, the Organization's slug and the Secret that holds a join code:
+Set `station.enabled: true` with the Station's image, the helper image, the server's public address, the Organization's slug, the Secret that holds a join code, the step namespace and where the Station may connect:
 
 ```yaml
 station:
@@ -154,9 +154,22 @@ station:
   helperImage: registry.internal.example/launchway/helper:v0.1.0@sha256:<digest>
   server: {url: https://launchway.example.com, organization: acme}
   join: {enabled: true, codeSecret: {name: station-join, key: join-code}}
+  executor:
+    kubernetes:
+      enabled: true
+      namespace: launchway-steps
+      stepNetwork:
+        egress:
+          - peers: [{cidr: 203.0.113.0/24}]
+            ports: [{port: 443, protocol: TCP}]
   networkPolicy:
     serverPeers: [{namespace: ingress-nginx}]
+    apiPeers: [{cidr: 192.0.2.1/32}]
 ```
+
+The chart refuses to render with `executor.kubernetes.enabled: false`: `station run` takes work only with an executor, and the container executor needs a container runtime socket that a pod does not have. The container the chart starts runs `station run --executor=kubernetes --namespace=<namespace> --helper-image=<helperImage> --git=<gitProgram> --work-dir=/work`, with `--secret-stores` and `--ceiling` when `secretStores.enabled` is true, and `--no-secrets` otherwise (the Station then says its steps read no secret). `gitProgram` is `/usr/bin/git`, where the image of this repository has it. `--work-dir` is an `emptyDir` mounted at `/work` whose size limit is `work.size` (2Gi): the workspaces of the steps, their logs and Git's scratch space, lost when the pod is replaced, and never the volume that holds the identity. Create the step namespace first with the labels `pod-security.kubernetes.io/enforce: restricted` and `launchway/steps: "true"`.
+
+The Station's own traffic rule lets it reach the server's address, the Kubernetes API and DNS, and nothing else. The Kubernetes executor asks an image's registry for the digest a tag names (an anonymous request over https from the Station, not from the step pod), so a step that names its image by tag needs that registry reachable from the Station, which the chart does not allow today; name step images by digest.
 
 **The image.** `make station-image` builds `deploy/images/station/Containerfile` from the committed tree: the `station` program at `/usr/local/bin/station` (the entry point), git 2.56.1 at `/usr/bin/git` (the Station refuses a git older than 2.55.1, which the stable Debian releases do not carry), the certificate authorities and a user with the ids 10001:10001, on an Alpine base named by digest. It runs with a read-only root file system; the pod's writable places are `/var/lib/station` (the identity) and `/tmp`. Scan it, push it to your own registry and put the digest it has there in `station.image`. The step namespace and the helper image are the two settings the Kubernetes executor adds (`station.executor.kubernetes`, `station.helperImage`).
 
