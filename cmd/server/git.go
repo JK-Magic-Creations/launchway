@@ -293,14 +293,7 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 			shut = errors.Join(shut, hs.Close())
 		}
 		endLife()
-		waited := srv.Wait(ctx)
-		if waited != nil {
-			// The grace is over with a push or its notice still running. The audit has a window of its own, from the server's life
-			// and not from the expired grace, to finish what Git acknowledged; what is left after it is canceled.
-			window, endWindow := context.WithTimeout(base, auditGrace)
-			waited = errors.Join(waited, srv.Wait(window))
-			endWindow()
-		}
+		waited := drainGit(ctx, base, srv)
 		endAudit()
 		var checked error
 		if verified != nil {
@@ -308,6 +301,18 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 		}
 		return errors.Join(sshStopped, shut, waited, task.Wait(ctx), checked, storage.Close())
 	}, nil
+}
+
+// drainGit waits for the pushes Git acknowledged. If the grace is over with a push or its notice still running, the audit has a window of
+// its own, from the server's life and not from the expired grace, to finish what Git acknowledged; what is left after it is canceled.
+func drainGit(ctx, base context.Context, srv *role.Server) error {
+	waited := srv.Wait(ctx)
+	if waited != nil {
+		window, endWindow := context.WithTimeout(base, auditGrace)
+		waited = errors.Join(waited, srv.Wait(window))
+		endWindow()
+	}
+	return waited
 }
 
 // gitHeaderTimeout bounds how long a client may take to send its headers; it is the role's default, which ConfigureHTTP applies too.

@@ -242,23 +242,8 @@ func servedSources() ([]data.Source, error) {
 // run is the whole program; it returns the exit code. ctx ends when the server is told to stop; base outlives it, and the
 // shutdown (which must run after ctx has ended) is bounded from base.
 func run(ctx, base context.Context, args []string, out, errOut io.Writer, w wiring) int {
-	if len(args) == 1 && args[0] == "contract" {
-		return printContract(out, errOut)
-	}
-	if len(args) > 0 && (args[0] == "migrate" || args[0] == "database-script") {
-		return command(ctx, args[0], args[1:], out, errOut)
-	}
-	if len(args) > 0 && args[0] == "storage-adopt" {
-		return storageAdopt(ctx, args[1:], out, errOut, w)
-	}
-	if len(args) > 0 && (args[0] == "setup-code" || args[0] == "recovery-code") {
-		return hostCode(ctx, args[0], args[1:], out, errOut, w)
-	}
-	if len(args) > 0 && args[0] == "owner-token" {
-		return ownerToken(ctx, args[1:], out, errOut, w)
-	}
-	if len(args) > 0 && args[0] == "create-organization" {
-		return createOrganization(ctx, args[1:], out, errOut, w)
+	if code, ok := hostCommand(ctx, args, out, errOut, w); ok {
+		return code
 	}
 	a, err := configure(args)
 	if err != nil {
@@ -269,6 +254,30 @@ func run(ctx, base context.Context, args []string, out, errOut io.Writer, w wiri
 		return fail(errOut, "server: stopped", err)
 	}
 	return 0
+}
+
+// hostCommand runs the command the first argument names, when it is one of the host's commands and not the server itself.
+func hostCommand(ctx context.Context, args []string, out, errOut io.Writer, w wiring) (int, bool) {
+	if len(args) == 0 {
+		return 0, false
+	}
+	switch args[0] {
+	case "contract":
+		if len(args) == 1 {
+			return printContract(out, errOut), true
+		}
+	case "migrate", "database-script":
+		return command(ctx, args[0], args[1:], out, errOut), true
+	case "storage-adopt":
+		return storageAdopt(ctx, args[1:], out, errOut, w), true
+	case "setup-code", "recovery-code":
+		return hostCode(ctx, args[0], args[1:], out, errOut, w), true
+	case "owner-token":
+		return ownerToken(ctx, args[1:], out, errOut, w), true
+	case "create-organization":
+		return createOrganization(ctx, args[1:], out, errOut, w), true
+	}
+	return 0, false
 }
 
 // serveArgs are what the command line says.
