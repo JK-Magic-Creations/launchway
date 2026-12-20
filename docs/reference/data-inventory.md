@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-93 tables and 881 columns.
+94 tables and 887 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 840 |
+| operational | 846 |
 | public | 6 |
 
 ## Tables
@@ -111,6 +111,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_pools` | operational | the pools an Organization keeps its Stations in |
 | `kernel.station_seen` | operational | when each Station of an Organization was last seen |
 | `kernel.stations` | operational | the Stations of an Organization and the public keys they sign their requests with |
+| `kernel.storage_roots` | operational | the id of the root directory one holder of one kind keeps its data on, the database half of the marker in the root |
 | `kernel.token_feed` | operational | the API tokens and holders whose tokens ended, read by every server of the cell to drop them from memory |
 | `kernel.token_use` | personal | when each API token was last used, how often in the current hour, and from where |
 | `kernel.tokens` | secret | the API tokens of an Organization, each held by a member or a service account |
@@ -901,6 +902,12 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.stations` | `joined_at` | operational | clear | - | - | - |
 | `kernel.stations` | `rotated_at` | operational | clear | - | - | - |
 | `kernel.stations` | `revoked_at` | operational | clear | - | - | - |
+| `kernel.storage_roots` | `id` | operational | clear | - | - | the id written into the marker of the root |
+| `kernel.storage_roots` | `holds` | operational | clear | - | - | what the root holds, git or a blob placement |
+| `kernel.storage_roots` | `holder` | operational | clear | - | - | the server or placement that keeps the disk |
+| `kernel.storage_roots` | `has_data` | operational | clear | - | - | data was put on the root, so it is never empty again unless an operator says so |
+| `kernel.storage_roots` | `created_at` | operational | clear | - | - | - |
+| `kernel.storage_roots` | `adopted_at` | operational | clear | - | - | when an operator last made the database and the root agree |
 | `kernel.token_feed` | `id` | operational | clear | - | - | - |
 | `kernel.token_feed` | `txn_at` | operational | clear | - | - | - |
 | `kernel.token_feed` | `txid` | operational | clear | - | - | - |
