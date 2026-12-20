@@ -1348,13 +1348,13 @@ const sampleBlock = (cols: string, x: number): Snapshot => ({
 });
 
 const browser = await launch();
-if (process.env.WEB_BASELINES === "update") {
-  // The one command that replaces the layout baselines after a change that was meant: `WEB_BASELINES=update sh scripts/web/gate.sh e2e`.
-  // It draws every page, writes web/gates/baselines/*.json and runs nothing else; the change is reviewed as a diff of those files.
+if (process.env.WEB_LAYOUTS === "update") {
+  // The one command that replaces the layouts after a change that was meant: `WEB_LAYOUTS=update sh scripts/web/gate.sh e2e`.
+  // It draws every page, writes web/gates/layouts/*.json and runs nothing else; the change is reviewed as a diff of those files.
   const found = await walkPages(browser, { update: true });
   await browser.close();
   console.log(
-    `web-e2e: the layout baselines are replaced; ${found.length} other finding(s) of the pages:\n  ${found.join("\n  ")}`,
+    `web-e2e: the layouts are replaced; ${found.length} other finding(s) of the pages:\n  ${found.join("\n  ")}`,
   );
   process.exit(0);
 }
