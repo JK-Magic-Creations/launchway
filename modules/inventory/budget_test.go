@@ -2,7 +2,6 @@ package inventory_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -11,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/inventory"
 )
@@ -159,35 +159,17 @@ func TestTheSweepQueuesAStoppedWordsJobAgainAndEndsWhenNothingIsPending(t *testi
 	}
 }
 
-// holdOpen runs fn in a unit of the module that stays open until release is closed, and reports on started when fn is done (and the
-// unit still open) and on done when the unit has ended.
-func (w *world) holdOpen(t *testing.T, fn func(ctx context.Context, u *work.Unit) error) (started chan error, release chan struct{}, done chan error) {
+// blocked says whether fn, run in a unit of its own while the caller's unit is still open, waits for a lock the caller's unit holds:
+// it is given a moment and reports that it did not finish. The wait is bounded by the context, so no second goroutine or timer is made.
+func (w *world) blocked(t *testing.T, fn func(ctx context.Context, u *work.Unit) error) (bool, error) {
 	t.Helper()
-	started, release, done = make(chan error, 1), make(chan struct{}), make(chan error, 1)
-	go func() {
-		done <- w.as(t, alice, w.a, false, func(ctx context.Context, u *work.Unit) error {
-			err := fn(ctx, u)
-			started <- err
-			if err != nil {
-				return err
-			}
-			<-release
-			return nil
-		})
-	}()
-	return started, release, done
-}
-
-// stillBlocked says whether the work that reports on done (a channel with room for its one answer) has not finished after a moment;
-// an answer it did give is put back for the caller to read.
-func stillBlocked(done chan error) bool {
-	select {
-	case err := <-done:
-		done <- err
-		return false
-	case <-time.After(700 * time.Millisecond):
-		return true
+	short, cancel := context.WithTimeout(t.Context(), 700*time.Millisecond)
+	defer cancel()
+	err := w.units.Do(actortest.User(short, alice, uuid.New()), w.a, false, fn)
+	if short.Err() != nil {
+		return true, nil
 	}
+	return false, err
 }
 
 // A rename and a batch of the words job never interleave: a rename that comes while a batch runs waits for it, and a batch that comes
@@ -204,48 +186,42 @@ func TestARenameAndABatchOfTheWordsJobDoNotInterleave(t *testing.T) {
 	first := queue.take()
 
 	// A batch has read the name and not yet committed: the rename waits for it.
-	started, release, batch := w.holdOpen(t, func(ctx context.Context, u *work.Unit) error { return w.r.RewriteWords(ctx, u, first) })
-	if err = <-started; err != nil {
+	if err = w.as(t, alice, w.a, false, func(ctx context.Context, u *work.Unit) error {
+		if rerr := w.r.RewriteWords(ctx, u, first); rerr != nil {
+			return rerr
+		}
+		waited, rerr := w.blocked(t, func(ctx context.Context, u *work.Unit) error {
+			_, uerr := w.r.UpdateProduct(ctx, u, renamed.ID, renamed.Version, inventory.ProductChange{Name: ptr("Beta Platform")})
+			return uerr
+		})
+		if rerr != nil || !waited {
+			t.Errorf("a rename went through while a batch had not committed: %v", rerr)
+		}
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
-	second := make(chan error, 1)
-	go func() {
-		_, cerr := w.changeProduct(t, w.a, renamed, inventory.ProductChange{Name: ptr("Beta Platform")})
-		second <- cerr
-	}()
-	if !stillBlocked(second) {
-		t.Error("a rename went through while a batch had not committed")
-	}
-	close(release)
-	if err = errors.Join(<-batch, <-second); err != nil {
-		t.Fatalf("the batch and the rename after it: %v", err)
-	}
-	if queue.size() != 2 { // the batch that follows the first, and the job of the second rename
-		t.Fatalf("%d jobs queued", queue.size())
+	if _, err = w.changeProduct(t, w.a, renamed, inventory.ProductChange{Name: ptr("Beta Platform")}); err != nil || queue.size() != 2 {
+		t.Fatalf("the rename after the batch: %v, %d jobs queued (the batch that follows the first, and the job of the second rename)", err, queue.size())
 	}
 	queue.take()
 	older := queue.take()
 
 	// A rename has not committed: a batch of the first rename's job waits for it, and then does nothing.
 	cur := w.mustProductBySlug(t, product.Slug)
-	started, release, rename := w.holdOpen(t, func(ctx context.Context, u *work.Unit) error {
-		_, uerr := w.r.UpdateProduct(ctx, u, cur.ID, cur.Version, inventory.ProductChange{Name: ptr("Gamma Platform")})
-		return uerr
-	})
-	if err = <-started; err != nil {
+	if err = w.as(t, alice, w.a, false, func(ctx context.Context, u *work.Unit) error {
+		if _, uerr := w.r.UpdateProduct(ctx, u, cur.ID, cur.Version, inventory.ProductChange{Name: ptr("Gamma Platform")}); uerr != nil {
+			return uerr
+		}
+		waited, berr := w.blocked(t, func(ctx context.Context, u *work.Unit) error { return w.r.RewriteWords(ctx, u, older) })
+		if berr != nil || !waited {
+			t.Errorf("a batch ran while a rename had not committed: %v", berr)
+		}
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
-	third := make(chan error, 1)
-	go func() {
-		third <- w.as(t, alice, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.r.RewriteWords(ctx, u, older) })
-	}()
-	if !stillBlocked(third) {
-		t.Error("a batch ran while a rename had not committed")
-	}
-	close(release)
-	if err = errors.Join(<-rename, <-third); err != nil {
-		t.Fatalf("the rename and the batch after it: %v", err)
-	}
+	w.runJob(t, older)
 	if got := len(w.walk(t, inventory.ProjectQuery{Q: "beta", Limit: 101})); got != 0 {
 		t.Errorf("a batch of an older rename wrote the words of the name that was replaced before it ran: %d Projects", got)
 	}
