@@ -1,6 +1,7 @@
 package eval
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"math"
@@ -76,31 +77,38 @@ func appendNumber(b []byte, f float64) []byte {
 		b = append(b, '-')
 		f = -f
 	}
+	var buf [20]byte
+	digits, n := shortestDigits(buf[:0], f)
+	return appendDecimal(b, digits, n)
+}
+
+// shortestDigits appends the shortest digits that read back as the positive number f, and says where the point goes: f is
+// 0.DIGITS x 10^n.
+func shortestDigits(dst []byte, f float64) (digits []byte, n int) {
 	var buf [32]byte
 	e := strconv.AppendFloat(buf[:0], f, 'e', -1, 64) // d.ddde+XX
-	mant, exp := e, 0
-	for i, c := range e {
-		if c == 'e' {
-			mant = e[:i]
-			sign, digits := 1, e[i+1:]
-			if digits[0] == '-' {
-				sign = -1
-			}
-			for _, d := range digits[1:] {
-				exp = exp*10 + int(d-'0')
-			}
-			exp *= sign
-			break
+	i := bytes.IndexByte(e, 'e')
+	exp, sign := 0, 1
+	for _, c := range e[i+1:] {
+		switch c {
+		case '-':
+			sign = -1
+		case '+':
+		default:
+			exp = exp*10 + int(c-'0')
 		}
 	}
-	var dg [20]byte
-	digits := dg[:0]
-	for _, c := range mant {
+	for _, c := range e[:i] {
 		if c != '.' {
-			digits = append(digits, c)
+			dst = append(dst, c)
 		}
 	}
-	k, n := len(digits), exp+1
+	return dst, sign*exp + 1
+}
+
+// appendDecimal writes digits with the point n places in, in the form appendNumber describes.
+func appendDecimal(b, digits []byte, n int) []byte {
+	k := len(digits)
 	switch {
 	case k <= n && n <= 21:
 		b = append(b, digits...)
