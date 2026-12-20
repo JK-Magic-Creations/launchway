@@ -457,14 +457,14 @@ func TestTheBackfillWritesTheProjectsThatWereThereBeforeTheGraph(t *testing.T) {
 	// The queue commits the run that ends its schedule, so the unit here does too.
 	run := func() error {
 		var stopped error
-		err := w.kernel.Do(actortest.Job(t.Context(), "projects.graph_backfill", uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error {
+		derr := w.kernel.Do(actortest.Job(t.Context(), "projects.graph_backfill", uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error {
 			if stopped = projects.BackfillJob(ctx, graphed, u); errors.Is(stopped, projects.ErrStopSchedule) {
 				return nil
 			}
 			return stopped
 		})
-		if err != nil {
-			return err
+		if derr != nil {
+			return derr
 		}
 		return stopped
 	}

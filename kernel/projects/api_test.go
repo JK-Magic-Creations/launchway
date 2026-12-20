@@ -361,6 +361,19 @@ func TestTheResourcesOfAProjectAreListedAndMovedOverTheAPI(t *testing.T) {
 	}
 	slices.SortFunc(ids, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
 	list := base + "/projects/" + home.String() + "/resources"
+	w.listPages(t, list, ids)
+	w.moveResources(t, home, folder, ids)
+	var left, right projects.ResourcePage
+	w.do("GET", list, nil).into(t, &left)
+	w.do("GET", base+"/projects/"+folder.ID.String()+"/resources", nil).into(t, &right)
+	if len(left.Items) != 2 || len(right.Items) != 1 || right.Items[0].ID != ids[0] {
+		t.Errorf("after the moves: %d here, %+v there", len(left.Items), right.Items)
+	}
+}
+
+// listPages reads the resources of the home Project in pages of two, of one kind, and with a kind or a Project that is wrong.
+func (w *apiWorld) listPages(t *testing.T, list string, ids []uuid.UUID) {
+	t.Helper()
 	var first, second projects.ResourcePage
 	w.do("GET", list+"?limit=2", nil).into(t, &first)
 	if len(first.Items) != 2 || first.NextCursor == nil || first.Items[0].Kind != "ping.thing" || first.Items[0].ID != ids[0] || first.Items[1].ID != ids[1] {
@@ -380,13 +393,6 @@ func TestTheResourcesOfAProjectAreListedAndMovedOverTheAPI(t *testing.T) {
 	}
 	if r := w.do("GET", base+"/projects/"+uuid.New().String()+"/resources", nil); r.status != 404 {
 		t.Errorf("the resources of a Project that is not there: %d %s", r.status, r.body)
-	}
-	w.moveResources(t, home, folder, ids)
-	var left, right projects.ResourcePage
-	w.do("GET", list, nil).into(t, &left)
-	w.do("GET", base+"/projects/"+folder.ID.String()+"/resources", nil).into(t, &right)
-	if len(left.Items) != 2 || len(right.Items) != 1 || right.Items[0].ID != ids[0] {
-		t.Errorf("after the moves: %d here, %+v there", len(left.Items), right.Items)
 	}
 }
 
