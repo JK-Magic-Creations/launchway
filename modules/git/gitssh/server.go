@@ -283,6 +283,31 @@ func (s *Server) Wait(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// ErrNotAccepting is a listener that is not taking connections: Serve has not begun, or Close was called.
+var ErrNotAccepting = errors.New("gitssh: the listener is not accepting connections")
+
+// ErrFull is a listener that is serving as many connections as it may (Config.MaxConns), and takes no more until one ends.
+var ErrFull = errors.New("gitssh: the listener is serving as many connections as it may")
+
+// Ready says the listener is accepting connections and has room for one more. It reads the server's own state and opens no connection,
+// so asking it as often as a readiness probe does is no sign-in attempt of anyone and counts against nobody's allowance.
+func (s *Server) Ready() error {
+	select {
+	case <-s.done:
+		return ErrNotAccepting
+	default:
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.ln == nil:
+		return ErrNotAccepting
+	case s.conns >= s.c.MaxConns:
+		return ErrFull
+	}
+	return nil
+}
+
 // Addr is the address the listener is on, or nil before Serve.
 func (s *Server) Addr() net.Addr {
 	s.mu.Lock()

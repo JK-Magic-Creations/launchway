@@ -37,6 +37,8 @@ type sshArgs struct {
 	generate bool
 	// access is what a key is checked against; serve gives it the identity part.
 	access sshAccess
+	// ready, when set, is told the SSH server once it exists, for the readiness check.
+	ready *sshReadiness
 }
 
 func (a *sshArgs) register(fs *flag.FlagSet) {
@@ -177,6 +179,7 @@ func startSSH(base context.Context, log *slog.Logger, clk clock.Clock, a sshArgs
 	}
 	life, end := context.WithCancel(base)
 	task := spawn.Go(life, "git ssh listener", func(ctx context.Context) error { return server.Serve(ctx, ln) })
+	a.ready.set(server)
 	log.LogAttrs(life, slog.LevelInfo, "Git over SSH listens", slog.String("address", ln.Addr().String()), slog.Any("host_keys", gitssh.Fingerprints(signers)))
 	return func(ctx context.Context) error {
 		// The listener stops taking connections and the ones running finish, until ctx ends; what is left is then cut.
