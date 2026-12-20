@@ -544,7 +544,7 @@ func TestTheMirrorOperationsAnswerAsTheContractSays(t *testing.T) {
 	made := w.call(t, "POST", "/repositories/payments/mirrors", body, "Idempotency-Key", key())
 	expect(t, "make a mirror", made, 201, "state", "due", "enabled", "true", "pool", pool, "url", "https://github.com/example/payments.git")
 	id := fmt.Sprint(made.body["id"])
-	if cred := object(t, made.body["credential"]); cred["key"] != "mirrors/github" || cred["store"] != "vault" {
+	if cred := object(t, made.body["credential_ref"]); cred["key"] != "mirrors/github" || cred["store"] != "vault" {
 		t.Errorf("the credential reference: %v", cred)
 	}
 	expect(t, "a password in the address", w.call(t, "POST", "/repositories/payments/mirrors",
