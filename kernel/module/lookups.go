@@ -30,9 +30,9 @@ type Found struct {
 	// DefaultBranch is the thing's default branch, for a repository; Address is the address a client reads it from, without a trailing
 	// ".git", as the server itself writes it; both are empty for a kind of thing that has none.
 	DefaultBranch, Address string
-	// ProtectedRefs are, for a repository, the patterns of full ref names (see kernel/refs) that a rule protects: a rule of the repository or of
+	// ProtectedRefs are, for a repository, the patterns of full ref names (the form is stated in the Git design, docs/architecture/git/transport.md) that a rule protects: a rule of the repository or of
 	// its Organization that forbids a direct push, a deletion or a forced update of them. A ref is protected when one of these patterns
-	// covers it (refs.Match); the list is empty for a kind of thing that has none, and for a repository no rule protects.
+	// covers it (whole-name matching, `*` within one part and `**` across parts); the list is empty for a kind of thing that has none, and for a repository no rule protects.
 	ProtectedRefs []string
 }
 

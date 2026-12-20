@@ -259,7 +259,7 @@ func (h *Hosting) deleteOrgRule(ctx context.Context, c *api.OrgCall, _ api.None)
 	return h.deleteRule(ctx, c, false)
 }
 
-// madeBy is the id of who made a rule as the API says it, or nothing for a rule a migration made.
+// madeBy is the id of who made a rule as the API says it, or nothing for a rule the system made.
 func madeBy(id uuid.UUID) string {
 	if id == uuid.Nil {
 		return ""

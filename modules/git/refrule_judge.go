@@ -56,25 +56,32 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 
 func isZeroObject(id string) bool { return id != "" && strings.Trim(id, "0") == "" }
 
-var refusedWords = map[string]string{
-	refrule.KindDelete: "it may not be deleted",
-	refrule.KindForce:  "it may not be forced",
-	refrule.KindDirect: "it may not be pushed to directly",
-	refrule.KindCreate: "it may not be made",
+// refusedWords is what a refusal says of a kind of change, in plain words.
+func refusedWords(kind string) string {
+	switch kind {
+	case refrule.KindDelete:
+		return "it may not be deleted"
+	case refrule.KindForce:
+		return "it may not be forced"
+	case refrule.KindDirect:
+		return "it may not be pushed to directly"
+	default:
+		return "it may not be made"
+	}
 }
 
 func refusalLine(ref string, uses []refrule.Use) string {
 	parts := make([]string, 0, len(uses))
 	for _, use := range uses {
 		if use.Scope == refrule.ScopeDefault {
-			parts = append(parts, fmt.Sprintf("%s (no rule covers this tag, and a tag is not moved or removed unless a rule says it may be)", refusedWords[use.Kind]))
+			parts = append(parts, fmt.Sprintf("%s (no rule covers this tag, and a tag is not moved or removed unless a rule says it may be)", refusedWords(use.Kind)))
 			continue
 		}
 		place := "this repository"
 		if use.Scope == refrule.ScopeOrganization {
 			place = "the Organization"
 		}
-		parts = append(parts, fmt.Sprintf("%s (the rule %q of %s)", refusedWords[use.Kind], use.Pattern, place))
+		parts = append(parts, fmt.Sprintf("%s (the rule %q of %s)", refusedWords(use.Kind), use.Pattern, place))
 	}
 	return fmt.Sprintf("  %s: %s", sanitize(ref), strings.Join(parts, "; "))
 }

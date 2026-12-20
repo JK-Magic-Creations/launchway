@@ -11,7 +11,6 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/refs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
@@ -59,7 +58,7 @@ type RefRule struct {
 	// Default says the rule was made with the repository, for its default branch, and not by a person.
 	Default   bool
 	CreatedAt time.Time
-	// MadeBy is who made the rule, by the id of the person, service account or token that acted; all zeros for a rule a migration made.
+	// MadeBy is who made the rule, by the id of the person, service account or token that acted; all zeros for a rule the system made.
 	MadeBy uuid.UUID
 }
 
@@ -104,7 +103,7 @@ func (r RefRule) judged() refrule.Rule {
 }
 
 func validRefRule(in RefRuleSettings) (RefRuleSettings, error) {
-	if refs.ValidPattern(in.Pattern) != nil {
+	if refrule.ValidPattern(in.Pattern) != nil {
 		return in, refuse(ErrInvalid, patternWords)
 	}
 	if in.RequireLinearHistory || in.RequireSignedCommits {
@@ -260,7 +259,7 @@ type RefRuleView struct {
 
 // EffectiveRefRules says which rules cover the ref of a repository, and whether it is protected.
 func (h *Hosting) EffectiveRefRules(ctx context.Context, u *work.Unit, repo uuid.UUID, ref string) (RefRuleView, error) {
-	if refs.ValidRef(ref) != nil {
+	if refrule.ValidRef(ref) != nil {
 		return RefRuleView{}, refuse(ErrInvalid, refWords)
 	}
 	all, err := h.refRulesOf(ctx, u, repo)
@@ -270,7 +269,7 @@ func (h *Hosting) EffectiveRefRules(ctx context.Context, u *work.Unit, repo uuid
 	view := RefRuleView{Ref: ref, Rules: []RefRule{}}
 	judged := make([]refrule.Rule, 0, len(all))
 	for _, r := range all {
-		if refs.Match(r.Pattern, ref) {
+		if refrule.Match(r.Pattern, ref) {
 			view.Rules = append(view.Rules, r)
 		}
 		judged = append(judged, r.judged())
@@ -292,7 +291,7 @@ func (h *Hosting) defaultRefRule(ctx context.Context, u *work.Unit, q *gitdb.Que
 
 // isPlainPattern says whether the pattern made of a default branch's name is one that covers that branch alone.
 func isPlainPattern(pattern, branch string) bool {
-	return refs.ValidPattern(pattern) == nil && !containsPatternSyntax(branch)
+	return refrule.ValidPattern(pattern) == nil && !containsPatternSyntax(branch)
 }
 
 func containsPatternSyntax(s string) bool {

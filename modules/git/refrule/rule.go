@@ -5,8 +5,6 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-
-	"github.com/jk-magic-creations/launchway-kernel/kernel/refs"
 )
 
 // The two places a rule can come from.
@@ -97,7 +95,7 @@ func (v Verdict) Allowed() bool { return len(v.Refused) == 0 }
 func Covering(rules []Rule, ref string) []Rule {
 	var out []Rule
 	for _, r := range rules {
-		if refs.Match(r.Pattern, ref) {
+		if Match(r.Pattern, ref) {
 			out = append(out, r)
 		}
 	}

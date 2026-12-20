@@ -1,4 +1,4 @@
-package refs
+package refrule
 
 import (
 	"errors"

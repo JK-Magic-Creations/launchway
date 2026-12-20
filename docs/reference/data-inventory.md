@@ -262,7 +262,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.ref_rules` | `bypass_reason` | operational | clear | - | - | why those may bypass the rule, shown with every use |
 | `git.ref_rules` | `is_default` | operational | clear | - | - | made with the repository for its default branch, not by a person |
 | `git.ref_rules` | `created_at` | operational | clear | - | - | - |
-| `git.ref_rules` | `made_by` | operational | clear | - | - | who made the rule, by id of the person, service account or token that acted, all zeros for a rule the migration made |
+| `git.ref_rules` | `made_by` | operational | clear | - | - | who made the rule, by id of the person, service account or token that acted |
 | `git.repositories` | `org_id` | operational | clear | - | - | - |
 | `git.repositories` | `id` | operational | clear | - | - | - |
 | `git.repositories` | `name` | operational | clear | - | - | an address, like the slug of an Organization: the last segment of the clone address, letters, digits, dot, dash and underscore |

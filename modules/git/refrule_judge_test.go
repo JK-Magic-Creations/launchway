@@ -17,10 +17,10 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/refs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/refrule"
 )
 
 // judgeWorld is a repository, and the units to hold pushes to its rules in the name of a person.
@@ -256,7 +256,7 @@ func TestTheRecordOfAPushCarriesTheBypassesOfItsRefs(t *testing.T) {
 }
 
 // The lookup of a repository says which patterns of refs are protected in it, so a module that must treat a protected ref apart (a pipeline
-// that gives secrets only to one) matches them with kernel/refs, the meaning the rules themselves use. A rule that forbids nothing protects
+// that gives secrets only to one) matches them with the same pattern meaning the rules themselves use. A rule that forbids nothing protects
 // nothing, and the Organization's rules are included.
 func TestTheLookupOfARepositoryNamesTheProtectedPatternsOfItsRefs(t *testing.T) {
 	w := newJudgeWorld(t)
@@ -281,7 +281,7 @@ func TestTheLookupOfARepositoryNamesTheProtectedPatternsOfItsRefs(t *testing.T) 
 		ref  string
 		want bool
 	}{{"refs/heads/release/1", true}, {"refs/heads/trunk", true}, {"refs/tags/v1", true}, {"refs/heads/open/x", false}, {"refs/heads/releases/1", false}} {
-		if protected := slices.ContainsFunc(found.ProtectedRefs, func(p string) bool { return refs.Match(p, c.ref) }); protected != c.want {
+		if protected := slices.ContainsFunc(found.ProtectedRefs, func(p string) bool { return refrule.Match(p, c.ref) }); protected != c.want {
 			t.Errorf("%s protected: %v, want %v", c.ref, protected, c.want)
 		}
 	}

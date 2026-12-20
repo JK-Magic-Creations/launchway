@@ -24,23 +24,15 @@ CREATE TABLE git.ref_rules (
         ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT ref_rules_pattern_check CHECK (length(pattern) BETWEEN 6 AND 200 AND pattern LIKE 'refs/%'),
     CONSTRAINT ref_rules_bypass_reason_check CHECK (length(bypass_reason) <= 200),
-    CONSTRAINT ref_rules_bypass_check CHECK (bypass_ids = '{}' OR bypass_reason <> ''),
-    CONSTRAINT ref_rules_people_check CHECK (array_length(creator_ids, 1) IS NULL OR array_length(creator_ids, 1) <= 50),
-    CONSTRAINT ref_rules_bypassers_check CHECK (array_length(bypass_ids, 1) IS NULL OR array_length(bypass_ids, 1) <= 50)
+    CONSTRAINT ref_rules_bypass_check CHECK (bypass_ids = '{}' OR bypass_reason <> '')
 );
 
 -- One rule for a pattern in a repository, and one in the Organization; the lists read these indexes in the order of the patterns.
 CREATE UNIQUE INDEX ref_rules_org_id_repository_id_pattern_key ON git.ref_rules (org_id, repository_id, pattern) WHERE repository_id IS NOT NULL;
 CREATE UNIQUE INDEX ref_rules_org_id_pattern_key ON git.ref_rules (org_id, pattern) WHERE repository_id IS NULL;
 
--- Every repository that is live now gets the rule of its default branch, in this migration: before the table is under the wall, which
--- refuses a statement that is not the module's own. A default branch that is not a plain name (it holds a character a pattern gives a
--- meaning to) is left out, and the storage's own floor, which refuses the deletion and the forced update of the default branch whatever
--- the rules say, still holds for it.
-INSERT INTO git.ref_rules (org_id, id, repository_id, pattern, allow_delete, allow_force, is_default, made_by)
-SELECT r.org_id, gen_random_uuid(), r.id, 'refs/heads/' || r.default_branch, false, false, true, '00000000-0000-0000-0000-000000000000'
-FROM git.repositories r
-WHERE r.state = 'live' AND r.default_branch !~ '[*?\[\]~^:{}\\ ]';
+-- A repository made before this migration has no rule of its default branch: the storage's own floor refuses the deletion and the forced
+-- update of the default branch whatever the rules say, and a person may make the rule. A repository made after gets it when it is made.
 
 SELECT kernel.wall('git.ref_rules');
 
@@ -58,4 +50,4 @@ COMMENT ON COLUMN git.ref_rules.bypass_ids IS 'class=operational; note=who may d
 COMMENT ON COLUMN git.ref_rules.bypass_reason IS 'class=operational; note=why those may bypass the rule, shown with every use';
 COMMENT ON COLUMN git.ref_rules.is_default IS 'class=operational; note=made with the repository for its default branch, not by a person';
 COMMENT ON COLUMN git.ref_rules.created_at IS 'class=operational';
-COMMENT ON COLUMN git.ref_rules.made_by IS 'class=operational; note=who made the rule, by id of the person, service account or token that acted, all zeros for a rule the migration made';
+COMMENT ON COLUMN git.ref_rules.made_by IS 'class=operational; note=who made the rule, by id of the person, service account or token that acted';

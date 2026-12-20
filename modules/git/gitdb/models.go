@@ -116,7 +116,7 @@ type GitRefRule struct {
 	IsDefault bool
 	// class=operational
 	CreatedAt time.Time
-	// class=operational; note=who made the rule, by id of the person, service account or token that acted, all zeros for a rule the migration made
+	// class=operational; note=who made the rule, by id of the person, service account or token that acted
 	MadeBy uuid.UUID
 }
 
