@@ -65,7 +65,7 @@ type ProductChange struct {
 
 func productOf(r inventorydb.InventoryProduct) Product {
 	return Product{Identifiers: []Identifier{}, Fields: []FieldValue{}, ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, Owner: idOf(r.OwnerID), Importance: text(r.Importance), Source: r.Source,
-		Archived: r.IsArchived, WordsPending: r.WordsPending, Version: r.Version, CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC()}
+		Archived: r.IsArchived, WordsPending: r.HasWordsPending, Version: r.Version, CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC()}
 }
 
 // CreateProduct makes a Product of the unit's Organization and records it.
