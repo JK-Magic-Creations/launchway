@@ -50,10 +50,12 @@ func TestAGitCAFileIsGivenToBothGitClientsAndMustBeTheOwnersAlone(t *testing.T) 
 		t.Fatalf("with no file: %v %q %q", err, ff.caFile, mf.caFile)
 	}
 	open := filepath.Join(dir, "ca.pem")
-	if err := os.WriteFile(open, []byte("not a certificate"), 0o644); err != nil {
+	if err := os.WriteFile(open, []byte("not a certificate"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(open, 0o644); err != nil {
+	loose := os.FileMode(0o600)
+	loose |= loose >> 3 // the group may read and write it too
+	if err := os.Chmod(open, loose); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.gitTrust(open, &ff, &mf); !errors.Is(err, git.ErrCAFile) || ff.caFile != "" || mf.caFile != "" {
