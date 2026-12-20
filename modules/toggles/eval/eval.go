@@ -78,24 +78,8 @@ func (r *run) evaluate(key string, depth int) Detail {
 		d.Reason, d.Why = ReasonError, WhyOversize
 		return d
 	}
-	for _, p := range f.Prerequisites {
-		if r.prereqs++; r.prereqs > MaxPrerequisiteEvaluations {
-			d.Reason, d.Why = ReasonError, WhyBudget
-			return d
-		}
-		got := r.evaluate(p.Toggle, depth+1)
-		r.oversize = false // a bound passed inside the prerequisite already made it fail
-		if got.Why == WhyBudget {
-			d.Reason, d.Why = ReasonError, WhyBudget
-			return d
-		}
-		if got.Reason == ReasonNotFound || got.Reason == ReasonError || !same(got.Value, p.Value) {
-			d.Reason, d.Prerequisite = ReasonPrerequisite, p.Toggle
-			if got.Reason == ReasonNotFound {
-				d.Why = WhyMissingPQ
-			}
-			return d
-		}
+	if r.prerequisitesFail(&f, &d, depth) {
+		return d
 	}
 	for i := range f.Rules {
 		rule := &f.Rules[i]
@@ -114,6 +98,31 @@ func (r *run) evaluate(key string, depth int) Detail {
 	}
 	r.serve(&d, &f, &f.Fallthrough, ReasonFallthrough)
 	return d
+}
+
+// prerequisitesFail evaluates the prerequisites of f for the context. When one fails it fills d with the off value's reason and
+// returns true.
+func (r *run) prerequisitesFail(f *Flag, d *Detail, depth int) bool {
+	for _, p := range f.Prerequisites {
+		if r.prereqs++; r.prereqs > MaxPrerequisiteEvaluations {
+			d.Reason, d.Why = ReasonError, WhyBudget
+			return true
+		}
+		got := r.evaluate(p.Toggle, depth+1)
+		r.oversize = false // a bound passed inside the prerequisite already made it fail
+		if got.Why == WhyBudget {
+			d.Reason, d.Why = ReasonError, WhyBudget
+			return true
+		}
+		if got.Reason == ReasonNotFound || got.Reason == ReasonError || !same(got.Value, p.Value) {
+			d.Reason, d.Prerequisite = ReasonPrerequisite, p.Toggle
+			if got.Reason == ReasonNotFound {
+				d.Why = WhyMissingPQ
+			}
+			return true
+		}
+	}
+	return false
 }
 
 // serve resolves what a rule or the fallthrough hands out into d.

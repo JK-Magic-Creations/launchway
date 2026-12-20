@@ -8,6 +8,11 @@ import (
 	"testing"
 )
 
+func isBool(v any, want bool) bool {
+	b, ok := v.(bool)
+	return ok && b == want
+}
+
 // one builds a ruleset with a single boolean toggle "t" that serves true when the clauses match and false otherwise.
 func one(segments map[string]Segment, clauses ...Clause) *Ruleset {
 	return &Ruleset{Schema: SchemaVersion, Environment: "production", Segments: segments, Toggles: map[string]Flag{"t": {
@@ -18,7 +23,7 @@ func one(segments map[string]Segment, clauses ...Clause) *Ruleset {
 
 func matches(rs *Ruleset, ctx Context) bool {
 	r := Evaluate(rs, "t", ctx)
-	return r.Value == true && r.Reason == ReasonRule && r.RuleID == "r1"
+	return isBool(r.Value, true) && r.Reason == ReasonRule && r.RuleID == "r1"
 }
 
 type opCase struct {
@@ -28,10 +33,24 @@ type opCase struct {
 	want   bool
 }
 
+func opClause(op string, vals ...any) Clause { return Clause{Attribute: "a", Op: op, Values: vals} }
+
+func negated(cl Clause) Clause { cl.Negate = true; return cl }
+
 func TestEveryOperator(t *testing.T) {
-	c := func(op string, vals ...any) Clause { return Clause{Attribute: "a", Op: op, Values: vals} }
-	neg := func(cl Clause) Clause { cl.Negate = true; return cl }
-	cases := []opCase{
+	cases := append(textOperatorCases(), versionAndListCases()...)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := matches(one(nil, tc.clause), tc.ctx); got != tc.want {
+				t.Fatalf("matched = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func textOperatorCases() []opCase {
+	c := opClause
+	return []opCase{
 		{"equals text", c(OpEquals, "x"), Context{"a": "x"}, true},
 		{"equals other text", c(OpEquals, "x"), Context{"a": "y"}, false},
 		{"equals uses the first value only", c(OpEquals, "x", "y"), Context{"a": "y"}, false},
@@ -67,6 +86,12 @@ func TestEveryOperator(t *testing.T) {
 		{"number on text is false", c(OpNumberGt, 3.0), Context{"a": "9"}, false},
 		{"number against text is false", c(OpNumberGt, "3"), Context{"a": 9}, false},
 		{"number with no value is false", c(OpNumberGt), Context{"a": 9}, false},
+	}
+}
+
+func versionAndListCases() []opCase {
+	c, neg := opClause, negated
+	return []opCase{
 		{"semver_eq", c(OpSemverEq, "1.2.3"), Context{"a": "v1.2.3"}, true},
 		{"semver_eq no", c(OpSemverEq, "1.2.3"), Context{"a": "1.2.4"}, false},
 		{"semver_lt", c(OpSemverLt, "1.10.0"), Context{"a": "1.9.9"}, true},
@@ -94,13 +119,6 @@ func TestEveryOperator(t *testing.T) {
 		{"list: numbers", c(OpNumberGt, 5.0), Context{"a": []any{1, 9}}, true},
 		{"list: negated, none matches, is true", neg(c(OpEquals, "z")), Context{"a": []any{"a"}}, true},
 		{"list: elements of an unknown type are skipped", c(OpEquals, "a"), Context{"a": []any{map[string]any{}, "a"}}, true},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := matches(one(nil, tc.clause), tc.ctx); got != tc.want {
-				t.Fatalf("matched = %v, want %v", got, tc.want)
-			}
-		})
 	}
 }
 
@@ -152,7 +170,7 @@ func TestOffNotFoundAndFallthrough(t *testing.T) {
 	if r := Evaluate(nil, "t", nil); r.Reason != ReasonNotFound {
 		t.Errorf("no ruleset: %+v", r)
 	}
-	if r := Evaluate(rs, "t", nil); r.Reason != ReasonFallthrough || r.Value != false || r.RuleID != "" {
+	if r := Evaluate(rs, "t", nil); r.Reason != ReasonFallthrough || !isBool(r.Value, false) || r.RuleID != "" {
 		t.Errorf("fallthrough: %+v", r)
 	}
 	f := rs.Toggles["t"]
@@ -221,11 +239,11 @@ func prereqRuleset(on bool, offValue any) *Ruleset {
 }
 
 func TestPrerequisites(t *testing.T) {
-	if r := Evaluate(prereqRuleset(true, false), "child", nil); r.Reason != ReasonFallthrough || r.Value != true {
+	if r := Evaluate(prereqRuleset(true, false), "child", nil); r.Reason != ReasonFallthrough || !isBool(r.Value, true) {
 		t.Errorf("met: %+v", r)
 	}
 	d := Explain(prereqRuleset(false, false), "child", nil)
-	if d.Reason != ReasonPrerequisite || d.Value != false || d.Prerequisite != "parent" || d.Why != "" {
+	if d.Reason != ReasonPrerequisite || !isBool(d.Value, false) || d.Prerequisite != "parent" || d.Why != "" {
 		t.Errorf("parent off: %+v", d)
 	}
 	rs := prereqRuleset(true, false)
@@ -269,7 +287,7 @@ func TestPrerequisiteFanOutIsBounded(t *testing.T) {
 	}
 	rs.Toggles["l8"] = Flag{Key: "l8", Type: Boolean, Salt: "l8", State: State{On: true, OffValue: false, Fallthrough: Serve{Value: true}}}
 	d := Explain(rs, "l0", nil)
-	if d.Value != false || d.Reason != ReasonError || d.Why != WhyBudget {
+	if !isBool(d.Value, false) || d.Reason != ReasonError || d.Why != WhyBudget {
 		t.Fatalf("fan-out: %+v", d)
 	}
 }
@@ -284,7 +302,7 @@ func TestAChainPastTheDepthIsAnError(t *testing.T) {
 		}
 		rs.Toggles[k] = Flag{Key: k, Type: Boolean, Salt: k, State: st}
 	}
-	if d := Explain(rs, "c0", nil); d.Reason != ReasonPrerequisite || d.Value != false {
+	if d := Explain(rs, "c0", nil); d.Reason != ReasonPrerequisite || !isBool(d.Value, false) {
 		t.Errorf("deep chain: %+v", d)
 	}
 	if d := Explain(rs, "c2", nil); d.Reason != ReasonFallthrough {
@@ -333,7 +351,7 @@ func TestEvaluationBoundsOnUncheckedData(t *testing.T) {
 	for name, rs := range cases {
 		t.Run(name, func(t *testing.T) {
 			d := Explain(rs, "t", Context{"key": "k0", "a": "v0"})
-			if d.Reason != ReasonError || d.Value != false || d.Why != WhyOversize {
+			if d.Reason != ReasonError || !isBool(d.Value, false) || d.Why != WhyOversize {
 				t.Fatalf("got %+v", d)
 			}
 		})
@@ -387,7 +405,7 @@ func TestARolloutByAnotherAttribute(t *testing.T) {
 	if d.Bucket != Bucket("f", "acme") {
 		t.Errorf("bucket %d, want %d", d.Bucket, Bucket("f", "acme"))
 	}
-	if d := Explain(rs, "f", Context{"key": "ignored"}); d.Reason != ReasonNoBucketKey || d.Value != false {
+	if d := Explain(rs, "f", Context{"key": "ignored"}); d.Reason != ReasonNoBucketKey || !isBool(d.Value, false) {
 		t.Errorf("no account: %+v", d)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -139,8 +140,12 @@ func checkState(t ValueType, s *State, assignIDs bool) error {
 			return fmt.Errorf("prerequisite %d (%s) needs the value it must serve", i+1, p.Toggle)
 		}
 	}
-	seen := make(map[string]bool, len(s.Rules))
-	for _, r := range s.Rules {
+	return checkRules(t, s.Rules, assignIDs)
+}
+
+func checkRules(t ValueType, rules []Rule, assignIDs bool) error {
+	seen := make(map[string]bool, len(rules))
+	for _, r := range rules {
 		if r.ID != "" {
 			if seen[r.ID] {
 				return fmt.Errorf("two rules have the id %q", clip(r.ID))
@@ -149,13 +154,13 @@ func checkState(t ValueType, s *State, assignIDs bool) error {
 		}
 	}
 	n := 0
-	for i := range s.Rules {
-		r := &s.Rules[i]
+	for i := range rules {
+		r := &rules[i]
 		id := r.ID
 		if id == "" {
 			for {
 				n++
-				if cand := fmt.Sprintf("r%d", n); !seen[cand] {
+				if cand := "r" + strconv.Itoa(n); !seen[cand] {
 					id, seen[cand] = cand, true
 					break
 				}
@@ -164,18 +169,25 @@ func checkState(t ValueType, s *State, assignIDs bool) error {
 				r.ID = id
 			}
 		}
-		if len(id) > 40 || strings.ContainsAny(id, " \t\n") {
-			return fmt.Errorf("rule %d: an id is at most 40 characters with no spaces", i+1)
+		if err := checkRule(t, r, id, i); err != nil {
+			return err
 		}
-		if len(r.Description) > MaxDescriptionBytes {
-			return fmt.Errorf("rule %s: a description is at most %d bytes", id, MaxDescriptionBytes)
-		}
-		if err := checkClauses(r.Clauses); err != nil {
-			return fmt.Errorf("rule %s: %w", id, err)
-		}
-		if err := checkServe(t, r.Serve); err != nil {
-			return fmt.Errorf("rule %s: %w", id, err)
-		}
+	}
+	return nil
+}
+
+func checkRule(t ValueType, r *Rule, id string, i int) error {
+	if len(id) > 40 || strings.ContainsAny(id, " \t\n") {
+		return fmt.Errorf("rule %d: an id is at most 40 characters with no spaces", i+1)
+	}
+	if len(r.Description) > MaxDescriptionBytes {
+		return fmt.Errorf("rule %s: a description is at most %d bytes", id, MaxDescriptionBytes)
+	}
+	if err := checkClauses(r.Clauses); err != nil {
+		return fmt.Errorf("rule %s: %w", id, err)
+	}
+	if err := checkServe(t, r.Serve); err != nil {
+		return fmt.Errorf("rule %s: %w", id, err)
 	}
 	return nil
 }

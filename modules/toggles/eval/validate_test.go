@@ -71,36 +71,49 @@ func TestValidationRefusesWhatCannotWork(t *testing.T) {
 	}
 }
 
+func manyValues(n int) []any {
+	v := make([]any, n)
+	for i := range v {
+		v[i] = "x"
+	}
+	return v
+}
+
+func manyRules(n int) []Rule {
+	r := make([]Rule, n)
+	for i := range r {
+		r[i] = Rule{Serve: Serve{Value: true}}
+	}
+	return r
+}
+
+func manyClauses(n int) []Clause {
+	c := make([]Clause, n)
+	for i := range c {
+		c[i] = Clause{Attribute: "a", Op: OpExists}
+	}
+	return c
+}
+
+func manyShares(n int) Serve {
+	s := make([]Share, n)
+	for i := range s {
+		s[i] = Share{Value: true, Weight: BucketCount / n}
+	}
+	return Serve{Rollout: &Rollout{Buckets: s}}
+}
+
+func manyPrerequisites(n int) []Prerequisite {
+	p := make([]Prerequisite, n)
+	for i := range p {
+		p[i] = Prerequisite{Toggle: "k" + strconv.Itoa(i), Value: true}
+	}
+	return p
+}
+
 func TestEachBoundIsRefusedWithAClearError(t *testing.T) {
 	long := strings.Repeat("a", MaxStringBytes+1)
-	many := func(n int) []any {
-		v := make([]any, n)
-		for i := range v {
-			v[i] = "x"
-		}
-		return v
-	}
-	rules := func(n int) []Rule {
-		r := make([]Rule, n)
-		for i := range r {
-			r[i] = Rule{Serve: Serve{Value: true}}
-		}
-		return r
-	}
-	clauses := func(n int) []Clause {
-		c := make([]Clause, n)
-		for i := range c {
-			c[i] = Clause{Attribute: "a", Op: OpExists}
-		}
-		return c
-	}
-	shares := func(n int) Serve {
-		s := make([]Share, n)
-		for i := range s {
-			s[i] = Share{Value: true, Weight: BucketCount / n}
-		}
-		return Serve{Rollout: &Rollout{Buckets: s}}
-	}
+	many, rules, clauses, shares := manyValues, manyRules, manyClauses, manyShares
 	bigJSON := map[string]any{"x": strings.Repeat("a", MaxJSONBytes)}
 	cases := []struct {
 		name      string
@@ -117,13 +130,7 @@ func TestEachBoundIsRefusedWithAClearError(t *testing.T) {
 		{"values past the limit", Boolean, State{OffValue: false, Fallthrough: Serve{Value: true}, Rules: []Rule{rule(Clause{Attribute: "a", Op: OpIn, Values: many(MaxValues + 1)})}}, "at most 200 values", false},
 		{"shares at the limit", Boolean, State{OffValue: false, Fallthrough: shares(MaxBuckets)}, "", true},
 		{"shares past the limit", Boolean, State{OffValue: false, Fallthrough: shares(MaxBuckets + 1)}, "1 to 20 shares", false},
-		{"prerequisites past the limit", Boolean, State{OffValue: false, Fallthrough: Serve{Value: true}, Prerequisites: func() []Prerequisite {
-			p := make([]Prerequisite, MaxPrereqs+1)
-			for i := range p {
-				p[i] = Prerequisite{Toggle: "k" + strconv.Itoa(i), Value: true}
-			}
-			return p
-		}()}, "at most 10 prerequisites", false},
+		{"prerequisites past the limit", Boolean, State{OffValue: false, Fallthrough: Serve{Value: true}, Prerequisites: manyPrerequisites(MaxPrereqs + 1)}, "at most 10 prerequisites", false},
 		{"a string value past the limit", String, State{OffValue: "x", Fallthrough: Serve{Value: long}}, "at most 4096 bytes", false},
 		{"a string value at the limit", String, State{OffValue: strings.Repeat("a", MaxStringBytes), Fallthrough: Serve{Value: "x"}}, "", true},
 		{"a clause text past the limit", Boolean, State{OffValue: false, Fallthrough: Serve{Value: true}, Rules: []Rule{rule(Clause{Attribute: "a", Op: OpEquals, Values: []any{long}})}}, "at most 4096 bytes", false},

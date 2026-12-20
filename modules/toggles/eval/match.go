@@ -66,7 +66,10 @@ func (r *run) clauseTrue(c *Clause, depth int) (ok, known bool) {
 	}
 	if c.Op == OpInSegment {
 		for _, v := range c.Values {
-			name, _ := v.(string)
+			name, isName := v.(string)
+			if !isName {
+				continue
+			}
 			if seg, found := r.rs.Segments[name]; found && r.inSegment(&seg, depth) {
 				return true, true
 			}
@@ -77,7 +80,21 @@ func (r *run) clauseTrue(c *Clause, depth int) (ok, known bool) {
 	if !present || have == nil {
 		return false, true
 	}
-	// A list attribute matches when any element does.
+	if known, handled := matchList(c, have); handled {
+		return known, true
+	}
+	s := scalarOf(have)
+	if s.k == kNone {
+		return false, false
+	}
+	if c.Op == OpExists {
+		return true, true
+	}
+	return matchOne(c.Op, s, c.Values), true
+}
+
+// matchList handles a list attribute, which matches when any element does; handled is false when have is not a list.
+func matchList(c *Clause, have any) (ok, handled bool) {
 	switch list := have.(type) {
 	case []any:
 		if c.Op == OpExists {
@@ -106,14 +123,7 @@ func (r *run) clauseTrue(c *Clause, depth int) (ok, known bool) {
 		}
 		return false, true
 	}
-	s := scalarOf(have)
-	if s.k == kNone {
-		return false, false
-	}
-	if c.Op == OpExists {
-		return true, true
-	}
-	return matchOne(c.Op, s, c.Values), true
+	return false, false
 }
 
 func matchOne(op string, have scalar, values []any) bool {

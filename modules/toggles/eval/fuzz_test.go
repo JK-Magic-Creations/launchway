@@ -14,8 +14,14 @@ var knownReasons = map[string]bool{ReasonNotFound: true, ReasonOff: true, Reason
 // go test ./modules/toggles/eval -run '^$' -fuzz '^FuzzEvaluate$'.
 func FuzzEvaluate(f *testing.F) {
 	for _, c := range loadVectors(f).Cases {
-		rs, _ := json.Marshal(c.Ruleset)
-		ctx, _ := json.Marshal(c.Context)
+		rs, err := json.Marshal(c.Ruleset)
+		if err != nil {
+			f.Fatal(err)
+		}
+		ctx, err := json.Marshal(c.Context)
+		if err != nil {
+			f.Fatal(err)
+		}
 		f.Add(rs, ctx, c.Toggle)
 	}
 	f.Add([]byte(`{"toggles":{"t":{"on":true,"fallthrough":{"rollout":{"buckets":[]}}}}}`), []byte(`{"key":[1,{"a":2}]}`), "t")

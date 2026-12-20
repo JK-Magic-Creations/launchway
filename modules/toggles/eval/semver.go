@@ -16,11 +16,8 @@ func CompareSemver(a, b string) (cmp int, ok bool) {
 		return 0, false
 	}
 	for i := range x.n {
-		if x.n[i] != y.n[i] {
-			if x.n[i] < y.n[i] {
-				return -1, true
-			}
-			return 1, true
+		if c := cmpOrdered(x.n[i], y.n[i]); c != 0 {
+			return c, true
 		}
 	}
 	switch {
@@ -31,39 +28,51 @@ func CompareSemver(a, b string) (cmp int, ok bool) {
 	case y.pre == "":
 		return -1, true
 	}
-	p, q := x.pre, y.pre
+	return comparePre(x.pre, y.pre), true
+}
+
+// comparePre orders two non-empty pre-release texts, part by part.
+func comparePre(p, q string) int {
 	for p != "" && q != "" {
 		var pi, qi string
 		pi, p = nextPart(p)
 		qi, q = nextPart(q)
-		pn, pnum := parseUint(pi)
-		qn, qnum := parseUint(qi)
-		switch {
-		case pnum && qnum:
-			if pn != qn {
-				if pn < qn {
-					return -1, true
-				}
-				return 1, true
-			}
-		case pnum:
-			return -1, true
-		case qnum:
-			return 1, true
-		case pi != qi:
-			if pi < qi {
-				return -1, true
-			}
-			return 1, true
+		if c := comparePart(pi, qi); c != 0 {
+			return c
 		}
 	}
 	switch {
 	case p == "" && q != "":
-		return -1, true
+		return -1
 	case p != "" && q == "":
-		return 1, true
+		return 1
 	}
-	return 0, true
+	return 0
+}
+
+// comparePart orders two parts: numbers by value, before words, words by text.
+func comparePart(pi, qi string) int {
+	pn, pnum := parseUint(pi)
+	qn, qnum := parseUint(qi)
+	switch {
+	case pnum && qnum:
+		return cmpOrdered(pn, qn)
+	case pnum:
+		return -1
+	case qnum:
+		return 1
+	}
+	return cmpOrdered(pi, qi)
+}
+
+func cmpOrdered[T uint64 | string](a, b T) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	}
+	return 0
 }
 
 // nextPart splits a pre-release at its first dot.

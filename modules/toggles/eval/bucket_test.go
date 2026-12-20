@@ -52,7 +52,7 @@ func TestRolloutGrowthKeepsEveryoneIn(t *testing.T) {
 		rs := rampRuleset(p)
 		for i := 0; i < 20000; i++ {
 			k := "u" + strconv.Itoa(i)
-			if Evaluate(rs, "f", Context{"key": k}).Value == true {
+			if isBool(Evaluate(rs, "f", Context{"key": k}).Value, true) {
 				in[p][k] = true
 			}
 		}
