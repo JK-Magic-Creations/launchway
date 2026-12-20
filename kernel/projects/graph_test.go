@@ -28,6 +28,9 @@ type everyone struct{}
 
 func (everyone) MayReadGraph(context.Context, tenancy.Scope) error { return nil }
 
+// errHook is what a hook of the tests refuses with.
+var errHook = errors.New("the hook refused")
+
 // hookLog is what the hooks of the tests were told, in order, with the module that was told.
 type hookLog struct{ calls []string }
 
@@ -38,10 +41,10 @@ type hook struct {
 	fail   string
 }
 
-func (h hook) say(call string, n int, err string) error {
+func (h hook) say(call string, n int) error {
 	h.log.calls = append(h.log.calls, fmt.Sprintf("%s:%s:%d", h.module, call, n))
 	if h.fail == call {
-		return errors.New(err)
+		return errHook
 	}
 	return nil
 }
@@ -49,7 +52,7 @@ func (h hook) say(call string, n int, err string) error {
 func (h hook) Created(_ context.Context, _ tenancy.Tx, _, _ uuid.UUID, path string) error {
 	h.log.calls = append(h.log.calls, h.module+":Created:"+path)
 	if h.fail == "Created" {
-		return errors.New("created refused")
+		return errHook
 	}
 	return nil
 }
@@ -58,11 +61,11 @@ func (h hook) PathsChanged(_ context.Context, _ tenancy.Tx, _ uuid.UUID, ids []u
 	if len(ids) != len(paths) {
 		return errors.New("ids and paths differ")
 	}
-	return h.say("PathsChanged", len(ids), "paths refused")
+	return h.say("PathsChanged", len(ids))
 }
 
 func (h hook) Deleted(_ context.Context, _ tenancy.Tx, _ uuid.UUID, ids []uuid.UUID) error {
-	return h.say("Deleted", len(ids), "deleted refused")
+	return h.say("Deleted", len(ids))
 }
 
 // graphWorld is the part on a graph that holds the Projects, the things of the ping module and the balls of the pong module, with
@@ -180,6 +183,12 @@ func TestAProjectIsANodeOfTheGraphWrittenWithEachChange(t *testing.T) {
 	if n, err := w.node(projectRef(c.ID)); err != nil || !strings.Contains(string(n.Props), `"path": "x/beta/gamma"`) {
 		t.Fatalf("below a renamed Project: %+v, %v", n, err)
 	}
+	w.archiveMoveAndDelete(t, b, c)
+}
+
+// archiveMoveAndDelete goes on with the Projects of the test above: an archive and a restore, a move to the top and a deletion.
+func (w *graphWorld) archiveMoveAndDelete(t *testing.T, b, c projects.Project) {
+	t.Helper()
 	yes := true
 	if _, err := w.update(w.a, b.ID, projects.Change{Archived: &yes}); err != nil {
 		t.Fatal(err)
@@ -402,7 +411,7 @@ func TestAHookThatRefusesFailsTheChangeAndLeavesNothing(t *testing.T) {
 					t.Errorf("the Project of a refused deletion: %v", rerr)
 				}
 			}
-			if err == nil || !strings.Contains(err.Error(), "inventory") {
+			if !errors.Is(err, errHook) {
 				t.Errorf("the change was not refused by the hook of the module: %v", err)
 			}
 		})
@@ -463,15 +472,15 @@ func TestTheBackfillWritesTheProjectsThatWereThereBeforeTheGraph(t *testing.T) {
 		t.Fatalf("the first run: %v", err)
 	}
 	for _, id := range []uuid.UUID{a.ID, b.ID, projects.DefaultID(w.a.Organization().ID())} {
-		if _, err = w.node(projectRef(id)); err != nil {
-			t.Fatalf("after the backfill: %v", err)
+		if _, nerr := w.node(projectRef(id)); nerr != nil {
+			t.Fatalf("after the backfill: %v", nerr)
 		}
 	}
-	before, _ := w.node(projectRef(b.ID))
+	before, berr := w.node(projectRef(b.ID))
 	if err = run(); !errors.Is(err, projects.ErrStopSchedule) {
 		t.Fatalf("the second run: %v", err)
 	}
-	if after, _ := w.node(projectRef(b.ID)); after.Begun != before.Begun || after.ID != before.ID {
-		t.Fatalf("a second run changed what was there: %+v then %+v", before, after)
+	if after, aerr := w.node(projectRef(b.ID)); berr != nil || aerr != nil || after.Begun != before.Begun || after.ID != before.ID {
+		t.Fatalf("a second run changed what was there: %+v then %+v (%v, %v)", before, after, berr, aerr)
 	}
 }

@@ -381,6 +381,18 @@ func TestTheResourcesOfAProjectAreListedAndMovedOverTheAPI(t *testing.T) {
 	if r := w.do("GET", base+"/projects/"+uuid.New().String()+"/resources", nil); r.status != 404 {
 		t.Errorf("the resources of a Project that is not there: %d %s", r.status, r.body)
 	}
+	w.moveResources(t, home, folder, ids)
+	var left, right projects.ResourcePage
+	w.do("GET", list, nil).into(t, &left)
+	w.do("GET", base+"/projects/"+folder.ID.String()+"/resources", nil).into(t, &right)
+	if len(left.Items) != 2 || len(right.Items) != 1 || right.Items[0].ID != ids[0] {
+		t.Errorf("after the moves: %d here, %+v there", len(left.Items), right.Items)
+	}
+}
+
+// moveResources moves the first of the resources of the home Project to the folder, and holds every other move to its refusal.
+func (w *apiWorld) moveResources(t *testing.T, home uuid.UUID, folder projects.ProjectJSON, ids []uuid.UUID) {
+	t.Helper()
 	move := func(from, id, to uuid.UUID) reply {
 		return w.do("POST", base+"/projects/"+from.String()+"/resources/"+id.String()+"/move", map[string]any{"to": to})
 	}
@@ -405,11 +417,5 @@ func TestTheResourcesOfAProjectAreListedAndMovedOverTheAPI(t *testing.T) {
 	}
 	if r := move(home, ids[1], folder.ID); r.status != 409 || r.code() != "project_archived" {
 		t.Errorf("a move into an archived Project: %d %s", r.status, r.body)
-	}
-	var left, right projects.ResourcePage
-	w.do("GET", list, nil).into(t, &left)
-	w.do("GET", base+"/projects/"+folder.ID.String()+"/resources", nil).into(t, &right)
-	if len(left.Items) != 2 || len(right.Items) != 1 || right.Items[0].ID != ids[0] {
-		t.Errorf("after the moves: %d here, %+v there", len(left.Items), right.Items)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
@@ -21,13 +22,16 @@ func graphPart(set *module.Set) (*graph.Graph, error) {
 
 // registerParts builds the two parts that keep what the modules declare of what they own: the Projects part, with the kinds of
 // resource, and the software graph, with the kinds of node and edge.
-func registerParts(a serveArgs, rec *records.Recorder, clk clock.Clock, set *module.Set) (*projects.Service, *graph.Graph, error) {
+func registerParts(a serveArgs, rec *records.Recorder, clk clock.Clock, set *module.Set, queue *jobs.Registry) (*projects.Service, *graph.Graph, error) {
 	softwareGraph, err := graphPart(set)
 	if err != nil {
 		return nil, nil, err
 	}
 	places, err := projectsPart(a, rec, clk, set, softwareGraph)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err = places.RegisterJobs(queue, 0); err != nil {
 		return nil, nil, err
 	}
 	return places, softwareGraph, nil

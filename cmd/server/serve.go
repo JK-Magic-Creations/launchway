@@ -34,8 +34,8 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/profile"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/trail"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -510,14 +510,11 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, err
 	}
-	places, softwareGraph, err := registerParts(a, rec, clk, set)
+	places, softwareGraph, err := registerParts(a, rec, clk, set, jobs.RegistryOf(jobReg))
 	if err != nil {
 		return nil, err
 	}
 	askable := &module.LateAuthorizer{}
-	if err = places.RegisterJobs(jobs.RegistryOf(jobReg), 0); err != nil {
-		return nil, err
-	}
 	started, err := set.Start(ctx, module.Deps{Graph: softwareGraph, Jobs: jobs.RegistryOf(jobReg), Queue: fwd.late.Units(), Clock: clk, Logger: log, Projects: places.Units(), Stations: sp.units, Crypt: keys, Authorizer: askable, Organizations: api.CellOrganizations(cell)})
 	if err != nil {
 		return nil, err

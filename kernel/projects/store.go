@@ -578,11 +578,7 @@ func (s *Service) place(ctx context.Context, tx tenancy.Tx, q *projectsdb.Querie
 	if parent != uuid.Nil {
 		r.ParentID = &parent
 	}
-	moved, err := s.rewrite(ctx, q, org, old, r, up.Ancestors, change, size.Projects > 0, [2][]byte{lo, hi})
-	if err != nil {
-		return row{}, err
-	}
-	if err = s.told(ctx, tx, scope, r, moved); err != nil {
+	if err = s.rewriteAndTell(ctx, tx, q, scope, old, r, up.Ancestors, change, size.Projects > 0, [2][]byte{lo, hi}); err != nil {
 		return row{}, err
 	}
 	dropped, err := s.alias(ctx, q, org, old.Path, r.ID)
@@ -591,6 +587,15 @@ func (s *Service) place(ctx context.Context, tx tenancy.Tx, q *projectsdb.Querie
 	}
 	kind, facts := moveFacts(old, name, parent, from, size.Projects, dropped)
 	return r, s.record(ctx, tx, scope, kind, projectRef(r.ID), facts)
+}
+
+// rewriteAndTell writes the new place of a moved Project and of those below it, and tells the hooks and the graph.
+func (s *Service) rewriteAndTell(ctx context.Context, tx tenancy.Tx, q *projectsdb.Queries, scope tenancy.Scope, old, r row, up []uuid.UUID, change int, hasBelow bool, span [2][]byte) error {
+	moved, err := s.rewrite(ctx, q, scope.Organization().ID(), old, r, up, change, hasBelow, span)
+	if err != nil {
+		return err
+	}
+	return s.told(ctx, tx, scope, r, moved)
 }
 
 // wanted is the name and parent a change gives a Project, and the parent it has now (the zero id: none).
