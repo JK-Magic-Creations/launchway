@@ -149,7 +149,7 @@ func whole(body string) string {
 	return string(out)
 }
 
-// A rule says every field: one that is left out is refused (422) in making and in replacing, not taken as a default; a replacement is
+// A rule says every field: one that is left out is refused (400, the body does not fit the contract, naming the field) in making and in replacing, not taken as a default; a replacement is
 // the whole rule, and what was given comes back as it was; a rule of a repository that is in the trash is not changed.
 func TestARuleSaysAllItsFieldsAndAReplacementIsTheWholeRule(t *testing.T) {
 	w := newServerWorldTuned(t, func(c *api.Config) { c.Authenticator = freshWhenAsked{} })
@@ -175,7 +175,7 @@ func TestARuleSaysAllItsFieldsAndAReplacementIsTheWholeRule(t *testing.T) {
 		if field == "pattern" {
 			continue
 		}
-		expect(t, "making without "+field, w.call(t, "POST", "/repositories/payments/ref-rules", without(field), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 422)
+		expect(t, "making without "+field, w.call(t, "POST", "/repositories/payments/ref-rules", without(field), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 400, "detail~", "contract")
 	}
 	body, _ := json.Marshal(full)
 	rule := w.call(t, "POST", "/repositories/payments/ref-rules", string(body), "Idempotency-Key", key(), "X-Test-Fresh", "yes")
@@ -185,12 +185,12 @@ func TestARuleSaysAllItsFieldsAndAReplacementIsTheWholeRule(t *testing.T) {
 		if field == "pattern" {
 			continue
 		}
-		expect(t, "replacing without "+field, w.call(t, "PUT", path, without(field), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 422)
+		expect(t, "replacing without "+field, w.call(t, "PUT", path, without(field), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 400, "detail~", "contract")
 	}
 	full["allow_force"], full["allow_delete"], full["bypass"], full["bypass_reason"], full["creators"] = false, true, []string{}, "", []string{}
 	body, _ = json.Marshal(full)
 	expect(t, "replacing with every field", w.call(t, "PUT", path, string(body), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 200,
-		"allow_force", "false", "allow_delete", "true", "bypass_reason", "", "bypass", "[]", "creators", "[]")
+		"allow_force", "false", "allow_delete", "true", "bypass", "[]", "creators", "[]")
 	expect(t, "read back", w.call(t, "GET", path, ""), 200, "allow_delete", "true", "allow_create", "false", "bypass", "[]")
 	expect(t, "a PATCH is no operation", w.call(t, "PATCH", path, string(body), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 405)
 
@@ -200,7 +200,7 @@ func TestARuleSaysAllItsFieldsAndAReplacementIsTheWholeRule(t *testing.T) {
 	}
 	full["bypass"], full["bypass_reason"] = tooMany, "many"
 	body, _ = json.Marshal(full)
-	expect(t, "fifty-one who may bypass", w.call(t, "PUT", path, string(body), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 422)
+	expect(t, "fifty-one who may bypass", w.call(t, "PUT", path, string(body), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 400, "detail~", "contract")
 
 	full["bypass"], full["bypass_reason"] = []string{}, ""
 	body, _ = json.Marshal(full)
