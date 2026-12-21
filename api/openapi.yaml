@@ -11369,6 +11369,7 @@ paths:
                     definition_path: .launchway/pipeline.yaml
                     etag: '"5c2b8a3e6f1d4a7b9c0e2f4a6b8d0c1e"'
                     id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                    purging: false
                     repository_url: https://git.example.com/acme/payments.git
                     settings: {}
                     trashed_at: "2026-01-03T03:04:05Z"
@@ -11543,6 +11544,7 @@ paths:
                 definition_path: .launchway/pipeline.yaml
                 etag: '"5c2b8a3e6f1d4a7b9c0e2f4a6b8d0c1e"'
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                purging: false
                 repository_url: https://git.example.com/acme/payments.git
                 settings: {}
                 trashed_at: "2026-01-03T03:04:05Z"
@@ -16393,7 +16395,7 @@ components:
           items:
             $ref: '#/components/schemas/ManifestEntry'
         quarantined:
-          description: True when the stored tar file is not gone but cannot be read (the usual cause is that its content was not what was declared and it was set apart); the artifact is listed and cannot be downloaded.
+          description: True when the stored tar file was set apart (its content was not what was declared); the artifact is listed and cannot be downloaded.
           type: boolean
         step:
           description: The name of the step that kept it.
@@ -21541,6 +21543,7 @@ components:
         - created_at
         - updated_at
         - trashed_at
+        - purging
         - etag
       type: object
       additionalProperties: false
@@ -21574,6 +21577,9 @@ components:
           description: The id of the pool of Stations that run the pipeline's Flights; absent until one is named.
           type: string
           format: uuid
+        purging:
+          description: True while the pipeline is being removed for good, a page at a time by a job. It is not restored; a purge of it again (with its name) queues the job again, which a removal that gave up needs.
+          type: boolean
         repository_id:
           description: The id of the hosted repository whose pushes start the pipeline's Flights; absent when none is linked.
           type: string

@@ -6,12 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -662,5 +665,18 @@ func TestThePartsOfAPipelineBeingPurgedAreReadAsGone(t *testing.T) {
 		if !errors.Is(err, pipelines.ErrNoFlight) {
 			t.Errorf("read %d of a pipeline being purged: %v, want not found", i, err)
 		}
+	}
+}
+
+// A server that has bytes and no queue of jobs would remove a pipeline in one unit that grows with it: the module does not start there.
+func TestAServerWithBytesAndNoQueueDoesNotStartTheModule(t *testing.T) {
+	set, err := module.Load(pipelines.Module{}, gitStub{}, identityStub{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps := moduletest.Deps()
+	deps.Blobs = module.NewBlobs(nil, nil)
+	if _, err = set.Start(t.Context(), deps); err == nil || !strings.Contains(err.Error(), "no queue of jobs") {
+		t.Fatalf("a module started with bytes and no queue: %v", err)
 	}
 }

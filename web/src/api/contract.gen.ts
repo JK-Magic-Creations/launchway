@@ -21,7 +21,7 @@ export interface Schemas {
     readonly id: string;
     /** The files it holds. */
     readonly manifest: readonly Schemas["ManifestEntry"][];
-    /** True when the stored tar file is not gone but cannot be read (the usual cause is that its content was not what was declared and it was set apart); the artifact is listed and cannot be downloaded. */
+    /** True when the stored tar file was set apart (its content was not what was declared); the artifact is listed and cannot be downloaded. */
     readonly quarantined: boolean;
     /** The name of the step that kept it. */
     readonly step: string;
@@ -2176,6 +2176,8 @@ export interface Schemas {
     readonly id: string;
     /** The id of the pool of Stations that run the pipeline's Flights; absent until one is named. */
     readonly pool_id?: string;
+    /** True while the pipeline is being removed for good, a page at a time by a job. It is not restored; a purge of it again (with its name) queues the job again, which a removal that gave up needs. */
+    readonly purging: boolean;
     /** The id of the hosted repository whose pushes start the pipeline's Flights; absent when none is linked. */
     readonly repository_id?: string;
     /** The address of the repository, as given. */

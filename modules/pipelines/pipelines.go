@@ -80,7 +80,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	if q := kit.Jobs(); q != nil {
 		queue = q
 	}
-	if flights.blobs != nil && queue == nil {
+	if kit.Blobs() != nil && queue == nil {
 		return fmt.Errorf("pipelines: a server with bytes and no queue of jobs cannot remove a pipeline for good a page at a time")
 	}
 	records.WithBytes(flights.blobs, queue)
