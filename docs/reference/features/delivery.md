@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in delivery, and where i
 
 # Feature ledger: Delivery
 
-**In short.** 24 capabilities in this area. Every row is planned: no Clearance, environment or Launch exists yet. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 28 capabilities in this area. Tiers, environments, freezes and the admission check are built; no Clearance or Launch exists yet. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -26,9 +26,13 @@ question: "Which capabilities does the platform specify in delivery, and where i
 | An approval wait has a time limit, after which the Flight is rejected or expired as the pipeline says | - | [Delivery: Clearances](../../architecture/pipelines/delivery.md#clearances) | Planned |
 | An automated agent can never give a Clearance | - | [Delivery: Clearances](../../architecture/pipelines/delivery.md#clearances) | Planned |
 | Approve by a signed one-tap link in a notification, for a person who is signed in | - | [Delivery: Clearances](../../architecture/pipelines/delivery.md#clearances) | Planned |
-| An environment is a named place, such as staging or production, with protection: who may deploy, from which branches, with which Clearances | - | [Delivery: Environments](../../architecture/pipelines/delivery.md#environments) | Planned |
+| An environment is a named place, such as staging or production, with protection: who may deploy, from which branches, with which Clearances | Environments with a tier, approvals, a change setting and a window are built; who may deploy from which branches is not | [Delivery: Environments](../../architecture/pipelines/delivery.md#environments) | Building |
 | A deploy lock lets one Launch at a time reach an environment, and a person can hold it by hand | - | [Delivery: Environments](../../architecture/pipelines/delivery.md#environments) | Planned |
-| Freeze windows refuse Launches to an environment during the times set | - | [Delivery: Environments](../../architecture/pipelines/delivery.md#environments) | Planned |
+| Freeze windows refuse Launches to an environment during the times set | Freezes and the admission check that refuses are built; nothing launches yet to be refused | [Delivery: Environments](../../architecture/pipelines/delivery.md#environments) | Building |
+| An Organization names its tiers, and rules that guard production follow the tier's meaning and never its name | A name that reads as nothing is taken to be production until a person sets its tier | [Delivery: environments](../../architecture/delivery/index.md) | Built |
+| Environments are put in a promotion order the Organization sets, and archived rather than deleted while anything may name them | - | [Delivery: environments](../../architecture/delivery/index.md) | Built |
+| A check says whether a launch to an environment may go, and a rollback is never held by a window or a freeze | Advisory until Launches exist | [Delivery: environments](../../architecture/delivery/index.md) | Built |
+| Nothing makes a production-like environment weaker except its owner, through a decision recorded as weaker | A guess about a tier is always strict | [Delivery: environments](../../architecture/delivery/index.md) | Built |
 
 ### Deployments
 

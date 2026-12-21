@@ -172,6 +172,15 @@ export const briefs: Readonly<Record<string, Brief>> = {
       ["removing a key"],
     ),
   ),
+  "/stations": longer(
+    brief(
+      "An Owner who connects machines to run pipeline work.",
+      ["Which pools and Stations do I have?", "When was each seen?", "How do I connect one?"],
+      leading,
+      null,
+      ["revoking a Station", "the join code and its commands"],
+    ),
+  ),
   "/installation": longer(
     brief(
       "The operator checking this installation.",
