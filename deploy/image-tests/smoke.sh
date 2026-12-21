@@ -70,6 +70,9 @@ random() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 # (fsGroup, setgid, group read, write and search), so the volume's own directory is 2770 (here owned by the host user, which
 # --userns=keep-id maps to the image's user) and the program makes "root" in it, mode 0700. The volume is made empty, so the first Git
 # start is the first start of a new installation; the next start is a restart on the root it made.
+# What this cannot model: in Kubernetes the volume's directory is usually owned by root, and the pod writes to it through the group bits
+# that fsGroup gives it. Here the directory belongs to the user that runs the program, so the group-write path and the kubelet's change of
+# the volume's ownership are not exercised by this test.
 mkdir -p "$work/secrets" "$work/blobs" "$work/client"
 mkdir -m 2770 "$work/gitroot"
 chmod 700 "$work" "$work/secrets"
