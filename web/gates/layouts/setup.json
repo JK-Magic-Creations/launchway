@@ -1,0 +1,198 @@
+{
+  "light-1440": {
+    "viewport": [1440, 900],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [0, 60, 248, 840],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 17.4
+      },
+      {
+        "id": "main:Set up with a host code",
+        "kind": "main",
+        "box": [248, 60, 1192, 840],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.8
+      },
+      {
+        "id": "focal:Set up with a host code",
+        "kind": "focal",
+        "box": [604, 116, 480, 552],
+        "cols": "4-9",
+        "weight": "focal",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on sheet",
+        "contrast": 17.4
+      },
+      {
+        "id": "page:Set up with a host code",
+        "kind": "page",
+        "box": [628, 180, 432, 108],
+        "cols": "4-9",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on sheet",
+        "contrast": 17.4
+      }
+    ]
+  },
+  "light-390": {
+    "viewport": [390, 844],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [-288, 0, 288, 844],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 17.4
+      },
+      {
+        "id": "main:Set up with a host code",
+        "kind": "main",
+        "box": [0, 60, 392, 784],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.8
+      },
+      {
+        "id": "focal:Set up with a host code",
+        "kind": "focal",
+        "box": [16, 76, 360, 536],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on sheet",
+        "contrast": 17.4
+      },
+      {
+        "id": "page:Set up with a host code",
+        "kind": "page",
+        "box": [32, 132, 324, 108],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on sheet",
+        "contrast": 17.4
+      }
+    ]
+  },
+  "dark-1440": {
+    "viewport": [1440, 900],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [0, 60, 248, 840],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 14.5
+      },
+      {
+        "id": "main:Set up with a host code",
+        "kind": "main",
+        "box": [248, 60, 1192, 840],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.7
+      },
+      {
+        "id": "focal:Set up with a host code",
+        "kind": "focal",
+        "box": [604, 116, 480, 552],
+        "cols": "4-9",
+        "weight": "focal",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on sheet",
+        "contrast": 14.5
+      },
+      {
+        "id": "page:Set up with a host code",
+        "kind": "page",
+        "box": [628, 180, 432, 108],
+        "cols": "4-9",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on sheet",
+        "contrast": 14.5
+      }
+    ]
+  },
+  "dark-390": {
+    "viewport": [390, 844],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [-288, 0, 288, 844],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 14.5
+      },
+      {
+        "id": "main:Set up with a host code",
+        "kind": "main",
+        "box": [0, 60, 392, 784],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.7
+      },
+      {
+        "id": "focal:Set up with a host code",
+        "kind": "focal",
+        "box": [16, 76, 360, 536],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on sheet",
+        "contrast": 14.5
+      },
+      {
+        "id": "page:Set up with a host code",
+        "kind": "page",
+        "box": [32, 132, 324, 108],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on sheet",
+        "contrast": 14.5
+      }
+    ]
+  }
+}

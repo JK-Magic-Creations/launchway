@@ -3,10 +3,26 @@ import { match, type Page } from "./define.ts";
 
 type NavPage = Page & { readonly nav: NonNullable<Page["nav"]> };
 
-/** The pages of the navigation, in their order. */
-export const navigation: readonly NavPage[] = pages
-  .filter((p): p is NavPage => p.nav !== undefined)
-  .sort((a, b) => a.nav.order - b.nav.order);
+type SettingsPage = Page & { readonly settings: NonNullable<Page["settings"]> };
+
+// The lists are worked out when first asked for, not when this module loads: a page of the application may itself ask for them
+// (Settings does), and the pages import that page.
+let sidebar: readonly NavPage[] | undefined;
+let settings: readonly SettingsPage[] | undefined;
+
+/** navigation returns the pages of the sidebar, in their order. */
+export function navigation(): readonly NavPage[] {
+  sidebar ??= pages.filter((p): p is NavPage => p.nav !== undefined).sort((a, b) => a.nav.order - b.nav.order);
+  return sidebar;
+}
+
+/** settingsPages returns the pages listed in Settings, in their order. */
+export function settingsPages(): readonly SettingsPage[] {
+  settings ??= pages
+    .filter((p): p is SettingsPage => p.settings !== undefined)
+    .sort((a, b) => a.settings.order - b.settings.order);
+  return settings;
+}
 
 /** A page found at an address, with the parts of the address its pattern names. */
 type Found = { readonly page: Page; readonly params: Readonly<Record<string, string>> };

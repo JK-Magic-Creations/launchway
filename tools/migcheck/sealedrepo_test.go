@@ -7,8 +7,10 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/modules/delivery"
 	"github.com/jk-magic-creations/launchway-kernel/modules/devices"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
+	"github.com/jk-magic-creations/launchway-kernel/modules/inventory"
 	"github.com/jk-magic-creations/launchway-kernel/modules/ping"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 )
@@ -16,7 +18,7 @@ import (
 // servedModules are the modules the server serves (cmd/server modules()). The next test holds this list to the modules the
 // repository has migrations for, so a module that is left out fails the gate.
 func servedModules() []module.Module {
-	return []module.Module{devices.Module{}, git.Module{}, ping.Module{}, pipelines.Module{}}
+	return []module.Module{delivery.Module{}, devices.Module{}, git.Module{}, inventory.Module{}, ping.Module{}, pipelines.Module{}}
 }
 
 func TestEveryModuleWithMigrationsIsInTheListOfServedModules(t *testing.T) {

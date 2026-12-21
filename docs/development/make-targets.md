@@ -30,6 +30,7 @@ Source: `Makefile`. `make` with no target prints the same help (`.DEFAULT_GOAL :
 | `warm` | Builds and vets every package and builds every test binary without running it, so the judge can seed the build cache of a run. | `Makefile` |
 | `generate` | Regenerates the committed query code with `sqlc`, the call tables with `walltable` and the data inventory with `inventory`. | `Makefile` |
 | `server-image` | Builds the server's image from `deploy/images/server/Containerfile` with `podman`; the build context is the committed tree of `HEAD`, exported with `git archive`, so nothing uncommitted enters it. | `Makefile` |
+| `station-image` | Builds the Station's image from `deploy/images/station/Containerfile` with `podman`, from the committed tree of `HEAD` as `server-image` does: the `station` program, git and a user that is not root. | `Makefile` |
 | `kernel-ci-image` | Builds an image that meets the CI-runner prerequisites from `deploy/images/kernel-ci/Containerfile` with `podman`; the pipeline file does not name it. | `Makefile` |
 | `timing` | The periodic check of time of the expression package: every wall-clock bound in its tests, and the time of every function (`LAUNCHWAY_TIMING=1`). Not a gate; run it on a quiet machine. | `Makefile` |
 | `chart-check` | `helm lint` of the Helm chart's values files, a render of each against the committed renders the tests read (`cmd/server/testdata/chart`), and the refusal of each file of `deploy/chart-tests/refused` by the schema and by the templates. Needs Helm, so it is not a gate. | `Makefile` |
@@ -80,6 +81,7 @@ The gate tools `doccheck`, `covercheck`, `lintfilter`, `protect` and `walltable`
 |---|---|---|
 | `GO_TEST_TIMEOUT` | The one limit every `go test` of a gate runs with (`30m`). A hang still fails; go test's own ten-minute default is not used. A test refuses a `go test` line without it. | `Makefile` |
 | `SERVER_IMAGE` | Name of the image that `server-image` builds; default `localhost/launchway-server:dev`. | `Makefile` |
+| `STATION_IMAGE` | Name of the image that `station-image` builds; default `localhost/launchway-station:dev`. | `Makefile` |
 | `IMAGE` | Name of the image that `kernel-ci-image` builds; default `localhost/kernel-ci:` and the toolchain. | `Makefile` |
 | `LAUNCHWAY_TEST_S3` | An S3-compatible service and bucket for `real-store`, as `https://KEY:SECRET@host[:port]/bucket[?region=REGION&style=virtual]`. Unset, `real-store` does not run and says so. | `internal/testlib/s3.go`, `scripts/ci/real-store.sh` |
 | `JUDGE_E2E_WHEN` | `changed` makes `judge-e2e` run only when a protected path changed. Nothing sets it by default. | `scripts/ci/judge-e2e.sh` |
@@ -99,7 +101,7 @@ The gate tools `doccheck`, `covercheck`, `lintfilter`, `protect` and `walltable`
 
 ## Web gates
 
-The first eight are in `GATES` before `test`; `web-e2e` is in `BROWSER_GATES`, which `make check-browser` runs and the judge does not. Each runs `sh scripts/web/gate.sh NAME` and nothing else. `make tools` installs what they run with (target `web-tools`: the pinned Node.js and the locked packages, into `bin/tools/web`). See [Web gates](gates/web-gates.md).
+The first nine are in `GATES` before `test`; `web-e2e` is in `BROWSER_GATES`, which `make check-browser` runs and the judge does not. Each runs `sh scripts/web/gate.sh NAME` and nothing else. `make tools` installs what they run with (target `web-tools`: the pinned Node.js and the locked packages, into `bin/tools/web`). See [Web gates](gates/web-gates.md).
 
 | Target | What it does |
 |---|---|
@@ -107,6 +109,7 @@ The first eight are in `GATES` before `test`; `web-e2e` is in `BROWSER_GATES`, w
 | `web-lint` | The linter, with its accessibility rules, and the refusal of any comment that switches a check off. |
 | `web-types` | The strict type check. |
 | `web-unused` | Files and exports nothing uses. |
+| `web-design` | The design rules a program can check: no color outside the tokens, no raw spacing, radius or shadow length, the grid spans, no other vendor's product name, U.S. spelling. |
 | `web-test` | The unit tests, with the coverage floor for every file. |
 | `web-build` | The production build, what it holds, the security policy, and a report of the size of each file. |
 | `web-dependencies` | Exact versions, the registry, hashes and licenses of the packages. Offline. |

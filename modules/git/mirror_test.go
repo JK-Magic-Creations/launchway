@@ -540,15 +540,15 @@ func TestTheMirrorOperationsAnswerAsTheContractSays(t *testing.T) {
 	w := newServerWorld(t)
 	expect(t, "create a repository", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
 	pool := uuid.NewString()
-	body := `{"url":"https://github.com/example/payments.git","credential":{"store":"vault","key":"mirrors/github"},"pool":"` + pool + `"}`
+	body := `{"url":"https://github.com/example/payments.git","credential_ref":{"store":"vault","key":"mirrors/github"},"pool":"` + pool + `"}`
 	made := w.call(t, "POST", "/repositories/payments/mirrors", body, "Idempotency-Key", key())
 	expect(t, "make a mirror", made, 201, "state", "due", "enabled", "true", "pool", pool, "url", "https://github.com/example/payments.git")
 	id := fmt.Sprint(made.body["id"])
-	if cred := object(t, made.body["credential"]); cred["key"] != "mirrors/github" || cred["store"] != "vault" {
+	if cred := object(t, made.body["credential_ref"]); cred["key"] != "mirrors/github" || cred["store"] != "vault" {
 		t.Errorf("the credential reference: %v", cred)
 	}
 	expect(t, "a password in the address", w.call(t, "POST", "/repositories/payments/mirrors",
-		`{"url":"https://u:p@github.com/a/b.git","credential":{"store":"vault","key":"k"},"pool":"`+pool+`"}`, "Idempotency-Key", key()), 422)
+		`{"url":"https://u:p@github.com/a/b.git","credential_ref":{"store":"vault","key":"k"},"pool":"`+pool+`"}`, "Idempotency-Key", key()), 422)
 	expect(t, "a mirror of a repository that is not there", w.call(t, "POST", "/repositories/nothing/mirrors", body, "Idempotency-Key", key()), 404)
 	list := w.call(t, "GET", "/repositories/payments/mirrors", "")
 	expect(t, "list", list, 200)
@@ -557,7 +557,7 @@ func TestTheMirrorOperationsAnswerAsTheContractSays(t *testing.T) {
 	}
 	expect(t, "read", w.call(t, "GET", "/repositories/payments/mirrors/"+id, ""), 200, "id", id)
 	expect(t, "read one that is not there", w.call(t, "GET", "/repositories/payments/mirrors/"+uuid.NewString(), ""), 404)
-	off := `{"url":"https://github.com/example/payments.git","credential":{"store":"vault","key":"mirrors/github"},"pool":"` + pool + `","enabled":false}`
+	off := `{"url":"https://github.com/example/payments.git","credential_ref":{"store":"vault","key":"mirrors/github"},"pool":"` + pool + `","enabled":false}`
 	expect(t, "disable", w.call(t, "PATCH", "/repositories/payments/mirrors/"+id, off, "Idempotency-Key", key()), 200, "enabled", "false", "state", "idle")
 	expect(t, "push now of a disabled mirror", w.call(t, "POST", "/repositories/payments/mirrors/"+id+"/sync", "", "Idempotency-Key", key()), 422)
 	expect(t, "remove", w.call(t, "DELETE", "/repositories/payments/mirrors/"+id, ""), 200, "removed", "true")

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,9 +43,11 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/delivery"
 	"github.com/jk-magic-creations/launchway-kernel/modules/devices"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
+	"github.com/jk-magic-creations/launchway-kernel/modules/inventory"
 	"github.com/jk-magic-creations/launchway-kernel/modules/ping"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 )
@@ -208,13 +211,23 @@ func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
 	return authn, api.RefuseAgentDecisions(authz)
 }
 
+// mirrorSource is the address a Station reads a repository from to push it to a mirror: the address of the server's own Git when it is
+// a plain https host (the module takes no address prefix there), else none, and then a mirror push has no source to read.
+func mirrorSource(cloneBase string) string {
+	u, err := neturl.Parse(cloneBase)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return ""
+	}
+	return cloneBase
+}
+
 // modules are the modules the server serves. The kernel's own parts served through the API (the trail, the operators'
 // Organizations) are not modules: they are added to the server's Config beside them.
 //
 // disk is the link to the disk of the Git transport, which the Git module is made with when the transport is on and the server
 // serves; nil for every other use of the set, which keeps no repositories on disk.
 func modules(disk *git.DiskLink, cloneBase string) []module.Module {
-	return []module.Module{devices.Module{}, git.Module{Disk: disk, Config: git.Config{CloneBase: cloneBase}}, ping.Module{}, pipelines.Module{}}
+	return []module.Module{delivery.Module{}, devices.Module{}, git.Module{Disk: disk, Config: git.Config{CloneBase: cloneBase, MirrorSourceURL: mirrorSource(cloneBase)}}, inventory.Module{}, ping.Module{}, pipelines.Module{}}
 }
 
 // sourcesOf are the modules' migrations as the data layer's runner takes them: one source for each module that has tables, named

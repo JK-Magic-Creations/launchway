@@ -7,7 +7,7 @@ import { useParam, useQueryString } from "../../app/router.ts";
 import { useRead } from "../../app/useRead.ts";
 import { EmptyState } from "../../kit/EmptyState.tsx";
 import { Link } from "../../kit/Link.tsx";
-import { PageHeader } from "../../kit/PageHeader.tsx";
+import { Focal, Page } from "../../kit/layout.tsx";
 import { slugError } from "../slug.ts";
 import type { FilterSpec } from "../trail/search.ts";
 import { type Detail, type Kinds, pageSize, type Shown, type ShownPage, TrailView } from "../trail/TrailView.tsx";
@@ -130,32 +130,33 @@ export function Trail() {
   const help =
     "The trail records every change made in the Organization and every read of the trail itself, with who did it, through which request, and when. An entry is never changed or removed. Thirteen months can be searched: this month and the twelve before it. Private fields, such as what an entry says about a person, are sealed apart from it and are not shown here.";
   return (
-    <>
-      <PageHeader title="Audit trail" lead={lead} help={help} />
-      {slugError(slug) !== null ? (
-        <EmptyState title="No Organization has this slug">
-          A slug is lower-case letters and digits in words joined by dashes.{" "}
-          <Link to="/organization">Name your Organization</Link>.
-        </EmptyState>
-      ) : (
-        <TrailView
-          base={`/o/${slug}/trail`}
-          filters={filters}
-          kinds={kinds}
-          query={query}
-          load={load}
-          // A Viewer's refusal is the role's, whatever the slug: a Viewer reads no Organization's trail.
-          wording={viewer ? notYourRole : notOpen}
-          refused={(error) =>
-            // A slug this browser has not confirmed may be the wrong one: the page that asks for it opens the trail after.
-            error.kind === "not_found" && !confirmed && !viewer ? (
-              <p>
-                <Link to="/organization?open=trail">Name your Organization</Link>
-              </p>
-            ) : null
-          }
-        />
-      )}
-    </>
+    <Page title="Audit trail" lead={lead} help={help}>
+      <Focal>
+        {slugError(slug) !== null ? (
+          <EmptyState title="No Organization has this slug">
+            A slug is lower-case letters and digits in words joined by dashes.{" "}
+            <Link to="/organization">Name your Organization</Link>.
+          </EmptyState>
+        ) : (
+          <TrailView
+            base={`/o/${slug}/trail`}
+            filters={filters}
+            kinds={kinds}
+            query={query}
+            load={load}
+            // A Viewer's refusal is the role's, whatever the slug: a Viewer reads no Organization's trail.
+            wording={viewer ? notYourRole : notOpen}
+            refused={(error) =>
+              // A slug this browser has not confirmed may be the wrong one: the page that asks for it opens the trail after.
+              error.kind === "not_found" && !confirmed && !viewer ? (
+                <p>
+                  <Link to="/organization?open=trail">Name your Organization</Link>
+                </p>
+              ) : null
+            }
+          />
+        )}
+      </Focal>
+    </Page>
   );
 }

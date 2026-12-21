@@ -769,7 +769,7 @@ paths:
                 items:
                   - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
                     url: https://github.com/example/payments.git
-                    credential:
+                    credential_ref:
                       store: vault
                       key: mirrors/github
                     pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
@@ -813,7 +813,7 @@ paths:
               $ref: "#/components/schemas/GitMirrorSettings"
             example:
               url: https://github.com/example/payments.git
-              credential:
+              credential_ref:
                 store: vault
                 key: mirrors/github
               pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
@@ -829,7 +829,7 @@ paths:
               example:
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
                 url: https://github.com/example/payments.git
-                credential:
+                credential_ref:
                   store: vault
                   key: mirrors/github
                 pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
@@ -878,7 +878,7 @@ paths:
               example:
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
                 url: https://github.com/example/payments.git
-                credential:
+                credential_ref:
                   store: vault
                   key: mirrors/github
                 pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
@@ -921,7 +921,7 @@ paths:
               $ref: "#/components/schemas/GitMirrorSettings"
             example:
               url: https://github.com/example/payments.git
-              credential:
+              credential_ref:
                 store: vault
                 key: mirrors/github
               pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
@@ -937,7 +937,7 @@ paths:
               example:
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
                 url: https://github.com/example/payments.git
-                credential:
+                credential_ref:
                   store: vault
                   key: mirrors/github
                 pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
@@ -1031,7 +1031,7 @@ paths:
               example:
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
                 url: https://github.com/example/payments.git
-                credential:
+                credential_ref:
                   store: vault
                   key: mirrors/github
                 pool: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
@@ -1063,7 +1063,8 @@ paths:
       x-launchway-permission: stations.work
       x-launchway-idempotency: none
       x-launchway-concurrency: none
-      x-launchway-safety: change
+      x-launchway-safety: decision
+      x-launchway-issues-credential: true
       x-launchway-records: []
       x-launchway-records-reason: "a Station taking the push it holds to run: it changes nothing the ledger keeps; the finish records the result"
       x-launchway-error-codes: [conflict, organization_suspended]
@@ -1095,7 +1096,7 @@ paths:
                 mirror: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
                 repository: payments
                 url: https://github.com/example/payments.git
-                credential:
+                credential_ref:
                   store: vault
                   key: mirrors/github
                 refs: [refs/heads/, refs/tags/, refs/notes/]
@@ -1145,7 +1146,7 @@ paths:
             example:
               fence: 1
               outcome: succeeded
-              code: ok
+              result: ok
       responses:
         "200":
           description: The push is finished.
@@ -1973,14 +1974,14 @@ components:
       type: object
       description: The settings of a push mirror.
       additionalProperties: false
-      required: [url, credential, pool]
+      required: [url, credential_ref, pool]
       properties:
         url:
           type: string
           description: "Where to push: an https address with a public host and no user part. An ssh address is refused, because a Station pushes over https only."
           minLength: 1
           maxLength: 256
-        credential:
+        credential_ref:
           $ref: "#/components/schemas/GitMirrorCredential"
         pool:
           type: string
@@ -2012,7 +2013,7 @@ components:
       type: object
       description: A push mirror of a repository and the state of its copying.
       additionalProperties: false
-      required: [id, url, credential, pool, prune, interval_seconds, refs, enabled, state, attempts, created_at]
+      required: [id, url, credential_ref, pool, prune, interval_seconds, refs, enabled, state, attempts, created_at]
       properties:
         id:
           type: string
@@ -2021,7 +2022,7 @@ components:
         url:
           type: string
           description: Where the repository is pushed.
-        credential:
+        credential_ref:
           $ref: "#/components/schemas/GitMirrorCredential"
         pool:
           type: string
@@ -2106,7 +2107,7 @@ components:
       type: object
       description: What a Station needs to push a mirror it holds.
       additionalProperties: false
-      required: [mirror, repository, url, credential, refs, attempt, prune, allow_delete_all]
+      required: [mirror, repository, url, credential_ref, refs, attempt, prune, allow_delete_all]
       properties:
         mirror:
           type: string
@@ -2118,7 +2119,7 @@ components:
         url:
           type: string
           description: Where to push.
-        credential:
+        credential_ref:
           $ref: "#/components/schemas/GitMirrorCredential"
         refs:
           type: array
@@ -2147,7 +2148,7 @@ components:
       type: object
       description: How the push ended.
       additionalProperties: false
-      required: [fence, outcome, code]
+      required: [fence, outcome, result]
       properties:
         fence:
           type: integer
@@ -2157,7 +2158,7 @@ components:
           type: string
           description: succeeded or failed.
           enum: [succeeded, failed]
-        code:
+        result:
           type: string
           description: A short result code; a message of the target is never given here.
           maxLength: 64

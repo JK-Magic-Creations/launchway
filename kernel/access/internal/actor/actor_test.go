@@ -23,6 +23,9 @@ func TestTheActorsAreTheOnesNamed(t *testing.T) {
 		"a Station":   {got: of(actor.Station(t.Context(), member), t), want: entry.Actor{Kind: entry.ActorStation, Ref: member, Via: entry.ViaStation}},
 		"the system":  {got: of(actor.Queued(t.Context(), uuid.Nil), t), want: entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaJob}},
 		"a join":      {got: of(actor.Enrollment(t.Context()), t), want: entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaCell}},
+		"the host":    {got: of(actor.Host(t.Context()), t), want: entry.Actor{Kind: entry.ActorSystem, Via: entry.ViaCell}},
+		"a token":     {got: of(actor.Token(t.Context(), entry.ActorAgent, member, session), t), want: entry.Actor{Kind: entry.ActorAgent, Ref: member, Via: entry.ViaToken, TokenRef: session}},
+		"a role":      {got: of(actor.Role(t.Context(), member, session), t), want: entry.Actor{Kind: entry.ActorRole, Ref: member, Via: entry.ViaRole, TokenRef: session}},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s: %+v, want %+v", name, c.got, c.want)

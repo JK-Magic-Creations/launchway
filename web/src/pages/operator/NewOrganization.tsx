@@ -10,7 +10,7 @@ import { ApiError } from "../../api/http.ts";
 import { useAction } from "../../app/useAction.ts";
 import { Button } from "../../kit/Button.tsx";
 import { Link, navigate } from "../../kit/Link.tsx";
-import { PageHeader } from "../../kit/PageHeader.tsx";
+import { Focal, Page } from "../../kit/layout.tsx";
 import { TextField } from "../../kit/TextField.tsx";
 import { Time } from "../../kit/Time.tsx";
 import { passkeysAvailable } from "../../webauthn/passkeys.ts";
@@ -319,16 +319,15 @@ export function Handover({ created }: { readonly created: Created }) {
 export function CreateOrganization() {
   const [created, setCreated] = useState<Created | null>(null);
   return (
-    <>
-      <PageHeader
-        title="Create an Organization"
-        lead="Name it, choose its slug, then hand it to its first Owner."
-        help="An Organization is a walled space for a team: its pipelines, its people and its records. You create it and receive one invitation for its first Owner; after that, its Owners run it, and you see only its slug, state and times. The creation is recorded in the installation's trail and in the Organization's own ledger."
-      />
-      {created === null ? <CreateForm onCreated={setCreated} /> : <Handover created={created} />}
+    <Page
+      title="Create an Organization"
+      lead="Name it, choose its slug, then hand it to its first Owner."
+      help="An Organization is a walled space for a team: its pipelines, its people and its records. You create it and receive one invitation for its first Owner; after that, its Owners run it, and you see only its slug, state and times. The creation is recorded in the installation's trail and in the Organization's own ledger."
+    >
+      <Focal>{created === null ? <CreateForm onCreated={setCreated} /> : <Handover created={created} />}</Focal>
       <p>
         <Link to="/operator/organizations">Back to the Organizations</Link>
       </p>
-    </>
+    </Page>
   );
 }

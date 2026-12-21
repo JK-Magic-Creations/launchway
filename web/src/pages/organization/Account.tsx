@@ -2,7 +2,7 @@ import { useId } from "react";
 import { memberSession, useOrganizationSlug } from "../../access/memberSession.ts";
 import type { Schemas } from "../../api/contract.gen.ts";
 import { Link } from "../../kit/Link.tsx";
-import { PageHeader } from "../../kit/PageHeader.tsx";
+import { Focal, Page } from "../../kit/layout.tsx";
 import { Time } from "../../kit/Time.tsx";
 import { memberAccount } from "../account/ops.ts";
 import { Passkeys } from "../account/Passkeys.tsx";
@@ -68,16 +68,17 @@ export function Account() {
   }
   const { me } = session;
   return (
-    <>
-      <PageHeader
-        title="Your account"
-        lead="Your passkeys, and where you are signed in to this Organization."
-        help="Your passkeys are yours, not the Organization's: they sign you in to every Organization you are a member of. Signing in, adding or removing a passkey and ending a session are recorded in the Organization's ledger."
-      />
-      <Passkeys ops={memberAccount} />
+    <Page
+      title="Your account"
+      lead="Your passkeys, and where you are signed in to this Organization."
+      help="Your passkeys are yours, not the Organization's: they sign you in to every Organization you are a member of. Signing in, adding or removing a passkey and ending a session are recorded in the Organization's ledger."
+    >
+      <Focal>
+        <Passkeys ops={memberAccount} />
+      </Focal>
       <Sessions ops={memberAccount} />
       <Details me={me} slug={slug} />
       <Recovery member={me.member} slug={slug} />
-    </>
+    </Page>
   );
 }

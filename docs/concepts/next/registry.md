@@ -7,16 +7,16 @@ question: "What will the platform store and serve as images, charts and packages
 
 # Registry and packages
 
-**In short.** The platform will serve its own container registry, with Helm charts as registry artifacts, and package registries for common languages. Images and packages from outside are taken in, scanned and approved before use. A connector pushes to an outside registry when the customer keeps one.
+**In short.** The platform will serve its own container registry, with Helm charts as registry artifacts, and package registries for common languages. Images and packages from outside are taken in, scanned and approved before use. A connector pushes to an outside registry when the customer keeps one. The container registry is designed on [Container registry](../../architecture/registry/index.md); the package formats come after it.
 
 ::: warning Planned
-Blob storage has object kinds for image layers and packages, and nothing serves them yet. This page states the design that the code is written against.
+Nothing serves images or packages yet. The container registry's design, its invariants and the kernel seams it still needs are on [Container registry](../../architecture/registry/index.md); this page states what it will mean for a person.
 :::
 
 **Up:** [Product model](../product-model.md)  
-**Down:** [Server roles: Catalog of roles](../../architecture/server-roles.md#catalog-of-roles) · [Feature ledger: Registry, Helm and packages](../../reference/features/registry-and-packages.md)
+**Down:** [Container registry](../../architecture/registry/index.md) · [Server roles: Catalog of roles](../../architecture/server-roles.md#catalog-of-roles) · [Feature ledger: Registry, Helm and packages](../../reference/features/registry-and-packages.md)
 
-The **registry** is a role server that holds image and package bytes in blob storage and speaks the standard protocols to clients. A **connector** pushes built images to, and resolves tags in, a registry the customer already runs.
+The **registry** is a module that holds image and package bytes in blob storage and speaks the standard protocols to clients; a large installation, or an Organization that wants the bytes on its own side, runs it as a role server. A **connector** pushes built images to, and resolves tags in, a registry the customer already runs.
 
 ## The problem it solves
 
@@ -26,16 +26,20 @@ Pipelines build things that must be stored somewhere and pulled by the next step
 
 | Step | One developer | An enterprise |
 |---|---|---|
-| Build | Push an image to the platform registry. | Push to an outside registry through a connector with a credential held as a vault entry on the Station. |
+| Sign in | `docker login` with an API token; a pipeline step needs nothing, it is given a credential for its Flight. | Service accounts for clusters; Station credentials that push only into the Flight's Project. |
+| Build | Push an image to `launchway.example.com/acme/api`; the first push makes the repository. | Push to the platform registry and copy by digest to an outside registry through a Station, with a credential held as a vault entry there. |
 | Take in | Use the images the platform has approved. | Intake of outside images, scanned and approved before any Flight may use them. |
-| Keep | Default retention. | Retention rules, quotas and immutable tags; a deployed image is never deleted. |
+| Check | See the scan counts and signatures beside each image. | Scan on push, signatures and attestations kept beside the image, a Launch that refuses an unsigned image. |
+| Keep | Default retention: everything is kept. | Retention rules with a preview, quotas per Project and immutable tags; a deployed image is never deleted. |
 
 ## Guarantees
 
 | Guarantee | Meaning | Held by |
 |---|---|---|
-| Per Organization | Registry blobs are encrypted with keys held per Organization and deduplicated only inside one Organization. | [Kernel parts ledger](../../reference/features/kernel-parts.md) |
-| No outside fetch | A cache serves only what was taken in, scanned and approved. | [Registry ledger](../../reference/features/registry-and-packages.md) |
+| Per Organization | No address reaches another Organization's images, and a missing image and a forbidden one look the same. Registry blobs are sealed with keys held per Organization and shared only inside one repository or by an explicit mount. | [REG-1, REG-2, REG-5](../../architecture/registry/index.md#invariants) |
+| What you pull is what was pushed | A blob or manifest is stored only under the digest of its bytes, and changed bytes are never served. | [REG-3, REG-4](../../architecture/registry/index.md#invariants) |
+| Nothing needed is collected | Garbage collection never removes what an image needs; retention never deletes a deployed image or an immutable tag. | [REG-8, REG-9, REG-10](../../architecture/registry/index.md#invariants) |
+| No outside fetch | A cache serves only what was taken in, scanned and approved; the platform's servers never connect to an outside registry. | [REG-16](../../architecture/registry/index.md#invariants) |
 
 ## How it fits
 
@@ -61,5 +65,6 @@ It is not a mirror of the internet. Nothing is pulled from an outside registry w
 
 ## Go deeper
 
+- [Container registry](../../architecture/registry/index.md), the design and its invariants.
 - [Server roles](../../architecture/server-roles.md) and the [Registry ledger](../../reference/features/registry-and-packages.md).
 - [Blob storage](../blob.md).

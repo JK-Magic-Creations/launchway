@@ -104,9 +104,9 @@ func TestTheDecisionsAreTheOnesTheRulingNames(t *testing.T) {
 	want := []string{
 		"addDeployKey", "addMemberSSHKey", "beginOrganizationDeletion", "changeMemberRole", "confirmInstallationRoleReplica", "confirmRoleReplica",
 		"createInstallationRoleServer", "createOrganization", "createPersonalToken", "createRoleServer", "createServiceAccount",
-		"createServiceAccountToken", "devicesCreateAssignment", "devicesCreateProfile", "devicesCreateProfileVersion",
+		"createServiceAccountToken", "deliveryArchiveEnvironment", "deliveryCreateEnvironment", "deliveryDeleteEnvironment", "deliveryLiftFreeze", "deliveryOrderEnvironments", "deliveryProtectEnvironment", "deliverySetDefaults", "deliverySetEnvironmentTier", "deliveryUpdateTier", "devicesCreateAssignment", "devicesCreateProfile", "devicesCreateProfileVersion",
 		"devicesRetireAssignment", "devicesRetireProfile", "devicesRetireProfileVersion", "devicesUpdateAssignment",
-		"devicesUpdateProfile", "finishMemberPasskey", "finishOperatorPasskey", "gitCreateRepository", "gitPurgeRepository",
+		"devicesUpdateProfile", "finishMemberPasskey", "finishOperatorPasskey", "gitCreateRepository", "gitGetMirrorPush", "gitPurgeRepository",
 		"gitRestoreRepository", "gitSetRepositoryVisibility", "gitUpdateRepository", "issueInstallationRoleJoinCode",
 		"issueRoleJoinCode", "issueStationJoinCode", "pipelinesCreateSecretGrant", "pipelinesPurgePipeline", "pipelinesSetCredential",
 		"pipelinesSetSecretRefs", "reissueOwnerInvitation",

@@ -30,27 +30,41 @@ function isTest(file: string): boolean {
   return /\.test\.[jt]sx?$/.test(file) || path.basename(file).startsWith("testing.");
 }
 
+// isSample finds the sample data: everything under src/sample, and every sample.ts, except the flag that says whether a build has it.
+function isSample(id: string, src: string): boolean {
+  return (
+    id.startsWith(src) &&
+    id !== path.join(src, "sample", "flag.ts") &&
+    (id.startsWith(path.join(src, "sample") + path.sep) || /\/sample\.ts$/.test(id))
+  );
+}
+
 // foreign lists the modules of the bundle that are not product code of the application at root.
 function foreign(modules: readonly string[], root: string, packages: ReadonlySet<string>): string[] {
-  const out: string[] = [];
   const src = path.join(root, "src") + path.sep;
-  for (const raw of modules) {
+  return modules.flatMap((raw) => {
     const id = raw.split("?")[0] ?? raw;
-    if (id.startsWith("\0") || id === path.join(root, "index.html")) {
-      continue; // the bundler's own runtime helpers, and the page itself
-    }
-    const pkg = /node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(id)?.[1];
-    if (pkg !== undefined) {
-      if (!packages.has(pkg)) {
-        out.push(`the bundle holds the package ${pkg}, which is not one the application depends on to run`);
-      }
-    } else if (!id.startsWith(src) || isTest(id)) {
-      out.push(`the bundle holds ${path.relative(root, id)}, which is not product code`);
-    } else if (!/\.(tsx?|css)$/.test(id)) {
-      out.push(`the bundle holds ${path.relative(root, id)}, which is not TypeScript or CSS: no check reads it`);
-    }
+    return id.startsWith("\0") || id === path.join(root, "index.html") ? [] : judgeModule(id, root, src, packages);
+  });
+}
+
+// judgeModule says what is wrong with one module of the bundle, if anything.
+function judgeModule(id: string, root: string, src: string, packages: ReadonlySet<string>): string[] {
+  const pkg = /node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(id)?.[1];
+  if (pkg !== undefined) {
+    return packages.has(pkg)
+      ? []
+      : [`the bundle holds the package ${pkg}, which is not one the application depends on to run`];
   }
-  return out;
+  if (isSample(id, src)) {
+    return [`the bundle holds ${path.relative(root, id)}, sample data: a production build holds none`];
+  }
+  if (!id.startsWith(src) || isTest(id)) {
+    return [`the bundle holds ${path.relative(root, id)}, which is not product code`];
+  }
+  return /\.(tsx?|css)$/.test(id)
+    ? []
+    : [`the bundle holds ${path.relative(root, id)}, which is not TypeScript or CSS: no check reads it`];
 }
 
 function examples(node: unknown, out: Set<string>, inExample: boolean): Set<string> {
@@ -145,6 +159,25 @@ function policyFindings(csp: Readonly<Record<string, readonly string[]>>): strin
   return out;
 }
 
+type Budgets = { readonly script: number; readonly style: number; readonly total: number };
+
+// budgetFindings judges what the build wrote against the budgets (WD-70): each script, each style sheet and the whole, gzipped.
+function budgetFindings(dist: string, budgets: Budgets): string[] {
+  const out: string[] = [];
+  let total = 0;
+  for (const f of files(dist)) {
+    const zipped = gzipSync(readFileSync(f)).length;
+    total += zipped;
+    const limit = f.endsWith(".js") ? budgets.script : f.endsWith(".css") ? budgets.style : null;
+    if (limit !== null && zipped > limit) {
+      out.push(`${path.relative(dist, f)} is ${zipped} bytes gzipped, over its budget of ${limit} (WD-70)`);
+    }
+  }
+  return total > budgets.total
+    ? [...out, `the build is ${total} bytes gzipped, over its budget of ${budgets.total} (WD-70)`]
+    : out;
+}
+
 function report(dist: string): void {
   console.log("web-build: what ships (a report, not a limit):");
   let raw = 0;
@@ -177,8 +210,40 @@ function forbiddenText(): Set<string> {
 
 const forbidden = forbiddenText();
 
+// sampleFlagFindings refuses a build made with the sample-data flag on: such a build holds invented data and a fake session, and is for
+// a development instance only.
+function sampleFlagFindings(env: Readonly<Record<string, string | undefined>>): string[] {
+  return env.VITE_SAMPLE_DATA === undefined || env.VITE_SAMPLE_DATA === ""
+    ? []
+    : ["VITE_SAMPLE_DATA is set: a build for production is made without it"];
+}
+
+// imageFindings judges the Containerfile of the server: its web stage declares the sample-data flag and refuses to build when it is set, so
+// that no image of the server holds invented data and a fake session.
+function imageFindings(text: string): string[] {
+  const guarded =
+    /^ARG VITE_SAMPLE_DATA=""$/m.test(text) && /^RUN test -z "\$VITE_SAMPLE_DATA" \|\| .*exit 1/m.test(text);
+  const built = text.indexOf("vite.js build");
+  const guard = text.indexOf('RUN test -z "$VITE_SAMPLE_DATA"');
+  return guarded && guard >= 0 && guard < built
+    ? []
+    : [
+        "the Containerfile of the server does not refuse a build with VITE_SAMPLE_DATA set, before it builds the application",
+      ];
+}
+
+const imageFile = path.join(webRoot, "..", "deploy", "images", "server", "Containerfile");
+
+const budgets = JSON.parse(readFileSync(path.join(webRoot, "gates", "budgets.json"), "utf8")) as Budgets;
+
 async function judged(built: Built, root: string): Promise<string[]> {
-  return [...foreign(built.modules, root, shipped()), ...shippedText(built.dist, forbidden)];
+  return [
+    ...(root === webRoot ? budgetFindings(built.dist, budgets) : []),
+    ...sampleFlagFindings(process.env),
+    ...(root === webRoot ? imageFindings(readFileSync(imageFile, "utf8")) : []),
+    ...foreign(built.modules, root, shipped()),
+    ...shippedText(built.dist, forbidden),
+  ];
 }
 
 async function fixtureBuild(name: string): Promise<string[]> {
@@ -197,7 +262,40 @@ await gate(
     {
       name: "a development package in the bundle",
       findings: () => fixtureBuild("build/dev-package"),
-      want: /the package yaml/,
+      want: /the package lz-string/,
+    },
+    {
+      name: "a bundle over its budget",
+      findings: async () => {
+        const root = fixture("build/clean");
+        return budgetFindings((await bundle(path.join(root, "dist"), root)).dist, { script: 1, style: 1, total: 1 });
+      },
+      want: /over its budget/,
+    },
+    {
+      name: "sample data in the bundle",
+      findings: () => fixtureBuild("build/sample-in-bundle"),
+      want: /src\/sample\/data.ts, sample data/,
+    },
+    {
+      name: "a build made with the sample flag on",
+      findings: () => Promise.resolve(sampleFlagFindings({ VITE_SAMPLE_DATA: "1" })),
+      want: /VITE_SAMPLE_DATA is set/,
+    },
+    {
+      name: "an image that would build with sample data",
+      findings: () => Promise.resolve(imageFindings("FROM x AS web\nRUN node node_modules/vite/bin/vite.js build\n")),
+      want: /does not refuse a build with VITE_SAMPLE_DATA set/,
+    },
+    {
+      name: "an image that refuses sample data",
+      findings: () =>
+        Promise.resolve(
+          imageFindings(
+            'FROM x AS web\nARG VITE_SAMPLE_DATA=""\nRUN test -z "$VITE_SAMPLE_DATA" || { echo no; exit 1; }\nRUN node node_modules/vite/bin/vite.js build\n',
+          ),
+        ),
+      want: null,
     },
     {
       name: "an example of the contract in the bundle",

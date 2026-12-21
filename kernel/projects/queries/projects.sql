@@ -52,6 +52,24 @@ FROM kernel.projects WHERE org_id = @org_id AND parent_id = @parent_id AND path 
 SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
 FROM kernel.projects WHERE org_id = @org_id AND path >= @from_path AND path < @to_path AND path > @after ORDER BY path LIMIT @row_limit;
 
+-- name: ListProjectsFiltered :many
+-- The Projects of the Organization after a path, in the order of their paths, at most row_limit: those whose paths are in
+-- [from_path, to_path) (a prefix search, one range of the index) and in a state (state; empty for both).
+SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
+FROM kernel.projects
+WHERE org_id = @org_id AND path > @after AND path >= @from_path AND path < @to_path
+  AND (@state::text = '' OR state = @state::text)
+ORDER BY path LIMIT @row_limit;
+
+-- name: ListProjectsAmong :many
+-- The Projects among the ids given, after a path, in the order of their paths, at most row_limit, in a state (state; empty for
+-- both): each id is read by the primary key, so the cost follows the ids and not the Organization.
+SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
+FROM kernel.projects
+WHERE org_id = @org_id AND id = ANY (@ids::uuid[]) AND path > @after
+  AND (@state::text = '' OR state = @state::text)
+ORDER BY path LIMIT @row_limit;
+
 -- name: CountProjects :one
 -- How many Projects the Organization has, counted up to a bound: the limit is checked by reading at most bound entries of the
 -- primary key, in its order, so the count is read from the index even where one Organization holds most of the table.

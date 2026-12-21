@@ -3,13 +3,16 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"fmt"
 	"io/fs"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	station "github.com/jk-magic-creations/launchway-kernel/station/git"
 )
 
 // The image definitions under deploy/images and the files under deploy: what is built, from what, and that the paths they name exist.
@@ -60,6 +63,71 @@ func TestTheServerImageRunsAsAUserThatIsNotRoot(t *testing.T) {
 	last := text[strings.LastIndex(text, "\nFROM "):]
 	if !regexp.MustCompile(`\nUSER [1-9][0-9]*:[1-9][0-9]*\n`).MatchString(last) {
 		t.Error("the last stage does not run as a numbered user that is not root")
+	}
+}
+
+func TestTheStationImageRunsAsTheUserTheChartNamesOnAnEmptyBase(t *testing.T) {
+	text := string(repoFile(t, "deploy/images/station/Containerfile"))
+	last := text[strings.LastIndex(text, "\nFROM "):]
+	if !strings.HasPrefix(last, "\nFROM scratch\n") {
+		t.Error("the last stage is not an empty base")
+	}
+	if !strings.Contains(last, "\nUSER 10001:10001\n") {
+		t.Error("the last stage does not run as 10001:10001, the user podSecurity of the Station chart names")
+	}
+	if !strings.Contains(last, "\nENTRYPOINT [\"/usr/local/bin/station\"]\n") {
+		t.Error("the last stage does not hold the station program as its entry point")
+	}
+}
+
+// The git of the Station image: every package of its closure is named at an exact version, and git is no older than the Station
+// accepts (station/git.MinVersion). The build itself fails on a package apk would add that is not on the list.
+// Git's submodule command is a shell script, which the Station runs for every checkout. The image holds a shell for it and nothing
+// more: the links of busybox are exactly these, made by the definition. (That the scripts run is proved by a container run only: see
+// the proof in the report of the change that added it; no test here starts a container.)
+func TestTheStationImageLinksOnlyTheProgramsGitsScriptsNeed(t *testing.T) {
+	text := string(repoFile(t, "deploy/images/station/Containerfile"))
+	m := regexp.MustCompile(`(?m)^ARG APPLETS="([^"]+)"$`).FindStringSubmatch(text)
+	if m == nil {
+		t.Fatal("no ARG APPLETS in the Station image's definition")
+	}
+	got := strings.Fields(m[1])
+	slices.Sort(got)
+	if want := []string{"basename", "false", "sed", "sh", "uname"}; !slices.Equal(got, want) {
+		t.Errorf("the links of busybox are %v: git's submodule scripts need sh, basename, sed and uname, and the Station sets GIT_ASKPASS=/bin/false; nothing else is linked", got)
+	}
+	if !strings.Contains(text, `ln -s busybox "/rootfs/bin/$a"`) || !strings.Contains(text, "rm -f /rootfs/usr/bin/ssl_client") {
+		t.Error("the definition does not make the links, or leaves ssl_client in the image")
+	}
+}
+
+func TestTheStationImagePinsGitAndEveryPackageItNeeds(t *testing.T) {
+	text := string(repoFile(t, "deploy/images/station/Containerfile"))
+	m := regexp.MustCompile(`(?m)^ARG PACKAGES="([^"]+)"$`).FindStringSubmatch(text)
+	if m == nil {
+		t.Fatal("no ARG PACKAGES in the Station image's definition")
+	}
+	pin := regexp.MustCompile(`^[a-z0-9][a-z0-9._+-]*=[0-9][A-Za-z0-9._+~-]*-r[0-9]+$`)
+	have := map[string]string{}
+	for _, p := range strings.Fields(m[1]) {
+		if !pin.MatchString(p) {
+			t.Errorf("%s is not a package at an exact version (name=version-rN)", p)
+		}
+		name, version, _ := strings.Cut(p, "=")
+		have[name] = version
+	}
+	for _, name := range []string{"git", "busybox", "musl", "ca-certificates-bundle", "libcurl", "libssl3", "libcrypto3", "zlib"} {
+		if have[name] == "" {
+			t.Errorf("%s is not in the closure the image pins", name)
+		}
+	}
+	oldest := station.MinVersion()
+	var got [3]int
+	if _, err := fmt.Sscanf(have["git"], "%d.%d.%d-r", &got[0], &got[1], &got[2]); err != nil {
+		t.Fatalf("the version of git %q: %v", have["git"], err)
+	}
+	if got[0] < oldest[0] || (got[0] == oldest[0] && (got[1] < oldest[1] || (got[1] == oldest[1] && got[2] < oldest[2]))) {
+		t.Errorf("git %v is older than the %v the Station refuses to run below", got, oldest)
 	}
 }
 
