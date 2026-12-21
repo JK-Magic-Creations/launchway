@@ -9,7 +9,7 @@ import { LazyPipeline, LazyRun, LazySamplePipeline, LazySampleRun } from "../app
 import { Params } from "../app/router.ts";
 import { asMember } from "../pages/testing.member.ts";
 import { pipelineAddress, runAddress } from "./addresses.ts";
-import { type Chunk, joined, linesOf, plain, trimmed } from "./log.ts";
+import { type Chunk, joined, trimmed } from "./log.ts";
 import { pipelineListPages, pipelineSamplePages, pipelineServerPages } from "./pages.ts";
 import { PipelinesList } from "./PipelinesList.tsx";
 import { usePoller } from "./poll.ts";
@@ -694,7 +694,8 @@ describe("the log of a step", () => {
 
   it("draws what the code printed as text, never markup, with escapes removed and hidden characters named", async () => {
     const hostile = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
-    const text = `\u001b[31mred\u001b[0m ok\n\uFFFD[1mbold\n${hostile}\n\u001b]0;title\u0007after\nback\r\u202Eevil\n`;
+    // As the server sends it: each escape, bell and carriage return a program printed is a U+FFFD.
+    const text = `\uFFFD[31mred\uFFFD[0m ok\n\uFFFD[1mbold\n${hostile}\n\uFFFD]0;title\uFFFDafter\nback\uFFFD\u202Eevil\n`;
     await openRun(undefined, { [tail]: { status: 200, body: logText(text) } });
     const out = await screen.findByRole("region", { name: "Output of scan" });
     await waitFor(() => expect(out.textContent).toContain("red ok"));
@@ -703,12 +704,6 @@ describe("the log of a step", () => {
     expect(out.textContent).toContain("bold");
     expect(out.querySelector("img, script")).toBeNull();
     expect(screen.getByText(/hidden or direction-changing/)).toBeTruthy();
-  });
-
-  it("removes escapes and carriage returns the way a terminal would show the line", () => {
-    expect(plain("\u001b[2K\u001b[1;31mA\u001b[0m")).toBe("A");
-    expect(linesOf("10%\r50%\r100%\ndone\n")).toEqual(["100%", "done"]);
-    expect(linesOf("a\r\nb\r\n")).toEqual(["a", "b"]);
   });
 
   it("draws at most a bounded number of lines of a log of six hundred thousand, and says how many are held", async () => {
@@ -976,9 +971,6 @@ describe("the help of the small parts", () => {
         { from: 1, to: 2, text: "b" },
       ]),
     ).toBe("ab");
-    expect(linesOf("")).toEqual([]);
-    expect(linesOf("one")).toEqual(["one"]);
-    expect(plain("a\u0000b\u007f\tc\u001b")).toBe("ab\tc");
   });
 
   it("takes the newest attempt of each step", () => {
