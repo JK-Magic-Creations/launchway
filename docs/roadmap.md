@@ -33,6 +33,7 @@ It is set again every Friday: what was finished moves to **Now**, and the scope 
 <!-- status:changes -->
 | Date | What changed |
 |---|---|
+| 2026-12-21 | Pull requests read Git and call the key service outside every lock; revisions that cannot be read for a reason of their own are given up on after eight tries and shown as unread, other causes only put them off; a repository's purge erases its pull requests a batch at a time across units; lists are read through an index for each narrowing. |
 | 2026-12-21 | The server checks at start-up that every file it was told to read is there and readable, and says which is not; readiness waits for those files and for the Git listener; the Git server has a disruption budget and its pods start in parallel. A push mirror is not enabled where the server has no address for the Station to read from,, and a malformed address of that kind is refused when the server starts. |
 | 2026-12-21 | A step's log is sent to the server as the step runs and read through the API, the command line and the tools endpoint, and a step's artifacts are stored, listed and downloaded; removing a pipeline releases what its Flights stored, a page at a time. |
 | 2026-12-21 | A pull request can be opened, read, listed, edited, closed and reopened, every push to its branches adds a revision, and its files, owners, patches and revisions can be read; reviews, approvals, comments and merging are not built. |

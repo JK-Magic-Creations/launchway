@@ -292,6 +292,10 @@
   "changes": [
     {
       "date": "2026-12-21",
+      "text": "Pull requests read Git and call the key service outside every lock; revisions that cannot be read for a reason of their own are given up on after eight tries and shown as unread, other causes only put them off; a repository's purge erases its pull requests a batch at a time across units; lists are read through an index for each narrowing."
+    },
+    {
+      "date": "2026-12-21",
       "text": "The server checks at start-up that every file it was told to read is there and readable, and says which is not; readiness waits for those files and for the Git listener; the Git server has a disruption budget and its pods start in parallel. A push mirror is not enabled where the server has no address for the Station to read from,, and a malformed address of that kind is refused when the server starts."
     },
     {
