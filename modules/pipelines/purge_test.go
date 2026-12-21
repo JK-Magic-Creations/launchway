@@ -59,7 +59,7 @@ type filled struct {
 }
 
 // fill gives a pipeline that has ended Flights: flights Flights of perFlight attempts each, every attempt with a log and arts artifacts, and skipped pushes, with the module's own statements in one unit (that records one entry, as the unit's check asks).
-func (b *bytesWorld) fill(t *testing.T, p pipelines.Pipeline, flights, perFlight, arts, skips int) filled {
+func (b *bytesWorld) fill(t *testing.T, p pipelines.Pipeline, flights, perFlight int, arts int32, skips int) filled {
 	t.Helper()
 	var out filled
 	if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error {
@@ -79,12 +79,12 @@ func (b *bytesWorld) fill(t *testing.T, p pipelines.Pipeline, flights, perFlight
 				}
 				keep := pipelinesdb.KeepAttemptLogParams{OrgID: org, ID: attempt, LogObjectID: &log}
 				keep.LogBytes.Int64, keep.LogBytes.Valid = 1, true
-				keep.ArtifactCount.Int32, keep.ArtifactCount.Valid = int32(arts), true
+				keep.ArtifactCount.Int32, keep.ArtifactCount.Valid = arts, true
 				if _, err := q.KeepAttemptLog(ctx, keep); err != nil {
 					return err
 				}
 				out.objects = append(out.objects, log)
-				for n := 0; n < arts; n++ {
+				for n := int32(0); n < arts; n++ {
 					art := uuid.New()
 					if _, err := q.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{OrgID: org, ID: uuid.New(), FlightID: flight, AttemptID: attempt, Name: fmt.Sprintf("out-%d", n), ObjectID: art, Manifest: []byte("[]")}); err != nil {
 						return err
@@ -554,7 +554,9 @@ func TestAPurgeThatGaveUpIsListedAsPurgingAndAPurgeAgainFinishesIt(t *testing.T)
 	}
 	// The queue ran the job, it failed on every try, and the job is no more.
 	b.store.releaseFailAt, b.store.releaseErr = b.store.releases+1, errors.New("the store is down")
-	if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error { return b.records.PurgeJob(ctx, u, b.queued.jobs[0].payload) }); err == nil {
+	if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error {
+		return b.records.PurgeJob(ctx, u, b.queued.jobs[0].payload)
+	}); err == nil {
 		t.Fatal("the page did not fail")
 	}
 	b.queued.jobs = nil
@@ -630,14 +632,16 @@ func TestThePartsOfAPipelineBeingPurgedAreReadAsGone(t *testing.T) {
 	b, _, _, p := purgedWorld(t, "purgegone")
 	flight := b.flight.ID
 	read := func() (errs []error) {
-		_ = b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) error {
+		if err := b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) error {
 			_, e1 := b.flights.GetFlight(ctx, u, flight)
 			_, e2 := b.flights.FlightSteps(ctx, u, flight, "", 0, 10)
 			_, e3 := b.flights.ListArtifacts(ctx, u, flight, "", 0, "", 10)
 			_, e4 := b.flights.LogFile(ctx, u, flight, "build", pipelines.LogRead{})
 			errs = []error{e1, e2, e3, e4}
 			return nil
-		})
+		}); err != nil {
+			t.Fatal(err)
+		}
 		return errs
 	}
 	for i, err := range read() {
