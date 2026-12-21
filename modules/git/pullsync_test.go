@@ -2,11 +2,13 @@ package git_test
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -336,5 +338,281 @@ func (w *mirrorWorld) untouched(t *testing.T, tip string) {
 		if got := w.row(t, 1); got.RevisionCount != before {
 			t.Errorf("%s gave a revision: %+v", c.name, got)
 		}
+	}
+}
+
+// claimReads runs the first of the two jobs, which takes the pending revisions of the repository to read, and answers how many read jobs it queued.
+func (w *mirrorWorld) claimReads(t *testing.T) int {
+	t.Helper()
+	before := countKind(w.jobs.kinds(), git.KindPullRead)
+	w.do(t, func(ctx context.Context, u *work.Unit) error {
+		return w.h.SettlePulls(ctx, u, []byte(`{"repository":"`+w.repo.ID.String()+`"}`))
+	})
+	return countKind(w.jobs.kinds(), git.KindPullRead) - before
+}
+
+// reopened gives the pull request with the number the revision a reopening gives it when its branches moved while it was closed.
+func (w *mirrorWorld) reopened(t *testing.T, number int32, head, base string) {
+	t.Helper()
+	row := w.row(t, number)
+	w.do(t, func(ctx context.Context, u *work.Unit) error {
+		if _, err := w.h.ReviseOnReopen(ctx, u, row, head, base); err != nil {
+			return err
+		}
+		return u.Record(ctx, entry.Entry{Kind: git.KindPullReopened, Target: entry.Ref{Kind: git.TargetPull, ID: row.ID}, Facts: map[string]any{"number": int64(number)}})
+	})
+}
+
+// A revision is compared with the head of the revision before it, which is what the pull request was at, and not with the commit a branch
+// was at before the push: a branch deleted and made again, or one moved while the pull request was closed, is not at the commit the pull
+// request holds, and a comparison with it would call an ordinary push a rewrite or fail to find it.
+func TestARevisionIsComparedWithTheHeadOfTheRevisionBeforeIt(t *testing.T) {
+	w := newMirrorWorld(t)
+	fb := &cmpBrowser{got: gitview.Compare{MergeBase: hex("9"), Behind: 3}}
+	w.h.SetBrowserForTest(fb)
+	id := w.pull(t, 1, "topic", "main", "open")
+	// The branch was deleted and made again at another commit while the pull request was closed: reopening records the move.
+	w.reopened(t, 1, hex("5"), hex("2"))
+	w.wants(t, "after the reopening", 1, hex("5"), hex("2"), hex("2"), 2)
+	w.settle(t)
+	w.wantsRevision(t, "a head that does not contain the head before it", id, 1, 2, hex("5"), true)
+	if got := fb.bases; !slices.Contains(got, hex("1")) {
+		t.Errorf("the revision was not compared with the head of the revision before it: %v", got)
+	}
+	// A push to the branch from a commit the pull request never held is compared with the head of the revision before it as well.
+	fb.got = gitview.Compare{MergeBase: hex("9")}
+	fb.mu.Lock()
+	fb.bases = nil
+	fb.mu.Unlock()
+	w.moved(t, "refs/heads/topic", hex("7"), hex("6"))
+	w.settle(t)
+	w.wantsRevision(t, "a head that contains the head before it", id, 2, 3, hex("6"), false)
+	if got := fb.bases; !slices.Contains(got, hex("5")) || slices.Contains(got, hex("7")) {
+		t.Errorf("the bases of the comparisons: %v, want the head of the revision before (5) and not where the push says the branch was (7)", got)
+	}
+	// A reopening that only found the target moved is no rewrite whatever the history says.
+	fb.got = gitview.Compare{MergeBase: hex("9"), Behind: 4}
+	w.reopened(t, 1, hex("6"), hex("8"))
+	w.settle(t)
+	w.wantsRevision(t, "a move of the target", id, 3, 4, hex("6"), false)
+	w.wants(t, "the pull request after the reopening", 1, hex("6"), hex("8"), hex("9"), 4)
+}
+
+// A revision whose commits are no longer in the repository (a later push replaced them before the job ran) cannot be read: it is left
+// settled and unknown, never marked as a rewrite for want of an answer, and the merge base stays what it was.
+func TestARevisionWhoseCommitsWereReplacedIsUnknownAndNeverForced(t *testing.T) {
+	w := newMirrorWorld(t)
+	fb := &cmpBrowser{got: gitview.Compare{MergeBase: hex("9")}, goneHead: hex("3")}
+	w.h.SetBrowserForTest(fb)
+	id := w.pull(t, 1, "topic", "main", "open")
+	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
+	w.settle(t)
+	revs := w.revisions(t, id)
+	if len(revs) != 2 || revs[1].IsPending || revs[1].IsForced || !revs[1].IsUnknown {
+		t.Fatalf("a revision whose head is gone: %+v", revs)
+	}
+	w.wants(t, "the merge base is not read from nothing", 1, hex("3"), hex("2"), hex("2"), 2)
+	var facts string
+	for _, e := range w.rec.Entries() {
+		if e.Kind == git.KindPullRevised {
+			facts = string(e.Facts)
+		}
+	}
+	if !strings.Contains(facts, `"unknown":true`) || !strings.Contains(facts, `"forced":false`) {
+		t.Errorf("the entry of the revision: %s", facts)
+	}
+}
+
+// The jobs that read the history are handed what they need and refuse what is not: a payload that is not one, and a repository that is
+// not named.
+func TestTheSettleJobsRefuseAPayloadThatIsNotTheirs(t *testing.T) {
+	w := newMirrorWorld(t)
+	for _, raw := range []string{`not json`, `{"repository":"x"}`, `{}`} {
+		if err := w.try(t, func(ctx context.Context, u *work.Unit) error { return w.h.SettlePulls(ctx, u, []byte(raw)) }); err == nil {
+			t.Errorf("the settle job took %q", raw)
+		}
+		if _, err := w.h.ReadPulls(t.Context(), w.scope.Organization().ID(), []byte(raw)); err == nil {
+			t.Errorf("the read job took %q", raw)
+		}
+	}
+	// A read that names a revision with no id of a pull request writes nothing and says so when its unit runs.
+	write, err := w.h.ReadPulls(t.Context(), w.scope.Organization().ID(), []byte(`{"repository":"`+w.repo.ID.String()+`","revisions":[{"id":"x","pull_request":"y"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = w.try(t, write); err == nil {
+		t.Error("a revision with no id was written")
+	}
+}
+
+// A server with no Git to read cannot settle a revision: it stays pending, its attempt is counted and said, and the job is queued again
+// after a wait; nothing is guessed.
+func TestWithNoGitToReadARevisionStaysPendingAndTheAttemptIsCounted(t *testing.T) {
+	w := newMirrorWorld(t)
+	id := w.pull(t, 1, "topic", "main", "open")
+	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
+	queued := countKind(w.jobs.kinds(), git.KindPullSettle)
+	w.settle(t)
+	revs := w.revisions(t, id)
+	if !revs[1].IsPending || revs[1].IsForced || revs[1].IsUnknown || revs[1].SettleAttempts != 1 {
+		t.Errorf("a revision that could not be read: %+v", revs[1])
+	}
+	if got := countKind(w.jobs.kinds(), git.KindPullSettle); got != queued+1 {
+		t.Errorf("%d settle jobs queued after the failure, want one more", got-queued)
+	}
+	if w.entriesOf(git.KindPullUnread) != 1 || w.entriesOf(git.KindPullTaken) != 1 {
+		t.Errorf("entries: %d unread, %d taken", w.entriesOf(git.KindPullUnread), w.entriesOf(git.KindPullTaken))
+	}
+}
+
+// One run spends at most its time on Git, however many revisions it took: the one it was reading when the time was over costs an attempt, and
+// the ones it did not reach cost none and are read by the next run.
+func TestARunThatRunsOutOfTimeLeavesTheRestPendingAndGivesTheirAttemptBack(t *testing.T) {
+	w := newMirrorWorldWith(t, git.Config{PullSettleBudget: time.Millisecond})
+	fb := &cmpBrowser{got: gitview.Compare{MergeBase: hex("9")}, slow: true}
+	w.h.SetBrowserForTest(fb)
+	first := w.pull(t, 1, "topic", "main", "open")
+	second := w.pull(t, 2, "topic", "other", "open")
+	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
+	w.settle(t)
+	var attempts []int32
+	for _, id := range []uuid.UUID{first, second} {
+		revs := w.revisions(t, id)
+		if !revs[1].IsPending {
+			t.Errorf("a revision that was not read is settled: %+v", revs[1])
+		}
+		attempts = append(attempts, revs[1].SettleAttempts)
+	}
+	slices.Sort(attempts)
+	if !slices.Equal(attempts, []int32{0, 1}) {
+		t.Errorf("the attempts of the two revisions: %v, want the one that was read to cost one and the one that was not reached none", attempts)
+	}
+	if w.entriesOf(git.KindPullUnread) != 1 || w.entriesOf(git.KindPullLeft) != 1 {
+		t.Errorf("entries: %d unread, %d left", w.entriesOf(git.KindPullUnread), w.entriesOf(git.KindPullLeft))
+	}
+	if fb.calls.Load() != 1 {
+		t.Errorf("%d reads, want the one that used the time", fb.calls.Load())
+	}
+}
+
+// A revision that is always too slow to read reaches its attempt cap, because the attempt is counted when it is taken and a run that ends
+// in a timeout writes nothing else: it is then no longer taken, and stays pending, said so in the entries.
+func TestARevisionThatIsAlwaysTooSlowReachesItsAttemptCap(t *testing.T) {
+	w := newMirrorWorldWith(t, git.Config{PullSettleBudget: time.Millisecond})
+	w.h.SetBrowserForTest(&cmpBrowser{got: gitview.Compare{MergeBase: hex("9")}, slow: true})
+	id := w.pull(t, 1, "topic", "main", "open")
+	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
+	for range 8 {
+		w.settle(t)
+	}
+	revs := w.revisions(t, id)
+	if !revs[1].IsPending || revs[1].SettleAttempts != 8 {
+		t.Fatalf("after eight slow runs: %+v", revs[1])
+	}
+	if got := w.claimReads(t); got != 0 {
+		t.Errorf("a revision at its cap was taken again: %d read jobs", got)
+	}
+	if w.entriesOf(git.KindPullUnread) != 8 {
+		t.Errorf("%d entries of a revision that could not be read, want 8", w.entriesOf(git.KindPullUnread))
+	}
+}
+
+// A revision a job took is left alone by the others while the job may still be reading it, and is taken again once the lease is over: a job
+// that was lost (it never wrote) still cost the attempt it was given.
+func TestARevisionThatWasTakenIsNotTakenAgainBeforeTheLeaseIsOver(t *testing.T) {
+	w := newMirrorWorld(t)
+	w.h.SetBrowserForTest(&cmpBrowser{got: gitview.Compare{MergeBase: hex("9")}})
+	id := w.pull(t, 1, "topic", "main", "open")
+	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
+	if got := w.claimReads(t); got != 1 {
+		t.Fatalf("the first job queued %d reads", got)
+	}
+	settleJobs := countKind(w.jobs.kinds(), git.KindPullSettle)
+	if got := w.claimReads(t); got != 0 {
+		t.Errorf("a revision that was being read was taken again: %d reads", got)
+	}
+	if got := countKind(w.jobs.kinds(), git.KindPullSettle); got != settleJobs+1 {
+		t.Errorf("the job did not look again later: %d settle jobs, had %d", got, settleJobs)
+	}
+	w.clk.Advance(10 * time.Minute)
+	if got := w.claimReads(t); got != 1 {
+		t.Errorf("a revision whose lease was over was not taken: %d reads", got)
+	}
+	if revs := w.revisions(t, id); revs[1].SettleAttempts != 2 || !revs[1].IsPending {
+		t.Errorf("after a read that was lost: %+v", revs[1])
+	}
+}
+
+// Two runs that read the same revision write it once: the second finds it settled and writes nothing of it.
+func TestARevisionTwoRunsReadIsSettledOnce(t *testing.T) {
+	w := newMirrorWorld(t)
+	w.h.SetBrowserForTest(&cmpBrowser{got: gitview.Compare{MergeBase: hex("9")}})
+	id := w.pull(t, 1, "topic", "main", "open")
+	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
+	w.claimReads(t)
+	raw := w.jobs.payloads(t, git.KindPullRead)[0]
+	for range 2 {
+		write, err := w.h.ReadPulls(t.Context(), w.scope.Organization().ID(), raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.do(t, write)
+	}
+	if w.entriesOf(git.KindPullRevised) != 1 || len(w.pending(t, id)) != 0 {
+		t.Errorf("%d entries of a settled revision, pending %v", w.entriesOf(git.KindPullRevised), w.pending(t, id))
+	}
+}
+
+// Purging a repository removes its pull requests and their revisions a batch at a time before the repository itself, and says how many
+// went with it; another repository keeps its own.
+func TestPurgingARepositoryRemovesItsPullRequestsInBatches(t *testing.T) {
+	w := newMirrorWorldWith(t, git.Config{EraseBatch: 3})
+	other := w.mustRepo(t, "ledger")
+	const many = 7
+	for i := range many {
+		w.pull(t, int32(i+1), "topic"+strconv.Itoa(i), "main", "open")
+		w.moved(t, "refs/heads/topic"+strconv.Itoa(i), hex("1"), hex("3"))
+	}
+	w.do(t, func(ctx context.Context, u *work.Unit) error {
+		if err := seedPull(ctx, gitdb.New(u.Tx()), u.Organization(), other.ID); err != nil {
+			return err
+		}
+		return u.Record(ctx, entry.Entry{Kind: git.KindPullOpened, Target: entry.Ref{Kind: git.TargetPull, ID: uuid.New()}, Facts: map[string]any{
+			"number": int64(1), "source_branch": "topic", "target_branch": "main", "head": sha, "base": sha, "draft": false, "by_agent": false,
+		}})
+	})
+	trashed := w.repo
+	w.do(t, func(ctx context.Context, u *work.Unit) (err error) {
+		trashed, err = w.h.Trash(ctx, u, trashed.ID, trashed.Version)
+		return err
+	})
+	w.do(t, func(ctx context.Context, u *work.Unit) error {
+		return w.h.Purge(ctx, u, trashed.ID, trashed.Version, trashed.Name)
+	})
+	var facts string
+	for _, e := range w.rec.Entries() {
+		if e.Kind == git.KindPurged {
+			facts = string(e.Facts)
+		}
+	}
+	if !strings.Contains(facts, `"pulls":7`) {
+		t.Errorf("the entry of the purge: %s", facts)
+	}
+	var left, kept int
+	w.do(t, func(ctx context.Context, u *work.Unit) error {
+		q := gitdb.New(u.Tx())
+		for n := int32(1); n <= many; n++ {
+			if _, err := q.GetPullRequest(ctx, gitdb.GetPullRequestParams{OrgID: u.Organization(), RepositoryID: trashed.ID, Number: n}); err == nil {
+				left++
+			}
+		}
+		_, err := q.GetPullRequest(ctx, gitdb.GetPullRequestParams{OrgID: u.Organization(), RepositoryID: other.ID, Number: 1})
+		if err == nil {
+			kept++
+		}
+		return nil
+	})
+	if left != 0 || kept != 1 {
+		t.Errorf("%d pull requests of the purged repository are left, %d of the other's kept", left, kept)
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"slices"
 	"sync/atomic"
 	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/pulls"
 )
 
 type atomicInt = atomic.Int32
@@ -26,3 +28,6 @@ func reverseRevisions(t *testing.T, raw []byte) []byte {
 	}
 	return out
 }
+
+// gitEventClose is the event of closing a pull request.
+const gitEventClose = pulls.EventClose

@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in pull requests and rev
 
 # Feature ledger: Pull requests and review
 
-**In short.** 24 capabilities in this area. Every row is planned: no pull request exists yet. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 28 capabilities in this area. Opening, reading, listing, editing, closing and reopening a pull request, its revisions and files and diffs are built; reviews, approvals, comments, merging, the merge queue, required checks, reviewers, assignees, labels, forks, mergeability and notifications are planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -15,11 +15,14 @@ question: "Which capabilities does the platform specify in pull requests and rev
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Open a pull request from a branch to a target branch of the same repository, or from a fork, with a title and a description | - | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Planned |
-| A pull request shows its commits, its changed files and the difference against the merge base, and follows the source branch when it moves | - | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Planned |
+| Open, list, read and edit a pull request from a branch to another branch of the same repository, with a title and a description | Built for branches of one repository; a pull request from a fork is planned | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Built |
+| Open a pull request from a fork | - | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Planned |
+| A pull request shows its changed files, with their owners, and the patch of each file, and follows the branches when a push moves them: every push adds a revision, a force push erases none, and two revisions can be compared | Built; the list of commits and mergeability are planned | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Built |
+| A pull request shows its commits and whether it can be merged without conflict | - | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Planned |
 | Compare any two refs of a repository and see the files changed between them | - | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Planned |
 | A draft pull request cannot be merged until its author marks it ready | - | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Planned |
-| Close and reopen a pull request, with the reason recorded | - | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Planned |
+| Close and reopen a pull request | A reopening reads both branches again and records a revision if they moved | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Built |
+| Record the reason a pull request was closed | - | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Planned |
 | Revert a merged pull request as a new pull request | - | [Pull requests and review: Merging](../../architecture/git/review.md#merging) | Planned |
 
 ### Review
@@ -36,6 +39,7 @@ question: "Which capabilities does the platform specify in pull requests and rev
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
+| The owners of each changed file are read from the owners file at the base commit and shown with the files | - | [Pull requests and review: Owners files](../../architecture/git/review.md#owners-files) | Built |
 | An owners file in the repository names people or groups for paths, and the owners of changed paths are asked to review automatically | - | [Pull requests and review: Owners files](../../architecture/git/review.md#owners-files) | Planned |
 | A merge rule can require the approval of the owners of the paths a change touches | - | [Pull requests and review: Owners files](../../architecture/git/review.md#owners-files) | Planned |
 | A branch rule names required checks, and the pull request cannot merge until each one has passed at its head commit | - | [Pull requests and review: Required checks](../../architecture/git/review.md#required-checks) | Planned |

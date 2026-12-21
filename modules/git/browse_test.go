@@ -41,6 +41,13 @@ type fakeBrowser struct {
 	lastPth string
 	// tips, when set, are the commits the branches are at, by full ref name: the first commit of a log of a ref that is not in it is not found.
 	tips map[string]string
+	// blobErr is what a read of a file answers when it is set, whatever else can be read; absent are the full ref names that a read of a
+	// single commit does not find.
+	blobErr, compareErr error
+	absent  map[string]bool
+	// afterTips, when set, is called after each read of a tip with how many there were, so that a test moves a branch between two reads.
+	afterTips func(n int)
+	tipReads  int
 }
 
 func (f *fakeBrowser) note(name string, c gitview.Caller) {
@@ -62,7 +69,12 @@ func (f *fakeBrowser) Commits(_ context.Context, c gitview.Caller, q gitview.Com
 	if f.tips != nil {
 		f.mu.Lock()
 		tip, ok := f.tips[q.Rev]
+		f.tipReads++
+		reads, after := f.tipReads, f.afterTips
 		f.mu.Unlock()
+		if after != nil {
+			defer after(reads)
+		}
 		if !ok {
 			return gitview.CommitPage{}, gitview.Missing("there is no branch, tag or commit %q", q.Rev)
 		}
@@ -78,11 +90,21 @@ func (f *fakeBrowser) setTip(branch, commit string) {
 	f.tips[branchRef+branch] = commit
 }
 
+// dropTip makes a branch of the fake's repository gone.
+func (f *fakeBrowser) dropTip(branch string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.tips, branchRef+branch)
+}
+
 const branchRef = "refs/heads/"
 
 func (f *fakeBrowser) Commit(_ context.Context, c gitview.Caller, rev string) (gitview.Commit, error) {
 	f.note("commit", c)
 	f.lastRev = rev
+	if f.absent[rev] {
+		return gitview.Commit{}, gitview.Missing("there is no branch, tag or commit %q", rev)
+	}
 	return f.commit, f.err
 }
 
@@ -95,12 +117,18 @@ func (f *fakeBrowser) Tree(_ context.Context, c gitview.Caller, q gitview.TreeQu
 func (f *fakeBrowser) Blob(_ context.Context, c gitview.Caller, rev, path string) (gitview.Blob, error) {
 	f.note("blob", c)
 	f.lastRev, f.lastPth = rev, path
+	if f.blobErr != nil {
+		return gitview.Blob{}, f.blobErr
+	}
 	return f.blob, f.err
 }
 
 func (f *fakeBrowser) Compare(_ context.Context, c gitview.Caller, q gitview.CompareQuery) (gitview.Compare, error) {
 	f.note("compare", c)
 	f.lastCmp = q
+	if f.compareErr != nil {
+		return gitview.Compare{}, f.compareErr
+	}
 	return f.compare, f.err
 }
 

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -58,6 +59,7 @@ func countOf(rec *recordtest.MemoryRecorder, kind entry.Kind) int {
 // request being opened has then read the tips of its branches and has not yet been made.
 type holdingBrowser struct {
 	*fakeBrowser
+	armed   atomic.Bool
 	once    sync.Once
 	reading chan struct{}
 	proceed chan struct{}
@@ -72,15 +74,17 @@ func (b *holdingBrowser) tipOf(ref string) string {
 func (b *holdingBrowser) Compare(ctx context.Context, c gitview.Caller, q gitview.CompareQuery) (gitview.Compare, error) {
 	got, err := b.fakeBrowser.Compare(ctx, c, q)
 	got.Base, got.Head = b.tipOf(q.Base), b.tipOf(q.Head)
-	b.once.Do(func() {
-		close(b.reading)
-		<-b.proceed
-	})
+	if b.armed.Load() {
+		b.once.Do(func() {
+			close(b.reading)
+			<-b.proceed
+		})
+	}
 	return got, err
 }
 
-// A push is recorded, with its entry, while the read of a pull request being opened is held for longer than a
-// record may take: the opening holds no lock of the repository while Git works. The pull request is then made at the tip the push left,
+// A push to a branch a pull request names is recorded, with its entry, while the read of a pull request being opened is held for longer than
+// a record may take: the opening holds no lock of the repository while Git works. The pull request is then made at the tip the push left,
 // the branches having been read again.
 func TestAPushIsRecordedWhileAnOpenReadsGit(t *testing.T) {
 	var h *git.Hosting
@@ -99,7 +103,14 @@ func TestAPushIsRecordedWhileAnOpenReadsGit(t *testing.T) {
 		t.Fatal(err)
 	}
 	units := worktest.Units{Module: git.Name, Recorder: rec, Checker: w.units}
+	// A pull request from topic to another branch already exists, so a push to topic does take the lock of the repository.
+	fb.setTip("other", tipTarget)
+	expect(t, "an earlier pull request", openPull(t, w, `{"title":"Earlier","source_branch":"topic","target_branch":"other"}`), 201, "number", "1")
+	fb.armed.Store(true)
 	opened := make(chan answer, 1)
+	var letGo sync.Once
+	proceed := func() { letGo.Do(func() { close(fb.proceed) }) }
+	defer proceed()
 	go func() { opened <- openPull(t, w, opening) }()
 	<-fb.reading
 	// The opening has read the tips of its branches and holds no lock. The branch moves and the push is recorded, while the read is held.
@@ -115,8 +126,9 @@ func TestAPushIsRecordedWhileAnOpenReadsGit(t *testing.T) {
 	if n := countOf(rec, git.KindPushRefUpdated); n != 1 {
 		t.Errorf("%d entries of the push, want 1", n)
 	}
-	close(fb.proceed)
-	expect(t, "the pull request is opened", <-opened, 201, "number", "1", "head", newTip, "revisions", "1")
+	proceed()
+	expect(t, "the pull request is opened", <-opened, 201, "number", "2", "head", newTip, "revisions", "1")
+	expect(t, "the earlier pull request was moved by the push", w.call(t, "GET", "/repositories/payments/pulls/1", ""), 200, "head", newTip, "revisions", "2")
 }
 
 // A branch that keeps moving while a pull request is made is not waited for: the branches are read twice, and the answer is a conflict that
@@ -159,6 +171,9 @@ func TestAPushIsRecordedWhileTheSettleJobReadsGit(t *testing.T) {
 	id := w.pull(t, 1, "topic", "main", "open")
 	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
 	read := make(chan error, 1)
+	var letGo sync.Once
+	proceed := func() { letGo.Do(func() { close(fb.release) }) }
+	defer proceed()
 	go func() { read <- w.trySettle(context.Background()) }()
 	<-fb.entered
 	units, rec := w.beside(t)
@@ -168,7 +183,7 @@ func TestAPushIsRecordedWhileTheSettleJobReadsGit(t *testing.T) {
 	if n := countOf(rec, git.KindPushRefUpdated); n != 1 {
 		t.Errorf("%d entries of the push, want 1", n)
 	}
-	close(fb.release)
+	proceed()
 	if err := <-read; err != nil {
 		t.Fatal(err)
 	}
@@ -187,6 +202,9 @@ func TestAPushToABranchNoPullRequestNamesTakesNoPullLock(t *testing.T) {
 	w.pull(t, 1, "topic", "main", "open")
 	w.pull(t, 2, "old", "main", "closed")
 	held, release, ended := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	var letGo sync.Once
+	let := func() { letGo.Do(func() { close(release) }) }
+	defer let()
 	go func() {
 		ended <- w.tryIn(context.Background(), func(ctx context.Context, u *work.Unit) error {
 			if err := w.h.LockPullRepository(ctx, u, w.repo.ID); err != nil {
@@ -219,7 +237,7 @@ func TestAPushToABranchNoPullRequestNamesTakesNoPullLock(t *testing.T) {
 	if len(pushed) > 0 {
 		t.Error("a push to a branch a pull request names did not wait for the lock of the repository")
 	}
-	close(release)
+	let()
 	if err := <-ended; err != nil {
 		t.Fatal(err)
 	}
