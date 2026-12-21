@@ -46,11 +46,7 @@ func TestAFileTheUserCannotReadRefusesTheStartInWordsAndFailsReadiness(t *testin
 	if err == nil {
 		t.Fatal("a file its user cannot read was accepted at the start")
 	}
-	var refused *neededFileError
-	if !errors.Is(err, errNeededFile) || !errors.As(err, &refused) || refused.Path != headers || refused.What != "the web headers file (-web-headers-file)" ||
-		refused.UID != os.Getuid() || refused.GID != os.Getgid() || refused.Mode != 0 || refused.Owner != strconv.Itoa(os.Getuid()) || !errors.Is(err, syscall.EACCES) {
-		t.Errorf("the refusal does not say which file, whose user, its mode and owner, and why: %+v", refused)
-	}
+	requireRefusal(t, err, headers)
 	if ready.Check(context.Background()) == nil {
 		t.Error("readiness passed with a file its user cannot read")
 	}
@@ -59,6 +55,16 @@ func TestAFileTheUserCannotReadRefusesTheStartInWordsAndFailsReadiness(t *testin
 	}
 	if err = ready.Check(context.Background()); err != nil {
 		t.Errorf("readiness after the file was made readable: %v", err)
+	}
+}
+
+// requireRefusal checks the refusal says which file, whose user, its mode and owner, and why.
+func requireRefusal(t *testing.T, err error, headers string) {
+	t.Helper()
+	var refused *neededFileError
+	if !errors.Is(err, errNeededFile) || !errors.As(err, &refused) || refused.Path != headers || refused.What != "the web headers file (-web-headers-file)" ||
+		refused.UID != os.Getuid() || refused.GID != os.Getgid() || refused.Mode != 0 || refused.Owner != strconv.Itoa(os.Getuid()) || !errors.Is(err, syscall.EACCES) {
+		t.Errorf("the refusal does not say which file, whose user, its mode and owner, and why: %+v", refused)
 	}
 }
 
