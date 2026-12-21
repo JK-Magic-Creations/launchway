@@ -192,7 +192,7 @@ func (freshWhenAsked) Authenticate(ctx context.Context, r *http.Request) (api.Pr
 // A name or a private address inside a network is refused as a target unless a person chose it on purpose, with a passkey asserted in the
 // last five minutes; loopback and link-local addresses are refused whatever was chosen.
 func TestAMirrorMayPushInsideANetworkOnlyOnPurposeAndWithAFreshPasskey(t *testing.T) {
-	w := newServerWorldTuned(t, func(c *api.Config) { c.Authenticator = freshWhenAsked{} })
+	w := newMirrorServerWorld(t, func(c *api.Config) { c.Authenticator = freshWhenAsked{} })
 	expect(t, "create a repository", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
 	pool := uuid.NewString()
 	body := func(url string, internal bool) string {
@@ -216,7 +216,7 @@ func TestAMirrorMayPushInsideANetworkOnlyOnPurposeAndWithAFreshPasskey(t *testin
 // Whatever is chosen, a mirror never pushes to this machine or to a cloud's metadata service, by name or by address; and a private address
 // is allowed only when chosen.
 func TestNoChoiceAllowsLoopbackOrAMetadataServiceAndAPrivateAddressNeedsTheChoice(t *testing.T) {
-	w := newServerWorldTuned(t, func(c *api.Config) { c.Authenticator = freshWhenAsked{} })
+	w := newMirrorServerWorld(t, func(c *api.Config) { c.Authenticator = freshWhenAsked{} })
 	expect(t, "create a repository", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
 	pool := uuid.NewString()
 	post := func(url string, internal bool) answer {

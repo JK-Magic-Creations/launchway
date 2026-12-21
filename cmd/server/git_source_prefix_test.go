@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 
@@ -15,13 +16,26 @@ func TestTheSourceAddressWithAPrefixServesTheRepository(t *testing.T) {
 	w.repository(t, "shop", gitmodule.Private)
 	local, _ := w.local(t)
 	w.must(t, local, w.owner.Text, "push", "-q", w.url("acme", "shop"), "main")
-	want := strings.TrimPrefix(w.must(t, local, "", "rev-parse", "HEAD"), "")
+	want := w.must(t, local, "", "rev-parse", "HEAD")
 
 	prefixed := "http://" + w.addr + "/git/acme/shop.git"
 	if got := w.must(t, local, w.owner.Text, "ls-remote", prefixed, "refs/heads/main"); !strings.HasPrefix(got, want) {
 		t.Fatalf("the repository at the prefixed address: %q, want %q", got, want)
 	}
-	if out, err := w.git(t, local, w.stranger.Text, "ls-remote", prefixed); err == nil {
-		t.Fatalf("a token of another Organization read the repository at the prefixed address: %s", out)
+	// The token of another Organization is answered as the repository not being there, at the prefix as at the bare address: 404 and no more.
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, prefixed+"/info/refs?service=git-upload-pack", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+w.stranger.Text)
+	res, err := w.client.Do(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cerr := res.Body.Close(); cerr != nil {
+		t.Fatal(cerr)
+	}
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatalf("the token of another Organization at the prefixed address: %d, want 404", res.StatusCode)
 	}
 }

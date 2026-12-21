@@ -7973,7 +7973,7 @@ paths:
         - git
       operationId: gitCreateMirror
       summary: Make a push mirror
-      description: 'Makes a push mirror of a live repository: every push to the repository is then copied to the address, by a Station of the pool, with a credential that the Station resolves in its own stores. The address is https with a public host and no user part; the credential is a reference (store and key), never a value. The first push is queued at once. A repository has a bounded number of mirrors. Send an Idempotency-Key to make a retry safe.'
+      description: 'Makes a push mirror of a live repository: every push to the repository is then copied to the address, by a Station of the pool, with a credential that the Station resolves in its own stores. The address is https with a public host and no user part; the credential is a reference (store and key), never a value. The first push is queued at once. A repository has a bounded number of mirrors. A mirror that is enabled is refused (unprocessable) when the server has no address of its own Git for a Station to read from (-git-public-url); one made disabled is not. Send an Idempotency-Key to make a retry safe.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -8137,7 +8137,7 @@ paths:
         - git
       operationId: gitUpdateMirror
       summary: Change a push mirror
-      description: Replaces the settings of a push mirror. A change of the address, the credential reference, the pool or the refs, or enabling it, makes the target out of date and queues a push; disabling it takes back the push that is out. Send an Idempotency-Key to make a retry safe.
+      description: Replaces the settings of a push mirror. A change of the address, the credential reference, the pool or the refs, or enabling it, makes the target out of date and queues a push; disabling it takes back the push that is out. Enabling it is refused (unprocessable) when the server has no address of its own Git for a Station to read from. Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'

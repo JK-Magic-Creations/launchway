@@ -77,6 +77,9 @@ const ReasonTrashed = "repository_trashed"
 // CodeMirrorLost is the result code of a mirror's item the queue lost: no Station finished it within its attempts.
 const CodeMirrorLost = "lost"
 
+// ErrMirrorNoSource is a mirror enabled on a server that has no address of its own Git to give a Station to read from.
+var ErrMirrorNoSource = errors.New("git: this server has no address of its own Git to push a mirror from")
+
 // ErrMirrorBound is a repository that already has the most push mirrors it may.
 var ErrMirrorBound = errors.New("git: the repository has the most push mirrors it may")
 
@@ -212,9 +215,27 @@ func validRefs(refs []string) error {
 	return nil
 }
 
+// validSettings is validMirrorSettings and the refusal to enable a mirror where this server has no source address.
+func (h *Hosting) validSettings(in MirrorSettings) (MirrorSettings, error) {
+	in, err := validMirrorSettings(in)
+	if err != nil {
+		return in, err
+	}
+	return in, h.needsSource(in)
+}
+
+// needsSource refuses a mirror that would push, on a server that has no address of its own Git for the Station to read from: it would be
+// enabled and fail later, with nothing to say why where the person who made it looks. A mirror made disabled is not refused.
+func (h *Hosting) needsSource(in MirrorSettings) error {
+	if in.Enabled && h.cfg.MirrorSourceURL == "" {
+		return refuse(ErrMirrorNoSource, "this server has no address of its own Git for a Station to read a repository from, so a push mirror cannot be enabled; set -git-public-url (https://host[/prefix]) and the server's Git first, or make the mirror disabled")
+	}
+	return nil
+}
+
 // CreateMirror makes a push mirror of a live repository. It is due at once, so its first push is queued in the unit.
 func (h *Hosting) CreateMirror(ctx context.Context, u *work.Unit, repo uuid.UUID, in MirrorSettings) (Mirror, error) {
-	in, err := validMirrorSettings(in)
+	in, err := h.validSettings(in)
 	if err != nil {
 		return Mirror{}, err
 	}
@@ -333,7 +354,7 @@ func lockMirror(ctx context.Context, u *work.Unit, repo, id uuid.UUID) (mirrorRo
 // UpdateMirror changes the settings of a push mirror. A change of where or how to push, or enabling it, makes the target out of date
 // and queues a push; disabling it takes back the item that is out.
 func (h *Hosting) UpdateMirror(ctx context.Context, u *work.Unit, repo, id uuid.UUID, in MirrorSettings) (Mirror, error) {
-	in, err := validMirrorSettings(in)
+	in, err := h.validSettings(in)
 	if err != nil {
 		return Mirror{}, err
 	}
