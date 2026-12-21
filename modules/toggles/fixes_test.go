@@ -203,27 +203,14 @@ func TestCreationsAtOnceCannotPassTheLimitOfToggles(t *testing.T) {
 
 // A toggle belongs to a Project: its key is its own in it, the lists are of a Project or of the Organization across its Projects, a
 // Project that is not there or is archived takes no toggle, and the limit counts them all.
-func TestAToggleBelongsToAProjectAndTheOrganizationListsAcrossThem(t *testing.T) {
+// The list across the Projects of an Organization is in key order and then Project order, and holds nothing of another Organization.
+func TestTheOrganizationListsItsTogglesAcrossItsProjects(t *testing.T) {
 	s := newServer(t)
 	payments := s.project(t, "payments")
 	in := payments.String() + "@"
 	s.make(t, "checkout-redesign", "", "boolean", "")
-	if got := s.status(t, 201, "the same key in another Project", "POST", in+"/toggles", `{"key":"checkout-redesign","type":"boolean"}`); text(got.body, "project_id") != payments.String() {
-		t.Errorf("a toggle says its Project: %v", got.body)
-	}
+	s.status(t, 201, "the same key in another Project", "POST", in+"/toggles", `{"key":"checkout-redesign","type":"boolean"}`)
 	s.status(t, 201, "a second key there", "POST", in+"/toggles", `{"key":"dark-mode","type":"boolean"}`)
-	s.status(t, 409, "the same key in the same Project", "POST", in+"/toggles", `{"key":"dark-mode","type":"boolean"}`)
-	s.status(t, 404, "a toggle of one Project asked for in another", "GET", "/toggles/dark-mode/environments/dev", "")
-	s.status(t, 404, "a toggle read in the Project that does not hold it", "GET", "/toggles/dark-mode", "")
-	s.status(t, 404, "a Project that is not there", "POST", uuid.NewString()+"@/toggles", `{"key":"x1","type":"boolean"}`)
-
-	page := s.status(t, 200, "one Project", "GET", in+"/toggles?limit=1", "")
-	if keyAt(page.body, 0) != "checkout-redesign" || text(page.body, "next_cursor") == "" {
-		t.Errorf("the first page of the Project: %v", page.body)
-	}
-	if rest := s.status(t, 200, "the rest", "GET", in+"/toggles?limit=1&cursor="+url.QueryEscape(text(page.body, "next_cursor")), ""); keyAt(rest.body, 0) != "dark-mode" {
-		t.Errorf("the second page of the Project: %v", rest.body)
-	}
 	var seen []string
 	next := ""
 	for range 5 {
@@ -255,6 +242,29 @@ func TestAToggleBelongsToAProjectAndTheOrganizationListsAcrossThem(t *testing.T)
 		t.Errorf("another Organization lists %v", got.body)
 	}
 
+}
+
+func TestAToggleBelongsToAProject(t *testing.T) {
+	s := newServer(t)
+	payments := s.project(t, "payments")
+	in := payments.String() + "@"
+	s.make(t, "checkout-redesign", "", "boolean", "")
+	if got := s.status(t, 201, "the same key in another Project", "POST", in+"/toggles", `{"key":"checkout-redesign","type":"boolean"}`); text(got.body, "project_id") != payments.String() {
+		t.Errorf("a toggle says its Project: %v", got.body)
+	}
+	s.status(t, 201, "a second key there", "POST", in+"/toggles", `{"key":"dark-mode","type":"boolean"}`)
+	s.status(t, 409, "the same key in the same Project", "POST", in+"/toggles", `{"key":"dark-mode","type":"boolean"}`)
+	s.status(t, 404, "a toggle of one Project asked for in another", "GET", "/toggles/dark-mode/environments/dev", "")
+	s.status(t, 404, "a toggle read in the Project that does not hold it", "GET", "/toggles/dark-mode", "")
+	s.status(t, 404, "a Project that is not there", "POST", uuid.NewString()+"@/toggles", `{"key":"x1","type":"boolean"}`)
+
+	page := s.status(t, 200, "one Project", "GET", in+"/toggles?limit=1", "")
+	if keyAt(page.body, 0) != "checkout-redesign" || text(page.body, "next_cursor") == "" {
+		t.Errorf("the first page of the Project: %v", page.body)
+	}
+	if rest := s.status(t, 200, "the rest", "GET", in+"/toggles?limit=1&cursor="+url.QueryEscape(text(page.body, "next_cursor")), ""); keyAt(rest.body, 0) != "dark-mode" {
+		t.Errorf("the second page of the Project: %v", rest.body)
+	}
 	s.ask(t, 200, "evaluated in the default Project", "dev", "checkout-redesign", "")
 	s.put(t, "owner", 200, "on in the default Project", "checkout-redesign", "dev", "", stateOn())
 	if got := s.ask(t, 200, "evaluated in the default Project", "dev", "checkout-redesign", `[{"name":"key","value":"u"}]`); !yes(got.body["value"]) {

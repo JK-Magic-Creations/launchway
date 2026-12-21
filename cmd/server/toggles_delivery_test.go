@@ -112,12 +112,11 @@ func yes(v any) bool {
 	return ok && b
 }
 
-// With the real delivery module: a state is set in an environment that is not production-like, read under any case of the name, refused in
-// a production-like one by the ordinary route, and made there by the protected one; a token and an agent are refused on that route.
-func TestRealTogglesAProductionEnvironmentTakesStateOnlyByTheProtectedRoute(t *testing.T) {
+// With the real delivery module: a state is set in an environment that is not production-like, by a token, and read under any case of the
+// name.
+func TestRealTogglesAnEnvironmentIsReadUnderAnyCaseAndTakesStateWhenItIsNotProductionLike(t *testing.T) {
 	w := startToggles(t)
 	w.environment(t, `{"name":"qa","tier":"test"}`)
-	w.environment(t, `{"name":"prod-eu","tier":"production"}`)
 	w.call(t, 201, "make the toggle", "POST", w.base+"/toggles", togglesPerson, `{"key":"checkout-redesign","type":"boolean"}`, "Idempotency-Key", uuid.NewString())
 	on := `{"on":true,"off_value":false,"fallthrough":{"value":true}}`
 
@@ -136,7 +135,17 @@ func TestRealTogglesAProductionEnvironmentTakesStateOnlyByTheProtectedRoute(t *t
 	if got := w.call(t, 200, "read as another case", "GET", w.base+"/toggles/checkout-redesign/environments/qa", togglesPerson, ""); !yes(got["stored"]) || !yes(got["on"]) {
 		t.Errorf("a state set under one case is read under another: %v", got)
 	}
+}
 
+// A production-like environment takes a state only by the protected route, which a token and an agent are refused; the ordinary route
+// points to it, and the protected route refuses an environment that is not production-like.
+func TestRealTogglesAProductionEnvironmentTakesStateOnlyByTheProtectedRoute(t *testing.T) {
+	w := startToggles(t)
+	w.environment(t, `{"name":"qa","tier":"test"}`)
+	w.environment(t, `{"name":"prod-eu","tier":"production"}`)
+	w.call(t, 201, "make the toggle", "POST", w.base+"/toggles", togglesPerson, `{"key":"checkout-redesign","type":"boolean"}`, "Idempotency-Key", uuid.NewString())
+	on := `{"on":true,"off_value":false,"fallthrough":{"value":true}}`
+	read := w.call(t, 200, "read in qa", "GET", w.base+"/toggles/checkout-redesign/environments/qa", togglesPerson, "")
 	prod := w.call(t, 200, "read in production", "GET", w.base+"/toggles/checkout-redesign/environments/PROD-EU", togglesPerson, "")
 	if !yes(prod["production_like"]) {
 		t.Fatalf("a production tier is production-like: %v", prod)
@@ -176,7 +185,7 @@ func TestRealTogglesAnEnvironmentMadeAgainUnderTheSameNameInheritsNoState(t *tes
 	w.call(t, 200, "set in qa", "PUT", path, togglesPerson, `{"on":true,"off_value":false,"fallthrough":{"value":true}}`, "If-Match", str(first, "etag"))
 
 	env := "/v1/organizations/acme/delivery/environments/qa"
-	archived := w.call(t, 200, "archive qa", "POST", env+"/archive", togglesPerson, "{}", "If-Match", w.call(t, 200, "read qa", "GET", env, togglesPerson, "")["etag"].(string))
+	archived := w.call(t, 200, "archive qa", "POST", env+"/archive", togglesPerson, "{}", "If-Match", str(w.call(t, 200, "read qa", "GET", env, togglesPerson, ""), "etag"))
 	w.call(t, 204, "remove qa", "POST", env+"/remove", togglesPerson, `{"confirm":"qa"}`, "If-Match", str(archived, "etag"))
 	w.environment(t, `{"name":"qa","tier":"production"}`)
 

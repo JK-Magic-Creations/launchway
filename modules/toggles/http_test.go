@@ -225,11 +225,10 @@ func TestAStateTheEvaluatorsRulesRefuseIsNotKept(t *testing.T) {
 }
 
 // A production-like environment is changed through the protected route, which is a decision: it needs the permission and a passkey of the last
-// five minutes. The one change the ordinary route allows there is turning a kill switch off, so it can always be thrown.
-func TestAProductionChangeIsADecisionAndAKillSwitchCanAlwaysBeThrown(t *testing.T) {
+// five minutes.
+func TestAProductionChangeIsADecision(t *testing.T) {
 	s := newServer(t)
 	s.make(t, "checkout-redesign", "", "boolean", "")
-	s.make(t, "payments-kill", "kill", "boolean", "false")
 	path := "/toggles/checkout-redesign/environments/production"
 	read := s.status(t, 200, "read", "GET", path, "")
 	if !yes(read.body["production_like"]) {
@@ -255,7 +254,12 @@ func TestAProductionChangeIsADecisionAndAKillSwitchCanAlwaysBeThrown(t *testing.
 	if f := s.facts("toggles.state_changed"); len(f) != 1 {
 		t.Errorf("a refused change is no entry: %v", f)
 	}
+}
 
+// A kill switch is turned off by the ordinary route even in production, and only to its safe value with everything else as it was.
+func TestAKillSwitchCanAlwaysBeThrown(t *testing.T) {
+	s := newServer(t)
+	s.make(t, "payments-kill", "kill", "boolean", "false")
 	kill := "/toggles/payments-kill/environments/production"
 	resting := s.status(t, 200, "the kill switch at rest", "GET", kill, "")
 	if !no(resting.body["off_value"]) {
