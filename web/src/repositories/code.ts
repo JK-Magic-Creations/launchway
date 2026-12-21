@@ -110,9 +110,10 @@ export function shellWord(value: string): string {
  * same). A value that does not match is never sent: the browser would read a dot segment as part of the address. */
 export const commitIdPattern = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
 
-/** Characters that change how text is ordered or that cannot be seen: the embedded and isolating direction controls and the zero-width
- * and mark characters. A name or a file that holds one can show text in a different order from the one it is stored in. */
-const hidden = /[\u202A-\u202E\u2066-\u2069\u200B-\u200F]/;
+/** Characters that change how text is ordered or that cannot be seen: the embedded and isolating direction controls (and the Arabic
+ * letter mark), the zero-width and mark characters, the word joiner and the invisible operators, the byte order mark, and the tag
+ * characters. A name or a file that holds one can show text in a different order from the one it is stored in, or hide text. */
+const hidden = /[\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/u;
 
 /** hasHidden says whether any of the texts holds a hidden or direction-changing character. */
 export function hasHidden(...texts: readonly (string | undefined)[]): boolean {

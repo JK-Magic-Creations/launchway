@@ -1,5 +1,6 @@
 import { type DragEvent, Fragment, type ReactNode, useState } from "react";
 import { Icon } from "../kit/Icon.tsx";
+import { Dotted, Name } from "../repositories/Name.tsx";
 import type { Block, Definition, Step, StepKind, StepRef } from "./definition.ts";
 import type { Place } from "./edit.ts";
 import type { StepResult } from "./model.ts";
@@ -114,15 +115,19 @@ function Gap({
   );
 }
 
-function labelOf(step: Step, fresh: boolean, result: StepResult | undefined): string {
+/** labelOf is what goes under a step's name: in a run, how it stands; in a file, the line it says it is for (the file author's text, in a
+ * Name of its own so that it cannot reorder what is round it), its condition, where it comes from. */
+function labelOf(step: Step, fresh: boolean, result: StepResult | undefined): ReactNode {
   if (result !== undefined) {
-    return result.state === "skipped" || result.state === "waiting"
-      ? result.note
-      : [stateWords[result.state], result.note].filter((w) => w !== "").join(" · ");
+    const words =
+      result.state === "skipped" || result.state === "waiting"
+        ? result.note
+        : [stateWords[result.state], result.note].filter((w) => w !== "").join(" · ");
+    return words === "" ? null : words;
   }
-  return [step.when, step.fromProject ? "From the project" : null, fresh ? "New" : null]
-    .filter((l): l is string => l !== null)
-    .join(" · ");
+  const said = step.description === undefined ? null : <Name>{step.description}</Name>;
+  const pieces = [said, step.when, step.fromProject ? "From the project" : null, fresh ? "New" : null];
+  return pieces.every((p) => p === null) ? null : <Dotted>{pieces}</Dotted>;
 }
 
 function Marker({
@@ -159,9 +164,10 @@ function Marker({
     <>
       <span className="rw-name">
         {hold ? <Icon name="shield" /> : null}
-        {hold ? `Hold · ${step.name}` : step.name}
+        {hold ? "Hold · " : null}
+        <Name>{step.name}</Name>
       </span>
-      {label === "" ? null : <span className="rw-label">{label}</span>}
+      {label === null ? null : <span className="rw-label">{label}</span>}
     </>
   );
   if (onSelect === undefined) {
@@ -258,7 +264,7 @@ export function Picture({
 }: {
   readonly focal?: boolean;
   /** What the first line says in place of what starts the pipeline: a run says what it ran at. */
-  readonly start?: string;
+  readonly start?: ReactNode;
   readonly definition: Definition;
   readonly selected?: StepRef | null;
   readonly isNew?: (s: Step) => boolean;

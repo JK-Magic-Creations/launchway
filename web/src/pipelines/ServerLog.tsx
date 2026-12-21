@@ -100,7 +100,7 @@ function Lines({ lines, following }: { readonly lines: readonly string[]; readon
   const hidden = useMemo(() => hasHidden(drawn.map((l) => l.text).join("\n")), [drawn]);
   return (
     <>
-      {hidden ? <HiddenNote what="file" /> : null}
+      {hidden ? <HiddenNote what="log" /> : null}
       {drawn.length === 0 ? (
         <p className="muted">{following ? "No output yet." : "This log is empty."}</p>
       ) : (

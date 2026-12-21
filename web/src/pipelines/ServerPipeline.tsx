@@ -22,7 +22,7 @@ import { viewAddress } from "../repositories/addresses.ts";
 import { serverCode } from "../repositories/code.ts";
 import type { CodeSource } from "../repositories/source.ts";
 import { FileView } from "../repositories/FileView.tsx";
-import { HiddenNote, Name } from "../repositories/Name.tsx";
+import { Dotted, HiddenNote, Name } from "../repositories/Name.tsx";
 import { RefPicker } from "../repositories/RefPicker.tsx";
 import { hasHidden } from "../repositories/code.ts";
 import { pipelineAddress, pipelinesAddress, runAddress } from "./addresses.ts";
@@ -43,25 +43,22 @@ import { flightTook, flightWords, shortCommit, startedBy } from "./words.ts";
 /** How many runs are read at a time. */
 const runsPage = 25;
 
-function detailOf(f: Flight): string {
-  return [
-    flightWords[f.status],
-    startedBy(f),
-    f.ref,
-    f.commit === undefined ? null : shortCommit(f.commit),
-    flightTook(f),
-  ]
-    .filter((p): p is string => p !== null)
-    .join(" · ");
-}
-
 /** RunRow is one run as a plain line: its number, then in words what state it is in, who started it, the ref and commit, and how
- * long it took; the time it began is at the end. Opening it opens the run. */
+ * long it took; the time it began is at the end. Opening it opens the run. The ref and the commit come from the server, and each is
+ * in a Name of its own. */
 export function runRow(pipeline: string, f: Flight): ListRow {
   return {
     id: f.id,
     title: `Run ${f.number}`,
-    detail: <Name>{detailOf(f)}</Name>,
+    detail: (
+      <Dotted>
+        {flightWords[f.status]}
+        <Name>{startedBy(f)}</Name>
+        <Name>{f.ref}</Name>
+        {f.commit === undefined ? null : <Name>{shortCommit(f.commit)}</Name>}
+        {flightTook(f)}
+      </Dotted>
+    ),
     end: <Time at={f.created_at} relative={true} />,
     to: runAddress(pipeline, f.number, f.id),
   };
@@ -160,7 +157,12 @@ function Hosted({
   return (
     <>
       {runway?.ok === true ? (
-        <Picture definition={runway.definition} focal={true} />
+        <>
+          <Picture definition={runway.definition} focal={true} />
+          {hasHidden(...runway.definition.blocks.flatMap((b) => b.steps.flatMap((s) => [s.name, s.description]))) ? (
+            <HiddenNote what="name" />
+          ) : null}
+        </>
       ) : (
         <Card title="The runway" focal={true}>
           <p role="note">

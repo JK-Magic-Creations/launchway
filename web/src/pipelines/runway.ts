@@ -30,12 +30,11 @@ export function layersOf<T extends LayerStep>(steps: readonly T[]): readonly (re
   return rows;
 }
 
+/** A step as the picture draws it: its name, the line it is for, and whether it has a condition. */
+type Drawn = { readonly name: string; readonly description?: string; readonly conditional?: boolean };
+
 /** definitionOf makes the model the picture draws from the rows of steps. */
-export function definitionOf(
-  name: string,
-  starts: readonly string[],
-  rows: readonly (readonly { readonly name: string; readonly words: string | null }[])[],
-): Definition {
+export function definitionOf(name: string, starts: readonly string[], rows: readonly (readonly Drawn[])[]): Definition {
   return {
     name,
     starts,
@@ -44,7 +43,8 @@ export function definitionOf(
         name: s.name,
         kind: "run" as const,
         options: {},
-        when: s.words,
+        when: s.conditional === true ? "only on a condition" : null,
+        ...(s.description === undefined || s.description === "" ? {} : { description: s.description }),
         fromProject: false,
       }));
       const [only] = steps;
@@ -227,12 +227,6 @@ export function readGraph(text: string, fallback: string): Graph | string {
 
 const startWords: Readonly<Record<string, string>> = { push: "push", pull_request: "pull request" };
 
-/** The words under a step's name: the line it says it is for, and that it has a condition. */
-const wordsOf = (s: Listed): string | null =>
-  [s.description === "" ? null : s.description, s.conditional ? "only on a condition" : null]
-    .filter((w): w is string => w !== null)
-    .join(" · ") || null;
-
 /** readRunway reads the text of a pipeline file and draws it as a runway. A file it cannot read says why in one plain sentence. */
 export function readRunway(text: string, fallback = "pipeline"): Read {
   const graph = readGraph(text, fallback);
@@ -243,7 +237,7 @@ export function readRunway(text: string, fallback = "pipeline"): Read {
         definition: definitionOf(
           graph.name,
           graph.starts.map((k) => startWords[k] ?? k),
-          layersOf(graph.steps).map((row) => row.map((s) => ({ name: s.name, words: wordsOf(s) }))),
+          layersOf(graph.steps),
         ),
         steps: graph.steps.length,
       };

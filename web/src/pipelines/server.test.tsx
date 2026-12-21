@@ -313,7 +313,7 @@ describe("reading the pipeline file", () => {
     ]);
     expect(read.ok && read.definition.starts).toEqual(["push"]);
     expect(read.ok && read.definition.name).toBe("build");
-    expect(read.ok && read.definition.blocks[0]?.steps[0]?.when).toBe("Run the unit tests");
+    expect(read.ok && read.definition.blocks[0]?.steps[0]?.description).toBe("Run the unit tests");
   });
 
   const fixtures = path.join(process.cwd(), "..", "modules", "pipelines", "definition", "testdata", "valid");
@@ -364,7 +364,7 @@ describe("reading the pipeline file", () => {
     ]);
     expect(read.ok && read.definition.starts).toEqual(["push", "pull request"]);
     expect(read.ok && read.definition.name).toBe("quoted");
-    expect(read.ok && read.definition.blocks[0]?.steps[0]?.when).toBe("Say: hello # not a comment");
+    expect(read.ok && read.definition.blocks[0]?.steps[0]?.description).toBe("Say: hello # not a comment");
     expect(read.ok && read.definition.blocks[1]?.steps[0]?.when).toBe("only on a condition");
   });
 
@@ -519,6 +519,33 @@ describe("the page of a pipeline", () => {
       expect(screen.queryByRole("region", { name: /Runway of/ })).toBeNull();
     },
   );
+
+  it("isolates each name from the file in a Name of its own: the steps, their descriptions, the refs and the commits", async () => {
+    const odd = "\u202Eevil";
+    await openPipeline("/pipelines/payments", {
+      [`GET ${repoBlob}`]: {
+        status: 200,
+        body: blob(`steps:\n  a:\n    description: "${odd}"\n    run: x\n  b: { run: y, needs: a }\n`),
+      },
+      [`GET ${org}/pipelines/payments/flights?limit=25`]: {
+        status: 200,
+        body: { items: [flight(8, { ref: odd })] },
+      },
+    });
+    const runway = await screen.findByRole("region", { name: "Runway of default" });
+    const inBdi = (text: string) => [...runway.querySelectorAll("bdi")].map((b) => b.textContent).includes(text);
+    expect(inBdi("a")).toBe(true);
+    expect(inBdi("b")).toBe(true);
+    expect(inBdi(odd)).toBe(true);
+    // One note for the runway and one for the runs.
+    expect(screen.getAllByText(/A name here holds hidden or direction-changing characters/)).toHaveLength(2);
+    const row = within(await screen.findByRole("list", { name: "Runs of payments, newest first" })).getAllByRole(
+      "link",
+    )[0];
+    const names = [...(row?.querySelectorAll("bdi") ?? [])].map((b) => b.textContent);
+    expect(names).toEqual(expect.arrayContaining([odd, "3f2a1b4c", "Started by a person"]));
+    expect(row?.textContent).toContain(`Started by a person · ${odd} · 3f2a1b4c`);
+  });
 
   it("is quiet about an archived pipeline: it says so and offers no run", async () => {
     await openPipeline("/pipelines/payments", {
@@ -702,7 +729,7 @@ describe("the page of a run", () => {
     expect(names).toEqual(["test", "scan", "publish"]);
     expect(within(runway).getByText("Failed · exit code 2 · 30 s")).toBeTruthy();
     expect(within(runway).getAllByText("Passed · 30 s")).toHaveLength(2);
-    expect(within(runway).getByText("Run 7 at main")).toBeTruthy();
+    expect(runway.querySelector(".rw-start")?.textContent).toBe("Run 7 at main");
     const about = screen.getByRole("heading", { name: "This run" }).closest("section") as HTMLElement;
     expect(within(about).getByText("3f2a1b4c")).toBeTruthy();
     expect(within(about).getByText("2 min 5 s")).toBeTruthy();
@@ -964,6 +991,41 @@ describe("the log of a step", () => {
     expect(screen.getByText(/The last 2,000 of 600,000 lines held are shown/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show more lines" }));
     await waitFor(() => expect(out.querySelectorAll("li")).toHaveLength(4000));
+  });
+
+  it("says a log holds hidden characters, in words about a log and not a file", async () => {
+    await openRun(undefined, { [tail]: { status: 200, body: logText("a\u2060b\nplain\n") } });
+    expect(await screen.findByText("This log holds hidden or direction-changing characters.")).toBeTruthy();
+    expect(screen.queryByText(/This file holds/)).toBeNull();
+    cleanup();
+    await openRun(undefined, { [tail]: { status: 200, body: logText("a\u{E0041}b\n") } });
+    expect(await screen.findByText(/This log holds hidden/)).toBeTruthy();
+    cleanup();
+    await openRun(undefined, { [tail]: { status: 200, body: logText("nothing odd\n") } });
+    await screen.findByText("nothing odd");
+    expect(screen.queryByText(/hidden or direction-changing/)).toBeNull();
+  });
+
+  it("shows exactly 2,000 lines of a log of 2,001, and a button for the one more", async () => {
+    const lines = Array.from({ length: 2001 }, (_, i) => `line ${i + 1}`).join("\n");
+    await openRun(undefined, { [tail]: { status: 200, body: logText(`${lines}\n`) } });
+    const out = await screen.findByRole("region", { name: "Output of scan" });
+    await waitFor(() => expect(out.querySelectorAll("li").length).toBeGreaterThan(0));
+    expect(out.querySelectorAll("li")).toHaveLength(2000);
+    expect(out.textContent).not.toContain("line 1line 2");
+    expect(out.querySelector("li")?.textContent).toBe("line 2");
+    expect(screen.getByText(/The last 2,000 of 2,001 lines held are shown/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show more lines" }));
+    await waitFor(() => expect(out.querySelectorAll("li")).toHaveLength(2001));
+    expect(screen.queryByRole("button", { name: "Show more lines" })).toBeNull();
+  });
+
+  it("shows all of a log of 2,000 lines and no button", async () => {
+    const lines = Array.from({ length: 2000 }, (_, i) => `line ${i + 1}`).join("\n");
+    await openRun(undefined, { [tail]: { status: 200, body: logText(`${lines}\n`) } });
+    const out = await screen.findByRole("region", { name: "Output of scan" });
+    await waitFor(() => expect(out.querySelectorAll("li")).toHaveLength(2000));
+    expect(screen.queryByRole("button", { name: "Show more lines" })).toBeNull();
   });
 
   it("reads the last piece first and the piece before it when asked, and says so", async () => {
@@ -1256,7 +1318,7 @@ describe("more of what the server answers", () => {
       },
       [`GET ${org}/flights/${fid}/steps/scan/log-text?attempt=2&tail=65536`]: { status: 200, body: logText("again\n") },
     });
-    expect(await screen.findByRole("heading", { name: "Log of scan, try 2" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: /^Log of scan\s*, try 2$/ })).toBeTruthy();
   });
 
   it("reads more artifacts by the cursor", async () => {

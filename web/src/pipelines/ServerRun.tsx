@@ -13,8 +13,8 @@ import { Loading } from "../kit/Loading.tsx";
 import { Page, Split, Stack } from "../kit/layout.tsx";
 import { ShowMore } from "../kit/ShowMore.tsx";
 import { Time } from "../kit/Time.tsx";
-import { sizeWords } from "../repositories/code.ts";
-import { Name } from "../repositories/Name.tsx";
+import { hasHidden, sizeWords } from "../repositories/code.ts";
+import { HiddenNote, Name } from "../repositories/Name.tsx";
 import { pipelineAddress, pipelinesAddress } from "./addresses.ts";
 import type { StepRef } from "./definition.ts";
 import type { StepResult } from "./model.ts";
@@ -143,7 +143,7 @@ function About({ flight, steps }: { readonly flight: Flight; readonly steps: num
       <Facts
         items={[
           { name: "State", value: flightWords[flight.status] },
-          { name: "Started by", value: startedBy(flight).replace("Started by ", "") },
+          { name: "Started by", value: <Name>{startedBy(flight).replace("Started by ", "")}</Name> },
           {
             name: "Ref",
             value: (
@@ -158,7 +158,9 @@ function About({ flight, steps }: { readonly flight: Flight; readonly steps: num
               flight.commit === undefined ? (
                 "Not read yet"
               ) : (
-                <code title={flight.commit}>{shortCommit(flight.commit)}</code>
+                <code title={flight.commit}>
+                  <Name>{shortCommit(flight.commit)}</Name>
+                </code>
               ),
           },
           { name: "Made", value: <Time at={flight.created_at} relative={true} /> },
@@ -166,7 +168,11 @@ function About({ flight, steps }: { readonly flight: Flight; readonly steps: num
           { name: "Steps", value: String(steps) },
         ]}
       />
-      {flight.wait === undefined ? null : <p>{flight.wait}</p>}
+      {flight.wait === undefined ? null : (
+        <p>
+          <Name>{flight.wait}</Name>
+        </p>
+      )}
       {flight.cancel_requested ? (
         <p>
           A cancel was asked for
@@ -181,7 +187,10 @@ function About({ flight, steps }: { readonly flight: Flight; readonly steps: num
       ) : null}
       {flight.cause === undefined ? null : (
         <p>
-          It ended because: <code>{flight.cause}</code>
+          It ended because:{" "}
+          <code>
+            <Name>{flight.cause}</Name>
+          </code>
         </p>
       )}
       {flight.problems === undefined || flight.problems.length === 0 ? null : (
@@ -308,7 +317,7 @@ function useRows(steps: readonly FlightStep[], pipeline: string) {
     const definition = definitionOf(
       pipeline,
       [],
-      rows.map((r) => r.map((s) => ({ name: s.step, words: null }))),
+      rows.map((r) => r.map((s) => ({ name: s.step }))),
     );
     return { latest, rows, results, definition };
   }, [steps, pipeline]);
@@ -336,7 +345,14 @@ function LogCard({
 }) {
   const note = noteOf(step);
   return (
-    <Card title={`Log of ${step.step}${step.attempt > 1 ? `, try ${step.attempt}` : ""}`}>
+    <Card
+      title={
+        <>
+          Log of <Name>{step.step}</Name>
+          {step.attempt > 1 ? `, try ${step.attempt}` : ""}
+        </>
+      }
+    >
       <p className="muted">
         {stepWords[step.status]}
         {note === "" || stepWords[step.status] === note ? "" : ` · ${note}`}
@@ -405,10 +421,15 @@ function Body({
             results={results}
             selected={name === null ? null : refOf(rows, name)}
             onSelect={(ref) => setChosen(rows[ref.block]?.[ref.sub ?? 0]?.step ?? null)}
-            start={`Run ${flight.number} at ${flight.ref}`}
+            start={
+              <>
+                Run {flight.number} at <Name>{flight.ref}</Name>
+              </>
+            }
             focal={true}
           />
         )}
+        {hasHidden(...latest.map((s) => s.step)) ? <HiddenNote what="name" /> : null}
         <Notes held={held} trouble={trouble} />
         {step === undefined ? null : <LogCard source={source} flight={flight.id} step={step} />}
       </Stack>
