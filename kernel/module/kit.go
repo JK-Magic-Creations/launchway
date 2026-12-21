@@ -67,6 +67,8 @@ type transportBinding struct {
 	validate func(string) error
 	decide   api.TransportDecide
 	record   api.TransportRecord
+	// judge, when the module gave one, judges the refs of a receive before Git runs.
+	judge api.TransportJudge
 }
 
 // Transport declares the module's raw transport routes (for example info/refs, git-upload-pack and git-receive-pack) under a
@@ -91,6 +93,23 @@ func (k *Kit) Transport(path string, routes []string, validate func(string) erro
 		return fmt.Errorf("%w: module %s bound a transport with no routes", ErrStart, k.name)
 	}
 	k.transport = &transportBinding{path: path, routes: slices.Clone(routes), validate: validate, decide: decide, record: record}
+	return nil
+}
+
+// TransportJudge gives the module's transport the judgement of a push before Git runs: it is asked, in a short read-only unit in the
+// name of the pusher, with the refs the push asks to move, and it refuses the push, says Git must refuse a forced update, or names the
+// rules that were bypassed (which the record of the push carries). It is asked after Transport and only for a receive; an error that is
+// not a refusal refuses the push. Without it a push is not judged by the module.
+func (k *Kit) TransportJudge(judge api.TransportJudge) error {
+	switch {
+	case k.closed:
+		return fmt.Errorf("%w: module %s bound a judge after it started", ErrStart, k.name)
+	case k.transport == nil:
+		return fmt.Errorf("%w: module %s bound a judge with no transport", ErrStart, k.name)
+	case judge == nil:
+		return fmt.Errorf("%w: module %s bound no judge", ErrStart, k.name)
+	}
+	k.transport.judge = judge
 	return nil
 }
 
@@ -236,6 +255,9 @@ func (s *Started) Transport(name string) (string, []string, func(string) error, 
 	b, ok := s.transports[name]
 	return b.path, slices.Clone(b.routes), b.validate, b.decide, b.record, ok
 }
+
+// TransportJudge returns the judge of pushes the named module declared, or nil when it declared none.
+func (s *Started) TransportJudge(name string) api.TransportJudge { return s.transports[name].judge }
 
 // Start starts the modules in their order, each with its own kit and within StartBudget, and checks that each bound a handler for
 // every kind of job and every health check it declared (the operations of its contract are checked by the API part when the

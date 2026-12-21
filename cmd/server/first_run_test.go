@@ -29,7 +29,7 @@ func (s setup) hostArgs() []string {
 }
 
 // browse sends a request as a browser of the installation's origin with the cookies given, and keeps the cookies it is sent.
-func (r *running) browse(cookies map[string]string, method, path string, body any) (int, []byte) {
+func (r *running) browse(cookies map[string]string, method, path string, body any, headers ...string) (int, []byte) {
 	r.t.Helper()
 	var rd io.Reader
 	if body != nil {
@@ -49,6 +49,9 @@ func (r *running) browse(cookies map[string]string, method, path string, body an
 	if method != http.MethodGet {
 		req.Header.Set("Origin", publicOrigin)
 		req.Header.Set(access.CSRFHeader, "1")
+	}
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
 	}
 	for name, value := range cookies {
 		req.AddCookie(&http.Cookie{Name: name, Value: value, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})

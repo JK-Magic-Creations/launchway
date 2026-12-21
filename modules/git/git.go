@@ -56,7 +56,7 @@ func kinds() []entry.Spec {
 	name := entry.Field{Name: "name", Type: entry.FieldString, Max: nameBound}
 	from := func(n int) entry.Field { return entry.Field{Name: "from", Type: entry.FieldString, Max: n} }
 	to := func(n int) entry.Field { return entry.Field{Name: "to", Type: entry.FieldString, Max: n} }
-	return []entry.Spec{
+	return append(refRuleKinds(), []entry.Spec{
 		{Kind: KindCreated, Explain: "A repository was made.", Fields: []entry.Field{
 			name, {Name: "visibility", Type: entry.FieldString}, {Name: "default_branch", Type: entry.FieldString, Max: branchBound},
 			{Name: "git_server", Type: entry.FieldString, Max: 36},
@@ -115,7 +115,7 @@ func kinds() []entry.Spec {
 		{Kind: KindDiskReconciled, Explain: "A pass of the disk reconciler found repositories missing on disk (it queued their making) or directories with no record (it removed nothing); orphan_ids holds the first of them.",
 			Fields: []entry.Field{{Name: "checked", Type: entry.FieldInt}, {Name: "missing", Type: entry.FieldInt}, {Name: "unreadable", Type: entry.FieldInt},
 				{Name: "orphans", Type: entry.FieldInt}, {Name: "orphan_ids", Type: entry.FieldString, Max: orphanIDsBound}}},
-	}
+	}...)
 }
 
 // Module is the Git hosting module: hand it to the server's set of modules (module.Load). Config holds its limits; the defaults
@@ -195,6 +195,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		api.HandleOrg(r, "gitUpdateMirror", h.updateMirror),
 		api.HandleOrg(r, "gitDeleteMirror", h.deleteMirror),
 		api.HandleOrg(r, "gitSyncMirror", h.syncMirror),
+		h.refRuleRoutes(r),
 		api.HandleOrg(r, "gitGetMirrorPush", h.heldMirrorPush),
 		api.HandleOrg(r, "gitFinishMirrorPush", h.finishMirrorPush),
 		kit.JobLong(KindDiskSync, h.diskSync, jobs.KindOptions{}),
@@ -220,6 +221,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		api.HandleOrg(r, "gitListServers", h.listServers),
 		api.HandleOrg(r, "gitRegisterServer", h.registerServer),
 		kit.Transport("/{org}/{name}", []string{"info/refs", "git-upload-pack", "git-receive-pack"}, h.ValidName, h.decideTransport, h.recordTransport),
+		kit.TransportJudge(h.judgePush),
 	)
 }
 

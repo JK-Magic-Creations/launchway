@@ -388,7 +388,7 @@ func (s *Server) runGit(ctx context.Context, c *call, l *lease, protocol string,
 func (s *Server) packProcess(c *call, l *lease, protocol string, limit int64, updates []RefUpdate, stdin io.Reader, out io.Writer, stderr *bytes.Buffer) Process {
 	cmd := command(c.req, l.path, protocol, limit)
 	if c.req.service == receivePack {
-		cmd.denyNonFastForward = s.storage.touchesDefault(l.path, updates)
+		cmd.denyNonFastForward = c.denyForce || s.storage.touchesDefault(l.path, updates)
 	}
 	return s.storage.git.process(cmd, stdin, out, &limitedBuffer{buf: stderr, max: 64 << 10})
 }
@@ -496,11 +496,11 @@ func (s *Server) allowPush(ctx context.Context, w http.ResponseWriter, r *http.R
 		s.refuse(w, c, OutcomeBadRequest, http.StatusBadRequest, "This push did not ask the server for the status of each ref, which the server needs to report how Git answered each command. Update your Git client.")
 		return false
 	}
-	if s.gate == nil {
+	if s.gate == nil && c.judge == nil {
 		return true
 	}
 	push := Push{Organization: c.req.org, Repository: c.req.repo, Caller: c.caller, Updates: req.updates}
-	err := s.bounded(ctx, "git gate", func(ctx context.Context) error { return s.gate.BeforePush(ctx, push) })
+	err := s.bounded(ctx, "git gate", func(ctx context.Context) error { return s.judgePush(ctx, c, push) })
 	var refusal *Refusal
 	switch {
 	case err == nil:

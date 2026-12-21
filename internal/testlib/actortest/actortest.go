@@ -49,6 +49,12 @@ func Job(ctx context.Context, kind string, job uuid.UUID) context.Context {
 	return entry.WithCall(ctx, entry.Call{Operation: kind, Method: entry.ViaJob, Request: job.String()})
 }
 
+// As returns ctx carrying the actor as the test gives it whole, for a credential the other helpers do not make (an item of a Station, a
+// deploy key), and a call whose request id is request.
+func As(ctx context.Context, actor entry.Actor, request uuid.UUID) context.Context {
+	return stamp(ctx, actor, request)
+}
+
 func stamp(ctx context.Context, a entry.Actor, request uuid.UUID) context.Context {
 	ctx = entry.WithActor(ctx, a)
 	return entry.WithCall(ctx, entry.Call{Operation: Operation, Method: "test", Request: request.String()})
