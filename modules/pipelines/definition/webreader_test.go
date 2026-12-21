@@ -188,11 +188,11 @@ func webForms3() []webCase {
 		plus("steps and a defaults block", "pipeline: demo\ndefaults:\n  image: "+webImg+"\nsteps:\n  a: { run: x }\n  b: { run: y, needs: [a] }\n"),
 		plus("a long double quoted value that holds a hash and braces", webFile("  a: { image: "+webImg+", run: \"echo {a: [b, c]} # x\" }\n  b: { image: "+webImg+", run: y, needs: a }\n")),
 		plus("a plain value that holds braces", webFile("  a:\n    image: "+webImg+"\n    run: echo {a, b} [c\n  b: { image: "+webImg+", run: y, needs: a }\n")),
-		webCase{Name: "no pipeline name, the default file", Text: "steps:\n" + webOne},
-		webCase{Name: "no pipeline name, a file in the folder", Text: "steps:\n" + webOne, Key: "nightly"},
-		webCase{Name: "no pipeline name, a file whose name is not a name", Text: "steps:\n" + webOne, Key: "Night ly"},
-		webCase{Name: "the longest file", Text: webFile(webOne), PadTo: Limits{}.filled().FileBytes},
-		webCase{Name: "a file one byte too long", Text: webFile(webOne), PadTo: Limits{}.filled().FileBytes + 1},
+		{Name: "no pipeline name, the default file", Text: "steps:\n" + webOne},
+		{Name: "no pipeline name, a file in the folder", Text: "steps:\n" + webOne, Key: "nightly"},
+		{Name: "no pipeline name, a file whose name is not a name", Text: "steps:\n" + webOne, Key: "Night ly"},
+		{Name: "the longest file", Text: webFile(webOne), PadTo: Limits{}.filled().FileBytes},
+		{Name: "a file one byte too long", Text: webFile(webOne), PadTo: Limits{}.filled().FileBytes + 1},
 	}
 }
 
