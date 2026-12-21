@@ -48,55 +48,66 @@ func TestEveryNameOfThisPackageOnTheModuleSurfaceIsDefined(t *testing.T) {
 	}
 }
 
-// definedHere returns the top-level names of the package's own files, and Type.Method for each method.
+// definedHere returns the top-level names of the package's own files, and Type.Method for each method and field.
 func definedHere(t *testing.T) map[string]bool {
 	t.Helper()
-	fset := token.NewFileSet()
-	pkgs, err := parser.ParseDir(fset, ".", func(i os.FileInfo) bool { return !strings.HasSuffix(i.Name(), "_test.go") }, 0)
+	files, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
 	}
 	out := map[string]bool{}
-	for _, pkg := range pkgs {
-		for _, f := range pkg.Files {
-			for _, d := range f.Decls {
-				switch d := d.(type) {
-				case *ast.FuncDecl:
-					if d.Recv == nil {
-						out[d.Name.Name] = true
-						continue
-					}
-					out[receiver(d.Recv.List[0].Type)+"."+d.Name.Name] = true
-				case *ast.GenDecl:
-					for _, s := range d.Specs {
-						switch s := s.(type) {
-						case *ast.TypeSpec:
-							out[s.Name.Name] = true
-							if st, ok := s.Type.(*ast.StructType); ok {
-								for _, f := range st.Fields.List {
-									for _, n := range f.Names {
-										out[s.Name.Name+"."+n.Name] = true
-									}
-								}
-							}
-							if it, ok := s.Type.(*ast.InterfaceType); ok {
-								for _, m := range it.Methods.List {
-									for _, n := range m.Names {
-										out[s.Name.Name+"."+n.Name] = true
-									}
-								}
-							}
-						case *ast.ValueSpec:
-							for _, n := range s.Names {
-								out[n.Name] = true
-							}
-						}
-					}
+	fset := token.NewFileSet()
+	for _, e := range files {
+		if !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
+			continue
+		}
+		f, perr := parser.ParseFile(fset, e.Name(), nil, 0)
+		if perr != nil {
+			t.Fatal(perr)
+		}
+		for _, d := range f.Decls {
+			switch d := d.(type) {
+			case *ast.FuncDecl:
+				name := d.Name.Name
+				if d.Recv != nil {
+					name = receiver(d.Recv.List[0].Type) + "." + name
+				}
+				out[name] = true
+			case *ast.GenDecl:
+				for _, s := range d.Specs {
+					declared(s, out)
 				}
 			}
 		}
 	}
 	return out
+}
+
+// declared adds the names one type or value spec declares.
+func declared(s ast.Spec, out map[string]bool) {
+	switch s := s.(type) {
+	case *ast.ValueSpec:
+		for _, n := range s.Names {
+			out[n.Name] = true
+		}
+	case *ast.TypeSpec:
+		out[s.Name.Name] = true
+		var members *ast.FieldList
+		switch ty := s.Type.(type) {
+		case *ast.StructType:
+			members = ty.Fields
+		case *ast.InterfaceType:
+			members = ty.Methods
+		}
+		if members == nil {
+			return
+		}
+		for _, m := range members.List {
+			for _, n := range m.Names {
+				out[s.Name.Name+"."+n.Name] = true
+			}
+		}
+	}
 }
 
 func receiver(e ast.Expr) string {

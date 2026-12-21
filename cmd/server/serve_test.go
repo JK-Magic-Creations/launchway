@@ -340,11 +340,15 @@ func composeWith(t *testing.T, clk clock.Clock, participantsOf participantsFunc)
 // composeParts composes the server's parts on a fresh database; the pools are closed when the test ends.
 func composeParts(t *testing.T, clk clock.Clock, log *slog.Logger, participantsOf participantsFunc) (*parts, error) {
 	t.Helper()
-	return composeOn(t, t.Context(), t.Context(), clk, log, participantsOf)
+	return composeOn(t, clk, log, participantsOf, lives{signal: t.Context(), base: t.Context()})
 }
 
-// composeOn is composeParts with the signal context and the base context it is given.
-func composeOn(t *testing.T, signal, base context.Context, clk clock.Clock, log *slog.Logger, participantsOf participantsFunc) (*parts, error) {
+// lives are the two contexts the server composes on: the signal's, which ends first, and the base, which ends after the graph is
+// drained.
+type lives struct{ signal, base context.Context }
+
+// composeOn is composeParts with the contexts it is given: the graph's trail runs on the base, the rest of the parts on the signal's.
+func composeOn(t *testing.T, clk clock.Clock, log *slog.Logger, participantsOf participantsFunc, c lives) (*parts, error) {
 	t.Helper()
 	s := newSetup(t)
 	a, err := configure(s.args)
@@ -369,7 +373,7 @@ func composeOn(t *testing.T, signal, base context.Context, clk clock.Clock, log 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return compose(signal, base, log, clk, a, pool, erase, participantsOf, stores, set, wiring{})
+	return compose(c.signal, c.base, log, clk, a, pool, erase, participantsOf, stores, set, wiring{})
 }
 
 // levels is a log handler that keeps the level of each line.
@@ -645,7 +649,7 @@ type baseMark struct{}
 func TestTheGraphRecordsItsRefusalsOnTheBaseContextAndNotTheSignals(t *testing.T) {
 	signal, stop := context.WithCancel(t.Context())
 	base := context.WithValue(t.Context(), baseMark{}, true)
-	p, err := composeOn(t, signal, base, clock.NewFake(time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)), slog.New(slog.NewTextHandler(io.Discard, nil)), participants)
+	p, err := composeOn(t, clock.NewFake(time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)), slog.New(slog.NewTextHandler(io.Discard, nil)), participants, lives{signal: signal, base: base})
 	if err != nil {
 		t.Fatal(err)
 	}
