@@ -547,11 +547,11 @@ func (s *Server) sshAllowPush(ctx context.Context, c *call, say func(string, ...
 		say("This push did not ask the server for the status of each ref, which the server needs to report how Git answered each command. Update your Git client.")
 		return false
 	}
-	if s.gate == nil {
+	if s.gate == nil && c.judge == nil {
 		return true
 	}
 	push := Push{Organization: c.req.org, Repository: c.req.repo, Caller: c.caller, Updates: req.updates}
-	err := s.bounded(ctx, "git gate", func(ctx context.Context) error { return s.gate.BeforePush(ctx, push) })
+	err := s.bounded(ctx, "git gate", func(ctx context.Context) error { return s.judgePush(ctx, c, push) })
 	var refusal *Refusal
 	switch {
 	case err == nil:

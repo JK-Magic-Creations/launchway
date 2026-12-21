@@ -91,6 +91,8 @@ type fakeAuth struct {
 	asked    []Access
 	err      error
 	allowAll bool
+	// judge is the request's judgement of a push, which every allowed decision carries.
+	judge Judge
 }
 
 func (a *fakeAuth) Authorize(_ context.Context, acc Access) (Decision, error) {
@@ -105,14 +107,14 @@ func (a *fakeAuth) Authorize(_ context.Context, acc Access) (Decision, error) {
 		caller = user
 	}
 	if a.allowAll {
-		return Decision{Verdict: Allow, Caller: caller}, nil
+		return Decision{Verdict: Allow, Caller: caller, Judge: a.judge}, nil
 	}
 	p, known := a.policies[[2]uuid.UUID{acc.Organization, acc.Repository}]
 	canWrite := known && p.writers[caller]
 	canRead := known && (p.public || p.readers[caller] || canWrite)
 	switch {
 	case acc.Operation == Write && canWrite, acc.Operation == Read && canRead:
-		return Decision{Verdict: Allow, Caller: caller}, nil
+		return Decision{Verdict: Allow, Caller: caller, Judge: a.judge}, nil
 	case canRead:
 		return Decision{Verdict: Deny, Caller: caller}, nil
 	}

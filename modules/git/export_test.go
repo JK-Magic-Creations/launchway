@@ -109,3 +109,18 @@ func (m browsingModule) Start(_ context.Context, kit *module.Kit) error {
 
 // WithBrowser is the module started with no disk and the Browser given, for the tests of the read operations.
 func WithBrowser(m Module, b Browser) module.Module { return browsingModule{m, b} }
+
+// JudgePush is the judgement of a push before Git runs, for the tests of the rules.
+func (h *Hosting) JudgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (api.RefPlan, error) {
+	return h.judgePush(ctx, u, repo, changes)
+}
+
+// RecordUpdates is the record of the refs a push moved, with what the judge said of each.
+func (h *Hosting) RecordUpdates(ctx context.Context, u *work.Unit, repo uuid.UUID, updates map[string]api.RefUpdate) error {
+	return h.recordTransport(ctx, u, repo, updates)
+}
+
+// LookupRepo is the lookup other modules make of a repository by id.
+func (h *Hosting) LookupRepo(ctx context.Context, u *work.Unit, id uuid.UUID) (module.Found, bool, error) {
+	return h.lookupRepository(ctx, u, id)
+}
