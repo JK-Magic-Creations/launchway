@@ -88,7 +88,9 @@ var stubEnvironments = map[string]map[string]string{
 }
 
 // stubEnvironment is the id of an environment of the stub.
-func stubEnvironment(name string) uuid.UUID { return uuid.NewSHA1(uuid.NameSpaceDNS, []byte("environment."+name)) }
+func stubEnvironment(name string) uuid.UUID {
+	return uuid.NewSHA1(uuid.NameSpaceDNS, []byte("environment."+name))
+}
 
 func stubFound(name string) (module.Found, bool) {
 	a, ok := stubEnvironments[name]
@@ -132,7 +134,9 @@ func (deliveryStub) Start(_ context.Context, kit *module.Kit) error {
 // part's to test.
 type unlimited struct{}
 
-func (unlimited) Allow(context.Context, api.RateKey) api.RateDecision { return api.RateDecision{Allowed: true} }
+func (unlimited) Allow(context.Context, api.RateKey) api.RateDecision {
+	return api.RateDecision{Allowed: true}
+}
 
 // server is the module loaded and started as the server does it, served over HTTP by the API part, with two Organizations.
 type server struct {

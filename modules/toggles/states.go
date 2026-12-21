@@ -134,13 +134,8 @@ func (r *Records) walkFrom(ctx context.Context, u *work.Unit, project uuid.UUID,
 		return key
 	}
 	for depth := 0; len(pending) > 0; depth++ {
-		if bounded && len(w.rs.Toggles)+len(pending) > readBudget {
-			room := max(readBudget-len(w.rs.Toggles), 0)
-			slices.Sort(pending)
-			for _, k := range pending[room:] {
-				w.wide[top(k)] = true
-			}
-			pending = pending[:room]
+		if bounded {
+			pending = w.cut(pending, top)
 		}
 		flags, err := r.level(ctx, u, project, envID, pending)
 		if err != nil {
@@ -171,6 +166,20 @@ func (r *Records) walkFrom(ctx context.Context, u *work.Unit, project uuid.UUID,
 		}
 	}
 	return w, nil
+}
+
+// cut keeps of the toggles still to be read as many as the evaluator may evaluate, the first in key order, and notes the ones left out
+// as wide, under the prerequisite of the root they were reached through.
+func (w walk) cut(pending []string, top func(string) string) []string {
+	if len(w.rs.Toggles)+len(pending) <= readBudget {
+		return pending
+	}
+	room := max(readBudget-len(w.rs.Toggles), 0)
+	slices.Sort(pending)
+	for _, k := range pending[room:] {
+		w.wide[top(k)] = true
+	}
+	return pending[:room]
 }
 
 // level reads the live toggles of the Project with the keys and their states in the environment, as the evaluator's flags.
@@ -362,9 +371,9 @@ func (r *Records) archivable(ctx context.Context, u *work.Unit, t Toggle) error 
 		return err
 	}
 	for _, row := range on {
-		env, ok, err := r.environmentByID(ctx, u, row.EnvironmentID)
-		if err != nil {
-			return err
+		env, ok, lookup := r.environmentByID(ctx, u, row.EnvironmentID)
+		if lookup != nil {
+			return lookup
 		}
 		if ok && env.ProductionLike {
 			return fmt.Errorf("%w: it is on in %s", ErrArchiveOn, env.Name)
@@ -375,9 +384,9 @@ func (r *Records) archivable(ctx context.Context, u *work.Unit, t Toggle) error 
 		return err
 	}
 	for _, row := range named {
-		env, ok, err := r.environmentByID(ctx, u, row.EnvironmentID)
-		if err != nil {
-			return err
+		env, ok, lookup := r.environmentByID(ctx, u, row.EnvironmentID)
+		if lookup != nil {
+			return lookup
 		}
 		if ok && env.ProductionLike {
 			return fmt.Errorf("%w: the toggle %s names it as a prerequisite in %s", ErrArchiveOn, row.Key, env.Name)

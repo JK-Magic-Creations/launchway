@@ -356,7 +356,9 @@ func TestAKillSwitchIsTurnedOffFromItsRestingStateAndWithOrWithoutRuleIds(t *tes
 		return `"rules":[{` + id + `"clauses":[{"attribute":"email","op":"suffix","values":["@example.com"]}],"serve":{"value":true}}]`
 	}
 	on := `{"on":true,"off_value":false,` + rule("") + `,"fallthrough":{"value":true}}`
-	off := func(id string) string { return `{"on":false,"off_value":false,` + rule(id) + `,"fallthrough":{"value":true}}` }
+	off := func(id string) string {
+		return `{"on":false,"off_value":false,` + rule(id) + `,"fallthrough":{"value":true}}`
+	}
 	s.put(t, "owner", 200, "on, rules without ids", "payments-kill", "production", "/protected", on)
 	s.put(t, "developer", 200, "off, rules without ids", "payments-kill", "production", "", off(""))
 	s.put(t, "owner", 200, "on again", "payments-kill", "production", "/protected", on)

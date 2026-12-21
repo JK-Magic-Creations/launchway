@@ -151,6 +151,13 @@ func problem(err error) error {
 		return api.NewError("precondition_failed", "The version you changed is not the current one. Read the object again.")
 	case errors.Is(err, ErrNotArchived):
 		return api.NewError("conflict", "Archive the toggle before it is removed.")
+	}
+	return stateProblem(err)
+}
+
+// stateProblem is the answer to a refusal of a change of state or of an archiving.
+func stateProblem(err error) error {
+	switch {
 	case errors.Is(err, ErrArchived):
 		return api.NewError("conflict", "The toggle is archived and takes no change of state.")
 	case errors.Is(err, ErrEnvironmentArchived):
