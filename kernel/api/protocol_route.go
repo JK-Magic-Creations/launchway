@@ -149,3 +149,50 @@ func segmentsClean(rest string) bool {
 	}
 	return true
 }
+
+// overlaps says some address is answered by both patterns: two routes that share a method and overlap are ambiguous, and which of them
+// serves an address would be settled by the order they were declared in, which no reader of a declaration sees. A multi-segment
+// parameter takes one or more segments, so each pattern is read with it taking every length that could matter, and two readings of
+// the same length overlap when each of their segments can be one value.
+func (p protocolPattern) overlaps(q protocolPattern) bool {
+	if p.trailing != q.trailing {
+		return false
+	}
+	longest := len(p.segments) + len(q.segments) + 1
+	for pn := 1; pn <= longest; pn++ {
+		left := p.reading(pn)
+		for qn := 1; qn <= longest; qn++ {
+			if right := q.reading(qn); len(left) == len(right) && compatible(left, right) {
+				return true
+			}
+		}
+		if p.multi < 0 {
+			break
+		}
+	}
+	return false
+}
+
+// reading is the pattern's segments with the multi-segment parameter taking n of them: a literal is itself, and a parameter is "".
+func (p protocolPattern) reading(n int) []string {
+	var out []string
+	for i, s := range p.segments {
+		take := 1
+		if i == p.multi {
+			take = n
+		}
+		for range take {
+			out = append(out, s.literal)
+		}
+	}
+	return out
+}
+
+func compatible(a, b []string) bool {
+	for i := range a {
+		if a[i] != "" && b[i] != "" && a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}

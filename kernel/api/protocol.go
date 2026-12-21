@@ -222,6 +222,11 @@ func compileRoutes(routes []ProtocolRoute) ([]protocolRoute, error) {
 		case shapes[p.shape()]:
 			return nil, fmt.Errorf("%w: route %s answers the addresses another route does", ErrProtocolRoute, r.Name)
 		}
+		for _, other := range out {
+			if p.overlaps(other.pattern) && slices.ContainsFunc(r.Methods, func(m string) bool { return slices.Contains(other.Methods, m) }) {
+				return nil, fmt.Errorf("%w: routes %s and %s answer some of the same addresses with the same method, and the order they are declared in would decide which serves", ErrProtocolRoute, other.Name, r.Name)
+			}
+		}
 		names[r.Name], shapes[p.shape()] = true, true
 		out = append(out, protocolRoute{ProtocolRoute: r, pattern: p})
 	}

@@ -763,13 +763,37 @@ func TestEachByteMovedGivesTheConnectionAnotherIdleTime(t *testing.T) {
 
 func TestAPanicOfTheHandlerIsAnInternalErrorThatTellsTheClientNothingOfItAndAWriterOutlivingTheRequestIsShut(t *testing.T) {
 	w := newProtocolWorld(t)
-	w.handle = func(http.ResponseWriter, *http.Request, *api.ProtocolCall) {
+	var leakedWriter http.ResponseWriter
+	var leakedBody io.Reader
+	w.handle = func(rw http.ResponseWriter, r *http.Request, _ *api.ProtocolCall) {
+		leakedWriter, leakedBody = rw, r.Body
 		panic("test-only secret internal detail")
 	}
 	door := w.door()
 	res := w.do(door, http.MethodGet, "/v2/acme/app/blobs/sha256:abc", "Bearer good", nil)
 	if res.Code != http.StatusInternalServerError || strings.Contains(res.Body.String(), "secret") || res.Header().Get("X-Request-Id") == "" {
 		t.Errorf("a panic: %d %q, request id %q", res.Code, res.Body.String(), res.Header().Get("X-Request-Id"))
+	}
+	// The writer and the body the handler kept are shut: a goroutine of the handler that outlives the request writes nowhere.
+	before := res.Body.String()
+	if _, err := leakedWriter.Write([]byte("late")); err == nil {
+		t.Error("a write to the writer of a request that ended succeeded")
+	}
+	leakedWriter.Header().Set("X-Late", "1")
+	leakedWriter.WriteHeader(http.StatusTeapot)
+	if _, err := leakedBody.Read(make([]byte, 1)); err == nil {
+		t.Error("a read of the body of a request that ended succeeded")
+	}
+	if res.Body.String() != before || res.Header().Get("X-Late") != "" || res.Code != http.StatusInternalServerError {
+		t.Errorf("the answer changed after the request ended: %d %q %v", res.Code, res.Body.String(), res.Header())
+	}
+	// A panic after the answer was begun leaves the answer as it was: no second status is written over it.
+	w.handle = func(rw http.ResponseWriter, _ *http.Request, _ *api.ProtocolCall) {
+		rw.WriteHeader(http.StatusAccepted)
+		panic("after the header")
+	}
+	if res = w.do(door, http.MethodGet, "/v2/acme/app/blobs/sha256:abc", "Bearer good", nil); res.Code != http.StatusAccepted {
+		t.Errorf("a panic after the header: %d, want the answer begun to stand", res.Code)
 	}
 	// The next request is served as before.
 	w.handle = func(rw http.ResponseWriter, _ *http.Request, _ *api.ProtocolCall) {
@@ -969,5 +993,58 @@ func TestBasicCredentialsAreRefusedOverPlainHTTPByTheDoorItselfAndBehindATrusted
 	// A bearer token needs no TLS of its own to be read: the door refuses only the form that carries a password.
 	if res := w.do(door, http.MethodGet, target, "Bearer a-token", nil); res.Code != http.StatusNoContent {
 		t.Errorf("a bearer token over plain HTTP: %d", res.Code)
+	}
+}
+
+func TestASegmentOfMoreThan255BytesIsRefusedAndOneOf255IsServed(t *testing.T) {
+	w := newProtocolWorld(t)
+	door := w.door()
+	if res := w.do(door, http.MethodGet, "/v2/acme/app/blobs/"+strings.Repeat("a", 255), "Bearer good", nil); res.Code != http.StatusNoContent {
+		t.Errorf("a segment of 255 bytes: %d, want it served", res.Code)
+	}
+	for name, target := range map[string]string{
+		"a digest of 256 bytes":          "/v2/acme/app/blobs/" + strings.Repeat("a", 256),
+		"a name segment of 256":          "/v2/acme/" + strings.Repeat("n", 256) + "/blobs/sha256:abc",
+		"a name segment of 4,000":        "/v2/acme/" + strings.Repeat("n", 4000) + "/blobs/sha256:abc",
+		"a later segment of a long name": "/v2/acme/app/" + strings.Repeat("m", 300) + "/blobs/sha256:abc",
+	} {
+		w.reached = 0
+		if res := w.do(door, http.MethodGet, target, "Bearer good", nil); res.Code != http.StatusNotFound && res.Code != http.StatusBadRequest || w.reached != 0 {
+			t.Errorf("%s: %d, reached %d, want a refusal before the handler", name, res.Code, w.reached)
+		}
+	}
+}
+
+func TestTwoRoutesThatShareAMethodAndSomeAddressAreRefusedWhenTheModuleLoadsWhateverTheOrderTheyAreDeclaredIn(t *testing.T) {
+	w := newProtocolWorld(t)
+	read := func(name, pattern string, methods ...string) api.ProtocolRoute {
+		return api.ProtocolRoute{Name: name, Pattern: pattern, Methods: methods, Permission: "example.read"}
+	}
+	for name, pair := range map[string][2]api.ProtocolRoute{
+		"a literal and a parameter in the same place":          {read("a", "{org}/tags/list", "GET"), read("b", "{org}/{name}/list", "GET")},
+		"a name of several segments over a longer literal run": {read("a", "{org}/{name...}/tags/list", "GET"), read("b", "{org}/x/tags/{what}/list", "GET", "HEAD")},
+		"two names of several segments in different places":    {read("a", "{org}/{name...}/blobs/{digest}", "GET"), read("b", "{org}/{name...}/{kind}/latest", "GET")},
+		"a parameter against a name of several segments":       {read("a", "{org}/{one}/{two}", "GET"), read("b", "{org}/{name...}", "GET")},
+	} {
+		for order, routes := range map[string][]api.ProtocolRoute{"as written": {pair[0], pair[1]}, "reversed": {pair[1], pair[0]}} {
+			cfg := w.config()
+			cfg.Routes = routes
+			if _, err := api.NewProtocol(cfg); !errors.Is(err, api.ErrProtocolRoute) || !strings.Contains(err.Error(), "order") {
+				t.Errorf("%s, %s: NewProtocol = %v, want ErrProtocolRoute that says the order would decide", name, order, err)
+			}
+		}
+	}
+	// Routes whose addresses never meet, or that share no method, are not ambiguous.
+	for name, routes := range map[string][]api.ProtocolRoute{
+		"another literal at the end": {read("a", "{org}/{name...}/tags/list", "GET"), read("b", "{org}/{name...}/blobs/{digest}", "GET")},
+		"one has a trailing slash":   {read("a", "{org}/{name...}/blobs/uploads/", "POST"), read("b", "{org}/{name...}/blobs/{digest}", "POST")},
+		"literals that never meet":   {read("a", "{org}/a/b", "GET"), read("b", "{org}/c/{x}", "GET")},
+		"disjoint methods":           {read("a", "{org}/{name}", "GET"), read("b", "{org}/{other...}", "POST")},
+	} {
+		cfg := w.config()
+		cfg.Routes = routes
+		if _, err := api.NewProtocol(cfg); err != nil {
+			t.Errorf("%s: NewProtocol = %v, want the routes accepted", name, err)
+		}
 	}
 }

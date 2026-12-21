@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"io"
+	"reflect"
 	"testing"
 	"time"
 
@@ -440,5 +441,34 @@ func TestAWriterWhoAbandonsOrWhoseLeaseWasTakenReleasesOrIsRefused(t *testing.T)
 	}
 	if _, err := u.again(w.A, up.ID()); !errors.Is(err, blob.ErrNotFound) {
 		t.Errorf("an abandoned upload: %v, want ErrNotFound", err)
+	}
+}
+
+func TestNoValueAModuleKeepsAfterItsUnitHoldsTheUnitOrItsTransaction(t *testing.T) {
+	unit := reflect.TypeFor[*work.Unit]()
+	for _, typ := range []reflect.Type{reflect.TypeFor[blob.Upload](), reflect.TypeFor[blob.UploadStart]()} {
+		var holds func(reflect.Type, map[reflect.Type]bool) bool
+		holds = func(r reflect.Type, seen map[reflect.Type]bool) bool {
+			if r == unit || seen[r] {
+				return r == unit
+			}
+			seen[r] = true
+			switch r.Kind() {
+			case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Chan:
+				return holds(r.Elem(), seen)
+			case reflect.Map:
+				return holds(r.Key(), seen) || holds(r.Elem(), seen)
+			case reflect.Struct:
+				for i := range r.NumField() {
+					if holds(r.Field(i).Type, seen) {
+						return true
+					}
+				}
+			}
+			return false
+		}
+		if holds(typ, map[reflect.Type]bool{}) {
+			t.Errorf("%s holds a unit of work: kept after the unit, it would outlive its transaction", typ)
+		}
 	}
 }

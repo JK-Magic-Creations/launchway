@@ -477,3 +477,31 @@ func TestALookupFindsTheIndexMadeUnderTheKeyBeforeARotationAndTheNewOne(t *testi
 		t.Errorf("an empty value: %v, want ErrInvalid", err)
 	}
 }
+
+func TestTheSameValueHasADifferentBlindIndexInTwoColumnsOfOneOrganizationAndOfTwoTables(t *testing.T) {
+	u, _ := newUnitsWorld(t, "ping")
+	var cols []crypt.Column
+	for _, c := range [][2]string{{hookTable, blindColumn}, {hookTable, "other_bidx"}, {otherTable, blindColumn}} {
+		col, err := crypt.BlindColumn(c[0], c[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		cols = append(cols, col)
+	}
+	forms := sealer.For(u.svc, cols...)
+	var got [][]byte
+	for _, c := range [][2]string{{hookTable, blindColumn}, {hookTable, "other_bidx"}, {otherTable, blindColumn}} {
+		index, err := u.blind(forms, u.a, c[0], c[1], []byte("sha256:aaaa"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, index)
+	}
+	for i := range got {
+		for j := i + 1; j < len(got); j++ {
+			if crypt.EqualBlind(got[i], got[j]) {
+				t.Errorf("columns %d and %d of one Organization gave the same index for one value: a lookup in one finds the other's rows", i, j)
+			}
+		}
+	}
+}
