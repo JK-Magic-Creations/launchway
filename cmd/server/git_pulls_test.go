@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -278,6 +279,27 @@ func (w *gitTokenWorld) api(t *testing.T, method, path, body string) (int, map[s
 	return res.StatusCode, out
 }
 
+// allowForcing writes the rule of refs that lets the branch be forced, as a maintainer would (the operation that makes one asks for a
+// recent passkey, which a token has not).
+func (w *gitTokenWorld) allowForcing(t *testing.T, repository, pattern string) {
+	t.Helper()
+	status, repo := w.api(t, "GET", "/repositories/"+repository, "")
+	text, isText := repo["id"].(string)
+	id, err := uuid.Parse(text)
+	if status != 200 || !isText || err != nil {
+		t.Fatalf("the repository: %d %v", status, repo)
+	}
+	org := w.acme.Organization().ID()
+	testlib.AsOwner(t, w.dbURL, func(ctx context.Context, tx data.DBTX) error {
+		if berr := ledgerfixdb.New(tx).BindOrganization(ctx, org.String()); berr != nil {
+			return berr
+		}
+		_, cerr := gitdb.New(tx).CreateRefRule(ctx, gitdb.CreateRefRuleParams{OrgID: org, ID: uuid.New(), RepositoryID: &id, Pattern: pattern,
+			AllowDelete: true, AllowForce: true, AllowDirect: true, AllowCreate: true, CreatorIds: []uuid.UUID{}, BypassIds: []uuid.UUID{}, Now: time.Now(), MadeBy: uuid.New()})
+		return cerr
+	})
+}
+
 // revisionsOf waits until the pull request has the number of revisions given (a push is recorded after it is acknowledged) and returns them.
 func (w *gitTokenWorld) revisionsOf(t *testing.T, number, want int) []any {
 	t.Helper()
@@ -343,7 +365,9 @@ func TestARealPushGivesTheOpenPullRequestARevision(t *testing.T) {
 	third := p.add("b.txt", "b\n")
 	p.push("topic")
 	p.checkPush(third)
-	// A force push: the commit is replaced by another with the same parent. A revision is added and none is erased.
+	// A force push: the commit is replaced by another with the same parent. A revision is added and none is erased. A branch is not forced
+	// unless a rule of refs covers it and allows it, so the repository has one for the branch.
+	w.allowForcing(t, "payments", "refs/heads/topic")
 	w.must(t, dir, "", "reset", "-q", "--hard", second)
 	rewritten := p.add("c.txt", "c\n")
 	p.push("--force", "topic")

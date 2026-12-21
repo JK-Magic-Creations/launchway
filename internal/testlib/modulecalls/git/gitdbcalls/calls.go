@@ -47,7 +47,7 @@ func calls1() []call.Call[gitdb.Queries] {
 		{Name: "GetPullRequest", Run: runGetPullRequest},
 		{Name: "GetPullRevision", Run: runGetPullRevision},
 		{Name: "InsertPendingPullRevisions", Run: runInsertPendingPullRevisions, Unsupported: []string{"gitdb.InsertPendingPullRevisionsParams"}},
-		{Name: "InsertPullRequest", Run: runInsertPullRequest, Unsupported: []string{"gitdb.InsertPullRequestParams"}},
+		{Name: "InsertPullRequest", Run: runInsertPullRequest},
 		{Name: "InsertPullRevision", Run: runInsertPullRevision},
 		{Name: "ListLive", Run: runListLive},
 		{Name: "ListMirrors", Run: runListMirrors},
@@ -106,7 +106,7 @@ func calls2() []call.Call[gitdb.Queries] {
 		{Name: "TakePullNumber", Run: runTakePullNumber},
 		{Name: "TrashRepository", Run: runTrashRepository},
 		{Name: "UpdateMirror", Run: runUpdateMirror},
-		{Name: "UpdatePullRequestText", Run: runUpdatePullRequestText, Unsupported: []string{"gitdb.UpdatePullRequestTextParams"}},
+		{Name: "UpdatePullRequestText", Run: runUpdatePullRequestText},
 	}
 }
 
@@ -400,7 +400,7 @@ func runInsertPendingPullRevisions(ctx context.Context, qr *gitdb.Queries, v cal
 
 func runInsertPullRequest(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	var a1 gitdb.InsertPullRequestParams
+	a1 := makegitdbInsertPullRequestParams(v)
 	call.Tune(tune, "InsertPullRequest", &a1)
 	collectgitdbInsertPullRequestParams(&out.Given, a1)
 	r0, err := qr.InsertPullRequest(ctx, a1)
@@ -973,7 +973,7 @@ func runUpdateMirror(ctx context.Context, qr *gitdb.Queries, v call.Values, tune
 
 func runUpdatePullRequestText(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	var a1 gitdb.UpdatePullRequestTextParams
+	a1 := makegitdbUpdatePullRequestTextParams(v)
 	call.Tune(tune, "UpdatePullRequestText", &a1)
 	collectgitdbUpdatePullRequestTextParams(&out.Given, a1)
 	r0, err := qr.UpdatePullRequestText(ctx, a1)
@@ -1447,6 +1447,26 @@ func collectgitdbInsertPendingPullRevisionsParams(dst *[]string, v gitdb.InsertP
 	call.Texts(dst, v.Heads)
 	call.Texts(dst, v.Bases)
 	call.Texts(dst, v.Sides)
+}
+
+func makegitdbInsertPullRequestParams(v call.Values) gitdb.InsertPullRequestParams {
+	var out gitdb.InsertPullRequestParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.RepositoryID = v.ID()
+	out.Number = int32(100)
+	out.Title = v.Text()
+	out.BodySealed = call.Sealed()
+	out.SourceBranch = v.Text()
+	out.TargetBranch = v.Text()
+	out.Head = v.Text()
+	out.Base = v.Text()
+	out.MergeBase = v.Text()
+	out.AuthorActorKind = v.Text()
+	out.AuthorPrincipal = v.ID()
+	out.AuthorOnBehalfOf = call.Ptr(v.ID())
+	out.RevertsNumber = int32(100)
+	return out
 }
 
 func collectgitdbInsertPullRequestParams(dst *[]string, v gitdb.InsertPullRequestParams) {
@@ -2182,6 +2202,16 @@ func collectgitdbUpdateMirrorParams(dst *[]string, v gitdb.UpdateMirrorParams) {
 	call.Texts(dst, v.RefsFilter)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func makegitdbUpdatePullRequestTextParams(v call.Values) gitdb.UpdatePullRequestTextParams {
+	var out gitdb.UpdatePullRequestTextParams
+	out.Title = v.Text()
+	out.BodySealed = call.Sealed()
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Version = int64(100)
+	return out
 }
 
 func collectgitdbUpdatePullRequestTextParams(dst *[]string, v gitdb.UpdatePullRequestTextParams) {
