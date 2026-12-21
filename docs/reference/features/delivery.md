@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in delivery, and where i
 
 # Feature ledger: Delivery
 
-**In short.** 28 capabilities in this area. Tiers, environments, freezes and the admission check are built; no Clearance or Launch exists yet. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 30 capabilities in this area. Tiers, environments, freezes and the admission check are built; no Clearance or Launch exists yet. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -56,5 +56,7 @@ question: "Which capabilities does the platform specify in delivery, and where i
 | A standard change is approved ahead of time by conditions the policy states | - | [Delivery: Releases and change](../../architecture/pipelines/delivery.md#releases-and-change) | Planned |
 | Incidents are recorded and linked to the Launches that may have caused them | - | [Delivery: Releases and change](../../architecture/pipelines/delivery.md#releases-and-change) | Planned |
 | Change records can be sent to an outside ticket system, switched on for an Organization | - | [Delivery: Releases and change](../../architecture/pipelines/delivery.md#releases-and-change) | Planned |
-| A feature toggle is a record with a value for each environment, read through an open toggle interface | - | [Delivery: Releases and change](../../architecture/pipelines/delivery.md#releases-and-change) | Planned |
+| A feature toggle is a record of a Project with a state for each environment (by its id), changed and evaluated through the API; boolean toggles, and a change in a production-like environment is a decision | The toggles module | [Feature toggles](../../architecture/toggles/index.md) | Building |
+| A toggle is read through an open toggle interface by SDKs, with a served ruleset and streamed changes | - | [Feature toggles](../../architecture/toggles/index.md) | Planned |
+| Toggles of other types, number comparisons and segments | - | [Feature toggles](../../architecture/toggles/index.md) | Planned |
 | A toggle change is recorded and returns with the release when the release is rolled back | - | [Delivery: Releases and change](../../architecture/pipelines/delivery.md#releases-and-change) | Planned |

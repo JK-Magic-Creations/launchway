@@ -454,6 +454,20 @@ sql:
           - { db_type: uuid, go_type: github.com/google/uuid.UUID }
           - { db_type: timestamptz, go_type: time.Time }
 
+  # The toggles module: the feature toggles of an Organization and their state in each environment.
+  - engine: postgresql
+    schema: [sqlc/schemas.sql, modules/toggles/migrations]
+    queries: modules/toggles/queries
+    gen:
+      go:
+        package: togglesdb
+        out: modules/toggles/togglesdb
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: timestamptz, go_type: time.Time }
+
   # The Projects part: the folders of an Organization, their old paths and settings, and the register of modules' resources.
   - engine: postgresql
     schema: [sqlc/schemas.sql, kernel/data/migrations]

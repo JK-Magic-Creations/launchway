@@ -730,7 +730,7 @@ func TestTheEnvironmentLookupSaysTheTier(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"tier": "production", "production_like": "true", "tier_guessed": "true", "archived": "false"}
+	want := map[string]string{"id": e.ID.String(), "tier": "production", "production_like": "true", "tier_guessed": "true", "archived": "false"}
 	if !found || name != "prod-eu" || fmt.Sprint(attrs) != fmt.Sprint(want) {
 		t.Errorf("%v %s %v", found, name, attrs)
 	}

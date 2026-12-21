@@ -11,3 +11,4 @@ CREATE SCHEMA pipelines;
 CREATE SCHEMA delivery;
 CREATE SCHEMA inventory;
 CREATE SCHEMA vault;
+CREATE SCHEMA toggles;

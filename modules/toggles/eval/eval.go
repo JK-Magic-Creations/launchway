@@ -5,6 +5,9 @@ const (
 	// maxDepth is how many prerequisites deep an evaluation goes before it gives up. A loop of prerequisites is refused when a
 	// toggle is saved, so this only guards a ruleset that was written by hand.
 	maxDepth = 10
+	// MaxPrerequisiteDepth is maxDepth for a caller that loads the toggles an evaluation will read: nothing below this many levels of
+	// prerequisites is ever evaluated, and a toggle one level past it is enough to be answered as too deep.
+	MaxPrerequisiteDepth = maxDepth
 	// MaxPrerequisiteEvaluations is how many prerequisite toggles one call evaluates in all. Without it, a chain of toggles that
 	// each list the next ten times over (no loop) would cost ten to the power of the depth.
 	MaxPrerequisiteEvaluations = 64
@@ -19,6 +22,7 @@ const (
 	WhyOversize  = "definition_past_a_bound"      // a rule, clause, value, share or key list past its limit
 	WhyUnbucket  = "rollout_attribute_not_usable" // reason missing_bucket_key
 	WhyMissingPQ = "prerequisite_toggle_missing"  // reason prerequisite_failed because the toggle is not in the ruleset
+	WhyArchived  = "toggle_archived"              // reason off, for a kill switch that was archived: its safe value is served
 )
 
 // Detail is a Result with the reasoning behind it. Bucket and Share are -1 when no rollout decided.

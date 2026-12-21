@@ -1477,12 +1477,16 @@ export interface Schemas {
     readonly forced: boolean;
     /** The commit at the tip of the source branch. */
     readonly head: string;
-    /** The push is recorded but whether it rewrote history is not read yet. */
+    /** The push is recorded but whether it rewrote history is not read yet. A revision is no longer pending when it is unread. */
     readonly pending: boolean;
     /** The number of the revision, from 1. */
     readonly seq: number;
     /** The commits of the revision are no longer in the repository (a later push replaced them), so whether it rewrote history cannot be read. It is not marked as forced. */
     readonly unknown: boolean;
+    /** The read of the revision failed for a cause of its own as many times as a revision is tried (the answer was larger than a read may give, or the read took longer than a read may), so it is given up on. Whether it rewrote history is not known, and forced means nothing. A reopening of the pull request, or the next push to it, tries again. */
+    readonly unread: boolean;
+    /** Why an unread revision could not be read, a short word (too_large). Absent unless the revision is unread. */
+    readonly unread_reason?: string;
   };
   /** The revisions of a pull request. */
   readonly GitPullRevisions: {
@@ -3254,6 +3258,208 @@ export interface Schemas {
       readonly key: string;
       readonly store: string;
     }[];
+  };
+  /** One attribute of the context of an evaluation: a name, and a text or a list of texts. */
+  readonly TogglesAttribute: {
+    /** The name of the attribute, once in the context. */
+    readonly name: string;
+    /** The text of the attribute; leave out when values is given. */
+    readonly value?: string;
+    /** The texts of an attribute that is a list; leave out when value is given. */
+    readonly values?: readonly string[];
+  };
+  /** One condition of a rule: the attribute of the context tested with an operator against the values. */
+  readonly TogglesClause: {
+    /** The attribute of the context that is tested; not used by in_segment. */
+    readonly attribute?: string;
+    /** Turns the answer round, for an attribute the context has. */
+    readonly negate?: boolean;
+    /** The operator. There is no regular expression, so no rule can cost more than its size. in_segment is refused until segments are kept, and the number operators until a value can be a number. */
+    readonly op:
+      | "equals"
+      | "in"
+      | "prefix"
+      | "suffix"
+      | "contains"
+      | "exists"
+      | "in_segment"
+      | "semver_eq"
+      | "semver_lt"
+      | "semver_lte"
+      | "semver_gt"
+      | "semver_gte";
+    /** The texts the attribute is compared with (a version for the semver operators). Numbers and booleans in a context are not compared yet. */
+    readonly values?: readonly string[];
+  };
+  /** No fields. */
+  readonly TogglesEmpty: Record<string, never>;
+  /** What to evaluate: the key of the toggle and the context. */
+  readonly TogglesEvaluate: {
+    /** The attributes of the context. The attribute named key says who or what is asking. */
+    readonly context?: readonly Schemas["TogglesAttribute"][];
+    /** The key of the toggle in the Project. */
+    readonly key: string;
+  };
+  /** What a toggle serves for a context, and why. */
+  readonly TogglesEvaluation: {
+    /** The bucket, 0 to 9999, a rollout used. */
+    readonly bucket?: number;
+    /** The prerequisite that did not serve its value, for prerequisite_failed. */
+    readonly prerequisite?: string;
+    /** Why the value was served. */
+    readonly reason:
+      | "not_found"
+      | "off"
+      | "prerequisite_failed"
+      | "rule_match"
+      | "fallthrough"
+      | "missing_bucket_key"
+      | "error";
+    /** The rule that decided, for rule_match. */
+    readonly rule_id?: string;
+    /** The index of the share that holds the bucket. */
+    readonly share?: number;
+    /** The value served; absent when the reason is not_found. */
+    readonly value?: boolean;
+    /** For the reasons that are not the ordinary path, what went wrong or why: prerequisites_too_deep, prerequisites_too_many, prerequisite_toggle_missing, definition_past_a_bound, rollout_attribute_not_usable, or toggle_archived for an archived kill switch. */
+    readonly why?: string;
+  };
+  /** A toggle that must serve a value in the same environment and context first. */
+  readonly TogglesPrerequisite: {
+    /** The key of the other toggle. */
+    readonly toggle: string;
+    /** The value it must serve. */
+    readonly value: boolean;
+  };
+  /** A rule: it serves when every clause matches. */
+  readonly TogglesRule: {
+    /** What the rule is for. */
+    readonly description?: string;
+    /** The conditions that must all match. */
+    readonly clauses?: readonly Schemas["TogglesClause"][];
+    /** The id of the rule; made for it when left out, and kept when written. */
+    readonly id?: string;
+    readonly serve: Schemas["TogglesServe"];
+  };
+  /** A rule: it serves when every clause matches. */
+  readonly TogglesRuleShown: {
+    /** What the rule is for. */
+    readonly description?: string;
+    /** The conditions that must all match. */
+    readonly clauses?: readonly Schemas["TogglesClause"][];
+    /** The id of the rule; made for it when left out, and kept when written. */
+    readonly id: string;
+    readonly serve: Schemas["TogglesServe"];
+  };
+  /** What a rule or the fallthrough hands out: one value, or a percentage rollout. */
+  readonly TogglesServe: {
+    /** A percentage rollout. */
+    readonly rollout?: {
+      /** The shares, laid end to end in order, with weights that add up to 10000. */
+      readonly buckets: readonly {
+        /** The value this share serves. */
+        readonly value: boolean;
+        /** The share in hundredths of a percent. */
+        readonly weight: number;
+      }[];
+      /** The attribute of the context the percentage is taken over; key when left out. */
+      readonly by?: string;
+    };
+    /** The value served. */
+    readonly value?: boolean;
+  };
+  /** The state of a toggle in an environment. */
+  readonly TogglesState: {
+    /** The name of the environment as the delivery module gives it. */
+    readonly environment: string;
+    /** The id of the environment, which the state belongs to: an environment later given the name of this one does not inherit it. */
+    readonly environment_id: string;
+    readonly fallthrough: Schemas["TogglesServe"];
+    /** The value served while the toggle is off; the safe value of a kill switch. */
+    readonly off_value: boolean;
+    /** Whether the toggle is on in this environment. */
+    readonly on: boolean;
+    /** Toggles that must serve a value first. */
+    readonly prerequisites?: readonly Schemas["TogglesPrerequisite"][];
+    /** Whether the environment is production-like, which is changed only by the protected route. */
+    readonly production_like: boolean;
+    /** The rules in order; the first that matches decides. */
+    readonly rules?: readonly Schemas["TogglesRuleShown"][];
+    /** Whether the state was set; false for the resting state of a toggle nobody has set there. */
+    readonly stored: boolean;
+    /** The key of the toggle. */
+    readonly toggle: string;
+    /** When the state was last set; absent when it never was. */
+    readonly updated_at?: string;
+  };
+  /** The state a toggle is set to in an environment: all of it, since a state replaces the one before. */
+  readonly TogglesStateChange: {
+    readonly fallthrough: Schemas["TogglesServe"];
+    /** The value served while the toggle is off; the safe value of a kill switch. */
+    readonly off_value: boolean;
+    /** Whether the toggle is on in this environment. */
+    readonly on: boolean;
+    /** Toggles that must serve a value first. */
+    readonly prerequisites?: readonly Schemas["TogglesPrerequisite"][];
+    /** The rules in order; the first that matches decides. */
+    readonly rules?: readonly Schemas["TogglesRule"][];
+  };
+  /** A toggle. */
+  readonly TogglesToggle: {
+    /** What the toggle is for. */
+    readonly description: string;
+    /** The type of its values. */
+    readonly type: "boolean";
+    /** Whether the toggle is archived. */
+    readonly archived: boolean;
+    /** When the toggle was made. */
+    readonly created_at: string;
+    /** Who made the toggle. */
+    readonly created_by: {
+      /** The id of the principal. */
+      readonly id: string;
+      /** The kind of principal. */
+      readonly kind: string;
+    };
+    /** The id of the toggle. */
+    readonly id: string;
+    /** The key an application asks for. */
+    readonly key: string;
+    /** What it is for. */
+    readonly kind: "release" | "kill" | "experiment" | "operational" | "permission";
+    /** The id of the Project the toggle is in. */
+    readonly project_id: string;
+    /** The safe value of a kill switch; absent for another kind. */
+    readonly safe_value?: boolean;
+    /** The text that fixes the buckets of a percentage rollout, which an SDK repeats. */
+    readonly salt: string;
+    /** When the toggle last changed. */
+    readonly updated_at: string;
+  };
+  /** What a toggle is changed to. */
+  readonly TogglesToggleChange: {
+    /** What the toggle is for; an empty text clears it. */
+    readonly description: string;
+  };
+  /** What a toggle is made with. */
+  readonly TogglesToggleNew: {
+    /** What the toggle is for. */
+    readonly description?: string;
+    /** The type of the values the toggle serves. Only boolean for now. */
+    readonly type: "boolean";
+    /** The key an application asks for: lower-case letters, digits, dots, hyphens and underscores, starting with a letter. */
+    readonly key: string;
+    /** What the toggle is for; release when left out. */
+    readonly kind?: "release" | "kill" | "experiment" | "operational" | "permission";
+    /** For a kill switch, the value that stops the risky thing; a boolean, and no other kind has one. */
+    readonly safe_value?: boolean;
+  };
+  /** A page of toggles. */
+  readonly TogglesTogglePage: {
+    /** The toggles of the page. */
+    readonly items: readonly Schemas["TogglesToggle"][];
+    /** The cursor of the next page, absent on the last one. */
+    readonly next_cursor?: string;
   };
   /** An API token in a list: never its text. */
   readonly TokenInfo: {
@@ -7631,6 +7837,230 @@ export interface Operations {
     readonly body: undefined;
     readonly result: undefined;
   };
+  /** Evaluate a toggle in an environment for a context */
+  readonly togglesEvaluate: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project the toggle is in. */
+      readonly project: string;
+      /** The name of the environment, in any case. */
+      readonly environment: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["TogglesEvaluate"];
+    readonly result: Schemas["TogglesEvaluation"];
+  };
+  /** List the toggles of a Project */
+  readonly togglesListProjectToggles: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project the toggle is in. */
+      readonly project: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most toggles a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "key";
+      /** Whether archived toggles are listed too. */
+      readonly archived?: boolean;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["TogglesTogglePage"];
+  };
+  /** Make a toggle in a Project */
+  readonly togglesCreateToggle: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project the toggle is in. */
+      readonly project: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["TogglesToggleNew"];
+    readonly result: Schemas["TogglesToggle"];
+  };
+  /** Read a toggle */
+  readonly togglesGetToggle: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project the toggle is in. */
+      readonly project: string;
+      /** The key of the toggle. */
+      readonly toggle: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["TogglesToggle"];
+  };
+  /** Remove an archived toggle for good */
+  readonly togglesRemoveToggle: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project the toggle is in. */
+      readonly project: string;
+      /** The key of the toggle. */
+      readonly toggle: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** Change the description of a toggle */
+  readonly togglesUpdateToggle: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project the toggle is in. */
+      readonly project: string;
+      /** The key of the toggle. */
+      readonly toggle: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["TogglesToggleChange"];
+    readonly result: Schemas["TogglesToggle"];
+  };
+  /** Archive a toggle */
+  readonly togglesArchiveToggle: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project the toggle is in. */
+      readonly project: string;
+      /** The key of the toggle. */
+      readonly toggle: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["TogglesEmpty"];
+    readonly result: Schemas["TogglesToggle"];
+  };
+  /** Read the state of a toggle in an environment */
+  readonly togglesGetState: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project the toggle is in. */
+      readonly project: string;
+      /** The key of the toggle. */
+      readonly toggle: string;
+      /** The name of the environment, in any case. */
+      readonly environment: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["TogglesState"];
+  };
+  /** Set the state of a toggle in an environment */
+  readonly togglesSetState: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project the toggle is in. */
+      readonly project: string;
+      /** The key of the toggle. */
+      readonly toggle: string;
+      /** The name of the environment, in any case. */
+      readonly environment: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["TogglesStateChange"];
+    readonly result: Schemas["TogglesState"];
+  };
+  /** Set the state of a toggle in a production-like environment */
+  readonly togglesSetProtectedState: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project the toggle is in. */
+      readonly project: string;
+      /** The key of the toggle. */
+      readonly toggle: string;
+      /** The name of the environment, in any case. */
+      readonly environment: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["TogglesStateChange"];
+    readonly result: Schemas["TogglesState"];
+  };
+  /** List the toggles of an Organization across its Projects */
+  readonly togglesListToggles: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most toggles a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "key";
+      /** Whether archived toggles are listed too. */
+      readonly archived?: boolean;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["TogglesTogglePage"];
+  };
   /** List the caller's API tokens */
   readonly listMyTokens: {
     readonly path: {
@@ -10730,6 +11160,127 @@ export const operations = {
     headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  togglesEvaluate: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/toggles/projects/{project}/environments/{environment}/evaluate",
+    pathParams: ["organization", "project", "environment"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  togglesListProjectToggles: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/toggles/projects/{project}/toggles",
+    pathParams: ["organization", "project"],
+    queryParams: ["cursor", "limit", "sort", "archived"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  togglesCreateToggle: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/toggles/projects/{project}/toggles",
+    pathParams: ["organization", "project"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  togglesGetToggle: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/toggles/projects/{project}/toggles/{toggle}",
+    pathParams: ["organization", "project", "toggle"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  togglesRemoveToggle: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/toggles/projects/{project}/toggles/{toggle}",
+    pathParams: ["organization", "project", "toggle"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  togglesUpdateToggle: {
+    method: "PATCH",
+    path: "/v1/organizations/{organization}/toggles/projects/{project}/toggles/{toggle}",
+    pathParams: ["organization", "project", "toggle"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  togglesArchiveToggle: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/toggles/projects/{project}/toggles/{toggle}/archive",
+    pathParams: ["organization", "project", "toggle"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  togglesGetState: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/toggles/projects/{project}/toggles/{toggle}/environments/{environment}",
+    pathParams: ["organization", "project", "toggle", "environment"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  togglesSetState: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/toggles/projects/{project}/toggles/{toggle}/environments/{environment}",
+    pathParams: ["organization", "project", "toggle", "environment"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  togglesSetProtectedState: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/toggles/projects/{project}/toggles/{toggle}/environments/{environment}/protected",
+    pathParams: ["organization", "project", "toggle", "environment"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  togglesListToggles: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/toggles/toggles",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort", "archived"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
     idempotency: "none",
     timeoutMs: 15000,
   },
