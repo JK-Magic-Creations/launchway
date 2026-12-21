@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -53,112 +52,6 @@ func countOf(rec *recordtest.MemoryRecorder, kind entry.Kind) int {
 		}
 	}
 	return n
-}
-
-// holdingBrowser reads the tips the branches are at now, and on its first comparison holds the reader until the test lets it go: a pull
-// request being opened has then read the tips of its branches and has not yet been made.
-type holdingBrowser struct {
-	*fakeBrowser
-	armed   atomic.Bool
-	once    sync.Once
-	reading chan struct{}
-	proceed chan struct{}
-}
-
-func (b *holdingBrowser) tipOf(ref string) string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.tips[ref]
-}
-
-func (b *holdingBrowser) Compare(ctx context.Context, c gitview.Caller, q gitview.CompareQuery) (gitview.Compare, error) {
-	got, err := b.fakeBrowser.Compare(ctx, c, q)
-	got.Base, got.Head = b.tipOf(q.Base), b.tipOf(q.Head)
-	if b.armed.Load() {
-		b.once.Do(func() {
-			close(b.reading)
-			<-b.proceed
-		})
-	}
-	return got, err
-}
-
-// A push to a branch a pull request names is recorded, with its entry, while the read of a pull request being opened is held for longer than
-// a record may take: the opening holds no lock of the repository while Git works. The pull request is then made at the tip the push left,
-// the branches having been read again.
-func TestAPushIsRecordedWhileAnOpenReadsGit(t *testing.T) {
-	var h *git.Hosting
-	fb := &holdingBrowser{fakeBrowser: &fakeBrowser{compare: gitview.Compare{Base: tipTarget, Head: tipSource, MergeBase: tipTarget, Ahead: 1}, tips: tipsOf("topic")},
-		reading: make(chan struct{}), proceed: make(chan struct{})}
-	w := newServerWorldWith(t, git.WithHostingTaken(git.Module{}, fb, &h))
-	made := w.call(t, "POST", "/repositories", `{"name":"payments","default_branch":"trunk"}`, "Idempotency-Key", key())
-	expect(t, "create", made, 201)
-	text, isText := made.body["id"].(string)
-	repo, err := uuid.Parse(text)
-	if err != nil || !isText {
-		t.Fatal(err)
-	}
-	rec := recordtest.Memory()
-	if err = rec.Registry().Declare(git.Name, git.Module{}.Manifest().Records...); err != nil {
-		t.Fatal(err)
-	}
-	units := worktest.Units{Module: git.Name, Recorder: rec, Checker: w.units}
-	// A pull request from topic to another branch already exists, so a push to topic does take the lock of the repository.
-	fb.setTip("other", tipTarget)
-	expect(t, "an earlier pull request", openPull(t, w, `{"title":"Earlier","source_branch":"topic","target_branch":"other"}`), 201, "number", "1")
-	fb.armed.Store(true)
-	opened := make(chan answer, 1)
-	var letGo sync.Once
-	proceed := func() { letGo.Do(func() { close(fb.proceed) }) }
-	defer proceed()
-	go func() { opened <- openPull(t, w, opening) }()
-	<-fb.reading
-	// The opening has read the tips of its branches and holds no lock. The branch moves and the push is recorded, while the read is held.
-	newTip := hex("a")
-	fb.setTip("topic", newTip)
-	ctx, cancel := context.WithTimeout(actortest.User(t.Context(), ann, uuid.New()), recordBudget)
-	defer cancel()
-	if err = units.Do(ctx, w.scope, false, func(ctx context.Context, u *work.Unit) error {
-		return h.RecordTransport(ctx, u, repo, map[string][2]string{"refs/heads/topic": {tipSource, newTip}})
-	}); err != nil {
-		t.Fatalf("a push could not be recorded while a read was held: %v", err)
-	}
-	if n := countOf(rec, git.KindPushRefUpdated); n != 1 {
-		t.Errorf("%d entries of the push, want 1", n)
-	}
-	proceed()
-	expect(t, "the pull request is opened", <-opened, 201, "number", "2", "head", newTip, "revisions", "1")
-	expect(t, "the earlier pull request was moved by the push", w.call(t, "GET", "/repositories/payments/pulls/1", ""), 200, "head", newTip, "revisions", "2")
-}
-
-// A branch that keeps moving while a pull request is made is not waited for: the branches are read twice, and the answer is a conflict that
-// says to try again, with no pull request made.
-func TestAnOpenWhoseBranchKeepsMovingIsAskedToTryAgain(t *testing.T) {
-	_, fb := pullWorld(t)
-	moving := &movingBrowser{fakeBrowser: fb}
-	w := newServerWorldWith(t, git.WithBrowser(git.Module{}, moving))
-	expect(t, "create", w.call(t, "POST", "/repositories", `{"name":"payments","default_branch":"trunk"}`, "Idempotency-Key", key()), 201)
-	expect(t, "moving", openPull(t, w, opening), 409, "detail~", "Try again")
-	if n := moving.reads.Load(); n != 2 {
-		t.Errorf("the branches were read %d times, want twice", n)
-	}
-	expect(t, "no pull request was made", w.call(t, "GET", "/repositories/payments/pulls/1", ""), 404)
-}
-
-// movingBrowser moves the source branch after every comparison, as a branch pushed to all the time does.
-type movingBrowser struct {
-	*fakeBrowser
-	reads atomicInt
-}
-
-func (m *movingBrowser) Compare(ctx context.Context, c gitview.Caller, q gitview.CompareQuery) (gitview.Compare, error) {
-	got, err := m.fakeBrowser.Compare(ctx, c, q)
-	next := m.reads.Add(1)
-	m.mu.Lock()
-	got.Head = m.tips[q.Head]
-	m.mu.Unlock()
-	m.setTip("topic", fmt.Sprintf("%040x", 4096+next))
-	return got, err
 }
 
 // The read of the settle job is held for longer than a record may take, and a push that moves the pull request being read is recorded

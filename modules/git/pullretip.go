@@ -1,0 +1,183 @@
+package git
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/pulls"
+)
+
+// KindPullRetip is the job that brings a pull request that was just made live (opened, or reopened) to the tips its branches are at now.
+//
+// A push that moves a branch gives a revision to the live pull requests that name it. A pull request being opened or reopened reads its
+// branches with no lock, and the push that lands between that read and the commit of the pull request finds no pull request that names the
+// branch, so it leaves nothing for it. Closing that gap with a lock held across the read would make every push wait for Git, so the unit that
+// makes the pull request live queues this job instead, and the job reads the tips again, with no transaction open (it is a long job, as
+// git.pull_read is), then takes the lock of the repository for the short unit that writes what it found.
+//
+// It writes only while the pull request is still live and is still at the revision and the commits the job was queued for; a push that came
+// after has given the pull request a revision of its own, and the job then has nothing to add. A source or target branch that is gone when it
+// reads is left as it is: a pull request names no branch that is gone any more than a push to one would have changed it, and the next push
+// or reopening sees what the branch is then. A read that cannot be made now (the role is not ready or busy, a transport error, the time the
+// run may spend over) is no failure of the pull request: the job is queued again after a wait that grows to a few minutes, and it costs no
+// attempt of the queue, as a read of the revisions settled by git.pull_read does not either.
+const KindPullRetip = "git.pull_retip"
+
+const (
+	retipBackoff    = 15 * time.Second
+	retipBackoffMax = 5 * time.Minute
+)
+
+// retipTask names the pull request a retip is for and what the unit that queued it stored: the revision count and the commits.
+type retipTask struct {
+	Repository  string `json:"repository"`
+	PullRequest string `json:"pull_request"`
+	Source      string `json:"source_branch"`
+	Target      string `json:"target_branch"`
+	Revision    int32  `json:"revision_count"`
+	Head        string `json:"head"`
+	Base        string `json:"base"`
+	Retries     int32  `json:"retries"`
+}
+
+// backoffAfter is how long a read waits to be tried again after it has been tried n times without being made: doubling from base, up to max.
+func backoffAfter(n int32, base, limit time.Duration) time.Duration {
+	d := base
+	for range n {
+		if d >= limit/2 {
+			return limit
+		}
+		d *= 2
+	}
+	return min(d, limit)
+}
+
+// enqueueRetip queues the read of the tips of a pull request that was made live, in the unit that made it live.
+func (h *Hosting) enqueueRetip(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, retries int32) error {
+	if h.jobs == nil {
+		return nil
+	}
+	var opts []jobs.Option
+	if retries > 0 {
+		opts = append(opts, jobs.Delay(backoffAfter(retries, retipBackoff, retipBackoffMax)))
+	}
+	_, err := h.jobs.EnqueueFor(ctx, u, KindPullRetip, retipTask{
+		Repository: row.RepositoryID.String(), PullRequest: row.ID.String(), Source: row.SourceBranch, Target: row.TargetBranch,
+		Revision: row.RevisionCount, Head: row.Head, Base: row.Base, Retries: retries,
+	}, opts...)
+	return err
+}
+
+func (h *Hosting) retipPull(ctx context.Context, ref work.Ref, raw []byte) (jobs.Record, error) {
+	return h.retipPullFor(ctx, ref.Organization(), raw)
+}
+
+func (h *Hosting) retipPullFor(ctx context.Context, org uuid.UUID, raw []byte) (jobs.Record, error) {
+	var t retipTask
+	if err := json.Unmarshal(raw, &t); err != nil {
+		return nil, fmt.Errorf("git: the payload of a pull request retip: %w", err)
+	}
+	repository, err := parseRepository(t.Repository)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = uuid.Parse(t.PullRequest); err != nil {
+		return nil, fmt.Errorf("git: the pull request retip names no pull request: %q", t.PullRequest)
+	}
+	b, err := h.browser()
+	if err != nil {
+		return h.retipLater(t), nil
+	}
+	budget, cancel := context.WithTimeout(ctx, h.cfg.PullSettleBudget)
+	defer cancel()
+	tips, err := readTips(budget, b, gitview.Caller{Key: "pull-retip/" + org.String(), Organization: org, Repository: repository}, t.Source, t.Target)
+	if cerr := ctx.Err(); cerr != nil {
+		return nil, cerr
+	}
+	switch {
+	case err != nil:
+		return h.retipLater(t), nil
+	case tips.goneSource || tips.goneTarget, tips.head == t.Head && tips.base == t.Base:
+		return nil, nil
+	}
+	return func(ctx context.Context, u *work.Unit) error { return h.writeRetip(ctx, u, repository, t, tips) }, nil
+}
+
+// retipLater is the unit that ends a retip whose read could not be made: it queues the next try, while the pull request is still live and
+// still at the revision the job was queued for (any other has been given its tips by a push, a reopening or a close, and needs no read).
+func (h *Hosting) retipLater(t retipTask) jobs.Record {
+	return func(ctx context.Context, u *work.Unit) error {
+		id, err := uuid.Parse(t.PullRequest)
+		if err != nil {
+			return err
+		}
+		row, err := gitdb.New(u.Tx()).GetPullRequestByID(ctx, gitdb.GetPullRequestByIDParams{OrgID: u.Organization(), ID: id})
+		if err != nil || !retipCurrent(row, t) {
+			return ignoreNoRows(err)
+		}
+		return h.enqueueRetip(ctx, u, row, t.Retries+1)
+	}
+}
+
+// retipCurrent says whether a pull request is still live and still at the revision and commits a retip was queued for.
+func retipCurrent(row gitdb.GitPullRequest, t retipTask) bool {
+	live := pulls.State(row.State) == pulls.Open || pulls.State(row.State) == pulls.Queued
+	return live && row.RevisionCount == t.Revision && row.Head == t.Head && row.Base == t.Base
+}
+
+// writeRetip gives the pull request the revision of the tips the job read, in one short unit that takes the repository's pull lock first and
+// does database work only: exactly what a push to the branch would have done for it (advancePulls), if the pull request is still live and
+// still at what the job was queued for and the tips read are not what it holds.
+func (h *Hosting) writeRetip(ctx context.Context, u *work.Unit, repository uuid.UUID, t retipTask, tips tipsRead) error {
+	id, err := uuid.Parse(t.PullRequest)
+	if err != nil {
+		return err
+	}
+	if err = lockPullRepository(ctx, u, repository); err != nil {
+		return err
+	}
+	q := gitdb.New(u.Tx())
+	row, err := q.LockPullRequestByID(ctx, gitdb.LockPullRequestByIDParams{OrgID: u.Organization(), ID: id})
+	if err != nil || !retipCurrent(row, t) || (tips.head == row.Head && tips.base == row.Base) {
+		return ignoreNoRows(err)
+	}
+	next, err := q.SetPullRequestTips(ctx, gitdb.SetPullRequestTipsParams{OrgID: u.Organization(), ID: row.ID, Version: row.Version, Head: tips.head, Base: tips.base, Now: u.Now()})
+	if err != nil {
+		return err
+	}
+	side := "target"
+	if tips.head != row.Head {
+		side = "source"
+	}
+	p := gitdb.InsertPendingPullRevisionsParams{OrgID: u.Organization(), RepositoryID: repository, ActorKind: string(u.Actor().Kind), Actor: u.Actor().Ref, Now: u.Now()}
+	if err = addPendingRevision(&p, row.ID, next.RevisionCount, tips.head, tips.base, side); err != nil {
+		return err
+	}
+	if err = q.InsertPendingPullRevisions(ctx, p); err != nil {
+		return err
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindPullRetipped, Target: pullTarget(row.ID), Facts: map[string]any{
+		"number": int64(row.Number), "seq": int64(next.RevisionCount), "head": tips.head, "base": tips.base,
+	}}); err != nil {
+		return err
+	}
+	return h.enqueueSettle(ctx, u, repository, 0)
+}
+
+// ignoreNoRows is nil for the answer of a read that found no row, which for a job is a pull request that is gone: there is nothing to write.
+func ignoreNoRows(err error) error {
+	if tenancy.IsNoRows(err) {
+		return nil
+	}
+	return err
+}

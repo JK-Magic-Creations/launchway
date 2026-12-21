@@ -191,3 +191,31 @@ func (h *Hosting) ReviseOnReopen(ctx context.Context, u *work.Unit, row gitdb.Gi
 func MovePull(ctx context.Context, u *work.Unit, by uuid.UUID, row gitdb.GitPullRequest, ev pulls.Event) (gitdb.GitPullRequest, error) {
 	return moveState(ctx, u, by, row, ev)
 }
+
+type queuedModule struct {
+	Module
+	b   Browser
+	got **Hosting
+	q   Queue
+}
+
+func (m queuedModule) Start(_ context.Context, kit *module.Kit) error {
+	return m.start(kit, true, func(h *Hosting) { h.browse, h.jobs = m.b, m.q; *m.got = h })
+}
+
+// WithQueue is WithHostingTaken with the queue the module adds its jobs to, so a test can see the jobs a request queued and run them.
+func WithQueue(m Module, b Browser, got **Hosting, q Queue) module.Module {
+	return queuedModule{m, b, got, q}
+}
+
+// RetipPull is the job that reads the tips of a pull request that was opened or reopened again, for the Organization given: it returns the
+// short unit that writes what it found, or nil when there is nothing to write.
+func (h *Hosting) RetipPull(ctx context.Context, org uuid.UUID, payload []byte) (jobs.Record, error) {
+	return h.retipPullFor(ctx, org, payload)
+}
+
+// Sealer is what the module seals and opens the descriptions of pull requests with.
+type Sealer = sealerOf
+
+// WrapSealer replaces the module's sealer with one made of it, for the tests that hold or fail a call to the key service.
+func (h *Hosting) WrapSealer(f func(Sealer) Sealer) { h.sealer = f(h.sealer) }

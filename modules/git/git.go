@@ -148,6 +148,8 @@ func (m Module) Manifest() module.Manifest {
 			{Kind: KindPullSettle, Explain: "Takes a page of the revisions that pushes gave the pull requests of a repository and queues the read of their history; it reads no Git."},
 			{Kind: KindPullRead, Long: true,
 				Explain: "Reads, for a page of those revisions, whether each push rewrote history and the merge base, with no transaction open and under a time of its own, and writes what it found in one short unit; a revision it cannot read yet stays pending and is tried again."},
+			{Kind: KindPullRetip, Long: true,
+				Explain: "Reads the two branches of a pull request that was just opened or reopened, with no transaction open, and gives it the revision of a push that landed between the read that made it and its commit; it writes nothing when the pull request is closed or has since been moved by a push."},
 			{Kind: KindMirrorRetry, Explain: "Queues the push of a mirror whose backoff after a failed push is over."},
 			{Kind: KindMirrorResync, Explain: "Pushes a mirror again when its interval is over, and queues the next one."},
 			{Kind: KindMirrorLost, Explain: "Fails the push of a mirror whose item the queue lost, so it is tried again after the backoff."},
@@ -198,6 +200,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 	return errors.Join(
 		kit.Job(KindPullSettle, h.settlePulls, jobs.KindOptions{}),
 		kit.JobLong(KindPullRead, h.readPulls, jobs.KindOptions{Timeout: settleReadTime}),
+		kit.JobLong(KindPullRetip, h.retipPull, jobs.KindOptions{Timeout: settleReadTime}),
 		kit.Job(KindMirrorRetry, h.retryMirror, jobs.KindOptions{}),
 		kit.Job(KindMirrorLost, h.lostMirror, jobs.KindOptions{}),
 		kit.Job(KindMirrorResync, h.resyncMirror, jobs.KindOptions{}),

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -242,17 +241,7 @@ func TestAReopenedPullRequestFollowsTheBranchesThatMovedWhileItWasClosed(t *test
 	p.fb.dropTip("trunk")
 	expect(t, "the target is gone", p.reopen(t, 1), 422, "detail~", "target branch \"trunk\" of this pull request is gone")
 	p.fb.setTip("trunk", hex("b"))
-	// A branch that moves between the two reads of the tips is not waited for.
-	p.fb.mu.Lock()
-	p.fb.afterTips = func(n int) {
-		if n == 2 {
-			p.fb.setTip("topic", hex("c"))
-		}
-	}
-	p.fb.tipReads = 0
-	p.fb.mu.Unlock()
-	expect(t, "a branch that moved while reopening", p.reopen(t, 1), 409, "detail~", "Try again")
-	expect(t, "tips that stay", p.reopen(t, 1), 200, "head", hex("c"), "revisions", "4")
+	expect(t, "tips that stay", p.reopen(t, 1), 200, "head", hex("a"), "revisions", "3")
 	expect(t, "not closed", p.reopen(t, 1), 409)
 	expect(t, "no such pull request", p.reopen(t, 9), 404)
 }
@@ -326,33 +315,6 @@ func TestAChangeFromAnOldReadOfAPullRequestIsRefused(t *testing.T) {
 	if !errors.Is(err, pulls.ErrConflict) {
 		t.Errorf("a change from the version that was read before: %v", err)
 	}
-}
-
-// followBrowser compares the branches at the commits they are at when it is asked, and moves the source branch once, right after its first
-// answer, as a push that lands while a pull request is being opened does.
-type followBrowser struct {
-	*fakeBrowser
-	once sync.Once
-	move string
-}
-
-func (f *followBrowser) Compare(ctx context.Context, c gitview.Caller, q gitview.CompareQuery) (gitview.Compare, error) {
-	got, err := f.fakeBrowser.Compare(ctx, c, q)
-	f.mu.Lock()
-	got.Base, got.Head = f.tips[q.Base], f.tips[q.Head]
-	f.mu.Unlock()
-	f.once.Do(func() { defer f.setTip("topic", f.move) })
-	return got, err
-}
-
-// A branch that moved after the first read of an opening is read again, once, outside the lock, and the pull request is made at the tip
-// the push left.
-func TestAnOpenWhoseBranchMovedAfterTheFirstReadReadsAgainAndSucceeds(t *testing.T) {
-	var h *git.Hosting
-	fb := &followBrowser{fakeBrowser: &fakeBrowser{compare: gitview.Compare{MergeBase: tipTarget, Ahead: 1}, tips: tipsOf("topic")}, move: hex("a")}
-	w := newServerWorldWith(t, git.WithHostingTaken(git.Module{}, fb, &h))
-	expect(t, "create", w.call(t, "POST", "/repositories", `{"name":"payments","default_branch":"trunk"}`, "Idempotency-Key", key()), 201)
-	expect(t, "opened at the tip the push left", openPull(t, w, opening), 201, "head", hex("a"), "revisions", "1")
 }
 
 // A pull request is made a draft and marked ready again by an edit, each change a move of the state machine that is recorded; one that

@@ -102,7 +102,7 @@ CREATE TABLE git.pull_revisions (
     CONSTRAINT pull_revisions_unknown_check CHECK (NOT (is_forced AND is_unknown)),
     CONSTRAINT pull_revisions_attempts_check CHECK (settle_attempts >= 0),
     CONSTRAINT pull_revisions_commits_check CHECK (length(head) BETWEEN 40 AND 64 AND length(base) BETWEEN 40 AND 64),
-    CONSTRAINT pull_revisions_actor_kind_check CHECK (actor_kind IN ('person', 'service', 'station', 'agent', 'operator', 'vendor', 'role', 'deploy_key', 'item'))
+    CONSTRAINT pull_revisions_actor_kind_check CHECK (actor_kind IN ('person', 'service', 'station', 'agent', 'system', 'operator', 'vendor', 'role', 'deploy_key', 'item'))
 );
 
 -- A push records the revision cheaply and the job that settles it finds what is still waiting for it, a repository at a time.

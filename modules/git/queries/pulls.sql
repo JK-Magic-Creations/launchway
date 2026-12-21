@@ -25,6 +25,15 @@ VALUES (@org_id, @id, @repository_id, @pull_request_id, @seq, @head, @base, @is_
 -- A pull request of a repository by its number, locked for a change: changes of one pull request run one after the other.
 SELECT * FROM git.pull_requests WHERE org_id = @org_id AND repository_id = @repository_id AND number = @number FOR UPDATE;
 
+-- name: GetPullRequestByID :one
+-- A pull request by its id, read and not locked.
+SELECT * FROM git.pull_requests WHERE org_id = @org_id AND id = @id;
+
+-- name: LockPullRequestByID :one
+-- A pull request by its id, locked for a change. A unit that locks more than one pull request, or locks one after it took a lock of the
+-- repository, takes the repository's pull lock first (LockPullRepository).
+SELECT * FROM git.pull_requests WHERE org_id = @org_id AND id = @id FOR UPDATE;
+
 -- name: OpenPullBetween :one
 -- The number of a pull request that is still open (or queued) between the two branches of a repository; no row when there is none.
 SELECT number FROM git.pull_requests
@@ -106,6 +115,14 @@ SELECT * FROM git.pull_revisions WHERE org_id = @org_id AND pull_request_id = @p
 SELECT (
     EXISTS (SELECT 1 FROM git.pull_requests s WHERE s.org_id = @org_id AND s.repository_id = @repository_id AND s.source_branch = @branch::text AND s.state IN ('open', 'queued'))
     OR EXISTS (SELECT 1 FROM git.pull_requests t WHERE t.org_id = @org_id AND t.repository_id = @repository_id AND t.target_branch = @branch::text AND t.state IN ('open', 'queued'))
+)::boolean AS named;
+
+-- name: PullsNameAnyBranch :one
+-- Whether a live pull request of the repository has any of the branches as its source or its target: the one question a push that moves
+-- several refs asks before it takes the pull lock of the repository once, for all of them.
+SELECT (
+    EXISTS (SELECT 1 FROM git.pull_requests s WHERE s.org_id = @org_id AND s.repository_id = @repository_id AND s.source_branch = ANY(@branches::text[]) AND s.state IN ('open', 'queued'))
+    OR EXISTS (SELECT 1 FROM git.pull_requests t WHERE t.org_id = @org_id AND t.repository_id = @repository_id AND t.target_branch = ANY(@branches::text[]) AND t.state IN ('open', 'queued'))
 )::boolean AS named;
 
 -- name: AdvancePullsOnBranch :many

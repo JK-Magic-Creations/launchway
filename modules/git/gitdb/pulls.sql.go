@@ -318,6 +318,51 @@ func (q *Queries) GetPullRequest(ctx context.Context, arg GetPullRequestParams) 
 	return i, err
 }
 
+const getPullRequestByID = `-- name: GetPullRequestByID :one
+SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests WHERE org_id = $1 AND id = $2
+`
+
+type GetPullRequestByIDParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// A pull request by its id, read and not locked.
+func (q *Queries) GetPullRequestByID(ctx context.Context, arg GetPullRequestByIDParams) (GitPullRequest, error) {
+	row := q.db.QueryRow(ctx, getPullRequestByID, arg.OrgID, arg.ID)
+	var i GitPullRequest
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.RepositoryID,
+		&i.Number,
+		&i.State,
+		&i.IsDraft,
+		&i.Title,
+		&i.BodySealed,
+		&i.SourceBranch,
+		&i.TargetBranch,
+		&i.Head,
+		&i.Base,
+		&i.MergeBase,
+		&i.MergeCommit,
+		&i.MergeMethod,
+		&i.MergedBy,
+		&i.ClosedBy,
+		&i.AuthorActorKind,
+		&i.AuthorPrincipal,
+		&i.AuthorOnBehalfOf,
+		&i.RevertsNumber,
+		&i.RevisionCount,
+		&i.Version,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.MergedAt,
+		&i.ClosedAt,
+	)
+	return i, err
+}
+
 const getPullRevision = `-- name: GetPullRevision :one
 SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, pushed_side, settle_attempts, settle_claimed_at, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq = $3
 `
@@ -1005,6 +1050,52 @@ func (q *Queries) LockPullRequest(ctx context.Context, arg LockPullRequestParams
 	return i, err
 }
 
+const lockPullRequestByID = `-- name: LockPullRequestByID :one
+SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests WHERE org_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockPullRequestByIDParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// A pull request by its id, locked for a change. A unit that locks more than one pull request, or locks one after it took a lock of the
+// repository, takes the repository's pull lock first (LockPullRepository).
+func (q *Queries) LockPullRequestByID(ctx context.Context, arg LockPullRequestByIDParams) (GitPullRequest, error) {
+	row := q.db.QueryRow(ctx, lockPullRequestByID, arg.OrgID, arg.ID)
+	var i GitPullRequest
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.RepositoryID,
+		&i.Number,
+		&i.State,
+		&i.IsDraft,
+		&i.Title,
+		&i.BodySealed,
+		&i.SourceBranch,
+		&i.TargetBranch,
+		&i.Head,
+		&i.Base,
+		&i.MergeBase,
+		&i.MergeCommit,
+		&i.MergeMethod,
+		&i.MergedBy,
+		&i.ClosedBy,
+		&i.AuthorActorKind,
+		&i.AuthorPrincipal,
+		&i.AuthorOnBehalfOf,
+		&i.RevertsNumber,
+		&i.RevisionCount,
+		&i.Version,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.MergedAt,
+		&i.ClosedAt,
+	)
+	return i, err
+}
+
 const openPullBetween = `-- name: OpenPullBetween :one
 SELECT number FROM git.pull_requests
 WHERE org_id = $1 AND repository_id = $2 AND source_branch = $3 AND target_branch = $4 AND state IN ('open', 'queued')
@@ -1048,6 +1139,28 @@ type PullNamesBranchParams struct {
 // requests: a push to a branch that none names takes no lock and moves nothing.
 func (q *Queries) PullNamesBranch(ctx context.Context, arg PullNamesBranchParams) (bool, error) {
 	row := q.db.QueryRow(ctx, pullNamesBranch, arg.OrgID, arg.RepositoryID, arg.Branch)
+	var named bool
+	err := row.Scan(&named)
+	return named, err
+}
+
+const pullsNameAnyBranch = `-- name: PullsNameAnyBranch :one
+SELECT (
+    EXISTS (SELECT 1 FROM git.pull_requests s WHERE s.org_id = $1 AND s.repository_id = $2 AND s.source_branch = ANY($3::text[]) AND s.state IN ('open', 'queued'))
+    OR EXISTS (SELECT 1 FROM git.pull_requests t WHERE t.org_id = $1 AND t.repository_id = $2 AND t.target_branch = ANY($3::text[]) AND t.state IN ('open', 'queued'))
+)::boolean AS named
+`
+
+type PullsNameAnyBranchParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	Branches     []string
+}
+
+// Whether a live pull request of the repository has any of the branches as its source or its target: the one question a push that moves
+// several refs asks before it takes the pull lock of the repository once, for all of them.
+func (q *Queries) PullsNameAnyBranch(ctx context.Context, arg PullsNameAnyBranchParams) (bool, error) {
+	row := q.db.QueryRow(ctx, pullsNameAnyBranch, arg.OrgID, arg.RepositoryID, arg.Branches)
 	var named bool
 	err := row.Scan(&named)
 	return named, err

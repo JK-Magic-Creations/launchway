@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -19,6 +20,19 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
 
+// The invariant of everything that touches pull requests, which the code and the tests hold (docs/architecture/git/review.md):
+//
+//	No Git read and no network call (the key service included) ever happens while a unit holds the repository's pull advisory lock
+//	(lockPullRepository) or a lock of a row of git.pull_requests. And every unit that locks more than one pull request row takes the
+//	repository's pull advisory lock FIRST.
+//
+// The first half means a unit that has something slow to do does it before it takes a lock: opening and reopening read the branches and
+// seal and open the description first, edits and closes open and seal first and lock the row afterwards (refusing when its version moved
+// meanwhile), and the jobs that read history (git.pull_read, git.pull_retip) are long jobs that read with no transaction and write in a
+// short unit. A push that waits for the pull lock with the budget of a push record (five seconds) while it holds the Organization's push
+// counter therefore never waits for a read. The second half means two units that write several pull requests, in whatever order each
+// reaches them (a push to several refs, the write of a read that settled several revisions, a retip), never wait for each other in a
+// circle: the one that comes second waits at the lock, holding no row.
 const branchRefPrefix = "refs/heads/"
 
 // zeroObject says an object id is the all-zero id Git uses for a ref that does not exist.
@@ -31,9 +45,9 @@ func zeroObject(id string) bool { return strings.Trim(id, "0") == "" }
 // branch that many pull requests name does a bounded amount of work. A branch that was made or deleted, or a ref that is not a branch,
 // changes no pull request. A push to a branch no live pull request names asks one indexed question and takes no lock of any pull request
 // at all, so it never waits for a unit that holds one.
-func (h *Hosting) advancePulls(ctx context.Context, u *work.Unit, repository uuid.UUID, ref string, ids api.RefUpdate) error {
-	branch, ok := strings.CutPrefix(ref, branchRefPrefix)
-	if !ok || zeroObject(ids.New) || zeroObject(ids.Old) {
+func (h *Hosting) advancePulls(ctx context.Context, u *work.Unit, repository uuid.UUID, ref string, ids api.RefUpdate, held *bool) error {
+	branch, ok := movedBranch(ref, ids)
+	if !ok {
 		return nil
 	}
 	q := gitdb.New(u.Tx())
@@ -41,8 +55,13 @@ func (h *Hosting) advancePulls(ctx context.Context, u *work.Unit, repository uui
 	if err != nil || !named {
 		return err
 	}
-	if err = lockPullRepository(ctx, u, repository); err != nil {
-		return err
+	// The push took the lock before its first ref when any ref named a pull request; a pull request opened since that check is the one case
+	// where it takes it here, before any pull request row is locked.
+	if !*held {
+		if err = lockPullRepository(ctx, u, repository); err != nil {
+			return err
+		}
+		*held = true
 	}
 	moved, err := q.AdvancePullsOnBranch(ctx, gitdb.AdvancePullsOnBranchParams{OrgID: u.Organization(), RepositoryID: repository, Branch: branch, NewID: ids.New, Now: u.Now()})
 	if err != nil || len(moved) == 0 {
@@ -55,6 +74,36 @@ func (h *Hosting) advancePulls(ctx context.Context, u *work.Unit, repository uui
 		return err
 	}
 	return h.enqueueSettle(ctx, u, repository, 0)
+}
+
+// movedBranch is the branch a ref update moved, when it moved one that existed before and after: a ref that is not a branch, and a branch that
+// was made or deleted, change no pull request.
+func movedBranch(ref string, ids api.RefUpdate) (string, bool) {
+	branch, ok := strings.CutPrefix(ref, branchRefPrefix)
+	if !ok || zeroObject(ids.New) || zeroObject(ids.Old) {
+		return "", false
+	}
+	return branch, true
+}
+
+// lockPullPushed takes the pull lock of the repository once, for a push that moves several refs, before the first ref is advanced, when any
+// of them is a branch a live pull request names (one indexed question over all the push's branches). It says whether it took it. A push
+// that moves no branch a pull request names takes no lock of any pull request, so it never waits for a unit that holds one.
+func lockPullPushed(ctx context.Context, u *work.Unit, repository uuid.UUID, updates map[string]api.RefUpdate) (bool, error) {
+	var branches []string
+	for name, ids := range updates {
+		if branch, ok := movedBranch(name, ids); ok && utf8.ValidString(branch) {
+			branches = append(branches, branch)
+		}
+	}
+	if len(branches) == 0 {
+		return false, nil
+	}
+	named, err := gitdb.New(u.Tx()).PullsNameAnyBranch(ctx, gitdb.PullsNameAnyBranchParams{OrgID: u.Organization(), RepositoryID: repository, Branches: branches})
+	if err != nil || !named {
+		return false, err
+	}
+	return true, lockPullRepository(ctx, u, repository)
 }
 
 // lockPullRepository orders the units that open or reopen a pull request on a repository and the units that record a push to a branch a
@@ -261,6 +310,11 @@ func (h *Hosting) readPullsFor(ctx context.Context, org uuid.UUID, raw []byte) (
 // requests are written in the order of their ids, as a push writes them, so two writers never wait for each other in a circle.
 func (h *Hosting) writeRead(ctx context.Context, u *work.Unit, repository uuid.UUID, results []readResult) error {
 	q, org := gitdb.New(u.Tx()), u.Organization()
+	// The pull lock first, as every unit that locks several pull requests takes it: a push to several refs locks the pull requests of its
+	// refs in the order of the refs, this unit in the order of their ids, and only the lock keeps the two from waiting for each other.
+	if err := lockPullRepository(ctx, u, repository); err != nil {
+		return err
+	}
 	slices.SortFunc(results, func(a, b readResult) int {
 		if c := strings.Compare(a.item.PullRequest, b.item.PullRequest); c != 0 {
 			return c
