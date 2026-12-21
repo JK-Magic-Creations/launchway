@@ -165,11 +165,7 @@ func TestARuleSaysAllItsFieldsAndAReplacementIsTheWholeRule(t *testing.T) {
 				m[k] = v
 			}
 		}
-		b, err := json.Marshal(m)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(b)
+		return string(mustJSON(t, m))
 	}
 	for field := range full {
 		if field == "pattern" {
@@ -177,7 +173,7 @@ func TestARuleSaysAllItsFieldsAndAReplacementIsTheWholeRule(t *testing.T) {
 		}
 		expect(t, "making without "+field, w.call(t, "POST", "/repositories/payments/ref-rules", without(field), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 400, "detail~", "contract")
 	}
-	body, _ := json.Marshal(full)
+	body := mustJSON(t, full)
 	rule := w.call(t, "POST", "/repositories/payments/ref-rules", string(body), "Idempotency-Key", key(), "X-Test-Fresh", "yes")
 	expect(t, "making with every field", rule, 201, "allow_force", "true", "allow_create", "false", "bypass_reason", "release manager")
 	path := "/repositories/payments/ref-rules/" + fmt.Sprint(rule.body["id"])
@@ -188,7 +184,7 @@ func TestARuleSaysAllItsFieldsAndAReplacementIsTheWholeRule(t *testing.T) {
 		expect(t, "replacing without "+field, w.call(t, "PUT", path, without(field), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 400, "detail~", "contract")
 	}
 	full["allow_force"], full["allow_delete"], full["bypass"], full["bypass_reason"], full["creators"] = false, true, []string{}, "", []string{}
-	body, _ = json.Marshal(full)
+	body = mustJSON(t, full)
 	expect(t, "replacing with every field", w.call(t, "PUT", path, string(body), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 200,
 		"allow_force", "false", "allow_delete", "true", "bypass", "[]", "creators", "[]")
 	expect(t, "read back", w.call(t, "GET", path, ""), 200, "allow_delete", "true", "allow_create", "false", "bypass", "[]")
@@ -199,11 +195,20 @@ func TestARuleSaysAllItsFieldsAndAReplacementIsTheWholeRule(t *testing.T) {
 		tooMany[i] = fmt.Sprintf("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a%02d", i)
 	}
 	full["bypass"], full["bypass_reason"] = tooMany, "many"
-	body, _ = json.Marshal(full)
+	body = mustJSON(t, full)
 	expect(t, "fifty-one who may bypass", w.call(t, "PUT", path, string(body), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 400, "detail~", "contract")
 
 	full["bypass"], full["bypass_reason"] = []string{}, ""
-	body, _ = json.Marshal(full)
+	body = mustJSON(t, full)
 	expect(t, "delete the repository", w.call(t, "DELETE", "/repositories/payments", "", "If-Match", made.etag, "X-Test-Fresh", "yes"), 200)
 	expect(t, "a rule of a repository in the trash is not changed", w.call(t, "PUT", path, string(body), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 404)
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }

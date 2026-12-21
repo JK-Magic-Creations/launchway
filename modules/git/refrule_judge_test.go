@@ -338,11 +338,11 @@ func TestTheDefaultRuleAloneProtectsTheDefaultBranchAtTheJudge(t *testing.T) {
 	}
 	var id uuid.UUID
 	w.do(t, person, true, func(ctx context.Context, u *work.Unit) error {
-		rules, err := w.h.RefRules(ctx, u, w.repo, uuid.Nil, 10)
+		rules, listErr := w.h.RefRules(ctx, u, w.repo, uuid.Nil, 10)
 		if len(rules) == 1 {
 			id = rules[0].ID
 		}
-		return err
+		return listErr
 	})
 	if id == uuid.Nil {
 		t.Fatal("the repository has no default rule")

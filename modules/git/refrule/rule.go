@@ -48,7 +48,9 @@ type Rule struct {
 func Prepare(rules []Rule) []Rule {
 	out := make([]Rule, len(rules))
 	for i, r := range rules {
-		r.pat, _ = Compile(r.Pattern)
+		if c, err := Compile(r.Pattern); err == nil {
+			r.pat = c
+		}
 		r.prepared = true
 		out[i] = r
 	}
