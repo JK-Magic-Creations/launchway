@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Failure } from "../../access/Failure.tsx";
 import { csrf, memberCall } from "../../access/operatorCall.ts";
 import { useAction } from "../../app/useAction.ts";
@@ -8,7 +8,7 @@ import { FocusHere } from "../../kit/FocusHere.tsx";
 import { SelectField } from "../../kit/SelectField.tsx";
 import { TextField } from "../../kit/TextField.tsx";
 import { Time } from "../../kit/Time.tsx";
-import { clusterCommands, lifetimes, machineCommands, parseLabels, parseUses } from "./commands.ts";
+import { clusterCommands, lifetimes, machineCommands, minGit, parseLabels, parseUses } from "./commands.ts";
 
 /** The code as the server gave it. It lives in this component's state only: never in the address, in storage, in a log or in an
  * error report, and gone when the panel is closed or left. */
@@ -88,13 +88,19 @@ function Shown({
         <>
           <h3>On a machine</h3>
           <p>
-            Both commands read the code from standard input, so it is not in your shell history: run the first, paste
-            the code, press Enter, then Ctrl-D.
+            The first command reads the code from standard input, so it is not in your shell history: run it, paste the
+            code, press Enter, then Ctrl-D.
           </p>
+          <p className="muted">Needs a running rootless Podman socket: systemctl --user enable --now podman.socket</p>
+          <p className="muted">{`Needs git ${minGit} or newer, the oldest the Station runs against.`}</p>
           <Block title="1. Join the pool" text={machine.join} />
           <Block title="2. Run the Station" text={machine.run} />
           <h3>In Kubernetes</h3>
-          <p>Keep the code in a Secret (paste it, press Enter, then Ctrl-D), then set these values of the chart.</p>
+          <p>
+            Keep the code in a Secret (paste it, press Enter, then Ctrl-D). Use the namespace of your release in place
+            of <code>&lt;namespace&gt;</code>. Then set these values of the chart: everything in angle brackets is for
+            you to fill in. The guide "Install on Kubernetes" says what each is.
+          </p>
           <Block title="1. Keep the code" text={cluster.secret} />
           <Block title="2. Set the chart values" text={cluster.values} />
         </>
@@ -124,6 +130,14 @@ export function Connect({
   const [issued, setIssued] = useState<Issued | null>(null);
   const [checked, setChecked] = useState(false);
   const action = useAction();
+  const opener = useRef<HTMLDivElement>(null);
+  const closed = useRef(false);
+  useEffect(() => {
+    // Closing the panel takes its button away: the focus goes back to the button that opened it.
+    if (issued === null && closed.current) {
+      opener.current?.querySelector("button")?.focus();
+    }
+  }, [issued]);
   const usesRead = parseUses(uses);
   const labelsRead = parseLabels(labels);
   const issue = () => {
@@ -145,7 +159,19 @@ export function Connect({
     });
   };
   if (issued !== null) {
-    return <Shown issued={issued} server={server} slug={slug} onClose={() => setIssued(null)} />;
+    return (
+      <FocusHere label="Your join code">
+        <Shown
+          issued={issued}
+          server={server}
+          slug={slug}
+          onClose={() => {
+            closed.current = true;
+            setIssued(null);
+          }}
+        />
+      </FocusHere>
+    );
   }
   return (
     <Card title={`Connect a Station to ${poolName}`}>
@@ -176,7 +202,7 @@ export function Connect({
         {...(checked && "error" in labelsRead ? { error: labelsRead.error } : {})}
       />
       <p className="hint">You may be asked for your passkey first.</p>
-      <div className="actions">
+      <div className="actions" ref={opener}>
         <Button kind="primary" onClick={issue} busy={action.busy}>
           Issue a join code
         </Button>

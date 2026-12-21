@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { memberSession, rememberOrganization } from "../../access/memberSession.ts";
@@ -152,7 +154,7 @@ describe("Stations page", () => {
     const origin = window.location.origin;
     expect(screen.getByText(/--server .*--organization acme/s, { selector: "code" }).textContent).toContain(origin);
     expect(
-      screen.getByText(/kubectl -n launchway create secret generic station-join --from-file=join-code=\/dev\/stdin/),
+      screen.getByText(/kubectl -n <namespace> create secret generic station-join --from-file=join-code=\/dev\/stdin/),
     ).toBeTruthy();
     expect(screen.getByText(/server: \{url: .*organization: acme\}/)).toBeTruthy();
     for (const code of document.querySelectorAll("pre code")) {
@@ -163,12 +165,19 @@ describe("Stations page", () => {
     expect(JSON.stringify({ ...window.sessionStorage })).not.toContain(secret);
   });
 
-  it("forgets the code once the panel is closed", async () => {
+  it("forgets the code once the panel is closed, and returns the focus to the Issue button", async () => {
     await issue();
     fireEvent.click(screen.getByRole("button", { name: "Close and forget the code" }));
-    await waitFor(() => expect(screen.queryByText(secret)).toBeNull());
+    expect(await screen.findByRole("button", { name: "Issue a join code" })).toBeTruthy();
+    expect(screen.queryByText(secret)).toBeNull();
     expect(document.body.textContent).not.toContain(secret);
-    expect(screen.getByRole("button", { name: "Issue a join code" })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Issue a join code" })));
+  });
+
+  it("moves the focus into the panel when the code is issued", async () => {
+    await issue();
+    const panel = screen.getByRole("group", { name: "Your join code" });
+    expect(panel.contains(document.activeElement)).toBe(true);
   });
 
   it("forgets the code on leaving the page", async () => {
@@ -251,6 +260,34 @@ describe("commands", () => {
     expect(m.run).toContain("--no-secrets");
     const c = clusterCommands("https://launchway.example.com", "acme");
     expect(c.values).toContain("server: {url: https://launchway.example.com, organization: acme}");
+  });
+
+  it("names every key the chart requires when the Station is enabled", () => {
+    const dir = path.resolve(process.cwd(), "../deploy/chart/charts/station/values.schema.json");
+    const schema = JSON.parse(readFileSync(dir, "utf8")) as {
+      required: string[];
+      properties: { server: { required: string[] }; join: { required: string[] } };
+      allOf: { then?: { properties?: { executor?: { properties?: { kubernetes?: { required?: string[] } } } } } }[];
+    };
+    const { values } = clusterCommands("https://launchway.example.com", "acme");
+    for (const key of schema.required) {
+      expect(values, key).toContain(`${key}:`);
+    }
+    for (const key of schema.properties.server.required) {
+      expect(values, key).toContain(`${key}:`);
+    }
+    for (const key of schema.properties.join.required) {
+      expect(values, key).toContain(`${key}:`);
+    }
+    const kube = schema.allOf.flatMap((a) => a.then?.properties?.executor?.properties?.kubernetes?.required ?? []);
+    expect(kube).toContain("namespace");
+    for (const key of kube) {
+      expect(values, key).toMatch(new RegExp(`^\\s+${key}:`, "m"));
+    }
+    // The chart's traffic rules ask for these peers when the cluster's network policy is on, as the guide's example gives them.
+    expect(values).toContain("serverPeers:");
+    expect(values).toContain("apiPeers:");
+    expect(clusterCommands("https://launchway.example.com", "acme").secret).toContain("-n <namespace>");
   });
 
   it("reads uses and labels within the contract", () => {

@@ -61,15 +61,32 @@ export function machineCommands(server: string, slug: string): { readonly join: 
   };
 }
 
-/** clusterCommands are the line that keeps the code in a Secret of the cluster and the chart values that use it. */
+/** clusterCommands are the line that keeps the code in a Secret of the cluster and the chart values that use it: the minimal block
+ * of docs/guide/install-on-kubernetes.md that renders. What this page cannot know is a placeholder in angle brackets. */
 export function clusterCommands(server: string, slug: string): { readonly secret: string; readonly values: string } {
   return {
-    secret: "kubectl -n launchway create secret generic station-join --from-file=join-code=/dev/stdin",
+    secret: "kubectl -n <namespace> create secret generic station-join --from-file=join-code=/dev/stdin",
     values: [
       "station:",
       "  enabled: true",
+      "  image: <station-image>@sha256:<digest>",
+      "  helperImage: <helper-image>:<tag>@sha256:<digest>",
       `  server: {url: ${server}, organization: ${slug}}`,
       "  join: {enabled: true, codeSecret: {name: station-join, key: join-code}}",
+      "  executor:",
+      "    kubernetes:",
+      "      enabled: true",
+      "      namespace: <step-namespace>",
+      "      stepNetwork:",
+      "        egress:",
+      "          - peers: [{cidr: <address-of-what-steps-reach>/32}]",
+      "            ports: [{port: 443, protocol: TCP}]",
+      "  networkPolicy:",
+      "    serverPeers: [{namespace: <ingress-namespace>}]",
+      "    apiPeers: [{cidr: <address-of-the-cluster-api>/32}]",
     ].join("\n"),
   };
 }
+
+/** The oldest git the Station runs against (station/git MinVersion). */
+export const minGit = "2.55.1";
