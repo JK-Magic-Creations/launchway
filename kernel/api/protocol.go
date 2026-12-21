@@ -118,6 +118,9 @@ type ProtocolRoute struct {
 	// MaxBody is the most bytes of body the route takes, at most: a request that announces more is refused at once and a body that runs
 	// past it fails to read. The handler may narrow it (ProtocolCall.LimitBody) but never widen it. Zero is no body.
 	MaxBody int64
+	// MaxDuration is the longest the route's request may go on, from its start to the last byte moved in either direction (the limits'
+	// MaxDuration when zero). A transfer past it is cut.
+	MaxDuration time.Duration
 	// Permissions are the further permissions the handler may ask (ProtocolCall.Allowed) and a write unit may be run for (ProtocolCall.Write);
 	// one that is not listed, nor the route's Permission, is denied.
 	Permissions []string
@@ -206,6 +209,8 @@ func compileRoutes(routes []ProtocolRoute) ([]protocolRoute, error) {
 			return nil, fmt.Errorf("%w: the route name %q is not a lower-case code or is used twice", ErrProtocolRoute, r.Name)
 		case len(r.Methods) == 0 || slices.ContainsFunc(r.Methods, func(m string) bool { return !slices.Contains(protocolMethods(), m) }):
 			return nil, fmt.Errorf("%w: route %s answers GET, HEAD, PUT, PATCH, POST or DELETE", ErrProtocolRoute, r.Name)
+		case r.MaxDuration < 0:
+			return nil, fmt.Errorf("%w: route %s has a negative longest time", ErrProtocolRoute, r.Name)
 		case r.MaxBody < 0:
 			return nil, fmt.Errorf("%w: route %s has a negative body limit", ErrProtocolRoute, r.Name)
 		case r.Anonymous == (r.Permission != ""):
@@ -270,6 +275,17 @@ type ProtocolLimits struct {
 	// IdleTimeout is how long a body or a response may go without a byte moving (30 s): each byte given or taken renews the connection's
 	// deadlines.
 	IdleTimeout time.Duration
+	// MaxInFlight is how many requests the door serves at once (512), MaxInFlightPerCredential how many one credential has at once (16;
+	// a request with none counts under its address) and MaxInFlightPerOrganization how many one Organization has (128). A request past a cap
+	// is answered busy at once, with Retry-After, and is never queued.
+	MaxInFlight, MaxInFlightPerCredential, MaxInFlightPerOrganization int
+	// MaxDuration is the longest a request may go on (10 min), a route's own MaxDuration set otherwise.
+	MaxDuration time.Duration
+	// MinRate is the least bytes a second a body or an answer must move at (1 KiB), once RateGrace (10 s) of the time spent inside the
+	// connection's reads or writes is over; a transfer below it is cut. A rate is of the time inside the calls, so a handler that is slow on
+	// its own work is not blamed for it, and a client that sends a byte in every idle time is.
+	MinRate   int64
+	RateGrace time.Duration
 	// UnitTimeout bounds one unit of work and one question to the Authorizer (5 s).
 	UnitTimeout time.Duration
 }
@@ -281,6 +297,18 @@ func (l ProtocolLimits) withDefaults() ProtocolLimits {
 	l.MaxAuthorization = defaultInt(l.MaxAuthorization, 8<<10)
 	if l.IdleTimeout <= 0 {
 		l.IdleTimeout = 30 * time.Second
+	}
+	l.MaxInFlight = defaultInt(l.MaxInFlight, 512)
+	l.MaxInFlightPerCredential = defaultInt(l.MaxInFlightPerCredential, 16)
+	l.MaxInFlightPerOrganization = defaultInt(l.MaxInFlightPerOrganization, 128)
+	if l.MaxDuration <= 0 {
+		l.MaxDuration = 10 * time.Minute
+	}
+	if l.MinRate <= 0 {
+		l.MinRate = 1 << 10
+	}
+	if l.RateGrace <= 0 {
+		l.RateGrace = 10 * time.Second
 	}
 	if l.UnitTimeout <= 0 {
 		l.UnitTimeout = transportUnitTimeout
@@ -305,7 +333,9 @@ type ProtocolConfig struct {
 	Authorizer    Authorizer
 	// Limiter counts the address of a request with no accepted credential, the refused credentials of an address and each API token. Nil
 	// limits nothing.
-	Limiter        RateLimiter
+	Limiter RateLimiter
+	// Metrics is told of each request after it is answered. Nil counts nothing; the request is logged all the same.
+	Metrics        ProtocolMetrics
 	TrustedProxies forwarded.Network
 	Recorder       entry.Recorder
 	Logger         *slog.Logger
@@ -326,6 +356,7 @@ type protocolDoor struct {
 	cfg    ProtocolConfig
 	routes []protocolRoute
 	limits ProtocolLimits
+	slots  *slots
 }
 
 // NewProtocol makes the door of a module's protocol. It refuses a declaration that cannot serve, a prefix an Organization may hold,
@@ -350,7 +381,8 @@ func NewProtocol(cfg ProtocolConfig) (http.Handler, error) {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
-	return &protocolDoor{cfg: cfg, routes: routes, limits: cfg.Limits.withDefaults()}, nil
+	limits := cfg.Limits.withDefaults()
+	return &protocolDoor{cfg: cfg, routes: routes, limits: limits, slots: newSlots(limits.MaxInFlight, limits.MaxInFlightPerCredential, limits.MaxInFlightPerOrganization)}, nil
 }
 
 // request is what the door has found out about a request so far.
@@ -374,8 +406,12 @@ func (d *protocolDoor) refuse(w http.ResponseWriter, r *http.Request, rq request
 
 // ServeHTTP serves one request: it checks what it can check before any credential is read, then who asks, then which Organization, and
 // only then gives the request to the module.
-func (d *protocolDoor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	rq := request{id: uuid.NewString(), anon: len(r.Header.Values("Authorization")) == 0}
+func (d *protocolDoor) ServeHTTP(raw http.ResponseWriter, r *http.Request) {
+	began := d.cfg.Clock.Now()
+	w := &observed{ResponseWriter: raw}
+	var rq request
+	defer func() { d.observe(r, rq, w, began) }()
+	rq = request{id: uuid.NewString(), anon: len(r.Header.Values("Authorization")) == 0}
 	w.Header().Set("X-Request-Id", rq.id)
 	if !d.admit(w, r, &rq) {
 		return
@@ -403,7 +439,25 @@ func (d *protocolDoor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !d.permitted(w, r, &rq, call) {
 		return
 	}
+	release, ok := d.slots.take(d.slotKey(r, who), call.org.Slug())
+	if !ok {
+		d.refuse(w, r, rq, RefusedUnavailable, time.Second, nil)
+		return
+	}
+	defer release()
 	d.run(w, r, rq, call)
+}
+
+// slotKey is what a request is counted under as its credential: the token or the holder it names, and for a request with none the
+// address it came from (after the trusted proxies are resolved, a v6 address as its /64).
+func (d *protocolDoor) slotKey(r *http.Request, who Principal) string {
+	switch {
+	case who.TokenRef != uuid.Nil:
+		return who.TokenRef.String()
+	case !who.IsZero():
+		return who.ID.String()
+	}
+	return addressOfPeer(d.cfg.TrustedProxies.Client(r))
 }
 
 // admit checks the request's shape: its address, headers, cookies, query, route and method. Nothing here reads a credential or a database.
@@ -640,6 +694,8 @@ func (d *protocolDoor) run(w http.ResponseWriter, r *http.Request, rq request, c
 		if !g.started() {
 			d.refuse(w, r, rq, RefusedInternal, 0, nil)
 		}
+	case err == nil && g.cut() && !g.started():
+		d.refuse(w, r, rq, RefusedTimeout, 0, nil)
 	case err == nil && g.failure() != nil && !g.started():
 		// The handler tried to start an answer where none may be started, and started none: it is not an empty success.
 		d.cfg.Logger.LogAttrs(r.Context(), slog.LevelError, "a protocol handler's writer was refused", slog.String("request_id", rq.id), slog.String("route", rq.route.Name), slog.Any("error", g.failure()))

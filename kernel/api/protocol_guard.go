@@ -33,6 +33,11 @@ type guard struct {
 	method string
 	rc     *http.ResponseController
 
+	start time.Time
+	// in and out are what has moved in each direction, slowed that a transfer was cut for its time or its rate (the lock guards them).
+	in, out lane
+	slowed  bool
+
 	mu    sync.Mutex
 	ended bool
 	began bool
@@ -48,7 +53,7 @@ type guard struct {
 }
 
 func newGuard(d *protocolDoor, w http.ResponseWriter, call *ProtocolCall, method string) *guard {
-	g := &guard{d: d, w: w, call: call, method: method, rc: http.NewResponseController(w), header: http.Header{}}
+	g := &guard{d: d, w: w, call: call, method: method, rc: http.NewResponseController(w), header: http.Header{}, start: d.cfg.Clock.Now()}
 	call.guard = g
 	return g
 }
@@ -149,8 +154,17 @@ func (g *guard) Write(p []byte) (int, error) {
 	if !g.began {
 		g.begin(http.StatusOK)
 	}
-	g.idle(g.rc.SetWriteDeadline)
-	return g.w.Write(p)
+	budget, err := g.enter(&g.out)
+	if err != nil {
+		return 0, err
+	}
+	g.within(g.rc.SetWriteDeadline, budget)
+	began := g.d.cfg.Clock.Now()
+	n, err := g.w.Write(p)
+	if err != nil {
+		return n, err
+	}
+	return n, g.leave(&g.out, began, n)
 }
 
 // Flush sends what is written, when no unit is open.
@@ -166,11 +180,11 @@ func (g *guard) Flush() {
 	}
 }
 
-// idle gives the connection another idle time to read or write in. A writer that cannot (a recorder) has none to give.
-func (g *guard) idle(set func(time.Time) error) {
-	if err := set(g.d.cfg.Clock.Now().Add(g.d.limits.IdleTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		g.d.cfg.Logger.Debug("the protocol deadline cannot be set", slog.Any("error", err))
-	}
+// cut says a transfer was cut for its time or rate.
+func (g *guard) cut() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.slowed
 }
 
 // guardBody is the request body a handler reads: bounded, idle-timed, and shut while a unit is open or the request has ended.
@@ -194,7 +208,11 @@ func (b *guardBody) Read(p []byte) (int, error) {
 	case b.read >= limit:
 		// At the limit, one more byte is one too many; no byte more is the end.
 		var one [1]byte
-		b.g.idle(b.g.rc.SetReadDeadline)
+		budget, err := b.g.enter(&b.g.in)
+		if err != nil {
+			return 0, err
+		}
+		b.g.within(b.g.rc.SetReadDeadline, budget)
 		if n, err := b.in.Read(one[:]); n > 0 {
 			return 0, ErrBodyTooLarge
 		} else if err != nil {
@@ -202,12 +220,20 @@ func (b *guardBody) Read(p []byte) (int, error) {
 		}
 		return 0, nil
 	}
-	b.g.idle(b.g.rc.SetReadDeadline)
+	budget, slow := b.g.enter(&b.g.in)
+	if slow != nil {
+		return 0, slow
+	}
+	b.g.within(b.g.rc.SetReadDeadline, budget)
 	if room := limit - b.read; int64(len(p)) > room {
 		p = p[:room]
 	}
+	began := b.g.d.cfg.Clock.Now()
 	n, err := b.in.Read(p)
 	b.read += int64(n)
+	if err == nil {
+		err = b.g.leave(&b.g.in, began, n)
+	}
 	return n, err
 }
 

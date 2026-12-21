@@ -158,6 +158,19 @@ func (w *protocolWorld) door() http.Handler {
 	return h
 }
 
+// realDoor is the door on the real clock, for a test that serves it on a real connection: the deadlines it sets on the connection are
+// instants of the real time, and a fake clock's would be long past.
+func (w *protocolWorld) realDoor() http.Handler {
+	w.t.Helper()
+	cfg := w.config()
+	cfg.Clock = clock.Real()
+	h, err := api.NewProtocol(cfg)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return h
+}
+
 func (w *protocolWorld) do(h http.Handler, method, target, auth string, body io.Reader, mutate ...func(*http.Request)) *httptest.ResponseRecorder {
 	w.t.Helper()
 	req := httptest.NewRequestWithContext(w.t.Context(), method, "http://registry.example.com"+target, body)
@@ -726,7 +739,7 @@ func (d *deadlineWriter) SetWriteDeadline(t time.Time) error {
 
 func TestEachByteMovedGivesTheConnectionAnotherIdleTime(t *testing.T) {
 	w := newProtocolWorld(t)
-	w.limits = api.ProtocolLimits{IdleTimeout: 45 * time.Second}
+	w.limits = api.ProtocolLimits{IdleTimeout: 45 * time.Second, RateGrace: time.Hour}
 	w.handle = func(rw http.ResponseWriter, r *http.Request, _ *api.ProtocolCall) {
 		if _, err := io.Copy(io.Discard, r.Body); err != nil {
 			t.Error(err)

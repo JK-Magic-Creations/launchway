@@ -80,7 +80,7 @@ func goneClients(t *testing.T, w *protocolWorld, srv *httptest.Server, client *h
 
 func TestAClientThatGoesAwayWhileItsHandlerGoesOnCannotCrashTheServerOverHTTP1(t *testing.T) {
 	w := newProtocolWorld(t)
-	srv := httptest.NewServer(w.door())
+	srv := httptest.NewServer(w.realDoor())
 	t.Cleanup(srv.Close)
 	if got := goneClients(t, w, srv, srv.Client(), 60); got == 0 {
 		t.Error("no handler found its writer refused after its client went away")
@@ -89,7 +89,7 @@ func TestAClientThatGoesAwayWhileItsHandlerGoesOnCannotCrashTheServerOverHTTP1(t
 
 func TestAClientThatResetsItsStreamWhileItsHandlerGoesOnCannotCrashTheServerOverHTTP2(t *testing.T) {
 	w := newProtocolWorld(t)
-	srv := httptest.NewUnstartedServer(w.door())
+	srv := httptest.NewUnstartedServer(w.realDoor())
 	srv.EnableHTTP2 = true
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
@@ -114,7 +114,7 @@ func TestAHandlerCannotReachTheConnectionThroughTheResponseController(t *testing
 		got["full duplex"] = rc.EnableFullDuplex()
 		rw.WriteHeader(http.StatusNoContent)
 	}
-	srv := httptest.NewServer(w.door())
+	srv := httptest.NewServer(w.realDoor())
 	t.Cleanup(srv.Close)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/v2/acme/app/tags/list", nil)
 	if err != nil {
