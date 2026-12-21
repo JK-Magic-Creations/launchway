@@ -371,28 +371,37 @@ func (g *Graph) writeEdges(ctx context.Context, q *recordsdb.Queries, org uuid.U
 // refuseTooManySpans (and counts, logs and records it: see refuse) refuses a batch that would begin a span of an edge that already has the most spans it may: the edge is named in
 // the error, so a writer that makes an edge flap is told which, and nothing is written (the caller's transaction ends with the error).
 func (g *Graph) refuseTooManySpans(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, p *prepared) error {
-	most, err := int32Of(g.set.MaxEdgeSpans)
-	if err != nil {
-		return err
+	// An edge is held to the cap of its kind when the kind says one, else to the setting: the edges of each cap are probed together.
+	type group struct {
+		from, to []uuid.UUID
+		kinds    []string
 	}
-	var from, to []uuid.UUID
-	var kinds []string
+	groups := map[int]*group{}
 	for i, k := range p.edges.kinds {
-		if d, ok := g.reg.edge(k); ok && d.kind.Uncapped {
-			continue
+		most := g.set.MaxEdgeSpans
+		if d, ok := g.reg.edge(k); ok && d.kind.MaxSpans > 0 {
+			most = d.kind.MaxSpans
 		}
-		from, kinds, to = append(from, p.edges.from[i]), append(kinds, k), append(to, p.edges.to[i])
+		gr := groups[most]
+		if gr == nil {
+			gr = &group{}
+			groups[most] = gr
+		}
+		gr.from, gr.kinds, gr.to = append(gr.from, p.edges.from[i]), append(gr.kinds, k), append(gr.to, p.edges.to[i])
 	}
-	if len(kinds) == 0 {
-		return nil
-	}
-	kinds, err = q.EdgeAtTheCap(ctx, recordsdb.EdgeAtTheCapParams{OrgID: org, FromIds: from, Kinds: kinds, ToIds: to, Most: most})
-	if err != nil {
-		return err
-	}
-	if len(kinds) > 0 {
-		g.refuse(org, writer, kinds[0])
-		return fmt.Errorf("%w: an edge of kind %s has had %d spans, the most it may", ErrTooManySpans, kinds[0], g.set.MaxEdgeSpans)
+	for most, gr := range groups {
+		limit, err := int32Of(most)
+		if err != nil {
+			return err
+		}
+		kinds, err := q.EdgeAtTheCap(ctx, recordsdb.EdgeAtTheCapParams{OrgID: org, FromIds: gr.from, Kinds: gr.kinds, ToIds: gr.to, Most: limit})
+		if err != nil {
+			return err
+		}
+		if len(kinds) > 0 {
+			g.refuse(org, writer, kinds[0])
+			return fmt.Errorf("%w: an edge of kind %s has had %d spans, the most it may", ErrTooManySpans, kinds[0], most)
+		}
 	}
 	return nil
 }

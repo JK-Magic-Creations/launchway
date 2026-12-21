@@ -14,14 +14,16 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
-// graphOf is a graph with the part's kinds (the edge of a home capped or not, as asked) and the ping module's kind of node, whose edge
+// graphOf is a graph with the part's kinds (the edge of a home with its own high cap, or with a cap of two spans, as asked) and the ping module's kind of node, whose edge
 // may have two spans at most.
 func graphOf(t *testing.T, capped bool) *graph.Graph {
 	t.Helper()
 	decl := projects.GraphDecl()
 	decl.Edges = append([]graph.EdgeKind(nil), decl.Edges...)
 	for i := range decl.Edges {
-		decl.Edges[i].Uncapped = !capped
+		if capped {
+			decl.Edges[i].MaxSpans = 2 // the edge of a home has a high cap of its own; the test lowers it
+		}
 	}
 	reg := graph.NewRegistry()
 	for _, err := range []error{
@@ -58,10 +60,10 @@ func (w *apiWorld) placeWithNode(g *graph.Graph, id, project uuid.UUID) {
 	}
 }
 
-// A resource a person moves back and forth between two Projects begins a span of its edge each time. The edge of a home is the
-// kernel's and is not capped, so the person is never stopped from putting the resource back; were its kind capped, the move that
-// would pass the cap is a conflict that says so in a plain sentence and changes nothing.
-func TestAMoveThatWouldPassTheCapOnSpansIsAConflictAndTheKernelsHomeEdgeIsNotCapped(t *testing.T) {
+// A resource a person moves back and forth between two Projects begins a span of its edge each time. The edge of a home
+// has a high cap of its own (100,000 spans), so a person is not stopped from putting the resource back; a move that passes the cap
+// (here lowered to two) is a conflict that says so in a plain sentence and changes nothing.
+func TestAMoveThatWouldPassTheCapOnSpansIsAConflictAndTheHomeEdgeHasAHighCapOfItsOwn(t *testing.T) {
 	for _, capped := range []bool{false, true} {
 		g := graphOf(t, capped)
 		w := newAPIWorld(t, func(c *projects.Config) { c.Graph = g })

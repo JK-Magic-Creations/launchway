@@ -102,6 +102,7 @@ const (
 	GraphErrReserved     GraphErr = graph.ErrReserved
 	GraphErrTooLarge     GraphErr = graph.ErrTooLarge
 	GraphErrNoNode       GraphErr = graph.ErrNoNode
+	GraphErrStillHeld    GraphErr = graph.ErrStillHeld
 	GraphErrTooManyEdges GraphErr = graph.ErrTooManyEdges
 	GraphErrTooManySpans GraphErr = graph.ErrTooManySpans
 	GraphErrReadOnly     GraphErr = graph.ErrReadOnly

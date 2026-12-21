@@ -17,10 +17,14 @@ func GraphDecl() graph.Decl {
 		Edges: []graph.EdgeKind{{
 			Name: "projects.holds", Explain: "a Project is the home of a resource",
 			From: []string{"projects.project"}, To: []string{graph.AnyResource},
-			Uncapped: true, Pins: true,
+			MaxSpans: holdsMaxSpans, Pins: true,
 		}},
 		// A module that opts in (Manifest.GraphReads) sees which Project holds its own resources and the Project's name and path: not
 		// whether it is archived, and not the Projects' edges to the resources of modules it does not need.
 		Shared: []graph.Shared{{Kind: "projects.project", Props: []string{"name", "path"}}, {Kind: "projects.holds"}},
 	}
 }
+
+// holdsMaxSpans is the most spans one edge of a resource held in a Project may have: high, as people make and end it, and still a
+// cap, so that nothing grows without bound. A move that would pass it is refused (a conflict, with a plain sentence).
+const holdsMaxSpans = 100000

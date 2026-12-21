@@ -77,7 +77,7 @@ WHERE e.org_id = @org_id AND e.ended_at = 'infinity'::timestamptz AND e.id = ANY
 -- name: ReopenEdges :execrows
 -- An edge whose last span ended within the gap and whose properties and how are those now given is reopened: the span holds again
 -- and no row is added, so an edge that comes and goes does not grow the table by a row each time. The last span of an edge is one
--- probe of graph_edges_org_id_from_id_to_id_ended_at_idx (the kind of the edge is a filter over the few spans between two nodes). An edge that holds is left as it is.
+-- probe of graph_edges_org_id_from_id_to_id_ended_at_idx (the kind of the edge is a filter: the scan starts at the newest span between the two nodes and stops at the first of the kind, so it reads past only the spans of other kinds between the same two nodes, never the many spans of the edge itself). An edge that holds is left as it is.
 UPDATE kernel.graph_edges AS e SET ended_at = 'infinity'::timestamptz, ended_request = NULL
 WHERE e.org_id = @org_id AND e.ended_at < 'infinity'::timestamptz AND e.id = ANY (ARRAY(
     SELECT h.id

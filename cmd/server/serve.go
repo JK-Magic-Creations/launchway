@@ -49,6 +49,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/modules/inventory"
 	"github.com/jk-magic-creations/launchway-kernel/modules/ping"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
+	"github.com/jk-magic-creations/launchway-kernel/modules/vault"
 )
 
 const (
@@ -216,7 +217,7 @@ func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
 // disk is the link to the disk of the Git transport, which the Git module is made with when the transport is on and the server
 // serves; nil for every other use of the set, which keeps no repositories on disk.
 func modules(disk *git.DiskLink, cloneBase string) []module.Module {
-	return []module.Module{delivery.Module{}, devices.Module{}, git.Module{Disk: disk, Config: git.Config{CloneBase: cloneBase, MirrorSourceURL: cloneBase}}, inventory.Module{}, ping.Module{}, pipelines.Module{}}
+	return []module.Module{delivery.Module{}, devices.Module{}, git.Module{Disk: disk, Config: git.Config{CloneBase: cloneBase, MirrorSourceURL: cloneBase}}, inventory.Module{}, ping.Module{}, pipelines.Module{}, vault.Module{}}
 }
 
 // sourcesOf are the modules' migrations as the data layer's runner takes them: one source for each module that has tables, named
@@ -478,7 +479,7 @@ type participantsFunc func(keys *crypt.Service, store tenancy.Participant) []ten
 // cell with its participants and its erase login, the ledger (refused when fewer than three months of it are left ahead), the blob
 // part, and the job queue with the jobs of the API part and the blob part, the sweep of deleted Organizations and the daily check of
 // the ledger's months. Last, every blob store is checked by doing; a store that fails refuses the start.
-func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, pool, erase *data.Pool, participantsOf participantsFunc,
+func compose(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, pool, erase *data.Pool, participantsOf participantsFunc,
 	stores *blob.Stores, set *module.Set, w wiring) (*parts, error) {
 	ring, keys, err := loadKeys(log, clk, a)
 	if err != nil {
@@ -514,7 +515,7 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, err
 	}
-	places, softwareGraph, err := registerParts(ctx, a, log, rec, api.RecordApart(cell, rec), clk, set, jobs.RegistryOf(jobReg))
+	places, softwareGraph, err := registerParts(base, a, log, rec, api.RecordApart(cell, rec), clk, set, jobs.RegistryOf(jobReg))
 	if err != nil {
 		return nil, err
 	}
@@ -702,7 +703,7 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	if err != nil {
 		return err
 	}
-	p, err := compose(ctx, log, clk, a, pool, erase, participants, stores, set, w)
+	p, err := compose(ctx, base, log, clk, a, pool, erase, participants, stores, set, w)
 	if err != nil {
 		return err
 	}

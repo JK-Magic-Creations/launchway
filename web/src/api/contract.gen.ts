@@ -2898,6 +2898,75 @@ export interface Schemas {
     /** The cursor of the next page; left out on the last. */
     readonly next_cursor?: string;
   };
+  /** An entry of the vault. It names where a value is kept and never holds the value. */
+  readonly VaultEntry: {
+    /** What the entry is for; absent when there is none. */
+    readonly description?: string;
+    /** The name a pipeline writes to use the entry. */
+    readonly name: string;
+    /** When the entry was made. */
+    readonly created_at: string;
+    /** Who made the entry. */
+    readonly created_by: {
+      /** The id of the principal. */
+      readonly id: string;
+      /** The kind of principal. */
+      readonly kind: string;
+    };
+    /** The field of the key; absent when there is none. */
+    readonly field?: string;
+    /** The id of the entry. */
+    readonly id: string;
+    /** The key of the secret in its store. */
+    readonly key: string;
+    /** The kind of store the value is kept in. */
+    readonly store_kind: "vault" | "kubernetes";
+    /** The name of the store in the store file of the Stations. */
+    readonly store_name: string;
+    /** When the entry last changed. */
+    readonly updated_at: string;
+    /** What the entry is for. */
+    readonly use: "env" | "git" | "registry";
+  };
+  /** What an entry is changed to. The fields that are present change; the name never does. */
+  readonly VaultEntryChange: {
+    /** What the entry is for; an empty text clears it. */
+    readonly description?: string;
+    /** The field of the key; an empty text clears it. */
+    readonly field?: string;
+    /** The key of the secret in its store. */
+    readonly key?: string;
+    /** The kind of store the value is kept in. */
+    readonly store_kind?: "vault" | "kubernetes";
+    /** The name of the store in the store file. */
+    readonly store_name?: string;
+    /** What the entry is for. */
+    readonly use?: "env" | "git" | "registry";
+  };
+  /** What an entry is made with. There is no field that can hold a value. */
+  readonly VaultEntryNew: {
+    /** What the entry is for, in words. Never a value. */
+    readonly description?: string;
+    /** The name a pipeline writes to use the entry; lower-case letters, digits, dots, hyphens and underscores. */
+    readonly name: string;
+    /** The field of the key, when the store holds several values under it. For a Kubernetes store it is the data key. */
+    readonly field?: string;
+    /** The key of the secret in its store, in plain segments. For a Kubernetes store it is namespace/name of the Secret. */
+    readonly key: string;
+    /** The kind of store the value is kept in. */
+    readonly store_kind: "vault" | "kubernetes";
+    /** The name of the store in the store file of the Organization's Stations. */
+    readonly store_name: string;
+    /** What the entry is for. env is a variable of a step, git a Git credential, registry a registry credential. */
+    readonly use: "env" | "git" | "registry";
+  };
+  /** A page of entries. */
+  readonly VaultEntryPage: {
+    /** The entries of the page. */
+    readonly items: readonly Schemas["VaultEntry"][];
+    /** The cursor of the next page, absent on the last one. */
+    readonly next_cursor?: string;
+  };
   /** One place where a request did not fit the contract. */
   readonly Violation: {
     /** What is wrong. It never repeats the value that was sent. */
@@ -6712,6 +6781,87 @@ export interface Operations {
     readonly body: Schemas["Empty"];
     readonly result: undefined;
   };
+  /** List the entries of the vault */
+  readonly vaultListEntries: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most entries a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["VaultEntryPage"];
+  };
+  /** Make an entry of the vault */
+  readonly vaultCreateEntry: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["VaultEntryNew"];
+    readonly result: Schemas["VaultEntry"];
+  };
+  /** Read an entry of the vault */
+  readonly vaultGetEntry: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the entry. */
+      readonly entry: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["VaultEntry"];
+  };
+  /** Remove an entry of the vault */
+  readonly vaultRemoveEntry: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the entry. */
+      readonly entry: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** Change an entry of the vault */
+  readonly vaultChangeEntry: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the entry. */
+      readonly entry: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["VaultEntryChange"];
+    readonly result: Schemas["VaultEntry"];
+  };
   /** Open a stream that says hello and counts */
   readonly watch: {
     readonly path: {
@@ -9414,6 +9564,61 @@ export const operations = {
     headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "none",
     status: 204,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  vaultListEntries: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/vault/entries",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  vaultCreateEntry: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/vault/entries",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  vaultGetEntry: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/vault/entries/{entry}",
+    pathParams: ["organization", "entry"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  vaultRemoveEntry: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/vault/entries/{entry}",
+    pathParams: ["organization", "entry"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  vaultChangeEntry: {
+    method: "PATCH",
+    path: "/v1/organizations/{organization}/vault/entries/{entry}",
+    pathParams: ["organization", "entry"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
     idempotency: "optional",
     timeoutMs: 15000,
   },

@@ -33,6 +33,7 @@ It is set again every Friday: what was finished moves to **Now**, and the scope 
 <!-- status:changes -->
 | Date | What changed |
 |---|---|
+| 2026-12-20 | The vault module keeps entries: a named pointer to a secret in a store, made, changed and removed as decisions of a signed-in person, with the secret itself never held by the server. |
 | 2026-12-20 | The web application has a Stations page: an administrator sees each pool and its Stations, revokes a Station, and issues a join code that is shown once beside the commands that use it. |
 | 2026-12-20 | A push to a hosted repository starts a Flight of the pipelines whose file lists a push, and a Station reads the file at that commit, runs each step in a container or a Kubernetes pod and reports how each step ended. |
 | 2026-12-20 | A secret is given to a step only when an administrator granted it to the pipeline and the Flight's ref is the default branch or one the pipeline names, and the Station checks the ref again. |
@@ -87,7 +88,7 @@ It is set again every Friday: what was finished moves to **Now**, and the scope 
 | [Pipelines](concepts/next/pipelines.md) | Building | Pipeline records, a checked pipeline file, Flights started by a push or by hand, steps run by a Station, secret grants and ref rules. |
 | [Git hosting](concepts/next/git-hosting.md) | Building | Repository records, visibility, trash and restore, clone, fetch and push over HTTPS and SSH, deploy keys, push mirrors and reads of refs, commits, files, comparisons and blame. |
 | [Device management](concepts/next/devices.md) | Building | Device records and role-server records; enrollment, profiles and compliance planned. |
-| [Vault and secrets](concepts/next/vault.md) | Building | Station-side secret resolution from store files and Kubernetes Secrets, a masker for multi-line, base64, hex and percent forms, and grants of references to pipelines; entries, bindings and connectors planned. |
+| [Vault and secrets](concepts/next/vault.md) | Building | Station-side secret resolution from store files, a secret manager and Kubernetes Secrets under a ceiling, a masker for multi-line, base64, hex and percent forms, grants of references to pipelines, and vault entries; bindings and the platform store planned. |
 | [Delivery](concepts/next/delivery.md) | Building | Tiers, environments with protection settings, windows, freezes and the admission check, through the API and the command line. |
 | [Install and operations](concepts/next/operations.md) | Building | A Helm chart with network policies, a migrate job, readiness with draining, a Station image and chart on the Kubernetes executor; backup, upgrade and offline bundles planned. |
 | [Command line, MCP server and skills](concepts/next/interfaces.md) | Building | The launchway command and a tools endpoint, both made from the served contract and held to the same permission check; skills, streams and file transfer planned. |

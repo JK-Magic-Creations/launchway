@@ -57,10 +57,10 @@ type EdgeKind struct {
 	Explain  string
 	From, To []string
 	Props    []Prop
-	// Uncapped, for a kernel part's kind only, exempts the kind from the cap on the spans of one edge (Settings.MaxEdgeSpans): the
-	// edge is made and ended by the acts of people, each recorded in the ledger, so a writer cannot make it flap in a loop, and a
-	// cap that made it a permanent refusal would stop a person from moving a resource back where it was.
-	Uncapped bool
+	// MaxSpans, for a kernel part's kind only, is the most spans one edge of the kind may have in place of Settings.MaxEdgeSpans (zero
+	// keeps the setting). The edge of a resource held in a Project is made and ended by the acts of people, each recorded, so it is
+	// given a high cap, not the setting that holds a writer that makes an edge flap: no cap would let one grow without bound.
+	MaxSpans int
 	// Pins, for a kernel part's kind only, makes an edge of the kind hold its far end in place: while it holds, the node it points at
 	// cannot be removed by its owner (ErrStillHeld). The part that holds a resource in a Project says so, so a module cannot remove
 	// the node of a resource the register still places, and the graph and the register keep agreeing.
@@ -392,8 +392,8 @@ func CheckDecl(owner string, d Decl) error {
 		return fmt.Errorf("%w: only a kernel part shares kinds", ErrDeclaration)
 	}
 	for _, e := range d.Edges {
-		if e.Uncapped || e.Pins {
-			return fmt.Errorf("%w: only a kernel part exempts a kind of edge from the cap on spans or lets it hold a node in place", ErrDeclaration)
+		if e.MaxSpans != 0 || e.Pins {
+			return fmt.Errorf("%w: only a kernel part sets the cap on the spans of a kind of edge or lets it hold a node in place", ErrDeclaration)
 		}
 		if err := checkEnds(e); err != nil {
 			return err

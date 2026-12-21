@@ -71,6 +71,15 @@ type refusalTask struct {
 	ended atomic.Bool
 }
 
+// TrailContext is the context the records of refusals run in, or nil when the graph has no trail: the server's wiring is tested
+// against it, as a record made while the server stops must not run on a context that has already ended.
+func (g *Graph) TrailContext() context.Context {
+	if g.trail == nil {
+		return nil
+	}
+	return g.trail.Context
+}
+
 // SpansRefused is how many writes this graph has refused for too many spans of an edge since it started: the counter of the metric.
 func (g *Graph) SpansRefused() int64 { return g.refused.Load() }
 
