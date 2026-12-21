@@ -7,95 +7,105 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
 )
 
 const purgeQueries = "modules/pipelines/pipelinesdb"
 
-// held counts the rows a pipeline still has that a purge removes: attempts, artifacts, Flights, skipped pushes.
-func (b *bytesWorld) rowsOf(t *testing.T, pipeline uuid.UUID) (n int64) {
+// rowsOf counts the Flights, attempts and artifacts the Organization holds: in these worlds, those of the pipeline that is purged.
+func (b *bytesWorld) rowsOf(t *testing.T, _ uuid.UUID) int64 {
 	t.Helper()
+	var n int64
 	if err := b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) error {
-		return u.Tx().QueryRow(ctx, `SELECT
-			(SELECT count(*) FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id WHERE f.pipeline_id = $1)
-			+ (SELECT count(*) FROM pipelines.artifacts x JOIN pipelines.flights f ON f.org_id = x.org_id AND f.id = x.flight_id WHERE f.pipeline_id = $1)
-			+ (SELECT count(*) FROM pipelines.flights WHERE pipeline_id = $1)
-			+ (SELECT count(*) FROM pipelines.push_skips WHERE pipeline_id = $1)`, pipeline).Scan(&n)
+		h, err := pipelinesdb.New(u.Tx()).CountFlightHoldings(ctx, b.a.Organization().ID())
+		n = h.Flights + h.StepAttempts + h.Artifacts
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
 	return n
 }
 
+// pipelineRows says how many rows of the pipeline there are: one while it is there, none after.
 func (b *bytesWorld) pipelineRows(t *testing.T, id uuid.UUID) (n int) {
 	t.Helper()
 	if err := b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) error {
-		return u.Tx().QueryRow(ctx, `SELECT count(*) FROM pipelines.pipelines WHERE id = $1`, id).Scan(&n)
+		_, err := pipelinesdb.New(u.Tx()).GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: id})
+		if err == nil {
+			n = 1
+		} else if tenancy.IsNoRows(err) {
+			err = nil
+		}
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
 	return n
 }
 
+// filled is what fill made: every stored object, and the first Flight and its first attempt (which kept an artifact).
+type filled struct {
+	objects         []uuid.UUID
+	flight, attempt uuid.UUID
+}
+
 // fill gives a pipeline that has ended Flights: flights Flights of perFlight attempts each, every attempt with a log and every second one with
-// an artifact, and skipped pushes. It writes them as the application login bound to the Organization, in one transaction of its own (the
-// work of a unit would be refused: it records nothing), and answers every stored object it made.
-func (b *bytesWorld) fill(t *testing.T, pipeline uuid.UUID, flights, perFlight, skips int) []uuid.UUID {
+// an artifact, and skipped pushes, with the module's own statements in one unit (that records one entry, as the unit's check asks).
+func (b *bytesWorld) fill(t *testing.T, p pipelines.Pipeline, flights, perFlight, skips int) filled {
 	t.Helper()
-	var objects []uuid.UUID
-	org := b.a.Organization().ID()
-	pool, err := pgxpool.New(t.Context(), b.appURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
-	ctx := t.Context()
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if rerr := tx.Rollback(ctx); rerr != nil && !errors.Is(rerr, pgx.ErrTxClosed) {
-			t.Log(rerr)
-		}
-	}()
-	exec := func(sql string, args ...any) {
-		t.Helper()
-		if _, xerr := tx.Exec(ctx, sql, args...); xerr != nil {
-			t.Fatal(xerr)
-		}
-	}
-	exec("SELECT set_config($1, $2, true)", data.OrgSetting, org.String())
-	for f := 0; f < flights; f++ {
-		flight := uuid.New()
-		exec(`INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, ref, started_by_kind, started_by, deadline_at, finished_at)
-			VALUES ($1, $2, $3, $4, 'succeeded', 'refs/heads/main', 'system', $2, now(), now())`, org, flight, pipeline, 1000+f)
-		for a := 0; a < perFlight; a++ {
-			attempt, log, step := uuid.New(), uuid.New(), fmt.Sprintf("step-%05d", a)
-			objects = append(objects, log)
-			exec(`INSERT INTO pipelines.step_attempts (org_id, id, flight_id, step, attempt, status, log_object_id) VALUES ($1, $2, $3, $4, 1, 'succeeded', $5)`,
-				org, attempt, flight, step, log)
-			if a%2 == 0 {
+	var out filled
+	if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error {
+		q, org := pipelinesdb.New(u.Tx()), u.Organization()
+		for f := 0; f < flights; f++ {
+			flight := uuid.New()
+			if _, err := q.InsertFlight(ctx, pipelinesdb.InsertFlightParams{OrgID: org, ID: flight, PipelineID: p.ID, Number: int64(1000 + f), Ref: "main", StartedByKind: "person", StartedBy: person, DeadlineAt: time.Now().Add(time.Hour)}); err != nil {
+				return err
+			}
+			if _, err := q.EndFlight(ctx, pipelinesdb.EndFlightParams{OrgID: org, ID: flight, Status: "succeeded"}); err != nil {
+				return err
+			}
+			for a := 0; a < perFlight; a++ {
+				attempt, log, step := uuid.New(), uuid.New(), fmt.Sprintf("step-%05d", a)
+				if _, err := q.InsertStepAttempt(ctx, pipelinesdb.InsertStepAttemptParams{OrgID: org, ID: attempt, FlightID: flight, Step: step, Attempt: 1, Status: "succeeded", Needs: []byte("[]")}); err != nil {
+					return err
+				}
+				if _, err := q.KeepAttemptLog(ctx, pipelinesdb.KeepAttemptLogParams{OrgID: org, ID: attempt, LogObjectID: &log, LogBytes: pgtype.Int8{Int64: 1, Valid: true}}); err != nil {
+					return err
+				}
+				out.objects = append(out.objects, log)
+				if a%2 != 0 {
+					continue
+				}
 				art := uuid.New()
-				objects = append(objects, art)
-				exec(`INSERT INTO pipelines.artifacts (org_id, id, flight_id, attempt_id, step, attempt, name, object_id, files, bytes, manifest)
-					VALUES ($1, $2, $3, $4, $5, 1, 'out', $6, 0, 0, '[]'::jsonb)`, org, uuid.New(), flight, attempt, step, art)
+				if _, err := q.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{OrgID: org, ID: uuid.New(), FlightID: flight, AttemptID: attempt, Name: "out", ObjectID: art, Manifest: []byte("[]")}); err != nil {
+					return err
+				}
+				out.objects = append(out.objects, art)
+				if f == 0 && a == 0 {
+					out.flight, out.attempt = flight, attempt
+				}
 			}
 		}
-	}
-	exec(`INSERT INTO pipelines.push_skips (org_id, id, pipeline_id, event_id) SELECT $1::uuid, gen_random_uuid(), $2::uuid, gen_random_uuid() FROM generate_series(1, $3::int)`, org, pipeline, skips)
-	if err = tx.Commit(ctx); err != nil {
+		for range skips {
+			if _, err := q.InsertPushSkip(ctx, pipelinesdb.InsertPushSkipParams{OrgID: org, ID: uuid.New(), EventID: uuid.New(), PipelineID: p.ID}); err != nil {
+				return err
+			}
+		}
+		return u.Record(ctx, entry.Entry{Kind: pipelines.KindChanged, Target: entry.Ref{Kind: pipelines.TargetPipeline, ID: p.ID}, Facts: map[string]any{"field": "seed"}})
+	}); err != nil {
 		t.Fatal(err)
 	}
-	return objects
+	return out
 }
 
 // drain runs the purge jobs the queue holds, the first and the ones each queues, until none is left; every unit is measured by the rows it
@@ -197,7 +207,8 @@ func (b *bytesWorld) checkPurgedEntry(t *testing.T, objects int) {
 func TestPurgingAPipelineOfThousandsOfAttemptsKeepsEveryUnitBounded(t *testing.T) {
 	b, _, _, p := purgedWorld(t, "purgebig")
 	b.records.SetReleaseBatch(100)
-	objects := b.fill(t, p.ID, 25, 120, 450)
+	seeded := b.fill(t, p, 25, 120, 450)
+	objects := seeded.objects
 	b.store.released = nil
 	before := b.rowsOf(t, p.ID)
 	if err := b.purge(t, p, "purgebig"); err != nil {
@@ -232,7 +243,7 @@ func TestPurgingAPipelineOfThousandsOfAttemptsKeepsEveryUnitBounded(t *testing.T
 func TestThePurgeJobIsIdempotentAndResumable(t *testing.T) {
 	b, _, _, p := purgedWorld(t, "purgeagain")
 	b.records.SetReleaseBatch(10)
-	objects := b.fill(t, p.ID, 3, 40, 25)
+	objects := b.fill(t, p, 3, 40, 25).objects
 	b.store.released = nil
 	if err := b.purge(t, p, "purgeagain"); err != nil {
 		t.Fatal(err)
@@ -330,20 +341,13 @@ func TestAPurgeNeverRacesARunningStep(t *testing.T) {
 // The statements of the walk of a purge are served by indexes, each reading a page and no more, however large the pipeline is.
 func TestThePurgeStatementsAreServedByIndexes(t *testing.T) {
 	b, _, _, p := purgedWorld(t, "purgeplan")
-	b.fill(t, p.ID, 300, 10, 3000)
+	seeded := b.fill(t, p, 300, 10, 3000)
+	flight, attempt := seeded.flight, seeded.attempt
 	for _, table := range []string{"flights", "step_attempts", "artifacts", "push_skips"} {
 		testlib.Analyze(t, b.appURL, "pipelines."+table)
 	}
-	var flight, attempt uuid.UUID
-	if err := b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) error {
-		if err := u.Tx().QueryRow(ctx, `SELECT id FROM pipelines.flights WHERE pipeline_id = $1 AND number = 1000`, p.ID).Scan(&flight); err != nil {
-			return err
-		}
-		return u.Tx().QueryRow(ctx, `SELECT attempt_id FROM pipelines.artifacts WHERE flight_id = $1 LIMIT 1`, flight).Scan(&attempt)
-	}); err != nil {
-		t.Fatal(err)
-	}
 	lit := func(id uuid.UUID) string { return "'" + id.String() + "'::uuid" }
+	list := func(id uuid.UUID) string { return "'{" + id.String() + "}'::uuid[]" }
 	orgID := b.a.Organization().ID()
 	org := orgID.String()
 	for _, c := range []struct {
@@ -353,10 +357,10 @@ func TestThePurgeStatementsAreServedByIndexes(t *testing.T) {
 	}{
 		{"lowestFlightOfPipeline", []string{lit(orgID), lit(p.ID)}, 3},
 		{"attemptsOfFlightPage", []string{lit(orgID), lit(flight), "100"}, 105},
-		{"artifactObjectsOfAttempts", []string{lit(orgID), "ARRAY[" + lit(attempt) + "]"}, 5},
+		{"artifactObjectsOfAttempts", []string{lit(orgID), list(attempt)}, 5},
 		{"pushSkipsPage", []string{lit(orgID), lit(p.ID), "100"}, 105},
-		{"deletePushSkipsByID", []string{lit(orgID), "ARRAY[" + lit(attempt) + "]"}, 5},
-		{"deleteAttemptsByID", []string{lit(orgID), "ARRAY[" + lit(attempt) + "]"}, 5},
+		{"deletePushSkipsByID", []string{lit(orgID), list(attempt)}, 5},
+		{"deleteAttemptsByID", []string{lit(orgID), list(attempt)}, 5},
 		{"deleteFlightByID", []string{lit(orgID), lit(flight)}, 150},
 	} {
 		plan := testlib.ExplainGenericBound(t, b.appURL, org, purgeQueries, c.query, c.args...)
