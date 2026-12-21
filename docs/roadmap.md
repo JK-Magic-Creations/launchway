@@ -33,6 +33,7 @@ It is set again every Friday: what was finished moves to **Now**, and the scope 
 <!-- status:changes -->
 | Date | What changed |
 |---|---|
+| 2026-12-21 | A person signed in to an Organization is never asked which Organization it is: the answer of who-am-I names its slug, every page and the frame use it, and the top bar and the sidebar show the Organization and the person's role. The slug is typed only on the sign-in page, which offers the one last used on the device. |
 | 2026-12-21 | The server checks at start-up that every file it was told to read is there and readable, and says which is not; readiness waits for those files and for the Git listener; the Git server has a disruption budget and its pods start in parallel. A push mirror is not enabled where the server has no address for the Station to read from,, and a malformed address of that kind is refused when the server starts. |
 | 2026-12-21 | A step's log is sent to the server as the step runs and read through the API, the command line and the tools endpoint, and a step's artifacts are stored, listed and downloaded; removing a pipeline releases what its Flights stored, a page at a time. |
 | 2026-12-21 | The toggles module keeps boolean toggles of a Project and their state in each environment by its id, and answers what a toggle serves for a context through the evaluator; a change in a production-like environment is a decision. |
