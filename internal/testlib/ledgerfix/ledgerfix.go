@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -207,4 +208,55 @@ func WriteCell(t testing.TB, appURL string, entries []CellEntry) []uuid.UUID {
 func sum(id uuid.UUID) []byte {
 	s := sha256.Sum256(id[:])
 	return s[:]
+}
+
+// FactsOf returns the facts, as JSON text, of the entries of the topic in the ledgers of the Organizations, read as the owner.
+func FactsOf(t testing.TB, appURL string, orgs []uuid.UUID, topic string) []string {
+	t.Helper()
+	var out []string
+	for _, org := range orgs {
+		testlib.AsOwner(t, appURL, func(ctx context.Context, tx data.DBTX) error {
+			q := ledgerfixdb.New(tx)
+			if err := q.BindOrganization(ctx, org.String()); err != nil {
+				return err
+			}
+			facts, err := q.EntryFacts(ctx, topic)
+			out = append(out, facts...)
+			return err
+		})
+	}
+	return out
+}
+
+// TablesHolding returns the tables, as schema.table, of the database that hold the text in any row, seen as the owner bound to each
+// of the Organizations in turn: a search of the whole database for what must be nowhere in it.
+func TablesHolding(t testing.TB, appURL string, orgs []uuid.UUID, needle string) []string {
+	t.Helper()
+	seen := map[string]bool{}
+	var out []string
+	for _, org := range orgs {
+		testlib.AsOwner(t, appURL, func(ctx context.Context, tx data.DBTX) error {
+			q := ledgerfixdb.New(tx)
+			if err := q.BindOrganization(ctx, org.String()); err != nil {
+				return err
+			}
+			tables, err := q.BaseTables(ctx)
+			if err != nil {
+				return err
+			}
+			for _, name := range tables {
+				schema, table, _ := strings.Cut(name, ".")
+				text, terr := q.TableText(ctx, ledgerfixdb.TableTextParams{SchemaName: schema, TableName: table})
+				if terr != nil {
+					return fmt.Errorf("read %s: %w", name, terr)
+				}
+				if strings.Contains(text, needle) && !seen[name] {
+					seen[name] = true
+					out = append(out, name)
+				}
+			}
+			return nil
+		})
+	}
+	return out
 }

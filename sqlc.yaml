@@ -439,6 +439,20 @@ sql:
           - { db_type: timestamptz, nullable: true, go_type: { import: time, type: Time, pointer: true } }
           - { db_type: text, nullable: true, go_type: { type: string, pointer: true } }
 
+  # The vault module: the named secrets of an Organization and where each value is kept, never a value.
+  - engine: postgresql
+    schema: [sqlc/schemas.sql, modules/vault/migrations]
+    queries: modules/vault/queries
+    gen:
+      go:
+        package: vaultdb
+        out: modules/vault/vaultdb
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: timestamptz, go_type: time.Time }
+
   # The Projects part: the folders of an Organization, their old paths and settings, and the register of modules' resources.
   - engine: postgresql
     schema: [sqlc/schemas.sql, kernel/data/migrations]

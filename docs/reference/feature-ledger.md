@@ -40,9 +40,9 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 | [Registry, Helm and packages](features/registry-and-packages.md) | 38 | 0 | 0 | 38 |
 | [Shared pipeline library](features/shared-library.md) | 16 | 0 | 0 | 16 |
 | [Triggers and schedules](features/triggers-and-schedules.md) | 13 | 0 | 0 | 13 |
-| [Vault and secret connectors](features/vault.md) | 15 | 1 | 0 | 14 |
+| [Vault and secret connectors](features/vault.md) | 15 | 2 | 5 | 8 |
 | [Work tracking and dashboards](features/work-tracking-and-dashboards.md) | 16 | 0 | 0 | 16 |
-| **All areas** | **535** | **120** | **61** | **354** |
+| **All areas** | **535** | **121** | **66** | **348** |
 <!-- /status:areas -->
 
 There are no rows yet for extensions or for machines and images. Their design is on the [Architecture](../architecture/index.md) pages.

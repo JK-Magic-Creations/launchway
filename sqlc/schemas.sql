@@ -10,3 +10,4 @@ CREATE SCHEMA devices;
 CREATE SCHEMA pipelines;
 CREATE SCHEMA delivery;
 CREATE SCHEMA inventory;
+CREATE SCHEMA vault;

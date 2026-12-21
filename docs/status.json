@@ -185,8 +185,8 @@
       "name": "Vault and secrets",
       "page": "concepts/next/vault.md",
       "status": "building",
-      "sentence": "A Station resolves a secret reference at the moment of use from its own files or Kubernetes Secrets and hides the value, in several encodings, from everything it writes; entries, bindings and connectors are planned.",
-      "provides": "Station-side secret resolution from store files and Kubernetes Secrets, a masker for multi-line, base64, hex and percent forms, and grants of references to pipelines; entries, bindings and connectors planned."
+      "sentence": "A Station resolves a secret reference at the moment of use from its own files, a secret manager or Kubernetes Secrets and hides the value, in several encodings, from everything it writes; the vault module keeps entries; naming an entry in a pipeline, bindings and the platform store are planned.",
+      "provides": "Station-side secret resolution from store files, a secret manager and Kubernetes Secrets under a ceiling, a masker for multi-line, base64, hex and percent forms, grants of references to pipelines, and vault entries; bindings and the platform store planned."
     },
     {
       "name": "Registry and packages",
@@ -290,6 +290,10 @@
     }
   ],
   "changes": [
+    {
+      "date": "2026-12-20",
+      "text": "The vault module keeps entries: a named pointer to a secret in a store, made, changed and removed as decisions of a signed-in person, with the secret itself never held by the server."
+    },
     {
       "date": "2026-12-20",
       "text": "The web application has a Stations page: an administrator sees each pool and its Stations, revokes a Station, and issues a join code that is shown once beside the commands that use it."

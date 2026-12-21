@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-117 tables and 1105 columns.
+118 tables and 1118 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 1064 |
+| operational | 1077 |
 | public | 6 |
 
 ## Tables
@@ -146,6 +146,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.push_skips` | operational | the pushes that started no Flight of a pipeline, one row for each, so that the skip is recorded once however often the job is delivered |
 | `pipelines.secret_grants` | operational | the secret references a pipeline may use, as an administrator granted them, each to a repository or a pipeline |
 | `pipelines.step_attempts` | operational | the tries of the steps of a Flight, each with its status and how it ended |
+| `vault.entries` | operational | the named secrets of an Organization: where each value is kept and what it is for, never the value |
 
 ## Columns
 
@@ -1256,6 +1257,19 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_attempts` | `finished_at` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `log_bytes` | operational | clear | - | - | how many bytes the log of the attempt holds, set when its result is accepted |
 | `pipelines.step_attempts` | `artifact_count` | operational | clear | - | - | how many named artifacts the attempt kept |
+| `vault.entries` | `org_id` | operational | clear | - | - | - |
+| `vault.entries` | `id` | operational | clear | - | - | - |
+| `vault.entries` | `name` | operational | clear | - | - | the name a pipeline writes to use the entry, unique in the Organization |
+| `vault.entries` | `use` | operational | clear | - | - | env for a variable of a step, git for a Git credential, registry for a registry credential |
+| `vault.entries` | `store_kind` | operational | clear | - | - | the kind of store the value is kept in: vault or kubernetes, read on a Station |
+| `vault.entries` | `store_name` | operational | clear | - | - | the name of the store in the store file of the Stations |
+| `vault.entries` | `key` | operational | clear | - | - | the key of the secret in its store, never the value |
+| `vault.entries` | `field` | operational | clear | - | - | the field of the key, empty when the store holds one value under it |
+| `vault.entries` | `description` | operational | clear | - | - | what the entry is for, in words a person wrote, never a value |
+| `vault.entries` | `created_by_kind` | operational | clear | - | - | the kind of the principal that made the entry |
+| `vault.entries` | `created_by` | operational | clear | - | - | the id of the principal that made the entry |
+| `vault.entries` | `created_at` | operational | clear | - | - | - |
+| `vault.entries` | `updated_at` | operational | clear | - | - | - |
 
 ## Stores of objects
 
