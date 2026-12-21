@@ -2,6 +2,7 @@ package git_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/pulls"
 )
 
 // pullServer is a server with a repository named payments, a Browser that says branch topic is two commits ahead of trunk, and the way to
@@ -321,7 +323,7 @@ func TestAChangeFromAnOldReadOfAPullRequestIsRefused(t *testing.T) {
 		_, err := git.MovePull(ctx, u, uuid.New(), read, gitEventClose)
 		return err
 	})
-	if err == nil || !strings.Contains(err.Error(), "changed while") {
+	if !errors.Is(err, pulls.ErrConflict) {
 		t.Errorf("a change from the version that was read before: %v", err)
 	}
 }

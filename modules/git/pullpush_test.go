@@ -205,16 +205,15 @@ func TestAPushToABranchNoPullRequestNamesTakesNoPullLock(t *testing.T) {
 	var letGo sync.Once
 	let := func() { letGo.Do(func() { close(release) }) }
 	defer let()
-	go func() {
-		ended <- w.tryIn(context.Background(), func(ctx context.Context, u *work.Unit) error {
-			if err := w.h.LockPullRepository(ctx, u, w.repo.ID); err != nil {
-				return err
-			}
-			close(held)
-			<-release
-			return nil
-		})
-	}()
+	holding := func(ctx context.Context, u *work.Unit) error {
+		if err := w.h.LockPullRepository(ctx, u, w.repo.ID); err != nil {
+			return err
+		}
+		close(held)
+		<-release
+		return nil
+	}
+	go func() { ended <- w.tryIn(context.Background(), holding) }()
 	<-held
 	units, rec := w.beside(t)
 	for _, ref := range []string{"refs/heads/unrelated", "refs/heads/old", "refs/tags/topic"} {

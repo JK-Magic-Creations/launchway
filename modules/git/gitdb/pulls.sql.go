@@ -85,12 +85,12 @@ func (q *Queries) AdvancePullsOnBranch(ctx context.Context, arg AdvancePullsOnBr
 
 const claimPendingPullRevisions = `-- name: ClaimPendingPullRevisions :many
 WITH picked AS (
-    SELECT r.id FROM git.pull_revisions r
-    WHERE r.org_id = $1 AND r.repository_id = $2 AND r.is_pending AND r.settle_attempts < $3::int
-      AND (r.settle_claimed_at IS NULL OR r.settle_claimed_at < $4::timestamptz)
-    ORDER BY r.settle_attempts, r.created_at, r.id
+    SELECT revs.id FROM git.pull_revisions AS revs
+    WHERE revs.org_id = $1 AND revs.repository_id = $2 AND revs.is_pending AND revs.settle_attempts < $3::int
+      AND (revs.settle_claimed_at IS NULL OR revs.settle_claimed_at < $4::timestamptz)
+    ORDER BY revs.settle_attempts, revs.created_at, revs.id
     LIMIT $5::int
-    FOR UPDATE OF r SKIP LOCKED
+    FOR UPDATE SKIP LOCKED
 ), claimed AS (
     UPDATE git.pull_revisions AS c SET settle_attempts = c.settle_attempts + 1, settle_claimed_at = $6
     FROM picked

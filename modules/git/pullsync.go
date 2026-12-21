@@ -271,18 +271,8 @@ func (h *Hosting) writeRead(ctx context.Context, u *work.Unit, repository uuid.U
 	if err != nil {
 		return err
 	}
-	if len(freed) > 0 {
-		if err := q.ReleasePullRevisions(ctx, gitdb.ReleasePullRevisionsParams{OrgID: org, Ids: freed}); err != nil {
-			return err
-		}
-	}
-	if len(returned) > 0 {
-		if err := q.RefundPullRevisions(ctx, gitdb.RefundPullRevisionsParams{OrgID: org, Ids: returned}); err != nil {
-			return err
-		}
-		if err := u.Record(ctx, entry.Entry{Kind: KindPullLeft, Target: target(repository), Facts: map[string]any{"revisions": int64(len(returned))}}); err != nil {
-			return err
-		}
+	if err = giveBack(ctx, u, repository, freed, returned); err != nil {
+		return err
 	}
 	left, err := q.CountPendingPullRevisions(ctx, gitdb.CountPendingPullRevisionsParams{OrgID: org, RepositoryID: repository, MaxAttempts: settleAttempts})
 	if err != nil || left == 0 {
@@ -293,6 +283,24 @@ func (h *Hosting) writeRead(ctx context.Context, u *work.Unit, repository uuid.U
 		wait = settleBackoff
 	}
 	return h.enqueueSettle(ctx, u, repository, wait)
+}
+
+// giveBack frees the revisions that could not be read (their attempt is kept) and gives back the attempt of those that were not reached, and
+// says so in an entry.
+func giveBack(ctx context.Context, u *work.Unit, repository uuid.UUID, freed, returned []uuid.UUID) error {
+	q, org := gitdb.New(u.Tx()), u.Organization()
+	if len(freed) > 0 {
+		if err := q.ReleasePullRevisions(ctx, gitdb.ReleasePullRevisionsParams{OrgID: org, Ids: freed}); err != nil {
+			return err
+		}
+	}
+	if len(returned) == 0 {
+		return nil
+	}
+	if err := q.RefundPullRevisions(ctx, gitdb.RefundPullRevisionsParams{OrgID: org, Ids: returned}); err != nil {
+		return err
+	}
+	return u.Record(ctx, entry.Entry{Kind: KindPullLeft, Target: target(repository), Facts: map[string]any{"revisions": int64(len(returned))}})
 }
 
 // writeResults settles what was read, one revision at a time, and says which revisions are to be freed (could not be read) and which are to

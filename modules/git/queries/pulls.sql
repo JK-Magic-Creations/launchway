@@ -153,12 +153,12 @@ JOIN unnest(@sides::text[]) WITH ORDINALITY AS f(side, n) ON f.n = a.n;
 -- and only the revisions are locked while the statement runs. Each comes with the head of the revision before it, which the push moved the
 -- branch from as far as the pull request knows.
 WITH picked AS (
-    SELECT r.id FROM git.pull_revisions r
-    WHERE r.org_id = @org_id AND r.repository_id = @repository_id AND r.is_pending AND r.settle_attempts < @max_attempts::int
-      AND (r.settle_claimed_at IS NULL OR r.settle_claimed_at < @lease_before::timestamptz)
-    ORDER BY r.settle_attempts, r.created_at, r.id
+    SELECT revs.id FROM git.pull_revisions AS revs
+    WHERE revs.org_id = @org_id AND revs.repository_id = @repository_id AND revs.is_pending AND revs.settle_attempts < @max_attempts::int
+      AND (revs.settle_claimed_at IS NULL OR revs.settle_claimed_at < @lease_before::timestamptz)
+    ORDER BY revs.settle_attempts, revs.created_at, revs.id
     LIMIT @page_size::int
-    FOR UPDATE OF r SKIP LOCKED
+    FOR UPDATE SKIP LOCKED
 ), claimed AS (
     UPDATE git.pull_revisions AS c SET settle_attempts = c.settle_attempts + 1, settle_claimed_at = @now
     FROM picked
