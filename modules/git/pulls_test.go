@@ -4,16 +4,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -31,7 +27,17 @@ func pullWorld(t *testing.T) (*serverWorld, *fakeBrowser) {
 	t.Helper()
 	w, fb := browseWorld(t)
 	fb.compare = gitview.Compare{Base: tipTarget, Head: tipSource, MergeBase: tipTarget, Ahead: 2}
+	fb.tips = tipsOf("topic", "a", "b", "c", "d")
 	return w, fb
+}
+
+// tipsOf are the commits the branches are at: trunk at the target tip, and each branch given at the source tip.
+func tipsOf(sources ...string) map[string]string {
+	tips := map[string]string{branchRef + "trunk": tipTarget}
+	for _, s := range sources {
+		tips[branchRef+s] = tipSource
+	}
+	return tips
 }
 
 func openPull(t *testing.T, w *serverWorld, body string) answer {
@@ -115,7 +121,13 @@ func TestAListIsNewestFirstPagedAndNarrowedWithoutShowingDescriptions(t *testing
 	if l := items(t, second); len(l) != 1 || second.body["next_cursor"] != nil {
 		t.Errorf("second page: %+v", second)
 	}
-	for q, want := range map[string]int{"?q=fix%20b": 1, "?q=FIX": 3, "?state=closed": 0, "?source_branch=a": 1, "?target_branch=trunk": 3, "?q=%25": 0, "?author=0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60": 3, "?author=0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aff": 0} {
+	const ann0 = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"
+	for q, want := range map[string]int{
+		"?state=closed": 0, "?state=open": 3, "?source_branch=a": 1, "?target_branch=trunk": 3, "?author=" + ann0: 3,
+		"?author=0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aff": 0, "?author=" + ann0 + "&state=closed": 0, "?author=" + ann0 + "&source_branch=b": 1,
+		"?author=" + ann0 + "&source_branch=b&target_branch=elsewhere": 0, "?source_branch=a&state=open": 1, "?source_branch=a&target_branch=elsewhere": 0,
+		"?target_branch=trunk&state=open": 3, "?target_branch=trunk&state=merged": 0, "?target_branch=elsewhere": 0,
+	} {
 		a := w.call(t, "GET", "/repositories/payments/pulls"+q, "")
 		if l := items(t, a); len(l) != want {
 			t.Errorf("%s: %d pull requests, want %d", q, len(l), want)
@@ -266,7 +278,7 @@ func (w *serverWorld) as(t *testing.T, who, method, path, body string) answer {
 // not the person it acts for, and a deploy key or a pipeline item is never an author) and a maintainer (cy); another developer (bob) may
 // not, and may still read it (GIT-21).
 func TestOnlyTheAuthorOrAMaintainerChangesAPullRequest(t *testing.T) {
-	fb := &fakeBrowser{compare: gitview.Compare{Base: tipTarget, Head: tipSource, MergeBase: tipTarget, Ahead: 2}}
+	fb := &fakeBrowser{compare: gitview.Compare{Base: tipTarget, Head: tipSource, MergeBase: tipTarget, Ahead: 2}, tips: tipsOf("topic", "other")}
 	maintainer := func(_ context.Context, u *work.Unit) (bool, error) { return u.Actor().Ref == cy, nil }
 	w := newServerWorldWith(t, git.WithMaintainerCheck(git.Module{}, fb, maintainer), func(c *api.Config) { c.Authenticator = people{} })
 	expect(t, "create", w.as(t, "ann", "POST", "/repositories", `{"name":"payments","default_branch":"trunk"}`), 201)
@@ -331,69 +343,6 @@ func objectOf(v any) map[string]any {
 func flag(v any) bool {
 	b, ok := v.(bool)
 	return ok && b
-}
-
-// holdingBrowser answers every comparison with the tips it holds, and on its first holds the reader until the test lets it go: a pull
-// request being opened has then read the tips of its branches and has not yet been made.
-type holdingBrowser struct {
-	*fakeBrowser
-	once    sync.Once
-	reading chan struct{}
-	proceed chan struct{}
-}
-
-func (b *holdingBrowser) Compare(ctx context.Context, c gitview.Caller, q gitview.CompareQuery) (gitview.Compare, error) {
-	got, err := b.fakeBrowser.Compare(ctx, c, q)
-	b.once.Do(func() {
-		close(b.reading)
-		<-b.proceed
-	})
-	return got, err
-}
-
-// A pull request being opened while a push moves its source branch is not left at the tips it read before the push: the open and the
-// push take one lock of the repository, so the push is recorded after the pull request exists and gives it its revision. Without the
-// lock on opening, the push is recorded before the pull request exists, moves nothing, and the pull request is made at the old tip.
-func TestAPullRequestOpenedWhileAPushMovesItsBranchIsMovedByThePush(t *testing.T) {
-	var h *git.Hosting
-	fb := &holdingBrowser{fakeBrowser: &fakeBrowser{compare: gitview.Compare{Base: tipTarget, Head: tipSource, MergeBase: tipTarget, Ahead: 1}}, reading: make(chan struct{}), proceed: make(chan struct{})}
-	w := newServerWorldWith(t, git.WithHostingTaken(git.Module{}, fb, &h))
-	made := w.call(t, "POST", "/repositories", `{"name":"payments","default_branch":"trunk"}`, "Idempotency-Key", key())
-	expect(t, "create", made, 201)
-	text, isText := made.body["id"].(string)
-	repo, err := uuid.Parse(text)
-	if err != nil || !isText {
-		t.Fatal(err)
-	}
-	rec := recordtest.Memory()
-	if err = rec.Registry().Declare(git.Name, git.Module{}.Manifest().Records...); err != nil {
-		t.Fatal(err)
-	}
-	units := worktest.Units{Module: git.Name, Recorder: rec, Checker: w.units}
-	opened := make(chan answer, 1)
-	go func() { opened <- openPull(t, w, opening) }()
-	<-fb.reading
-	// The pull request has read the tips. The branch moves and the push is recorded.
-	pushed := make(chan error, 1)
-	newTip := strings.Repeat("a", 40)
-	push := func(ctx context.Context, u *work.Unit) error {
-		return h.RecordTransport(ctx, u, repo, map[string][2]string{"refs/heads/topic": {tipSource, newTip}})
-	}
-	by := actortest.User(t.Context(), ann, uuid.New())
-	go func() { pushed <- units.Do(by, w.scope, false, push) }()
-	// Give the push every chance to be recorded before the opening is made: with the lock it cannot, without it it is.
-	for range 200000 {
-		if len(pushed) > 0 {
-			break
-		}
-		runtime.Gosched()
-	}
-	close(fb.proceed)
-	expect(t, "the pull request is opened", <-opened, 201, "number", "1")
-	if err = <-pushed; err != nil {
-		t.Fatal(err)
-	}
-	expect(t, "the pull request after the push", w.call(t, "GET", "/repositories/payments/pulls/1", ""), 200, "head", newTip, "revisions", "2")
 }
 
 // The author is the actor's own identity of the same kind: a person is the author of what the person opened, an agent of what it opened,

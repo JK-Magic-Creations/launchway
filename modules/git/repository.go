@@ -484,16 +484,46 @@ func (h *Hosting) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version
 	if confirm != row.Name {
 		return ErrConfirm
 	}
+	erased, err := h.erasePulls(ctx, q, org, id)
+	if err != nil {
+		return err
+	}
 	if _, err = q.PurgeRepository(ctx, gitdb.PurgeRepositoryParams{OrgID: org, ID: id}); err != nil {
 		return err
 	}
 	if err = h.purgeDisk(ctx, u, q, row); err != nil {
 		return err
 	}
-	if err = u.Record(ctx, entry.Entry{Kind: KindPurged, Target: target(id), Facts: map[string]any{"name": row.Name}}); err != nil {
+	if err = u.Record(ctx, entry.Entry{Kind: KindPurged, Target: target(id), Facts: map[string]any{"name": row.Name, "pulls": erased}}); err != nil {
 		return err
 	}
 	return h.sendRemoved(ctx, u, id)
+}
+
+// erasePulls removes the pull requests of a repository a batch at a time, the revisions before the pull requests, and says how many pull
+// requests it removed, so that the row of the repository never takes thousands of rows with it in one cascade (the erasure of an
+// Organization does the same, for all its repositories).
+func (h *Hosting) erasePulls(ctx context.Context, q *gitdb.Queries, org, repository uuid.UUID) (int64, error) {
+	batch := int64(h.cfg.EraseBatch)
+	for {
+		n, err := q.ErasePullRevisionsOfRepository(ctx, gitdb.ErasePullRevisionsOfRepositoryParams{OrgID: org, RepositoryID: repository, Batch: int32(batch)})
+		if err != nil {
+			return 0, err
+		}
+		if n < batch {
+			break
+		}
+	}
+	var erased int64
+	for {
+		n, err := q.ErasePullRequestsOfRepository(ctx, gitdb.ErasePullRequestsOfRepositoryParams{OrgID: org, RepositoryID: repository, Batch: int32(batch)})
+		if err != nil {
+			return 0, err
+		}
+		if erased += n; n < batch {
+			return erased, nil
+		}
+	}
 }
 
 // List reads a page of the live repositories of the unit's Organization in the order of their names (in lower case, byte by

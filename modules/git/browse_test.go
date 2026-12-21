@@ -39,6 +39,8 @@ type fakeBrowser struct {
 	lastBl  gitview.BlameQuery
 	lastRev string
 	lastPth string
+	// tips, when set, are the commits the branches are at, by full ref name: the first commit of a log of a ref that is not in it is not found.
+	tips map[string]string
 }
 
 func (f *fakeBrowser) note(name string, c gitview.Caller) {
@@ -57,8 +59,26 @@ func (f *fakeBrowser) Refs(_ context.Context, c gitview.Caller, q gitview.RefQue
 func (f *fakeBrowser) Commits(_ context.Context, c gitview.Caller, q gitview.CommitQuery) (gitview.CommitPage, error) {
 	f.note("commits", c)
 	f.lastLog = q
+	if f.tips != nil {
+		f.mu.Lock()
+		tip, ok := f.tips[q.Rev]
+		f.mu.Unlock()
+		if !ok {
+			return gitview.CommitPage{}, gitview.Missing("there is no branch, tag or commit %q", q.Rev)
+		}
+		return gitview.CommitPage{Tip: tip, Items: []gitview.CommitEntry{{CommitSummary: summary(tip)}}}, f.err
+	}
 	return f.commits, f.err
 }
+
+// setTip moves a branch of the fake's repository.
+func (f *fakeBrowser) setTip(branch, commit string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tips[branchRef+branch] = commit
+}
+
+const branchRef = "refs/heads/"
 
 func (f *fakeBrowser) Commit(_ context.Context, c gitview.Caller, rev string) (gitview.Commit, error) {
 	f.note("commit", c)

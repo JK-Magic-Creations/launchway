@@ -13,6 +13,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/pulls"
 )
 
 // GiveUp is what a disk job does on its last attempt, for the tests of what it leaves.
@@ -35,9 +36,14 @@ func (h *Hosting) Reconcile(ctx context.Context, ref work.Ref, payload []byte) (
 	return h.reconcile(ctx, ref, payload)
 }
 
-// SettlePulls is the handler of the job that reads the facts of the revisions that pushes recorded.
+// SettlePulls is the handler of the job that takes the revisions that pushes recorded to be read, and ReadPulls the one that reads them,
+// for the Organization given, which returns the short unit that writes what it read.
 func (h *Hosting) SettlePulls(ctx context.Context, u *work.Unit, payload []byte) error {
 	return h.settlePulls(ctx, u, payload)
+}
+
+func (h *Hosting) ReadPulls(ctx context.Context, org uuid.UUID, payload []byte) (jobs.Record, error) {
+	return h.readPullsFor(ctx, org, payload)
 }
 
 // LockPullRepository is the lock a unit takes before it opens a pull request on a repository, which a recorded push takes too.
@@ -174,4 +180,14 @@ func WithHostingTaken(m Module, b Browser, got **Hosting) module.Module {
 // PullAuthoredBy says whether an actor is the author a pull request records.
 func PullAuthoredBy(by entry.Actor, kind string, principal uuid.UUID) bool {
 	return isAuthor(by, gitdb.GitPullRequest{AuthorActorKind: kind, AuthorPrincipal: principal})
+}
+
+// ReviseOnReopen is what a reopening does when the branches of the pull request moved while it was closed.
+func (h *Hosting) ReviseOnReopen(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, head, base string) (gitdb.GitPullRequest, error) {
+	return h.reviseOnReopen(ctx, u, row, head, base)
+}
+
+// MovePull is the move of a locked pull request through the state machine.
+func MovePull(ctx context.Context, u *work.Unit, by uuid.UUID, row gitdb.GitPullRequest, ev pulls.Event) (gitdb.GitPullRequest, error) {
+	return moveState(ctx, u, by, row, ev)
 }

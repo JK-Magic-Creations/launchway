@@ -71,7 +71,7 @@ func kinds() []entry.Spec {
 		{Kind: KindTrashed, Explain: "A repository was moved to the trash.", Fields: []entry.Field{name}},
 		{Kind: KindRestored, Explain: "A repository was restored from the trash, under the name given.",
 			Fields: []entry.Field{name, from(nameBound)}},
-		{Kind: KindPurged, Explain: "A repository of the trash was removed for good.", Fields: []entry.Field{name}},
+		{Kind: KindPurged, Explain: "A repository of the trash was removed for good, with its pull requests: how many.", Fields: []entry.Field{name, {Name: "pulls", Type: entry.FieldInt}}},
 		{Kind: KindOldNameReleased, Explain: "An old name of a repository was released: it leads nowhere and is free to take.",
 			Fields: []entry.Field{name}},
 		{Kind: KindOldNameExpired, Explain: "An old name of a repository ended after the days set, when another repository took it.",

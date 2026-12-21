@@ -78,6 +78,7 @@ func (q *Queries) Save(ctx context.Context, arg Params) (Row, error)  { return R
 func (q *Queries) Rows(ctx context.Context, status Status) ([]Row, error) { return nil, nil }
 func (q *Queries) Count(ctx context.Context) (int64, error)            { return 0, nil }
 func (q *Queries) Drop(ctx context.Context, name string) error         { return nil }
+func (q *Queries) Has(ctx context.Context, name string) (bool, error)  { return false, nil }
 func (q *Queries) Weird(ctx context.Context, c chan int) (Row, error)  { return Row{}, nil }
 func (q *Queries) Short(ctx context.Context, n int16) error            { return nil }
 func (q *Queries) WithTx(tx int) *Queries                              { return q }
@@ -98,7 +99,7 @@ func TestTheTableCallsEveryQueryAndOnlyTheQueries(t *testing.T) {
 	}
 	text := string(out)
 	for _, want := range []string{
-		`Names: []string{"Count", "Drop", "Rows", "Save", "Short", "Weird"}`, `{Name: "Save", Run: runSave}`, `{Name: "Rows", Run: runRows}`, `{Name: "Count", Run: runCount}`, `{Name: "Drop", Run: runDrop}`,
+		`Names: []string{"Count", "Drop", "Has", "Rows", "Save", "Short", "Weird"}`, "_, err := qr.Has(ctx, a1)", `{Name: "Save", Run: runSave}`, `{Name: "Rows", Run: runRows}`, `{Name: "Count", Run: runCount}`, `{Name: "Drop", Run: runDrop}`,
 		`{Name: "Weird", Run: runWeird, Unsupported: []string{"chan int"}}`, `{Name: "Short", Run: runShort, Unsupported: []string{"int16"}}`,
 		"a1 := q.Status(v.Text())", "out.Number, out.HasNumber = r0, true", "out.Err = qr.Drop(ctx, a1)",
 		"call.Each(&out.Returned, r0, collectqRow)", "call.Deref(dst, v.Maybe, collectqInner)", "call.Bytes(dst, v.Raw)",

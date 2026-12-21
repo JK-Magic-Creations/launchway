@@ -182,6 +182,9 @@ func (h *Hosting) settlePulls(ctx context.Context, u *work.Unit, raw []byte) err
 		}
 		return h.enqueueSettle(ctx, u, repository, settleLease)
 	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindPullTaken, Target: target(repository), Facts: map[string]any{"revisions": int64(len(rows))}}); err != nil {
+		return err
+	}
 	task := readTask{Repository: repository.String(), Revisions: make([]readItem, 0, len(rows))}
 	for _, r := range rows {
 		task.Revisions = append(task.Revisions, readItem{
@@ -299,6 +302,9 @@ func (h *Hosting) writeRead(ctx context.Context, u *work.Unit, repository uuid.U
 	}
 	if len(returned) > 0 {
 		if err := q.RefundPullRevisions(ctx, gitdb.RefundPullRevisionsParams{OrgID: org, Ids: returned}); err != nil {
+			return err
+		}
+		if err := u.Record(ctx, entry.Entry{Kind: KindPullLeft, Target: target(repository), Facts: map[string]any{"revisions": int64(len(returned))}}); err != nil {
 			return err
 		}
 	}

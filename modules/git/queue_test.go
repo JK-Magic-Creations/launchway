@@ -2,6 +2,7 @@ package git_test
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 	"testing"
 
@@ -36,6 +37,34 @@ func (q *fakeQueue) kinds() []string {
 	out := make([]string, 0, len(q.jobs))
 	for _, j := range q.jobs {
 		out = append(out, j.Kind)
+	}
+	return out
+}
+
+// rawPayloads are the payloads of the jobs of a kind that were queued, in order, as JSON.
+func (q *fakeQueue) rawPayloads(kind string) [][]byte {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	var out [][]byte
+	for _, j := range q.jobs {
+		if j.Kind != kind {
+			continue
+		}
+		raw, err := json.Marshal(j.Payload)
+		if err != nil {
+			return nil
+		}
+		out = append(out, raw)
+	}
+	return out
+}
+
+// payloads is rawPayloads for a test that stops when a payload cannot be written.
+func (q *fakeQueue) payloads(t *testing.T, kind string) [][]byte {
+	t.Helper()
+	out := q.rawPayloads(kind)
+	if want := countKind(q.kinds(), kind); len(out) != want {
+		t.Fatalf("%d of %d payloads of %s could be written", len(out), want, kind)
 	}
 	return out
 }

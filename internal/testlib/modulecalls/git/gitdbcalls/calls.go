@@ -860,7 +860,7 @@ func runPullNamesBranch(ctx context.Context, qr *gitdb.Queries, v call.Values, t
 	a1 := makegitdbPullNamesBranchParams(v)
 	call.Tune(tune, "PullNamesBranch", &a1)
 	collectgitdbPullNamesBranchParams(&out.Given, a1)
-	r0, err := qr.PullNamesBranch(ctx, a1)
+	_, err := qr.PullNamesBranch(ctx, a1)
 	out.Err = err
 	return out
 }

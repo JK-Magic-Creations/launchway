@@ -220,8 +220,20 @@ func (w *writer) query(m *types.Func) (body string, unsupported []string, err er
 	}
 	n := sig.Results().Len()
 	results := make([]string, 0, n)
+	var uses []string
 	for i := range n - 1 {
-		results = append(results, fmt.Sprintf("r%d", i))
+		r := sig.Results().At(i).Type()
+		name := fmt.Sprintf("r%d", i)
+		switch stmt := w.collect("&out.Returned", name, r); {
+		case n == 2 && isInteger(r):
+			uses = append(uses, fmt.Sprintf("out.Number, out.HasNumber = %s, true", asInt64(name, r)))
+		case stmt != "":
+			uses = append(uses, stmt)
+		default:
+			// A result the table has nothing to read in (a flag, a count of a kind it does not take) is not named, so it is not unused.
+			name = "_"
+		}
+		results = append(results, name)
 	}
 	results = append(results, "err")
 	callText := fmt.Sprintf("qr.%s(%s)", m.Name(), strings.Join(append([]string{"ctx"}, args...), ", "))
@@ -229,15 +241,8 @@ func (w *writer) query(m *types.Func) (body string, unsupported []string, err er
 		fmt.Fprintf(&b, "\tout.Err = %s\n", callText)
 	} else {
 		fmt.Fprintf(&b, "\t%s := %s\n\tout.Err = err\n", strings.Join(results, ", "), callText)
-		for i := range n - 1 {
-			r := sig.Results().At(i).Type()
-			if n == 2 && isInteger(r) {
-				fmt.Fprintf(&b, "\tout.Number, out.HasNumber = %s, true\n", asInt64(fmt.Sprintf("r%d", i), r))
-				continue
-			}
-			if stmt := w.collect("&out.Returned", fmt.Sprintf("r%d", i), r); stmt != "" {
-				fmt.Fprintf(&b, "\t%s\n", stmt)
-			}
+		for _, use := range uses {
+			fmt.Fprintf(&b, "\t%s\n", use)
 		}
 	}
 	b.WriteString("\treturn out\n}\n")

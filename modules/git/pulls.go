@@ -43,6 +43,8 @@ const (
 	KindPullRevised  entry.Kind = "git.pull_revised"
 	KindPullsMoved   entry.Kind = "git.pulls_moved"
 	KindPullUnread   entry.Kind = "git.pull_revision_unread"
+	KindPullTaken    entry.Kind = "git.pull_revisions_taken"
+	KindPullLeft     entry.Kind = "git.pull_revisions_left"
 )
 
 func pullKinds() []entry.Spec {
@@ -65,6 +67,12 @@ func pullKinds() []entry.Spec {
 		}},
 		{Kind: KindPullUnread, Explain: "The history of the repository could not be read for the facts of a revision a push gave a pull request: it stays pending and is tried again.", Fields: []entry.Field{
 			number, {Name: "seq", Type: entry.FieldInt}, {Name: "attempts", Type: entry.FieldInt},
+		}},
+		{Kind: KindPullTaken, Explain: "A job took revisions that pushes gave the pull requests of a repository, to read their history: how many.", Fields: []entry.Field{
+			{Name: "revisions", Type: entry.FieldInt},
+		}},
+		{Kind: KindPullLeft, Explain: "A job ran out of the time it may spend on Git before it reached some of the revisions it took: how many; they stay pending and are read by the next job.", Fields: []entry.Field{
+			{Name: "revisions", Type: entry.FieldInt},
 		}},
 		{Kind: KindPullRevised, Explain: "The facts of a revision a push gave a pull request were read: the commits it was at and whether the push rewrote history; or that its commits are no longer in the repository, so that it cannot be read.", Fields: []entry.Field{
 			number, {Name: "seq", Type: entry.FieldInt}, {Name: "head", Type: entry.FieldString, Max: 64}, {Name: "base", Type: entry.FieldString, Max: 64},

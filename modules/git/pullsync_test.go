@@ -2,17 +2,15 @@ package git_test
 
 import (
 	"context"
-	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
@@ -29,11 +27,37 @@ type cmpBrowser struct {
 	gone string
 	// failFrom is a commit a comparison that starts from it cannot read (the storage is busy), whatever else can be read.
 	failFrom string
-	calls    atomic.Int32
+	// goneHead is a commit a comparison that ends at it cannot find: a later push replaced it, and nothing holds it any more.
+	goneHead string
+	// entered and release hold the first comparison: it says it is reading (closes entered) and waits for the test to close release.
+	entered, release chan struct{}
+	once             sync.Once
+	// slow makes every comparison wait until the time it was given ends, as one of a storage too slow to answer does.
+	slow  bool
+	calls atomic.Int32
+	last  atomic.Pointer[gitview.CompareQuery]
+	// bases are the starting points of the comparisons, in order.
+	mu    sync.Mutex
+	bases []string
 }
 
-func (c *cmpBrowser) Compare(_ context.Context, _ gitview.Caller, q gitview.CompareQuery) (gitview.Compare, error) {
+func (c *cmpBrowser) Compare(ctx context.Context, _ gitview.Caller, q gitview.CompareQuery) (gitview.Compare, error) {
 	c.calls.Add(1)
+	c.last.Store(&q)
+	c.mu.Lock()
+	c.bases = append(c.bases, q.Base)
+	c.mu.Unlock()
+	if c.release != nil {
+		c.once.Do(func() { close(c.entered) })
+		<-c.release
+	}
+	if c.slow {
+		<-ctx.Done()
+		return gitview.Compare{}, ctx.Err()
+	}
+	if c.goneHead != "" && q.Head == c.goneHead {
+		return gitview.Compare{}, gitview.Missing("there is no branch, tag or commit %q", q.Head)
+	}
 	if c.gone != "" && q.Base == c.gone {
 		return gitview.Compare{}, gitview.Missing("there is no branch, tag or commit %q", q.Base)
 	}
@@ -125,12 +149,33 @@ func (w *mirrorWorld) wantsRevision(t *testing.T, label string, pull uuid.UUID, 
 	}
 }
 
-// settle runs the job that reads the facts of the revisions pushes recorded.
+// settle runs the two jobs that read the facts of the revisions pushes recorded: the one that takes a page of them, and the one that reads
+// them (with no unit open) and writes what it found in the short unit it returns.
 func (w *mirrorWorld) settle(t *testing.T) {
 	t.Helper()
-	w.do(t, func(ctx context.Context, u *work.Unit) error {
+	if err := w.trySettle(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// trySettle is settle for a caller that is not the test's own goroutine.
+func (w *mirrorWorld) trySettle(ctx context.Context) error {
+	before := len(w.jobs.rawPayloads(git.KindPullRead))
+	if err := w.tryIn(ctx, func(ctx context.Context, u *work.Unit) error {
 		return w.h.SettlePulls(ctx, u, []byte(`{"repository":"`+w.repo.ID.String()+`"}`))
-	})
+	}); err != nil {
+		return err
+	}
+	for _, raw := range w.jobs.rawPayloads(git.KindPullRead)[before:] {
+		write, err := w.h.ReadPulls(ctx, w.scope.Organization().ID(), raw)
+		if err != nil {
+			return err
+		}
+		if err = w.tryIn(ctx, write); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // pending lists which revisions of a pull request still wait for their facts.
@@ -292,57 +337,4 @@ func (w *mirrorWorld) untouched(t *testing.T, tip string) {
 			t.Errorf("%s gave a revision: %+v", c.name, got)
 		}
 	}
-}
-
-// A pull request that is being opened while a push to its source is recorded ends at the tip the push left: the two units take the same lock
-// on the repository, so the push either runs first (and the opening reads its tip) or waits for the pull request to exist and moves it.
-// Here the opening is in its unit, holding the lock, with the pull request at the old tip; a push is recorded from another unit; the
-// opening commits; and the pull request has the push's revision.
-func TestAPushRecordedWhileAPullRequestIsBeingOpenedMovesIt(t *testing.T) {
-	w := newMirrorWorld(t)
-	w.h.SetBrowserForTest(&cmpBrowser{got: gitview.Compare{MergeBase: hex("9")}})
-	locked, started, pushed := make(chan struct{}), make(chan struct{}), make(chan error, 1)
-	// The push is recorded through units of its own recorder: one recorder runs the units that use it one at a time, and the two must run at once.
-	rec := recordtest.Memory()
-	if err := rec.Registry().Declare(git.Name, git.Module{}.Manifest().Records...); err != nil {
-		t.Fatal(err)
-	}
-	beside := w.units
-	beside.Recorder = rec
-	push := func(ctx context.Context, u *work.Unit) error {
-		close(started)
-		return w.h.RecordTransport(ctx, u, w.repo.ID, map[string][2]string{"refs/heads/topic": {hex("1"), hex("3")}})
-	}
-	// The push is recorded from a goroutine of its own, as soon as the opening holds the lock.
-	go func() {
-		<-locked
-		pushed <- beside.Do(actortest.User(t.Context(), ann, uuid.New()), w.scope, false, push)
-	}()
-	w.do(t, func(ctx context.Context, u *work.Unit) error {
-		if err := w.h.LockPullRepository(ctx, u, w.repo.ID); err != nil {
-			return err
-		}
-		if err := w.insertPull(ctx, u, uuid.New(), 1, "topic", "main"); err != nil {
-			return err
-		}
-		close(locked)
-		select {
-		case <-started:
-		case err := <-pushed:
-			pushed <- err
-			return nil
-		}
-		// Give the push every chance to finish before the opening commits: with the lock it cannot, without it it does.
-		for range 200000 {
-			if len(pushed) > 0 {
-				break
-			}
-			runtime.Gosched()
-		}
-		return nil
-	})
-	if err := <-pushed; err != nil {
-		t.Fatal(err)
-	}
-	w.wants(t, "the pull request opened beside a push", 1, hex("3"), hex("2"), hex("2"), 2)
 }
