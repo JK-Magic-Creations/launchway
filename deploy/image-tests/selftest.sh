@@ -8,7 +8,7 @@
 #   deploy/image-tests/selftest.sh -s SERVER_IMAGE -g GIT_IMAGE [-p POSTGRES_IMAGE]
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-server_image= git_image= pg=
+server_image='' git_image='' pg=''
 while getopts s:g:p: opt; do
 	case $opt in
 	s) server_image=$OPTARG ;;
@@ -19,7 +19,7 @@ while getopts s:g:p: opt; do
 done
 [ -n "$server_image" ] && [ -n "$git_image" ] || { echo "selftest.sh: -s and -g are required" >&2; exit 2; }
 work=$(mktemp -d "${TMPDIR:-$HOME/.cache}/image-selftest.XXXXXX")
-tag=smoke-selftest-$(basename "$work" | tr -c 'a-z0-9\n' '-' | tr 'A-Z' 'a-z')
+tag=smoke-selftest-$(basename "$work" | tr -c 'a-z0-9\n' '-' | tr '[:upper:]' '[:lower:]')
 cleanup() {
 	podman rmi -f "$tag-server-headers" "$tag-git-headers" "$tag-server-web" "$tag-git-web" >/dev/null 2>&1
 	rm -rf "$work"
@@ -61,4 +61,5 @@ else
 	tail -8 "$work/good.log" >&2
 	status=1
 fi
-exit "$status"
+# The script ends on this test, so its status is 0 when nothing failed and 1 otherwise (status is only ever 0 or 1).
+[ "$status" = 0 ]

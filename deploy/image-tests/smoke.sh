@@ -14,7 +14,7 @@
 # test could not be set up (a missing tool or image).
 set -u
 
-server_image= git_image= pg_image=docker.io/library/postgres:17.12-alpine keep=0
+server_image='' git_image='' pg_image=docker.io/library/postgres:17.12-alpine keep=0
 while getopts s:g:p:k opt; do
 	case $opt in
 	s) server_image=$OPTARG ;;
@@ -40,7 +40,7 @@ case $uid in '' | *[!0-9]*) echo "smoke.sh: the server image does not name a num
 [ -n "$gid" ] && [ "$gid" != "$user" ] || gid=$uid
 
 work=$(mktemp -d "${TMPDIR:-$HOME/.cache}/image-smoke.XXXXXX")
-suffix=$(basename "$work" | tr -c 'a-z0-9\n' '-' | tr 'A-Z' 'a-z')
+suffix=$(basename "$work" | tr -c 'a-z0-9\n' '-' | tr '[:upper:]' '[:lower:]')
 names="smoke-pg-$suffix smoke-server-$suffix smoke-git-$suffix"
 failed=0
 
@@ -167,7 +167,10 @@ g() { dir=$1; shift; (cd "$dir" && HOME="$work/client" GIT_CONFIG_GLOBAL=/dev/nu
 	-c "http.extraHeader=Authorization: Bearer $token" -c "http.extraHeader=X-Forwarded-Proto: https" "$@"); }
 remote="http://127.0.0.1:$gitport/$orgslug/scratch.git"
 mkdir -p "$work/a" "$work/b"
-g "$work/a" init -q . && echo smoke >"$work/a/README" && g "$work/a" add README && g "$work/a" commit -q -m first || { fail "the scratch working copy"; exit 1; }
+if ! { g "$work/a" init -q . && echo smoke >"$work/a/README" && g "$work/a" add README && g "$work/a" commit -q -m first; }; then
+	fail "the scratch working copy"
+	exit 1
+fi
 # The directory of a new repository is made by a job a moment after the record, so the first answer may be "not found".
 n=0
 until g "$work/a" push -q "$remote" main >"$work/push.log" 2>&1; do
@@ -178,5 +181,5 @@ done
 ok "a push over the transport"
 if g "$work/b" clone -q "$remote" clone >"$work/clone.log" 2>&1 && [ "$(cat "$work/b/clone/README")" = smoke ]; then ok "a clone sees the push"; else cat "$work/clone.log" >&2; fail "the clone"; exit 1; fi
 
+# The script ends on this test, so its status is 0 when nothing failed and 1 otherwise (failed is only ever 0 or 1).
 [ "$failed" = 0 ] && echo "image smoke test passed"
-exit "$failed"
