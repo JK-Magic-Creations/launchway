@@ -73,8 +73,22 @@ func problem(err error) error {
 		return api.NewError("not_found", "There is no such entry.")
 	case errors.Is(err, ErrTaken):
 		return api.NewError("already_exists", "An entry has that name already.")
-	case errors.Is(err, ErrLimit), errors.Is(err, ErrInvalid):
-		return api.NewError("unprocessable", err.Error())
+	case errors.Is(err, ErrLimit):
+		return api.NewError("unprocessable", "The Organization holds its limit of entries.")
+	case errors.Is(err, ErrOwnStore):
+		return api.NewError("unprocessable", "The platform's own store is not available yet; name a store of kind vault or kubernetes.")
+	case errors.Is(err, rules.ErrInvalidName):
+		return api.NewError("unprocessable", "A name is lower-case letters, digits, dots, hyphens and underscores, from 1 to 63 characters, and starts with a letter or digit.")
+	case errors.Is(err, rules.ErrInvalidUse):
+		return api.NewError("unprocessable", "The use is env, git or registry.")
+	case errors.Is(err, rules.ErrInvalidStore):
+		return api.NewError("unprocessable", "The store kind is vault or kubernetes, and a store name is lower-case letters, digits, hyphens and underscores.")
+	case errors.Is(err, rules.ErrInvalidKey):
+		return api.NewError("unprocessable", "A key has plain segments (none empty, . or ..) and no more than 200 characters.")
+	case errors.Is(err, rules.ErrInvalidField):
+		return api.NewError("unprocessable", "A field is at most 100 characters of letters, digits, dots, hyphens and underscores.")
+	case errors.Is(err, rules.ErrInvalidAbout), errors.Is(err, ErrInvalid):
+		return api.NewError("unprocessable", "A description is at most 500 characters and has no control character.")
 	}
 	return err
 }

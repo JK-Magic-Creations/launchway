@@ -325,7 +325,6 @@ components:
       type: object
       description: What an entry is changed to. The fields that are present change; the name never does.
       additionalProperties: false
-      minProperties: 1
       properties:
         use:
           type: string

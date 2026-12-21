@@ -17956,7 +17956,6 @@ components:
       description: What an entry is changed to. The fields that are present change; the name never does.
       type: object
       additionalProperties: false
-      minProperties: 1
       properties:
         description:
           description: What the entry is for; an empty text clears it.

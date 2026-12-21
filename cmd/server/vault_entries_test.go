@@ -1,3 +1,5 @@
+//go:build runtime
+
 package main
 
 import (
@@ -11,7 +13,7 @@ const vaultEntries = "/v1/organizations/acme/vault/entries"
 // An entry of the vault is made, read, listed, changed and removed through the real server; it names where a value is kept and there is no
 // way to send a value: a field the contract does not name is refused, and what was tried is in no table of the database. Another
 // Organization does not see the entry; a member without vault.admin cannot make one.
-func TestAnEntryOfTheVaultHoldsNoValueAndIsWalledPerOrganization(t *testing.T) {
+func TestRealVaultAnEntryOfTheVaultHoldsNoValueAndIsWalledPerOrganization(t *testing.T) {
 	f := startVaultProof(t)
 	const planted = "planted-entry-value-5b1e8c77-aa42"
 	body := `{"name":"deploy-token","use":"env","store_kind":"vault","store_name":"corp-vault","key":"apps/payments/deploy","field":"token","description":"Token the payments deploy step uses"}`
@@ -56,7 +58,7 @@ func TestAnEntryOfTheVaultHoldsNoValueAndIsWalledPerOrganization(t *testing.T) {
 		t.Errorf("change the entry: %d %s", status, text)
 	}
 
-	entries, search := databaseOf(t, f.setup.url)
+	entries, search := databaseOf(t, f.setup.url, f.scopes)
 	if got := entries("vault.entry_created"); len(got) != 1 || !strings.Contains(got[0], "deploy-token") {
 		t.Errorf("the entries of the making: %v", got)
 	}

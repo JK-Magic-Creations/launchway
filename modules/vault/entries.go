@@ -33,7 +33,7 @@ var (
 	// ErrInvalid is the class of a refusal of what was asked: the text names the rule and never repeats what was written.
 	ErrInvalid = errors.New("vault: the request is not valid")
 	// ErrOwnStore means the platform's own store is asked for before it exists.
-	ErrOwnStore = fmt.Errorf("%w: the platform's own store is not available yet; name a store of kind vault or kubernetes", ErrInvalid)
+	ErrOwnStore = errors.New("vault: the platform's own store is not available yet; name a store of kind vault or kubernetes")
 )
 
 // Entry is an entry of the vault as the module shows it: where a value is kept and what it is for, never a value.
@@ -91,14 +91,13 @@ func entryOf(row vaultdb.VaultEntry) Entry {
 		Field: row.Field, Description: row.Description, CreatedByKind: entry.ActorKind(row.CreatedByKind), CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
 }
 
-func invalid(err error) error {
-	return fmt.Errorf("%w: %s", ErrInvalid, strings.TrimPrefix(err.Error(), "vault: "))
-}
+// invalid joins the class of a refusal to the rule that was broken, so a caller can ask for either.
+func invalid(err error) error { return fmt.Errorf("%w: %w", ErrInvalid, err) }
 
 // checked holds an entry to the rules, and refuses the platform's own store, which does not exist yet.
 func checked(e rules.Entry) error {
 	if e.StoreKind == rules.StoreOwn {
-		return ErrOwnStore
+		return fmt.Errorf("%w: %w", ErrInvalid, ErrOwnStore)
 	}
 	if err := e.Validate(); err != nil {
 		return invalid(err)

@@ -208,3 +208,46 @@ func sum(id uuid.UUID) []byte {
 	s := sha256.Sum256(id[:])
 	return s[:]
 }
+
+// FactsOf returns the facts, as JSON text, of the entries of the topic in the ledgers of the Organizations, read as the owner.
+func FactsOf(t testing.TB, appURL string, orgs []uuid.UUID, topic string) []string {
+	t.Helper()
+	var out []string
+	for _, org := range orgs {
+		testlib.AsOwner(t, appURL, func(ctx context.Context, tx data.DBTX) error {
+			q := ledgerfixdb.New(tx)
+			if err := q.BindOrganization(ctx, org.String()); err != nil {
+				return err
+			}
+			facts, err := q.EntryFacts(ctx, topic)
+			out = append(out, facts...)
+			return err
+		})
+	}
+	return out
+}
+
+// TablesHolding returns the tables, as schema.table, of the database that hold the text in any row, seen as the owner bound to each
+// of the Organizations in turn: a search of the whole database for what must be nowhere in it.
+func TablesHolding(t testing.TB, appURL string, orgs []uuid.UUID, needle string) []string {
+	t.Helper()
+	seen := map[string]bool{}
+	var out []string
+	for _, org := range orgs {
+		testlib.AsOwner(t, appURL, func(ctx context.Context, tx data.DBTX) error {
+			q := ledgerfixdb.New(tx)
+			if err := q.BindOrganization(ctx, org.String()); err != nil {
+				return err
+			}
+			tables, err := q.TablesHoldingText(ctx, needle)
+			for _, name := range tables {
+				if !seen[name] {
+					seen[name] = true
+					out = append(out, name)
+				}
+			}
+			return err
+		})
+	}
+	return out
+}

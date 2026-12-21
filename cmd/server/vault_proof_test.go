@@ -1,3 +1,5 @@
+//go:build runtime
+
 package main
 
 import (
@@ -6,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,13 +16,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/ledgerfix"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/proc"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/flight"
@@ -290,7 +293,7 @@ func runProof(t *testing.T, c proofCase) proofRun {
 		out.given = append(out.given, strings.Join(s.Env, "\n"))
 	}
 	ex.mu.Unlock()
-	out.entries, out.database = databaseOf(t, f.setup.url)
+	out.entries, out.database = databaseOf(t, f.setup.url, f.scopes)
 	return out
 }
 
@@ -301,75 +304,22 @@ func cmpOr(a, b string) string {
 	return b
 }
 
-// databaseOf gives two reads of the server's database as the administrator, who is not held back by the wall: the facts of the entries of
-// a topic, and every column of every table that holds a needle, as text.
-func databaseOf(t *testing.T, appURL string) (entries func(string) []string, search func(string) []string) {
+// databaseOf gives two reads of the server's database as its owner, bound to each Organization in turn: the facts of the entries of a
+// topic, and the tables that hold a needle in any column of any row.
+func databaseOf(t *testing.T, appURL string, scopes map[string]tenancy.Scope) (entries func(string) []string, search func(string) []string) {
 	t.Helper()
-	u, err := url.Parse(appURL)
-	if err != nil {
-		t.Fatal(err)
+	var orgs []uuid.UUID
+	for _, scope := range scopes {
+		orgs = append(orgs, scope.Organization().ID())
 	}
-	admin, err := url.Parse(testlib.NeedPostgres(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	admin.Path = u.Path
-	conn, err := pgx.Connect(t.Context(), admin.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close(context.WithoutCancel(t.Context())) })
-	entries = func(topic string) []string {
-		rows, qerr := conn.Query(t.Context(), `SELECT facts::text FROM kernel.record_entries WHERE topic = $1 ORDER BY happened_at, id`, topic)
-		if qerr != nil {
-			t.Fatal(qerr)
-		}
-		defer rows.Close()
-		var out []string
-		for rows.Next() {
-			var s string
-			if err := rows.Scan(&s); err != nil {
-				t.Fatal(err)
-			}
-			out = append(out, s)
-		}
-		return out
-	}
-	search = func(needle string) []string {
-		rows, qerr := conn.Query(t.Context(), `SELECT table_schema || '.' || table_name FROM information_schema.tables
-			WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1`)
-		if qerr != nil {
-			t.Fatal(qerr)
-		}
-		var tables []string
-		for rows.Next() {
-			var s string
-			if err := rows.Scan(&s); err != nil {
-				t.Fatal(err)
-			}
-			tables = append(tables, s)
-		}
-		rows.Close()
-		var hits []string
-		for _, tbl := range tables {
-			schema, name, _ := strings.Cut(tbl, ".")
-			var n int
-			q := `SELECT count(*) FROM ` + pgx.Identifier{schema, name}.Sanitize() + ` x WHERE x::text LIKE $1`
-			if err := conn.QueryRow(t.Context(), q, "%"+needle+"%").Scan(&n); err != nil {
-				t.Fatalf("search %s: %v", tbl, err)
-			}
-			if n > 0 {
-				hits = append(hits, tbl)
-			}
-		}
-		return hits
-	}
+	entries = func(topic string) []string { return ledgerfix.FactsOf(t, appURL, orgs, topic) }
+	search = func(needle string) []string { return ledgerfix.TablesHolding(t, appURL, orgs, needle) }
 	return entries, search
 }
 
 // A secret the server hands out and the Station's ceiling allows reaches the step, and only there: the log shows the mask, the Flight
 // succeeds, and no table of the server's database holds the value. The search is shown to see: a name the server does hold is found.
-func TestAGrantedSecretReachesTheStepAndNothingOfTheServerHoldsIt(t *testing.T) {
+func TestRealVaultAGrantedSecretReachesTheStepAndNothingOfTheServerHoldsIt(t *testing.T) {
 	r := runProof(t, proofCase{grant: true, ref: "main"})
 	if r.flight != "succeeded" || r.ran != 1 || len(r.given) != 1 {
 		t.Fatalf("the Flight %s, the executor ran %d steps; steps %s; log %q", r.flight, r.ran, r.steps, r.log)
@@ -399,7 +349,7 @@ func TestAGrantedSecretReachesTheStepAndNothingOfTheServerHoldsIt(t *testing.T) 
 
 // A step that is not handed the secret does not have it, and the server says why: no grant, a grant that was taken away, and a ref
 // that is not the repository's default branch, which a grant does not lift.
-func TestAStepThatIsNotHandedTheSecretDoesNotHaveIt(t *testing.T) {
+func TestRealVaultAStepThatIsNotHandedTheSecretDoesNotHaveIt(t *testing.T) {
 	for name, tc := range map[string]struct {
 		c      proofCase
 		reason string
@@ -443,7 +393,7 @@ func TestAStepThatIsNotHandedTheSecretDoesNotHaveIt(t *testing.T) {
 
 // The refs a pipeline's secrets may be used on can be widened by an administrator (with a passkey), and then the same grant reaches a
 // step at the other branch.
-func TestNamingARefLetsAGrantReachThatBranch(t *testing.T) {
+func TestRealVaultNamingARefLetsAGrantReachThatBranch(t *testing.T) {
 	r := runProof(t, proofCase{grant: true, ref: "feature", secretRefs: []string{"refs/heads/feature"}})
 	if r.flight != "succeeded" || r.ran != 1 || !strings.Contains(r.given[0], "DB_PASSWORD="+proofSecret) {
 		t.Fatalf("the Flight %s, ran %d, given %q; steps %s", r.flight, r.ran, r.given, r.steps)
@@ -455,7 +405,7 @@ func TestNamingARefLetsAGrantReachThatBranch(t *testing.T) {
 
 // A ceiling that does not allow the key refuses the read on the Station, though the server handed the secret out: the step is never run,
 // it fails as secret_unavailable, and nothing says whether the secret exists.
-func TestACeilingThatDoesNotAllowTheKeyStopsTheStepOnTheStation(t *testing.T) {
+func TestRealVaultACeilingThatDoesNotAllowTheKeyStopsTheStepOnTheStation(t *testing.T) {
 	r := runProof(t, proofCase{grant: true, ref: "main", ceiling: `{"rules":[{"stores":["local"],"keys":["other"],"uses":["env"]}]}`})
 	if r.flight != "failed" || r.ran != 0 {
 		t.Fatalf("the Flight %s, the executor ran %d steps; steps %s", r.flight, r.ran, r.steps)

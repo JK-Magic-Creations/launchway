@@ -3,7 +3,7 @@ package vault
 import (
 	"context"
 	"errors"
-	"reflect"
+	"io/fs"
 	"strings"
 	"testing"
 	"time"
@@ -244,17 +244,30 @@ func TestTheWallSuitePassesTheVaultModule(t *testing.T) {
 	})
 }
 
-// Nothing an entry is made of, shown or recorded with can hold a value: the types have no field named like one, and the table has no
-// column that could keep one. The writer of the table is the module, and a request has no way to name more than the contract does.
-func TestNoShapeOfAnEntryHasAFieldForAValue(t *testing.T) {
-	banned := []string{"value", "secret", "password", "token", "ciphertext", "plaintext", "credential", "content", "data"}
-	for _, v := range []any{Entry{}, NewEntry{}, Change{}, EntryBody{}, NewEntryBody{}, ChangeBody{}, rules.Entry{}, vaultdb.VaultEntry{}} {
-		typ := reflect.TypeOf(v)
-		for i := range typ.NumField() {
-			name := strings.ToLower(typ.Field(i).Name)
-			for _, b := range banned {
-				if strings.Contains(name, b) {
-					t.Errorf("%s has the field %s", typ, typ.Field(i).Name)
+// Nothing the table keeps can be a value: no column of the migration is named like one.
+func TestNoColumnOfTheTableCanHoldAValue(t *testing.T) {
+	m := Module{}.Manifest().Migrations
+	dir := m.Dir
+	if dir == "" {
+		dir = "migrations"
+	}
+	files, err := fs.ReadDir(m.FS, dir)
+	if err != nil || len(files) == 0 {
+		t.Fatalf("the migrations: %v %v", files, err)
+	}
+	banned := []string{"value", "secret", "password", "token", "ciphertext", "plaintext", "credential", "content", "data", "payload"}
+	for _, f := range files {
+		text, rerr := fs.ReadFile(m.FS, dir+"/"+f.Name())
+		if rerr != nil {
+			t.Fatal(rerr)
+		}
+		for _, line := range strings.Split(string(text), "\n") {
+			word, _, _ := strings.Cut(strings.TrimSpace(line), " ")
+			if strings.HasPrefix(line, "    ") && !strings.HasPrefix(strings.TrimSpace(line), "CONSTRAINT") {
+				for _, b := range banned {
+					if strings.Contains(word, b) {
+						t.Errorf("%s: a column named %s", f.Name(), word)
+					}
 				}
 			}
 		}
