@@ -246,7 +246,7 @@ type Sealer = sealerOf
 func (h *Hosting) SealerForTest() Sealer { return h.sealer }
 
 // HoldPullLock takes the pull lock of a repository, as every writer of its pull requests does first, for a test that holds it.
-func (h *Hosting) HoldPullLock(ctx context.Context, u *work.Unit, repository uuid.UUID) error {
+func (*Hosting) HoldPullLock(ctx context.Context, u *work.Unit, repository uuid.UUID) error {
 	return lockPullRepository(ctx, u, repository)
 }
 

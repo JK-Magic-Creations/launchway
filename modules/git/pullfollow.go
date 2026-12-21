@@ -43,43 +43,22 @@ func (h *Hosting) followPush(ctx context.Context, u *work.Unit, raw []byte) erro
 // followPushWith is followPush that warms the keys before the lock only when warm is set: a test that holds the key service asks it to leave
 // the key service alone, to see the locks of the unit without waiting for the call that is held.
 func (h *Hosting) followPushWith(ctx context.Context, u *work.Unit, raw []byte, warm bool) error {
-	var body module.SignalBody
-	if err := json.Unmarshal(raw, &body); err != nil {
-		return fmt.Errorf("git: the payload of a pull request follow: %w", err)
+	ev, branch, err := readRefUpdated(raw)
+	if err != nil || branch == "" {
+		return err
 	}
-	var ev RefUpdatedSignal
-	if err := json.Unmarshal(body.Payload, &ev); err != nil {
-		return fmt.Errorf("git: the signal of a pull request follow: %w", err)
-	}
-	branch, ok := strings.CutPrefix(ev.Ref, branchRefPrefix)
-	if !ok || ev.Order < 1 {
-		return nil
+	ok, err := h.enterFollow(ctx, u, ev, branch, warm)
+	if err != nil || !ok {
+		return err
 	}
 	q, org := gitdb.New(u.Tx()), u.Organization()
-	follows, err := q.PullsToFollow(ctx, gitdb.PullsToFollowParams{OrgID: org, RepositoryID: ev.Repository, Branch: branch, PushOrder: ev.Order})
-	if err != nil || !follows {
-		return err
-	}
-	// The keys are warmed before the lock: the unit seals the payload of the job it queues, which must not be a call to the key service made
-	// while the lock is held.
-	if warm {
-		if err = h.warmKeys(ctx, u); err != nil {
-			return err
-		}
-	}
-	if err = lockPullRepository(ctx, u, ev.Repository); err != nil {
-		return err
-	}
-	if _, err = q.LiveByID(ctx, gitdb.LiveByIDParams{OrgID: org, ID: ev.Repository}); err != nil {
-		return ignoreNoRows(err)
-	}
 	// A branch that was made or deleted moves no tip: only the numbers of the push.
 	newID := ev.New
 	if zeroObject(ev.New) || zeroObject(ev.Old) {
 		newID = ""
 	}
 	moved, err := q.FollowPushOnPulls(ctx, gitdb.FollowPushOnPullsParams{OrgID: org, RepositoryID: ev.Repository, Branch: branch, NewID: newID, PushOrder: ev.Order, Now: u.Now()})
-	if err != nil {
+	if err != nil || len(moved) == 0 {
 		return err
 	}
 	var gave []gitdb.FollowPushOnPullsRow
@@ -88,22 +67,64 @@ func (h *Hosting) followPushWith(ctx context.Context, u *work.Unit, raw []byte, 
 			gave = append(gave, m)
 		}
 	}
-	if len(moved) == 0 {
-		return nil
-	}
 	// Every pull request that followed the push has the number of it written (a push that moved no tip, or made or deleted its branch, only
 	// moves that), so the unit says what it did whatever the push did: how many pull requests it gave a revision may be none.
-	if err = u.Record(ctx, entry.Entry{Kind: KindPullsMoved, Target: target(ev.Repository), Facts: map[string]any{"branch": branch, "pulls": int64(len(gave))}}); err != nil {
+	if err = u.Record(ctx, entry.Entry{Kind: KindPullsMoved, Target: target(ev.Repository), Facts: map[string]any{"branch": branch, "pulls": int64(len(gave))}}); err != nil || len(gave) == 0 {
 		return err
 	}
-	if len(gave) == 0 {
-		return nil
+	return h.reviseFollowed(ctx, u, ev, branch, gave)
+}
+
+// enterFollow asks whether any live pull request has not followed a push as new as this one (the push to a branch no pull request names takes
+// no lock), warms the keys when it is told to, takes the repository's pull lock, and says whether the repository is live: a repository in
+// the trash or being purged is followed by no one.
+func (h *Hosting) enterFollow(ctx context.Context, u *work.Unit, ev RefUpdatedSignal, branch string, warm bool) (bool, error) {
+	q, org := gitdb.New(u.Tx()), u.Organization()
+	follows, err := q.PullsToFollow(ctx, gitdb.PullsToFollowParams{OrgID: org, RepositoryID: ev.Repository, Branch: branch, PushOrder: ev.Order})
+	if err != nil || !follows {
+		return false, err
 	}
+	// The keys are warmed before the lock: the unit seals the payload of the job it queues, which must not be a call to the key service made
+	// while the lock is held.
+	if warm {
+		if err = h.warmKeys(ctx, u); err != nil {
+			return false, err
+		}
+	}
+	if err = lockPullRepository(ctx, u, ev.Repository); err != nil {
+		return false, err
+	}
+	if _, err = q.LiveByID(ctx, gitdb.LiveByIDParams{OrgID: org, ID: ev.Repository}); err != nil {
+		return false, ignoreNoRows(err)
+	}
+	return true, nil
+}
+
+// readRefUpdated reads the signal of a ref move and the branch it names: no branch when the ref is not a branch or the push has no number.
+func readRefUpdated(raw []byte) (ev RefUpdatedSignal, branch string, err error) {
+	var body module.SignalBody
+	if err = json.Unmarshal(raw, &body); err != nil {
+		return ev, "", fmt.Errorf("git: the payload of a pull request follow: %w", err)
+	}
+	if err = json.Unmarshal(body.Payload, &ev); err != nil {
+		return ev, "", fmt.Errorf("git: the signal of a pull request follow: %w", err)
+	}
+	branch, ok := strings.CutPrefix(ev.Ref, branchRefPrefix)
+	if !ok || ev.Order < 1 {
+		return ev, "", nil
+	}
+	return ev, branch, nil
+}
+
+// reviseFollowed gives the pull requests the push moved their pending revisions, made by the pusher, and queues the read of them; the caller
+// holds the repository's pull lock.
+func (h *Hosting) reviseFollowed(ctx context.Context, u *work.Unit, ev RefUpdatedSignal, branch string, gave []gitdb.FollowPushOnPullsRow) error {
 	by := u.Actor()
 	if ev.Pusher != uuid.Nil && ev.PusherKind != "" {
 		by = entry.Actor{Kind: entry.ActorKind(ev.PusherKind), Ref: ev.Pusher}
 	}
-	if err = insertPendingRevisions(ctx, u, q, ev.Repository, branch, by, gave); err != nil {
+	q := gitdb.New(u.Tx())
+	if err := insertPendingRevisions(ctx, u, q, ev.Repository, branch, by, gave); err != nil {
 		return err
 	}
 	// A push is a reason to try again the revisions of these pull requests that were given up on.
@@ -111,7 +132,7 @@ func (h *Hosting) followPushWith(ctx context.Context, u *work.Unit, raw []byte, 
 	for _, m := range gave {
 		pullIDs = append(pullIDs, m.ID)
 	}
-	if _, err = q.RenewUnreadPullRevisions(ctx, gitdb.RenewUnreadPullRevisionsParams{OrgID: org, PullRequestIds: pullIDs}); err != nil {
+	if _, err := q.RenewUnreadPullRevisions(ctx, gitdb.RenewUnreadPullRevisionsParams{OrgID: u.Organization(), PullRequestIds: pullIDs}); err != nil {
 		return err
 	}
 	return h.enqueueSettle(ctx, u, ev.Repository, 0)

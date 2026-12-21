@@ -169,7 +169,7 @@ func (e *gitFailure) Error() string { return "git " + e.Args + " failed: " + e.S
 func (e *gitFailure) Unwrap() error { return e.Cause }
 
 // Is says a failed command is a gitview.ErrCommandFailed, which a reader outside the role tests for.
-func (e *gitFailure) Is(target error) bool { return target == gitview.ErrCommandFailed }
+func (*gitFailure) Is(target error) bool { return target == gitview.ErrCommandFailed }
 
 // commit resolves a branch, a tag or a commit id to the id of a commit. A name is looked up only as a branch or a tag by its full
 // ref name, never as an abbreviated object id; a commit id must be a whole one and a commit that a branch or a tag reaches, so a commit

@@ -198,13 +198,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		}
 		h.disk, h.jobs, h.log = m.Disk, kit.Jobs(), kit.Logger()
 	}
-	if sig := kit.Signals(); sig != nil {
-		h.signals = sig
-	}
-	if s := kit.Sealer(); s != nil {
-		h.sealer = s
-	}
-	h.stations = kit.Stations()
+	h.takeFromKit(kit)
 	if h.maintainer == nil {
 		h.maintainer = func(ctx context.Context, u *work.Unit) (bool, error) { return kit.Authorize(ctx, u, PermissionAdmin) }
 	}
@@ -255,6 +249,17 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		kit.Transport("/{org}/{name}", []string{"info/refs", "git-upload-pack", "git-receive-pack"}, h.ValidName, h.decideTransport, h.recordTransport),
 		kit.TransportJudge(h.judgePush),
 	)
+}
+
+// takeFromKit takes what the kernel gives the module besides its queue: the signals it sends, the sealer of descriptions and the Stations.
+func (h *Hosting) takeFromKit(kit *module.Kit) {
+	if sig := kit.Signals(); sig != nil {
+		h.signals = sig
+	}
+	if s := kit.Sealer(); s != nil {
+		h.sealer = s
+	}
+	h.stations = kit.Stations()
 }
 
 // bindPulls binds the operations about pull requests.

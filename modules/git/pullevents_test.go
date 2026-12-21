@@ -36,14 +36,7 @@ func (l *eventLog) Send(_ context.Context, _ *work.Unit, signal string, id uuid.
 	return nil
 }
 
-// all lists the signals sent so far, of every kind, in the order they were sent.
-func (l *eventLog) all() [][]byte {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return append([][]byte(nil), l.events...)
-}
-
-// ofRefs lists the signals of ref moves that were sent since the last time it was asked, and forgets them.
+// take lists the signals that were sent since the last time it was asked, and forgets them.
 func (l *eventLog) take() [][]byte {
 	l.mu.Lock()
 	defer l.mu.Unlock()

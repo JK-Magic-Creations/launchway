@@ -125,11 +125,9 @@ func TestTheSubscriberDoesNothingForARepositoryInTheTrashOrBeingPurged(t *testin
 	w.deliver(t, purging...)
 	for _, number := range []int32{1, 2} {
 		w.do(t, func(ctx context.Context, u *work.Unit) error {
+			// A pull request the first batch of the purge erased is not there to be followed.
 			row, err := gitdb.New(u.Tx()).GetPullRequest(ctx, gitdb.GetPullRequestParams{OrgID: u.Organization(), RepositoryID: w.repo.ID, Number: number})
-			if err != nil {
-				return nil // erased by the first batch of the purge
-			}
-			if row.RevisionCount != 1 || row.SourcePushOrder != 0 {
+			if err == nil && (row.RevisionCount != 1 || row.SourcePushOrder != 0) {
 				t.Errorf("pull request %d was followed in a repository that is not live: %+v", number, row)
 			}
 			return nil
@@ -551,6 +549,7 @@ func TestAHeldKeyServiceHoldsNoLockOfTheSubscriberOrOfAPurge(t *testing.T) {
 		defer cancel()
 		return s.units.Do(ctx, s.w.scope, false, call)
 	}
+	first := s.firstPull(t)
 	holdThen := func(name string, call func(ctx context.Context, u *work.Unit) error) {
 		t.Helper()
 		s.w.keyClk.Advance(time.Hour)
@@ -564,7 +563,7 @@ func TestAHeldKeyServiceHoldsNoLockOfTheSubscriberOrOfAPurge(t *testing.T) {
 			t.Errorf("%s: the pull lock could not be taken while the key service was held: %v", name, err)
 		}
 		if err := beside(func(ctx context.Context, u *work.Unit) error {
-			_, err := gitdb.New(u.Tx()).LockPullRequestByID(ctx, gitdb.LockPullRequestByIDParams{OrgID: u.Organization(), ID: s.firstPull(t)})
+			_, err := gitdb.New(u.Tx()).LockPullRequestByID(ctx, gitdb.LockPullRequestByIDParams{OrgID: u.Organization(), ID: first})
 			return err
 		}); err != nil {
 			t.Errorf("%s: the row of a pull request could not be locked while the key service was held: %v", name, err)
