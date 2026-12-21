@@ -115,7 +115,7 @@ func (s *fakeStore) Read(_ context.Context, _ *work.Unit, id uuid.UUID) (pipelin
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.quarantined[id] {
-		return nil, blob.ErrQuarantined
+		return nil, errors.New("the object is set apart")
 	}
 	o, ok := s.objects[id]
 	if !ok {

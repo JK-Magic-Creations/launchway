@@ -4,73 +4,82 @@ package gitdbcalls
 
 import (
 	"context"
+	"slices"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
 )
 
-// tableCalls is the call of every query of github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb, by name.
-var tableCalls = []call.Call[gitdb.Queries]{
-	{Name: "AddAlias", Run: runAddAlias},
-	{Name: "AliasByKey", Run: runAliasByKey},
-	{Name: "CountMirrors", Run: runCountMirrors},
-	{Name: "CreateDefaultServer", Run: runCreateDefaultServer},
-	{Name: "CreateMirror", Run: runCreateMirror},
-	{Name: "CreateMirrorState", Run: runCreateMirrorState},
-	{Name: "CreateRepository", Run: runCreateRepository},
-	{Name: "CreateServer", Run: runCreateServer},
-	{Name: "DefaultServer", Run: runDefaultServer},
-	{Name: "DeleteAlias", Run: runDeleteAlias},
-	{Name: "DeleteMirror", Run: runDeleteMirror},
-	{Name: "DisableMirror", Run: runDisableMirror},
-	{Name: "EraseAliases", Run: runEraseAliases},
-	{Name: "ErasePushCounters", Run: runErasePushCounters},
-	{Name: "EraseRepositories", Run: runEraseRepositories},
-	{Name: "EraseServers", Run: runEraseServers},
-	{Name: "ListLive", Run: runListLive},
-	{Name: "ListMirrors", Run: runListMirrors},
-	{Name: "ListServers", Run: runListServers},
-	{Name: "ListTrashed", Run: runListTrashed},
-	{Name: "LiveByAlias", Run: runLiveByAlias},
-	{Name: "LiveByID", Run: runLiveByID},
-	{Name: "LiveByKey", Run: runLiveByKey},
-	{Name: "LockLive", Run: runLockLive},
-	{Name: "LockMirror", Run: runLockMirror},
-	{Name: "LockRepositoryMirrors", Run: runLockRepositoryMirrors},
-	{Name: "LockTrashed", Run: runLockTrashed},
-	{Name: "MarkMirrorDue", Run: runMarkMirrorDue},
-	{Name: "MarkMirrorsDue", Run: runMarkMirrorsDue},
-	{Name: "MirrorByID", Run: runMirrorByID},
-	{Name: "MirrorNewTarget", Run: runMirrorNewTarget},
-	{Name: "MirrorNoPool", Run: runMirrorNoPool},
-	{Name: "MirrorNoSource", Run: runMirrorNoSource},
-	{Name: "MirrorPushFailed", Run: runMirrorPushFailed},
-	{Name: "MirrorPushed", Run: runMirrorPushed},
-	{Name: "MirrorRepositoryName", Run: runMirrorRepositoryName},
-	{Name: "MirrorRest", Run: runMirrorRest},
-	{Name: "MirrorState", Run: runMirrorState},
-	{Name: "MirrorStates", Run: runMirrorStates},
-	{Name: "NextPushOrder", Run: runNextPushOrder},
-	{Name: "PlatformRepositoriesBefore", Run: runPlatformRepositoriesBefore},
-	{Name: "PurgeRepository", Run: runPurgeRepository},
-	{Name: "QueueMirror", Run: runQueueMirror},
-	{Name: "ReconcilePage", Run: runReconcilePage},
-	{Name: "ReleaseAlias", Run: runReleaseAlias},
-	{Name: "RepositoryExists", Run: runRepositoryExists},
-	{Name: "RepositoryStatesOf", Run: runRepositoryStatesOf},
-	{Name: "RestoreRepository", Run: runRestoreRepository},
-	{Name: "SearchLive", Run: runSearchLive},
-	{Name: "ServerByID", Run: runServerByID},
-	{Name: "TrashRepository", Run: runTrashRepository},
-	{Name: "UpdateMirror", Run: runUpdateMirror},
-	{Name: "UpdateRepository", Run: runUpdateRepository},
-}
-
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb.
 func Calls() call.Table[gitdb.Queries] {
 	return call.Table[gitdb.Queries]{
 		Names: []string{"AddAlias", "AliasByKey", "CountMirrors", "CreateDefaultServer", "CreateMirror", "CreateMirrorState", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "DeleteMirror", "DisableMirror", "EraseAliases", "ErasePushCounters", "EraseRepositories", "EraseServers", "ListLive", "ListMirrors", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockLive", "LockMirror", "LockRepositoryMirrors", "LockTrashed", "MarkMirrorDue", "MarkMirrorsDue", "MirrorByID", "MirrorNewTarget", "MirrorNoPool", "MirrorNoSource", "MirrorPushFailed", "MirrorPushed", "MirrorRepositoryName", "MirrorRest", "MirrorState", "MirrorStates", "NextPushOrder", "PlatformRepositoriesBefore", "PurgeRepository", "QueueMirror", "ReconcilePage", "ReleaseAlias", "RepositoryExists", "RepositoryStatesOf", "RestoreRepository", "SearchLive", "ServerByID", "TrashRepository", "UpdateMirror", "UpdateRepository"},
-		Calls: tableCalls,
+		Calls: slices.Concat(calls1(), calls2()),
+	}
+}
+
+// calls1 lists queries 1 to 40 of the package, in the order of their names.
+func calls1() []call.Call[gitdb.Queries] {
+	return []call.Call[gitdb.Queries]{
+		{Name: "AddAlias", Run: runAddAlias},
+		{Name: "AliasByKey", Run: runAliasByKey},
+		{Name: "CountMirrors", Run: runCountMirrors},
+		{Name: "CreateDefaultServer", Run: runCreateDefaultServer},
+		{Name: "CreateMirror", Run: runCreateMirror},
+		{Name: "CreateMirrorState", Run: runCreateMirrorState},
+		{Name: "CreateRepository", Run: runCreateRepository},
+		{Name: "CreateServer", Run: runCreateServer},
+		{Name: "DefaultServer", Run: runDefaultServer},
+		{Name: "DeleteAlias", Run: runDeleteAlias},
+		{Name: "DeleteMirror", Run: runDeleteMirror},
+		{Name: "DisableMirror", Run: runDisableMirror},
+		{Name: "EraseAliases", Run: runEraseAliases},
+		{Name: "ErasePushCounters", Run: runErasePushCounters},
+		{Name: "EraseRepositories", Run: runEraseRepositories},
+		{Name: "EraseServers", Run: runEraseServers},
+		{Name: "ListLive", Run: runListLive},
+		{Name: "ListMirrors", Run: runListMirrors},
+		{Name: "ListServers", Run: runListServers},
+		{Name: "ListTrashed", Run: runListTrashed},
+		{Name: "LiveByAlias", Run: runLiveByAlias},
+		{Name: "LiveByID", Run: runLiveByID},
+		{Name: "LiveByKey", Run: runLiveByKey},
+		{Name: "LockLive", Run: runLockLive},
+		{Name: "LockMirror", Run: runLockMirror},
+		{Name: "LockRepositoryMirrors", Run: runLockRepositoryMirrors},
+		{Name: "LockTrashed", Run: runLockTrashed},
+		{Name: "MarkMirrorDue", Run: runMarkMirrorDue},
+		{Name: "MarkMirrorsDue", Run: runMarkMirrorsDue},
+		{Name: "MirrorByID", Run: runMirrorByID},
+		{Name: "MirrorNewTarget", Run: runMirrorNewTarget},
+		{Name: "MirrorNoPool", Run: runMirrorNoPool},
+		{Name: "MirrorNoSource", Run: runMirrorNoSource},
+		{Name: "MirrorPushFailed", Run: runMirrorPushFailed},
+		{Name: "MirrorPushed", Run: runMirrorPushed},
+		{Name: "MirrorRepositoryName", Run: runMirrorRepositoryName},
+		{Name: "MirrorRest", Run: runMirrorRest},
+		{Name: "MirrorState", Run: runMirrorState},
+		{Name: "MirrorStates", Run: runMirrorStates},
+		{Name: "NextPushOrder", Run: runNextPushOrder},
+	}
+}
+
+// calls2 lists queries 41 to 53 of the package, in the order of their names.
+func calls2() []call.Call[gitdb.Queries] {
+	return []call.Call[gitdb.Queries]{
+		{Name: "PlatformRepositoriesBefore", Run: runPlatformRepositoriesBefore},
+		{Name: "PurgeRepository", Run: runPurgeRepository},
+		{Name: "QueueMirror", Run: runQueueMirror},
+		{Name: "ReconcilePage", Run: runReconcilePage},
+		{Name: "ReleaseAlias", Run: runReleaseAlias},
+		{Name: "RepositoryExists", Run: runRepositoryExists},
+		{Name: "RepositoryStatesOf", Run: runRepositoryStatesOf},
+		{Name: "RestoreRepository", Run: runRestoreRepository},
+		{Name: "SearchLive", Run: runSearchLive},
+		{Name: "ServerByID", Run: runServerByID},
+		{Name: "TrashRepository", Run: runTrashRepository},
+		{Name: "UpdateMirror", Run: runUpdateMirror},
+		{Name: "UpdateRepository", Run: runUpdateRepository},
 	}
 }
 

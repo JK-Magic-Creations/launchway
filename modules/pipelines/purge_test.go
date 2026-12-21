@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -79,7 +78,9 @@ func (b *bytesWorld) fill(t *testing.T, p pipelines.Pipeline, flights, perFlight
 				if _, err := q.InsertStepAttempt(ctx, pipelinesdb.InsertStepAttemptParams{OrgID: org, ID: attempt, FlightID: flight, Step: step, Attempt: 1, Status: "succeeded", Needs: []byte("[]")}); err != nil {
 					return err
 				}
-				if _, err := q.KeepAttemptLog(ctx, pipelinesdb.KeepAttemptLogParams{OrgID: org, ID: attempt, LogObjectID: &log, LogBytes: pgtype.Int8{Int64: 1, Valid: true}}); err != nil {
+				keep := pipelinesdb.KeepAttemptLogParams{OrgID: org, ID: attempt, LogObjectID: &log}
+				keep.LogBytes.Int64, keep.LogBytes.Valid = 1, true
+				if _, err := q.KeepAttemptLog(ctx, keep); err != nil {
 					return err
 				}
 				out.objects = append(out.objects, log)

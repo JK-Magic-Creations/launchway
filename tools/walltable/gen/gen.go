@@ -22,6 +22,9 @@ const (
 )
 
 // ErrNoQueries is the error for a package that has no type Queries.
+// callsPerFunc is how many queries one function of the call table lists.
+const callsPerFunc = 40
+
 var ErrNoQueries = errors.New("no type Queries")
 
 // Render returns the source of the call table of a package that holds the methods of a type Queries, written as package
@@ -36,16 +39,18 @@ func Render(pkg *packages.Package, outName string) ([]byte, error) {
 	}
 	w := &writer{pkg: pkg.Types, imports: map[string]string{}, helpers: map[string]string{}, order: nil}
 	methods := queryMethods(obj.Type())
-	var calls, bodies, names strings.Builder
+	var bodies, names strings.Builder
+	var entries []string
 	for _, m := range methods {
 		fmt.Fprintf(&names, "%q, ", m.Name())
 		body, unsupported, err := w.query(m)
 		if err != nil {
 			return nil, err
 		}
-		fmt.Fprintf(&calls, "\t\t{Name: %q, Run: run%s%s},\n", m.Name(), m.Name(), unsupportedField(unsupported))
+		entries = append(entries, fmt.Sprintf("\t\t{Name: %q, Run: run%s%s},\n", m.Name(), m.Name(), unsupportedField(unsupported)))
 		bodies.WriteString(body)
 	}
+	w.imports["slices"] = "slices"
 	w.imports[pkg.PkgPath] = pkg.Name
 	w.imports[pkg.Module.Path+"/"+callPackage] = "call"
 	w.imports["context"] = "context"
@@ -64,9 +69,19 @@ func Render(pkg *packages.Package, outName string) ([]byte, error) {
 		src.WriteString("\n")
 	}
 	src.Truncate(src.Len() - 1)
-	// The list of calls is a variable of the package, not a literal inside Calls, so the function stays short however many queries a
-	// package has (a function of more than the linter's bound of lines is refused).
-	fmt.Fprintf(&src, ")\n\n// tableCalls is the call of every query of %s, by name.\nvar tableCalls = []call.Call[%s.Queries]{\n%s}\n\n// Calls is every query of %s.\nfunc Calls() call.Table[%s.Queries] {\n\treturn call.Table[%s.Queries]{\n\t\tNames: []string{%s},\n\t\tCalls: tableCalls,\n\t}\n}\n", pkg.PkgPath, pkg.Name, calls.String(), pkg.PkgPath, pkg.Name, pkg.Name, strings.TrimSuffix(names.String(), ", "))
+	// The calls are listed in functions of at most callsPerFunc entries each, and Calls joins them, so no function is longer than the
+	// linter's bound of lines however many queries a package has (and no package-level variable holds them).
+	var parts, joined strings.Builder
+	for i := 0; i < len(entries); i += callsPerFunc {
+		n := i/callsPerFunc + 1
+		fmt.Fprintf(&parts, "\n// calls%d lists queries %d to %d of the package, in the order of their names.\nfunc calls%d() []call.Call[%s.Queries] {\n\treturn []call.Call[%s.Queries]{\n%s\t}\n}\n",
+			n, i+1, min(i+callsPerFunc, len(entries)), n, pkg.Name, pkg.Name, strings.Join(entries[i:min(i+callsPerFunc, len(entries))], ""))
+		if n > 1 {
+			joined.WriteString(", ")
+		}
+		fmt.Fprintf(&joined, "calls%d()", n)
+	}
+	fmt.Fprintf(&src, ")\n\n// Calls is every query of %s.\nfunc Calls() call.Table[%s.Queries] {\n\treturn call.Table[%s.Queries]{\n\t\tNames: []string{%s},\n\t\tCalls: slices.Concat(%s),\n\t}\n}\n%s", pkg.PkgPath, pkg.Name, pkg.Name, strings.TrimSuffix(names.String(), ", "), joined.String(), parts.String())
 	src.WriteString(bodies.String())
 	for _, key := range w.order {
 		src.WriteString(w.helpers[key])
