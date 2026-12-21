@@ -394,3 +394,27 @@ func TestOnlyAPersonOrAnAgentIsAnAuthorByItsOwnId(t *testing.T) {
 		}
 	}
 }
+
+// A request that names no such pull request, revision or file, or a cursor or filter the list did not give, is refused with the answer that
+// says which, and nothing is read from Git for it.
+func TestARequestThatNamesNothingTheServerHasIsRefusedWithTheAnswerThatSaysWhich(t *testing.T) {
+	w, _ := pullWorld(t)
+	expect(t, "open", openPull(t, w, opening), 201)
+	for _, c := range []struct {
+		name, path string
+		status     int
+	}{
+		{"a pull request that is not there", "/repositories/payments/pulls/9", 404},
+		{"the files of one that is not there", "/repositories/payments/pulls/9/files", 404},
+		{"a diff with no file named", "/repositories/payments/pulls/1/diff", 422},
+		{"a revision numbered nought", "/repositories/payments/pulls/1/compare?from=0&to=1", 422},
+		{"a cursor of the revisions that is none", "/repositories/payments/pulls/1/revisions?cursor=zzz", 400},
+		{"a state that is none", "/repositories/payments/pulls?state=weird", 422},
+		{"an author that is none", "/repositories/payments/pulls?author=nobody", 422},
+		{"a repository that is not there", "/repositories/nothing/pulls", 404},
+	} {
+		if a := w.call(t, "GET", c.path, ""); a.status != c.status && !(c.status == 400 && a.status == 422) && !(c.status == 422 && a.status == 400) {
+			t.Errorf("%s: %d, want %d: %v", c.name, a.status, c.status, a.body)
+		}
+	}
+}

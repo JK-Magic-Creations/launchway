@@ -972,3 +972,54 @@ func TestTheApiRefusesToEnableAMirrorWhereTheServerHasNoSourceAddress(t *testing
 	expect(t, "a disabled mirror", made, 201, "enabled", "false")
 	expect(t, "enabling it", w.call(t, "PATCH", "/repositories/payments/mirrors/"+fmt.Sprint(made.body["id"]), body(true), "Idempotency-Key", key()), 422, "detail~", "-git-public-url")
 }
+
+// The door's decision for a name and an operation: a public repository may be fetched by anyone, a private one by who holds the permission,
+// a push needs its own permission, a person who may read but not push is told so, and anyone else is told there is no such repository.
+func TestTheTransportDecisionFollowsVisibilityAndThePermissionsOfTheCaller(t *testing.T) {
+	w := newMirrorWorld(t)
+	var public git.Repository
+	w.do(t, func(ctx context.Context, u *work.Unit) (err error) {
+		public, err = w.h.Create(ctx, u, git.NewRepository{Name: "open"})
+		if err != nil {
+			return err
+		}
+		public, err = w.h.SetVisibility(ctx, u, public.ID, public.Version, git.Public)
+		return err
+	})
+	allow := func(held ...string) func(context.Context, string) error {
+		return func(_ context.Context, permission string) error {
+			for _, h := range held {
+				if h == permission {
+					return nil
+				}
+			}
+			return api.ErrDenied
+		}
+	}
+	for _, c := range []struct {
+		name, repo, op string
+		authorize      func(context.Context, string) error
+		found, allowed bool
+		fails          bool
+	}{
+		{"a stranger fetching a public repository", "open", "fetch", allow(), true, true, false},
+		{"a stranger fetching a private one", "payments", "fetch", allow(), true, false, false},
+		{"a reader fetching a private one", "payments", "fetch", allow("git.read"), true, true, false},
+		{"a reader pushing to a private one", "payments", "receive", allow("git.read"), true, false, false},
+		{"a reader pushing to a public one", "open", "receive", allow("git.read"), true, false, false},
+		{"a stranger pushing to a public one", "open", "receive", allow(), true, false, false},
+		{"a stranger pushing to a private one", "payments", "receive", allow(), false, false, false},
+		{"a pusher", "payments", "receive", allow("git.push"), true, true, false},
+		{"a name nobody made", "nothing", "fetch", allow("git.read"), false, false, false},
+		{"an operation that is none", "payments", "delete", allow("git.read"), false, false, true},
+		{"an authorizer that fails", "payments", "fetch", func(context.Context, string) error { return errors.New("the service is down") }, false, false, true},
+	} {
+		w.do(t, func(ctx context.Context, u *work.Unit) error {
+			id, _, allowed, err := w.h.DecideTransport(ctx, u, c.repo, c.op, c.authorize)
+			if (err != nil) != c.fails || allowed != c.allowed || (id != uuid.Nil) != c.found {
+				t.Errorf("%s: id %v, allowed %v, error %v; want found %v, allowed %v, failing %v", c.name, id, allowed, err, c.found, c.allowed, c.fails)
+			}
+			return nil
+		})
+	}
+}

@@ -224,3 +224,8 @@ func (h *Hosting) WrapSealer(f func(Sealer) Sealer) { h.sealer = f(h.sealer) }
 func (h *Hosting) PurgeStep(ctx context.Context, u *work.Unit, payload []byte) error {
 	return h.purgeJob(ctx, u, payload)
 }
+
+// DecideTransport is the decision the door asks of the module for a name and an operation.
+func (h *Hosting) DecideTransport(ctx context.Context, u *work.Unit, name, operation string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
+	return h.decideTransport(ctx, u, name, operation, authorize)
+}
