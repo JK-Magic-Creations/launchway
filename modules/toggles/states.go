@@ -63,7 +63,7 @@ func (r *Records) environmentByID(ctx context.Context, u *work.Unit, id uuid.UUI
 }
 
 // stateOf reads the body of a stored state: the state the evaluator reads.
-func (r *Records) stateOf(row togglesdb.TogglesState) (eval.State, error) {
+func stateOf(row togglesdb.TogglesState) (eval.State, error) {
 	var s eval.State
 	if err := json.Unmarshal(row.Body, &s); err != nil {
 		return eval.State{}, err
@@ -94,7 +94,7 @@ func (r *Records) stored(ctx context.Context, u *work.Unit, t Toggle, env enviro
 	if err != nil {
 		return State{}, err
 	}
-	s, err := r.stateOf(row)
+	s, err := stateOf(row)
 	if err != nil {
 		return State{}, err
 	}
@@ -207,7 +207,7 @@ func (r *Records) level(ctx context.Context, u *work.Unit, project, envID uuid.U
 		}
 		s := restingState(t)
 		if stored, ok := byToggle[t.ID]; ok {
-			if s, err = r.stateOf(stored); err != nil {
+			if s, err = stateOf(stored); err != nil {
 				return nil, err
 			}
 		}
@@ -263,12 +263,12 @@ func (r *Records) SetState(ctx context.Context, u *work.Unit, project uuid.UUID,
 	if env.ProductionLike && !protected && !settlesKill(t, cur.State, in) {
 		return State{}, ErrProtected
 	}
-	return r.save(ctx, u, cur, in, protected)
+	return save(ctx, u, cur, in, protected)
 }
 
-// save keeps the state, a first one or the next of the stored one, sealed, and records it. A state that equals the stored one is returned
+// save keeps the state, a first one or the next of the stored one, and records it. A state that equals the stored one is returned
 // as it is.
-func (r *Records) save(ctx context.Context, u *work.Unit, cur State, in eval.State, protected bool) (State, error) {
+func save(ctx context.Context, u *work.Unit, cur State, in eval.State, protected bool) (State, error) {
 	body, err := json.Marshal(in)
 	if err != nil {
 		return State{}, err
