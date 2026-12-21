@@ -70,6 +70,7 @@ func aNamedOrganizationWithItsOwner(t *testing.T, r *running, operator map[strin
 // gitTokenWorld is a running server with the Git listener, two Organizations and a token of each role in the first.
 type gitTokenWorld struct {
 	addr, root, binary string
+	dbURL              string // the database the server uses
 	svc                *access.Service
 	client             *httpclient.Client
 	base               string // the address of the API
@@ -103,6 +104,7 @@ func newGitTokenWorld(t *testing.T) *gitTokenWorld {
 	t.Helper()
 	w := &gitTokenWorld{root: privateRoot(t), binary: testlib.NeedTool(t, "git")}
 	s := newSetup(t)
+	w.dbURL = s.url
 	w.addr = freeAddress(t)
 	s.args = append(s.args, "-git-listen", w.addr, "-git-root", w.root, "-git-binary", w.binary, "-git-public-url", publicGitURL)
 	var mu sync.Mutex

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -16,7 +17,10 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/ledgerfix/ledgerfixdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 )
 
@@ -277,13 +281,43 @@ func (w *gitTokenWorld) api(t *testing.T, method, path, body string) (int, map[s
 // revisionsOf waits until the pull request has the number of revisions given (a push is recorded after it is acknowledged) and returns them.
 func (w *gitTokenWorld) revisionsOf(t *testing.T, number, want int) []any {
 	t.Helper()
-	var list []any
+	return w.revisionsWhen(t, number, want, false)
+}
+
+// revisionsWhen waits until there are want revisions, and with settled until the facts of them are read, then asks the API for them. The
+// wait reads the table and not the API, which limits how often one holder may ask.
+func (w *gitTokenWorld) revisionsWhen(t *testing.T, number, want int, settled bool) []any {
+	t.Helper()
+	status, pull := w.api(t, "GET", "/repositories/payments/pulls/"+strconv.Itoa(number), "")
+	id, err := uuid.Parse(asText(pull["id"]))
+	if status != 200 || err != nil {
+		t.Fatalf("the pull request: %d %v", status, pull)
+	}
 	eventually(t, "the push to be recorded as a revision", func() bool {
-		status, body := w.api(t, "GET", "/repositories/payments/pulls/"+strconv.Itoa(number)+"/revisions", "")
-		var isList bool
-		list, isList = body["items"].([]any)
-		return status == 200 && isList && len(list) >= want
+		var rows []gitdb.GitPullRevision
+		testlib.AsOwner(t, w.dbURL, func(ctx context.Context, tx data.DBTX) error {
+			if berr := ledgerfixdb.New(tx).BindOrganization(ctx, w.acme.Organization().ID().String()); berr != nil {
+				return berr
+			}
+			var qerr error
+			rows, qerr = gitdb.New(tx).ListPullRevisions(ctx, gitdb.ListPullRevisionsParams{OrgID: w.acme.Organization().ID(), PullRequestID: id, PageSize: 100})
+			return qerr
+		})
+		if len(rows) < want {
+			return false
+		}
+		for _, r := range rows[:want] {
+			if settled && r.IsPending {
+				return false
+			}
+		}
+		return true
 	})
+	status, body := w.api(t, "GET", "/repositories/payments/pulls/"+strconv.Itoa(number)+"/revisions", "")
+	list, isList := body["items"].([]any)
+	if status != 200 || !isList || len(list) < want {
+		t.Fatalf("the revisions: %d %v", status, body)
+	}
 	return list
 }
 
@@ -328,17 +362,7 @@ func TestARealPushGivesTheOpenPullRequestARevision(t *testing.T) {
 // runs after the push is acknowledged.
 func (w *gitTokenWorld) settledRevisions(t *testing.T, number, want int) []any {
 	t.Helper()
-	var list []any
-	eventually(t, "the facts of the revisions to be read", func() bool {
-		list = w.revisionsOf(t, number, want)
-		for _, r := range list[:want] {
-			if truthy(object(t, r)["pending"]) {
-				return false
-			}
-		}
-		return true
-	})
-	return list
+	return w.revisionsWhen(t, number, want, true)
 }
 
 // pushing is a working copy that pushes to a repository of the real server with the Owner's token.
