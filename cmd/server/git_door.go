@@ -68,7 +68,7 @@ func tuneGitDoor(p gitDoorParts, authn api.TransportAuthenticator, authz api.Aut
 		return nil, errors.New("server: the Git module declared no transport")
 	}
 	cfg := api.TransportConfig{
-		Module: gitmodule.Name, Path: path, Routes: routes, ValidateName: validate, Decide: decide, Record: record, Backend: roleTransport{srv: srv},
+		Module: gitmodule.Name, Path: path, Routes: routes, ValidateName: validate, Decide: decide, Record: record, Judge: p.started.TransportJudge(gitmodule.Name), Backend: roleTransport{srv: srv},
 		Organizations: api.CellOrganizations(p.cell), Authenticator: authn, Authorizer: authz, Permissions: map[string][]string{api.TransportFetch: {"git.read"}, api.TransportReceive: {"git.push", "git.read"}}, Recorder: p.rec, Logger: p.log, Units: p.units, Clock: clk,
 		// A receive is decided for each request by the Authorizer (git.push) whenever there is an authenticator to know who asks: a
 		// door with none has only anonymous callers, and none of them may push.
@@ -139,6 +139,7 @@ func (gitAuthorizer) Authorize(ctx context.Context, a role.Access) (role.Decisio
 			notifier.via = &api.TransportVia{Way: "ssh", Credential: key}
 		}
 		decision.Notify = notifier
+		decision.Judge = judgeOf(call.Judge)
 	}
 	return decision, nil
 }
@@ -171,4 +172,24 @@ func (n transportNotifier) PushReceived(ctx context.Context, result role.PushRes
 		ctx = api.WithTransportVia(ctx, *n.via)
 	}
 	return n.call.Record(ctx, updates)
+}
+
+// judgeOf is the door's judgement of a push as the role asks it: the refs the push asks to move go to the module's judge, a refusal of it
+// is the role's refusal with the same words, and the plan it makes is the role's. A door with no judge gives the role none.
+func judgeOf(judge func(context.Context, []api.RefChange) (api.RefPlan, error)) role.Judge {
+	if judge == nil {
+		return nil
+	}
+	return func(ctx context.Context, p role.Push) (role.Plan, error) {
+		changes := make([]api.RefChange, 0, len(p.Updates))
+		for _, u := range p.Updates {
+			changes = append(changes, api.RefChange{Ref: u.Ref, Old: u.Old, New: u.New})
+		}
+		plan, err := judge(ctx, changes)
+		var refused *api.RefusedPush
+		if errors.As(err, &refused) {
+			return role.Plan{}, &role.Refusal{Message: refused.Message}
+		}
+		return role.Plan{DenyNonFastForward: plan.DenyNonFastForward}, err
+	}
 }

@@ -175,7 +175,7 @@ func checkPushOrder(t *testing.T, first, second pipelines.Flight) {
 // publicGitURL is the address the server tells a pipeline its repositories have, which is not the address the test's Git client dials.
 const publicGitURL = "https://git.example.invalid"
 
-// pushTagTwice pushes a tag at the commit, deletes it and pushes it again at the same commit: the second push is another push, so it starts
+// pushTagTwice pushes a tag at the commit, deletes it (a rule lets it be) and pushes it again at the same commit: the second push is another push, so it starts
 // another Flight, which is the one the pipeline lists newest.
 func (w *gitTokenWorld) pushTagTwice(t *testing.T, dir, remote, commit string) {
 	t.Helper()
@@ -184,6 +184,8 @@ func (w *gitTokenWorld) pushTagTwice(t *testing.T, dir, remote, commit string) {
 	if got := w.waitForNumber(t, "linked", 3); got.Trigger == nil || got.Trigger.RefKind != pipelines.RefTag || got.Ref != "v1" {
 		t.Fatalf("the Flight of the tag: %+v %+v", got, got.Trigger)
 	}
+	// A tag is not removed unless a rule covers it and says it may be.
+	w.makeRule(t, "open", `{"pattern":"refs/tags/v1","allow_delete":true,"allow_direct":true}`)
 	w.must(t, dir, w.owner.Text, "push", "-q", remote, ":refs/tags/v1")
 	w.must(t, dir, w.owner.Text, "push", "-q", remote, "v1")
 	if got := w.waitForNumber(t, "linked", 4); got.Trigger == nil || got.Trigger.Commit != commit || got.Ref != "v1" {

@@ -190,8 +190,11 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	s.ln = ln
 	s.mu.Unlock()
 	select {
-	case <-s.done: // Close came before the listener was known to it
-		return errors.Join(ln.Close())
+	case <-s.done: // Close came before the listener was known to it, or just after: a listener Close already closed is closed, not a failure
+		if err := ln.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			return err
+		}
+		return nil
 	default:
 	}
 	watch := spawn.Go(ctx, "git ssh listener shutdown", func(ctx context.Context) error {
