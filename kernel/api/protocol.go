@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -126,7 +125,8 @@ type ProtocolRoute struct {
 
 // ProtocolDecl is what a module declares of its protocol door: the prefix, the routes and its handlers.
 type ProtocolDecl struct {
-	// Prefix is the one lower-case word the protocol is served under, after a slash ("/v2"), which no Organization can hold.
+	// Prefix is the one lower-case word the protocol is served under, after a slash, which no Organization can hold. It is one the kernel
+	// allows (ProtocolPrefix): today "/v2".
 	Prefix string
 	Routes []ProtocolRoute
 	Handle ProtocolHandler
@@ -159,12 +159,15 @@ func protocolMethods() []string {
 	return []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPatch, http.MethodPost, http.MethodDelete}
 }
 
-var protocolPrefixForm = regexp.MustCompile(`^/[a-z][a-z0-9]{0,15}$`)
+// protocolPrefixes is the allow-list of the prefixes a protocol door may be served under: exactly the one a container registry's
+// clients speak. Adding a prefix is a change of the kernel, made here and reviewed as one: a word a module may take is a word an
+// Organization's slug can no longer be, and a prefix the kernel does not know is not one the kernel can keep apart from its own routes.
+func protocolPrefixes() []string { return []string{"/v2"} }
 
-// ProtocolPrefix says why a prefix cannot be a door's: it is one lower-case word after a slash, which is not the API's own.
+// ProtocolPrefix says why a prefix cannot be a door's: it is not on the kernel's allow-list.
 func ProtocolPrefix(prefix string) error {
-	if !protocolPrefixForm.MatchString(prefix) || prefix == "/v1" {
-		return fmt.Errorf("%w: a prefix is one lower-case word of letters and digits after a slash, and not the API's, not %q", ErrProtocolRoute, prefix)
+	if !slices.Contains(protocolPrefixes(), prefix) {
+		return fmt.Errorf("%w: %q is not a prefix the kernel serves a protocol door under (%s)", ErrProtocolRoute, prefix, strings.Join(protocolPrefixes(), ", "))
 	}
 	return nil
 }

@@ -786,6 +786,8 @@ func TestADoorIsRefusedWhenItsDeclarationCannotServe(t *testing.T) {
 		"a prefix an Organization may hold": with(func(c *api.ProtocolConfig) { c.Reserved = func(string) bool { return false } }),
 		"the API's own prefix":              with(func(c *api.ProtocolConfig) { c.Prefix = "/v1" }),
 		"a prefix of two words":             with(func(c *api.ProtocolConfig) { c.Prefix = "/v2/x" }),
+		"a word the kernel does not allow":  with(func(c *api.ProtocolConfig) { c.Prefix = "/v3"; c.Reserved = func(string) bool { return true } }),
+		"no prefix":                         with(func(c *api.ProtocolConfig) { c.Prefix = "" }),
 		"no handler":                        with(func(c *api.ProtocolConfig) { c.Handle = nil }),
 		"no refusal":                        with(func(c *api.ProtocolConfig) { c.Refuse = nil }),
 		"no routes":                         with(func(c *api.ProtocolConfig) { c.Routes = nil }),
@@ -843,12 +845,13 @@ func TestTheServerServesADoorAtItsPrefixAndRefusesPrefixesThatShadowOneAnotherOr
 		}
 	}
 	for name, mounts := range map[string][]api.ProtocolMount{
-		"the API's prefix":         {{Prefix: "/v1", Handler: door}},
-		"a prefix twice":           {{Prefix: "/v2", Handler: door}, {Prefix: "/v2", Handler: door}},
-		"a door inside another":    {{Prefix: "/v2", Handler: door}, {Prefix: "/v2/x", Handler: door}},
-		"a door with no handler":   {{Prefix: "/v2"}},
-		"a prefix of two words":    {{Prefix: "/a/b", Handler: door}},
-		"a prefix that is no word": {{Prefix: "v2", Handler: door}},
+		"the API's prefix":                {{Prefix: "/v1", Handler: door}},
+		"a prefix twice":                  {{Prefix: "/v2", Handler: door}, {Prefix: "/v2", Handler: door}},
+		"a door inside another":           {{Prefix: "/v2", Handler: door}, {Prefix: "/v2/x", Handler: door}},
+		"a door with no handler":          {{Prefix: "/v2"}},
+		"a prefix of two words":           {{Prefix: "/a/b", Handler: door}},
+		"a word not on the kernel's list": {{Prefix: "/v3", Handler: door}},
+		"a prefix that is no word":        {{Prefix: "v2", Handler: door}},
 	} {
 		bad := baseConfig()
 		bad.Protocols = mounts
