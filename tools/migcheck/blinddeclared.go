@@ -3,7 +3,6 @@ package migcheck
 import (
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
@@ -57,22 +56,9 @@ func CheckBlindDeclarations(files []data.Migration, blind []BlindDeclared, seale
 // *_bidx, must be one a manifest declares in Blind. A module that kept blind indexes in a column it did not declare would make them
 // without the form the kernel gives, and the declaration is what the kernel's checks start from.
 func CheckBlindUndeclared(files []data.Migration, blind []BlindDeclared) []Finding {
-	m := BuildModel(files)
-	known := map[BlindDeclared]bool{}
+	known := map[[2]string]bool{}
 	for _, d := range blind {
-		known[BlindDeclared{Table: d.Table, Column: d.Column}] = true
+		known[[2]string{d.Table, d.Column}] = true
 	}
-	var out []Finding
-	for _, t := range m.Tables {
-		if t.Schema == data.KernelName {
-			continue
-		}
-		for _, c := range t.Columns {
-			indexed := strings.HasSuffix(c.Name, EncBlind.suffix()) || (c.Declared && c.Decl.Enc == EncBlind)
-			if indexed && !known[BlindDeclared{Table: t.Key(), Column: c.Name}] {
-				out = append(out, Finding{Rule: RuleBlindUndeclared, Where: t.Schema, Message: fmt.Sprintf("%s.%s holds blind indexes and no module's manifest declares it in Blind", t.Key(), c.Name)})
-			}
-		}
-	}
-	return out
+	return undeclaredColumns(files, known, EncBlind, RuleBlindUndeclared, "blind indexes", "Blind")
 }

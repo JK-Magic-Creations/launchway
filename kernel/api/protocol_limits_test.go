@@ -260,27 +260,43 @@ func TestEveryRequestOfTheDoorIsLoggedAndCountedWithItsRouteStatusBytesAndTimeAn
 	}
 	metrics.mu.Lock()
 	defer metrics.mu.Unlock()
-	if len(metrics.got) != 3 {
-		t.Fatalf("observations: %+v, want one for each request", metrics.got)
+	checkObservations(t, metrics.got)
+	checkLogLine(t, logs.String(), served.Header().Get("X-Request-Id"))
+}
+
+func checkObservations(t *testing.T, got []api.RequestObservation) {
+	t.Helper()
+	if len(got) != 3 {
+		t.Fatalf("observations: %+v, want one for each request", got)
 	}
-	first := metrics.got[0]
+	first := got[0]
 	if first.OperationID != "protocol.example.tags" || first.Method != http.MethodGet || first.Status != http.StatusOK || first.ResponseBytes != 5 || first.Duration != 3*time.Second {
 		t.Errorf("the observation of the served request: %+v", first)
 	}
-	if metrics.got[1].Status != http.StatusUnauthorized || metrics.got[2].Status != http.StatusUnauthorized || metrics.got[2].OperationID != "protocol.example." {
-		t.Errorf("the observations of the others: %+v", metrics.got[1:])
+	if got[1].Status != http.StatusUnauthorized || got[2].Status != http.StatusUnauthorized || got[2].OperationID != "protocol.example." {
+		t.Errorf("the observations of the others: %+v", got[1:])
 	}
-	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
-	var served0 map[string]any
-	if err = json.Unmarshal([]byte(lines[len(lines)-3]), &served0); err != nil {
+}
+
+// checkLogLine holds the log of the three requests to what a line says and to what it must never say.
+func checkLogLine(t *testing.T, logs, requestID string) {
+	t.Helper()
+	lines := strings.Split(strings.TrimSpace(logs), "\n")
+	var line map[string]any
+	if err := json.Unmarshal([]byte(lines[len(lines)-3]), &line); err != nil {
 		t.Fatalf("the log line of the served request: %v in %q", err, lines)
 	}
-	if served0["msg"] != "protocol request" || served0["route"] != "tags" || served0["method"] != "GET" || served0["status"] != float64(200) || served0["bytes"] != float64(5) || served0["request_id"] != served.Header().Get("X-Request-Id") || served0["duration"] == nil {
-		t.Errorf("the log line of the served request: %v", served0)
+	for key, want := range map[string]any{"msg": "protocol request", "route": "tags", "method": "GET", "status": float64(200), "bytes": float64(5), "request_id": requestID} {
+		if line[key] != want {
+			t.Errorf("the log line says %s = %v, want %v (%v)", key, line[key], want, line)
+		}
+	}
+	if line["duration"] == nil {
+		t.Errorf("the log line has no duration: %v", line)
 	}
 	for _, secret := range []string{"good", "wrong-secret", "sekrit-query", "mount", "Bearer", "acme"} {
-		if strings.Contains(logs.String(), secret) {
-			t.Errorf("the log holds %q: %s", secret, logs.String())
+		if strings.Contains(logs, secret) {
+			t.Errorf("the log holds %q: %s", secret, logs)
 		}
 	}
 }

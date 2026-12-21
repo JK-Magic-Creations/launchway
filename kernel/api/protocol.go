@@ -197,35 +197,53 @@ type protocolRoute struct {
 	pattern protocolPattern
 }
 
+// ambiguous says a route answers some of the same addresses with the same method as one before it: the order they are declared in would
+// decide which serves, and a declaration must not leave that to its order.
+func ambiguous(before []protocolRoute, p protocolPattern, r ProtocolRoute) error {
+	for _, other := range before {
+		if p.overlaps(other.pattern) && slices.ContainsFunc(r.Methods, func(m string) bool { return slices.Contains(other.Methods, m) }) {
+			return fmt.Errorf("%w: routes %s and %s answer some of the same addresses with the same method, and the order they are declared in would decide which serves", ErrProtocolRoute, other.Name, r.Name)
+		}
+	}
+	return nil
+}
+
+// routeProblem says why a route cannot be served: its name, methods, limits, who may reach it, or its address.
+func routeProblem(r ProtocolRoute, p protocolPattern, names, shapes map[string]bool) error {
+	switch {
+	case !protocolName(r.Name) || names[r.Name]:
+		return fmt.Errorf("%w: the route name %q is not a lower-case code or is used twice", ErrProtocolRoute, r.Name)
+	case len(r.Methods) == 0 || slices.ContainsFunc(r.Methods, func(m string) bool { return !slices.Contains(protocolMethods(), m) }):
+		return fmt.Errorf("%w: route %s answers GET, HEAD, PUT, PATCH, POST or DELETE", ErrProtocolRoute, r.Name)
+	case r.MaxDuration < 0:
+		return fmt.Errorf("%w: route %s has a negative longest time", ErrProtocolRoute, r.Name)
+	case r.MaxBody < 0:
+		return fmt.Errorf("%w: route %s has a negative body limit", ErrProtocolRoute, r.Name)
+	case r.Anonymous == (r.Permission != ""):
+		return fmt.Errorf("%w: route %s declares exactly one of Anonymous and a Permission, and a route with neither or both is not served", ErrProtocolRoute, r.Name)
+	case r.Permission != "" && !p.org:
+		return fmt.Errorf("%w: route %s needs a permission and names no Organization to hold it in; such a route is Anonymous", ErrProtocolRoute, r.Name)
+	case !permissionsClean(r):
+		return fmt.Errorf("%w: route %s names a permission that is not a lower-case code, or twice", ErrProtocolRoute, r.Name)
+	case shapes[p.shape()]:
+		return fmt.Errorf("%w: route %s answers the addresses another route does", ErrProtocolRoute, r.Name)
+	}
+	return nil
+}
+
 func compileRoutes(routes []ProtocolRoute) ([]protocolRoute, error) {
 	names, shapes := map[string]bool{}, map[string]bool{}
 	out := make([]protocolRoute, 0, len(routes))
 	for _, r := range routes {
 		p, err := parsePattern(r.Pattern)
-		switch {
-		case err != nil:
+		if err != nil {
 			return nil, err
-		case !protocolName(r.Name) || names[r.Name]:
-			return nil, fmt.Errorf("%w: the route name %q is not a lower-case code or is used twice", ErrProtocolRoute, r.Name)
-		case len(r.Methods) == 0 || slices.ContainsFunc(r.Methods, func(m string) bool { return !slices.Contains(protocolMethods(), m) }):
-			return nil, fmt.Errorf("%w: route %s answers GET, HEAD, PUT, PATCH, POST or DELETE", ErrProtocolRoute, r.Name)
-		case r.MaxDuration < 0:
-			return nil, fmt.Errorf("%w: route %s has a negative longest time", ErrProtocolRoute, r.Name)
-		case r.MaxBody < 0:
-			return nil, fmt.Errorf("%w: route %s has a negative body limit", ErrProtocolRoute, r.Name)
-		case r.Anonymous == (r.Permission != ""):
-			return nil, fmt.Errorf("%w: route %s declares exactly one of Anonymous and a Permission, and a route with neither or both is not served", ErrProtocolRoute, r.Name)
-		case r.Permission != "" && !p.org:
-			return nil, fmt.Errorf("%w: route %s needs a permission and names no Organization to hold it in; such a route is Anonymous", ErrProtocolRoute, r.Name)
-		case !permissionsClean(r):
-			return nil, fmt.Errorf("%w: route %s names a permission that is not a lower-case code, or twice", ErrProtocolRoute, r.Name)
-		case shapes[p.shape()]:
-			return nil, fmt.Errorf("%w: route %s answers the addresses another route does", ErrProtocolRoute, r.Name)
 		}
-		for _, other := range out {
-			if p.overlaps(other.pattern) && slices.ContainsFunc(r.Methods, func(m string) bool { return slices.Contains(other.Methods, m) }) {
-				return nil, fmt.Errorf("%w: routes %s and %s answer some of the same addresses with the same method, and the order they are declared in would decide which serves", ErrProtocolRoute, other.Name, r.Name)
-			}
+		if err = routeProblem(r, p, names, shapes); err != nil {
+			return nil, err
+		}
+		if err = ambiguous(out, p, r); err != nil {
+			return nil, err
 		}
 		names[r.Name], shapes[p.shape()] = true, true
 		out = append(out, protocolRoute{ProtocolRoute: r, pattern: p})

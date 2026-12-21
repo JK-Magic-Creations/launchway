@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"io"
 	"net/http"
@@ -95,8 +94,7 @@ func TestAClientThatResetsItsStreamWhileItsHandlerGoesOnCannotCrashTheServerOver
 	t.Cleanup(srv.Close)
 	client := srv.Client()
 	if tr, ok := client.Transport.(*http.Transport); ok {
-		tr.ForceAttemptHTTP2 = true
-		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12} // the test server's own certificate
+		tr.ForceAttemptHTTP2 = true // the client already trusts the test server's own certificate
 	}
 	if got := goneClients(t, w, srv, client, 60); got == 0 {
 		t.Error("no handler found its writer refused after its stream was reset")

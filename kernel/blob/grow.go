@@ -445,21 +445,8 @@ func (s *Service) makeDurable(ctx context.Context, scope tenancy.Scope, id uuid.
 		now := s.now()
 		p := blobdb.AppendSegmentParams{OrgID: org, ObjectID: id, ID: seg.id, Token: token, PlainOffset: seg.offset, PlainBytes: seg.plain, StoredBytes: seg.stored,
 			Checksum: checksum, Now: now, LeaseUntil: now.Add(s.cfg.Grow.LeaseTTL), MaxSegments: s.cfg.Grow.MaxSegments, MaxSize: s.maxGrowth()}
-		if s.cfg.Keys != nil {
-			digest, derr := hex.DecodeString(seg.plainHex)
-			if derr != nil {
-				return fmt.Errorf("%w: the digest of a part is not hex", ErrInvalid)
-			}
-			sealed, serr := s.sealDigest(ctx, tx, scope, tableGrowingParts, seg.id, digest)
-			if serr != nil {
-				return serr
-			}
-			p.ContentDigestSealed = sealed
-			if len(seg.state) > 0 {
-				if p.DigestStateSealed, serr = s.sealDigestState(ctx, tx, scope, id, seg.state); serr != nil {
-					return serr
-				}
-			}
+		if serr := s.sealForAppend(ctx, tx, scope, id, seg, &p); serr != nil {
+			return serr
 		}
 		for attempt := 0; ; attempt++ {
 			n, aerr := q.AppendSegment(ctx, p)
@@ -486,6 +473,25 @@ func (s *Service) makeDurable(ctx context.Context, scope tenancy.Scope, id uuid.
 		err = refusal
 	}
 	return out, err
+}
+
+// sealForAppend seals what an append keeps of the part under the Organization's key: the part's digest and the running digest state of
+// the whole object, so the row holds the state that stands for exactly the bytes it holds. Without a key service nothing is sealed.
+func (s *Service) sealForAppend(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID, seg segmentRow, p *blobdb.AppendSegmentParams) error {
+	if s.cfg.Keys == nil {
+		return nil
+	}
+	digest, err := hex.DecodeString(seg.plainHex)
+	if err != nil {
+		return fmt.Errorf("%w: the digest of a part is not hex", ErrInvalid)
+	}
+	if p.ContentDigestSealed, err = s.sealDigest(ctx, tx, scope, tableGrowingParts, seg.id, digest); err != nil {
+		return err
+	}
+	if len(seg.state) > 0 {
+		p.DigestStateSealed, err = s.sealDigestState(ctx, tx, scope, id, seg.state)
+	}
+	return err
 }
 
 // maxGrowth is the largest a growing object may grow: the largest object, and what the parts of an ordinary object can hold.

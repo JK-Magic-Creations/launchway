@@ -453,7 +453,7 @@ func TestAMemberWithoutTheRoutePermissionGetsNoUnitAndNoHandlerCall(t *testing.T
 		return nil
 	}
 	units := 0
-	w.handle = func(rw http.ResponseWriter, r *http.Request, call *api.ProtocolCall) {
+	w.handle = func(rw http.ResponseWriter, _ *http.Request, _ *api.ProtocolCall) {
 		units++
 		rw.WriteHeader(http.StatusNoContent)
 	}

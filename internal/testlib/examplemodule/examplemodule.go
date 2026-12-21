@@ -202,10 +202,13 @@ func (n notes) upload(w http.ResponseWriter, r *http.Request, call *api.Protocol
 		n.fail(w, r, call, err)
 		return
 	}
-	switch {
-	case r.Method == http.MethodPatch:
-		token, _ := strconv.ParseInt(r.Header.Get(HeaderLease), 10, 64)
-		offset, _ := strconv.ParseInt(r.Header.Get(HeaderOffset), 10, 64)
+	switch r.Method {
+	case http.MethodPatch:
+		nums, ok := numbers(w, r, call, HeaderLease, HeaderOffset)
+		if !ok {
+			return
+		}
+		token, offset := nums[0], nums[1]
 		got, serr := up.Stream(r.Context(), blob.StreamParams{Token: token, Offset: offset, Body: r.Body, Max: MaxUpload, Segment: 300})
 		w.Header().Set(HeaderReceived, strconv.FormatInt(got.Received, 10))
 		if serr != nil {
@@ -213,9 +216,12 @@ func (n notes) upload(w http.ResponseWriter, r *http.Request, call *api.Protocol
 			return
 		}
 		w.WriteHeader(http.StatusAccepted)
-	case r.Method == http.MethodPut:
-		token, _ := strconv.ParseInt(r.Header.Get(HeaderLease), 10, 64)
-		size, _ := strconv.ParseInt(r.Header.Get(HeaderSize), 10, 64)
+	case http.MethodPut:
+		nums, ok := numbers(w, r, call, HeaderLease, HeaderSize)
+		if !ok {
+			return
+		}
+		token, size := nums[0], nums[1]
 		want, derr := hex.DecodeString(r.Header.Get(HeaderDigest))
 		if derr != nil {
 			call.Refuse(w, r, api.RefusedBadRequest)
@@ -231,11 +237,36 @@ func (n notes) upload(w http.ResponseWriter, r *http.Request, call *api.Protocol
 	}
 }
 
+// numbers reads headers that carry whole numbers (an absent one is 0), and refuses the request when one is not a number.
+func numbers(w http.ResponseWriter, r *http.Request, call *api.ProtocolCall, names ...string) ([]int64, bool) {
+	out := make([]int64, len(names))
+	for i, name := range names {
+		v := r.Header.Get(name)
+		if v == "" {
+			continue
+		}
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			call.Refuse(w, r, api.RefusedBadRequest)
+			return nil, false
+		}
+		out[i] = n
+	}
+	return out, true
+}
+
 func (notes) serveRange(w http.ResponseWriter, r *http.Request, call *api.ProtocolCall, read blob.Read) {
-	offset, _ := strconv.ParseInt(r.Header.Get(HeaderOffset), 10, 64)
-	length := int64(-1)
-	if v := r.Header.Get(HeaderSize); v != "" {
-		length, _ = strconv.ParseInt(v, 10, 64)
+	nums, ok := numbers(w, r, call, HeaderOffset)
+	if !ok {
+		return
+	}
+	offset, length := nums[0], int64(-1)
+	if r.Header.Get(HeaderSize) != "" {
+		sized, ok := numbers(w, r, call, HeaderSize)
+		if !ok {
+			return
+		}
+		length = sized[0]
 	}
 	rc, _, err := read.Open(r.Context(), offset, length)
 	if err != nil {

@@ -175,7 +175,7 @@ func TestAPartAtAWrongOffsetIsRefusedWithWhereTheUploadStandsAndNoModuleCanMakeA
 		if _, err := up.Commit(w.T.Context(), lease.Token, try.size, try.want); !errors.Is(err, try.err) {
 			t.Errorf("%s: %v, want %v", name, err, try.err)
 		}
-		if try.err != blob.ErrIntegrity {
+		if !errors.Is(try.err, blob.ErrIntegrity) {
 			continue
 		}
 		// A digest that is not the bytes' abandons the upload: a new one is needed.

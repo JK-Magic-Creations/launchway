@@ -81,7 +81,7 @@ func (c *ProtocolCall) holds(ctx context.Context, permission string) (bool, erro
 		Method: c.method, Permission: permission, Safety: transportSafety(c.method), Organization: c.org})
 	switch {
 	case errors.Is(err, ErrDenied):
-		held, err = false, nil
+		held = false
 	case err == nil:
 		held = true
 	default:

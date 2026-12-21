@@ -129,18 +129,24 @@ func TestAnUploadSentThroughTheDoorIsCommittedUnderItsDigestReadBackInRangesAndR
 	if res.Code != http.StatusOK || !bytes.Equal(res.Body.Bytes(), data[100:150]) {
 		t.Errorf("the range read back: %d, %d bytes, equal %v", res.Code, res.Body.Len(), bytes.Equal(res.Body.Bytes(), data[100:150]))
 	}
+	d.checkTheLedgerNamesTheCaller()
+}
+
+// checkTheLedgerNamesTheCaller holds the entries of the upload's start and commit to the caller of the request, and to the routes that made them.
+func (d *uploadDoor) checkTheLedgerNamesTheCaller() {
+	d.t.Helper()
 	routes := map[entry.Kind]string{}
-	for _, e := range d.w.Ledger.Entries(t, d.w.A) {
+	for _, e := range d.w.Ledger.Entries(d.t, d.w.A) {
 		if e.Kind != blob.KindGrowingStarted && e.Kind != blob.KindGrowingCommitted {
 			continue
 		}
 		routes[e.Kind] = e.Operation
 		if e.Actor.Ref != d.person || e.Actor.Kind != entry.ActorPerson || e.Request == "" {
-			t.Errorf("the entry %s names %+v (request %q), want the caller of the request", e.Kind, e.Actor, e.Request)
+			d.t.Errorf("the entry %s names %+v (request %q), want the caller of the request", e.Kind, e.Actor, e.Request)
 		}
 	}
 	if routes[blob.KindGrowingStarted] != "protocol/example/uploads.start" || routes[blob.KindGrowingCommitted] != "protocol/example/uploads.write" {
-		t.Errorf("the entries came of the routes %v, want the start and the commit", routes)
+		d.t.Errorf("the entries came of the routes %v, want the start and the commit", routes)
 	}
 }
 

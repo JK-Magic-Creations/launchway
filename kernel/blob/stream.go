@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 
@@ -246,32 +247,47 @@ func (up Upload) growingRow(ctx context.Context) (blobdb.KernelBlobGrowing, runn
 // (Config.MaxUploadBufferBytes): a call that finds none after the wait is told ErrBusy and may try again. It records its entries in the
 // name of the caller of the unit that decided the upload.
 func (up Upload) Stream(ctx context.Context, p StreamParams) (Streamed, error) {
+	ctx, h, buf, release, at, err := up.prepare(ctx, p)
+	if err != nil {
+		return at, err
+	}
+	defer release()
+	return up.pump(ctx, p, h, buf, at.Received)
+}
+
+// prepare checks the call against the upload and takes what the call needs: the context that names the caller, the running digest made
+// again from the kernel's sealed state, and the one buffer of the call. The Streamed it returns says where the upload stands, for an
+// error to be answered with.
+func (up Upload) prepare(ctx context.Context, p StreamParams) (context.Context, runningDigest, []byte, func(), Streamed, error) {
 	ctx, err := up.who.as(ctx)
 	if err != nil {
-		return Streamed{}, err
+		return nil, nil, nil, nil, Streamed{}, err
 	}
 	seg, err := p.segment(up.s.cfg.Grow.MaxSegmentSize)
 	if err != nil {
-		return Streamed{}, err
+		return nil, nil, nil, nil, Streamed{}, err
 	}
 	row, h, err := up.growingRow(ctx)
 	switch {
 	case err != nil:
-		return Streamed{}, err
+		return nil, nil, nil, nil, Streamed{}, err
 	case row.State != GrowingOpen:
-		return Streamed{}, ErrNotGrowing
+		return nil, nil, nil, nil, Streamed{}, ErrNotGrowing
 	case row.PlainSize != p.Offset:
-		return Streamed{Received: row.PlainSize}, &OffsetError{Received: row.PlainSize}
-	}
-	if p.Offset > p.Max {
-		return Streamed{Received: p.Offset}, ErrTooLarge
+		return nil, nil, nil, nil, Streamed{Received: row.PlainSize}, &OffsetError{Received: row.PlainSize}
+	case p.Offset > p.Max:
+		return nil, nil, nil, nil, Streamed{Received: p.Offset}, ErrTooLarge
 	}
 	buf, release, err := up.s.uploadBuffer(ctx, min(seg, p.Max-p.Offset+1))
 	if err != nil {
-		return Streamed{Received: p.Offset}, err
+		return nil, nil, nil, nil, Streamed{Received: p.Offset}, err
 	}
-	defer release()
-	at := p.Offset
+	return ctx, h, buf, release, Streamed{Received: p.Offset}, nil
+}
+
+// pump reads the body into parts of the buffer's size and appends each at the offset it belongs.
+func (up Upload) pump(ctx context.Context, p StreamParams, h runningDigest, buf []byte, at int64) (Streamed, error) {
+	var err error
 	for {
 		n, eof, rerr := fill(p.Body, buf[:min(int64(len(buf)), p.Max-at+1)])
 		switch {
@@ -386,8 +402,14 @@ func resumeDigest(state []byte, n int64) (runningDigest, error) {
 	if len(state) == 0 && n == 0 {
 		return m, nil
 	}
-	if len(state) != digestStateLen || binary.BigEndian.Uint64(state[digestStateLen-8:]) != uint64(n) || m.UnmarshalBinary(state) != nil {
+	if len(state) != digestStateLen || !digestCounts(state, n) || m.UnmarshalBinary(state) != nil {
 		return nil, fmt.Errorf("%w: the upload holds no digest state for its %d bytes", ErrInvalid, n)
 	}
 	return m, nil
+}
+
+// digestCounts says the running digest state in state is over exactly n bytes: the count is the state's last eight bytes.
+func digestCounts(state []byte, n int64) bool {
+	counted := binary.BigEndian.Uint64(state[digestStateLen-8:])
+	return counted <= math.MaxInt64 && int64(counted) == n
 }
