@@ -107,6 +107,9 @@ type Config struct {
 	// Web serves every path outside /v1 (the web application). The server hands such a request to it before anything else, and
 	// never to it a path under /v1. Nil answers those paths as the API answers an unknown route.
 	Web http.Handler
+	// Protocols are the modules' protocol doors (NewProtocol), each served at its prefix ahead of the web application. A prefix that is the API's
+	// own, is listed twice or overlaps another is no server: a door can neither shadow the API or another door nor be shadowed by one.
+	Protocols []ProtocolMount
 	// UncheckedResponses switches off the check of every response body against the contract. The check is on by default:
 	// a response that does not fit the contract is answered as an internal error and logged, so the contract cannot lie.
 	UncheckedResponses bool
@@ -184,6 +187,9 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
 	}
 	cfg = withDefaults(cfg)
+	if err = checkMounts(cfg.Protocols); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
+	}
 	if cfg.MCP != nil {
 		cfg.Modules = append(slices.Clone(cfg.Modules), mcpModule{endpoint: cfg.MCP})
 	}
@@ -478,4 +484,23 @@ func versionOf(doc *contract.Document) func() string {
 		sum := sha256.Sum256(text)
 		return hex.EncodeToString(sum[:8])
 	})
+}
+
+// checkMounts refuses protocol doors that cannot be told apart: a prefix that is not one word, is the API's, or answers an address another
+// answers.
+func checkMounts(mounts []ProtocolMount) error {
+	for i, m := range mounts {
+		if err := ProtocolPrefix(m.Prefix); err != nil {
+			return err
+		}
+		if m.Handler == nil {
+			return fmt.Errorf("%w: the door at %q has no handler", ErrProtocolRoute, m.Prefix)
+		}
+		for _, other := range mounts[:i] {
+			if OverlapsPrefix(m.Prefix, other.Prefix) {
+				return fmt.Errorf("%w: the doors at %q and %q answer the same addresses", ErrProtocolRoute, m.Prefix, other.Prefix)
+			}
+		}
+	}
+	return nil
 }

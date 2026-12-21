@@ -52,6 +52,7 @@ type Kit struct {
 	stations  *stations.Units
 	sealer    *sealer.Units
 	transport *transportBinding
+	protocol  *api.ProtocolDecl
 	closed    bool
 	// blobs is the module's way to the bytes of its work (Kit.Blobs).
 	blobs *Blobs
@@ -249,6 +250,7 @@ type Started struct {
 	ready      []api.ReadyCheck
 	transports map[string]transportBinding
 	finders    map[string]*Lookups
+	protocols  []ProtocolDoor
 }
 
 // API are the modules as the API part takes them: name, contract part and the handlers each bound.
@@ -266,6 +268,13 @@ func (s *Started) Transport(name string) (string, []string, func(string) error, 
 
 // TransportJudge returns the judge of pushes the named module declared, or nil when it declared none.
 func (s *Started) TransportJudge(name string) api.TransportJudge { return s.transports[name].judge }
+
+// keepTransport keeps the transport a module bound, if it bound one.
+func (s *Started) keepTransport(module string, bound *transportBinding) {
+	if bound != nil {
+		s.transports[module] = *bound
+	}
+}
 
 // Start starts the modules in their order, each with its own kit and within StartBudget, and checks that each bound a handler for
 // every kind of job and every health check it declared (the operations of its contract are checked by the API part when the
@@ -313,8 +322,9 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 			return nil, err
 		}
 		out.finders[man.Name] = k.finders
-		if k.transport != nil {
-			out.transports[man.Name] = *k.transport
+		out.keepTransport(man.Name, k.transport)
+		if err = out.admitProtocol(man.Name, k.protocol); err != nil {
+			return nil, err
 		}
 		out.api = append(out.api, bound{name: man.Name, fragment: contract.Fragment{Name: man.Name, Data: man.Contract}, reg: k.api})
 		for _, h := range man.Health {

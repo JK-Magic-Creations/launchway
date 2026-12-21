@@ -101,6 +101,12 @@ func correlationID(r *http.Request) string {
 // check, then a task that runs authentication, rate limits, parameters, Organization, authorization, the body, idempotency and
 // the handler under the class's timeout and a recover; then the answer is written once, logged, counted and audited.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	for _, m := range s.cfg.Protocols {
+		if r.URL.Path == m.Prefix || strings.HasPrefix(r.URL.Path, m.Prefix+"/") {
+			m.Handler.ServeHTTP(w, r)
+			return
+		}
+	}
 	if s.cfg.Web != nil && !apiPath(r.URL.Path) {
 		s.cfg.Web.ServeHTTP(w, r)
 		return

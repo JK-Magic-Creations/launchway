@@ -7,6 +7,8 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"io"
+	"net/http"
 
 	"github.com/google/uuid"
 
@@ -71,9 +73,75 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	}
 	return errors.Join(
 		api.HandleOrg(kit.API(), "exampleAddNote", addNote),
+		kit.Protocol(NotesProtocol()),
 		kit.Job(KindTidy, tidy, jobs.KindOptions{}),
 		kit.Health(HealthNotes, healthy),
 	)
+}
+
+// ProtocolPrefix is the prefix of the module's protocol door.
+const ProtocolPrefix = "/v2"
+
+// NotesProtocol is the module's protocol door: a raw protocol of notes under /v2/<organization>/notes, with a body that is read outside
+// any unit, an answer in the module's own format and a challenge for a caller who sent no credential.
+func NotesProtocol() api.ProtocolDecl {
+	return api.ProtocolDecl{Prefix: ProtocolPrefix, Handle: serveNotes, Refuse: refuseNotes, Routes: []api.ProtocolRoute{
+		{Name: "notes.version", Pattern: "", Methods: []string{http.MethodGet}, Anonymous: true},
+		{Name: "notes.add", Pattern: "{org}/notes", Methods: []string{http.MethodPost}, MaxBody: 4096},
+		{Name: "notes.get", Pattern: "{org}/notes/{id}", Methods: []string{http.MethodGet}},
+	}}
+}
+
+func serveNotes(w http.ResponseWriter, r *http.Request, call *api.ProtocolCall) {
+	switch call.Route() {
+	case "notes.version":
+		w.WriteHeader(http.StatusOK)
+	case "notes.add":
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			call.Fail(w, r, err)
+			return
+		}
+		var n example.Note
+		if err = call.Write(r.Context(), func(ctx context.Context, u *work.Unit) (werr error) {
+			n, werr = example.Add(ctx, u, string(body))
+			return werr
+		}); err != nil {
+			call.Fail(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		if _, err = io.WriteString(w, n.ID.String()); err != nil {
+			call.Fail(w, r, err)
+		}
+	case "notes.get":
+		id, err := uuid.Parse(call.Param("id"))
+		if err != nil {
+			call.Refuse(w, r, api.RefusedNotFound)
+			return
+		}
+		var n example.Note
+		if err = call.Read(r.Context(), func(ctx context.Context, u *work.Unit) (rerr error) {
+			n, rerr = example.Get(ctx, u, id)
+			return rerr
+		}); err != nil {
+			call.Refuse(w, r, api.RefusedNotFound)
+			return
+		}
+		if _, err = io.WriteString(w, n.Body); err != nil {
+			call.Fail(w, r, err)
+		}
+	}
+}
+
+func refuseNotes(w http.ResponseWriter, _ *http.Request, ref api.ProtocolRefusal) {
+	if ref.Kind == api.RefusedUnauthenticated || (ref.Kind == api.RefusedNotFound && ref.Anonymous) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="https://example.com/v2/token"`)
+	}
+	w.WriteHeader(ref.Status)
+	if _, err := io.WriteString(w, `{"errors":[{"code":"`+string(ref.Kind)+`"}]}`); err != nil {
+		return // the client is gone: there is nobody to tell
+	}
 }
 
 // NoteRequest is the body of exampleAddNote.

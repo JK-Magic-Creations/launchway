@@ -1,0 +1,533 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+)
+
+// A protocol door serves a raw HTTP protocol of a module under a prefix of its own: the module's routes, methods, error bodies and
+// challenge, with long bodies in both directions. The door does what no module may do for itself: it refuses a cookie or a credential
+// in the query, authenticates the one Authorization header, limits the address and the credential, resolves the Organization the address
+// names and binds every unit the module runs to it, and keeps a unit and a stream apart. The module gets the request, its decided call
+// and short units on demand (ProtocolCall.Read and Write), and never holds a unit while a body moves.
+
+// The ways a protocol door refuses a request before the module has it, or that the module asks the door to say for it.
+const (
+	RefusedBadRequest      ProtocolRefusalKind = "bad-request"
+	RefusedUnauthenticated ProtocolRefusalKind = "unauthenticated"
+	RefusedForbidden       ProtocolRefusalKind = "forbidden"
+	RefusedNotFound        ProtocolRefusalKind = "not-found"
+	RefusedMethod          ProtocolRefusalKind = "method-not-allowed"
+	RefusedTimeout         ProtocolRefusalKind = "timeout"
+	RefusedTooLarge        ProtocolRefusalKind = "too-large"
+	RefusedURITooLong      ProtocolRefusalKind = "uri-too-long"
+	RefusedHeadersTooLarge ProtocolRefusalKind = "headers-too-large"
+	RefusedRateLimited     ProtocolRefusalKind = "rate-limited"
+	RefusedInternal        ProtocolRefusalKind = "internal"
+	RefusedUnavailable     ProtocolRefusalKind = "unavailable"
+)
+
+// ProtocolRefusalKind says why the door refuses; the status follows from it.
+type ProtocolRefusalKind string
+
+func (k ProtocolRefusalKind) status() int {
+	switch k {
+	case RefusedBadRequest:
+		return http.StatusBadRequest
+	case RefusedUnauthenticated:
+		return http.StatusUnauthorized
+	case RefusedForbidden:
+		return http.StatusForbidden
+	case RefusedNotFound:
+		return http.StatusNotFound
+	case RefusedMethod:
+		return http.StatusMethodNotAllowed
+	case RefusedTimeout:
+		return http.StatusRequestTimeout
+	case RefusedTooLarge:
+		return http.StatusRequestEntityTooLarge
+	case RefusedURITooLong:
+		return http.StatusRequestURITooLong
+	case RefusedHeadersTooLarge:
+		return http.StatusRequestHeaderFieldsTooLarge
+	case RefusedRateLimited:
+		return http.StatusTooManyRequests
+	case RefusedUnavailable:
+		return http.StatusServiceUnavailable
+	}
+	return http.StatusInternalServerError
+}
+
+// ProtocolRefusal is what the module is told to answer: it writes its own body and challenge. Anonymous says the caller sent no
+// credential, so a module that answers "not found" to a caller and "log in" to an anonymous one can. It carries nothing of the request
+// that the module could repeat to the client but the route and the request id.
+type ProtocolRefusal struct {
+	Kind      ProtocolRefusalKind
+	Status    int
+	Anonymous bool
+	// Route is the name of the route the request matched, empty when it matched none.
+	Route     string
+	RequestID string
+	// RetryAfter is how long until a request is likely to be allowed (a rate limit), and Allow the methods a route answers (a refused method).
+	RetryAfter time.Duration
+	Allow      []string
+}
+
+// ProtocolRefuser writes the module's answer to a refusal. The door has set X-Request-Id; it must not read the body.
+type ProtocolRefuser func(w http.ResponseWriter, r *http.Request, refusal ProtocolRefusal)
+
+// ProtocolHandler serves one request of the protocol, after the door has decided who asks and for which Organization. The writer and the
+// body it is given end with the request, refuse to move a byte while a unit is open, and give the idle time to the connection.
+type ProtocolHandler func(w http.ResponseWriter, r *http.Request, call *ProtocolCall)
+
+// ProtocolRoute is one address of the protocol.
+type ProtocolRoute struct {
+	// Name is the route's name (lower-case code, 1 to 64 characters of a-z, 0-9, '.', '_' and '-'): what the ledger and the module's
+	// handler call it.
+	Name string
+	// Pattern is the address after the prefix (see protocolPattern): "{org}/{name...}/blobs/{digest}".
+	Pattern string
+	// Methods are the methods the route answers; another is a refusal with Allow.
+	Methods []string
+	// Anonymous says a request with no credential reaches the handler, with a call that says so. Without it such a request is refused as
+	// unauthenticated.
+	Anonymous bool
+	// MaxBody is the most bytes of body the route takes, at most: a request that announces more is refused at once and a body that runs
+	// past it fails to read. The handler may narrow it (ProtocolCall.LimitBody) but never widen it. Zero is no body.
+	MaxBody int64
+	// Permissions are the permissions the handler may ask (ProtocolCall.Allowed); one that is not listed is denied.
+	Permissions []string
+}
+
+// ProtocolDecl is what a module declares of its protocol door: the prefix, the routes and its handlers.
+type ProtocolDecl struct {
+	// Prefix is the one lower-case word the protocol is served under, after a slash ("/v2"), which no Organization can hold.
+	Prefix string
+	Routes []ProtocolRoute
+	Handle ProtocolHandler
+	Refuse ProtocolRefuser
+}
+
+// ErrProtocolRoute is wrapped by the refusal of a declaration of a protocol door that cannot serve.
+var ErrProtocolRoute = errors.New("api: the protocol door's declaration is not accepted")
+
+// ErrUnitOpen says a handler tried to move a byte, or to open a second unit, while a unit of its call was open: a unit is short, and
+// nothing streams inside one.
+var ErrUnitOpen = errors.New("api: a unit of work is open: no body moves while it is, and a unit holds no other")
+
+// ErrBodyTooLarge says the body of a request was larger than the route and the handler allow.
+var ErrBodyTooLarge = errors.New("api: the request body is larger than the route allows")
+
+// ErrProtocolAnonymous says an anonymous call asked for a unit that changes something.
+var ErrProtocolAnonymous = errors.New("api: an anonymous call changes nothing")
+
+// ErrProtocolNoOrganization says the route names no Organization, so there is none to open a unit in.
+var ErrProtocolNoOrganization = errors.New("api: the route names no Organization")
+
+func protocolMethods() []string {
+	return []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPatch, http.MethodPost, http.MethodDelete}
+}
+
+var protocolPrefixForm = regexp.MustCompile(`^/[a-z][a-z0-9]{0,15}$`)
+
+// ProtocolPrefix says why a prefix cannot be a door's: it is one lower-case word after a slash, which is not the API's own.
+func ProtocolPrefix(prefix string) error {
+	if !protocolPrefixForm.MatchString(prefix) || prefix == "/v1" {
+		return fmt.Errorf("%w: a prefix is one lower-case word of letters and digits after a slash, and not the API's, not %q", ErrProtocolRoute, prefix)
+	}
+	return nil
+}
+
+// OverlapsPrefix says two prefixes answer some address in common: they are the same, or one is a path-prefix of the other.
+func OverlapsPrefix(a, b string) bool {
+	return a == b || strings.HasPrefix(a, b+"/") || strings.HasPrefix(b, a+"/")
+}
+
+// CheckProtocol says why a declaration cannot serve, or nil.
+func CheckProtocol(decl ProtocolDecl) error {
+	if err := ProtocolPrefix(decl.Prefix); err != nil {
+		return err
+	}
+	if decl.Handle == nil || decl.Refuse == nil || len(decl.Routes) == 0 {
+		return fmt.Errorf("%w: a door needs its handler, its refusal and its routes", ErrProtocolRoute)
+	}
+	_, err := compileRoutes(decl.Routes)
+	return err
+}
+
+type protocolRoute struct {
+	ProtocolRoute
+	pattern protocolPattern
+}
+
+func compileRoutes(routes []ProtocolRoute) ([]protocolRoute, error) {
+	names, shapes := map[string]bool{}, map[string]bool{}
+	out := make([]protocolRoute, 0, len(routes))
+	for _, r := range routes {
+		p, err := parsePattern(r.Pattern)
+		switch {
+		case err != nil:
+			return nil, err
+		case !protocolName(r.Name) || names[r.Name]:
+			return nil, fmt.Errorf("%w: the route name %q is not a lower-case code or is used twice", ErrProtocolRoute, r.Name)
+		case len(r.Methods) == 0 || slices.ContainsFunc(r.Methods, func(m string) bool { return !slices.Contains(protocolMethods(), m) }):
+			return nil, fmt.Errorf("%w: route %s answers GET, HEAD, PUT, PATCH, POST or DELETE", ErrProtocolRoute, r.Name)
+		case r.MaxBody < 0:
+			return nil, fmt.Errorf("%w: route %s has a negative body limit", ErrProtocolRoute, r.Name)
+		case shapes[p.shape()]:
+			return nil, fmt.Errorf("%w: route %s answers the addresses another route does", ErrProtocolRoute, r.Name)
+		}
+		names[r.Name], shapes[p.shape()] = true, true
+		out = append(out, protocolRoute{ProtocolRoute: r, pattern: p})
+	}
+	return out, nil
+}
+
+func protocolName(s string) bool {
+	if s == "" || len(s) > 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '.' && c != '_' && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+// ProtocolLimits bound what a request may be before the module sees it. Zero is the default.
+type ProtocolLimits struct {
+	// MaxURL is the longest address, in bytes (4096).
+	MaxURL int
+	// MaxHeaderValues is how many header values a request may carry (100), MaxHeaderBytes how many bytes they take together (16 KiB).
+	MaxHeaderValues, MaxHeaderBytes int
+	// MaxAuthorization is the longest Authorization header (8 KiB).
+	MaxAuthorization int
+	// IdleTimeout is how long a body or a response may go without a byte moving (30 s): each byte given or taken renews the connection's
+	// deadlines.
+	IdleTimeout time.Duration
+	// UnitTimeout bounds one unit of work and one question to the Authorizer (5 s).
+	UnitTimeout time.Duration
+}
+
+func (l ProtocolLimits) withDefaults() ProtocolLimits {
+	l.MaxURL = defaultInt(l.MaxURL, 4096)
+	l.MaxHeaderValues = defaultInt(l.MaxHeaderValues, 100)
+	l.MaxHeaderBytes = defaultInt(l.MaxHeaderBytes, 16<<10)
+	l.MaxAuthorization = defaultInt(l.MaxAuthorization, 8<<10)
+	if l.IdleTimeout <= 0 {
+		l.IdleTimeout = 30 * time.Second
+	}
+	if l.UnitTimeout <= 0 {
+		l.UnitTimeout = transportUnitTimeout
+	}
+	return l
+}
+
+func defaultInt(v, d int) int {
+	if v <= 0 {
+		return d
+	}
+	return v
+}
+
+// ProtocolConfig wires a module's declaration to the kernel's parts.
+type ProtocolConfig struct {
+	Module string
+	ProtocolDecl
+	Organizations Organizations
+	// Authenticator reads the Authorization header, and only it: never a cookie, a query or the body.
+	Authenticator TransportAuthenticator
+	Authorizer    Authorizer
+	// Limiter counts the address of a request with no accepted credential, the refused credentials of an address and each API token. Nil
+	// limits nothing.
+	Limiter        RateLimiter
+	TrustedProxies forwarded.Network
+	Recorder       entry.Recorder
+	Logger         *slog.Logger
+	Units          *work.Checker
+	Clock          clock.Clock
+	Limits         ProtocolLimits
+	// Reserved says no Organization can hold a word: the prefix must be one.
+	Reserved func(word string) bool
+}
+
+// ProtocolMount is a door at its prefix: the API server serves it ahead of everything but its own /v1.
+type ProtocolMount struct {
+	Prefix  string
+	Handler http.Handler
+}
+
+type protocolDoor struct {
+	cfg    ProtocolConfig
+	routes []protocolRoute
+	limits ProtocolLimits
+}
+
+// NewProtocol makes the door of a module's protocol. It refuses a declaration that cannot serve, a prefix an Organization may hold,
+// and a configuration that lacks what the door needs.
+func NewProtocol(cfg ProtocolConfig) (http.Handler, error) {
+	if err := CheckProtocol(cfg.ProtocolDecl); err != nil {
+		return nil, err
+	}
+	if cfg.Reserved == nil || !cfg.Reserved(strings.TrimPrefix(cfg.Prefix, "/")) {
+		return nil, fmt.Errorf("%w: %q begins with a word an Organization may take", ErrProtocolRoute, cfg.Prefix)
+	}
+	if cfg.Module == "" || cfg.Organizations == nil || cfg.Recorder == nil || cfg.Units == nil || cfg.Clock == nil {
+		return nil, errors.New("api: a protocol door needs its module, Organizations, recorder, units and clock")
+	}
+	routes, err := compileRoutes(cfg.Routes)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Authorizer == nil {
+		cfg.Authorizer = DenyAll()
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
+	return &protocolDoor{cfg: cfg, routes: routes, limits: cfg.Limits.withDefaults()}, nil
+}
+
+// request is what the door has found out about a request so far.
+type request struct {
+	id     string
+	route  *protocolRoute
+	params map[string]string
+	anon   bool
+}
+
+func (d *protocolDoor) refuse(w http.ResponseWriter, r *http.Request, rq request, kind ProtocolRefusalKind, retry time.Duration, allow []string) {
+	if r.ContentLength != 0 {
+		w.Header().Set("Connection", "close")
+	}
+	route := ""
+	if rq.route != nil {
+		route = rq.route.Name
+	}
+	d.cfg.Refuse(w, r, ProtocolRefusal{Kind: kind, Status: kind.status(), Anonymous: rq.anon, Route: route, RequestID: rq.id, RetryAfter: retry, Allow: allow})
+}
+
+// ServeHTTP serves one request: it checks what it can check before any credential is read, then who asks, then which Organization, and
+// only then gives the request to the module.
+func (d *protocolDoor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	rq := request{id: uuid.NewString(), anon: r.Header.Get("Authorization") == ""}
+	w.Header().Set("X-Request-Id", rq.id)
+	if !d.admit(w, r, &rq) {
+		return
+	}
+	who, ok := d.identify(w, r, &rq)
+	if !ok {
+		return
+	}
+	rq.anon = who.IsZero()
+	if rq.anon && !rq.route.Anonymous {
+		d.refuse(w, r, rq, RefusedUnauthenticated, 0, nil)
+		return
+	}
+	call, ok := d.resolve(w, r, &rq, who)
+	if !ok {
+		return
+	}
+	d.run(w, r, rq, call)
+}
+
+// admit checks the request's shape: its address, headers, cookies, query, route and method. Nothing here reads a credential or a database.
+func (d *protocolDoor) admit(w http.ResponseWriter, r *http.Request, rq *request) bool {
+	path := r.URL.Path
+	rest, under := strings.CutPrefix(path, d.cfg.Prefix+"/")
+	if !under && path == d.cfg.Prefix {
+		rest, under = "", true
+	}
+	if !under {
+		d.refuse(w, r, *rq, RefusedNotFound, 0, nil)
+		return false
+	}
+	switch {
+	case len(r.URL.RequestURI()) > d.limits.MaxURL:
+		d.refuse(w, r, *rq, RefusedURITooLong, 0, nil)
+	case d.headersTooLarge(r):
+		d.refuse(w, r, *rq, RefusedHeadersTooLarge, 0, nil)
+	case len(r.Header.Values("Authorization")) > 1, len(r.Header.Get("Authorization")) > d.limits.MaxAuthorization:
+		d.refuse(w, r, *rq, RefusedBadRequest, 0, nil)
+	case len(r.Header.Values("Cookie")) != 0:
+		d.refuse(w, r, *rq, RefusedForbidden, 0, nil)
+	case strings.ContainsAny(r.URL.EscapedPath(), "%\\") || !segmentsClean(rest):
+		d.refuse(w, r, *rq, RefusedBadRequest, 0, nil)
+	default:
+		return d.route(w, r, rq, rest)
+	}
+	return false
+}
+
+func (d *protocolDoor) headersTooLarge(r *http.Request) bool {
+	values, size := 0, 0
+	for name, vs := range r.Header {
+		for _, v := range vs {
+			values++
+			size += len(name) + len(v)
+		}
+	}
+	return values > d.limits.MaxHeaderValues || size > d.limits.MaxHeaderBytes
+}
+
+// route finds the route of the address and the method, and refuses a query that carries a credential.
+func (d *protocolDoor) route(w http.ResponseWriter, r *http.Request, rq *request, rest string) bool {
+	if query, err := url.ParseQuery(r.URL.RawQuery); err != nil || transportCredential(query) {
+		d.refuse(w, r, *rq, RefusedBadRequest, 0, nil)
+		return false
+	}
+	var allow []string
+	for i := range d.routes {
+		params, ok := d.routes[i].pattern.match(rest)
+		if !ok {
+			continue
+		}
+		if slices.Contains(d.routes[i].Methods, r.Method) {
+			rq.route, rq.params = &d.routes[i], params
+			return true
+		}
+		allow = append(allow, d.routes[i].Methods...)
+	}
+	if len(allow) == 0 {
+		d.refuse(w, r, *rq, RefusedNotFound, 0, nil)
+		return false
+	}
+	slices.Sort(allow)
+	d.refuse(w, r, *rq, RefusedMethod, 0, slices.Compact(allow))
+	return false
+}
+
+// identify limits the address, reads the one credential and counts the request against the credential's own limit. A request with no
+// credential is anonymous; one whose credential is refused is never anonymous in its place.
+func (d *protocolDoor) identify(w http.ResponseWriter, r *http.Request, rq *request) (Principal, bool) {
+	address := addressOfPeer(d.cfg.TrustedProxies.Client(r))
+	header := r.Header.Get("Authorization")
+	if header == "" {
+		if retry, limited := d.limited(r.Context(), RateKey{Address: address}); limited {
+			d.refuse(w, r, *rq, RefusedRateLimited, retry, nil)
+			return Principal{}, false
+		}
+		return Principal{}, true
+	}
+	if retry, limited := d.limited(r.Context(), RateKey{Address: address, Failed: true, Peek: true}); limited {
+		d.refuse(w, r, *rq, RefusedRateLimited, retry, nil)
+		return Principal{}, false
+	}
+	scheme, _, _ := strings.Cut(header, " ")
+	if d.cfg.Authenticator == nil || (!strings.EqualFold(scheme, "Bearer") && !strings.EqualFold(scheme, "Basic")) {
+		return d.credentialRefused(w, r, rq, address)
+	}
+	who, err := d.cfg.Authenticator.AuthenticateTransport(withAddress(r.Context(), address), header)
+	switch {
+	case errors.Is(err, ErrUnauthenticated):
+		return d.credentialRefused(w, r, rq, address)
+	case err != nil:
+		d.cfg.Logger.LogAttrs(r.Context(), slog.LevelError, "the protocol door's authenticator failed", slog.String("request_id", rq.id), slog.Any("error", err))
+		d.refuse(w, r, *rq, RefusedUnavailable, time.Second, nil)
+		return Principal{}, false
+	case !who.IsZero() && !who.valid():
+		d.refuse(w, r, *rq, RefusedInternal, 0, nil)
+		return Principal{}, false
+	}
+	if !who.IsZero() && who.Via == entry.ViaToken && who.TokenRef != uuid.Nil {
+		if retry, limited := d.limited(r.Context(), RateKey{Token: who.TokenRef.String()}); limited {
+			d.refuse(w, r, *rq, RefusedRateLimited, retry, nil)
+			return Principal{}, false
+		}
+	}
+	return who, true
+}
+
+func (d *protocolDoor) credentialRefused(w http.ResponseWriter, r *http.Request, rq *request, address string) (Principal, bool) {
+	if d.cfg.Limiter != nil {
+		d.cfg.Limiter.Allow(r.Context(), RateKey{Address: address, Failed: true})
+	}
+	d.refuse(w, r, *rq, RefusedUnauthenticated, 0, nil)
+	return Principal{}, false
+}
+
+func (d *protocolDoor) limited(ctx context.Context, key RateKey) (time.Duration, bool) {
+	if d.cfg.Limiter == nil {
+		return 0, false
+	}
+	v := d.cfg.Limiter.Allow(ctx, key)
+	return v.RetryAfter, !v.Allowed
+}
+
+// resolve finds the Organization the address names, and answers a missing one, one being deleted and one the credential is bound
+// away from in the same way, which is the way a repository the caller may not know is answered.
+func (d *protocolDoor) resolve(w http.ResponseWriter, r *http.Request, rq *request, who Principal) (*ProtocolCall, bool) {
+	call := &ProtocolCall{door: d, route: rq.route, params: rq.params, id: rq.id, who: who, bodyLimit: rq.route.MaxBody}
+	if r.ContentLength > rq.route.MaxBody {
+		d.refuse(w, r, *rq, RefusedTooLarge, 0, nil)
+		return nil, false
+	}
+	if !rq.route.pattern.org {
+		return call, true
+	}
+	slug := rq.params["org"]
+	if admin.ValidateSlug(slug) != nil {
+		d.refuse(w, r, *rq, RefusedNotFound, 0, nil)
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), d.limits.UnitTimeout)
+	defer cancel()
+	org, err := d.cfg.Organizations.Organization(ctx, slug)
+	switch {
+	case errors.Is(err, tenancy.ErrGone), errors.Is(err, tenancy.ErrNotFound), errors.Is(err, tenancy.ErrNotHere):
+		d.refuse(w, r, *rq, RefusedNotFound, 0, nil)
+		return nil, false
+	case err != nil:
+		d.cfg.Logger.LogAttrs(r.Context(), slog.LevelError, "the protocol door could not resolve the Organization", slog.String("request_id", rq.id), slog.Any("error", err))
+		d.refuse(w, r, *rq, RefusedUnavailable, time.Second, nil)
+		return nil, false
+	case org.State() == tenancy.Deleting || org.State() == tenancy.Deleted || who.boundElsewhere(org):
+		d.refuse(w, r, *rq, RefusedNotFound, 0, nil)
+		return nil, false
+	}
+	call.org = org
+	return call, true
+}
+
+// run gives the request to the module's handler, contains its panic and keeps its writer and body from outliving the request.
+func (d *protocolDoor) run(w http.ResponseWriter, r *http.Request, rq request, call *ProtocolCall) {
+	g := newGuard(d, w, call, r.Method)
+	defer g.end()
+	inner := r.Clone(r.Context())
+	inner.Body = &guardBody{g: g, in: r.Body}
+	task := spawn.Go(r.Context(), "protocol-request", func(context.Context) error {
+		d.cfg.Handle(g, inner, call)
+		return nil
+	})
+	err := task.Wait(r.Context())
+	var panicked *spawn.PanicError
+	switch {
+	case errors.As(err, &panicked):
+		d.cfg.Logger.LogAttrs(r.Context(), slog.LevelError, "protocol handler panicked", slog.String("request_id", rq.id), slog.String("route", rq.route.Name), slog.String("stack", string(panicked.Stack)))
+		if !g.started() {
+			d.refuse(w, r, rq, RefusedInternal, 0, nil)
+		}
+	case err != nil && !g.started():
+		d.refuse(w, r, rq, RefusedTimeout, 0, nil)
+	}
+}

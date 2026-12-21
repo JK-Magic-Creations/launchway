@@ -1,0 +1,81 @@
+package module_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+)
+
+func serveNothing(http.ResponseWriter, *http.Request, *api.ProtocolCall) {}
+
+func refuseNothing(http.ResponseWriter, *http.Request, api.ProtocolRefusal) {}
+
+func door(prefix string) api.ProtocolDecl {
+	return api.ProtocolDecl{Prefix: prefix, Handle: serveNothing, Refuse: refuseNothing,
+		Routes: []api.ProtocolRoute{{Name: "version", Pattern: "", Methods: []string{http.MethodGet}, Anonymous: true}}}
+}
+
+func protocolModule(name, prefix string) plain {
+	return plain{man: named(name).man, start: func(_ context.Context, k *module.Kit) error { return k.Protocol(door(prefix)) }}
+}
+
+func TestAModuleThatDeclaredAProtocolDoorHasItGivenToTheWiringAndOthersHaveNone(t *testing.T) {
+	set, err := module.Load(protocolModule("notes", "/v2"), named("other"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, err := set.Start(t.Context(), deps())
+	if err != nil {
+		t.Fatal(err)
+	}
+	doors := started.Protocols()
+	if len(doors) != 1 || doors[0].Module != "notes" || doors[0].Decl.Prefix != "/v2" || len(doors[0].Decl.Routes) != 1 {
+		t.Fatalf("the doors: %+v, want the one of notes", doors)
+	}
+}
+
+func TestTwoModulesThatDeclareDoorsThatAnswerTheSameAddressesDoNotStart(t *testing.T) {
+	for name, try := range map[string][2]string{
+		"the same prefix":           {"/v2", "/v2"},
+		"a prefix inside the other": {"/v2", "/v2/x"},
+		"the other way round":       {"/v2/x", "/v2"},
+	} {
+		set, err := module.Load(protocolModule("notes", try[0]), protocolModule("other", try[1]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = set.Start(t.Context(), deps()); !errors.Is(err, module.ErrStart) {
+			t.Errorf("%s: start = %v, want ErrStart", name, err)
+		}
+	}
+	set, err := module.Load(protocolModule("notes", "/v2"), protocolModule("other", "/oci"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if started, serr := set.Start(t.Context(), deps()); serr != nil || len(started.Protocols()) != 2 {
+		t.Errorf("two doors at different words: %v", serr)
+	}
+}
+
+func TestADoorThatIsNotBoundWhereItBelongsRefusesTheStart(t *testing.T) {
+	var kept *module.Kit
+	cases := map[string]func(k *module.Kit) error{
+		"a door twice":           func(k *module.Kit) error { return errors.Join(k.Protocol(door("/v2")), k.Protocol(door("/oci"))) },
+		"the API's prefix":       func(k *module.Kit) error { return k.Protocol(door("/v1")) },
+		"no handler":             func(k *module.Kit) error { d := door("/v2"); d.Handle = nil; return k.Protocol(d) },
+		"a route that cannot be": func(k *module.Kit) error { d := door("/v2"); d.Routes[0].Methods = nil; return k.Protocol(d) },
+		"a door after the start": func(k *module.Kit) error { kept = k; return nil },
+	}
+	for name, fn := range cases {
+		if _, err := bind(t, fn); name != "a door after the start" && !errors.Is(err, module.ErrStart) {
+			t.Errorf("%s: start = %v, want ErrStart", name, err)
+		}
+	}
+	if err := kept.Protocol(door("/v2")); !errors.Is(err, module.ErrStart) {
+		t.Errorf("a door bound after the start: %v", err)
+	}
+}
