@@ -12402,6 +12402,7 @@ paths:
         - unprocessable
         - not_found
         - project_archived
+        - conflict
         - organization_suspended
         - idempotency_key_reuse
       x-launchway-idempotency: optional
