@@ -466,6 +466,7 @@ sql:
         overrides:
           - { db_type: uuid, go_type: github.com/google/uuid.UUID }
           - { db_type: timestamptz, go_type: time.Time }
+          - { column: "*.*.*_sealed", go_type: "github.com/jk-magic-creations/launchway-kernel/kernel/crypt.Sealed" }
 
   # The Projects part: the folders of an Organization, their old paths and settings, and the register of modules' resources.
   - engine: postgresql

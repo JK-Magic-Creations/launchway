@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
 // class=operational; about=the row a creation locks before it counts against the limit of an Organization
@@ -20,7 +22,7 @@ type TogglesQuotaLock struct {
 	Kind string
 }
 
-// class=customer-content; about=the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise
+// class=secret; about=the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise
 type TogglesState struct {
 	// class=operational
 	OrgID uuid.UUID
@@ -33,11 +35,11 @@ type TogglesState struct {
 	// class=operational; note=the name the environment had when the state was last changed, kept to be shown in the ledger and the answers
 	Environment string
 	// class=operational; note=whether the state is on, a copy of what the body says
-	IsOn bool
+	Enabled bool
 	// class=operational; note=the keys of the toggles the state names as prerequisites, a copy of what the body says, at most ten
 	PrerequisiteKeys []string
-	// class=customer-content; enc=sealed; purpose=serving what the toggle answers in the environment; retention=row-lifetime; note=the state the evaluator reads, checked against its bounds before it is sealed, sealed under the Organization key with the row id as the row because the values of its clauses may hold an email or a user id
-	BodySealed []byte
+	// class=secret; enc=sealed; purpose=serving what the toggle answers in the environment; retention=row-lifetime; note=the state the evaluator reads, checked against its bounds before it is sealed, sealed under the Organization key with the row id as the row because the values of its clauses may hold an email or a user id
+	BodySealed crypt.Sealed
 	// class=operational; note=counts the changes of the state, for the ETag
 	Version int64
 	// class=operational; note=the kind of the principal that last changed the state

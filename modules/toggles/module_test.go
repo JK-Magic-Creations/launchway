@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/modulecalls/toggles/togglesdbcalls"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -65,9 +66,9 @@ func TestTheWallSuitePassesTheTogglesModule(t *testing.T) {
 			case *togglesdb.LockToggleByKeyParams:
 				p.Key = "tuned"
 			case *togglesdb.InsertStateParams:
-				p.Environment, p.BodySealed, p.ChangedByKind, p.PrerequisiteKeys = "dev", envelope(), "person", []string{}
+				p.Environment, p.ChangedByKind, p.PrerequisiteKeys = "dev", "person", []string{}
 			case *togglesdb.UpdateStateParams:
-				p.Environment, p.BodySealed, p.ChangedByKind, p.PrerequisiteKeys = "dev", envelope(), "person", []string{}
+				p.Environment, p.ChangedByKind, p.PrerequisiteKeys = "dev", "person", []string{}
 			case *togglesdb.EnsureQuotaLockParams:
 				p.Kind = "toggles"
 			case *togglesdb.LockQuotaParams:
@@ -89,8 +90,10 @@ func TestTheWallSuitePassesTheTogglesModule(t *testing.T) {
 					stateID, err = uuid.NewV7()
 				}
 				if err == nil {
-					_, err = q.InsertState(ctx, togglesdb.InsertStateParams{OrgID: org, ID: stateID, ToggleID: id, EnvironmentID: uuid.New(), Environment: "dev", IsOn: false, PrerequisiteKeys: []string{}, BodySealed: envelope(),
-						ChangedByKind: "person", ChangedBy: uuid.New(), Now: time.Now()})
+					seed := togglesdb.InsertStateParams{OrgID: org, ID: stateID, ToggleID: id, EnvironmentID: uuid.New(), Environment: "dev", Enabled: false, PrerequisiteKeys: []string{},
+						ChangedByKind: "person", ChangedBy: uuid.New(), Now: time.Now()}
+					seed.BodySealed = crypttest.Envelope()
+					_, err = q.InsertState(ctx, seed)
 				}
 				if err != nil {
 					return err
@@ -103,8 +106,3 @@ func TestTheWallSuitePassesTheTogglesModule(t *testing.T) {
 
 // envelope is bytes in the shape of a sealed value (a version byte and enough bytes for the envelope), which the table's check holds a row
 // of the suite to; the suite does not open it.
-func envelope() []byte {
-	b := make([]byte, 80)
-	b[0] = 1
-	return b
-}

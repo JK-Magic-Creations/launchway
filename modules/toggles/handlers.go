@@ -167,7 +167,7 @@ func stateProblem(err error) error {
 	case errors.Is(err, ErrNotProtected):
 		return api.NewError("unprocessable", "This environment is not production-like: change the state through the ordinary route, which does not ask for toggles.protect.")
 	case errors.Is(err, ErrArchiveOn):
-		return api.NewError("unprocessable", "The toggle is on, or is a prerequisite, in a production-like environment: turn it off through the protected route first, which asks for a passkey of the last five minutes and for toggles.protect. "+after(err, ErrArchiveOn)).WithCause(err)
+		return api.NewError("unprocessable", "The toggle is on, or is a prerequisite, in a production-like environment: turn it off through the protected route first, which asks for a passkey of the last five minutes and for toggles.protect. "+detailOf(err)).WithCause(err)
 	case errors.Is(err, ErrSegments):
 		return api.NewError("unprocessable", "Segments are not kept yet: a rule cannot test membership of one.")
 	case errors.Is(err, ErrInvalid):
@@ -176,17 +176,8 @@ func stateProblem(err error) error {
 	return err
 }
 
-// describe is the text of a refusal without its class: the evaluator's messages say what to change.
-func describe(err error) string { return after(err, ErrInvalid) }
-
-// after is the text of the error without the text of its class and the colon that follows it.
-func after(err, class error) string {
-	text := err.Error()
-	if prefix := class.Error() + ": "; len(text) > len(prefix) && text[:len(prefix)] == prefix {
-		return text[len(prefix):]
-	}
-	return ""
-}
+// describe is the sentence of a refusal: the evaluator's messages say what to change.
+func describe(err error) string { return detailOf(err) }
 
 type handlers struct{ *Records }
 

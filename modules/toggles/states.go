@@ -64,7 +64,7 @@ func (r *Records) environmentByID(ctx context.Context, u *work.Unit, id uuid.UUI
 
 // stateOf opens the sealed body of a stored state: the state the evaluator reads.
 func (r *Records) stateOf(ctx context.Context, u *work.Unit, row togglesdb.TogglesState) (eval.State, error) {
-	plain, err := r.sealer.OpenIn(ctx, u, TableStates, ColumnBody, row.ID, row.BodySealed)
+	plain, err := r.sealer.OpenIn(ctx, u, TableStates, ColumnBody, row.ID, row.BodySealed.Bytes())
 	if err != nil {
 		return eval.State{}, err
 	}
@@ -299,8 +299,12 @@ func (r *Records) save(ctx context.Context, u *work.Unit, cur State, in eval.Sta
 		if sealed, err = r.sealed(ctx, u, cur.rowID, body); err != nil {
 			return State{}, err
 		}
-		row, err = q.UpdateState(ctx, togglesdb.UpdateStateParams{OrgID: u.Organization(), ToggleID: t.ID, EnvironmentID: cur.EnvironmentID, Version: cur.Version,
-			BodySealed: sealed, IsOn: in.On, PrerequisiteKeys: keys, Environment: cur.Environment, ChangedByKind: string(by.Kind), ChangedBy: by.Ref, Now: u.Now()})
+		change := togglesdb.UpdateStateParams{OrgID: u.Organization(), ToggleID: t.ID, EnvironmentID: cur.EnvironmentID, Version: cur.Version,
+			Enabled: in.On, PrerequisiteKeys: keys, Environment: cur.Environment, ChangedByKind: string(by.Kind), ChangedBy: by.Ref, Now: u.Now()}
+		if err = change.BodySealed.ScanBytes(sealed); err != nil {
+			return State{}, err
+		}
+		row, err = q.UpdateState(ctx, change)
 		if tenancy.IsNoRows(err) {
 			return State{}, ErrVersion
 		}
@@ -313,8 +317,12 @@ func (r *Records) save(ctx context.Context, u *work.Unit, cur State, in eval.Sta
 		if sealed, err = r.sealed(ctx, u, id, body); err != nil {
 			return State{}, err
 		}
-		row, err = q.InsertState(ctx, togglesdb.InsertStateParams{OrgID: u.Organization(), ID: id, ToggleID: t.ID, EnvironmentID: cur.EnvironmentID, Environment: cur.Environment,
-			IsOn: in.On, PrerequisiteKeys: keys, BodySealed: sealed, ChangedByKind: string(by.Kind), ChangedBy: by.Ref, Now: u.Now()})
+		add := togglesdb.InsertStateParams{OrgID: u.Organization(), ID: id, ToggleID: t.ID, EnvironmentID: cur.EnvironmentID, Environment: cur.Environment,
+			Enabled: in.On, PrerequisiteKeys: keys, ChangedByKind: string(by.Kind), ChangedBy: by.Ref, Now: u.Now()}
+		if err = add.BodySealed.ScanBytes(sealed); err != nil {
+			return State{}, err
+		}
+		row, err = q.InsertState(ctx, add)
 	}
 	if err != nil {
 		return State{}, err
@@ -376,7 +384,7 @@ func (r *Records) archivable(ctx context.Context, u *work.Unit, t Toggle) error 
 			return lookup
 		}
 		if ok && env.ProductionLike {
-			return fmt.Errorf("%w: it is on in %s", ErrArchiveOn, env.Name)
+			return refuse(ErrArchiveOn, "it is on in "+env.Name)
 		}
 	}
 	named, err := q.EnvironmentsNamingPrerequisite(ctx, togglesdb.EnvironmentsNamingPrerequisiteParams{OrgID: u.Organization(), ProjectID: t.Project, Key: t.Key})
@@ -389,7 +397,7 @@ func (r *Records) archivable(ctx context.Context, u *work.Unit, t Toggle) error 
 			return lookup
 		}
 		if ok && env.ProductionLike {
-			return fmt.Errorf("%w: the toggle %s names it as a prerequisite in %s", ErrArchiveOn, row.Key, env.Name)
+			return refuse(ErrArchiveOn, "the toggle "+row.Key+" names it as a prerequisite in "+env.Name)
 		}
 	}
 	return nil

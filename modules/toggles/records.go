@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/sealer"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -105,12 +104,12 @@ type finder interface {
 type Records struct {
 	settings *module.Settings
 	places   *projects.Units
-	sealer   *sealer.Units
+	sealer   sealing
 	envs     finder
 }
 
 // NewRecords makes the records over the module's settings, the register of Projects and the key service for the sealed state.
-func NewRecords(settings *module.Settings, places *projects.Units, seal *sealer.Units) *Records {
+func NewRecords(settings *module.Settings, places *projects.Units, seal sealing) *Records {
 	return &Records{settings: settings, places: places, sealer: seal}
 }
 
@@ -120,7 +119,41 @@ func (r *Records) WithEnvironments(f finder) *Records {
 	return r
 }
 
-func invalid(err error) error { return fmt.Errorf("%w: %w", ErrInvalid, err) }
+// sealing is what the records use of the key service (Kit.Sealer): to seal the body of a state into its column and open it again.
+type sealing interface {
+	SealIn(ctx context.Context, u *work.Unit, table, column string, row uuid.UUID, plaintext []byte) ([]byte, error)
+	OpenIn(ctx context.Context, u *work.Unit, table, column string, row uuid.UUID, stored []byte) ([]byte, error)
+}
+
+// Refusal is a refusal with its class (the error the callers test with errors.Is) and the sentence a person reads.
+type Refusal struct {
+	Reason error
+	Detail string
+	cause  error
+}
+
+func (r *Refusal) Error() string { return r.Reason.Error() + ": " + r.Detail }
+
+// Unwrap gives the class, and the error that caused the refusal when there is one.
+func (r *Refusal) Unwrap() []error {
+	if r.cause == nil {
+		return []error{r.Reason}
+	}
+	return []error{r.Reason, r.cause}
+}
+
+func refuse(reason error, detail string) error { return &Refusal{Reason: reason, Detail: detail} }
+
+// detailOf is the sentence a refusal carries, or none for an error that carries none.
+func detailOf(err error) string {
+	if r := (*Refusal)(nil); errors.As(err, &r) {
+		return r.Detail
+	}
+	return ""
+}
+
+// invalid is the refusal of a definition the evaluator's rules or a bound refuse; the evaluator's own message is the sentence.
+func invalid(err error) error { return &Refusal{Reason: ErrInvalid, Detail: err.Error(), cause: err} }
 
 func decode(raw []byte) (any, error) {
 	if len(raw) == 0 {

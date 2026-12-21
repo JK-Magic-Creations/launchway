@@ -19,9 +19,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 | Class | Columns |
 |---|---|
-| secret | 12 |
+| secret | 13 |
 | personal | 14 |
-| customer-content | 10 |
+| customer-content | 9 |
 | operational | 1097 |
 | public | 6 |
 
@@ -146,7 +146,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.secret_grants` | operational | the secret references a pipeline may use, as an administrator granted them, each to a repository or a pipeline |
 | `pipelines.step_attempts` | operational | the tries of the steps of a Flight, each with its status and how it ended |
 | `toggles.quota_locks` | operational | the row a creation locks before it counts against the limit of an Organization |
-| `toggles.states` | customer-content | the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise |
+| `toggles.states` | secret | the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise |
 | `toggles.toggles` | operational | the feature toggles of an Organization: key, type, kind, salt and the safe value of a kill switch |
 | `vault.entries` | operational | the named secrets of an Organization: where each value is kept and what it is for, never the value |
 
@@ -1258,9 +1258,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `toggles.states` | `toggle_id` | operational | clear | - | - | - |
 | `toggles.states` | `environment_id` | operational | clear | - | - | the id of the environment, which the delivery module owns: the state belongs to this environment and to no other that may take its name |
 | `toggles.states` | `environment` | operational | clear | - | - | the name the environment had when the state was last changed, kept to be shown in the ledger and the answers |
-| `toggles.states` | `is_on` | operational | clear | - | - | whether the state is on, a copy of what the body says |
+| `toggles.states` | `enabled` | operational | clear | - | - | whether the state is on, a copy of what the body says |
 | `toggles.states` | `prerequisite_keys` | operational | clear | - | - | the keys of the toggles the state names as prerequisites, a copy of what the body says, at most ten |
-| `toggles.states` | `body_sealed` | customer-content | sealed | serving what the toggle answers in the environment | `row-lifetime` | the state the evaluator reads, checked against its bounds before it is sealed, sealed under the Organization key with the row id as the row because the values of its clauses may hold an email or a user id |
+| `toggles.states` | `body_sealed` | secret | sealed | serving what the toggle answers in the environment | `row-lifetime` | the state the evaluator reads, checked against its bounds before it is sealed, sealed under the Organization key with the row id as the row because the values of its clauses may hold an email or a user id |
 | `toggles.states` | `version` | operational | clear | - | - | counts the changes of the state, for the ETag |
 | `toggles.states` | `changed_by_kind` | operational | clear | - | - | the kind of the principal that last changed the state |
 | `toggles.states` | `changed_by` | operational | clear | - | - | the id of the principal that last changed the state |

@@ -3,8 +3,8 @@ package toggles_test
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -97,7 +97,7 @@ func (s *server) changeAndRemove(t *testing.T, made answer) {
 		}
 	}
 	want := map[string]int{"toggles.toggle_created": 2, "toggles.toggle_changed": 1, "toggles.toggle_archived": 1, "toggles.toggle_removed": 1}
-	if !reflect.DeepEqual(got, want) {
+	if !maps.Equal(got, want) {
 		t.Errorf("the ledger holds %v, want %v", got, want)
 	}
 	if f := s.facts("toggles.toggle_created"); len(f) != 2 || f[0]["key"] != "checkout-redesign" || f[0]["type"] != "boolean" || f[0]["toggle_kind"] != "release" {
