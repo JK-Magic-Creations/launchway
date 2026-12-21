@@ -181,16 +181,50 @@ export async function open(
   await context.clock.setFixedTime(fixedTime);
   const page = await context.newPage();
   const findings: string[] = [];
-  // What a page costs is its files (the document, the scripts, the style sheet) and the reads it makes, counted from when it is shown.
+  // What a page costs is the requests it causes when it is opened from inside the app: the files it loads (the document, the scripts, the
+  // style sheet; none, for a page reached by the app's own navigation) and the reads it makes. A request counts only if it started after
+  // the count was reset, and the count is reset only when no request is in flight, so a request of the page before is never charged to
+  // the page after.
   let files = 0;
   let reads = 0;
+  const flying = new Set<unknown>();
   page.on("request", (r) => {
+    if (r.url().startsWith("data:")) {
+      return;
+    }
+    flying.add(r);
     if (r.url().includes("/v1/")) {
       reads += 1;
-    } else if (!r.url().startsWith("data:")) {
+    } else {
       files += 1;
     }
   });
+  page.on("requestfinished", (r) => flying.delete(r));
+  page.on("requestfailed", (r) => flying.delete(r));
+  /** quiet waits until no request is in flight and none has started for a quiet period, so that what a page asks for after it is drawn
+   * (lists that read their rows, a read that follows another) has been asked for and answered. */
+  const quiet = async (): Promise<void> => {
+    const hush = 400;
+    const until = Date.now() + 20000;
+    let still = Date.now();
+    let seenCount = files + reads;
+    while (Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      if (flying.size > 0 || files + reads !== seenCount) {
+        seenCount = files + reads;
+        still = Date.now();
+      } else if (Date.now() - still >= hush) {
+        return;
+      }
+    }
+  };
+  /** shown waits until the page's focal element is drawn and the page is quiet. */
+  const shown = async (): Promise<void> => {
+    await settle(page);
+    await page.waitForSelector("[data-focal]", { timeout: 10000 }).catch(() => undefined);
+    await settle(page);
+    await quiet();
+  };
   page.on("pageerror", (e) => findings.push(`error in the page: ${e.message}`));
   page.on("console", (m) => {
     if (m.type() === "error" && !expected.some((e) => m.location().url.endsWith(e))) {
@@ -202,20 +236,22 @@ export async function open(
   if (learn !== undefined) {
     // A browser that is loaded again is asked which Organization it is, once; the pages that follow are reached from there.
     await page.getByLabel("Which Organization is this?").fill(learn);
+    await quiet();
+    files = 0;
     reads = 0;
     await page.getByRole("button", { name: "Show Home" }).click();
-    await settle(page);
     if (address !== "/") {
+      // Home is shown and has finished its own reads before the count starts again, so the page that follows is charged for itself only.
+      await shown();
+      files = 0;
       reads = 0;
       await page.evaluate((to) => {
         window.history.pushState(null, "", to);
         window.dispatchEvent(new Event("launchway:navigate"));
       }, address);
-      await settle(page);
     }
     // The page is drawn once its cards have read; a page that never shows a focal element is reported by the check that follows.
-    await page.waitForSelector("[data-focal]", { timeout: 10000 }).catch(() => undefined);
-    await settle(page);
+    await shown();
   }
   return { page, close: () => context.close(), findings, requests: () => files + reads };
 }
@@ -327,8 +363,9 @@ function judgeAction(where: string, s: Seen, action: string): string[] {
 
 type Requests = { readonly default: number; readonly pages: Readonly<Record<string, number>> };
 
-/** The most requests a page makes while it opens (WD-71), from budgets.json: one for the page, one for each script and style sheet, and
- * the reads of its data. A page that is given its own number says why in the file. */
+/** The most requests a page makes while it opens (WD-71), from budgets.json: the requests the page itself causes when a person opens it
+ * from inside the app (the reads of its data, and any file it loads), not the document, script and style sheet that the app loaded
+ * before, nor the reads of the page the person came from. A page that is given its own number says why in the file. */
 /** The most requests each page made while it opened in the last run, for the report that helps to set a budget. */
 export const requestsSeen = new Map<string, number>();
 
