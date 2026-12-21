@@ -23,7 +23,8 @@ func basic(user, password string) string {
 	return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+password))
 }
 
-// A Git client sends a token as a Bearer credential or as the password of a Basic one with any user name; both name the holder by
+// A Git client sends a token as a Bearer credential or as the password of a Basic one with any user name (the form that puts the token in
+// the user name and leaves the password empty or another is not accepted); both name the holder by
 // the token, in the token's Organization. No header is the anonymous caller, and every other header, a token that is not good or
 // has ended, or one that is too long is refused alike.
 func TestTheTransportAcceptsATokenAsBearerOrAsABasicPassword(t *testing.T) {
@@ -46,16 +47,18 @@ func TestTheTransportAcceptsATokenAsBearerOrAsABasicPassword(t *testing.T) {
 	}
 	flipped := m.Text[:len(m.Text)-1] + map[bool]string{true: "0", false: "1"}[m.Text[len(m.Text)-1] != '0']
 	for name, header := range map[string]string{
-		"a wrong token":            "Bearer " + flipped,
-		"a wrong password":         basic("git", flipped),
-		"a user name with a colon": basic("a:b", m.Text),
-		"no password":              basic("git", ""),
-		"no colon":                 "Basic " + base64.StdEncoding.EncodeToString([]byte(m.Text)),
-		"not base64":               "Basic !!!!",
-		"another scheme":           "Token " + m.Text,
-		"two tokens":               "Bearer " + m.Text + " " + m.Text,
-		"a header too long":        basic(strings.Repeat("u", 600), m.Text),
-		"a password with a space":  basic("git", m.Text+" x"),
+		"a wrong token":                                "Bearer " + flipped,
+		"a wrong password":                             basic("git", flipped),
+		"a user name with a colon":                     basic("a:b", m.Text),
+		"no password":                                  basic("git", ""),
+		"the token as the user name, no password":      basic(m.Text, ""),
+		"the token as the user name, another password": basic(m.Text, "x"),
+		"no colon":                                     "Basic " + base64.StdEncoding.EncodeToString([]byte(m.Text)),
+		"not base64":                                   "Basic !!!!",
+		"another scheme":                               "Token " + m.Text,
+		"two tokens":                                   "Bearer " + m.Text + " " + m.Text,
+		"a header too long":                            basic(strings.Repeat("u", 600), m.Text),
+		"a password with a space":                      basic("git", m.Text+" x"),
 	} {
 		if got, err := tw.a.svc.AuthenticateTransport(t.Context(), header); !errors.Is(err, api.ErrUnauthenticated) || !got.IsZero() {
 			t.Errorf("%s: %+v %v", name, got, err)

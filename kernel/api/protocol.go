@@ -375,7 +375,7 @@ func (d *protocolDoor) refuse(w http.ResponseWriter, r *http.Request, rq request
 // ServeHTTP serves one request: it checks what it can check before any credential is read, then who asks, then which Organization, and
 // only then gives the request to the module.
 func (d *protocolDoor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	rq := request{id: uuid.NewString(), anon: r.Header.Get("Authorization") == ""}
+	rq := request{id: uuid.NewString(), anon: len(r.Header.Values("Authorization")) == 0}
 	w.Header().Set("X-Request-Id", rq.id)
 	if !d.admit(w, r, &rq) {
 		return
@@ -426,10 +426,38 @@ func (d *protocolDoor) admit(w http.ResponseWriter, r *http.Request, rq *request
 		d.refuse(w, r, *rq, RefusedBadRequest, 0, nil)
 	case len(r.Header.Values("Cookie")) != 0:
 		d.refuse(w, r, *rq, RefusedForbidden, 0, nil)
+	case isBasic(r.Header.Get("Authorization")) && !d.cfg.TrustedProxies.Secure(r):
+		// A password in Basic form is sent in the clear over plain HTTP: it is refused whatever it holds, as the Git door refuses it. The
+		// connection is secure when it is TLS itself, or when a trusted proxy that ended the TLS says so.
+		d.refuse(w, r, *rq, RefusedBadRequest, 0, nil)
 	case strings.ContainsAny(r.URL.EscapedPath(), "%\\") || !segmentsClean(rest):
 		d.refuse(w, r, *rq, RefusedBadRequest, 0, nil)
 	default:
 		return d.route(w, r, rq, rest)
+	}
+	return false
+}
+
+// isBasic says an Authorization header is in Basic form.
+func isBasic(header string) bool {
+	scheme, _, _ := strings.Cut(header, " ")
+	return strings.EqualFold(scheme, "Basic")
+}
+
+// protocolQueryCredential says a query carries something that looks like a credential, whatever it is called by the client: the names
+// of tokens and passwords, of keys and secrets, of signatures (and every parameter of a signed address of the big clouds). A credential
+// belongs in the Authorization header, where the door reads it and the logs do not; one in an address is in every proxy log. A name that
+// is no credential is refused all the same when it is one of these: the refusal errs toward refusing.
+func protocolQueryCredential(query url.Values) bool {
+	for key := range query {
+		name := strings.ToLower(key)
+		switch name {
+		case "token", "access_token", "private_token", "password", "api_key", "api-key", "apikey", "jwt", "auth", "key", "secret", "client_secret", "signature", "sig":
+			return true
+		}
+		if strings.HasPrefix(name, "x-amz-") || strings.HasPrefix(name, "x-goog-") {
+			return true
+		}
 	}
 	return false
 }
@@ -447,7 +475,7 @@ func (d *protocolDoor) headersTooLarge(r *http.Request) bool {
 
 // route finds the route of the address and the method, and refuses a query that carries a credential.
 func (d *protocolDoor) route(w http.ResponseWriter, r *http.Request, rq *request, rest string) bool {
-	if query, err := url.ParseQuery(r.URL.RawQuery); err != nil || transportCredential(query) {
+	if query, err := url.ParseQuery(r.URL.RawQuery); err != nil || protocolQueryCredential(query) {
 		d.refuse(w, r, *rq, RefusedBadRequest, 0, nil)
 		return false
 	}
@@ -476,8 +504,8 @@ func (d *protocolDoor) route(w http.ResponseWriter, r *http.Request, rq *request
 // credential is anonymous; one whose credential is refused is never anonymous in its place.
 func (d *protocolDoor) identify(w http.ResponseWriter, r *http.Request, rq *request) (Principal, bool) {
 	address := addressOfPeer(d.cfg.TrustedProxies.Client(r))
-	header := r.Header.Get("Authorization")
-	if header == "" {
+	headers := r.Header.Values("Authorization")
+	if len(headers) == 0 {
 		if retry, limited := d.limited(r.Context(), RateKey{Address: address}); limited {
 			d.refuse(w, r, *rq, RefusedRateLimited, retry, nil)
 			return Principal{}, false
@@ -488,8 +516,10 @@ func (d *protocolDoor) identify(w http.ResponseWriter, r *http.Request, rq *requ
 		d.refuse(w, r, *rq, RefusedRateLimited, retry, nil)
 		return Principal{}, false
 	}
+	// A header that is there and empty is a credential that is refused, never the absence of one.
+	header := headers[0]
 	scheme, _, _ := strings.Cut(header, " ")
-	if d.cfg.Authenticator == nil || (!strings.EqualFold(scheme, "Bearer") && !strings.EqualFold(scheme, "Basic")) {
+	if header == "" || d.cfg.Authenticator == nil || (!strings.EqualFold(scheme, "Bearer") && !strings.EqualFold(scheme, "Basic")) {
 		return d.credentialRefused(w, r, rq, address)
 	}
 	who, err := d.cfg.Authenticator.AuthenticateTransport(withAddress(r.Context(), address), header)
@@ -500,11 +530,14 @@ func (d *protocolDoor) identify(w http.ResponseWriter, r *http.Request, rq *requ
 		d.cfg.Logger.LogAttrs(r.Context(), slog.LevelError, "the protocol door's authenticator failed", slog.String("request_id", rq.id), slog.Any("error", err))
 		d.refuse(w, r, *rq, RefusedUnavailable, time.Second, nil)
 		return Principal{}, false
-	case !who.IsZero() && !who.valid():
+	case who.IsZero():
+		// A credential that was sent and stands for no one is a credential that is refused: it is not the absence of one.
+		return d.credentialRefused(w, r, rq, address)
+	case !who.valid():
 		d.refuse(w, r, *rq, RefusedInternal, 0, nil)
 		return Principal{}, false
 	}
-	if !who.IsZero() && who.Via == entry.ViaToken && who.TokenRef != uuid.Nil {
+	if who.Via == entry.ViaToken && who.TokenRef != uuid.Nil {
 		if retry, limited := d.limited(r.Context(), RateKey{Token: who.TokenRef.String()}); limited {
 			d.refuse(w, r, *rq, RefusedRateLimited, retry, nil)
 			return Principal{}, false
@@ -592,6 +625,7 @@ func (d *protocolDoor) permitted(w http.ResponseWriter, r *http.Request, rq *req
 func (d *protocolDoor) run(w http.ResponseWriter, r *http.Request, rq request, call *ProtocolCall) {
 	g := newGuard(d, w, call, r.Method)
 	inner := r.Clone(r.Context())
+	inner.Header.Del("Authorization") // the handler is told who asks (ProtocolCall), never given the credential
 	inner.Body = &guardBody{g: g, in: r.Body}
 	task := spawn.Go(r.Context(), "protocol-request", func(context.Context) error {
 		d.cfg.Handle(g, inner, call)

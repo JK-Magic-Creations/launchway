@@ -3,11 +3,14 @@ package api_test
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +21,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
@@ -125,7 +129,7 @@ func (w *protocolWorld) config() api.ProtocolConfig {
 			switch header {
 			case "Bearer good":
 				return w.person, nil
-			case "Basic bm9ib2R5OmdvbmU=":
+			case "Bearer zero", "Basic bm9ib2R5OmdvbmU=":
 				return api.Principal{}, nil
 			}
 			return api.Principal{}, api.ErrUnauthenticated
@@ -294,12 +298,23 @@ func TestACallerWithNoCredentialReachesOnlyTheRoutesThatAllowItAndOneWithABadCre
 			t.Errorf("%s on a route that allows none: %d, want 401", name, res.Code)
 		}
 	}
-	// A credential that stands for no one is no more than none.
-	if res := w.do(door, http.MethodPost, "/v2/acme/app/blobs/uploads/", "Basic bm9ib2R5OmdvbmU=", nil); res.Code != http.StatusUnauthorized {
-		t.Errorf("a credential that stands for nobody on a route that needs one: %d", res.Code)
+	// A credential that stands for no one is a refused credential, on any route.
+	for _, target := range []string{"/v2/acme/app/blobs/uploads/", blob} {
+		method := http.MethodPost
+		if target == blob {
+			method = http.MethodGet
+		}
+		if res := w.do(door, method, target, "Bearer zero", nil); res.Code != http.StatusUnauthorized {
+			t.Errorf("a credential that stands for nobody at %s: %d, want 401", target, res.Code)
+		}
 	}
 	if len(anonymous) != 1 || !anonymous[0] {
 		t.Errorf("the handler's calls: anonymous = %v, want exactly one anonymous call", anonymous)
+	}
+	// An Authorization header that is there and empty is a credential that is refused, not the absence of one.
+	empty := func(r *http.Request) { r.Header["Authorization"] = []string{""} }
+	if res := w.do(door, http.MethodGet, blob, "", nil, empty); res.Code != http.StatusUnauthorized || len(anonymous) != 1 {
+		t.Errorf("an empty Authorization header on a route that allows anonymous callers: %d, calls %v, want 401 and no handler call", res.Code, anonymous)
 	}
 	// A request with a credential is a known caller, never anonymous.
 	anonymous = nil
@@ -865,5 +880,81 @@ func TestTheServerServesADoorAtItsPrefixAndRefusesPrefixesThatShadowOneAnotherOr
 	}
 	if !api.OverlapsPrefix("/v2", "/v2") || !api.OverlapsPrefix("/v2", "/v2/x") || api.OverlapsPrefix("/v2", "/v20") {
 		t.Error("OverlapsPrefix does not tell a prefix from a longer word")
+	}
+}
+
+func TestTheQueryRefusesEveryNameThatCouldHoldACredentialInAnyCase(t *testing.T) {
+	w := newProtocolWorld(t)
+	door := w.door()
+	for _, name := range []string{"token", "Access_Token", "private_token", "PASSWORD", "api_key", "api-key", "apikey", "jwt", "auth", "key", "secret", "client_secret", "signature", "sig",
+		"X-Amz-Signature", "x-amz-credential", "X-Amz-Security-Token", "X-Goog-Signature", "x-goog-credential"} {
+		if res := w.do(door, http.MethodGet, "/v2/acme/app/blobs/sha256:abc?"+name+"=x", "Bearer good", nil); res.Code != http.StatusBadRequest {
+			t.Errorf("the query parameter %s: %d, want 400", name, res.Code)
+		}
+	}
+	for _, name := range []string{"digest", "mount", "from", "n", "last", "_state", "tag", "keyed", "design"} {
+		if res := w.do(door, http.MethodGet, "/v2/acme/app/blobs/sha256:abc?"+name+"=x", "Bearer good", nil); res.Code != http.StatusNoContent {
+			t.Errorf("the query parameter %s: %d, want it served", name, res.Code)
+		}
+	}
+}
+
+func TestTheHandlerNeverSeesTheAuthorizationHeader(t *testing.T) {
+	w := newProtocolWorld(t)
+	var seen []string
+	w.handle = func(rw http.ResponseWriter, r *http.Request, _ *api.ProtocolCall) {
+		seen = append(seen, r.Header.Get("Authorization"), strings.Join(r.Header.Values("authorization"), ","))
+		rw.WriteHeader(http.StatusNoContent)
+	}
+	if res := w.do(w.door(), http.MethodGet, "/v2/acme/app/blobs/sha256:abc", "Bearer good", nil); res.Code != http.StatusNoContent || len(seen) != 2 || seen[0] != "" || seen[1] != "" {
+		t.Errorf("the handler saw the Authorization header %q: %d", seen, res.Code)
+	}
+}
+
+func TestBasicCredentialsAreRefusedOverPlainHTTPByTheDoorItselfAndBehindATrustedProxyThatSaysHTTPS(t *testing.T) {
+	w := newProtocolWorld(t)
+	asked := 0
+	cfg := w.config()
+	network, err := forwarded.New([]netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.TrustedProxies = network
+	cfg.Authenticator = protocolAuthn(func(context.Context, string) (api.Principal, error) { asked++; return w.person, nil })
+	door, err := api.NewProtocol(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	basic := "Basic " + base64.StdEncoding.EncodeToString([]byte("anyone:a-token"))
+	target := "/v2/acme/app/blobs/sha256:abc"
+	secure := func(r *http.Request) { r.TLS = &tls.ConnectionState{} }
+	proxied := func(peer, proto string) func(*http.Request) {
+		return func(r *http.Request) { r.RemoteAddr = peer + ":4000"; r.Header.Set("X-Forwarded-Proto", proto) }
+	}
+	for name, try := range map[string]struct {
+		mutate func(*http.Request)
+		status int
+	}{
+		"plain HTTP":                                {nil, http.StatusBadRequest},
+		"TLS to the door itself":                    {secure, http.StatusNoContent},
+		"a trusted proxy that says it ended TLS":    {proxied("192.0.2.9", "https"), http.StatusNoContent},
+		"a trusted proxy that says it did not":      {proxied("192.0.2.9", "http"), http.StatusBadRequest},
+		"a peer that is no proxy saying it did":     {proxied("198.51.100.7", "https"), http.StatusBadRequest},
+		"a trusted proxy that says it twice, wrong": {proxied("192.0.2.9", "https, http"), http.StatusBadRequest},
+	} {
+		var mutate []func(*http.Request)
+		if try.mutate != nil {
+			mutate = append(mutate, try.mutate)
+		}
+		before := asked
+		if res := w.do(door, http.MethodGet, target, basic, nil, mutate...); res.Code != try.status {
+			t.Errorf("%s: %d, want %d", name, res.Code, try.status)
+		} else if try.status == http.StatusBadRequest && asked != before {
+			t.Errorf("%s: the refused password was given to the authenticator", name)
+		}
+	}
+	// A bearer token needs no TLS of its own to be read: the door refuses only the form that carries a password.
+	if res := w.do(door, http.MethodGet, target, "Bearer a-token", nil); res.Code != http.StatusNoContent {
+		t.Errorf("a bearer token over plain HTTP: %d", res.Code)
 	}
 }
