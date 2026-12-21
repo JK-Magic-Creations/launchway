@@ -248,8 +248,10 @@ SELECT count(*)::int AS pending, COALESCE(MIN(COALESCE(GREATEST(settle_after, se
 FROM git.pull_revisions WHERE org_id = @org_id AND repository_id = @repository_id AND is_pending;
 
 -- name: SetPullMergeBase :exec
--- The merge base a job read, for the pull request still at that revision.
-UPDATE git.pull_requests SET merge_base = @merge_base WHERE org_id = @org_id AND id = @id AND revision_count = @revision_count;
+-- The merge base a job read, for the pull request still at that revision, and only when it differs from what the pull request holds: the
+-- version moves with it, so the ETag of the pull request changes when its merge base does.
+UPDATE git.pull_requests SET merge_base = @merge_base, version = version + 1
+WHERE org_id = @org_id AND id = @id AND revision_count = @revision_count AND merge_base <> @merge_base;
 
 -- name: ErasePullRevisionsOfRepository :execrows
 -- A batch of the pull request revisions of one repository, for its purge.

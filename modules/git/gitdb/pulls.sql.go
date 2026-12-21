@@ -1500,7 +1500,8 @@ func (q *Queries) RenewUnreadPullRevisions(ctx context.Context, arg RenewUnreadP
 }
 
 const setPullMergeBase = `-- name: SetPullMergeBase :exec
-UPDATE git.pull_requests SET merge_base = $1 WHERE org_id = $2 AND id = $3 AND revision_count = $4
+UPDATE git.pull_requests SET merge_base = $1, version = version + 1
+WHERE org_id = $2 AND id = $3 AND revision_count = $4 AND merge_base <> $1
 `
 
 type SetPullMergeBaseParams struct {
@@ -1510,7 +1511,8 @@ type SetPullMergeBaseParams struct {
 	RevisionCount int32
 }
 
-// The merge base a job read, for the pull request still at that revision.
+// The merge base a job read, for the pull request still at that revision, and only when it differs from what the pull request holds: the
+// version moves with it, so the ETag of the pull request changes when its merge base does.
 func (q *Queries) SetPullMergeBase(ctx context.Context, arg SetPullMergeBaseParams) error {
 	_, err := q.db.Exec(ctx, setPullMergeBase,
 		arg.MergeBase,

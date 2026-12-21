@@ -758,3 +758,25 @@ func TestAMissingRepositoryLeavesTheRevisionPendingAndAMissingCommitMakesItUnkno
 		t.Errorf("a revision whose commit is missing: %+v", rev)
 	}
 }
+
+// The merge base is part of what a pull request shows, so the version (and with it the ETag) changes when a job writes a merge base that
+// differs from the one held, and does not when it is the same.
+func TestTheVersionOfAPullRequestMovesWhenItsMergeBaseChanges(t *testing.T) {
+	w := newMirrorWorld(t)
+	fb := &cmpBrowser{got: gitview.Compare{MergeBase: hex("9")}}
+	w.h.SetBrowserForTest(fb)
+	w.pull(t, 1, "topic", "main", "open")
+	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
+	before := w.row(t, 1).Version
+	w.settle(t)
+	after := w.row(t, 1)
+	if after.MergeBase != hex("9") || after.Version != before+1 {
+		t.Fatalf("after the merge base changed: version %d (was %d), merge base %s", after.Version, before, after.MergeBase)
+	}
+	w.moved(t, "refs/heads/topic", hex("3"), hex("4"))
+	moved := w.row(t, 1).Version
+	w.settle(t)
+	if got := w.row(t, 1).Version; got != moved {
+		t.Errorf("a merge base that did not change moved the version: %d, was %d", got, moved)
+	}
+}
