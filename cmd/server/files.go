@@ -143,8 +143,8 @@ func (e *neededFileError) Error() string {
 	if e.Mode >= 0 {
 		owner = fmt.Sprintf("; it has mode %04o and is owned by uid %s", e.Mode, e.Owner)
 	}
-	return fmt.Sprintf("%s: %s, %s, cannot be used by uid %d gid %d, the user this program runs as: %s%s; make it usable by that user in the image or the volume",
-		errNeededFile.Error(), e.What, e.Path, e.UID, e.GID, e.Why, owner)
+	return fmt.Errorf("%w: %s, %s, cannot be used by uid %d gid %d, the user this program runs as: %w%s; make it usable by that user in the image or the volume",
+		errNeededFile, e.What, e.Path, e.UID, e.GID, e.Why, owner).Error()
 }
 
 func (e *neededFileError) Unwrap() []error { return []error{errNeededFile, e.Why} }
