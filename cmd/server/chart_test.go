@@ -278,6 +278,17 @@ func (r chartRender) pods() []chartObject {
 	return out
 }
 
+// holdsTheServerOrItsMigrations says whether a render has a server workload or a migrate Job. A render of the Station chart alone has
+// neither, and holds no owner login; a render that has the server must hold the migrate Job, whatever the render is named.
+func (r chartRender) holdsTheServerOrItsMigrations() bool {
+	for _, o := range r.pods() {
+		if o.component() == "server" || o.isMigrate() {
+			return true
+		}
+	}
+	return false
+}
+
 func (r chartRender) of(kind string) []chartObject {
 	var out []chartObject
 	for _, o := range r.objects {
@@ -495,6 +506,59 @@ func TestChartTheExecutorsRightsAreTheOnesItUses(t *testing.T) {
 	}
 }
 
+// The Station makes step pods in the namespace its Role is in: a different one would be refused by the cluster at the first step.
+func TestChartTheStationRunsStepsWhereItsRoleIs(t *testing.T) {
+	checked := 0
+	for _, r := range chartRenders(t) {
+		roles := r.of("Role")
+		for _, o := range r.of("StatefulSet") {
+			if o.component() != "station" {
+				continue
+			}
+			checked++
+			ns := ""
+			for _, a := range o.pod.Containers[0].Args {
+				if v, ok := strings.CutPrefix(a, "--namespace="); ok {
+					ns = v
+				}
+			}
+			if len(roles) != 1 || ns == "" || roles[0].Metadata.Namespace != ns {
+				t.Errorf("%s: the Station's --namespace is %q, its Role is in %v", r.name, ns, roles)
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no render holds a Station")
+	}
+}
+
+// Cilium does not match the API server, the host or the nodes with a CIDR rule unless the cluster runs with policy-cidr-match-mode=nodes,
+// so the Station's Cilium policy must also name the kube-apiserver entity, on the API's ports.
+func TestChartTheStationsCiliumPolicyNamesTheAPIServerEntity(t *testing.T) {
+	checked := 0
+	for _, r := range chartRenders(t) {
+		for _, p := range r.of("CiliumNetworkPolicy") {
+			sel := p.selector()
+			if sel == nil || sel.MatchLabels["app.kubernetes.io/component"] != "station" {
+				continue
+			}
+			checked++
+			found := false
+			for _, e := range p.Spec.Egress {
+				if fmt.Sprint(e["toEntities"]) == "[kube-apiserver]" {
+					found = fmt.Sprint(e["toPorts"]) == "[map[ports:[map[port:443 protocol:TCP] map[port:6443 protocol:TCP]]]]"
+				}
+			}
+			if !found {
+				t.Errorf("%s: %s has no rule to the kube-apiserver entity on ports 443 and 6443 (TCP)", r.name, p.label())
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no render holds a Cilium policy of a Station")
+	}
+}
+
 // releaseNamespace is the namespace deploy/chart-tests/check.sh renders the chart for: an object that names another namespace is in
 // the step namespace.
 const releaseNamespace = "launchway"
@@ -664,7 +728,7 @@ func TestChartTheOwnerLoginIsTheMigrateJobsAlone(t *testing.T) {
 	eachRender(t, func(r chartRender) []string {
 		ownerSecrets, ownerLogins, others := ownerHolders(r)
 		var out []string
-		if (len(ownerSecrets) == 0 || len(ownerLogins) == 0) && r.name != "station-standalone" {
+		if (len(ownerSecrets) == 0 || len(ownerLogins) == 0) && r.holdsTheServerOrItsMigrations() {
 			out = append(out, "no migrate Job holds the owner login")
 		}
 		for _, o := range r.pods() {
@@ -1030,7 +1094,7 @@ func TestChartGivesThePublicAddressTLSUnlessToldNot(t *testing.T) {
 }
 
 // stationFlags are the paths the Station's main container is given.
-type stationFlags struct{ state, stores, ceiling string }
+type stationFlags struct{ state, stores, ceiling, gitCA string }
 
 func readStationFlags(main chartContainer) stationFlags {
 	var f stationFlags
@@ -1040,6 +1104,8 @@ func readStationFlags(main chartContainer) stationFlags {
 			f.state = strings.TrimPrefix(a, "--state-dir=")
 		case strings.HasPrefix(a, "--secret-stores="):
 			f.stores = strings.TrimPrefix(a, "--secret-stores=")
+		case strings.HasPrefix(a, "--git-ca-file="):
+			f.gitCA = strings.TrimPrefix(a, "--git-ca-file=")
 		case strings.HasPrefix(a, "--ceiling="):
 			f.ceiling = strings.TrimPrefix(a, "--ceiling=")
 		}
@@ -1054,6 +1120,40 @@ func mountOf(c chartContainer, volume string) (where string, readOnly bool) {
 		}
 	}
 	return "", false
+}
+
+// stationRunFlagProblems check the flags `station run` refuses to start without (cmd/station): an executor, a work directory on a
+// volume of its own and not the identity's, the absolute path of git, and either the secret files or --no-secrets.
+func stationRunFlagProblems(main chartContainer) (out []string) {
+	have := map[string]string{}
+	for _, a := range main.Args {
+		k, v, _ := strings.Cut(a, "=")
+		have[k] = v
+	}
+	for _, k := range []string{"--executor", "--namespace", "--helper-image", "--work-dir", "--git"} {
+		if have[k] == "" {
+			out = append(out, "the Station's run container is not given "+k+", which the program requires")
+		}
+	}
+	if _, no := have["--no-secrets"]; no == (have["--secret-stores"] != "") {
+		out = append(out, "the Station's run container needs --secret-stores and --ceiling, or --no-secrets, and not both")
+	}
+	if _, ca := have["--ca-file"]; ca != (have["--git-ca-file"] != "") {
+		out = append(out, "--ca-file and --git-ca-file come together or not at all: the server's authority and Git's are one")
+	}
+	if !pinned().MatchString(have["--helper-image"]) {
+		out = append(out, "--helper-image is not named by digest")
+	}
+	if !strings.HasPrefix(have["--git"], "/") {
+		out = append(out, "--git is not an absolute path")
+	}
+	if where, _ := mountOf(main, "work"); where == "" || where != have["--work-dir"] {
+		out = append(out, "--work-dir is not the mount of the work volume")
+	}
+	if where, _ := mountOf(main, "state"); strings.HasPrefix(have["--work-dir"], where+"/") || have["--work-dir"] == where {
+		out = append(out, "--work-dir is on the identity volume")
+	}
+	return out
 }
 
 // stationProblems check what the Station program requires of its files: a state directory the program makes 0700 itself below its
@@ -1078,6 +1178,7 @@ func stationProblems(o chartObject) (flags stationFlags, step chartContainer, ou
 	if (flags.stores == "") != (flags.ceiling == "") {
 		out = append(out, "the program needs the store file and the ceiling together")
 	}
+	out = append(out, stationRunFlagProblems(main)...)
 	mount, readOnly := mountOf(main, "config")
 	for _, f := range []string{flags.stores, flags.ceiling} {
 		if f != "" && (path.Dir(path.Dir(f)) != mount || !readOnly) {
@@ -1097,7 +1198,7 @@ func TestChartTheStationsFilesSatisfyItsRules(t *testing.T) {
 			return nil
 		}
 		flags, step, out := stationProblems(o)
-		if flags.stores == "" {
+		if flags.stores == "" && flags.gitCA == "" {
 			return out
 		}
 		checked++
@@ -1118,7 +1219,7 @@ func installLines(script string) ([][]string, []string) {
 	for _, line := range strings.Split(script, "\n") {
 		line = strings.TrimSpace(line)
 		switch fields := strings.Fields(line); {
-		case line == "" || line == "set -eu":
+		case line == "" || line == "set -eu" || strings.HasPrefix(line, "#"):
 		case fields[0] == "install":
 			out = append(out, fields[1:])
 		default:
@@ -1130,7 +1231,7 @@ func installLines(script string) ([][]string, []string) {
 
 // moveInto changes the absolute paths of the Station's step into paths below dir.
 func moveInto(dir, arg string) string {
-	for _, p := range []string{"/run/secrets/station", "/run/ceiling", "/run/station-join", "/run/station"} {
+	for _, p := range []string{"/run/secrets/station", "/run/ceiling", "/run/station-join", "/run/ca-src", "/run/station"} {
 		rel := strings.ReplaceAll(strings.TrimPrefix(p, "/"), "/", "_")
 		if arg == p || strings.HasPrefix(arg, p+"/") {
 			return filepath.Join(dir, rel) + strings.TrimPrefix(arg, p)
@@ -1146,7 +1247,7 @@ func runStationStep(t *testing.T, script string, flags stationFlags) []string {
 	install := testlib.NeedTool(t, "install")
 	commands, out := installLines(script)
 	dir := t.TempDir()
-	for _, rel := range []string{"run_secrets_station", "run_ceiling", "run_station-join", "run_station"} {
+	for _, rel := range []string{"run_secrets_station", "run_ceiling", "run_station-join", "run_ca-src", "run_station"} {
 		if err := os.MkdirAll(filepath.Join(dir, rel), 0o750); err != nil {
 			t.Fatal(err)
 		}
@@ -1168,7 +1269,7 @@ func runStationStep(t *testing.T, script string, flags stationFlags) []string {
 			t.Fatalf("install %v: %v\n%s%s", args, err, res.Stdout, res.Stderr)
 		}
 	}
-	cfg := filepath.Join(dir, "run_station", path.Base(path.Dir(flags.stores)))
+	cfg := filepath.Join(dir, "run_station", "cfg")
 	return append(out, modeProblems(dir, cfg, flags)...)
 }
 
@@ -1180,10 +1281,19 @@ func modeProblems(dir, cfg string, flags stationFlags) []string {
 	if err != nil || info.Mode().Perm()&0o077 != 0 {
 		return append(out, "the directory of the files is missing or not private to its owner")
 	}
-	for _, f := range []string{path.Base(flags.stores), path.Base(flags.ceiling)} {
+	for _, f := range []string{flags.stores, flags.ceiling} {
+		if f == "" {
+			continue
+		}
+		f = path.Base(f)
 		fi, ferr := os.Stat(filepath.Join(cfg, f))
 		if ferr != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o077 != 0 {
 			out = append(out, f+" is missing, or is not a regular file private to its owner")
+		}
+	}
+	if flags.gitCA != "" {
+		if fi, ferr := os.Stat(filepath.Join(cfg, path.Base(flags.gitCA))); ferr != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o077 != 0 || path.Dir(flags.gitCA) != "/run/station/cfg" {
+			out = append(out, "the authority of Git is missing, not private to its owner, or not beside the other private files")
 		}
 	}
 	if jc, jerr := os.Stat(filepath.Join(dir, "run_station-join", "join-code")); jerr == nil && jc.Mode().Perm()&0o077 != 0 {
@@ -1573,20 +1683,22 @@ func TestChartEachWorkloadHoldsExactlyItsSecretKeys(t *testing.T) {
 	withStore := append(slices.Clone(server), "launchway-blobs/credentials")
 	owner := []string{"launchway-owner/database-url"}
 	want := map[string][]string{
-		"minimal/server":             server,
-		"minimal/migrate":            owner,
-		"dev-single/server":          server,
-		"dev-single/migrate":         owner,
-		"full/server":                withStore,
-		"full/git":                   append(slices.Clone(withStore), "launchway-ssh/ssh-host-key"), // the Git role alone holds the host key of the SSH listener
-		"full/migrate":               owner,
-		"full/migrate-removing":      owner,
-		"full/station":               {"station-join/join-code", "station-stores/stores.json"},
-		"s3-cilium/server":           withStore,
-		"s3-cilium/git":              withStore,
-		"s3-cilium/migrate":          owner,
-		"s3-cilium/station":          nil,
-		"station-standalone/station": {"station-join/join-code"},
+		"minimal/server":                 server,
+		"minimal/migrate":                owner,
+		"dev-single/server":              server,
+		"dev-single/migrate":             owner,
+		"full/server":                    withStore,
+		"full/git":                       append(slices.Clone(withStore), "launchway-ssh/ssh-host-key"), // the Git role alone holds the host key of the SSH listener
+		"full/migrate":                   owner,
+		"full/migrate-removing":          owner,
+		"full/station":                   {"station-join/join-code", "station-stores/stores.json"},
+		"s3-cilium/server":               withStore,
+		"s3-cilium/git":                  withStore,
+		"s3-cilium/migrate":              owner,
+		"s3-cilium/station":              nil,
+		"station-standalone/station":     {"station-join/join-code"},
+		"station-ca-no-stores/station":   nil,
+		"station-stores-no-join/station": {"station-stores/stores.json"},
 	}
 	seen := map[string]bool{}
 	eachPod(t, func(r chartRender, o chartObject) []string {
@@ -1697,4 +1809,25 @@ func poolSettingsHeld(service chartObject) bool {
 	noNodePorts := sp.AllocateLoadBalancerNodePorts != nil && !*sp.AllocateLoadBalancerNodePorts
 	named := service.Metadata.Labels["lan-pool"] == "true" && service.Metadata.Annotations["io.cilium/lb-ipam-ips"] == "192.0.2.42"
 	return sp.LoadBalancerClass == "io.cilium/l2-announcer" && sp.LoadBalancerIP == "192.0.2.42" && noNodePorts && named && len(sp.LoadBalancerSourceRanges) == 1
+}
+
+// The exemption of a Station-only render from the owner-login check rests on what the render holds, not on its name.
+func TestChartOnlyARenderWithNeitherServerNorMigrationsIsExemptFromTheOwnerLogin(t *testing.T) {
+	pod := func(component string) chartObject {
+		return chartObject{hasPodTemplate: true, podLabels: map[string]string{"app.kubernetes.io/component": component}}
+	}
+	for name, c := range map[string]struct {
+		objects []chartObject
+		held    bool
+	}{
+		"a Station alone":            {[]chartObject{pod("station")}, false},
+		"the server alone":           {[]chartObject{pod("server")}, true},
+		"the server and a Station":   {[]chartObject{pod("server"), pod("station")}, true},
+		"a migrate Job alone":        {[]chartObject{pod("migrate")}, true},
+		"station-named but a server": {[]chartObject{pod("server")}, true},
+	} {
+		if got := (chartRender{name: "station-" + name, objects: c.objects}).holdsTheServerOrItsMigrations(); got != c.held {
+			t.Errorf("%s: held %v, want %v", name, got, c.held)
+		}
+	}
 }

@@ -164,6 +164,9 @@ var (
 		"SecretReference":      "a name that points to what is kept elsewhere, never its value",
 		"StartedCreation":      "the options of a passkey ceremony, public by design",
 		"StartedRequest":       "the options of a passkey ceremony, public by design",
+
+		"InventoryProject":       "the labelled web addresses of a Project (runbook, dashboard), typed by a person, never a way in",
+		"InventoryProjectChange": "the labelled web addresses of a Project, sent to the server",
 	}
 )
 

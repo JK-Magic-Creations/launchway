@@ -25,10 +25,10 @@ The chart makes no secret and takes none as a value. Every address, key and toke
 | SSH for Git | Planned | The values render the Service port map (22 to 2222) when `git.ssh.enabled` is true, and nothing listens behind it |
 | Station: join, run, key rotation | Built | `station join` and `station run` |
 | Station secret stores and ceiling (`--secret-stores`, `--ceiling`) | Built | Rendered when `station.secretStores.enabled` is true |
-| Station Kubernetes executor | Built as a package, not started by `station run` | The Role it needs renders when `station.executor.kubernetes.enabled` is true |
+| Station Kubernetes executor | Built | The chart starts `station run` with it: it is required, and the Role it needs renders in the step namespace |
 | First Owner token from a host command | Planned | Operators sign in with a passkey until it exists |
 | `/metrics`, backup and restore jobs, support bundle | Planned | The chart has no resources for them |
-| Station image | No definition in the repository yet | Its digest is a required value |
+| Station image | Built | `deploy/images/station/Containerfile`, built with `make station-image`; its digest is a required value |
 
 ## Before you start
 
@@ -145,7 +145,7 @@ The server's user does not own a new volume, so the pod sets `fsGroup`, and Kube
 
 ## Add a Station
 
-Set `station.enabled: true` with the Station's image, the server's public address, the Organization's slug and the Secret that holds a join code:
+Set `station.enabled: true` with the Station's image, the helper image, the server's public address, the Organization's slug, the Secret that holds a join code, the step namespace and where the Station may connect:
 
 ```yaml
 station:
@@ -154,13 +154,34 @@ station:
   helperImage: registry.internal.example/launchway/helper:v0.1.0@sha256:<digest>
   server: {url: https://launchway.example.com, organization: acme}
   join: {enabled: true, codeSecret: {name: station-join, key: join-code}}
+  executor:
+    kubernetes:
+      enabled: true
+      namespace: launchway-steps
+      stepNetwork:
+        egress:
+          - peers: [{cidr: 203.0.113.0/24}]
+            ports: [{port: 443, protocol: TCP}]
   networkPolicy:
     serverPeers: [{namespace: ingress-nginx}]
+    apiPeers: [{cidr: 192.0.2.1/32}]
 ```
 
-Each replica is a pod with a volume of its own for its identity and private key, and each joins with the code, so the code must allow as many uses as there are replicas. The join step runs only while `join.enabled` is true, and there is a trap in that today: `station join` refuses a state directory that already holds an identity. With `join.enabled: true`, any restart of a Station that has joined (a node drain, an upgrade, a crash) fails its join step and the pod stays in `Init:Error` and restarts in a loop. So set `join.enabled: false` for every release after the first start. A `join` that does nothing when the Station has already joined is planned in the Station program, and then the setting goes away. A lost volume is a Station that must join again with a new code.
+The chart refuses to render with `executor.kubernetes.enabled: false`: `station run` takes work only with an executor, and the container executor needs a container runtime socket that a pod does not have. The container the chart starts runs `station run --executor=kubernetes --namespace=<namespace> --helper-image=<helperImage> --git=<gitProgram> --work-dir=/work`, with `--secret-stores` and `--ceiling` when `secretStores.enabled` is true, and `--no-secrets` otherwise (the Station then says its steps read no secret). `gitProgram` is `/usr/bin/git`, where the image of this repository has it. `--work-dir` is an `emptyDir` mounted at `/work` whose size limit is `work.size` (2Gi): the workspaces of the steps, their logs and Git's scratch space, lost when the pod is replaced, and never the volume that holds the identity. Create the step namespace first with the labels `pod-security.kubernetes.io/enforce: restricted` and `launchway/steps: "true"`.
 
-A Station refuses a server address that is not `https`. Its traffic rule lets it reach the addresses in `networkPolicy.serverPeers` and DNS, and nothing reaches it.
+The Station's own traffic rule lets it reach the server's address, the Kubernetes API and DNS, and nothing else. The Kubernetes executor asks an image's registry for the digest a tag names (an anonymous request over https from the Station, not from the step pod), so a step that names its image by tag needs that registry reachable from the Station, which the chart does not allow today; name step images by digest.
+
+**What `--no-secrets` turns off.** With `station.secretStores.enabled: false` the chart starts the Station with `--no-secrets`. The Station then reads no secret for a step, and it does not resolve the credential of a repository either (`station/flight/caller.go` hands the credential reference to Git, and Git without a store layer refuses it). So public repositories clone, and a private repository does not. To clone a private repository, a first install must set `secretStores.enabled: true`, a `secretStores.secret` (the store file, which may hold the Git token inline or name a file or a Vault or Kubernetes store) and `secretStores.ceiling.rules` with a rule whose `uses` is `[git]` and whose `hosts` names the Git host; see [Run a Station](run-a-station.md).
+
+**A private certificate authority.** With `station.ca.configMap` set, the chart passes the authority to the Station twice: `--ca-file` for the server and `--git-ca-file` for Git, which adds it to the system's authorities. The program refuses an authority file that others can read, and a ConfigMap is mounted readable by all, so the step that runs as the Station's user copies it with mode 0600 into the in-memory configuration volume that the Station reads.
+
+**Memory.** The Station's container is limited to 256Mi by default (`resources.limits.memory`). Git checks every object it fetches (`transfer.fsckObjects`), and the code and tests say nothing of what a large repository needs, so size this setting to your largest repository; the secret matcher adds the amounts under Memory in [Run a Station](run-a-station.md).
+
+**The image.** `make station-image` builds `deploy/images/station/Containerfile` from the committed tree, on an empty base: the `station` program at `/usr/local/bin/station` (the entry point), git 2.56.1 at `/usr/bin/git` (the Station refuses a git older than 2.55.1, which the stable Debian releases do not carry), the certificate authorities, and a user with the ids 10001:10001. Git and every package it needs are named at an exact version in the definition, and the build fails if a package of that list has been replaced or another would be added. The image holds no package manager and no compiler. It does hold a minimal shell, pinned busybox with five links (`sh`, `basename`, `sed`, `uname` and `false`), because git's `submodule` command is a shell script and the Station runs it for every checkout; no other program of busybox is linked. The busybox binary itself is in the image, and it can still run any of its programs when called by name (`busybox wget`); only those five are linked, so nothing finds the others by `PATH`, and a pod that may not start other programs is the control that matters. Git is given no hooks, no credential helper and no pager. It runs with a read-only root file system; the pod's writable places are `/var/lib/station` (the identity), `/work` (workspaces, step logs and Git's scratch space) and `/tmp`. Scan it, push it to your own registry and put the digest it has there in `station.image`. The step namespace and the helper image are the two settings the Kubernetes executor adds (`station.executor.kubernetes`, `station.helperImage`).
+
+Each replica is a pod with a volume of its own for its identity and private key, and each joins with the code, so the code must allow as many uses as there are replicas. `join` is safe to run at every start: a Station that has already joined this server and Organization does nothing and succeeds without reading the join code or reaching the server, so `join.enabled: true` can stay in every release (the code Secret must still exist while it is on). Set it to false once every replica has joined if you want the Secret gone. A lost volume is a Station that must join again with a new code.
+
+A Station refuses a server address that is not `https`. Its traffic rule lets it reach the addresses in `networkPolicy.serverPeers`, the Kubernetes API in `networkPolicy.apiPeers` (with the executor) and DNS, and nothing reaches it.
 
 **The files the Station reads.** The program refuses a join code file or a store file that the group or others can read, a file another user owns, and a configuration directory that the group or others can write. A secret volume is readable by its group, and an `emptyDir` is writable by it. The chart therefore copies the files in a step that runs as the Station's user: it makes `/run/station/cfg` with mode 0700 in a memory volume, copies the store file and the ceiling into it with mode 0600, and the Station mounts that memory read-only. The test `TestChartTheStationsFilesSatisfyItsRules` runs the rendered step and checks the modes it makes.
 
