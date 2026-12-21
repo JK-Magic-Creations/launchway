@@ -142,3 +142,23 @@ func TestAPrivateAndAMissingRepositoryAreAnsweredAlikeByTheTransport(t *testing.
 		t.Fatalf("the answers differ: %d %q and %d %q", sa, ba, sb, bb)
 	}
 }
+
+// The address of the server's own Git is held to the one rule before anything is opened, so an operator who writes it wrong is told at
+// the start, and no mirror push is left with no source for it: a value a correct installation does not write is refused.
+func TestAPublicGitAddressTheRuleRefusesStopsTheStart(t *testing.T) {
+	for _, ok := range []string{"", "https://git.example.com", "https://git.example.com/", "https://example.com/git", "https://example.com:8443/scm/git"} {
+		if err := (gitArgs{publicURL: ok}).validate(); err != nil {
+			t.Errorf("%q refused: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"http://git.example.com", "https://example.com/git/", "https://user@example.com", "https://example.com/git?x=1", "https://example.com/git#f",
+		"https://example.com/git/..", "https://example.com//git", "HTTPS://example.com", "https://:443/git", "git.example.com"} {
+		err := (gitArgs{publicURL: bad}).validate()
+		if err == nil {
+			t.Errorf("%q: the start was not refused", bad)
+		}
+		if _, err = gitmodule.New(gitmodule.Config{CloneBase: bad}); err == nil {
+			t.Errorf("the module was made for %q", bad)
+		}
+	}
+}

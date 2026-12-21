@@ -112,7 +112,7 @@ func (g *gitArgs) register(fs *flag.FlagSet) {
 	fs.StringVar(&g.holder, "git-holder", "", "who keeps the Git storage root, the name its storage-root record is kept under (default platform); servers that share one volume share the name, and a server with a root of its own gives it another")
 	fs.Var(&g.prefixes, "git-address-prefix", "an extra address prefix of the transport besides the bare form /{organization}/{repository}.git, such as /git for deployments whose addresses are written with it; repeatable; the word must be one no Organization can hold")
 	g.ssh.register(fs)
-	fs.StringVar(&g.publicURL, "git-public-url", "", "the address clients reach this server's Git at, with the address prefix if it has one, such as https://git.example.com or https://example.com/git; a pipeline is linked to a repository only by the address this makes of it")
+	fs.StringVar(&g.publicURL, "git-public-url", "", "the address clients reach this server's Git at, with the address prefix if it has one, such as https://git.example.com or https://example.com/git; a pipeline is linked to a repository only by the address this makes of it, and a Station reads a repository to push a mirror at the same address; it is https with no user part, query or fragment and a clean prefix")
 	fs.DurationVar(&g.verifyBudget, "git-verify-budget", defaultVerifyBudget, "how long the start's check that every repository the database lists is on the root may run; the transport serves nothing until it ends")
 	fs.DurationVar(&g.retention, "git-removed-retention", role.DefaultRetention, "how long a removed repository is kept whole under .removed before it is erased (at least 24h)")
 }
@@ -127,6 +127,11 @@ func (g gitArgs) validate() error {
 	}
 	if _, err := time.Parse(time.DateOnly, g.trustClock); g.trustClock != "" && err != nil {
 		return fmt.Errorf("server: -git-removed-trust-clock is a date as YYYY-MM-DD, not %q", g.trustClock)
+	}
+	if g.publicURL != "" {
+		if err := gitmodule.CheckGitAddress(g.publicURL); err != nil {
+			return fmt.Errorf("server: -git-public-url %w", err)
+		}
 	}
 	if err := g.checkHolder(); err != nil {
 		return err
