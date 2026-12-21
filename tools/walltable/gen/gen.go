@@ -64,7 +64,9 @@ func Render(pkg *packages.Package, outName string) ([]byte, error) {
 		src.WriteString("\n")
 	}
 	src.Truncate(src.Len() - 1)
-	fmt.Fprintf(&src, ")\n\n// Calls is every query of %s.\nfunc Calls() call.Table[%s.Queries] {\n\treturn call.Table[%s.Queries]{\n\t\tNames: []string{%s},\n\t\tCalls: []call.Call[%s.Queries]{\n%s\t\t},\n\t}\n}\n", pkg.PkgPath, pkg.Name, pkg.Name, strings.TrimSuffix(names.String(), ", "), pkg.Name, calls.String())
+	// The list of calls is a variable of the package, not a literal inside Calls, so the function stays short however many queries a
+	// package has (a function of more than the linter's bound of lines is refused).
+	fmt.Fprintf(&src, ")\n\n// tableCalls is the call of every query of %s, by name.\nvar tableCalls = []call.Call[%s.Queries]{\n%s}\n\n// Calls is every query of %s.\nfunc Calls() call.Table[%s.Queries] {\n\treturn call.Table[%s.Queries]{\n\t\tNames: []string{%s},\n\t\tCalls: tableCalls,\n\t}\n}\n", pkg.PkgPath, pkg.Name, calls.String(), pkg.PkgPath, pkg.Name, pkg.Name, strings.TrimSuffix(names.String(), ", "))
 	src.WriteString(bodies.String())
 	for _, key := range w.order {
 		src.WriteString(w.helpers[key])

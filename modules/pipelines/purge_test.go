@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
@@ -61,11 +62,15 @@ func (b *bytesWorld) fill(t *testing.T, pipeline uuid.UUID, flights, perFlight, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer func() {
+		if rerr := tx.Rollback(ctx); rerr != nil && !errors.Is(rerr, pgx.ErrTxClosed) {
+			t.Log(rerr)
+		}
+	}()
 	exec := func(sql string, args ...any) {
 		t.Helper()
-		if _, err := tx.Exec(ctx, sql, args...); err != nil {
-			t.Fatal(err)
+		if _, xerr := tx.Exec(ctx, sql, args...); xerr != nil {
+			t.Fatal(xerr)
 		}
 	}
 	exec("SELECT set_config($1, $2, true)", data.OrgSetting, org.String())
@@ -148,28 +153,41 @@ func TestPurgingAPipelineLetsGoOfItsLogsAndArtifactsAPageAtATime(t *testing.T) {
 	if len(b.store.released) != 3 || !slices.Contains(b.store.released, n.dist) || !slices.Contains(b.store.released, n.reports) {
 		t.Fatalf("the objects let go of: %v", b.store.released)
 	}
+	b.checkEnded(t, p.ID, attempt)
+	if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error { return b.records.PurgeJob(ctx, u, []byte("{")) }); err == nil {
+		t.Error("a payload that is not JSON was run")
+	}
+}
+
+// checkEnded holds a finished removal to what it must leave: every object let go of as the attempt that held it, nothing of the pipeline left,
+// one entry of the start and one of the end.
+func (b *bytesWorld) checkEnded(t *testing.T, pipeline, attempt uuid.UUID) {
+	t.Helper()
 	for _, id := range b.store.released {
 		if b.store.holders[id] != attempt {
 			t.Errorf("object %v was let go of as %v, want the attempt %v", id, b.store.holders[id], attempt)
 		}
 	}
-	if b.pipelineRows(t, p.ID) != 0 || b.rowsOf(t, p.ID) != 0 {
+	if b.pipelineRows(t, pipeline) != 0 || b.rowsOf(t, pipeline) != 0 {
 		t.Error("a pipeline or rows of it are left")
 	}
 	if b.entryCount(string(pipelines.KindPurgeStarted)) != 1 || b.entryCount(string(pipelines.KindPurged)) != 1 {
 		t.Errorf("the entries: started %d, purged %d", b.entryCount(string(pipelines.KindPurgeStarted)), b.entryCount(string(pipelines.KindPurged)))
 	}
+	b.checkPurgedEntry(t, 3)
+}
+
+// checkPurgedEntry holds the entry of the end of a removal to the number of objects it let go of.
+func (b *bytesWorld) checkPurgedEntry(t *testing.T, objects int) {
+	t.Helper()
 	for _, e := range b.rec.Entries() {
 		var facts struct{ Objects, Pages int }
 		if e.Kind != pipelines.KindPurged {
 			continue
 		}
-		if err := json.Unmarshal(e.Facts, &facts); err != nil || facts.Objects != 3 || facts.Pages < 1 {
+		if err := json.Unmarshal(e.Facts, &facts); err != nil || facts.Objects != objects || facts.Pages < 1 {
 			t.Errorf("the entry of the removal: %s %v", e.Facts, err)
 		}
-	}
-	if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error { return b.records.PurgeJob(ctx, u, []byte("{")) }); err == nil {
-		t.Error("a payload that is not JSON was run")
 	}
 }
 

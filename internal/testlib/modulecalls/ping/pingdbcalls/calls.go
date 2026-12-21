@@ -9,20 +9,23 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/modules/ping/pingdb"
 )
 
+// tableCalls is the call of every query of github.com/jk-magic-creations/launchway-kernel/modules/ping/pingdb, by name.
+var tableCalls = []call.Call[pingdb.Queries]{
+	{Name: "AddEcho", Run: runAddEcho},
+	{Name: "AddStationEcho", Run: runAddStationEcho},
+	{Name: "CancelStationEcho", Run: runCancelStationEcho},
+	{Name: "EraseEchoes", Run: runEraseEchoes},
+	{Name: "EraseStationEchoes", Run: runEraseStationEchoes},
+	{Name: "FinishStationEcho", Run: runFinishStationEcho},
+	{Name: "GetEcho", Run: runGetEcho},
+	{Name: "GetStationEcho", Run: runGetStationEcho},
+}
+
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/ping/pingdb.
 func Calls() call.Table[pingdb.Queries] {
 	return call.Table[pingdb.Queries]{
 		Names: []string{"AddEcho", "AddStationEcho", "CancelStationEcho", "EraseEchoes", "EraseStationEchoes", "FinishStationEcho", "GetEcho", "GetStationEcho"},
-		Calls: []call.Call[pingdb.Queries]{
-			{Name: "AddEcho", Run: runAddEcho},
-			{Name: "AddStationEcho", Run: runAddStationEcho},
-			{Name: "CancelStationEcho", Run: runCancelStationEcho},
-			{Name: "EraseEchoes", Run: runEraseEchoes},
-			{Name: "EraseStationEchoes", Run: runEraseStationEchoes},
-			{Name: "FinishStationEcho", Run: runFinishStationEcho},
-			{Name: "GetEcho", Run: runGetEcho},
-			{Name: "GetStationEcho", Run: runGetStationEcho},
-		},
+		Calls: tableCalls,
 	}
 }
 

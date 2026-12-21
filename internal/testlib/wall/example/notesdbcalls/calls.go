@@ -9,23 +9,26 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
 )
 
+// tableCalls is the call of every query of github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb, by name.
+var tableCalls = []call.Call[notesdb.Queries]{
+	{Name: "AddNote", Run: runAddNote},
+	{Name: "AddTag", Run: runAddTag},
+	{Name: "CountRead", Run: runCountRead},
+	{Name: "DeleteNote", Run: runDeleteNote},
+	{Name: "EraseNotes", Run: runEraseNotes},
+	{Name: "EraseReads", Run: runEraseReads},
+	{Name: "GetNote", Run: runGetNote},
+	{Name: "ListNotes", Run: runListNotes},
+	{Name: "ReadsOf", Run: runReadsOf},
+	{Name: "RenameNote", Run: runRenameNote},
+	{Name: "TagsOf", Run: runTagsOf},
+}
+
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb.
 func Calls() call.Table[notesdb.Queries] {
 	return call.Table[notesdb.Queries]{
 		Names: []string{"AddNote", "AddTag", "CountRead", "DeleteNote", "EraseNotes", "EraseReads", "GetNote", "ListNotes", "ReadsOf", "RenameNote", "TagsOf"},
-		Calls: []call.Call[notesdb.Queries]{
-			{Name: "AddNote", Run: runAddNote},
-			{Name: "AddTag", Run: runAddTag},
-			{Name: "CountRead", Run: runCountRead},
-			{Name: "DeleteNote", Run: runDeleteNote},
-			{Name: "EraseNotes", Run: runEraseNotes},
-			{Name: "EraseReads", Run: runEraseReads},
-			{Name: "GetNote", Run: runGetNote},
-			{Name: "ListNotes", Run: runListNotes},
-			{Name: "ReadsOf", Run: runReadsOf},
-			{Name: "RenameNote", Run: runRenameNote},
-			{Name: "TagsOf", Run: runTagsOf},
-		},
+		Calls: tableCalls,
 	}
 }
 

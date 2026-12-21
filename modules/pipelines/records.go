@@ -105,11 +105,15 @@ const (
 	KindTrashed    entry.Kind = "pipelines.pipeline_trashed"
 	KindRestored   entry.Kind = "pipelines.pipeline_restored"
 	KindPurged     entry.Kind = "pipelines.pipeline_purged"
+	TargetPipeline            = "pipelines.pipeline"
+)
+
+// The kinds of entry a removal for good records besides the one at its end.
+const (
 	// KindPurgePage is one page of the removal of a pipeline that is being purged: how many rows and stored objects it removed.
 	KindPurgePage entry.Kind = "pipelines.pipeline_purge_page"
 	// KindPurgeStarted is a pipeline of the trash marked as being purged, which a job then removes page by page.
 	KindPurgeStarted entry.Kind = "pipelines.pipeline_purge_started"
-	TargetPipeline              = "pipelines.pipeline"
 )
 
 // SettingMaxPipelines is the setting of how many pipelines an Organization may hold: live, archived and in the trash alike, until
@@ -129,7 +133,7 @@ func kinds() []entry.Spec {
 		{Kind: KindTrashed, Explain: "A pipeline was moved to the trash; its name is free from then on.", Fields: []entry.Field{name}},
 		{Kind: KindRestored, Explain: "A pipeline was restored from the trash under the name it had.", Fields: []entry.Field{name}},
 		{Kind: KindPurgeStarted, Explain: "A pipeline of the trash was marked as being purged: it is out of the trash and a job removes its Flights, logs and artifacts a page at a time.", Fields: []entry.Field{name}},
-		{Kind: KindPurgePage, Explain: "A page of the removal of a pipeline being purged was done: the entry counts the rows it removed and the stored logs and artifacts it let go of.",
+		{Kind: KindPurgePage, Explain: "A page of the removal of a pipeline being purged was done: the entry counts the attempts, Flights and skipped pushes it removed (the artifacts go with their attempts) and the stored logs and artifacts it let go of.",
 			Fields: []entry.Field{{Name: "rows", Type: entry.FieldInt}, {Name: "objects", Type: entry.FieldInt}}},
 		{Kind: KindPurged, Explain: "A pipeline being purged was removed for good, and its stored logs and artifacts were let go of: the entry counts the objects let go of and the pages of work the removal took",
 			Fields: []entry.Field{name, {Name: "objects", Type: entry.FieldInt}, {Name: "pages", Type: entry.FieldInt}}},

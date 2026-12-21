@@ -9,23 +9,26 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/leaky/leakydb"
 )
 
+// tableCalls is the call of every query of github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/leaky/leakydb, by name.
+var tableCalls = []call.Call[leakydb.Queries]{
+	{Name: "AddHelperRow", Run: runAddHelperRow},
+	{Name: "AddLooseInsert", Run: runAddLooseInsert},
+	{Name: "AddLooseRead", Run: runAddLooseRead},
+	{Name: "AddLooseUpdate", Run: runAddLooseUpdate},
+	{Name: "AddName", Run: runAddName},
+	{Name: "AddScrap", Run: runAddScrap},
+	{Name: "CountScraps", Run: runCountScraps},
+	{Name: "ListHelperRows", Run: runListHelperRows},
+	{Name: "ListScraps", Run: runListScraps},
+	{Name: "ListScrapsFor", Run: runListScrapsFor},
+	{Name: "RewriteScrap", Run: runRewriteScrap},
+}
+
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/leaky/leakydb.
 func Calls() call.Table[leakydb.Queries] {
 	return call.Table[leakydb.Queries]{
 		Names: []string{"AddHelperRow", "AddLooseInsert", "AddLooseRead", "AddLooseUpdate", "AddName", "AddScrap", "CountScraps", "ListHelperRows", "ListScraps", "ListScrapsFor", "RewriteScrap"},
-		Calls: []call.Call[leakydb.Queries]{
-			{Name: "AddHelperRow", Run: runAddHelperRow},
-			{Name: "AddLooseInsert", Run: runAddLooseInsert},
-			{Name: "AddLooseRead", Run: runAddLooseRead},
-			{Name: "AddLooseUpdate", Run: runAddLooseUpdate},
-			{Name: "AddName", Run: runAddName},
-			{Name: "AddScrap", Run: runAddScrap},
-			{Name: "CountScraps", Run: runCountScraps},
-			{Name: "ListHelperRows", Run: runListHelperRows},
-			{Name: "ListScraps", Run: runListScraps},
-			{Name: "ListScrapsFor", Run: runListScrapsFor},
-			{Name: "RewriteScrap", Run: runRewriteScrap},
-		},
+		Calls: tableCalls,
 	}
 }
 

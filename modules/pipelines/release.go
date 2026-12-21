@@ -130,32 +130,12 @@ func (r *Records) purgePageOf(ctx context.Context, u *work.Unit, q *pipelinesdb.
 	if err != nil {
 		return false, 0, 0, err
 	}
-	ids := make([]uuid.UUID, 0, len(attempts))
-	for _, a := range attempts {
-		ids = append(ids, a.ID)
-		if a.LogObjectID != nil && r.blobs != nil {
-			if err = r.blobs.Release(ctx, u, *a.LogObjectID, a.ID); err != nil {
-				return false, 0, released, err
-			}
-			released++
-		}
+	ids, released, err := r.letGoOfPage(ctx, u, q, attempts)
+	if err != nil {
+		return false, 0, released, err
 	}
 	rows = int64(len(ids))
 	if len(ids) > 0 {
-		arts, aerr := q.ArtifactObjectsOfAttempts(ctx, pipelinesdb.ArtifactObjectsOfAttemptsParams{OrgID: org, AttemptIds: ids})
-		if aerr != nil {
-			return false, 0, released, aerr
-		}
-		for _, x := range arts {
-			if r.blobs == nil {
-				break
-			}
-			if err = r.blobs.Release(ctx, u, x.ObjectID, x.AttemptID); err != nil {
-				return false, 0, released, err
-			}
-			released++
-		}
-		rows += int64(len(arts))
 		if _, err = q.DeleteAttemptsByID(ctx, pipelinesdb.DeleteAttemptsByIDParams{OrgID: org, Ids: ids}); err != nil {
 			return false, 0, released, err
 		}
@@ -166,4 +146,33 @@ func (r *Records) purgePageOf(ctx context.Context, u *work.Unit, q *pipelinesdb.
 		}
 	}
 	return false, rows, released, err
+}
+
+// letGoOfPage lets go of the stored log of each attempt of a page and of the artifacts they kept, each as the attempt that holds it. It
+// answers the ids of the attempts and how many objects it let go of.
+func (r *Records) letGoOfPage(ctx context.Context, u *work.Unit, q *pipelinesdb.Queries, attempts []pipelinesdb.AttemptsOfFlightPageRow) (ids []uuid.UUID, released int, err error) {
+	ids = make([]uuid.UUID, 0, len(attempts))
+	for _, a := range attempts {
+		ids = append(ids, a.ID)
+		if a.LogObjectID != nil && r.blobs != nil {
+			if err = r.blobs.Release(ctx, u, *a.LogObjectID, a.ID); err != nil {
+				return ids, released, err
+			}
+			released++
+		}
+	}
+	if len(ids) == 0 || r.blobs == nil {
+		return ids, released, nil
+	}
+	arts, err := q.ArtifactObjectsOfAttempts(ctx, pipelinesdb.ArtifactObjectsOfAttemptsParams{OrgID: u.Organization(), AttemptIds: ids})
+	if err != nil {
+		return ids, released, err
+	}
+	for _, x := range arts {
+		if err = r.blobs.Release(ctx, u, x.ObjectID, x.AttemptID); err != nil {
+			return ids, released, err
+		}
+		released++
+	}
+	return ids, released, nil
 }
