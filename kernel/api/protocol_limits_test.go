@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -174,7 +175,7 @@ func TestABodyThatTrickles29SecondsAByteIsCutAfterTheGraceAndAFastOneIsNot(t *te
 	// Each byte takes 29 s, which is inside the idle time of 30 s every time; only the rate shows it.
 	body := &ticking{clk: w.clk, per: 29 * time.Second}
 	w.do(w.door(), http.MethodPatch, "/v2/acme/app/blobs/uploads/abc", "Bearer good", body)
-	if err == nil || !strings.Contains(err.Error(), api.ErrProtocolTooSlow.Error()) {
+	if err == nil || !errors.Is(err, api.ErrProtocolTooSlow) {
 		t.Errorf("a body of one byte in 29 s: %v, want ErrProtocolTooSlow", err)
 	}
 	if body.n > 2 {
@@ -202,7 +203,7 @@ func TestAnAnswerThatTrickleIsCutAndARequestThatRunsPastItsRoutesLongestTimeIsCu
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://registry.example.com/v2/acme/app/tags/list", nil)
 	req.Header.Set("Authorization", "Bearer good")
 	w.door().ServeHTTP(rec, req)
-	if len(errs) != 1 || !strings.Contains(errs[0].Error(), api.ErrProtocolTooSlow.Error()) || rec.Body.Len() > 2 {
+	if len(errs) != 1 || !errors.Is(errs[0], api.ErrProtocolTooSlow) || rec.Body.Len() > 2 {
 		t.Errorf("an answer of a byte in 29 s: %v after %d bytes, want it cut after the grace", errs, rec.Body.Len())
 	}
 
@@ -220,7 +221,7 @@ func TestAnAnswerThatTrickleIsCutAndARequestThatRunsPastItsRoutesLongestTimeIsCu
 		}
 	}
 	res := w.do(w.door(), http.MethodGet, "/v2/acme/app/tags/list", "Bearer good", nil)
-	if len(errs) != 1 || !strings.Contains(errs[0].Error(), api.ErrProtocolTooSlow.Error()) || res.Body.Len() > 4<<20 {
+	if len(errs) != 1 || !errors.Is(errs[0], api.ErrProtocolTooSlow) || res.Body.Len() > 4<<20 {
 		t.Errorf("a transfer that goes on past a minute: %v after %d bytes, want it cut", errs, res.Body.Len())
 	}
 }

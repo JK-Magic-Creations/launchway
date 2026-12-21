@@ -126,7 +126,7 @@ func blobsRun(t *testing.T) (*kernelParts, func(fn func(ctx context.Context, u *
 	cell, _ := wall.NewCellWith(t, wall.Pool{})
 	acme := wall.NewOrganization(t, cell, "acme")
 	parts := &kernelParts{}
-	blobs := module.NewBlobs(parts, parts)
+	blobs := module.NewBlobs(parts, parts, parts)
 	units := worktest.Units{Module: "notes", Recorder: recordtest.Memory(), Checker: wall.Checker(t, cell)}
 	return parts, func(fn func(ctx context.Context, u *work.Unit, blobs *module.Blobs) error) {
 		t.Helper()

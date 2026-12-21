@@ -136,12 +136,16 @@ func (c *ProtocolCall) unit(ctx context.Context, readOnly bool, fn func(ctx cont
 	defer c.guard.closeUnit()
 	ctx, cancel := context.WithTimeout(ctx, c.door.limits.UnitTimeout)
 	defer cancel()
-	var caller *door.Caller
-	if !c.who.IsZero() {
-		caller = &door.Caller{Actor: c.who.actor(), Call: entry.Call{Operation: "protocol/" + c.door.cfg.Module + "/" + c.route.Name, Method: c.method, Request: c.id}}
-	}
-	return door.Org(ctx, c.door.cfg.Organizations.Scope(c.org), readOnly, c.door.cfg.Recorder, door.Unit{Module: c.door.cfg.Module, Checker: c.door.cfg.Units, Clock: c.door.cfg.Clock}, caller,
+	return door.Org(ctx, c.door.cfg.Organizations.Scope(c.org), readOnly, c.door.cfg.Recorder, door.Unit{Module: c.door.cfg.Module, Checker: c.door.cfg.Units, Clock: c.door.cfg.Clock}, c.caller(),
 		func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) { return false, fn(ctx, u) })
+}
+
+// caller is who asked and through which request, as the ledger names them: nil for an anonymous caller, whose work is a read that records nothing.
+func (c *ProtocolCall) caller() *door.Caller {
+	if c.who.IsZero() {
+		return nil
+	}
+	return &door.Caller{Actor: c.who.actor(), Call: entry.Call{Operation: "protocol/" + c.door.cfg.Module + "/" + c.route.Name, Method: c.method, Request: c.id}}
 }
 
 // LimitBody narrows the most bytes of body the request may carry, below what the route allows. It never widens it. A second goroutine of

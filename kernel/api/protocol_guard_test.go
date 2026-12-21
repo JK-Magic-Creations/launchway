@@ -33,12 +33,7 @@ func goneClients(t *testing.T, w *protocolWorld, srv *httptest.Server, client *h
 			t.Error(err)
 		}
 		entered <- struct{}{}
-		select {
-		case <-r.Context().Done():
-		case <-time.After(30 * time.Second):
-			t.Error("the request context did not end after its client went away")
-			return
-		}
+		<-r.Context().Done()
 		for i := range 20000 {
 			rw.Header().Set("X-Late", strconv.Itoa(i))
 			rw.Header().Add("X-Late-Also", "value")
@@ -92,10 +87,7 @@ func TestAClientThatResetsItsStreamWhileItsHandlerGoesOnCannotCrashTheServerOver
 	srv.EnableHTTP2 = true
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
-	client := srv.Client()
-	if tr, ok := client.Transport.(*http.Transport); ok {
-		tr.ForceAttemptHTTP2 = true // the client already trusts the test server's own certificate
-	}
+	client := srv.Client() // it trusts the test server's own certificate and speaks HTTP/2 to it
 	if got := goneClients(t, w, srv, client, 60); got == 0 {
 		t.Error("no handler found its writer refused after its stream was reset")
 	}
@@ -103,7 +95,7 @@ func TestAClientThatResetsItsStreamWhileItsHandlerGoesOnCannotCrashTheServerOver
 
 func TestAHandlerCannotReachTheConnectionThroughTheResponseController(t *testing.T) {
 	w := newProtocolWorld(t)
-	got := map[string]error{}
+	got := map[string]error{"hijack": nil, "read deadline": nil, "write deadline": nil, "full duplex": nil}
 	w.handle = func(rw http.ResponseWriter, _ *http.Request, _ *api.ProtocolCall) {
 		rc := http.NewResponseController(rw)
 		_, _, got["hijack"] = rc.Hijack()

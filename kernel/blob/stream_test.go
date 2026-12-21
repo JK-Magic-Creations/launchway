@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
@@ -25,15 +26,18 @@ const layerModule = "image"
 type uploads struct {
 	w     *testWorld
 	units worktest.Units
+	// ctx is the context of the request that makes the uploads: the caller and the call a handler's context carries. The forms after a
+	// unit are given the same one, as a handler gives them r.Context().
+	ctx context.Context
 }
 
 func newUploads(t *testing.T, w *testWorld, module string) uploads {
 	t.Helper()
-	return uploads{w: w, units: worktest.Units{Module: module, Recorder: w.Ledger.rec, Checker: wall.Checker(t, w.Cell)}}
+	return uploads{w: w, ctx: w.Ctx(), units: worktest.Units{Module: module, Recorder: w.Ledger.rec, Checker: wall.Checker(t, w.Cell)}}
 }
 
 func (u uploads) decide(scope tenancy.Scope, fn func(ctx context.Context, wu *work.Unit) error) error {
-	return u.units.Do(u.w.Ctx(), scope, false, fn)
+	return u.units.Do(u.ctx, scope, false, fn)
 }
 
 // start decides and makes an upload in the module's name.
@@ -41,14 +45,13 @@ func (u uploads) start(scope tenancy.Scope) (blob.Upload, blob.Lease) {
 	u.w.T.Helper()
 	var st blob.UploadStart
 	err := u.decide(scope, func(ctx context.Context, wu *work.Unit) (err error) {
-		st, err = u.w.Svc.Units().StartUploadIn(ctx, wu, blob.KindImageLayer, blob.Holder{Name: wu.Module(), ID: uuid.New()})
+		st, err = u.w.Svc.UploadUnits().StartUploadIn(ctx, wu, blob.KindImageLayer, blob.Holder{Name: wu.Module(), ID: uuid.New()})
 		return err
 	})
 	if err != nil {
 		u.w.T.Fatal(err)
 	}
-	// The forms after the unit are given a context that names nobody: they act in the name of the caller of the unit that decided them.
-	up, lease, err := st.Create(u.w.T.Context())
+	up, lease, err := st.Create(u.ctx)
 	if err != nil {
 		u.w.T.Fatal(err)
 	}
@@ -59,7 +62,7 @@ func (u uploads) start(scope tenancy.Scope) (blob.Upload, blob.Lease) {
 func (u uploads) again(scope tenancy.Scope, id uuid.UUID) (blob.Upload, error) {
 	var up blob.Upload
 	err := u.decide(scope, func(ctx context.Context, wu *work.Unit) (err error) {
-		up, err = u.w.Svc.Units().UploadIn(ctx, wu, id)
+		up, err = u.w.Svc.UploadUnits().UploadIn(ctx, wu, id)
 		return err
 	})
 	return up, err
@@ -73,7 +76,7 @@ func TestAnUploadSentInPartsOverTwoRequestsIsCommittedUnderItsDigestAndReadsBack
 	u := newUploads(t, w, layerModule)
 	want := content(2000)
 	up, lease := u.start(w.A)
-	first, err := up.Stream(w.Ctx(), blob.StreamParams{Token: lease.Token, Body: bytes.NewReader(want[:700]), Max: 1 << 20, Segment: 300})
+	first, err := up.Stream(u.ctx, blob.StreamParams{Token: lease.Token, Body: bytes.NewReader(want[:700]), Max: 1 << 20, Segment: 300})
 	if err != nil || first.Received != 700 {
 		t.Fatalf("the first request: %+v, %v", first, err)
 	}
@@ -82,11 +85,11 @@ func TestAnUploadSentInPartsOverTwoRequestsIsCommittedUnderItsDigestAndReadsBack
 	if err != nil || second.State.Size != 700 {
 		t.Fatalf("the upload decided again: %+v, %v", second.State, err)
 	}
-	last, err := second.Stream(w.Ctx(), blob.StreamParams{Token: lease.Token, Offset: first.Received, Body: bytes.NewReader(want[700:]), Max: 1 << 20, Segment: 300})
+	last, err := second.Stream(u.ctx, blob.StreamParams{Token: lease.Token, Offset: first.Received, Body: bytes.NewReader(want[700:]), Max: 1 << 20, Segment: 300})
 	if err != nil || last.Received != 2000 {
 		t.Fatalf("the second request: %+v, %v", last, err)
 	}
-	g, err := second.Commit(w.T.Context(), lease.Token, last.Received, sum(want))
+	g, err := second.Commit(u.ctx, lease.Token, last.Received, sum(want))
 	if err != nil || !g.Final {
 		t.Fatalf("the commit: %+v, %v", g, err)
 	}
@@ -125,11 +128,11 @@ func TestAnUploadWhoseBytesAreNotTheDigestDeclaredIsRefusedAndNothingOfItIsKept(
 	u := newUploads(t, w, layerModule)
 	up, lease := u.start(w.A)
 	sent := content(900)
-	got, err := up.Stream(w.Ctx(), blob.StreamParams{Token: lease.Token, Body: bytes.NewReader(sent), Max: 1 << 20, Segment: 400})
+	got, err := up.Stream(u.ctx, blob.StreamParams{Token: lease.Token, Body: bytes.NewReader(sent), Max: 1 << 20, Segment: 400})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = up.Commit(w.T.Context(), lease.Token, got.Received, sum([]byte("not what was sent"))); !errors.Is(err, blob.ErrIntegrity) {
+	if _, err = up.Commit(u.ctx, lease.Token, got.Received, sum([]byte("not what was sent"))); !errors.Is(err, blob.ErrIntegrity) {
 		t.Fatalf("a commit under another digest: %v, want ErrIntegrity", err)
 	}
 	if _, err = u.again(w.A, up.ID()); !errors.Is(err, blob.ErrNotFound) {
@@ -147,12 +150,12 @@ func TestAPartAtAWrongOffsetIsRefusedWithWhereTheUploadStandsAndNoModuleCanMakeA
 	u := newUploads(t, w, layerModule)
 	data := content(1000)
 	up, lease := u.start(w.A)
-	if _, err := up.Stream(w.T.Context(), blob.StreamParams{Token: lease.Token, Body: bytes.NewReader(data[:600]), Max: 1 << 20, Segment: 300}); err != nil {
+	if _, err := up.Stream(u.ctx, blob.StreamParams{Token: lease.Token, Body: bytes.NewReader(data[:600]), Max: 1 << 20, Segment: 300}); err != nil {
 		t.Fatal(err)
 	}
 	// A client that believes 300 bytes are durable, and one that believes 700 are, are both told where the upload stands.
 	for name, offset := range map[string]int64{"behind": 300, "ahead": 700, "at zero": 0} {
-		got, err := up.Stream(w.T.Context(), blob.StreamParams{Token: lease.Token, Offset: offset, Body: bytes.NewReader(data[offset:]), Max: 1 << 20})
+		got, err := up.Stream(u.ctx, blob.StreamParams{Token: lease.Token, Offset: offset, Body: bytes.NewReader(data[offset:]), Max: 1 << 20})
 		var at *blob.OffsetError
 		if !errors.As(err, &at) || at.Received != 600 || got.Received != 600 {
 			t.Errorf("a part from the offset %s (%d) of an upload that holds 600: %+v, %v, want an OffsetError at 600", name, offset, got, err)
@@ -172,7 +175,7 @@ func TestAPartAtAWrongOffsetIsRefusedWithWhereTheUploadStandsAndNoModuleCanMakeA
 		"a size that is not what is held":  {700, sum(data[:600]), blob.ErrNotAtEnd},
 		"a digest of the wrong length":     {600, []byte("short"), blob.ErrInvalid},
 	} {
-		if _, err := up.Commit(w.T.Context(), lease.Token, try.size, try.want); !errors.Is(err, try.err) {
+		if _, err := up.Commit(u.ctx, lease.Token, try.size, try.want); !errors.Is(err, try.err) {
 			t.Errorf("%s: %v, want %v", name, err, try.err)
 		}
 		if !errors.Is(try.err, blob.ErrIntegrity) {
@@ -180,14 +183,14 @@ func TestAPartAtAWrongOffsetIsRefusedWithWhereTheUploadStandsAndNoModuleCanMakeA
 		}
 		// A digest that is not the bytes' abandons the upload: a new one is needed.
 		up, lease = u.start(w.A)
-		if _, err := up.Stream(w.T.Context(), blob.StreamParams{Token: lease.Token, Body: bytes.NewReader(data[:600]), Max: 1 << 20, Segment: 300}); err != nil {
+		if _, err := up.Stream(u.ctx, blob.StreamParams{Token: lease.Token, Body: bytes.NewReader(data[:600]), Max: 1 << 20, Segment: 300}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if g, err := up.Commit(w.T.Context(), lease.Token, 600, sum(data[:600])); err != nil || !g.Final {
+	if g, err := up.Commit(u.ctx, lease.Token, 600, sum(data[:600])); err != nil || !g.Final {
 		t.Errorf("a commit under the digest of the bytes sent: %+v, %v", g, err)
 	}
-	if _, err := up.Stream(w.T.Context(), blob.StreamParams{Token: lease.Token, Body: nil, Max: 1}); !errors.Is(err, blob.ErrInvalid) {
+	if _, err := up.Stream(u.ctx, blob.StreamParams{Token: lease.Token, Body: nil, Max: 1}); !errors.Is(err, blob.ErrInvalid) {
 		t.Errorf("a stream with no body: %v, want ErrInvalid", err)
 	}
 }
@@ -197,7 +200,7 @@ func TestAnUploadPastItsLimitKeepsNothingPastTheLimit(t *testing.T) {
 	w.PlaceAll(w.A, FSStore)
 	u := newUploads(t, w, layerModule)
 	up, lease := u.start(w.A)
-	got, err := up.Stream(w.Ctx(), blob.StreamParams{Token: lease.Token, Body: bytes.NewReader(content(900)), Max: 500, Segment: 300})
+	got, err := up.Stream(u.ctx, blob.StreamParams{Token: lease.Token, Body: bytes.NewReader(content(900)), Max: 500, Segment: 300})
 	if !errors.Is(err, blob.ErrTooLarge) {
 		t.Fatalf("900 bytes under a limit of 500: %v, want ErrTooLarge", err)
 	}
@@ -206,7 +209,7 @@ func TestAnUploadPastItsLimitKeepsNothingPastTheLimit(t *testing.T) {
 	}
 	// Exactly the limit is no error.
 	again, lease2 := u.start(w.A)
-	if got, err = again.Stream(w.Ctx(), blob.StreamParams{Token: lease2.Token, Body: bytes.NewReader(content(500)), Max: 500, Segment: 300}); err != nil || got.Received != 500 {
+	if got, err = again.Stream(u.ctx, blob.StreamParams{Token: lease2.Token, Body: bytes.NewReader(content(500)), Max: 500, Segment: 300}); err != nil || got.Received != 500 {
 		t.Errorf("500 bytes under a limit of 500: %+v, %v", got, err)
 	}
 }
@@ -231,7 +234,7 @@ func TestABodyThatFailsMidPartKeepsTheWholePartsBeforeItAndNotTheBrokenOne(t *te
 	u := newUploads(t, w, layerModule)
 	up, lease := u.start(w.A)
 	gone := errors.New("the client went away")
-	got, err := up.Stream(w.Ctx(), blob.StreamParams{Token: lease.Token, Body: &failingBody{data: content(450), err: gone}, Max: 1 << 20, Segment: 300})
+	got, err := up.Stream(u.ctx, blob.StreamParams{Token: lease.Token, Body: &failingBody{data: content(450), err: gone}, Max: 1 << 20, Segment: 300})
 	var cut *blob.TruncatedError
 	if !errors.Is(err, gone) || !errors.As(err, &cut) || cut.Received != 300 || got.Received != 300 || w.state(w.A, up.ID()).Size != 300 {
 		t.Fatalf("a body that failed after 450 bytes: %+v, %v; durable %d; want 300 kept and an error that says so", got, err, w.state(w.A, up.ID()).Size)
@@ -245,7 +248,7 @@ func TestABodyCutByADisconnectIsNotACleanShortLastPart(t *testing.T) {
 	data := content(450)
 	// net/http ends a body that a disconnect cut with io.ErrUnexpectedEOF, which is also what io.ReadFull says of a short part.
 	cutUp, lease := u.start(w.A)
-	got, err := cutUp.Stream(w.Ctx(), blob.StreamParams{Token: lease.Token, Body: &failingBody{data: data, err: io.ErrUnexpectedEOF}, Max: 1 << 20, Segment: 300})
+	got, err := cutUp.Stream(u.ctx, blob.StreamParams{Token: lease.Token, Body: &failingBody{data: data, err: io.ErrUnexpectedEOF}, Max: 1 << 20, Segment: 300})
 	var cut *blob.TruncatedError
 	if !errors.Is(err, blob.ErrTruncated) || !errors.As(err, &cut) || cut.Received != 300 || got.Received != 300 {
 		t.Fatalf("a body cut after 450 bytes: %+v, %v, want ErrTruncated naming 300", got, err)
@@ -255,7 +258,7 @@ func TestABodyCutByADisconnectIsNotACleanShortLastPart(t *testing.T) {
 	}
 	// A body that ends cleanly after a short last part is all of the upload.
 	cleanUp, lease2 := u.start(w.A)
-	if got, err = cleanUp.Stream(w.Ctx(), blob.StreamParams{Token: lease2.Token, Body: &failingBody{data: data, err: io.EOF}, Max: 1 << 20, Segment: 300}); err != nil || got.Received != 450 {
+	if got, err = cleanUp.Stream(u.ctx, blob.StreamParams{Token: lease2.Token, Body: &failingBody{data: data, err: io.EOF}, Max: 1 << 20, Segment: 300}); err != nil || got.Received != 450 {
 		t.Errorf("a body that ended cleanly after 450 bytes: %+v, %v", got, err)
 	}
 }
@@ -272,11 +275,11 @@ func TestTheMemoryForPartsIsOneBudgetAndACallThatFindsNoneIsToldToTryAgain(t *te
 	pr, pw := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		_, err := holder.Stream(w.T.Context(), blob.StreamParams{Token: holderLease.Token, Body: signalling{Reader: pr, reading: reading}, Max: 1 << 20})
+		_, err := holder.Stream(u.ctx, blob.StreamParams{Token: holderLease.Token, Body: signalling{Reader: pr, reading: reading}, Max: 1 << 20})
 		done <- err
 	}()
 	<-reading
-	if _, err := other.Stream(w.T.Context(), blob.StreamParams{Token: otherLease.Token, Body: bytes.NewReader(content(10)), Max: 1 << 20}); !errors.Is(err, blob.ErrBusy) {
+	if _, err := other.Stream(u.ctx, blob.StreamParams{Token: otherLease.Token, Body: bytes.NewReader(content(10)), Max: 1 << 20}); !errors.Is(err, blob.ErrBusy) {
 		t.Errorf("a call that finds the buffers all taken: %v, want ErrBusy", err)
 	}
 	if _, err := pw.Write(content(100)); err != nil {
@@ -288,7 +291,7 @@ func TestTheMemoryForPartsIsOneBudgetAndACallThatFindsNoneIsToldToTryAgain(t *te
 	if err := <-done; err != nil {
 		t.Fatalf("the call that held the buffers: %v", err)
 	}
-	if got, err := other.Stream(w.T.Context(), blob.StreamParams{Token: otherLease.Token, Body: bytes.NewReader(content(10)), Max: 1 << 20}); err != nil || got.Received != 10 {
+	if got, err := other.Stream(u.ctx, blob.StreamParams{Token: otherLease.Token, Body: bytes.NewReader(content(10)), Max: 1 << 20}); err != nil || got.Received != 10 {
 		t.Errorf("a call after the buffers were given back: %+v, %v", got, err)
 	}
 }
@@ -316,19 +319,19 @@ func TestAnOrganizationWithAsManyUploadsOpenAsItMayHaveStartsNoMore(t *testing.T
 	u.start(w.A)
 	var st blob.UploadStart
 	if err := u.decide(w.A, func(ctx context.Context, wu *work.Unit) (err error) {
-		st, err = w.Svc.Units().StartUploadIn(ctx, wu, blob.KindImageLayer, blob.Holder{Name: wu.Module(), ID: uuid.New()})
+		st, err = w.Svc.UploadUnits().StartUploadIn(ctx, wu, blob.KindImageLayer, blob.Holder{Name: wu.Module(), ID: uuid.New()})
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := st.Create(w.T.Context()); !errors.Is(err, blob.ErrTooManyUploads) {
+	if _, _, err := st.Create(u.ctx); !errors.Is(err, blob.ErrTooManyUploads) {
 		t.Fatalf("a third upload of an Organization that may have two: %v, want ErrTooManyUploads", err)
 	}
 	u.start(w.B) // another Organization has its own count
-	if err := first.Abandon(w.T.Context(), lease.Token); err != nil {
+	if err := first.Abandon(u.ctx, lease.Token); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := st.Create(w.T.Context()); err != nil {
+	if _, _, err := st.Create(u.ctx); err != nil {
 		t.Errorf("an upload after one was given up: %v", err)
 	}
 }
@@ -338,10 +341,10 @@ func TestEveryFormOfAnUploadAfterItsUnitRecordsInTheNameOfTheCallerOfTheUnit(t *
 	w.PlaceAll(w.A, FSStore)
 	u := newUploads(t, w, layerModule)
 	up, lease := u.start(w.A)
-	if _, err := up.Stream(w.T.Context(), blob.StreamParams{Token: lease.Token, Body: bytes.NewReader(content(300)), Max: 1 << 20}); err != nil {
+	if _, err := up.Stream(u.ctx, blob.StreamParams{Token: lease.Token, Body: bytes.NewReader(content(300)), Max: 1 << 20}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := up.Commit(w.T.Context(), lease.Token, 300, sum(content(300))); err != nil {
+	if _, err := up.Commit(u.ctx, lease.Token, 300, sum(content(300))); err != nil {
 		t.Fatal(err)
 	}
 	named := 0
@@ -356,9 +359,27 @@ func TestEveryFormOfAnUploadAfterItsUnitRecordsInTheNameOfTheCallerOfTheUnit(t *
 	if named != 2 {
 		t.Errorf("%d entries of the upload were found, want its start and its commit", named)
 	}
+	// A form given the context of another caller, of the same caller in another request, or of none, refuses and records nothing.
+	again, release := u.start(w.A)
+	for name, ctx := range map[string]context.Context{
+		"another person":                 actortest.User(w.T.Context(), uuid.New(), uuid.New()),
+		"the same person, other request": actortest.User(w.T.Context(), w.Person, uuid.New()),
+		"no one":                         w.T.Context(),
+	} {
+		for form, err := range map[string]error{
+			"stream":     streamErr(again.Stream(ctx, blob.StreamParams{Token: release.Token, Body: bytes.NewReader(content(10)), Max: 1 << 20})),
+			"commit":     commitErr(again.Commit(ctx, release.Token, 10, sum(content(10)))),
+			"abandon":    again.Abandon(ctx, release.Token),
+			"take lease": leaseErr(again.TakeLease(ctx)),
+		} {
+			if !errors.Is(err, blob.ErrCaller) || !errors.Is(err, blob.ErrInvalid) {
+				t.Errorf("%s given the context of %s: %v, want ErrCaller", form, name, err)
+			}
+		}
+	}
 	// A unit that may not change things starts nothing.
 	if err := u.units.Do(w.Ctx(), w.A, true, func(ctx context.Context, wu *work.Unit) error {
-		_, serr := w.Svc.Units().StartUploadIn(ctx, wu, blob.KindImageLayer, blob.Holder{Name: wu.Module(), ID: uuid.New()})
+		_, serr := w.Svc.UploadUnits().StartUploadIn(ctx, wu, blob.KindImageLayer, blob.Holder{Name: wu.Module(), ID: uuid.New()})
 		return serr
 	}); !errors.Is(err, blob.ErrInvalid) {
 		t.Errorf("an upload started in a read-only unit: %v, want ErrInvalid", err)
@@ -388,7 +409,7 @@ func TestAnUploadOfOneOrganizationOrModuleIsNotReachableFromAnother(t *testing.T
 		"another module's holder":  {"notes-layer", "image", blob.ErrInvalid},
 	} {
 		err := other.decide(w.A, func(ctx context.Context, wu *work.Unit) error {
-			_, serr := w.Svc.Units().StartUploadIn(ctx, wu, try.kind, blob.Holder{Name: try.holder, ID: uuid.New()})
+			_, serr := w.Svc.UploadUnits().StartUploadIn(ctx, wu, try.kind, blob.Holder{Name: try.holder, ID: uuid.New()})
 			return serr
 		})
 		if !errors.Is(err, try.want) {
@@ -396,7 +417,7 @@ func TestAnUploadOfOneOrganizationOrModuleIsNotReachableFromAnother(t *testing.T
 		}
 	}
 	err := other.decide(w.A, func(ctx context.Context, wu *work.Unit) error {
-		_, serr := w.Svc.Units().StartUploadIn(ctx, wu, "notes-layer", blob.Holder{Name: "notes"})
+		_, serr := w.Svc.UploadUnits().StartUploadIn(ctx, wu, "notes-layer", blob.Holder{Name: "notes"})
 		return serr
 	})
 	if !errors.Is(err, blob.ErrInvalid) {
@@ -411,7 +432,7 @@ func TestAnAbandonedUploadExpiresAndItsBytesAndRoomAreReleased(t *testing.T) {
 	setLimit(t, w, w.A, limit)
 	u := newUploads(t, w, layerModule)
 	up, lease := u.start(w.A)
-	if _, err := up.Stream(w.Ctx(), blob.StreamParams{Token: lease.Token, Body: bytes.NewReader(content(500)), Max: 1 << 20}); err != nil {
+	if _, err := up.Stream(u.ctx, blob.StreamParams{Token: lease.Token, Body: bytes.NewReader(content(500)), Max: 1 << 20}); err != nil {
 		t.Fatal(err)
 	}
 	w.Clock.Advance(blob.DefaultIdleAfter + time.Minute)
@@ -430,13 +451,13 @@ func TestAWriterWhoAbandonsOrWhoseLeaseWasTakenReleasesOrIsRefused(t *testing.T)
 	w.PlaceAll(w.A, FSStore)
 	u := newUploads(t, w, layerModule)
 	up, lease := u.start(w.A)
-	if _, err := up.Stream(w.Ctx(), blob.StreamParams{Token: lease.Token + 1, Body: bytes.NewReader(content(10)), Max: 100}); !errors.Is(err, blob.ErrFenced) {
+	if _, err := up.Stream(u.ctx, blob.StreamParams{Token: lease.Token + 1, Body: bytes.NewReader(content(10)), Max: 100}); !errors.Is(err, blob.ErrFenced) {
 		t.Errorf("a part under a token that is not the lease: %v, want ErrFenced", err)
 	}
-	if _, _, err := up.TakeLease(w.Ctx()); !errors.Is(err, blob.ErrFenced) {
+	if _, _, err := up.TakeLease(u.ctx); !errors.Is(err, blob.ErrFenced) {
 		t.Errorf("the lease taken while the writer's runs: %v, want ErrFenced", err)
 	}
-	if err := up.Abandon(w.Ctx(), lease.Token); err != nil {
+	if err := up.Abandon(u.ctx, lease.Token); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := u.again(w.A, up.ID()); !errors.Is(err, blob.ErrNotFound) {
@@ -472,3 +493,9 @@ func TestNoValueAModuleKeepsAfterItsUnitHoldsTheUnitOrItsTransaction(t *testing.
 		}
 	}
 }
+
+func streamErr(_ blob.Streamed, err error) error { return err }
+
+func commitErr(_ blob.Growing, err error) error { return err }
+
+func leaseErr(_ blob.Lease, _ blob.Appended, err error) error { return err }

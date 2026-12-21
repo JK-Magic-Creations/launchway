@@ -54,7 +54,7 @@ func newUploadDoor(t *testing.T) *uploadDoor {
 	if _, err := w.Svc.SetPlacement(w.Ctx(), w.B, blob.Placement{Kind: examplemodule.KindAttachment, Store: FSStore, SealMode: blob.SealHosted}); err != nil {
 		t.Fatal(err)
 	}
-	decl := examplemodule.NotesProtocol(module.NewBlobs(w.Svc.Units(), nil))
+	decl := examplemodule.NotesProtocol(module.NewBlobs(w.Svc.Units(), w.Svc.UploadUnits(), nil))
 	door, err := api.NewProtocol(api.ProtocolConfig{
 		Module: "example", ProtocolDecl: decl, Organizations: api.CellOrganizations(w.Cell),
 		Authenticator: doorAuthn(func(_ context.Context, header string) (api.Principal, error) {

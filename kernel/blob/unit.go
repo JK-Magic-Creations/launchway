@@ -20,6 +20,13 @@ type Units struct{ s *Service }
 // Units is the store as a module uses it.
 func (s *Service) Units() *Units { return &Units{s: s} }
 
+// UploadUnits is the forms that decide an upload in a module's unit of work. They are the kernel's: a module is given them only through
+// its Kit.Blobs (StartUpload and Upload, which fix the holder to the module's own), never by name, so they are not on the module surface.
+type UploadUnits struct{ s *Service }
+
+// UploadUnits is the forms that decide an upload, for the part of the kernel that makes a module's Blobs.
+func (s *Service) UploadUnits() *UploadUnits { return &UploadUnits{s: s} }
+
 // The forms below are what a module uses: each works in the transaction of the module's unit of work, and its entries count as
 // the unit's, so the change to the module's own rows and the change to the object commit together and are recorded. The forms
 // that take a Scope are the kernel's (a module cannot call them: it can hold no Scope, rule scope-type, and they are not on its surface, rule module-surface).

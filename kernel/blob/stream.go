@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/internal/blobdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store"
@@ -57,11 +56,9 @@ func (*TruncatedError) Is(target error) bool { return target == ErrTruncated }
 // Unwrap is what the body failed with.
 func (e *TruncatedError) Unwrap() error { return e.Err }
 
-// errNoCaller says an upload form that changes something was asked for a unit that had no caller to name in the ledger.
-var errNoCaller = fmt.Errorf("%w: an upload moves only in the name of the caller of the unit that decided it", ErrInvalid)
-
-// caller is who asked, and through what: what the unit of the module carried, kept by the forms of an upload so the entries they record
-// after the unit name the caller by construction.
+// caller is who asked, and through what: what the unit of the module carried, kept by the forms of an upload so that each form that
+// runs after the unit can hold the context it is given to it. The context is the one the part that authenticated the caller made (the API
+// part's door puts it in the request a handler is given), and a form does not make one: it checks the one it is given.
 type caller struct {
 	actor entry.Actor
 	call  entry.Call
@@ -74,12 +71,12 @@ func callerOf(ctx context.Context) caller {
 	return caller{actor: actor, call: call, set: ok}
 }
 
-// as puts the caller in the context of a form that runs after the unit.
-func (c caller) as(ctx context.Context) (context.Context, error) {
-	if !c.set {
-		return ctx, errNoCaller
+// holds says the context names the caller of the unit, and through the same call, so the entries recorded in it name them.
+func (c caller) holds(ctx context.Context) error {
+	if !c.set || callerOf(ctx) != c {
+		return fmt.Errorf("%w: %w", ErrInvalid, ErrCaller)
 	}
-	return entry.WithCall(entry.WithActor(ctx, c.actor), c.call), nil
+	return nil
 }
 
 // UploadStart is the decision to start an upload of a kind of the module, made in its unit of work.
@@ -104,7 +101,7 @@ type Upload struct {
 // StartUploadIn decides, in the unit of work, to start an upload of a kind the module declared (its name starts with the module's), held by
 // a record of the module (the holder's name is the module's). The unit changes things (a read-only unit is refused) and has a caller,
 // whom Create and the forms after it name in the ledger. It makes nothing: Create does, after the unit.
-func (b *Units) StartUploadIn(ctx context.Context, u *work.Unit, kind string, holder Holder) (UploadStart, error) {
+func (b *UploadUnits) StartUploadIn(ctx context.Context, u *work.Unit, kind string, holder Holder) (UploadStart, error) {
 	_, k, err := work.KernelOf(ctx, u)
 	if err != nil {
 		return UploadStart{}, err
@@ -123,7 +120,7 @@ func (b *Units) StartUploadIn(ctx context.Context, u *work.Unit, kind string, ho
 	}
 	who := callerOf(ctx)
 	if !who.set {
-		return UploadStart{}, errNoCaller
+		return UploadStart{}, ErrCaller
 	}
 	return UploadStart{s: b.s, scope: k.Scope, kind: kind, holder: holder, who: who}, nil
 }
@@ -132,12 +129,11 @@ func (b *Units) StartUploadIn(ctx context.Context, u *work.Unit, kind string, ho
 // transactions of its own: when the module's unit then fails to keep the id, the object is one nobody writes and the sweep removes it
 // when it has been idle. An Organization with as many uploads open as it may have is refused (ErrTooManyUploads).
 func (st UploadStart) Create(ctx context.Context) (Upload, Lease, error) {
-	ctx, err := st.who.as(ctx)
-	if err != nil {
+	if err := st.who.holds(ctx); err != nil {
 		return Upload{}, Lease{}, err
 	}
 	var open int64
-	if err = st.s.tx(ctx, st.scope, true, func(ctx context.Context, q *blobdb.Queries, _ tenancy.Tx) (qerr error) {
+	if err := st.s.tx(ctx, st.scope, true, func(ctx context.Context, q *blobdb.Queries, _ tenancy.Tx) (qerr error) {
 		open, qerr = q.CountOpenGrowing(ctx, blobdb.CountOpenGrowingParams{OrgID: st.scope.Organization().ID(), HolderName: st.holder.Name})
 		return qerr
 	}); err != nil {
@@ -156,8 +152,8 @@ func (st UploadStart) Create(ctx context.Context) (Upload, Lease, error) {
 // UploadIn decides, in the unit of work, to go on with an upload of the module's: it is there and of a kind of the module's, and it says how far
 // it has come. Another Organization's object, another module's and none are all ErrNotFound. The forms after the unit are in the name of
 // the unit's caller (a unit with none can look, and moves nothing).
-func (b *Units) UploadIn(ctx context.Context, u *work.Unit, id uuid.UUID) (Upload, error) {
-	r, err := b.ReadIn(ctx, u, id)
+func (b *UploadUnits) UploadIn(ctx context.Context, u *work.Unit, id uuid.UUID) (Upload, error) {
+	r, err := (&Units{s: b.s}).ReadIn(ctx, u, id)
 	if err != nil {
 		return Upload{}, err
 	}
@@ -169,8 +165,7 @@ func (up Upload) ID() uuid.UUID { return up.id }
 
 // TakeLease gives the lease to a new writer once the last one's has run out, and says how many bytes are durable (see Service.TakeLease).
 func (up Upload) TakeLease(ctx context.Context) (Lease, Appended, error) {
-	ctx, err := up.who.as(ctx)
-	if err != nil {
+	if err := up.who.holds(ctx); err != nil {
 		return Lease{}, Appended{}, err
 	}
 	return up.s.TakeLease(ctx, up.scope, up.id)
@@ -178,8 +173,7 @@ func (up Upload) TakeLease(ctx context.Context) (Lease, Appended, error) {
 
 // Abandon gives the upload up, for the holder of the lease: its parts are removed and its room given back.
 func (up Upload) Abandon(ctx context.Context, token int64) error {
-	ctx, err := up.who.as(ctx)
-	if err != nil {
+	if err := up.who.holds(ctx); err != nil {
 		return err
 	}
 	return up.s.AbandonGrowing(ctx, up.scope, up.id, token)
@@ -222,16 +216,13 @@ func (up Upload) growingRow(ctx context.Context) (blobdb.KernelBlobGrowing, runn
 	var state []byte
 	err := up.s.tx(ctx, up.scope, true, func(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx) (qerr error) {
 		if row, qerr = q.GetGrowing(ctx, blobdb.GetGrowingParams{OrgID: up.scope.Organization().ID(), ID: up.id}); qerr != nil {
-			return qerr
+			return notFound(qerr)
 		}
 		if !row.DigestStateSealed.IsZero() {
 			state, qerr = up.s.openDigestState(ctx, tx, up.scope, up.id, row.DigestStateSealed)
 		}
 		return qerr
 	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return row, nil, ErrNotFound
-	}
 	if err != nil {
 		return row, nil, err
 	}
@@ -259,8 +250,7 @@ func (up Upload) Stream(ctx context.Context, p StreamParams) (Streamed, error) {
 // again from the kernel's sealed state, and the one buffer of the call. The Streamed it returns says where the upload stands, for an
 // error to be answered with.
 func (up Upload) prepare(ctx context.Context, p StreamParams) (context.Context, runningDigest, []byte, func(), Streamed, error) {
-	ctx, err := up.who.as(ctx)
-	if err != nil {
+	if err := up.who.holds(ctx); err != nil {
 		return nil, nil, nil, nil, Streamed{}, err
 	}
 	seg, err := p.segment(up.s.cfg.Grow.MaxSegmentSize)
@@ -356,8 +346,7 @@ func fill(body io.Reader, p []byte) (n int, eof bool, err error) {
 // is not want abandons the upload, so nothing of it is kept, and is ErrIntegrity. The blob part then makes the ordinary object and checks
 // the digest again.
 func (up Upload) Commit(ctx context.Context, token, size int64, want []byte) (Growing, error) {
-	ctx, err := up.who.as(ctx)
-	if err != nil {
+	if err := up.who.holds(ctx); err != nil {
 		return Growing{}, err
 	}
 	if len(want) != sha256.Size {

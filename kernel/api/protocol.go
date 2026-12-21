@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/internal/door"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -139,6 +140,9 @@ type ProtocolDecl struct {
 // ErrProtocolRoute is wrapped by the refusal of a declaration of a protocol door that cannot serve.
 var ErrProtocolRoute = errors.New("api: the protocol door's declaration is not accepted")
 
+// ErrProtocolAmbiguous is wrapped, with ErrProtocolRoute, by the refusal of two routes that share a method and some address.
+var ErrProtocolAmbiguous = errors.New("api: two routes answer some of the same addresses with the same method")
+
 // ErrUnitOpen says a handler tried to move a byte, or to open a second unit, while a unit of its call was open: a unit is short, and
 // nothing streams inside one.
 var ErrUnitOpen = errors.New("api: a unit of work is open: no body moves while it is, and a unit holds no other")
@@ -202,7 +206,7 @@ type protocolRoute struct {
 func ambiguous(before []protocolRoute, p protocolPattern, r ProtocolRoute) error {
 	for _, other := range before {
 		if p.overlaps(other.pattern) && slices.ContainsFunc(r.Methods, func(m string) bool { return slices.Contains(other.Methods, m) }) {
-			return fmt.Errorf("%w: routes %s and %s answer some of the same addresses with the same method, and the order they are declared in would decide which serves", ErrProtocolRoute, other.Name, r.Name)
+			return fmt.Errorf("%w: %w: routes %s and %s answer some of the same addresses with the same method, and the order they are declared in would decide which serves", ErrProtocolRoute, ErrProtocolAmbiguous, other.Name, r.Name)
 		}
 	}
 	return nil
@@ -701,7 +705,13 @@ func (d *protocolDoor) permitted(w http.ResponseWriter, r *http.Request, rq *req
 // and the handler may still be running.
 func (d *protocolDoor) run(w http.ResponseWriter, r *http.Request, rq request, call *ProtocolCall) {
 	g := newGuard(d, w, call, r.Method)
-	inner := r.Clone(r.Context())
+	// The handler's context names the caller and the request, as the API door's does for a handler: the forms of the kernel that run after a
+	// unit (an upload's parts) record in that name, and a form given a context of another caller refuses.
+	ctx := r.Context()
+	if who := call.caller(); who != nil {
+		ctx = door.As(ctx, *who)
+	}
+	inner := r.Clone(ctx)
 	inner.Header.Del("Authorization") // the handler is told who asks (ProtocolCall), never given the credential
 	inner.Body = &guardBody{g: g, in: r.Body}
 	task := spawn.Go(r.Context(), "protocol-request", func(context.Context) error {

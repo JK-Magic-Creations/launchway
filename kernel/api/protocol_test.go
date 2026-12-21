@@ -158,12 +158,13 @@ func (w *protocolWorld) door() http.Handler {
 	return h
 }
 
-// realDoor is the door on the real clock, for a test that serves it on a real connection: the deadlines it sets on the connection are
-// instants of the real time, and a fake clock's would be long past.
+// realDoor is the door with a clock that stands at the real time and long limits, for a test that serves it on a real connection: the
+// deadlines it sets on the connection are instants of the real time, and a fake clock's of 2023 would be long past.
 func (w *protocolWorld) realDoor() http.Handler {
 	w.t.Helper()
 	cfg := w.config()
-	cfg.Clock = clock.Real()
+	cfg.Clock = clock.NewFake(time.Now())
+	cfg.Limits = api.ProtocolLimits{IdleTimeout: time.Hour, RateGrace: time.Hour, MaxDuration: time.Hour}
 	h, err := api.NewProtocol(cfg)
 	if err != nil {
 		w.t.Fatal(err)
@@ -1029,8 +1030,8 @@ func TestTwoRoutesThatShareAMethodAndSomeAddressAreRefusedWhenTheModuleLoadsWhat
 		for order, routes := range map[string][]api.ProtocolRoute{"as written": {pair[0], pair[1]}, "reversed": {pair[1], pair[0]}} {
 			cfg := w.config()
 			cfg.Routes = routes
-			if _, err := api.NewProtocol(cfg); !errors.Is(err, api.ErrProtocolRoute) || !strings.Contains(err.Error(), "order") {
-				t.Errorf("%s, %s: NewProtocol = %v, want ErrProtocolRoute that says the order would decide", name, order, err)
+			if _, err := api.NewProtocol(cfg); !errors.Is(err, api.ErrProtocolRoute) || !errors.Is(err, api.ErrProtocolAmbiguous) {
+				t.Errorf("%s, %s: NewProtocol = %v, want ErrProtocolRoute and ErrProtocolAmbiguous", name, order, err)
 			}
 		}
 	}
