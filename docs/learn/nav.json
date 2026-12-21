@@ -348,6 +348,10 @@
           "title": "Git access and integration"
         },
         {
+          "slug": "architecture/registry/index",
+          "title": "Container registry"
+        },
+        {
           "slug": "architecture/library/index",
           "title": "Shared library"
         },
