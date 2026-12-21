@@ -2,6 +2,7 @@ package migcheck
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
@@ -15,6 +16,9 @@ type BlindDeclared struct {
 // CheckBlindDeclarations holds the blind indexes that modules declare to the migrations. A module makes a blind index through the
 // kernel only in a column it declares, and a declared column that the migrations do not hold as enc=blind, over a sealed column the
 // module also declares, is an index the kernel would make into a column the classification does not know is one: it fails the gate.
+// A blind index is of class personal or customer_content and never secret (a secret is found by its reference, and an index of one
+// would let a guess be tried against it), and it is of the class of the column it indexes. A blind index finds a value by equality, so
+// it must never be made of a value with few possibilities (a flag, a state, a short number): anyone who holds the index can try them all.
 // The shape of a blind column itself (bytea, the class of its source) is the class rules' (RuleBlindShape); this one reads the manifest.
 func CheckBlindDeclarations(files []data.Migration, blind []BlindDeclared, sealed []SealedDeclared) []Finding {
 	m := BuildModel(files)
@@ -38,8 +42,12 @@ func CheckBlindDeclarations(files []data.Migration, blind []BlindDeclared, seale
 			say("the table has no such column")
 		case c.Decl.Enc != EncBlind:
 			say("the column is not declared enc=blind in the migrations")
+		case !slices.Contains(c.Decl.Class.allowed(), EncBlind):
+			say("the column is class %s, and a blind index is of class personal or customer_content, never secret", c.Decl.Class)
 		case !declaredSealed[SealedDeclared{Table: d.Table, Column: c.Decl.BlindOf}]:
 			say("the sealed column it indexes (%q) is not one the manifest declares in Sealed", c.Decl.BlindOf)
+		case t.Column(c.Decl.BlindOf) == nil || t.Column(c.Decl.BlindOf).Decl.Class != c.Decl.Class:
+			say("a blind index is the class of the column it indexes, and %q is not class %s", c.Decl.BlindOf, c.Decl.Class)
 		}
 	}
 	return out

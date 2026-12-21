@@ -10,7 +10,7 @@ import (
 
 // SealedColumn is a column of the module's own schema that holds sealed values: it is declared in the manifest, so the kernel gives the
 // module the forms to seal into it (Kit.Sealer) and the migration check holds the column to its classification (a column named
-// *_sealed, bytea, class secret, with the envelope CHECK).
+// *_sealed, bytea, class secret, personal or customer-content, with the envelope CHECK).
 type SealedColumn struct {
 	// Table is the schema-qualified table: the module's name, a dot and the table's name.
 	Table string

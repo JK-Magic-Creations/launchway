@@ -58,7 +58,7 @@ type Manifest struct {
 	Resources []projects.KindDecl
 	// Sealed are the columns of the module's own schema that hold sealed values (Kit.Sealer): a secret the module must use again, such
 	// as the key a webhook is signed with, is kept sealed, not hashed. The migration check holds each to the classification: a column
-	// of class secret, enc=sealed.
+	// of enc=sealed in a class that may be sealed (secret, personal or customer-content).
 	Sealed []SealedColumn
 	// Blind are the columns of the module's own schema that hold blind indexes (Kit.Sealer's BlindIn): a keyed index of a sealed value, which
 	// finds a row by equality without the database holding the value. The migration check holds each to the classification: a column of
