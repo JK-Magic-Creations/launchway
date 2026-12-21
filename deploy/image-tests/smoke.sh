@@ -64,7 +64,11 @@ ok() { echo "ok   $*"; }
 freeport() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 random() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 
+# The Git volume is mounted at /data/git as the chart mounts its volume at /var/lib/launchway/git, and the storage root is the directory
+# "root" below it (-git-root /data/git/root). The start's file check refuses a root that is missing, so the root is made here, mode 0700 and
+# owned by the user the image runs as (the host user, mapped to it by --userns=keep-id), which is the state the root of a running installation is in.
 mkdir -p "$work/secrets" "$work/blobs" "$work/gitroot" "$work/client"
+mkdir -m 700 "$work/gitroot/root"
 chmod 700 "$work" "$work/secrets"
 pgpass=$(random 12)
 pgport=$(freeport)
