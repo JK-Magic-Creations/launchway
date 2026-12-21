@@ -12,7 +12,7 @@ question: What exists, and what is scheduled for the next four weeks?
 The status of a part is one of **Built** (on the main branch, covered by the checks), **Building** (partly on the main branch or being written) and **Planned** (not built, or built only in part as stated).
 
 <!-- status:counts -->
-Of 33 parts of the platform, 17 are built, 12 are being built and 4 are planned. Updated 2026-12-21.
+Of 34 parts of the platform, 17 are built, 13 are being built and 4 are planned. Updated 2026-12-21.
 <!-- /status:counts -->
 
 <!-- status:window -->
@@ -33,6 +33,7 @@ It is set again every Friday: what was finished moves to **Now**, and the scope 
 <!-- status:changes -->
 | Date | What changed |
 |---|---|
+| 2026-12-21 | The toggles module keeps boolean toggles of a Project and their state in each environment by its id, and answers what a toggle serves for a context through the evaluator; a change in a production-like environment is a decision. |
 | 2026-12-21 | A repository and an Organization have rules for branches and tags: a rule forbids deleting, forcing, pushing directly to or creating the refs its pattern covers, names who may bypass it, and is enforced on every push over HTTPS and SSH; where no rule covers a ref, a branch is not forced and a tag is not moved or deleted. |
 | 2026-12-20 | The vault module keeps entries: a named pointer to a secret in a store, made, changed and removed as decisions of a signed-in person, with the secret itself never held by the server. |
 | 2026-12-20 | The web application has a Stations page: an administrator sees each pool and its Stations, revokes a Station, and issues a join code that is shown once beside the commands that use it. |
@@ -91,6 +92,7 @@ It is set again every Friday: what was finished moves to **Now**, and the scope 
 | [Device management](concepts/next/devices.md) | Building | Device records and role-server records; enrollment, profiles and compliance planned. |
 | [Vault and secrets](concepts/next/vault.md) | Building | Station-side secret resolution from store files, a secret manager and Kubernetes Secrets under a ceiling, a masker for multi-line, base64, hex and percent forms, grants of references to pipelines, and vault entries; bindings and the platform store planned. |
 | [Delivery](concepts/next/delivery.md) | Building | Tiers, environments with protection settings, windows, freezes and the admission check, through the API and the command line. |
+| [Feature toggles](architecture/toggles/index.md) | Building | Toggles of a Project, their state per environment checked by the evaluator, production-like changes as decisions, and an evaluate operation. |
 | [Install and operations](concepts/next/operations.md) | Building | A Helm chart with network policies, a migrate job, readiness with draining, a Station image and chart on the Kubernetes executor; backup, upgrade and offline bundles planned. |
 | [Command line, MCP server and skills](concepts/next/interfaces.md) | Building | The launchway command and a tools endpoint, both made from the served contract and held to the same permission check; skills, streams and file transfer planned. |
 <!-- /status:now -->
