@@ -152,7 +152,7 @@
       "name": "Pipelines",
       "page": "concepts/next/pipelines.md",
       "status": "building",
-      "sentence": "A pipeline is a record of a Project; a push or a person starts a Flight, a Station plans it from the pipeline file and runs its steps, and grants decide which pipelines may use a secret; step logs, artifacts, Clearances and Launches are not built.",
+      "sentence": "A pipeline is a record of a Project; a push or a person starts a Flight, a Station plans it from the pipeline file and runs its steps, grants decide which pipelines may use a secret, and a step's log is read while it runs and its artifacts are kept and downloaded; Clearances and Launches are not built.",
       "provides": "Pipeline records, a checked pipeline file, Flights started by a push or by hand, steps run by a Station, secret grants and ref rules."
     },
     {
@@ -226,7 +226,7 @@
     {
       "area": "1. Pipelines end to end",
       "scope": "A Station connected through a Stations page in the web app, a Flight started by a push, step logs a person can read while a step runs, and artifacts. Then Launchway builds itself with its own pipeline.",
-      "state": "A push to a hosted repository starts a Flight of the pipelines whose file lists a push. A Station reads the pipeline file at that commit, plans the Flight, runs each step in a container or a Kubernetes pod, resolves the step's secrets on the Station, hides them in the output and reports how each step ended. An administrator grants a secret to a pipeline, and it is given only on the default branch or on the refs the pipeline names. The Station ships as an image with a Helm chart, and the Stations page of the web app lists pools and Stations, revokes a Station and issues a join code with the commands that use it. Not built: step logs a person can read, artifacts, and Launchway building itself. See [Pipelines](concepts/next/pipelines.md), [Stations](concepts/next/stations.md) and [Pipeline execution](architecture/pipelines/execution.md).",
+      "state": "A push to a hosted repository starts a Flight of the pipelines whose file lists a push. A Station reads the pipeline file at that commit, plans the Flight, runs each step in a container or a Kubernetes pod, resolves the step's secrets on the Station, hides them in the output and reports how each step ended. An administrator grants a secret to a pipeline, and it is given only on the default branch or on the refs the pipeline names. The Station ships as an image with a Helm chart, and the Stations page of the web app lists pools and Stations, revokes a Station and issues a join code with the commands that use it. A step's log reaches the server every two seconds and is read through the API while the step runs, and a step's artifacts are stored, listed and downloaded. Not built: pages that show logs and artifacts, and Launchway building itself. See [Pipelines](concepts/next/pipelines.md), [Stations](concepts/next/stations.md) and [Pipeline execution](architecture/pipelines/execution.md).",
       "status": "building"
     },
     {
@@ -290,6 +290,10 @@
     }
   ],
   "changes": [
+    {
+      "date": "2026-12-21",
+      "text": "A step's log is sent to the server as the step runs and read through the API, the command line and the tools endpoint, and a step's artifacts are stored, listed and downloaded; removing a pipeline releases what its Flights stored, a page at a time."
+    },
     {
       "date": "2026-12-21",
       "text": "A pull request can be opened, read, listed, edited, closed and reopened, every push to its branches adds a revision, and its files, owners, patches and revisions can be read; reviews, approvals, comments and merging are not built."

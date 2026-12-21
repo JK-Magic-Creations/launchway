@@ -61,6 +61,9 @@ type Pipeline struct {
 	UpdatedAt  time.Time
 	// TrashedAt is when the pipeline was moved to the trash; nil for a live one.
 	TrashedAt *time.Time
+	// Purging says the pipeline is being removed for good: its removal began and a job is finishing it. A person can ask for the removal
+	// again (Purge) when the job gave up.
+	Purging bool
 }
 
 // NewPipeline is what a pipeline is made with. An empty DefaultBranch is DefaultBranch, an empty DefinitionPath is DefaultPath and
@@ -108,6 +111,14 @@ const (
 	TargetPipeline            = "pipelines.pipeline"
 )
 
+// The kinds of entry a removal for good records besides the one at its end.
+const (
+	// KindPurgePage is one page of the removal of a pipeline that is being purged: how many rows and stored objects it removed.
+	KindPurgePage entry.Kind = "pipelines.pipeline_purge_page"
+	// KindPurgeStarted is a pipeline of the trash marked as being purged, which a job then removes page by page.
+	KindPurgeStarted entry.Kind = "pipelines.pipeline_purge_started"
+)
+
 // SettingMaxPipelines is the setting of how many pipelines an Organization may hold: live, archived and in the trash alike, until
 // each is removed for good.
 const SettingMaxPipelines = "max_pipelines_per_org"
@@ -124,7 +135,11 @@ func kinds() []entry.Spec {
 		{Kind: KindUnarchived, Explain: "A pipeline was taken out of the archive."},
 		{Kind: KindTrashed, Explain: "A pipeline was moved to the trash; its name is free from then on.", Fields: []entry.Field{name}},
 		{Kind: KindRestored, Explain: "A pipeline was restored from the trash under the name it had.", Fields: []entry.Field{name}},
-		{Kind: KindPurged, Explain: "A pipeline of the trash was removed for good.", Fields: []entry.Field{name}},
+		{Kind: KindPurgeStarted, Explain: "A pipeline of the trash was marked as being purged: it is out of the trash and a job removes its Flights, logs and artifacts a page at a time.", Fields: []entry.Field{name}},
+		{Kind: KindPurgePage, Explain: "A page of the removal of a pipeline being purged was done: the entry counts the attempts, Flights and skipped pushes it removed (the artifacts go with their attempts) and the stored logs and artifacts it let go of.",
+			Fields: []entry.Field{{Name: "rows", Type: entry.FieldInt}, {Name: "objects", Type: entry.FieldInt}}},
+		{Kind: KindPurged, Explain: "A pipeline being purged was removed for good, and its stored logs and artifacts were let go of: the entry counts the objects let go of and the pages of work the removal took",
+			Fields: []entry.Field{name, {Name: "objects", Type: entry.FieldInt}, {Name: "pages", Type: entry.FieldInt}}},
 	}
 }
 
@@ -133,6 +148,11 @@ type Records struct {
 	settings *module.Settings
 	lookups  finder
 	authz    authorizer
+	// blobs and queue are the way to the bytes of the steps and the queue of the module's jobs, which the removal of a pipeline needs; nil
+	// where a server gives no bytes. releaseBatch is how many objects one step of a removal lets go of (zero: the module's bound).
+	blobs        byteStore
+	queue        jobEnqueuer
+	releaseBatch int
 }
 
 // finder is how the module asks whether a repository exists (module.Lookups).
@@ -256,7 +276,7 @@ func fromRow(r pipelinesdb.PipelinesPipeline) Pipeline {
 	return Pipeline{
 		ID: r.ID, Name: r.Name, RepositoryURL: r.RepositoryUrl, Credential: credentialOf(r.CredentialStore, r.CredentialKey, r.CredentialField),
 		DefaultBranch: r.DefaultBranch, DefinitionPath: r.DefinitionPath, Settings: json.RawMessage(r.Settings), PoolID: poolOf(r.PoolID), RepositoryID: poolOf(r.RepositoryID), SecretRefs: r.SecretRefs, Archived: r.IsArchived,
-		Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, TrashedAt: r.TrashedAt,
+		Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, TrashedAt: r.TrashedAt, Purging: r.PurgingAt != nil,
 	}
 }
 
@@ -399,7 +419,7 @@ func (*Records) List(ctx context.Context, u *work.Unit, after []byte, size int32
 
 // lockLive locks a live pipeline at the version a change was made against.
 func lockLive(ctx context.Context, q *pipelinesdb.Queries, org, id uuid.UUID, version int64) (pipelinesdb.PipelinesPipeline, error) {
-	row, err := q.LockLive(ctx, pipelinesdb.LockLiveParams{OrgID: org, ID: id})
+	row, err := q.LockPipeline(ctx, pipelinesdb.LockPipelineParams{OrgID: org, ID: id, State: "live"})
 	switch {
 	case tenancy.IsNoRows(err):
 		return row, ErrNotFound
@@ -624,7 +644,7 @@ func (*Records) Trash(ctx context.Context, u *work.Unit, id uuid.UUID, version i
 
 // lockTrashed locks a pipeline of the trash at the version read, so a restore and a purge of it run one after the other.
 func lockTrashed(ctx context.Context, q *pipelinesdb.Queries, org, id uuid.UUID, version int64) (pipelinesdb.PipelinesPipeline, error) {
-	row, err := q.LockTrashed(ctx, pipelinesdb.LockTrashedParams{OrgID: org, ID: id})
+	row, err := q.LockPipeline(ctx, pipelinesdb.LockPipelineParams{OrgID: org, ID: id, State: "trashed"})
 	switch {
 	case tenancy.IsNoRows(err):
 		return row, ErrNotFound
@@ -644,6 +664,9 @@ func (*Records) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, version
 	if err != nil {
 		return Pipeline{}, err
 	}
+	if row.PurgingAt != nil {
+		return Pipeline{}, ErrNotFound // it is being removed for good
+	}
 	if _, err = q.LiveByKey(ctx, pipelinesdb.LiveByKeyParams{OrgID: org, NameKey: row.NameKey}); err == nil {
 		return Pipeline{}, refuse(ErrTaken, fmt.Sprintf("another pipeline is named %q: move that one first", row.Name))
 	} else if !tenancy.IsNoRows(err) {
@@ -658,7 +681,7 @@ func (*Records) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, version
 
 // Purge removes a pipeline of the trash for good, and records it. The name typed must be the pipeline's name, so a removal is never
 // made by accident.
-func (*Records) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, confirm string) error {
+func (r *Records) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, confirm string) error {
 	q, org := pipelinesdb.New(u.Tx()), u.Organization()
 	row, err := lockTrashed(ctx, q, org, id, version)
 	if err != nil {
@@ -666,6 +689,10 @@ func (*Records) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version i
 	}
 	if confirm != row.Name {
 		return ErrConfirm
+	}
+	// A removal that began and has not ended (its job gave up): it goes on, the job is queued again and does what is left.
+	if row.PurgingAt != nil {
+		return r.resumePurge(ctx, u, row)
 	}
 	// A Flight that has not ended keeps its pipeline; the final ones go with it, through the foreign key.
 	open, err := q.CountOpenFlights(ctx, pipelinesdb.CountOpenFlightsParams{OrgID: org, PipelineID: id, Most: 1})
@@ -675,21 +702,13 @@ func (*Records) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version i
 	if open > 0 {
 		return refuse(ErrOpenFlights, "the pipeline has a Flight that has not ended: cancel it or wait for it, then remove the pipeline")
 	}
-	if _, err = q.PurgePipeline(ctx, pipelinesdb.PurgePipelineParams{OrgID: org, ID: id}); err != nil {
-		return err
-	}
-	if _, err = q.ReleaseSlot(ctx, org); err != nil {
-		return err
-	}
-	if err = removeGrantsOf(ctx, u, GrantToPipeline, id); err != nil {
-		return err
-	}
-	return u.Record(ctx, entry.Entry{Kind: KindPurged, Target: target(id), Facts: map[string]any{"name": row.Name}})
+	// Nothing more is done here: the pipeline is marked, and a job of its own removes what it holds a page at a time.
+	return r.startPurge(ctx, u, id, row.Name)
 }
 
 // FindTrashed reads a pipeline of the trash of the unit's Organization by its id.
 func (*Records) FindTrashed(ctx context.Context, u *work.Unit, id uuid.UUID) (Pipeline, error) {
-	row, err := pipelinesdb.New(u.Tx()).LockTrashed(ctx, pipelinesdb.LockTrashedParams{OrgID: u.Organization(), ID: id})
+	row, err := pipelinesdb.New(u.Tx()).LockPipeline(ctx, pipelinesdb.LockPipelineParams{OrgID: u.Organization(), ID: id, State: "trashed"})
 	if tenancy.IsNoRows(err) {
 		return Pipeline{}, ErrNotFound
 	}

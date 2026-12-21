@@ -32,6 +32,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/keystore"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
@@ -82,6 +83,8 @@ type stationWorld struct {
 	waiting []*stations.Waiters
 	// ids are the identity parts of the servers, one for each.
 	ids []*access.Service
+	// parts are the parts each server composed.
+	parts []*parts
 }
 
 // waitersOf is the registry of Stations waiting on a server.
@@ -133,12 +136,18 @@ func startStations(t *testing.T, n int) (*stationWorld, []*running) {
 // startStationsEvery is startStations with the period of the queue's two jobs given (zero is the default).
 func startStationsEvery(t *testing.T, n int, itemsEvery time.Duration) (*stationWorld, []*running) {
 	t.Helper()
-	return startStationsRoles(t, n, itemsEvery, func(int) bool { return true })
+	return startStationsRoles(t, n, itemsEvery, func(int) bool { return true }, nil)
 }
 
-// startStationsRoles is startStationsEvery with the flag that lets a server record a replica's own acts set or not, by the server's
+// startStationsWith is startStationsEvery with more modules served (a test's own).
+func startStationsWith(t *testing.T, n int, itemsEvery time.Duration, extra []module.Module) (*stationWorld, []*running) {
+	t.Helper()
+	return startStationsRoles(t, n, itemsEvery, func(int) bool { return true }, extra)
+}
+
+// startStationsRoles is startStationsWith with the flag that lets a server record a replica's own acts set or not, by the server's
 // number.
-func startStationsRoles(t *testing.T, n int, itemsEvery time.Duration, roleEntries func(server int) bool) (*stationWorld, []*running) {
+func startStationsRoles(t *testing.T, n int, itemsEvery time.Duration, roleEntries func(server int) bool, extra []module.Module) (*stationWorld, []*running) {
 	t.Helper()
 	s := newSetup(t)
 	w := &stationWorld{t: t, setup: s, clk: clock.NewFake(time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC))}
@@ -148,7 +157,7 @@ func startStationsRoles(t *testing.T, n int, itemsEvery time.Duration, roleEntri
 	for i := range n {
 		wire := wiring{
 			clock:      w.clk,
-			itemsEvery: itemsEvery,
+			itemsEvery: itemsEvery, extraModules: extra,
 			hooksOf: func(ids *access.Service) (api.Authenticator, api.Authorizer) {
 				w.mu.Lock()
 				w.ids = append(w.ids, ids)
@@ -161,6 +170,8 @@ func startStationsRoles(t *testing.T, n int, itemsEvery time.Duration, roleEntri
 				defer w.mu.Unlock()
 				w.queues = append(w.queues, p.stations.queue)
 				w.waiting = append(w.waiting, p.stations.waiters)
+				w.parts = append(w.parts, p)
+				w.parts = append(w.parts, p)
 			},
 		}
 		own := s
@@ -177,6 +188,12 @@ func startStationsRoles(t *testing.T, n int, itemsEvery time.Duration, roleEntri
 // and wakes the Stations that wait for it once it is committed.
 func (w *stationWorld) stationQueue(server int, slug string, pool uuid.UUID, labels ...string) uuid.UUID {
 	w.t.Helper()
+	return w.stationQueueKind(server, slug, pool, "test.step", labels...)
+}
+
+// stationQueueKind is stationQueue for a kind of item.
+func (w *stationWorld) stationQueueKind(server int, slug string, pool uuid.UUID, kind string, labels ...string) uuid.UUID {
+	w.t.Helper()
 	w.mu.Lock()
 	q := w.queues[server]
 	w.mu.Unlock()
@@ -186,7 +203,7 @@ func (w *stationWorld) stationQueue(server int, slug string, pool uuid.UUID, lab
 	ctx := actortest.User(w.t.Context(), uuid.New(), uuid.New())
 	if err := wall.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
-		id, err = q.Enqueue(ctx, tx, scope, stations.Item{Pool: pool, Kind: "test.step", Subject: uuid.New(), Labels: labels}, func(fn func()) error {
+		id, err = q.Enqueue(ctx, tx, scope, stations.Item{Pool: pool, Kind: kind, Subject: uuid.New(), Labels: labels}, func(fn func()) error {
 			wakes = append(wakes, fn)
 			return nil
 		})
@@ -490,7 +507,13 @@ func check(t *testing.T, status int, body []byte, want int, what string) {
 // joined is a Station program that joined a new pool of the Organization on the server, and the pool.
 func (w *stationWorld) joined(r *running, slug string) (*program, uuid.UUID) {
 	w.t.Helper()
-	pool, code := w.pool(r, slug, "builders", 1)
+	return w.joinedPool(r, slug, "builders")
+}
+
+// joinedPool is joined for a pool of the name given, so a test may have a second Station beside the first.
+func (w *stationWorld) joinedPool(r *running, slug, name string) (*program, uuid.UUID) {
+	w.t.Helper()
+	pool, code := w.pool(r, slug, name, 1)
 	st := newProgram(w.t, w.clk, slug)
 	if status, body := st.join(r, code); status != 200 {
 		w.t.Fatalf("join: %d %s", status, body)

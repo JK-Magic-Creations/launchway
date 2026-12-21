@@ -174,6 +174,7 @@ func BoundOrganization(ctx context.Context, tx DBTX) (string, error) {
 // Open connects a Pool, checks that the database answers and that the login is one the application may run as
 // (CheckApplicationLogin): it refuses to start under a login that owns tables, is a superuser or can run DDL.
 func Open(ctx context.Context, cfg Config) (*Pool, error) {
+	WarmKernelSchema() // the start-up check reads it inside a transaction; see kernelFiles
 	return open(ctx, cfg, false, false, func(ctx context.Context, db DBTX) error { return CheckApplicationLogin(ctx, db) })
 }
 

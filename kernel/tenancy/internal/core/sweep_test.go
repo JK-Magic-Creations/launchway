@@ -166,7 +166,7 @@ func TestTheSweepFindsTheTablesFromTheCatalogue(t *testing.T) {
 		"kernel.blob_sessions", "kernel.graph_edges", "kernel.graph_nodes", "kernel.idempotency_keys", "kernel.invitations", "kernel.jobs", "kernel.members", "kernel.module_settings",
 		"kernel.org_keys", "kernel.organization_limits", "kernel.organization_profiles", "kernel.project_aliases", "kernel.project_settings", "kernel.projects", "kernel.resources",
 		"kernel.service_accounts", "kernel.station_claim_assertions", "kernel.station_items", "kernel.station_join_codes",
-		"kernel.station_pools", "kernel.station_seen", "kernel.stations", "kernel.token_use", "kernel.tokens"}
+		"kernel.station_objects", "kernel.station_pools", "kernel.station_seen", "kernel.stations", "kernel.token_use", "kernel.tokens"}
 	if fmt.Sprint(names) != fmt.Sprint(want) {
 		t.Fatalf("the sweep would visit %v, want %v: the kernel's own walled tables (limits, settings of modules, jobs, keys, profiles, members, invitations, idempotency keys, blob storage, Projects, Stations, service accounts and API tokens) and the module's, nothing else", names, want)
 	}

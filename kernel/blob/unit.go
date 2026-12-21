@@ -2,9 +2,13 @@ package blob
 
 import (
 	"context"
+	"io"
+	"strings"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/internal/blobdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -72,4 +76,44 @@ func (b *Units) RestoreIn(ctx context.Context, u *work.Unit, id uuid.UUID) error
 		return err
 	}
 	return b.s.Restore(ctx, k.Tx, k.Scope, id)
+}
+
+// Read is an object a module decided, in a unit of work, to give to a reader. The decision is made in the unit (the object is the
+// module's, it is there, and how far it has come); the bytes are read afterwards, by Open, and Wait may be used after the unit has ended
+// as well: no transaction of the unit is open while bytes flow or while a reader waits for more. It holds the Organization it was made
+// for, which the module cannot name.
+type Read struct {
+	s     *Service
+	scope tenancy.Scope
+	id    uuid.UUID
+	// State is how far the object had come when the unit decided: its size and whether it is final (committed).
+	State Growing
+}
+
+// ReadIn decides a read of an object of the unit's module, in the unit's transaction: the kind of the object must be one the module
+// declared (its name starts with the module's), and the object, a growing one or an ordinary one, must be there. It answers what the
+// object was at that moment. Another Organization's object, or none, is ErrNotFound: nothing tells them apart.
+func (b *Units) ReadIn(ctx context.Context, u *work.Unit, id uuid.UUID) (Read, error) {
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return Read{}, err
+	}
+	g, err := b.s.stateIn(ctx, blobdb.New(k.Tx), k.Scope.Organization().ID(), id)
+	if err != nil {
+		return Read{}, err
+	}
+	if !strings.HasPrefix(g.Kind, u.Module()+"-") {
+		return Read{}, ErrNotFound
+	}
+	return Read{s: b.s, scope: k.Scope, id: id, State: g}, nil
+}
+
+// Open reads length bytes of the object from offset (a negative length reads to the end of what is durable). It runs after the unit.
+func (r Read) Open(ctx context.Context, offset, length int64) (io.ReadCloser, Growing, error) {
+	return r.s.OpenGrowing(ctx, r.scope, r.id, offset, length)
+}
+
+// Wait waits until the object holds more than after bytes, or no more will come, or ctx ends, and says where it is. It runs after the unit.
+func (r Read) Wait(ctx context.Context, after int64) (Growing, error) {
+	return r.s.Wait(ctx, r.scope, r.id, after)
 }

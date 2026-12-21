@@ -380,3 +380,44 @@ func TestTheSetGivesTheQueueTheItemKindsOfEachModule(t *testing.T) {
 		t.Fatalf("the item kinds: %v", got)
 	}
 }
+
+// The objects a Station may write for an item are a module's own declaration, held to its shape: a name that is a code and unique for the
+// kind, a kind of stored object the module declares, and an integer setting of the module that bounds it. Load refuses anything else, and the
+// set gives the queue the writes of each kind, with the module that owns the kind.
+func TestLoadHoldsTheObjectsAStationMayWriteToTheirShape(t *testing.T) {
+	declared := func(m *module.Manifest, writes ...module.Write) {
+		m.Blobs = []blob.KindDecl{{Kind: m.Name + "-log", Class: blob.ClassOperational, LifetimeDays: 30}}
+		m.Settings = []module.Setting{
+			{Name: "max_log", Explain: "The most a log holds.", Class: blob.ClassOperational, Type: module.SettingInt, Default: "10", Min: 1, Max: 100, Organization: true},
+			{Name: "label", Explain: "A label.", Class: blob.ClassOperational, Type: module.SettingText, Default: "x", Max: 10},
+		}
+		m.Items = []module.ItemKind{{Kind: m.Name + ".run", Explain: "x", Writes: writes}}
+		m.Participant = noErase{}
+	}
+	good := module.Write{Name: "log", BlobKind: "notes-log", Growing: true, MaxBytesSetting: "max_log"}
+	cases := map[string]module.Write{
+		"a name that is not a code":          {Name: "Log", BlobKind: "notes-log", MaxBytesSetting: "max_log"},
+		"a name that is empty":               {Name: "", BlobKind: "notes-log", MaxBytesSetting: "max_log"},
+		"a kind the module does not declare": {Name: "log", BlobKind: "notes-other", MaxBytesSetting: "max_log"},
+		"a setting that is not there":        {Name: "log", BlobKind: "notes-log", MaxBytesSetting: "missing"},
+		"a setting that is not a number":     {Name: "log", BlobKind: "notes-log", MaxBytesSetting: "label"},
+	}
+	for name, w := range cases {
+		if _, err := module.Load(with("notes", func(m *module.Manifest) { declared(m, w) })); !errors.Is(err, module.ErrManifest) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := module.Load(with("notes", func(m *module.Manifest) { declared(m, good, good) })); !errors.Is(err, module.ErrManifest) {
+		t.Errorf("a name twice: %v", err)
+	}
+	set, err := module.Load(with("notes", func(m *module.Manifest) { declared(m, good) }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := set.ItemWrites()["notes.run"]["log"]; got.Module != "notes" || got.BlobKind != "notes-log" || !got.Growing || got.MaxBytesSetting != "max_log" {
+		t.Errorf("the writes of the kind: %+v", got)
+	}
+	if got := set.ItemWrites(); len(got) != 1 {
+		t.Errorf("the kinds with writes: %v", got)
+	}
+}

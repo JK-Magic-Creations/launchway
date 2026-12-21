@@ -94,6 +94,8 @@ type stepWork struct {
 	Env            []envWork    `json:"env"`
 	Secrets        []secretWork `json:"secrets"`
 	TimeoutSeconds int          `json:"timeout_seconds"`
+	// Artifacts are the named sets of files the step keeps, sorted by name: the place of a set in the list is its slot on the server.
+	Artifacts []artifactWork `json:"artifacts"`
 	// SecretsWithheld says why the server gave the step none of the secrets it names (unlinked, ref_not_allowed, no_grant), Withheld lists
 	// them, GrantHint says what grant is missing, and CredentialWithheld says why the clone credential was not given. Names and hints
 	// only: the Station shows them in the step's log line.
@@ -110,6 +112,8 @@ type stepResult struct {
 	Code        string `json:"code"`
 	ExitCode    *int   `json:"exit_code,omitempty"`
 	ImageDigest string `json:"image_digest,omitempty"`
+	// Artifacts are the sets of files the Station sent and ended, with the files of each.
+	Artifacts []artifactResult `json:"artifacts,omitempty"`
 }
 
 // The codes of a step result.

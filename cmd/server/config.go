@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/mcp"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 )
@@ -47,6 +49,8 @@ type moreArgs struct {
 	mcp mcpArgs
 	// git is the Git transport: where it listens, where its repositories are, and which Git program runs.
 	git gitArgs
+	// extra are modules served besides the server's own, set by wiring and never by the command line.
+	extra []module.Module
 }
 
 // errSetting: a -setting that is not module.name=value, or names one setting twice.

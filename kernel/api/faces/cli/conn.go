@@ -83,7 +83,7 @@ func (c *conn) send(ctx context.Context, req faces.Request) (ans answer, err err
 	}
 	hr.Header.Set("Accept", "application/json")
 	hr.Header.Set("User-Agent", "launchway-cli/"+c.version)
-	if req.Body != nil {
+	if req.Body != nil && hr.Header.Get("Content-Type") == "" {
 		hr.Header.Set("Content-Type", "application/json")
 	}
 	if c.token != "" {

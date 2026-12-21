@@ -119,6 +119,12 @@ type Step struct {
 	Status      flight.StepStatus
 	Needs       []string
 	ImageDigest string
+	// LogBytes is how long the attempt's log is once its result was accepted, and zero before; HasLog says it has one, LogComplete that
+	// the Station ended it; Artifacts is how many named artifacts the attempt kept.
+	LogBytes    int64
+	HasLog      bool
+	LogComplete bool
+	Artifacts   int
 	ExitCode    *int
 	Cause       string
 	SkipKind    string
@@ -133,13 +139,23 @@ type Step struct {
 type Flights struct {
 	records *Records
 	units   *stations.Units
-	queue   jobEnqueuer
+	// blobs is the module's way to the bytes of its steps: nil on a server that gives none, and a step then keeps no log or artifact.
+	blobs byteStore
+	queue jobEnqueuer
 }
 
 // NewFlights makes the module's work on Flights from the records of its pipelines and the queue of Station work the kernel hands the
 // module.
 func NewFlights(records *Records, units *stations.Units) *Flights {
 	return &Flights{records: records, units: units}
+}
+
+// WithBlobs gives the work on Flights its way to the bytes of the steps (Kit.Blobs) and answers it.
+func (f *Flights) WithBlobs(b *module.Blobs) *Flights {
+	if b != nil {
+		f.blobs = kernelStore{b}
+	}
+	return f
 }
 
 func flightTarget(id uuid.UUID) entry.Ref { return entry.Ref{Kind: TargetFlight, ID: id} }
@@ -167,7 +183,13 @@ func flightKinds() []entry.Spec {
 		Fields: []entry.Field{
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "attempt", Type: entry.FieldInt},
 			{Name: "status", Type: entry.FieldString, Max: 16}, {Name: "cause", Type: entry.FieldString, Max: 64}, {Name: "exit_code", Type: entry.FieldInt},
-			{Name: "image_digest", Type: entry.FieldString, Max: 80},
+			{Name: "image_digest", Type: entry.FieldString, Max: 80}, {Name: "log_bytes", Type: entry.FieldInt}, {Name: "artifacts", Type: entry.FieldInt},
+		},
+	}, {
+		Kind: KindArtifactDropped, Explain: "An artifact or a log a Station sent for a step attempt was not kept, and why: it was missing, unlisted, refused, not the files listed, over a limit, or past the Flight's budget",
+		Fields: []entry.Field{
+			{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "attempt", Type: entry.FieldInt},
+			{Name: "name", Type: entry.FieldString, Max: 64}, {Name: "reason", Type: entry.FieldString, Max: 32}, {Name: "bytes", Type: entry.FieldInt},
 		},
 	}, {
 		Kind: KindStepQueued, Explain: "A step attempt was queued for a Station: its needs all succeeded and its condition held.",
@@ -230,6 +252,8 @@ func fromStepRow(r pipelinesdb.PipelinesStepAttempt) (Step, error) {
 		code := int(r.ExitCode.Int32)
 		s.ExitCode = &code
 	}
+	s.HasLog, s.Artifacts = r.LogObjectID != nil, int(r.ArtifactCount.Int32)
+	s.LogBytes, s.LogComplete = r.LogBytes.Int64, r.LogObjectID != nil
 	if r.Cause != nil {
 		s.Cause = *r.Cause
 	}

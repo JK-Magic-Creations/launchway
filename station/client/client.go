@@ -442,7 +442,12 @@ func (c *Client) call(ctx context.Context, method, path, rawQuery string, header
 // callWithToken sends a request with a token made for it and returns the body of a success. An empty token sends no credential, which
 // only the ceremony routes accept.
 func (c *Client) callWithToken(ctx context.Context, method, path, rawQuery string, headers map[string]string, body []byte, token string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	return c.callWithTokenWithin(ctx, callTimeout, method, path, rawQuery, headers, body, token)
+}
+
+// callWithTokenWithin is callWithToken with the time the call may take.
+func (c *Client) callWithTokenWithin(ctx context.Context, limit time.Duration, method, path, rawQuery string, headers map[string]string, body []byte, token string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	req, err := c.request(ctx, method, path, rawQuery, body)
 	if err != nil {

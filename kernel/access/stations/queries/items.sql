@@ -84,11 +84,11 @@ RETURNING state;
 SELECT id, pool_id, topic, subject, state, fence, station_id, lease_expires_at, attempts, max_attempts, outcome, result_code, finished_at, begun_at
 FROM kernel.station_items WHERE org_id = @org_id AND id = @id;
 
--- name: SweepFinished :execrows
--- Removes at most batch items of the Organization that finished before the time given, oldest first.
+-- name: SweepFinished :many
+-- Removes at most batch items of the Organization that finished before the time given, oldest first, and gives their ids.
 DELETE FROM kernel.station_items WHERE (org_id, id) IN (
     SELECT f.org_id, f.id FROM kernel.station_items f WHERE f.org_id = @org_id AND f.finished_at < @before ORDER BY f.finished_at LIMIT @batch
-);
+) RETURNING id;
 
 -- name: TouchSeen :exec
 -- Notes that a Station was seen now, unless it was noted since the time given: at most one write a period for each Station.

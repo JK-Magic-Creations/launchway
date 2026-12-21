@@ -475,6 +475,10 @@ func (f *Flights) StepLost(ctx context.Context, u *work.Unit, raw []byte) error 
 		}
 		return err
 	}
+	// What the Station wrote for an attempt that was lost is read by nothing.
+	if err = f.letGoOf(ctx, u, *att.ItemID); err != nil {
+		return err
+	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindStepLost, Target: flightTarget(fl.ID), Facts: map[string]any{
 		"flight": fl.ID, "step": att.Step, "attempt": int64(att.Attempt), "fence": in.Fence,
 	}}); err != nil {

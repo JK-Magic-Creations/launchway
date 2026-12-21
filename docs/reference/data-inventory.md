@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-120 tables and 1156 columns.
+122 tables and 1179 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 13 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 1114 |
+| operational | 1137 |
 | public | 6 |
 
 ## Tables
@@ -130,6 +130,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_claim_assertions` | operational | the signed claims of Stations a server accepted, kept until they could no longer be accepted, to refuse one sent again |
 | `kernel.station_items` | operational | the work queued for the Stations of an Organization and its claims |
 | `kernel.station_join_codes` | secret | the one-time codes a Station joins a pool with |
+| `kernel.station_objects` | operational | the stored objects a Station wrote for an item it held, by the item, the name the module declared and the fence |
 | `kernel.station_pools` | operational | the pools an Organization keeps its Stations in |
 | `kernel.station_seen` | operational | when each Station of an Organization was last seen |
 | `kernel.stations` | operational | the Stations of an Organization and the public keys they sign their requests with |
@@ -139,6 +140,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.tokens` | secret | the API tokens of an Organization, each held by a member or a service account |
 | `ping.echoes` | operational | the echoes an Organization asked the ping module for, without their messages |
 | `ping.station_echoes` | operational | the echoes an Organization queued for the Stations of a pool, with how each ended |
+| `pipelines.artifacts` | operational | the named sets of files a step attempt kept, each one stored object with the list of its files |
 | `pipelines.definitions` | operational | the definitions Flights were planned from, each kept once |
 | `pipelines.flight_counters` | operational | the number the next Flight of each pipeline takes |
 | `pipelines.flights` | operational | the Flights of a pipeline: one run at a ref, its status and why it waits |
@@ -1138,6 +1140,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_join_codes` | `expires_at` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `voided_at` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `created_at` | operational | clear | - | - | - |
+| `kernel.station_objects` | `org_id` | operational | clear | - | - | - |
+| `kernel.station_objects` | `id` | operational | clear | - | - | the id of the stored object: the growing object or the upload |
+| `kernel.station_objects` | `item_id` | operational | clear | - | - | - |
+| `kernel.station_objects` | `name` | operational | clear | - | - | a code the module declares for the kind of item, never text a Station chose |
+| `kernel.station_objects` | `fence` | operational | clear | - | - | - |
+| `kernel.station_objects` | `is_growing` | operational | clear | - | - | - |
+| `kernel.station_objects` | `lease_token` | operational | clear | - | - | the token of the lease of the growing object, which the kernel writes it under, zero for an object sent whole |
+| `kernel.station_objects` | `created_at` | operational | clear | - | - | - |
 | `kernel.station_pools` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_pools` | `id` | operational | clear | - | - | - |
 | `kernel.station_pools` | `name` | operational | clear | - | - | an address of lower-case letters, digits and dashes, like an Organization slug |
@@ -1199,6 +1209,18 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `ping.station_echoes` | `result_code` | operational | clear | - | - | the result code the Station reported, never text it read |
 | `ping.station_echoes` | `created_at` | operational | clear | - | - | - |
 | `ping.station_echoes` | `finished_at` | operational | clear | - | - | - |
+| `pipelines.artifacts` | `org_id` | operational | clear | - | - | - |
+| `pipelines.artifacts` | `id` | operational | clear | - | - | - |
+| `pipelines.artifacts` | `flight_id` | operational | clear | - | - | - |
+| `pipelines.artifacts` | `attempt_id` | operational | clear | - | - | the attempt that kept the artifact |
+| `pipelines.artifacts` | `step` | operational | clear | - | - | the name of the step, as the attempt names it |
+| `pipelines.artifacts` | `attempt` | operational | clear | - | - | the number of the attempt |
+| `pipelines.artifacts` | `name` | operational | clear | - | - | the name the definition gave the set of files |
+| `pipelines.artifacts` | `object_id` | operational | clear | - | - | the stored object that holds the files |
+| `pipelines.artifacts` | `files` | operational | clear | - | - | how many files the artifact holds |
+| `pipelines.artifacts` | `bytes` | operational | clear | - | - | how many bytes the stored object holds, as the blob part counted them |
+| `pipelines.artifacts` | `manifest` | operational | clear | - | - | the paths, sizes, SHA-256 and modes of the files, as the Station listed them |
+| `pipelines.artifacts` | `created_at` | operational | clear | - | - | - |
 | `pipelines.definitions` | `org_id` | operational | clear | - | - | - |
 | `pipelines.definitions` | `id` | operational | clear | - | - | - |
 | `pipelines.definitions` | `sha256` | operational | clear | - | - | the SHA-256 of the canonical JSON of the definition |
@@ -1262,6 +1284,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.pipelines` | `pool_id` | operational | clear | - | - | the pool of Stations that run the Flights of the pipeline, empty until one is named |
 | `pipelines.pipelines` | `repository_id` | operational | clear | - | - | the id of the hosted repository whose pushes start the pipeline, none for a pipeline that only people start |
 | `pipelines.pipelines` | `secret_refs` | operational | clear | - | - | patterns on full ref names that a secret of the pipeline may be used on besides the default branch, none for the default branch only |
+| `pipelines.pipelines` | `purging_at` | operational | clear | - | - | when the removal for good of the pipeline began, empty until then |
 | `pipelines.push_skips` | `org_id` | operational | clear | - | - | - |
 | `pipelines.push_skips` | `id` | operational | clear | - | - | - |
 | `pipelines.push_skips` | `pipeline_id` | operational | clear | - | - | - |
@@ -1297,6 +1320,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_attempts` | `created_at` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `started_at` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `finished_at` | operational | clear | - | - | - |
+| `pipelines.step_attempts` | `log_bytes` | operational | clear | - | - | how many bytes the log of the attempt holds, set when its result is accepted |
+| `pipelines.step_attempts` | `artifact_count` | operational | clear | - | - | how many named artifacts the attempt kept |
 | `vault.entries` | `org_id` | operational | clear | - | - | - |
 | `vault.entries` | `id` | operational | clear | - | - | - |
 | `vault.entries` | `name` | operational | clear | - | - | the name a pipeline writes to use the entry, unique in the Organization |

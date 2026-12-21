@@ -53,6 +53,8 @@ type Kit struct {
 	sealer    *sealer.Units
 	transport *transportBinding
 	closed    bool
+	// blobs is the module's way to the bytes of its work (Kit.Blobs).
+	blobs *Blobs
 }
 
 // API is where the module binds the handlers of its operations, with api.HandleOrg (and api.Handle, api.HandleStream): each is
@@ -203,6 +205,10 @@ func (k *Kit) Projects() *projects.Units { return k.places }
 // server gives none.
 func (k *Kit) Stations() *stations.Units { return k.stations }
 
+// Blobs is the module's way to the objects the Stations of its items write and to the reading of its stored objects (Blobs). It is nil
+// when the server gives none.
+func (k *Kit) Blobs() *Blobs { return k.blobs }
+
 // Clock is the kernel's clock.
 func (k *Kit) Clock() clock.Clock { return k.clock }
 
@@ -226,6 +232,8 @@ type Deps struct {
 	StartBudget time.Duration
 	// Stations is the queue of station items as the modules use it; nil when the server has none.
 	Stations *stations.Units
+	// Blobs is the module's way to the bytes of its work; nil when the server has none.
+	Blobs *Blobs
 	// Authorizer is the server's way to ask whether an actor holds a permission (Kit.Authorize); it may be a LateAuthorizer. Nil gives a
 	// module no way to ask.
 	Authorizer api.Authorizer
@@ -289,6 +297,7 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 			logger: d.Logger.With(slog.String("module", man.Name)), bound: map[string]bool{}, health: map[string]func(context.Context) error{},
 			settings: s.Settings(man.Name), stations: d.Stations, sealer: forms,
 		}
+		k.blobs = d.Blobs
 		sctx, cancel := context.WithTimeout(ctx, budget)
 		err = m.Start(sctx, k)
 		late := sctx.Err() != nil

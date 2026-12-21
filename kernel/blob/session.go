@@ -152,6 +152,11 @@ func (s *Service) createIn(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx
 	if err = q.InsertSession(ctx, row); err != nil {
 		return Session{}, err
 	}
+	if p.Note != nil {
+		if err = p.Note(ctx, tx, id); err != nil {
+			return Session{}, err
+		}
+	}
 	if err = s.hold(ctx, q, scope, row.Size); err != nil {
 		return Session{}, err
 	}

@@ -83,7 +83,9 @@ func registerFlight(ctx context.Context, a *agent.Agent, f flightFlags, station 
 		return fmt.Errorf("the git client: %w", err)
 	}
 	a.Register(kindPlan, &flight.PlanHandler{Git: gc})
-	a.Register(kindStep, flight.NewStepHandler(exec, gc, nil, filepath.Join(f.workDir, "workspaces"), filepath.Join(f.workDir, "logs")))
+	steps := flight.NewStepHandler(exec, gc, nil, filepath.Join(f.workDir, "workspaces"), filepath.Join(f.workDir, "logs"))
+	steps.Log = log
+	a.Register(kindStep, steps)
 	return nil
 }
 

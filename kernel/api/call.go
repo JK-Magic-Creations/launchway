@@ -43,6 +43,8 @@ type Call struct {
 	address   string
 	read      entry.Ref
 	readFacts map[string]any
+	// later, when set (Later), is run after the unit of the call has ended and gives the answer.
+	later func(ctx context.Context) (any, error)
 	// kept, when set, is what an idempotency key keeps of the answer instead of the answer's body (KeepAnswerAs).
 	kept []byte
 }
