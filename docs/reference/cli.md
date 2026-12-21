@@ -224,6 +224,13 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `projects resolve-project-path` | `resolveProjectPath` | Find the Project at a path | `project.read` |
 | `projects update-project <project>` | `updateProject` | Rename, move, archive or restore a Project | `project.manage` |
 
+### vault
+
+| Command | Operation | What it does | Permission |
+|---|---|---|---|
+| `vault get-entry <entry>` | `vaultGetEntry` | Read an entry of the vault | `vault.read` |
+| `vault list-entries` | `vaultListEntries` | List the entries of the vault | `vault.read` |
+
 ### Operations with no command
 
 | Operation | Why it has none |
@@ -340,6 +347,9 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `startOperatorStepUp` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `suspendOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `updateProjectSettings` | the route does not take a bearer token |
+| `vaultChangeEntry` | the route does not take a bearer token |
+| `vaultCreateEntry` | the route does not take a bearer token |
+| `vaultRemoveEntry` | the route does not take a bearer token |
 | `voidInstallationRoleJoinCode` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `voidRoleJoinCode` | the route does not take a bearer token |
 | `watch` | stream: it has no one-shot command |
