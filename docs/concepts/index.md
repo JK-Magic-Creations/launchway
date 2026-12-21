@@ -16,7 +16,7 @@ Each part of the platform has one Concepts page: what the part is for, its model
 The Status column says **Built** (on the main branch and covered by the checks), **Building** (partly built or being written) or **Planned** (specified, not built). The same word is shown at the top of each page.
 
 <!-- status:counts -->
-Of 33 parts of the platform, 17 are built, 12 are being built and 4 are planned. Updated 2026-12-20.
+Of 33 parts of the platform, 17 are built, 12 are being built and 4 are planned. Updated 2026-12-21.
 <!-- /status:counts -->
 
 <!-- status:areas -->
@@ -52,7 +52,7 @@ Of 33 parts of the platform, 17 are built, 12 are being built and 4 are planned.
 | [Records](next/records.md) | Building | A change ledger written with every change, and the software graph's write path; reading what depends on what, and the inventory of what runs, are not built. |
 | [Identity and access](next/identity-and-access.md) | Building | People with passkeys, SSH keys and deploy keys, API tokens, service accounts and Stations are principals under one permission check; sign-in through an outside identity provider and groups are planned. |
 | [Pipelines](next/pipelines.md) | Building | A pipeline is a record of a Project; a push or a person starts a Flight, a Station plans it from the pipeline file and runs its steps, and grants decide which pipelines may use a secret; step logs, artifacts, Clearances and Launches are not built. |
-| [Git hosting](next/git-hosting.md) | Building | Built-in repositories with clone, fetch and push over HTTPS and SSH, deploy keys, push mirrors to outside hosts, and reading branches, commits and files through the API; pull requests, protected branches and tag rules are not built. |
+| [Git hosting](next/git-hosting.md) | Building | Built-in repositories with clone, fetch and push over HTTPS and SSH, deploy keys, push mirrors to outside hosts, rules that protect branches and tags at every push, and reading branches, commits and files through the API; pull requests are not built. |
 | [Device management](next/devices.md) | Building | Phones, tablets, laptops and desktops will be enrolled as assets, configured by profiles and checked for compliance; the device records and the role-server records are built, the rest is planned. |
 | [Vault and secrets](next/vault.md) | Building | A Station resolves a secret reference at the moment of use from its own files, a secret manager or Kubernetes Secrets and hides the value, in several encodings, from everything it writes; the vault module keeps entries; naming an entry in a pipeline, bindings and the platform store are planned. |
 | [Delivery](next/delivery.md) | Building | Tiers, environments in promotion order with their protection, windows and freezes, and the check of whether a launch may go are built; Launches, Clearances, promotion and rollback are not. |
