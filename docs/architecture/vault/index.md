@@ -12,7 +12,7 @@ question: "How does the platform keep named secrets and their rules, while a val
 **In short.** A pipeline will name a vault entry. The platform keeps the entry (which store, which key, what it is used for, who may name it, where a credential may be sent) and never a value it can open. A Station asks for the entries a held step declared, the platform checks the rules and answers with references, and the Station reads the value, masks it, gives it to the step and forgets it. Three readers sit behind one interface: the Station's own store, an outside secret manager and Kubernetes secrets.
 
 ::: warning Partly built
-On the main branch: the secret reference type, and the Station's resolver, which reads a value through a configured store, bounds its size and time, hides a reader's error text and checks that the value can be masked and returns it. Registering the value with the masker is the caller's job, and no step runs through the resolver on the main branch yet. The Station's store and ceiling files and the fuller masker are being built on branches. Entries, bindings, hand-out, the connectors and the platform's own store are planned. Each invariant below says which.
+On the main branch, on the Station: the secret reference type; the resolver; the store file (kinds file, inline, env, Vault and Kubernetes) and the ceiling file, both read once at start and refused when others can write them; the Station's flags `--secret-stores`, `--ceiling` and `--no-secrets`; and the masker, which hides a value, and its base64, URL, hex and wrapped forms, in every byte a step sends back. On the server: the vault module keeps entries (a name, where the value is kept, what it is for, and no value), recorded in the ledger, and the pipelines module holds grants of a secret reference to a repository or a pipeline, checks the ref the secret may be used on, and tells the Station which references a step may resolve; the Station checks the ref and its ceiling again. A pipeline file still names a store and key, not an entry. Bindings by Project, event and host, the hand-out by entry, the record of use on each step attempt, the platform's own store and the retry of an unavailable store are planned. Each invariant below says which.
 :::
 
 **Up:** [Vault and secrets](../../concepts/next/vault.md) · [Architecture](../index.md)  
@@ -36,15 +36,15 @@ In scope: vault entries and their bindings, the Station's store layer and ceilin
 | VAULT-1 | A reference names a store, a key and optionally a field, and the type has no field that could hold a value. | `kernel/keys` `SecretRef`. | Built |
 | VAULT-2 | A Station resolves a reference only through a configured store; an unknown store, an empty value, a value over the size bound or a value the masker cannot hide is refused with a fixed text. | `station/secrets` resolver. | Built |
 | VAULT-3 | A reader's error text never reaches the caller, and one read is cut at a time limit after which the store counts as unavailable. | `station/secrets` resolver. | Built |
-| VAULT-4 | Every resolved value is masked in every byte a step sends back. A value with a line break, and the base64, URL and hex forms of a value, are masked only after the fuller masker lands. | STN-6 and the masker. | Building |
-| VAULT-5 | A Station has a ceiling it reads at start: the stores and keys it will ever read and, for a credential, the hosts it may go to. The platform cannot widen it, and a request outside it reads nothing. | The store layer of the Station. | Building |
+| VAULT-4 | Every resolved value is masked in every byte a step sends back. A value with a line break, and the base64, URL, hex and wrapped forms of a value, are masked too. | STN-6 and the masker (`station/mask`). | Built |
+| VAULT-5 | A Station has a ceiling it reads at start: the stores and keys it will ever read and, for a credential, the hosts it may go to. The platform cannot widen it, and a request outside it reads nothing. A ceiling rule may also limit by repository, branch and event. | The store layer of the Station (`station/secrets`). | Built |
 | VAULT-6 | The platform holds no value in any form it can open: not in a row, an entry, a log, an error, an answer or a metric. A write is refused unless it is an envelope sealed to the fingerprint of a registered site key. The platform checks only the shape of the envelope, so it cannot prove that the content is ciphertext; the command line is the documented writer. | A schema with no value column, the shape check, and a test that searches every table and answer for a planted value. | Planned |
-| VAULT-7 | A binding limits an entry by Project, ref, event and, for a credential, host, and it can only narrow. It is checked when a Flight is planned and again when the value is handed out; a step it refuses fails before its container starts. | The vault module and the planner. | Planned |
-| VAULT-8 | A Station is handed only the entries a step it holds declared, under the item's fence. Another Organization's entry answers as a missing one. | The hand-out. | Planned |
-| VAULT-9 | An agent cannot change a binding or write a value, and no operation that takes or returns a value is offered as an agent tool. | The contract's safety and agent marks. | Planned |
+| VAULT-7 | A binding limits an entry by Project, ref, event and, for a credential, host, and it can only narrow. It is checked when a Flight is planned and again when the value is handed out; a step it refuses fails before its container starts. | The vault module and the planner. | Partly built: grants and the ref rule are checked when a step is read and again on the Station; bindings by Project, event and host are planned. |
+| VAULT-8 | A Station is handed only the entries a step it holds declared, under the item's fence. Another Organization's entry answers as a missing one. | The hand-out. | Partly built: a step is handed the references its grants cover; by entry it is planned. |
+| VAULT-9 | An agent cannot change a binding or write a value, and no operation that takes or returns a value is offered as an agent tool. | The contract's safety and agent marks. | Partly built: making, changing and removing an entry, a grant, the refs a secret may be used on and the credential of a pipeline are decisions an agent is refused, and each asks for a passkey of the last five minutes; binding and writing a value are planned. |
 | VAULT-10 | The platform's own store keeps only ciphertext, sealed to a public key of a site, which is a pool of the Organization's Stations. Only a Station that holds the site's private key can open it. | Sealing on the customer's side, before the value reaches the platform. | Planned |
-| VAULT-11 | Each change of an entry, a binding, a site key or a value version is one ledger entry. Each hand-out is written on the step attempt with the entry names and versions, never a value. | The ledger and the attempt record. | Planned |
-| VAULT-12 | The outside secret manager and Kubernetes secrets are read through the same interface as the platform's own store, with equal standing. A Kubernetes reader stays in the Station's own namespace and cannot list or watch. | The Station's readers. | Planned |
+| VAULT-11 | Each change of an entry, a binding, a site key or a value version is one ledger entry. Each hand-out is written on the step attempt with the entry names and versions, never a value. | The ledger and the attempt record. | Partly built: entries, grants and withheld secrets are recorded; the use of each step attempt is planned. |
+| VAULT-12 | The outside secret manager and Kubernetes secrets are read through the same interface as the platform's own store, with equal standing. A Kubernetes reader stays in the Station's own namespace and cannot list or watch. | The Station's readers. | Partly built: the Vault and Kubernetes readers read one key and never list or watch, and a Kubernetes store names the Secrets it may read; it is not yet limited to the Station's own namespace. The platform's own store is planned. |
 
 ## Components
 
@@ -52,9 +52,9 @@ In scope: vault entries and their bindings, the Station's store layer and ceilin
 |---|---|---|
 | Reference | `kernel/keys` | The one type that names a secret. |
 | Resolver | `station/secrets` | Reads, bounds, and masks. |
-| Store layer and ceiling | `station/secrets` | Which stores exist on this Station and what they may read. |
-| Vault module | planned `modules/vault` | Entries, bindings, site keys and sealed versions. |
-| Readers | the Station | The platform's own store, an outside secret manager, Kubernetes secrets. |
+| Store layer and ceiling | `station/secrets` | Which stores exist on this Station and what they may read. Built. |
+| Vault module | `modules/vault`, with its rules in `modules/vault/rules` | Entries are built; bindings (the rules are built), site keys and sealed versions are planned. |
+| Readers | the Station | An outside secret manager and Kubernetes secrets are built; the platform's own store is planned. |
 
 ```mermaid
 %% alt: A pipeline names a vault entry; the platform checks the binding and answers with a reference; the Station reads the value from its store, masks it and gives it to the step.
@@ -86,12 +86,12 @@ flowchart LR
 
 ## Data model
 
-| Planned table | Notes |
+| Table | Notes |
 |---|---|
-| `vault.entries` | Walled per Organization; a unique name per Organization; no value column. |
-| `vault.bindings` | One per entry: Projects, refs, events, hosts. |
-| `vault.site_keys` | Public key and fingerprint of a site. |
-| `vault.sealed_versions` | Ciphertext of each version for each site key; old versions kept to a set number. |
+| `vault.entries` | Built. Walled per Organization; a unique name per Organization; no value column. |
+| `vault.bindings` | Planned. One per entry: Projects, refs, events, hosts. |
+| `vault.site_keys` | Planned. Public key and fingerprint of a site. |
+| `vault.sealed_versions` | Planned. Ciphertext of each version for each site key; old versions kept to a set number. |
 
 ## Failure modes
 
@@ -121,7 +121,7 @@ flowchart LR
 
 ## Verification
 
-The resolver has tests for fixed refusals, the size bound, the time limit and the masker's agreement. Planned: a search of every table and answer for a planted value, a test that an agent cannot bind or write, and a proof run reading from all three stores with every value masked, including a base64 copy.
+The resolver has tests for fixed refusals, the size bound, the time limit and the masker's agreement. A test on a real server with a real Station joins the hand-out to the read: a granted secret reaches the step and is masked in its log, no table of the database holds it, and each way of withholding it (no grant, a revoked grant, a ref that is not the default branch, a ceiling that does not allow it) leaves its record. A test on the entries searches every table for a value that was tried. Planned: a search of every table and answer for a planted value, a test that an agent cannot bind or write, and a proof run reading from all three stores with every value masked, including a base64 copy.
 
 ## Known limits
 

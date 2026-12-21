@@ -113,7 +113,7 @@ func TestTheDecisionsAreTheOnesTheRulingNames(t *testing.T) {
 		"rejectInstallationRoleReplica", "rejectPendingInstallationRoleReplicas", "rejectPendingRoleReplicas", "rejectRoleReplica",
 		"removeMemberPasskey", "removeOperatorPasskey", "resumeOrganization", "revokeInstallationRoleReplica",
 		"revokeInstallationRoleServer", "revokeMemberSession", "revokeOperatorSession", "revokeRoleReplica", "revokeRoleServer",
-		"revokeStation", "rotateRoleKey", "rotateStationKey", "suspendOrganization", "updateProjectSettings",
+		"revokeStation", "rotateRoleKey", "rotateStationKey", "suspendOrganization", "updateProjectSettings", "vaultChangeEntry", "vaultCreateEntry", "vaultRemoveEntry",
 		"voidInstallationRoleJoinCode", "voidRoleJoinCode",
 	}
 	var got []string
