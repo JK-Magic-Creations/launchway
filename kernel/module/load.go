@@ -47,6 +47,8 @@ type Set struct {
 	cell map[string]map[string]string
 	// lookups are the functions modules bound for the lookups they declared, by kind.
 	lookups map[string]LookupFunc
+	// byKey are the functions modules bound to find the thing of a lookup by its key, by kind.
+	byKey map[string]LookupByKeyFunc
 }
 
 // Load checks the manifests of the modules, one by one and together, and puts them in their order. It refuses (ErrManifest) a
@@ -76,7 +78,7 @@ func Load(mods ...Module) (*Set, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Set{lookups: map[string]LookupFunc{}}
+	s := &Set{lookups: map[string]LookupFunc{}, byKey: map[string]LookupByKeyFunc{}}
 	for _, name := range order {
 		s.mods = append(s.mods, keep[name])
 		s.manifests = append(s.manifests, byName[name])

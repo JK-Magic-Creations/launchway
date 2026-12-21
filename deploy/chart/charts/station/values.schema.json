@@ -101,6 +101,21 @@
       },
       "additionalProperties": false
     },
+    "gitProgram": {
+      "type": "string",
+      "pattern": "^/[A-Za-z0-9_./-]+$",
+      "description": "the absolute path of the git program in the image"
+    },
+    "work": {
+      "type": "object",
+      "properties": {
+        "size": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*(Mi|Gi|Ti)$"
+        }
+      },
+      "additionalProperties": false
+    },
     "maxItems": {
       "type": "integer",
       "minimum": 1,

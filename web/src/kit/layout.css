@@ -1,0 +1,139 @@
+/* The layout of a page: the only place where a page's blocks are put side by side or one above the next (WD-1, WD-2, WD-14). Page
+   style sheets hold no layout (the gate web-design refuses it); they use Stack, Grid, Split and Row of the kit. */
+.stack {
+  display: grid;
+  min-width: 0;
+}
+
+.stack.tight {
+  gap: var(--sp-2);
+}
+
+.stack.normal {
+  gap: var(--sp-4);
+}
+
+.stack.loose {
+  gap: var(--sp-5);
+}
+
+.split {
+  display: grid;
+  gap: var(--sp-4);
+  align-items: start;
+}
+
+.split.r2-1 {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+
+.split.r1-1 {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.split.r1-2 {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+}
+
+.split.single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.split > * {
+  min-width: 0;
+}
+
+@media (max-width: 70rem) {
+  .split.r2-1,
+  .split.r1-1,
+  .split.r1-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The three weights of a screen (WD-13): the focal element is the heaviest, the quiet ones are drawn back. */
+[data-weight="focal"] {
+  border-color: var(--control-line);
+  box-shadow: var(--lift);
+}
+
+.focal-block {
+  min-width: 0;
+}
+
+.card.quiet,
+.tile.quiet {
+  background: transparent;
+}
+
+.card.quiet .card-title {
+  color: var(--ink-3);
+}
+
+.card.focal > .card-head .card-title {
+  color: var(--ink);
+}
+
+/* A toolbar: the filters of a list, in a row that wraps. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-3) var(--sp-4);
+}
+
+.toolbar .field {
+  min-width: 14rem;
+  margin: 0;
+}
+
+.toolbar .field.grow {
+  flex: 1 1 16rem;
+  max-width: 28rem;
+}
+
+/* A line of a list that is laid out in columns: the first is wide, the others share what is left. */
+.row {
+  display: grid;
+  gap: var(--sp-4);
+  align-items: center;
+  padding: var(--sp-3) var(--sp-5);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.row.c4 {
+  grid-template-columns: minmax(14rem, 3fr) repeat(3, minmax(0, 1.2fr));
+}
+
+.row.c5 {
+  grid-template-columns: minmax(14rem, 2.6fr) repeat(4, minmax(0, 1.2fr));
+}
+
+.row.c5.tail {
+  grid-template-columns: minmax(14rem, 2fr) repeat(3, minmax(0, 1.2fr)) var(--strip);
+}
+
+a.row:hover {
+  background: var(--sheet-2);
+}
+
+@media (max-width: 70rem) {
+  .row.c4,
+  .row.c5,
+  .row.c5.tail {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .row > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 40rem) {
+  .row.c4,
+  .row.c5,
+  .row.c5.tail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

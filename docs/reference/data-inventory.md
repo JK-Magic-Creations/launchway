@@ -15,20 +15,25 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-102 tables and 964 columns.
+117 tables and 1104 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 923 |
+| operational | 1063 |
 | public | 6 |
 
 ## Tables
 
 | Table | Class | What it is for |
 |---|---|---|
+| `delivery.defaults` | operational | the change setting, self-approval and emergency rollback defaults that every production-like environment of an Organization follows when it names none of its own |
+| `delivery.environments` | operational | the environments of an Organization in promotion order, with their stage, change setting, protection and window |
+| `delivery.freezes` | operational | the periods when no launch is allowed, for one environment or for all of them |
+| `delivery.quota_locks` | operational | the row a creation locks before it counts against the limit of an Organization |
+| `delivery.stages` | operational | the stages an Organization names, each with whether it is production-like |
 | `devices.assignments` | operational | the versions of configuration profiles assigned to targets |
 | `devices.device_facts` | operational | the facts reported about a device, each with its source and the time it was seen |
 | `devices.device_identifiers` | operational | the identifiers of a device, unique in the Organization for each scheme |
@@ -43,6 +48,16 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.push_mirrors` | operational | the places outside this server that every push to a repository is copied to |
 | `git.repositories` | operational | the repositories of an Organization that the platform hosts |
 | `git.servers` | operational | the Git servers that hold the data of the repositories of an Organization |
+| `inventory.field_definitions` | operational | the custom fields an Organization defines for the records of a level |
+| `inventory.field_values` | operational | the values of custom fields on Products and Projects, in the canonical text of their type |
+| `inventory.identifier_schemes` | operational | the kinds of external identifier an Organization defines, such as the number another system gives a Project |
+| `inventory.identifiers` | operational | the external identifiers of Products and Projects, one row each |
+| `inventory.level_names` | operational | the names an Organization gives the levels of its inventory, in place of the defaults |
+| `inventory.products` | operational | the Products of an Organization: the upper record of the inventory that Projects are grouped under |
+| `inventory.project_facts` | operational | what the inventory says of a Project of the kernel: description, owner, support group, importance, Product and links |
+| `inventory.project_tags` | operational | the tags of a Project, one row each |
+| `inventory.search_terms` | operational | the words by which a Project is found, one row each |
+| `inventory.stars` | operational | the Projects a member marked to find again: the own bookmark of a person |
 | `kernel.access_feed` | operational | the sessions that ended, read by every server of the cell to drop them from memory |
 | `kernel.audit_outbox` | operational | the audit events of the kernel global work, waiting to be read and cleared |
 | `kernel.blob_candidates` | operational | objects to look at for collection |
@@ -136,6 +151,52 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 | Table | Column | Class | Protection | Purpose | Retention | Note |
 |---|---|---|---|---|---|---|
+| `delivery.defaults` | `org_id` | operational | clear | - | - | - |
+| `delivery.defaults` | `id` | operational | clear | - | - | - |
+| `delivery.defaults` | `change_mode` | operational | clear | - | - | record or required |
+| `delivery.defaults` | `self_approval` | operational | clear | - | - | deny or allow |
+| `delivery.defaults` | `emergency_rollback` | operational | clear | - | - | allow or require_approval |
+| `delivery.defaults` | `version` | operational | clear | - | - | - |
+| `delivery.defaults` | `updated_at` | operational | clear | - | - | - |
+| `delivery.environments` | `org_id` | operational | clear | - | - | - |
+| `delivery.environments` | `id` | operational | clear | - | - | - |
+| `delivery.environments` | `name` | operational | clear | - | - | a slug of the Organization: letters, digits, dot, dash and underscore |
+| `delivery.environments` | `name_key` | operational | clear | - | - | the name in lower case, as bytes |
+| `delivery.environments` | `description` | operational | clear | - | - | - |
+| `delivery.environments` | `stage` | operational | clear | - | - | the key of a stage of the Organization or a built-in one |
+| `delivery.environments` | `is_stage_guessed` | operational | clear | - | - | the stage was read from the name and no person has confirmed it |
+| `delivery.environments` | `place` | operational | clear | - | - | the place in the order a change is promoted through |
+| `delivery.environments` | `change_mode` | operational | clear | - | - | none, record or required, and empty follows the stage |
+| `delivery.environments` | `protection` | operational | clear | - | - | the word tier follows the stage of the environment, protected and open say so |
+| `delivery.environments` | `min_approvals` | operational | clear | - | - | the fewest different people who must approve a launch here when it is protected |
+| `delivery.environments` | `self_approval` | operational | clear | - | - | inherit, allow or deny: whether the person who asked may approve their own launch |
+| `delivery.environments` | `emergency_rollback` | operational | clear | - | - | inherit, allow or require_approval |
+| `delivery.environments` | `window_spec` | operational | clear | - | - | when launches are allowed: days, from, to, zone and what happens outside |
+| `delivery.environments` | `is_archived` | operational | clear | - | - | - |
+| `delivery.environments` | `version` | operational | clear | - | - | - |
+| `delivery.environments` | `created_at` | operational | clear | - | - | - |
+| `delivery.environments` | `updated_at` | operational | clear | - | - | - |
+| `delivery.freezes` | `org_id` | operational | clear | - | - | - |
+| `delivery.freezes` | `id` | operational | clear | - | - | - |
+| `delivery.freezes` | `environment_id` | operational | clear | - | - | null freezes every environment of the Organization |
+| `delivery.freezes` | `environment_name` | operational | clear | - | - | the name of the environment when the freeze was set and empty for a freeze of every environment |
+| `delivery.freezes` | `environment_deleted_at` | operational | clear | - | - | when the environment was removed for good, empty while it exists, and the freeze holds nothing from then on |
+| `delivery.freezes` | `reason` | operational | clear | - | - | why, in a sentence |
+| `delivery.freezes` | `starts_at` | operational | clear | - | - | - |
+| `delivery.freezes` | `ends_at` | operational | clear | - | - | - |
+| `delivery.freezes` | `lifted_at` | operational | clear | - | - | when the freeze was lifted before its end, empty otherwise |
+| `delivery.freezes` | `created_at` | operational | clear | - | - | - |
+| `delivery.quota_locks` | `org_id` | operational | clear | - | - | - |
+| `delivery.quota_locks` | `id` | operational | clear | - | - | - |
+| `delivery.quota_locks` | `kind` | operational | clear | - | - | - |
+| `delivery.stages` | `org_id` | operational | clear | - | - | - |
+| `delivery.stages` | `id` | operational | clear | - | - | - |
+| `delivery.stages` | `key` | operational | clear | - | - | lower-case letters, digits, dash and underscore |
+| `delivery.stages` | `label` | operational | clear | - | - | the name shown to people |
+| `delivery.stages` | `is_production_like` | operational | clear | - | - | whether the rules that guard production apply to environments of the stage |
+| `delivery.stages` | `version` | operational | clear | - | - | - |
+| `delivery.stages` | `created_at` | operational | clear | - | - | - |
+| `delivery.stages` | `updated_at` | operational | clear | - | - | - |
 | `devices.assignments` | `org_id` | operational | clear | - | - | - |
 | `devices.assignments` | `id` | operational | clear | - | - | - |
 | `devices.assignments` | `target_id` | operational | clear | - | - | - |
@@ -272,6 +333,100 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.servers` | `is_default` | operational | clear | - | - | the Git server of a repository that names none |
 | `git.servers` | `created_at` | operational | clear | - | - | - |
 | `git.servers` | `updated_at` | operational | clear | - | - | - |
+| `inventory.field_definitions` | `org_id` | operational | clear | - | - | - |
+| `inventory.field_definitions` | `id` | operational | clear | - | - | - |
+| `inventory.field_definitions` | `level` | operational | clear | - | - | product or project |
+| `inventory.field_definitions` | `key` | operational | clear | - | - | the stable lower-case key the API names the field by |
+| `inventory.field_definitions` | `label` | operational | clear | - | - | the name people read for the field |
+| `inventory.field_definitions` | `type` | operational | clear | - | - | text, choice, number, date, person, group, yes_no or link |
+| `inventory.field_definitions` | `choices` | operational | clear | - | - | the values a choice field takes |
+| `inventory.field_definitions` | `is_required` | operational | clear | - | - | whether a record must have a value |
+| `inventory.field_definitions` | `editable_by` | operational | clear | - | - | manager for anyone who may manage the inventory, owner for the owner of the record only |
+| `inventory.field_definitions` | `retired_at` | operational | clear | - | - | when the field was retired so no new value is given, null while in use |
+| `inventory.field_definitions` | `version` | operational | clear | - | - | - |
+| `inventory.field_definitions` | `created_at` | operational | clear | - | - | - |
+| `inventory.field_definitions` | `updated_at` | operational | clear | - | - | - |
+| `inventory.field_values` | `org_id` | operational | clear | - | - | - |
+| `inventory.field_values` | `id` | operational | clear | - | - | - |
+| `inventory.field_values` | `definition_id` | operational | clear | - | - | the id of the field definition |
+| `inventory.field_values` | `level` | operational | clear | - | - | product or project |
+| `inventory.field_values` | `subject_id` | operational | clear | - | - | the id of the Product or Project |
+| `inventory.field_values` | `path` | operational | clear | - | - | the path of the Project, empty for a Product, as it was at the last write of its facts |
+| `inventory.field_values` | `value` | operational | clear | - | - | the value as canonical text, no secret |
+| `inventory.field_values` | `updated_at` | operational | clear | - | - | - |
+| `inventory.identifier_schemes` | `org_id` | operational | clear | - | - | - |
+| `inventory.identifier_schemes` | `id` | operational | clear | - | - | - |
+| `inventory.identifier_schemes` | `key` | operational | clear | - | - | the stable lower-case key the API names the scheme by |
+| `inventory.identifier_schemes` | `label` | operational | clear | - | - | the name people read for the scheme |
+| `inventory.identifier_schemes` | `pattern` | operational | clear | - | - | a regular expression a whole value must match, when set |
+| `inventory.identifier_schemes` | `is_unique` | operational | clear | - | - | whether a value is held by one record only in the scheme, held by the database |
+| `inventory.identifier_schemes` | `levels` | operational | clear | - | - | the levels whose records may carry the scheme |
+| `inventory.identifier_schemes` | `required_levels` | operational | clear | - | - | the levels whose records must carry the scheme |
+| `inventory.identifier_schemes` | `retired_at` | operational | clear | - | - | when the scheme was retired so no new value is given, null while in use |
+| `inventory.identifier_schemes` | `version` | operational | clear | - | - | - |
+| `inventory.identifier_schemes` | `created_at` | operational | clear | - | - | - |
+| `inventory.identifier_schemes` | `updated_at` | operational | clear | - | - | - |
+| `inventory.identifiers` | `org_id` | operational | clear | - | - | - |
+| `inventory.identifiers` | `id` | operational | clear | - | - | - |
+| `inventory.identifiers` | `level` | operational | clear | - | - | product or project |
+| `inventory.identifiers` | `subject_id` | operational | clear | - | - | the id of the Product or Project |
+| `inventory.identifiers` | `scheme_id` | operational | clear | - | - | the id of the scheme |
+| `inventory.identifiers` | `path` | operational | clear | - | - | the path of the Project, empty for a Product, as it was at the last write of its facts |
+| `inventory.identifiers` | `value` | operational | clear | - | - | the identifier as the other system gives it, no secret |
+| `inventory.identifiers` | `is_unique` | operational | clear | - | - | a copy of the scheme flag, so the database holds a value unique within its scheme |
+| `inventory.identifiers` | `created_at` | operational | clear | - | - | - |
+| `inventory.level_names` | `org_id` | operational | clear | - | - | - |
+| `inventory.level_names` | `id` | operational | clear | - | - | - |
+| `inventory.level_names` | `level` | operational | clear | - | - | product, project or component |
+| `inventory.level_names` | `singular` | operational | clear | - | - | the name of one record of the level |
+| `inventory.level_names` | `plural` | operational | clear | - | - | the name of many records of the level |
+| `inventory.level_names` | `version` | operational | clear | - | - | - |
+| `inventory.level_names` | `updated_at` | operational | clear | - | - | - |
+| `inventory.products` | `org_id` | operational | clear | - | - | - |
+| `inventory.products` | `id` | operational | clear | - | - | - |
+| `inventory.products` | `name` | operational | clear | - | - | a label for people to read, no secret |
+| `inventory.products` | `slug` | operational | clear | - | - | the short name the Product is found by, lower case, unique in the Organization |
+| `inventory.products` | `description` | operational | clear | - | - | what the Product is for, free text, no secret |
+| `inventory.products` | `owner_id` | operational | clear | - | - | the id of the member accountable for the Product for the business, never a name |
+| `inventory.products` | `importance` | operational | clear | - | - | critical, high, medium or low, when set |
+| `inventory.products` | `source` | operational | clear | - | - | manual when a person wrote it, default when the platform filled it, external when a connected system gave it |
+| `inventory.products` | `is_archived` | operational | clear | - | - | - |
+| `inventory.products` | `has_words_pending` | operational | clear | - | - | true while a background job still rewrites the words of the Product name in its Projects after a rename |
+| `inventory.products` | `words_gen` | operational | clear | - | - | counts the renames, so a job of an older rename stops when a newer one began |
+| `inventory.products` | `words_touched_at` | operational | clear | - | - | when the rename began or the last batch of its words job ran, so a job that stopped making progress is found and queued again |
+| `inventory.products` | `version` | operational | clear | - | - | - |
+| `inventory.products` | `created_at` | operational | clear | - | - | - |
+| `inventory.products` | `updated_at` | operational | clear | - | - | - |
+| `inventory.project_facts` | `org_id` | operational | clear | - | - | - |
+| `inventory.project_facts` | `id` | operational | clear | - | - | the id of the kernel Project, which this row adds facts to |
+| `inventory.project_facts` | `description` | operational | clear | - | - | what the Project is for, free text, no secret |
+| `inventory.project_facts` | `owner_id` | operational | clear | - | - | the id of the member accountable for the Project, never a name |
+| `inventory.project_facts` | `support_group` | operational | clear | - | - | a label of the group that supports it, no name of a person |
+| `inventory.project_facts` | `importance` | operational | clear | - | - | critical, high, medium or low, when set |
+| `inventory.project_facts` | `product_id` | operational | clear | - | - | the Product the Project is part of, when it is part of one |
+| `inventory.project_facts` | `links` | operational | clear | - | - | a JSON array of label and url pairs with http or https addresses, no credential |
+| `inventory.project_facts` | `path` | operational | clear | - | - | the path of the Project as it was at the last write of its facts |
+| `inventory.project_facts` | `source` | operational | clear | - | - | manual when a person wrote any of it, default when the platform filled it, external when a connected system gave it |
+| `inventory.project_facts` | `version` | operational | clear | - | - | - |
+| `inventory.project_facts` | `created_at` | operational | clear | - | - | - |
+| `inventory.project_facts` | `updated_at` | operational | clear | - | - | - |
+| `inventory.project_tags` | `org_id` | operational | clear | - | - | - |
+| `inventory.project_tags` | `id` | operational | clear | - | - | - |
+| `inventory.project_tags` | `tag` | operational | clear | - | - | a lower-case label |
+| `inventory.project_tags` | `project_id` | operational | clear | - | - | the id of the kernel Project |
+| `inventory.project_tags` | `path` | operational | clear | - | - | the path of the Project as it was at the last write of its facts |
+| `inventory.project_tags` | `created_at` | operational | clear | - | - | - |
+| `inventory.search_terms` | `org_id` | operational | clear | - | - | - |
+| `inventory.search_terms` | `id` | operational | clear | - | - | - |
+| `inventory.search_terms` | `term` | operational | clear | - | - | a lower-case word of the path, description, support group or tags, no secret |
+| `inventory.search_terms` | `project_id` | operational | clear | - | - | the id of the kernel Project |
+| `inventory.search_terms` | `path` | operational | clear | - | - | the path of the Project as it was at the last write of its facts |
+| `inventory.stars` | `org_id` | operational | clear | - | - | - |
+| `inventory.stars` | `id` | operational | clear | - | - | - |
+| `inventory.stars` | `member_id` | operational | clear | - | - | the id of the member who starred, never a name |
+| `inventory.stars` | `project_id` | operational | clear | - | - | the id of the kernel Project |
+| `inventory.stars` | `path` | operational | clear | - | - | the path of the Project as it was at the last write of its facts |
+| `inventory.stars` | `created_at` | operational | clear | - | - | - |
 | `kernel.access_feed` | `id` | operational | clear | - | - | - |
 | `kernel.access_feed` | `txn_at` | operational | clear | - | - | - |
 | `kernel.access_feed` | `txid` | operational | clear | - | - | - |

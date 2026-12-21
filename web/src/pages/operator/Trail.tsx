@@ -3,7 +3,7 @@ import { operatorCall } from "../../access/operatorCall.ts";
 import type { Schemas } from "../../api/contract.gen.ts";
 import { useQueryString } from "../../app/router.ts";
 import { useRead } from "../../app/useRead.ts";
-import { PageHeader } from "../../kit/PageHeader.tsx";
+import { Focal, Page } from "../../kit/layout.tsx";
 import type { FilterSpec } from "../trail/search.ts";
 import { type Detail, type Kinds, pageSize, type Shown, type ShownPage, TrailView } from "../trail/TrailView.tsx";
 import { installationActorWords } from "../trail/words.ts";
@@ -82,13 +82,14 @@ export function Trail() {
   const read = useRead(loadKinds);
   const kinds: Kinds = read.state === "done" ? { state: "done", items: read.value.items } : { state: read.state };
   return (
-    <>
-      <PageHeader
-        title="Installation trail"
-        lead="The work done on the installation itself, and who did it, newest first."
-        help="The installation's trail records what is done to the installation rather than inside an Organization, such as creating, suspending and deleting Organizations, and every read of the trail itself. An entry is never changed or removed. What happens inside an Organization is in that Organization's own trail, which its members read. Thirteen months can be searched."
-      />
-      <TrailView base="/operator/trail" filters={filters} kinds={kinds} query={query} load={load} wording={wording} />
-    </>
+    <Page
+      title="Installation trail"
+      lead="The work done on the installation itself, and who did it, newest first."
+      help="The installation's trail records what is done to the installation rather than inside an Organization, such as creating, suspending and deleting Organizations, and every read of the trail itself. An entry is never changed or removed. What happens inside an Organization is in that Organization's own trail, which its members read. Thirteen months can be searched."
+    >
+      <Focal>
+        <TrailView base="/operator/trail" filters={filters} kinds={kinds} query={query} load={load} wording={wording} />
+      </Focal>
+    </Page>
   );
 }

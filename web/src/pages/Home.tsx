@@ -1,11 +1,13 @@
 import { useId, useState } from "react";
+import { memberSession } from "../access/memberSession.ts";
+import { useRead } from "../app/useRead.ts";
 import { Button } from "../kit/Button.tsx";
 import { ErrorState, errorTitle } from "../kit/ErrorState.tsx";
 import { Loading } from "../kit/Loading.tsx";
 import { Notice } from "../kit/Notice.tsx";
-import { PageHeader } from "../kit/PageHeader.tsx";
+import { Page } from "../kit/layout.tsx";
 import { type Column, Table } from "../kit/Table.tsx";
-import { useRead } from "../app/useRead.ts";
+import { MemberHome } from "./home/MemberHome.tsx";
 import { type Check, checkServer } from "./server.ts";
 
 const columns: readonly Column<Check>[] = [
@@ -57,18 +59,23 @@ function Checks({ again }: { readonly again: boolean }) {
   );
 }
 
-/** Home shows what this installation's server answers now. */
-export function Home() {
+/** ServerHome shows what this installation's server answers now: the Home of the operator's seat, and of a browser signed in to
+ * nothing. */
+function ServerHome() {
   const [round, setRound] = useState(0);
   return (
-    <>
-      <PageHeader
-        title="Home"
-        lead="The state of this installation's server, as it answers now."
-        help="Each check is a request to the server: the health check says the server process runs, the readiness check says every dependency it needs answers, and the contract is the description of the programming interface it serves. The request id finds each request in the server's log."
-        actions={<Button onClick={() => setRound(round + 1)}>Check again</Button>}
-      />
+    <Page
+      title="Home"
+      lead="The state of this installation's server, as it answers now."
+      help="Each check is a request to the server: the health check says the server process runs, the readiness check says every dependency it needs answers, and the contract is the description of the programming interface it serves. The request id finds each request in the server's log."
+      actions={<Button onClick={() => setRound(round + 1)}>Check again</Button>}
+    >
       <Checks key={round} again={round > 0} />
-    </>
+    </Page>
   );
+}
+
+/** Home is the first page. A person signed in to an Organization sees that Organization; anyone else sees the state of the server. */
+export function Home() {
+  return memberSession.useSession().state === "signed-in" ? <MemberHome /> : <ServerHome />;
 }

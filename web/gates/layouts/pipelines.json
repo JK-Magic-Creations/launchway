@@ -1,0 +1,286 @@
+{
+  "light-1440": {
+    "viewport": [1440, 900],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [0, 60, 248, 840],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 17.4
+      },
+      {
+        "id": "main:Pipelines",
+        "kind": "main",
+        "box": [248, 60, 1192, 840],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.8
+      },
+      {
+        "id": "page:Pipelines",
+        "kind": "page",
+        "box": [284, 92, 1120, 576],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.8
+      },
+      {
+        "id": "stack",
+        "kind": "stack",
+        "box": [284, 176, 1120, 492],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "toolbar",
+        "kind": "toolbar",
+        "box": [284, 176, 1120, 60],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "focal:Pipelines",
+        "kind": "focal",
+        "box": [284, 252, 1120, 412],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 17.4
+      }
+    ]
+  },
+  "light-390": {
+    "viewport": [390, 844],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [-288, 0, 288, 844],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 17.4
+      },
+      {
+        "id": "main:Pipelines",
+        "kind": "main",
+        "box": [0, 60, 392, 1976],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.8
+      },
+      {
+        "id": "page:Pipelines",
+        "kind": "page",
+        "box": [16, 76, 360, 1944],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.8
+      },
+      {
+        "id": "stack",
+        "kind": "stack",
+        "box": [16, 208, 360, 1812],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "toolbar",
+        "kind": "toolbar",
+        "box": [16, 208, 360, 148],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "focal:Pipelines",
+        "kind": "focal",
+        "box": [16, 372, 360, 1648],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 17.4
+      }
+    ]
+  },
+  "dark-1440": {
+    "viewport": [1440, 900],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [0, 60, 248, 840],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 14.5
+      },
+      {
+        "id": "main:Pipelines",
+        "kind": "main",
+        "box": [248, 60, 1192, 840],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.7
+      },
+      {
+        "id": "page:Pipelines",
+        "kind": "page",
+        "box": [284, 92, 1120, 576],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.7
+      },
+      {
+        "id": "stack",
+        "kind": "stack",
+        "box": [284, 176, 1120, 492],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "toolbar",
+        "kind": "toolbar",
+        "box": [284, 176, 1120, 60],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "focal:Pipelines",
+        "kind": "focal",
+        "box": [284, 252, 1120, 412],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 14.5
+      }
+    ]
+  },
+  "dark-390": {
+    "viewport": [390, 844],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [-288, 0, 288, 844],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 14.5
+      },
+      {
+        "id": "main:Pipelines",
+        "kind": "main",
+        "box": [0, 60, 392, 1976],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.7
+      },
+      {
+        "id": "page:Pipelines",
+        "kind": "page",
+        "box": [16, 76, 360, 1944],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.7
+      },
+      {
+        "id": "stack",
+        "kind": "stack",
+        "box": [16, 208, 360, 1812],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "toolbar",
+        "kind": "toolbar",
+        "box": [16, 208, 360, 148],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "focal:Pipelines",
+        "kind": "focal",
+        "box": [16, 372, 360, 1648],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 14.5
+      }
+    ]
+  }
+}

@@ -18,7 +18,7 @@ export GOTOOLCHAIN := $(or $(shell sh scripts/ci/toolchain.sh print),$(error no 
 # One explicit limit for every `go test` of a gate: a hang still fails, but not at a ten-minute default that a loaded machine can reach.
 GO_TEST_TIMEOUT := 30m
 # The web-* gates check the web application under web/; each one is a program in web/gates.
-GATES := fmt vet tidy generated arch lint lint-shell docs vulncheck licenses secrets web-format web-lint web-types web-unused web-test web-build web-dependencies web-audit test
+GATES := fmt vet tidy generated arch lint lint-shell docs vulncheck licenses secrets web-format web-lint web-types web-unused web-design web-test web-build web-dependencies web-audit test
 # The gates that need a browser. They are not in GATES, which the judge runs in an image without one; the pipeline runs each in a
 # blocking step of its own, in the pinned browser image, and the test step waits for it (tools/archtest pins both). Locally,
 # `make check-browser` runs them where a browser is present.
@@ -66,7 +66,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: openbao-test test-runtime help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn chart-check $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
+.PHONY: openbao-test test-runtime help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image station-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn chart-check $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry. The pipeline does not use this image yet.
@@ -86,6 +86,14 @@ server-image:
 	git archive --format=tar HEAD > bin/server-image.tar
 	tar -x -f bin/server-image.tar -C bin/server-image
 	podman build -f bin/server-image/deploy/images/server/Containerfile -t $(SERVER_IMAGE) bin/server-image
+
+# The image of the Station, from the committed tree of HEAD alone, as the server's is.
+STATION_IMAGE ?= localhost/launchway-station:dev
+station-image:
+	rm -rf bin/station-image && mkdir -p bin/station-image
+	git archive --format=tar HEAD > bin/station-image.tar
+	tar -x -f bin/station-image.tar -C bin/station-image
+	podman build --format oci -f bin/station-image/deploy/images/station/Containerfile -t $(STATION_IMAGE) bin/station-image
 
 help:
 	@echo "make check     every gate, with the time each took: $(GATES)"
@@ -288,6 +296,9 @@ web-types:
 
 web-unused:
 	sh scripts/web/gate.sh unused
+
+web-design:
+	sh scripts/web/gate.sh design
 
 web-test:
 	sh scripts/web/gate.sh test

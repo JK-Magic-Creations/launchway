@@ -6,7 +6,8 @@
   "license": "AGPL-3.0-only",
   "dependencies": {
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
@@ -21,7 +22,6 @@
     "playwright-core": "1.65.1",
     "typescript": "6.0.3",
     "vite": "8.4.2",
-    "vitest": "5.1.2",
-    "yaml": "2.9.1"
+    "vitest": "5.1.2"
   }
 }

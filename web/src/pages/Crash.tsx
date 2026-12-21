@@ -1,5 +1,5 @@
 import { Button } from "../kit/Button.tsx";
-import { PageHeader } from "../kit/PageHeader.tsx";
+import { Page } from "../kit/layout.tsx";
 
 /** Crash is shown in place of a page that failed while it was drawn, or in place of the whole application when its frame
  * failed. It says so, and offers to load the page again. */
@@ -7,7 +7,7 @@ export function Crash({ error, whole = false }: { readonly error: unknown; reado
   const what = error instanceof Error ? error.message : String(error);
   return (
     <>
-      <PageHeader
+      <Page
         title={whole ? "The application failed" : "This page failed"}
         lead="Something went wrong in the browser while this page was drawn."
       />

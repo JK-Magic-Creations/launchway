@@ -1,0 +1,250 @@
+/* The Projects pages: what only they have. Every color is a token. */
+.mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r1);
+  background: var(--sheet-2);
+  color: var(--ink-2);
+  font-weight: 700;
+}
+
+.mark.large {
+  width: 52px;
+  height: 52px;
+  font-size: 1.25rem;
+}
+
+.mark.info {
+  background: var(--signal-wash);
+  color: var(--signal-ink);
+}
+
+.mark.ok {
+  background: var(--ok-wash);
+  color: var(--ok-ink);
+}
+
+.mark.warn {
+  background: var(--warn-wash);
+  color: var(--warn-ink);
+}
+
+.mark.bad {
+  background: var(--bad-wash);
+  color: var(--bad-ink);
+}
+
+.group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2) var(--sp-3);
+  margin: 0;
+}
+
+.group-head h2 {
+  font-size: var(--fs-lead);
+}
+
+.group-head small,
+.group-head .group-cmdb {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+
+.group-head .group-cmdb {
+  margin-inline-start: auto;
+}
+
+.project-list {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+  list-style: none;
+}
+
+.project-list > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.project-name {
+  color: var(--signal-ink);
+}
+
+.project-id {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.project-name {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-weight: 700;
+}
+
+a.row:hover .project-name .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--warn-ink);
+}
+
+.project-id > span {
+  min-width: 0;
+}
+
+.project-id p {
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cell-value {
+  display: block;
+  font-weight: 600;
+}
+
+.cell-note {
+  display: block;
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+
+.cell-note .pill {
+  margin-inline-end: var(--sp-1);
+}
+
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+  margin: 0 0 var(--sp-3);
+  color: var(--ink-2);
+}
+
+.origin {
+  margin-inline-start: var(--sp-2);
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+
+.tag {
+  padding: 0 var(--sp-2);
+  border-radius: var(--r1);
+  background: var(--sheet-2);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+
+.title-block {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+}
+
+.title-block p {
+  margin: var(--sp-1) 0 0;
+  color: var(--ink-2);
+}
+
+.severity-item {
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+}
+
+.severity-item.hot {
+  border-color: var(--warn-ink);
+  background: var(--warn-wash);
+}
+
+.severity-item b {
+  display: block;
+  font-size: 1.375rem;
+  line-height: 1.2;
+}
+
+.severity-item span {
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+
+.scan {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-5);
+  margin: var(--sp-3) 0 0;
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+
+.swatch {
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  margin-inline-end: var(--sp-2);
+  border: 2px solid var(--line);
+  border-radius: var(--r0);
+  background: var(--sheet-2);
+  vertical-align: baseline;
+}
+
+.swatch.finding {
+  border-color: var(--bad);
+}
+
+.swatch.runs {
+  border-color: var(--signal);
+  background: var(--signal-wash);
+}
+
+.add-relation {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+
+.add-relation .field {
+  margin: 0;
+}
+
+.add-relation .note {
+  margin: var(--sp-3) 0 0;
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+
+.empty-line {
+  margin: 0;
+  color: var(--ink-3);
+}
+@media (max-width: 40rem) {
+  .title-block {
+    align-items: flex-start;
+  }
+}

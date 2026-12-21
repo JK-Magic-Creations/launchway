@@ -320,12 +320,11 @@ describe("the members of an Organization", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show more" }));
     const other = (await screen.findByRole("heading", { level: 3, name: "A member" })).closest("li") as HTMLElement;
     expect(within(other).getByText("Viewer", { selector: ".pill" })).toBeTruthy();
-    expect(sent.filter((s) => s.route.includes("/members")).map((s) => s.route)).toEqual([
-      "GET /v1/organizations/acme/members?limit=50",
-      "GET /v1/organizations/acme/members?cursor=c1&limit=50",
-    ]);
+    expect(
+      sent.filter((s) => s.route.includes("/members") && s.route.includes("limit=50")).map((s) => s.route),
+    ).toEqual(["GET /v1/organizations/acme/members?limit=50", "GET /v1/organizations/acme/members?cursor=c1&limit=50"]);
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: "Members" }).getAttribute("aria-current")).toBe("page");
+    expect(within(nav).getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
     expect(screen.getByText("Owner of acme")).toBeTruthy();
   });
 
@@ -417,8 +416,13 @@ describe("opening the Organization", () => {
   it("asks which Organization once, when the page has not learned it, then opens its members", async () => {
     rememberOrganization(null);
     asPerson("/", { "GET /v1/organizations/acme/members?limit=50": members([member(memberMe.member, "owner")]) });
-    const nav = await screen.findByRole("list", { name: "Organization" });
-    fireEvent.click(within(nav).getByRole("link", { name: "Members" }));
+    // Home asks for the slug itself; Settings lists Members, with the page that asks, until the slug is learned.
+    expect(await screen.findByRole("textbox", { name: /Which Organization is this/ })).toBeTruthy();
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    fireEvent.click(within(nav).getByRole("link", { name: "Settings" }));
+    const link = await screen.findByRole("link", { name: /^Members/ });
+    expect(link.getAttribute("href")).toBe("/organization");
+    fireEvent.click(link);
     expect(await screen.findByRole("heading", { level: 1, name: "Open your Organization" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(screen.getByText("Enter the slug.")).toBeTruthy();
@@ -426,7 +430,8 @@ describe("opening the Organization", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     await screen.findByRole("heading", { level: 3, name: "You" });
     expect(window.location.pathname).toBe("/o/acme/members");
-    expect(within(nav).getByRole("link", { name: "Members" }).getAttribute("href")).toBe("/o/acme/members");
+    fireEvent.click(within(nav).getByRole("link", { name: "Settings" }));
+    expect((await screen.findByRole("link", { name: /^Members/ })).getAttribute("href")).toBe("/o/acme/members");
   });
 });
 
@@ -507,8 +512,9 @@ describe("both sessions in one browser", () => {
     const foot = await screen.findByRole("button", { name: "Sign out of both" });
     const names = screen.getAllByRole("button", { name: /^Sign out/ }).map((b) => b.textContent);
     expect(names).toEqual(["Sign out of both", "Sign out as the operator", "Sign out of acme"]);
-    expect(screen.getByRole("link", { name: "Your operator account" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Your account in the Organization" })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Settings" }));
+    expect(await screen.findByRole("link", { name: /^Your operator account/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^Your account/ })).toBeTruthy();
     fireEvent.click(foot);
     await waitFor(() => expect(window.location.pathname).toBe("/sign-in"));
     expect(sent.filter((s) => s.route.endsWith("/sign-out")).map((s) => s.route)).toEqual([

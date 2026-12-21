@@ -1,0 +1,3 @@
+.cards {
+  flex: 1 1 16rem;
+}

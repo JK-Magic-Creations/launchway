@@ -41,9 +41,12 @@ describe("the API explorer, its list", () => {
     open("/api-explorer", signedOut);
     await heading("API explorer");
     const all = readReference(served()).operations;
-    const list = await screen.findAllByRole("link", { name: /./ });
-    const toOperations = list.filter((a) => (a.getAttribute("href") ?? "").startsWith("/api-explorer/"));
-    expect(toOperations).toHaveLength(all.length);
+    const operations = () =>
+      screen
+        .getAllByRole("link", { name: /./ })
+        .filter((a) => (a.getAttribute("href") ?? "").startsWith("/api-explorer/"));
+    await waitFor(() => expect(operations()).toHaveLength(all.length));
+    const toOperations = operations();
     expect(toOperations.map((a) => a.getAttribute("href"))).toContain("/api-explorer/createOrganization");
     for (const part of ["Platform", "Access", "Organizations", "Audit"]) {
       expect(screen.getByRole("heading", { level: 2, name: part })).toBeTruthy();
@@ -58,10 +61,11 @@ describe("the API explorer, its list", () => {
     expect(window.location.search).toBe("?q=create+organization");
     expect(screen.getByRole("link", { name: "Create an Organization" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Tell whether the server is running" })).toBeNull();
-    // Every word is looked for in the operation's id, summary, method, address and part, so a Git operation (its id has "create",
+    // Every word is looked for in the operation's id, summary, method, address, part and permission, so a Git operation (its id has "create",
     // its address "organization") is found as well: the count is that of the operations holding both words.
     const found = readReference(served()).operations.filter((op) => {
-      const text = `${op.id} ${op.summary} ${op.method} ${op.path} ${op.part}`.toLowerCase();
+      const text =
+        `${op.id} ${op.summary} ${op.method} ${op.path} ${op.part} ${op.permission?.name ?? ""}`.toLowerCase();
       return text.includes("create") && text.includes("organization");
     });
     expect(found.map((op) => op.id)).toContain("createOrganization");

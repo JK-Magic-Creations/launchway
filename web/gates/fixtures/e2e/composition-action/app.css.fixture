@@ -1,0 +1,12 @@
+main {
+  padding: 0 40px;
+}
+
+#focal {
+  width: 66%;
+  margin-top: 80px;
+}
+
+#act {
+  margin-top: 16px;
+}

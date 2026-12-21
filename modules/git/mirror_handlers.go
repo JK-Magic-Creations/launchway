@@ -21,7 +21,7 @@ import (
 type MirrorBody struct {
 	ID            string         `json:"id"`
 	URL           string         `json:"url"`
-	Credential    keys.SecretRef `json:"credential"`
+	Credential    keys.SecretRef `json:"credential_ref"`
 	Pool          string         `json:"pool"`
 	Prune         string         `json:"prune"`
 	IntervalSecs  int64          `json:"interval_seconds"`
@@ -45,7 +45,7 @@ type MirrorPage struct {
 // MirrorSettingsBody is the body of gitCreateMirror and gitUpdateMirror.
 type MirrorSettingsBody struct {
 	URL          string         `json:"url"`
-	Credential   keys.SecretRef `json:"credential"`
+	Credential   keys.SecretRef `json:"credential_ref"`
 	Pool         string         `json:"pool"`
 	Prune        string         `json:"prune,omitempty"`
 	IntervalSecs int64          `json:"interval_seconds,omitempty"`
@@ -71,7 +71,7 @@ type MirrorPushHeld struct {
 	Mirror     string         `json:"mirror"`
 	Repository string         `json:"repository"`
 	URL        string         `json:"url"`
-	Credential keys.SecretRef `json:"credential"`
+	Credential keys.SecretRef `json:"credential_ref"`
 	Refs       []string       `json:"refs"`
 	Attempt    int            `json:"attempt"`
 	// AllowInternal is the mirror's recorded choice to push to a name or an address inside a network. The Station pushes to one only when
@@ -92,7 +92,7 @@ type MirrorPushHeld struct {
 type MirrorPushResult struct {
 	Fence   int64  `json:"fence"`
 	Outcome string `json:"outcome"`
-	Code    string `json:"code"`
+	Code    string `json:"result"`
 }
 
 // MirrorPushFinished is the answer of a finish: Replayed says the same finish was made before.

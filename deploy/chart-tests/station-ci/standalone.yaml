@@ -1,4 +1,4 @@
-# A Station installed alone, on a machine's cluster far from the server: its own default deny, no executor.
+# A Station installed alone, on a machine's cluster far from the server: its own default deny, the Kubernetes executor.
 helperImage: registry.internal.example/launchway/helper:v0.1.0@sha256:5555555555555555555555555555555555555555555555555555555555555555
 image: registry.internal.example/launchway/station:v0.1.0@sha256:3333333333333333333333333333333333333333333333333333333333333333
 server: {url: https://launchway.example.com, organization: acme}
@@ -8,3 +8,13 @@ join:
 networkPolicy:
   defaultDeny: true
   serverPeers: [{cidr: 198.51.100.0/24}]
+  apiPeers: [{cidr: 192.0.2.1/32}]
+executor:
+  kubernetes:
+    enabled: true
+    namespace: launchway-steps
+    forbiddenNamespaces: [launchway]
+    stepNetwork:
+      egress:
+        - peers: [{cidr: 203.0.113.0/24}]
+          ports: [{port: 443, protocol: TCP}]

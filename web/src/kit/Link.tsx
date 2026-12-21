@@ -3,9 +3,20 @@ import type { MouseEvent, ReactNode } from "react";
 /** The event the shell's router listens for when a link moves to another page of the application. */
 export const navigationEvent = "launchway:navigate";
 
+let leaveWarning: string | null = null;
+
+/** warnBeforeLeaving makes a move to another page of the application, and a closing of the tab, ask first while a page holds changes it
+ * has not saved; with null it stops. It returns nothing: a page calls it again with null when its changes are saved or gone. */
+export function warnBeforeLeaving(message: string | null): void {
+  leaveWarning = message;
+}
+
 /** navigate moves to a page of the application without loading the document again. With replace, the page moved from is
  * not kept in the history, so going back does not return to it. */
 export function navigate(to: string, replace = false): void {
+  if (leaveWarning !== null && !window.confirm(leaveWarning)) {
+    return;
+  }
   if (replace) {
     window.history.replaceState(null, "", to);
   } else {
@@ -25,17 +36,25 @@ export function Link({
   children,
   current = false,
   className,
+  focal = false,
+  data,
 }: {
   readonly to: string;
   readonly children: ReactNode;
   readonly current?: boolean;
   readonly className?: string;
+  /** This link is the page's focal point (WD-10). */
+  readonly focal?: boolean;
+  /** Marks the kit puts on the link when it is a block of a page: data-kit, data-weight and data-span. */
+  readonly data?: Readonly<Record<`data-${string}`, string | number>>;
 }) {
   return (
     <a
       href={to}
       className={className}
       aria-current={current ? "page" : undefined}
+      {...(focal ? { "data-focal": "" } : {})}
+      {...data}
       onClick={(e) => {
         if (plainClick(e)) {
           e.preventDefault();

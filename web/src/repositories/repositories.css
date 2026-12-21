@@ -1,0 +1,160 @@
+/* The repository pages: what only they have. Every color is a token. */
+.repo-list,
+.pull-list {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+  list-style: none;
+}
+
+.repo-list > li + li,
+.pull-list > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.repo-main,
+.repo-cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.repo-name {
+  font-weight: 700;
+}
+
+.repo-sub {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+
+.bar-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-3) var(--sp-5);
+  margin-bottom: var(--sp-3);
+}
+
+.bar-pick .field {
+  margin: 0;
+}
+
+.bar-pick .branch-line {
+  margin: 0 0 var(--sp-2);
+}
+
+.file-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
+  margin: 0 0 var(--sp-2);
+  padding-bottom: var(--sp-3);
+  border-bottom: 1px solid var(--line);
+}
+
+.file-sha {
+  margin-inline-start: auto;
+  color: var(--ink-3);
+}
+
+.readme {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+
+.readme h2 {
+  margin: 0 0 var(--sp-2);
+}
+
+.clone {
+  position: relative;
+}
+
+.clone summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--control-line);
+  border-radius: var(--r1);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.clone-panel {
+  position: absolute;
+  top: calc(100% + var(--sp-2));
+  right: 0;
+  z-index: 10;
+  width: var(--popover);
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+
+.pull {
+  padding: var(--sp-4) var(--sp-5);
+}
+
+.pull-main p {
+  margin: 0;
+}
+
+.pull-title {
+  font-weight: 700;
+}
+
+.pull-number {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+
+.pull-main p.pull-signals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: var(--sp-2) 0;
+}
+
+.pull-state {
+  text-align: end;
+}
+
+/* Below 1100 px the Branches table is one card for each branch: the heading of each column is written over its cell. */
+@media (max-width: 68.75rem) {
+  .branch-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .branch-table tr {
+    display: block;
+    margin-bottom: var(--sp-3);
+    border: 1px solid var(--line);
+    border-radius: var(--r2);
+    background: var(--sheet);
+  }
+
+  .branch-table td {
+    display: block;
+    border: 0;
+  }
+
+  .branch-table td::before {
+    display: block;
+    color: var(--ink-3);
+    font-size: var(--fs-small);
+    font-weight: 700;
+    content: attr(data-heading);
+  }
+}

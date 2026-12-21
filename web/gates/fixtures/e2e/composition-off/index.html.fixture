@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture</title>
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Fixture</h1>
+      <div id="far" data-kit="focal" data-focal="" data-weight="focal">The focal element, far from a thirds line and below the first screen's top two thirds.</div>
+    </main>
+  </body>
+</html>

@@ -235,7 +235,7 @@ steps:
     # No cache: what the gates run with is installed from the lock file in the step, after the lock is judged, so that no run of
     # the change's code can write what a later run restores.
     run: |
-      make web-format web-lint web-types web-unused web-test web-build web-dependencies web-audit
+      make web-format web-lint web-types web-unused web-design web-test web-build web-dependencies web-audit
     resources: { cpu: 2, memory: 3Gi, memory_limit: 6Gi }
     timeout: 20m
 

@@ -312,6 +312,10 @@
           "title": "Web security"
         },
         {
+          "slug": "architecture/web/design",
+          "title": "Web design rules"
+        },
+        {
           "slug": "architecture/pipelines/index",
           "title": "Pipelines"
         },
@@ -368,6 +372,10 @@
           "title": "Server roles and placement"
         },
         {
+          "slug": "architecture/delivery/index",
+          "title": "Delivery: environments"
+        },
+        {
           "slug": "architecture/toggles/index",
           "title": "Toggle evaluation"
         },
@@ -378,6 +386,10 @@
         {
           "slug": "architecture/devices/setup-profiles",
           "title": "Setup profiles"
+        },
+        {
+          "slug": "architecture/inventory/index",
+          "title": "Inventory"
         }
       ]
     },

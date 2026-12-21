@@ -1,0 +1,54 @@
+/* The relationship map of a project: what it depends on, itself, and what uses it. A surface places its own parts. */
+.map {
+  display: grid;
+  grid-template-columns: 1fr auto minmax(10rem, 1fr) auto 1fr;
+  gap: var(--sp-4);
+  align-items: center;
+}
+
+.map-column {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.map-node {
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  background: var(--sheet-2);
+  font-weight: 600;
+}
+
+.map-node small {
+  display: block;
+  color: var(--ink-3);
+  font-weight: 400;
+}
+
+.map-node.here {
+  border-color: var(--signal);
+  background: var(--signal-wash);
+  color: var(--signal-ink);
+}
+
+.map-node.here small {
+  color: var(--signal-ink);
+}
+
+.map-word {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+  text-align: center;
+}
+@media (max-width: 70rem) {
+  .map {
+    grid-template-columns: 1fr;
+  }
+
+  .map-word {
+    text-align: start;
+  }
+}
