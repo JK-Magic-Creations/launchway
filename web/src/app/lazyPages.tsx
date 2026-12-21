@@ -17,6 +17,7 @@ const OperatorOrganizationLoaded = lazy(() =>
   import("../pages/operator/Organization.tsx").then((m) => ({ default: m.Organization })),
 );
 const InstallationTrailLoaded = lazy(() => import("../pages/operator/Trail.tsx").then((m) => ({ default: m.Trail })));
+const StationsLoaded = lazy(() => import("../pages/stations/Stations.tsx").then((m) => ({ default: m.Stations })));
 const OrganizationTrailLoaded = lazy(() =>
   import("../pages/organization/Trail.tsx").then((m) => ({ default: m.Trail })),
 );
@@ -73,6 +74,14 @@ export function LazyOrganizationTrail() {
   return (
     <Wait>
       <OrganizationTrailLoaded />
+    </Wait>
+  );
+}
+
+export function LazyStations() {
+  return (
+    <Wait>
+      <StationsLoaded />
     </Wait>
   );
 }

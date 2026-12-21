@@ -286,6 +286,7 @@ export default defineConfig({
             { text: "Stations", link: '/concepts/next/stations' },
             { text: "Storage placement", link: '/concepts/next/storage-placement' },
             { text: "Records", link: '/concepts/next/records' },
+            { text: "Inventory", link: '/concepts/next/inventory' },
             { text: "Identity and access", link: '/concepts/next/identity-and-access' },
             { text: "Pipelines", link: '/concepts/next/pipelines' },
             { text: "Git hosting", link: '/concepts/next/git-hosting' },
@@ -375,6 +376,9 @@ export default defineConfig({
             { text: "Git server transport", link: '/architecture/git/transport' },
             { text: "Pull requests and review", link: '/architecture/git/review' },
             { text: "Git access and integration", link: '/architecture/git/access' },
+          ] },
+          { text: "Container registry (next)", collapsed: true, items: [
+            { text: "Container registry", link: '/architecture/registry/' },
           ] },
           { text: "Shared library (next)", collapsed: true, items: [
             { text: "Shared library", link: '/architecture/library/' },

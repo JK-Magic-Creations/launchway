@@ -129,6 +129,10 @@
           "title": "Records"
         },
         {
+          "slug": "concepts/next/inventory",
+          "title": "Inventory"
+        },
+        {
           "slug": "concepts/next/identity-and-access",
           "title": "Identity and access"
         },
@@ -346,6 +350,10 @@
         {
           "slug": "architecture/git/access",
           "title": "Git access and integration"
+        },
+        {
+          "slug": "architecture/registry/index",
+          "title": "Container registry"
         },
         {
           "slug": "architecture/library/index",

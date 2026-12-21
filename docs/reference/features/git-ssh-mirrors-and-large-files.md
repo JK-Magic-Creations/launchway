@@ -15,12 +15,12 @@ question: "Which capabilities does the platform specify in git: SSH, mirrors, im
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Clone, fetch and push over SSH on a listener of its own | - | [Git transport: Request](../../architecture/git/transport.md#request) | Planned |
-| A person adds SSH keys to their account, each with a title and a last-used time, and removes them | - | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Planned |
-| A deploy key gives read or read and write access to one repository | - | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Planned |
-| A key can be limited to read, and can expire | - | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Planned |
-| Weak key types are refused when a key is added | - | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Planned |
-| Server host keys are kept across upgrades, shown as fingerprints, and rotated with notice | - | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Planned |
+| Clone, fetch and push over SSH on a listener of its own | A listener of the Git role; the key is read again at every command | [Git transport: Request](../../architecture/git/transport.md#request) | Built |
+| A person adds SSH keys to their account, each with a title and a last-used time, and removes them | Adding and removing need a recent passkey assertion; last use kept to the hour | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Built |
+| A deploy key gives read or read and write access to one repository | An Organization key for named repositories, read-only unless write is asked for | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Built |
+| A key can be limited to read, and can expire | Deploy keys are read-only by default and can expire; expiry of a person's key is not built | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Building |
+| Weak key types are refused when a key is added | DSA and RSA under 3072 bits are refused with the reason | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Built |
+| Server host keys are kept across upgrades, shown as fingerprints, and rotated with notice | Host keys are read from a file and shown as fingerprints; rotation with notice is not built | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Building |
 | The same ref rules judge a push over SSH, a push over HTTPS and a move the server makes itself | - | [Git access and integration: Clone protocols](../../architecture/git/access.md#clone-protocols) | Planned |
 | Commits signed with an SSH key are verified | - | [Git access and integration: Keys and tokens](../../architecture/git/access.md#keys-and-tokens) | Planned |
 
@@ -28,19 +28,19 @@ question: "Which capabilities does the platform specify in git: SSH, mirrors, im
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| A push mirror sends a repository to an outside Git host after every change; a Station does the push, never the server | - | [Git access and integration: Mirroring](../../architecture/git/access.md#mirroring) | Planned |
-| The credential of a mirror is a vault entry bound to the target host, opened only on the Station that pushes, and never kept in the mirror record | - | [Git access and integration: Mirroring](../../architecture/git/access.md#mirroring) | Planned |
-| Each mirror shows its last success, its lag and its last failure on the repository and in the graph | - | [Git access and integration: Mirroring](../../architecture/git/access.md#mirroring) | Planned |
-| A failed mirror push is retried with backoff and reported through notifications | - | [Git access and integration: Mirroring](../../architecture/git/access.md#mirroring) | Planned |
+| A push mirror sends a repository to an outside Git host after every change; a Station does the push, never the server | Over HTTPS only; the Station checks the address and the server never holds the credential | [Git access and integration: Mirroring](../../architecture/git/access.md#mirroring) | Built |
+| The credential of a mirror is a vault entry bound to the target host, opened only on the Station that pushes, and never kept in the mirror record | A reference resolved in the Station's own stores; vault entries are not built | [Git access and integration: Mirroring](../../architecture/git/access.md#mirroring) | Building |
+| Each mirror shows its last success, its lag and its last failure on the repository and in the graph | The state, last result and retry time are kept and read through the API; no page shows them | [Git access and integration: Mirroring](../../architecture/git/access.md#mirroring) | Building |
+| A failed mirror push is retried with backoff and reported through notifications | Retry with backoff is built; notifications are not | [Git access and integration: Mirroring](../../architecture/git/access.md#mirroring) | Building |
 | A pull mirror keeps a read-only repository in step with an outside repository, on a schedule or on demand | - | [Git access and integration: Mirroring](../../architecture/git/access.md#mirroring) | Planned |
 
 ### Import and export
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Import a repository from another host with all of its branches, tags and notes | - | [Git access and integration: Import and export](../../architecture/git/access.md#import-and-export) | Planned |
+| Import a repository from another host with all of its branches, tags and notes | The disk operation and the proof record are built; the reader of the earlier system is not | [Git access and integration: Import and export](../../architecture/git/access.md#import-and-export) | Building |
 | Bring over pull requests and their review comments where the other host offers them | - | [Git access and integration: Import and export](../../architecture/git/access.md#import-and-export) | Planned |
-| Every imported repository is verified: each ref is compared with the source and an integrity report is kept with the record | - | [Git access and integration: Import and export](../../architecture/git/access.md#import-and-export) | Planned |
+| Every imported repository is verified: each ref is compared with the source and an integrity report is kept with the record | The proof record compares each ref; the report is not built | [Git access and integration: Import and export](../../architecture/git/access.md#import-and-export) | Building |
 | Import many repositories in one run, with a report for each | - | [Git access and integration: Import and export](../../architecture/git/access.md#import-and-export) | Planned |
 | Export a repository as a complete bundle | - | [Git access and integration: Import and export](../../architecture/git/access.md#import-and-export) | Planned |
 

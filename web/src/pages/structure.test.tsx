@@ -28,6 +28,7 @@ import { Home } from "./Home.tsx";
 import { DeployKeys } from "./keys/DeployKeys.tsx";
 import { SshKeys } from "./keys/SshKeys.tsx";
 import { Settings } from "./Settings.tsx";
+import { Stations } from "./stations/Stations.tsx";
 
 const all = [...pages, ...projectSamplePages, ...repositorySamplePages, ...pipelineSamplePages, ...learnSamplePages];
 
@@ -63,6 +64,7 @@ const drawn: readonly Case[] = [
   { path: "/settings", page: Settings },
   { path: "/account/ssh-keys", page: SshKeys },
   { path: "/deploy-keys", page: DeployKeys },
+  { path: "/stations", page: Stations },
 ];
 
 const realFetch = window.fetch;

@@ -34,7 +34,10 @@ Today the application has:
 - inside an Organization: its members and their roles, where an Owner gives roles; its [audit trail](trail-pages.md), for a member whose role reads it; and the person's account (passkeys, sessions, and the way back in);
 - the operator's [installation trail](trail-pages.md): the work done on the installation itself;
 - the [API explorer](api-explorer.md): every operation of the contract the server serves, each at its own address, with a form that sends it with the browser's session;
+- inside an Organization, a home page of the signed-in person, the list of repositories, the list of pipelines with their latest Flights, pages to add and remove SSH keys and deploy keys, and in-product lessons;
 - a page for an unknown address, and a page shown in place of a page that failed.
+
+The pages of one repository (code, branches, pull requests), one pipeline, one run and one Project need server operations the application does not call yet, so they exist only in development builds with sample data and are left out of a production build.
 
 See [The operator's first run and account](../development/operator-account.md), [Create an Organization](../development/create-an-organization.md) and [First run of an Owner](../development/owner-first-run.md).
 

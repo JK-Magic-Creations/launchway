@@ -50,7 +50,7 @@ question: "Which capabilities does the platform specify in pipeline execution, a
 | Enrolled Station is the only caller who may act on its lease or claim its id | - | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Built |
 | Station on Linux, macOS and Windows with no Kubernetes needed | - | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Planned |
 | One-command join of a Station on a laptop or server, with a service unit | - | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Planned |
-| Station command-line options: enroll with a join code, concurrency, executor, labels, Kubernetes, secrets, health and metrics listeners, profiling, tracing, ephemeral cleanup and host-executor guard | Join codes and keys only; shared bearer tokens are gone | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Planned |
+| Station command-line options: enroll with a join code, concurrency, executor, labels, Kubernetes, secrets, health and metrics listeners, profiling, tracing, ephemeral cleanup and host-executor guard | Join codes and keys only; join, run, executor, namespace, secret stores and CA flags are built | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Building |
 | Station configuration from flags, environment, file and defaults in that order; unknown keys refused with the line; relative paths relative to the file | - | [Pipeline execution: Enrollment and identity](../../architecture/pipelines/execution.md#enrollment-and-identity) | Planned |
 
 ### Claiming work
@@ -80,8 +80,8 @@ question: "Which capabilities does the platform specify in pipeline execution, a
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Executors: host, rootless container sandbox, Kubernetes pod and a lightweight wrapper | One execution path; option injection in image names closed; deadlines on API calls | [Pipeline execution: Step execution](../../architecture/pipelines/execution.md#step-execution) | Planned |
-| Container executor: one container per step with workspace and step files mounted, services as sibling containers in a pod, resource flags and graceful stop | - | [Pipeline execution: Step execution](../../architecture/pipelines/execution.md#step-execution) | Planned |
+| Executors: host, rootless container sandbox, Kubernetes pod and a lightweight wrapper | The container executor and the Kubernetes executor are built and chosen by a flag; the host executor and the wrapper are not | [Pipeline execution: Step execution](../../architecture/pipelines/execution.md#step-execution) | Building |
+| Container executor: one container per step with workspace and step files mounted, services as sibling containers in a pod, resource flags and graceful stop | One container per step with the workspace mounted, resource flags and a stop; services as sibling containers are not built | [Pipeline execution: Step execution](../../architecture/pipelines/execution.md#step-execution) | Building |
 | Container executor detects the engine on its own and samples usage from control groups | - | [Pipeline execution: Step execution](../../architecture/pipelines/execution.md#step-execution) | Planned |
 | Cancel path: server flag, heartbeat, step cancel, executor stop, outcome canceled; a lost lease stops without a report; shutdown hands work back | - | [Pipeline execution: Step execution](../../architecture/pipelines/execution.md#step-execution) | Planned |
 

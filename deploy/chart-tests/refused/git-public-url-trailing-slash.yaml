@@ -1,0 +1,5 @@
+# schema: git/publicURL
+# template: git.publicURL
+images:
+  git: registry.internal.example/launchway/server-git:v0.1.0@sha256:2222222222222222222222222222222222222222222222222222222222222222
+git: {enabled: true, publicURL: "https://git.example.com/git/"}
