@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -25,6 +26,9 @@ import (
 // errNeededFile is a file or directory the program needs and cannot use as its own user.
 var errNeededFile = errors.New("server: a file the program needs cannot be used by the user it runs as")
 
+// errRootIsLink is the reason a Git storage root that is a link is refused (the storage takes no link as its root).
+var errRootIsLink = errors.New("the root is a link, and the storage root must be a real directory")
+
 // fileUse is what the program does with a needed path.
 type fileUse int
 
@@ -37,6 +41,10 @@ const (
 	useTree
 	// useRoot is a directory the program reads, writes and enters.
 	useRoot
+	// useRootMade is a useRoot the program makes itself at its first start (the Git storage root, made 0700 by the storage). It is checked
+	// as a useRoot when it exists. When it does not exist, it is accepted if its parent is a directory its user can write and enter, which
+	// is all the making needs; nothing is made by the check.
+	useRootMade
 	// useSecret is a file of a secret: a plain file its user can read. A path that is not one is left to the reading of the secret
 	// (readSecret), which names the rule it breaks (a plain file, readable by its owner only).
 	useSecret
@@ -67,7 +75,7 @@ func (a serveArgs) neededFiles() []neededFile {
 		files = append(files, neededFile{"the object store credentials file (-blob-s3-credentials-file)", a.more.store.credentialsFile, useSecret})
 	}
 	if g := a.more.git; g.listen != "" {
-		files = append(files, neededFile{"the Git program (-git-binary)", g.binary, useProgram}, neededFile{"the Git storage root (-git-root)", g.root, useRoot})
+		files = append(files, neededFile{"the Git program (-git-binary)", g.binary, useProgram}, neededFile{"the Git storage root (-git-root)", g.root, useRootMade})
 		if g.ssh.hostKeyFile != "" && !g.ssh.generate { // a key made at the start (development) is not there yet
 			files = append(files, neededFile{"the SSH host key file (-git-ssh-host-key-file)", g.ssh.hostKeyFile, useRead})
 		}
@@ -82,7 +90,7 @@ func (f neededFile) need() (dir bool, access uint32) {
 		return false, 0x4 | 0x1
 	case useTree:
 		return true, 0x4 | 0x1
-	case useRoot:
+	case useRoot, useRootMade:
 		return true, 0x4 | 0x2 | 0x1
 	}
 	return false, 0x4
@@ -94,8 +102,17 @@ func (f neededFile) check() error {
 		return nil
 	}
 	path := filepath.Clean(f.path)
+	if f.use == useRootMade {
+		// The storage refuses a link of any kind at its root, so the start does too (the target is not named: it is not the operator's to learn here).
+		if li, err := os.Lstat(path); err == nil && li.Mode()&os.ModeSymlink != 0 {
+			return f.refused(path, nil, errRootIsLink)
+		}
+	}
 	info, err := os.Stat(path)
 	if err != nil {
+		if f.use == useRootMade && errors.Is(err, fs.ErrNotExist) {
+			return f.checkParent(path)
+		}
 		return f.refused(path, nil, err)
 	}
 	if f.use == useSecret && !info.Mode().IsRegular() {
@@ -110,6 +127,22 @@ func (f neededFile) check() error {
 	}
 	if err = openAndClose(path, dir); err != nil {
 		return f.refused(path, info, err)
+	}
+	return nil
+}
+
+// checkParent is the check of a path the program makes, which is not there: nothing is wrong when its parent is a directory its user can
+// write and enter. A parent that cannot be used is refused with the parent's own path, mode and owner. There is no test of the parent being
+// a plain file: the stat of the path would have answered ENOTDIR (not "does not exist") and been refused before this is reached.
+func (f neededFile) checkParent(path string) error {
+	parent := filepath.Dir(path)
+	made := neededFile{what: "the directory the program makes " + f.what + " in", path: parent, use: useRoot}
+	info, err := os.Stat(parent)
+	if err != nil {
+		return made.refused(parent, nil, err)
+	}
+	if err = syscall.Access(parent, 0x2|0x1); err != nil {
+		return made.refused(parent, info, err)
 	}
 	return nil
 }
@@ -177,9 +210,17 @@ func checkNeededFiles(files []neededFile) error {
 	return errors.Join(errs...)
 }
 
-// filesReadyCheck is the readiness check of the same paths.
+// filesReadyCheck is the readiness check of the same paths. A path the program makes at its first start is made by the time the server is
+// ready (the storage is open), so readiness checks it as the strict directory it is: a root that vanishes is not ready.
 func filesReadyCheck(files []neededFile) api.ReadyCheck {
-	return api.ReadyCheck{Name: "files", Check: func(context.Context) error { return checkNeededFiles(files) }}
+	strict := make([]neededFile, len(files))
+	for i, f := range files {
+		if f.use == useRootMade {
+			f.use = useRoot
+		}
+		strict[i] = f
+	}
+	return api.ReadyCheck{Name: "files", Check: func(context.Context) error { return checkNeededFiles(strict) }}
 }
 
 // gitListenReadyCheck is the readiness check that the Git transport's listener accepts a connection, made to the loopback address of its

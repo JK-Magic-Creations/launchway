@@ -3,6 +3,7 @@
 # to run as, against a database that exists only for the test, with a scratch Git root, and checks that
 #   - the program starts (the start refuses a file its user cannot read, in words that name the file, the user, its mode and its owner),
 #   - the liveness and the readiness answers are 200 (readiness includes the "files" check of what the program reads at run time),
+#   - the Git role starts on an empty volume, as a new installation has it, and makes its storage root,
 #   - the Git role clones and pushes a scratch repository through its transport, and a second clone sees the push.
 # It contacts nothing but localhost: rootless podman, containers on the host's loopback, no image is pulled (--pull=never), the database
 # is the PostgreSQL image you already hold, and every secret is made here and thrown away. It needs podman, git (2.55.1 or newer), curl and
@@ -41,7 +42,7 @@ case $uid in '' | *[!0-9]*) echo "smoke.sh: the server image does not name a num
 
 work=$(mktemp -d "${TMPDIR:-$HOME/.cache}/image-smoke.XXXXXX")
 suffix=$(basename "$work" | tr -c 'a-z0-9\n' '-' | tr '[:upper:]' '[:lower:]')
-names="smoke-pg-$suffix smoke-server-$suffix smoke-git-$suffix"
+names="smoke-pg-$suffix smoke-server-$suffix smoke-git-$suffix smoke-gitfresh-$suffix"
 failed=0
 
 cleanup() {
@@ -64,7 +65,16 @@ ok() { echo "ok   $*"; }
 freeport() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 random() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 
-mkdir -p "$work/secrets" "$work/blobs" "$work/gitroot" "$work/client"
+# The Git volume is mounted at /data/git as the chart mounts its volume at /var/lib/launchway/git, and the storage root is the directory
+# "root" below it (-git-root /data/git/root). A new installation's volume has no root: the chart's volume is given to the pod's group
+# (fsGroup, setgid, group read, write and search), so the volume's own directory is 2770 (here owned by the host user, which
+# --userns=keep-id maps to the image's user) and the program makes "root" in it, mode 0700. The volume is made empty, so the first Git
+# start is the first start of a new installation; the next start is a restart on the root it made.
+# What this cannot model: in Kubernetes the volume's directory is usually owned by root, and the pod writes to it through the group bits
+# that fsGroup gives it. Here the directory belongs to the user that runs the program, so the group-write path and the kubelet's change of
+# the volume's ownership are not exercised by this test.
+mkdir -p "$work/secrets" "$work/blobs" "$work/client"
+mkdir -m 2770 "$work/gitroot"
 chmod 700 "$work" "$work/secrets"
 pgpass=$(random 12)
 pgport=$(freeport)
@@ -146,9 +156,19 @@ checkrole() {
 
 serverport=$(freeport)
 checkrole smoke-server "$server_image" "$serverport" || { exit 1; }
+gitargs="-git-binary /usr/bin/git -git-public-url https://git.example.com"
+# The first start on the empty volume (the root inherits the volume's setgid bit, so the mode is 700 or 2700): the Git role starts with no root, and the root is there afterwards, an ordinary 0700 directory.
+freshapi=$(freeport)
+freshport=$(freeport)
+# shellcheck disable=SC2086
+checkrole smoke-gitfresh "$git_image" "$freshapi" -git-listen "127.0.0.1:$freshport" -git-root /data/git/root $gitargs || exit 1
+if [ -d "$work/gitroot/root" ] && { find "$work/gitroot/root" -prune -perm 0700 | grep -q . || find "$work/gitroot/root" -prune -perm 2700 | grep -q .; }; then ok "smoke-gitfresh: the root of an empty volume was made, mode 0700"; else fail "smoke-gitfresh: the root of an empty volume is not a 0700 directory"; exit 1; fi
+podman rm -f "smoke-gitfresh-$suffix" >/dev/null 2>&1
+# The restart on the root it made is the case below.
 gitapi=$(freeport)
 gitport=$(freeport)
-checkrole smoke-git "$git_image" "$gitapi" -git-listen "127.0.0.1:$gitport" -git-root /data/git/root -git-binary /usr/bin/git -git-public-url https://git.example.com || exit 1
+# shellcheck disable=SC2086
+checkrole smoke-git "$git_image" "$gitapi" -git-listen "127.0.0.1:$gitport" -git-root /data/git/root $gitargs || exit 1
 
 # The Organization and its token, made as the owner login from a pod's own image, then a repository, a push and a clone.
 # shellcheck disable=SC2086
