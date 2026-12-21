@@ -352,3 +352,128 @@ func TestAKeyServiceThatCannotBeReachedIsRetryableAndAMalformedValueIsNot(t *tes
 		t.Errorf("a nil row: %v, want ErrInvalid", err)
 	}
 }
+
+const blindColumn = "signing_bidx"
+
+func blindForms(t *testing.T, u *unitsWorld) *sealer.Units {
+	t.Helper()
+	col, err := crypt.BlindColumn(hookTable, blindColumn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sealer.For(u.svc, col)
+}
+
+func (u *unitsWorld) blind(forms *sealer.Units, scope tenancy.Scope, table, column string, value []byte) ([]byte, error) {
+	var index []byte
+	err := u.do(scope, func(ctx context.Context, wu *work.Unit) (err error) {
+		index, err = forms.BlindIn(ctx, wu, table, column, value)
+		return err
+	})
+	return index, err
+}
+
+func TestAModuleMakesTheBlindIndexOfADeclaredColumnAndEqualValuesOfOneOrganizationGiveEqualIndexes(t *testing.T) {
+	u, _ := newUnitsWorld(t, "ping")
+	forms := blindForms(t, u)
+	first, err := u.blind(forms, u.a, hookTable, blindColumn, []byte("sha256:aaaa"))
+	if err != nil || len(first) != crypt.BlindLen {
+		t.Fatalf("index %d bytes, %v, want %d bytes", len(first), err, crypt.BlindLen)
+	}
+	again, err := u.blind(forms, u.a, hookTable, blindColumn, []byte("sha256:aaaa"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := u.blind(forms, u.a, hookTable, blindColumn, []byte("sha256:bbbb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !crypt.EqualBlind(first, again) || crypt.EqualBlind(first, other) {
+		t.Errorf("equal values gave equal indexes: %v; different values gave different ones: %v", crypt.EqualBlind(first, again), !crypt.EqualBlind(first, other))
+	}
+}
+
+func TestTheSameValueHasADifferentBlindIndexInAnotherOrganization(t *testing.T) {
+	u, _ := newUnitsWorld(t, "ping")
+	forms := blindForms(t, u)
+	a, errA := u.blind(forms, u.a, hookTable, blindColumn, []byte("sha256:aaaa"))
+	b, errB := u.blind(forms, u.b, hookTable, blindColumn, []byte("sha256:aaaa"))
+	if errA != nil || errB != nil || crypt.EqualBlind(a, b) {
+		t.Fatalf("the same value gave the same index to two Organizations (%v, %v)", errA, errB)
+	}
+}
+
+func TestAModuleCannotMakeABlindIndexOfAColumnItDidNotDeclare(t *testing.T) {
+	u, sealed := newUnitsWorld(t, "ping")
+	forms := blindForms(t, u)
+	for name, try := range map[string]struct {
+		forms         *sealer.Units
+		table, column string
+	}{
+		"another column":         {forms, hookTable, "other_bidx"},
+		"another table":          {forms, otherTable, blindColumn},
+		"a sealed column's name": {forms, hookTable, hookColumn},
+		"a module of no blinds":  {sealed, hookTable, blindColumn},
+		"a nil set of forms":     {nil, hookTable, blindColumn},
+		"another module":         {forms, "notes.hooks", blindColumn},
+	} {
+		if _, err := u.blind(try.forms, u.a, try.table, try.column, []byte("v")); !errors.Is(err, sealer.ErrNotDeclared) {
+			t.Errorf("%s: err = %v, want ErrNotDeclared", name, err)
+		}
+	}
+	if _, err := u.blind(forms, u.a, hookTable, blindColumn, nil); !errors.Is(err, sealer.ErrInvalid) {
+		t.Errorf("an empty value: %v, want ErrInvalid", err)
+	}
+}
+
+func TestTheSealedFormsRefuseABlindColumnAndTheBlindFormRefusesASealedOne(t *testing.T) {
+	u, _ := newUnitsWorld(t, "ping")
+	col, err := crypt.BlindColumn(hookTable, blindColumn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mixed := sealer.For(u.svc, append(u.cols, col)...)
+	if _, err = u.blind(mixed, u.a, hookTable, hookColumn, []byte("v")); !errors.Is(err, sealer.ErrNotDeclared) {
+		t.Errorf("a blind index of a sealed column: %v, want ErrNotDeclared", err)
+	}
+	err = u.do(u.a, func(ctx context.Context, wu *work.Unit) error {
+		_, serr := mixed.SealIn(ctx, wu, hookTable, blindColumn, uuid.New(), []byte("v"))
+		return serr
+	})
+	if !errors.Is(err, sealer.ErrNotDeclared) {
+		t.Errorf("sealing into a blind column: %v, want ErrNotDeclared", err)
+	}
+}
+
+func TestALookupFindsTheIndexMadeUnderTheKeyBeforeARotationAndTheNewOne(t *testing.T) {
+	u, _ := newUnitsWorld(t, "ping")
+	forms := blindForms(t, u)
+	before, err := u.blind(forms, u.a, hookTable, blindColumn, []byte("sha256:aaaa"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found [][]byte
+	err = u.do(u.a, func(ctx context.Context, wu *work.Unit) (err error) {
+		found, err = forms.BlindCandidatesIn(ctx, wu, hookTable, blindColumn, []byte("sha256:aaaa"))
+		return err
+	})
+	if err != nil || len(found) == 0 || !crypt.EqualBlind(found[0], before) {
+		t.Fatalf("candidates %d, %v: the first is not the index the module stored", len(found), err)
+	}
+	for name, forms := range map[string]*sealer.Units{"a column not declared": sealer.For(u.svc), "nil forms": nil} {
+		err = u.do(u.a, func(ctx context.Context, wu *work.Unit) error {
+			_, cerr := forms.BlindCandidatesIn(ctx, wu, hookTable, blindColumn, []byte("v"))
+			return cerr
+		})
+		if !errors.Is(err, sealer.ErrNotDeclared) {
+			t.Errorf("%s: %v, want ErrNotDeclared", name, err)
+		}
+	}
+	err = u.do(u.a, func(ctx context.Context, wu *work.Unit) error {
+		_, cerr := forms.BlindCandidatesIn(ctx, wu, hookTable, blindColumn, nil)
+		return cerr
+	})
+	if !errors.Is(err, sealer.ErrInvalid) {
+		t.Errorf("an empty value: %v, want ErrInvalid", err)
+	}
+}

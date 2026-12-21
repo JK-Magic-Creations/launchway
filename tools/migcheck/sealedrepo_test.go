@@ -82,3 +82,40 @@ func TestEverySealedColumnAServedModuleDeclaresIsASealedSecretInItsMigrations(t 
 		t.Fatalf("a column no migration declares passed: %v", got)
 	}
 }
+
+// TestEveryBlindIndexAServedModuleDeclaresIsABlindColumnInItsMigrations: a module that declares a blind index in its manifest has it in
+// its migrations as enc=blind over a sealed column it declares, and a blind column no manifest declares fails the gate.
+func TestEveryBlindIndexAServedModuleDeclaresIsABlindColumnInItsMigrations(t *testing.T) {
+	set, err := module.Load(servedModules()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources, err := Discover(testlib.Root(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := data.Load(append([]data.Source{data.KernelSource()}, sources...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sealed []SealedDeclared
+	var blind []BlindDeclared
+	for _, m := range set.Manifests() {
+		for _, s := range m.Sealed {
+			sealed = append(sealed, SealedDeclared{Module: m.Name, Table: s.Table, Column: s.Column})
+		}
+		for _, b := range m.Blind {
+			blind = append(blind, BlindDeclared{Module: m.Name, Table: b.Table, Column: b.Column})
+		}
+	}
+	for _, f := range CheckBlindDeclarations(files, blind, sealed) {
+		t.Errorf("%s: %s: %s", f.Rule, f.Where, f.Message)
+	}
+	for _, f := range CheckBlindUndeclared(files, blind) {
+		t.Errorf("%s: %s: %s", f.Rule, f.Where, f.Message)
+	}
+	// The same check on the real migrations refuses a column no migration declares as blind.
+	if got := CheckBlindDeclarations(files, []BlindDeclared{{Module: "ping", Table: "ping.echoes", Column: "secret_bidx"}}, nil); len(got) != 1 {
+		t.Fatalf("a column no migration declares passed: %v", got)
+	}
+}

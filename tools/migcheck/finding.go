@@ -111,6 +111,12 @@ const (
 	// RuleSealedUndeclared holds a module's table to its manifest the other way: a column of a table outside the kernel's schema that is
 	// class secret with enc=sealed, or is named *_sealed, and that no manifest declares (CheckSealedUndeclared).
 	RuleSealedUndeclared = "sealed-undeclared"
+	// RuleBlindDeclared holds a column a module's manifest declares as a blind index to the migrations: it must exist, as enc=blind over a
+	// sealed column the manifest declares (CheckBlindDeclarations). It reads the manifests as well as the files, so it is not one of ClassRules.
+	RuleBlindDeclared = "blind-declared"
+	// RuleBlindUndeclared holds a module's table to its manifest the other way: a column of a table outside the kernel's schema that is
+	// enc=blind, or is named *_bidx, and that no manifest declares (CheckBlindUndeclared).
+	RuleBlindUndeclared = "blind-undeclared"
 	// RuleClassCatalogue is the rule of the migrated database: what it holds of the classification is what the files declare.
 	RuleClassCatalogue = "class-catalogue"
 )

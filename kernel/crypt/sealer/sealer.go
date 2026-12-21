@@ -6,6 +6,7 @@ package sealer
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -63,14 +64,20 @@ func mapped(err error) error {
 // JSON encoder, a buffer of the database driver or of the HTTP server), nor a page the operating system swapped out. A module that
 // keeps a secret as a string has not protected it by sealing the string's bytes.
 type Units struct {
-	svc  *crypt.Service
-	cols map[crypt.Column]bool
+	svc   *crypt.Service
+	cols  map[crypt.Column]bool
+	blind map[crypt.Column]bool
 }
 
-// For makes the forms for a module that declared these columns, which are made with crypt.SealedColumn.
+// For makes the forms for a module that declared these columns: the sealed ones are made with crypt.SealedColumn, and the blind
+// indexes (named *_bidx, BlindIn) with crypt.BlindColumn.
 func For(svc *crypt.Service, cols ...crypt.Column) *Units {
-	u := &Units{svc: svc, cols: make(map[crypt.Column]bool, len(cols))}
+	u := &Units{svc: svc, cols: make(map[crypt.Column]bool, len(cols)), blind: map[crypt.Column]bool{}}
 	for _, c := range cols {
+		if strings.HasSuffix(c.Name(), "_bidx") {
+			u.blind[c] = true
+			continue
+		}
 		u.cols[c] = true
 	}
 	return u
@@ -139,4 +146,55 @@ func (u *Units) OpenWith(ctx context.Context, wu *work.Unit, table, column strin
 	}
 	defer clear(plain)
 	return fn(plain)
+}
+
+// blindColumn finds the declared blind index named, for the unit's module.
+func (u *Units) blindColumn(wu *work.Unit, table, name string) (crypt.Column, error) {
+	if u == nil || wu == nil {
+		return crypt.Column{}, ErrNotDeclared
+	}
+	col, err := crypt.BlindColumn(table, name)
+	if err != nil || !u.blind[col] || !inSchemaOf(table, wu.Module()) {
+		return crypt.Column{}, ErrNotDeclared
+	}
+	return col, nil
+}
+
+// BlindIn is the blind index of value for a column the module declared as one (Manifest.Blind), in the unit's transaction and for the
+// unit's Organization: the bytes to store in the column, and to find a row by equality with a lookup (BlindCandidatesIn is the form for
+// the lookup, which still finds a row indexed under an index key that has since been rotated). Equal values of the same column of the same
+// Organization give equal indexes and nothing else does; the database never holds the value. The caller normalises the value (case,
+// spaces) the same way when it stores and when it looks up, and clears it when it is done with it. An empty value is ErrInvalid.
+func (u *Units) BlindIn(ctx context.Context, wu *work.Unit, table, column string, value []byte) ([]byte, error) {
+	col, err := u.blindColumn(wu, table, column)
+	if err != nil {
+		return nil, err
+	}
+	if len(value) == 0 {
+		return nil, ErrInvalid
+	}
+	ctx, k, err := work.KernelOf(ctx, wu)
+	if err != nil {
+		return nil, err
+	}
+	index, err := u.svc.Blind(ctx, k.Tx, k.Scope, col, value)
+	return index, mapped(err)
+}
+
+// BlindCandidatesIn is BlindIn for a lookup: one index for every version of the Organization's index key that can have made one, newest
+// first, to be matched with `= ANY($1)`. Normally that is one.
+func (u *Units) BlindCandidatesIn(ctx context.Context, wu *work.Unit, table, column string, value []byte) ([][]byte, error) {
+	col, err := u.blindColumn(wu, table, column)
+	if err != nil {
+		return nil, err
+	}
+	if len(value) == 0 {
+		return nil, ErrInvalid
+	}
+	ctx, k, err := work.KernelOf(ctx, wu)
+	if err != nil {
+		return nil, err
+	}
+	indexes, err := u.svc.BlindCandidates(ctx, k.Tx, k.Scope, col, value)
+	return indexes, mapped(err)
 }

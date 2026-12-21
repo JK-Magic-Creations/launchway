@@ -3,6 +3,7 @@ package migcheck
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
@@ -60,5 +61,72 @@ func TestASealedColumnNoManifestDeclaresFailsTheGate(t *testing.T) {
 		if got := CheckSealedUndeclared(files, []SealedDeclared{{"probe", "probe.other", "w_sealed"}}); len(got) != 1 {
 			t.Errorf("%s: a declaration of another table covered it: %v", fixture, got)
 		}
+	}
+}
+
+func blindMigrations(t *testing.T) []data.Migration {
+	t.Helper()
+	files, err := data.Load(fixtureSource(t, filepath.Join("testdata", "blind-declared", "indexed")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+var (
+	probeSealed = []SealedDeclared{{"probe", "probe.t", "w_sealed"}}
+	probeBlind  = []BlindDeclared{{"probe", "probe.t", "w_bidx"}}
+)
+
+func TestADeclaredBlindIndexTheMigrationsHoldAsOneOverADeclaredSealedColumnPasses(t *testing.T) {
+	files := blindMigrations(t)
+	if got := CheckBlindDeclarations(files, probeBlind, probeSealed); len(got) != 0 {
+		t.Fatalf("findings: %v", got)
+	}
+	if got := CheckBlindUndeclared(files, probeBlind); len(got) != 0 {
+		t.Fatalf("a declared index was refused: %v", got)
+	}
+}
+
+func TestADeclaredBlindIndexTheMigrationsDoNotHoldAsOneFailsTheGate(t *testing.T) {
+	files := blindMigrations(t)
+	for name, try := range map[string]struct {
+		d      BlindDeclared
+		reason string
+	}{
+		"no such table":       {BlindDeclared{"probe", "probe.nothing", "w_bidx"}, "no such table"},
+		"no such column":      {BlindDeclared{"probe", "probe.t", "nothing_bidx"}, "no such column"},
+		"clear column":        {BlindDeclared{"probe", "probe.t", "note"}, "enc=blind"},
+		"a sealed column":     {BlindDeclared{"probe", "probe.t", "w_sealed"}, "enc=blind"},
+		"another table's one": {BlindDeclared{"probe", "probe.other", "w_bidx"}, "no such table"},
+	} {
+		got := CheckBlindDeclarations(files, []BlindDeclared{try.d}, probeSealed)
+		if len(got) != 1 || got[0].Rule != RuleBlindDeclared || !strings.Contains(got[0].Message, try.reason) {
+			t.Errorf("%s: findings %v, want one of %s that says %q", name, got, RuleBlindDeclared, try.reason)
+		}
+	}
+}
+
+func TestADeclaredBlindIndexOverASealedColumnTheManifestDoesNotDeclareFailsTheGate(t *testing.T) {
+	got := CheckBlindDeclarations(blindMigrations(t), probeBlind, nil)
+	if len(got) != 1 || got[0].Rule != RuleBlindDeclared {
+		t.Fatalf("findings %v, want one of %s", got, RuleBlindDeclared)
+	}
+	// The declaration of the same column name in another table does not stand for it.
+	got = CheckBlindDeclarations(blindMigrations(t), probeBlind, []SealedDeclared{{"probe", "probe.other", "w_sealed"}})
+	if len(got) != 1 {
+		t.Fatalf("a declaration of another table's column stood for it: %v", got)
+	}
+}
+
+func TestABlindIndexNoManifestDeclaresFailsTheGate(t *testing.T) {
+	files := blindMigrations(t)
+	got := CheckBlindUndeclared(files, nil)
+	if len(got) != 1 || got[0].Rule != RuleBlindUndeclared {
+		t.Fatalf("findings %v, want one of %s", got, RuleBlindUndeclared)
+	}
+	// A declaration of the same column name in another table does not cover it.
+	if got = CheckBlindUndeclared(files, []BlindDeclared{{"probe", "probe.other", "w_bidx"}}); len(got) != 1 {
+		t.Fatalf("a declaration of another table covered it: %v", got)
 	}
 }

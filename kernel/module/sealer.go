@@ -24,11 +24,11 @@ func (k *Kit) Sealer() *sealer.Units { return k.sealer }
 
 // sealerFor makes the module's forms, or refuses a module that declared sealed columns when the kernel gave no key service.
 func sealerFor(svc *crypt.Service, m Manifest) (*sealer.Units, error) {
-	if len(m.Sealed) == 0 {
+	if len(m.Sealed) == 0 && len(m.Blind) == 0 {
 		return nil, nil
 	}
 	if svc == nil {
-		return nil, fmt.Errorf("%w: module %s declares sealed columns and the kernel gave no key service", ErrStart, m.Name)
+		return nil, fmt.Errorf("%w: module %s declares sealed columns or blind indexes and the kernel gave no key service", ErrStart, m.Name)
 	}
 	cols := make([]crypt.Column, 0, len(m.Sealed))
 	for _, s := range m.Sealed {
@@ -38,22 +38,42 @@ func sealerFor(svc *crypt.Service, m Manifest) (*sealer.Units, error) {
 		}
 		cols = append(cols, c)
 	}
-	return sealer.For(svc, cols...), nil
+	return sealer.For(svc, append(cols, blindColumns(m)...)...), nil
+}
+
+// declaredColumn is a column of a module's own schema that its manifest declares, as one of the kinds the key service takes.
+type declaredColumn struct{ Table, Column string }
+
+// columnRules are the words of the refusals of one kind of declared column.
+type columnRules struct {
+	// as is how the module declared it ("sealed"), form is what a name of the kind looks like, and own is what the module may do.
+	as, form, own string
+	valid         func(table, column string) error
+}
+
+// checkColumns holds the declared columns of one kind to the module's own schema, once each, with the names the key service takes.
+func checkColumns(m Manifest, cols []declaredColumn, r columnRules) error {
+	seen := map[declaredColumn]bool{}
+	for _, c := range cols {
+		switch err := r.valid(c.Table, c.Column); {
+		case err != nil:
+			return fmt.Errorf("%w: module %s declares %s.%s as %s: a table is schema.table and %s", ErrManifest, m.Name, c.Table, c.Column, r.as, r.form)
+		case !strings.HasPrefix(c.Table, m.Name+"."):
+			return fmt.Errorf("%w: module %s declares %s.%s as %s: %s", ErrManifest, m.Name, c.Table, c.Column, r.as, r.own)
+		case seen[c]:
+			return fmt.Errorf("%w: module %s declares %s.%s as %s twice", ErrManifest, m.Name, c.Table, c.Column, r.as)
+		}
+		seen[c] = true
+	}
+	return nil
 }
 
 // checkSealed holds the declared sealed columns to the module's own schema, once each, with the names the key service takes.
 func checkSealed(m Manifest) error {
-	seen := map[SealedColumn]bool{}
-	for _, s := range m.Sealed {
-		switch _, err := crypt.SealedColumn(s.Table, s.Column); {
-		case err != nil:
-			return fmt.Errorf("%w: module %s declares %s.%s as sealed: a table is schema.table and a sealed column is named *_sealed", ErrManifest, m.Name, s.Table, s.Column)
-		case !strings.HasPrefix(s.Table, m.Name+"."):
-			return fmt.Errorf("%w: module %s declares %s.%s as sealed: a module seals into its own schema only", ErrManifest, m.Name, s.Table, s.Column)
-		case seen[s]:
-			return fmt.Errorf("%w: module %s declares %s.%s as sealed twice", ErrManifest, m.Name, s.Table, s.Column)
-		}
-		seen[s] = true
+	cols := make([]declaredColumn, len(m.Sealed))
+	for i, s := range m.Sealed {
+		cols[i] = declaredColumn(s)
 	}
-	return nil
+	return checkColumns(m, cols, columnRules{as: "sealed", form: "a sealed column is named *_sealed", own: "a module seals into its own schema only",
+		valid: func(t, c string) error { _, err := crypt.SealedColumn(t, c); return err }})
 }
