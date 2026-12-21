@@ -1,0 +1,154 @@
+package git
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/refrule"
+)
+
+// judgePush holds the refs a push asks to move to the rules of the repository, before Git runs: by name, so that nothing of the push is
+// stored when a rule refuses it. A rule that forbids a forced update is Git's to enforce, with the objects of the push, and so the
+// plan tells the transport to run Git with the refusal of every update that is not a fast-forward. One refusal for the whole push, with
+// a line for each ref that breaks a rule. Rules that cannot be read refuse the push: an error here is never an allowance.
+func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (api.RefPlan, error) {
+	all, err := h.refRulesOf(ctx, u, repo)
+	if err != nil {
+		return api.RefPlan{}, err
+	}
+	rules := make([]refrule.Rule, 0, len(all))
+	for _, r := range all {
+		rules = append(rules, r.judged())
+	}
+	rules, err = refrule.Prepare(rules)
+	if err != nil {
+		return api.RefPlan{}, err // a rule that is not readable refuses the push, as rules that cannot be read do: it is never one that covers nothing
+	}
+	who := refrule.Actor{ID: u.Actor().Ref}
+	var plan api.RefPlan
+	var lines []string
+	var first *refusedRef
+	for _, c := range changes {
+		v := refrule.Judge(rules, who, refrule.Change{Ref: c.Ref, Deleted: isZeroObject(c.New), Created: !isZeroObject(c.New) && isZeroObject(c.Old)})
+		if v.Err != nil {
+			return api.RefPlan{}, v.Err
+		}
+		plan.DenyNonFastForward = plan.DenyNonFastForward || v.NeedsFastForward
+		for _, use := range v.Bypassed {
+			if plan.Bypassed == nil {
+				plan.Bypassed = map[string][]api.RefBypass{}
+			}
+			plan.Bypassed[c.Ref] = append(plan.Bypassed[c.Ref], api.RefBypass{Rule: use.Rule, Kind: use.Kind, Pattern: use.Pattern, Reason: use.Reason})
+		}
+		if len(v.Refused) > 0 {
+			lines = append(lines, refusalLine(c.Ref, v.Refused))
+			if first == nil {
+				first = &refusedRef{ref: c.Ref, use: v.Refused[0]}
+			}
+		}
+	}
+	if len(lines) > 0 {
+		return api.RefPlan{}, &api.RefusedPush{Message: "The push was refused by the rules of this repository's refs, and nothing was changed:\n" + strings.Join(capLines(lines), "\n"),
+			Record: refusalEntry(repo, first, len(lines))}
+	}
+	return plan, nil
+}
+
+// MaxRulesNamed is the most rules one line of a refusal names; the rest are counted.
+const MaxRulesNamed = 3
+
+// MaxRefusalLines is the most refs a refusal names; the rest are counted.
+const MaxRefusalLines = 50
+
+// capLines keeps a refusal to a screen: the first lines, and the number of the others.
+func capLines(lines []string) []string {
+	if len(lines) <= MaxRefusalLines {
+		return lines
+	}
+	return append(lines[:MaxRefusalLines:MaxRefusalLines], fmt.Sprintf("  and %d more", len(lines)-MaxRefusalLines))
+}
+
+func isZeroObject(id string) bool { return id != "" && strings.Trim(id, "0") == "" }
+
+// refusedWords is what a refusal says of a kind of change, in plain words.
+func refusedWords(kind string) string {
+	switch kind {
+	case refrule.KindDelete:
+		return "it may not be deleted"
+	case refrule.KindForce, refrule.KindMaybeForce:
+		return "it may not be forced"
+	case refrule.KindDirect:
+		return "it may not be pushed to directly"
+	default:
+		return "it may not be made"
+	}
+}
+
+func refusalLine(ref string, uses []refrule.Use) string {
+	parts := make([]string, 0, len(uses))
+	more := 0
+	for i, use := range uses {
+		if i >= MaxRulesNamed {
+			more = len(uses) - MaxRulesNamed
+			break
+		}
+		if use.Scope == refrule.ScopeDefault {
+			parts = append(parts, fmt.Sprintf("%s (no rule covers this tag, and a tag is not moved or removed unless a rule says it may be)", refusedWords(use.Kind)))
+			continue
+		}
+		place := "this repository"
+		if use.Scope == refrule.ScopeOrganization {
+			place = "the Organization"
+		}
+		parts = append(parts, fmt.Sprintf("%s (the rule %q of %s)", refusedWords(use.Kind), use.Pattern, place))
+	}
+	if more > 0 {
+		parts = append(parts, fmt.Sprintf("and %d more rules", more))
+	}
+	return fmt.Sprintf("  %s: %s", sanitize(ref), strings.Join(parts, "; "))
+}
+
+// sanitize keeps a ref name that is not plain text from reaching the pusher's terminal.
+func sanitize(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r == 0xfffd {
+			return '?'
+		}
+		return r
+	}, s)
+}
+
+// recordBypasses writes one entry for each rule a push bypassed to move a ref Git acknowledged, in the unit that records the push.
+func (*Hosting) recordBypasses(ctx context.Context, u *work.Unit, repo uuid.UUID, name string, ids api.RefUpdate) error {
+	for _, b := range ids.Bypassed {
+		facts := map[string]any{"rule": b.Rule, "forbade": b.Kind, "reason": b.Reason, "repository": repo}
+		putRefName(facts, name)
+		if err := u.Record(ctx, entry.Entry{Kind: KindRefRuleOverridden, Target: entry.Ref{Kind: TargetRefRule, ID: b.Rule}, Facts: facts}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// refusedRef is the first ref of a push a rule refused, and the first rule that did.
+type refusedRef struct {
+	ref string
+	use refrule.Use
+}
+
+// refusalEntry is the entry of a refused push: the repository, how many refs broke a rule, and the first of them with the rule and what
+// it forbade (the pusher is the entry's actor). One entry for a push, whatever the number of its refs.
+func refusalEntry(repo uuid.UUID, first *refusedRef, refs int) *entry.Entry {
+	facts := map[string]any{"repository": repo, "refs": int64(refs), "forbade": first.use.Kind}
+	if first.use.Rule != uuid.Nil { // a ref no rule covers is held by the default, which has no rule to name
+		facts["rule"] = first.use.Rule
+	}
+	putRefName(facts, first.ref)
+	return &entry.Entry{Kind: KindPushRefused, Target: target(repo), Outcome: entry.Denied, Facts: facts}
+}

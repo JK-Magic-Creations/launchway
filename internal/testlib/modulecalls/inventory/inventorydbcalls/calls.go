@@ -14,11 +14,12 @@ import (
 func Calls() call.Table[inventorydb.Queries] {
 	return call.Table[inventorydb.Queries]{
 		Names: []string{"BeginProductWords", "ClearFieldValue", "ClearLevelName", "CountFieldDefinitions", "CountProducts", "CountSchemes", "CountStars", "CreateProduct", "DeleteIdentifier", "DeleteStar", "DeleteTags", "DeleteTerms", "DriverSizes", "EraseFacts", "EraseFieldDefinitions", "EraseFieldValues", "EraseIdentifiers", "EraseLevelNames", "EraseProducts", "EraseSchemes", "EraseStars", "EraseTags", "EraseTerms", "FactsByProjects", "FieldDefinitionsOf", "FieldValuesOf", "GetFieldDefinition", "GetProduct", "GetProductBySlug", "GetSchemeByKey", "IdentifiersOf", "InsertFacts", "InsertFieldDefinition", "InsertIdentifier", "InsertScheme", "InsertStar", "InsertTags", "InsertTerms", "ListBy", "ListFieldDefinitions", "ListLevelNames", "ListProducts", "ListSchemes", "LockFacts", "LockFieldDefinition", "LockProduct", "LockSchemeByKey", "PendingProducts", "ProductProjectsAfter", "ProductsByIDs", "RefreshFactsPath", "RefreshFieldValuesPath", "RefreshIdentifiersPath", "RefreshStarsPath", "RefreshTagsPath", "RequiredSchemes", "RetireFieldDefinition", "RetireScheme", "SetFieldValue", "SetLevelName", "StarredAmong", "StepProductWords", "TagsByProjects", "UpdateFacts", "UpdateProduct"},
-		Calls: slices.Concat(callsPart1(), callsPart2()),
+		Calls: slices.Concat(calls1(), calls2()),
 	}
 }
 
-func callsPart1() []call.Call[inventorydb.Queries] {
+// calls1 lists queries 1 to 40 of the package, in the order of their names.
+func calls1() []call.Call[inventorydb.Queries] {
 	return []call.Call[inventorydb.Queries]{
 		{Name: "BeginProductWords", Run: runBeginProductWords},
 		{Name: "ClearFieldValue", Run: runClearFieldValue},
@@ -60,6 +61,12 @@ func callsPart1() []call.Call[inventorydb.Queries] {
 		{Name: "InsertTerms", Run: runInsertTerms},
 		{Name: "ListBy", Run: runListBy},
 		{Name: "ListFieldDefinitions", Run: runListFieldDefinitions},
+	}
+}
+
+// calls2 lists queries 41 to 65 of the package, in the order of their names.
+func calls2() []call.Call[inventorydb.Queries] {
+	return []call.Call[inventorydb.Queries]{
 		{Name: "ListLevelNames", Run: runListLevelNames},
 		{Name: "ListProducts", Run: runListProducts},
 		{Name: "ListSchemes", Run: runListSchemes},
@@ -80,11 +87,6 @@ func callsPart1() []call.Call[inventorydb.Queries] {
 		{Name: "RetireScheme", Run: runRetireScheme},
 		{Name: "SetFieldValue", Run: runSetFieldValue},
 		{Name: "SetLevelName", Run: runSetLevelName},
-	}
-}
-
-func callsPart2() []call.Call[inventorydb.Queries] {
-	return []call.Call[inventorydb.Queries]{
 		{Name: "StarredAmong", Run: runStarredAmong},
 		{Name: "StepProductWords", Run: runStepProductWords},
 		{Name: "TagsByProjects", Run: runTagsByProjects},

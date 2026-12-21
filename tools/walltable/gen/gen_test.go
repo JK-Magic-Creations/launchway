@@ -2,6 +2,7 @@ package gen
 
 import (
 	"errors"
+	"fmt"
 	"go/parser"
 	"go/token"
 	"os"
@@ -244,28 +245,26 @@ func (q *Queries) Save(ctx context.Context, arg SaveParams) error { return nil }
 	}
 }
 
-// A package with more queries than a function of the table may list is written as parts joined together, and none of them lists more than
-// the bound; a package with fewer is one list.
-func TestAManyQueryTableIsWrittenAsPartsAndAFewAsOneList(t *testing.T) {
-	lines := make([]string, maxCallLines*2+1)
-	for i := range lines {
-		lines[i] = "\t\t{Name: \"q\"},\n"
+// A package of many queries has its calls listed in functions of callsPerFunc entries each, joined by Calls, so no function is longer
+// than the linter's bound whatever the number of queries.
+func TestAManyQueryTableIsWrittenAsFunctionsOfAtMostFortyCalls(t *testing.T) {
+	var src strings.Builder
+	src.WriteString("package q\n\nimport \"context\"\n\ntype Queries struct{}\n")
+	for i := range callsPerFunc*2 + 5 {
+		fmt.Fprintf(&src, "\nfunc (*Queries) Q%03d(context.Context) error { return nil }\n", i)
 	}
-	var calls strings.Builder
-	parts := callParts("db", lines, &calls)
-	if got := strings.Count(parts, "func callsPart"); got != 3 {
-		t.Errorf("%d parts for %d queries, want 3", got, len(lines))
+	root := testlib.WriteTree(t, map[string]string{"go.mod": "module fx\n\ngo 1.27\n", "q/q.go": src.String()})
+	out, err := Render(load(t, root, "q"), "qcalls")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(calls.String(), "slices.Concat(callsPart1(), callsPart2(), callsPart3())") {
-		t.Errorf("the parts are not joined: %s", calls.String())
+	text := string(out)
+	if !strings.Contains(text, "slices.Concat(calls1(), calls2(), calls3())") || strings.Contains(text, "calls4()") {
+		t.Errorf("the parts are not joined as three:\n%s", text[:min(len(text), 1500)])
 	}
-	for _, part := range strings.Split(parts, "func callsPart")[1:] {
-		if n := strings.Count(part, "{Name:"); n > maxCallLines {
-			t.Errorf("a part lists %d queries, more than %d", n, maxCallLines)
+	for _, part := range strings.Split(text, "func calls")[1:] {
+		if n := strings.Count(strings.SplitN(part, "\n}\n", 2)[0], "{Name:"); n > callsPerFunc {
+			t.Errorf("a function lists %d calls, more than %d", n, callsPerFunc)
 		}
-	}
-	var one strings.Builder
-	if parts := callParts("db", lines[:maxCallLines], &one); parts != "" || strings.Contains(one.String(), "slices") {
-		t.Errorf("a table of %d queries is not one list: %q %q", maxCallLines, parts, one.String())
 	}
 }

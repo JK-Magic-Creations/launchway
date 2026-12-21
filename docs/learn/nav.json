@@ -129,6 +129,10 @@
           "title": "Records"
         },
         {
+          "slug": "concepts/next/inventory",
+          "title": "Inventory"
+        },
+        {
           "slug": "concepts/next/identity-and-access",
           "title": "Identity and access"
         },

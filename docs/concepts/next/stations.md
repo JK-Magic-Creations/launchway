@@ -42,4 +42,6 @@ Delivery work touches systems that sit inside the customer's network: source hos
 
 Decided: the fixed points above, and that claimed work and the stream class are the existing parts a Station uses.
 
-Being built: how a Station is identified (a key it makes itself, a one-time join code, a signature on every request) and how it claims work (a queue of station items with leases and fences, and waiting by kind). Undecided: the session a Station keeps, the form of its other messages, and the form of a secret reference.
+Built: how a Station is identified (a key it makes itself, a one-time join code, a signature on every request) and how it claims work (a queue of station items with leases and fences, and waiting by kind). A Station reads a Flight's pipeline file at its commit, runs each step in a container or a Kubernetes pod, resolves the step's secrets on its own side and hides them in what it writes, pushes mirrors to outside Git hosts, and ships as an image with a Helm chart ([Run a Station](../../guide/run-a-station.md), [Install on Kubernetes](../../guide/install-on-kubernetes.md)).
+
+Not built: handing work back the moment a Station disconnects, step logs a person can read while a step runs, and artifacts. Undecided: the session a Station keeps and the form of its other messages.

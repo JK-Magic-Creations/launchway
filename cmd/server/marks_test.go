@@ -106,14 +106,15 @@ func TestTheDecisionsAreTheOnesTheRulingNames(t *testing.T) {
 		"createInstallationRoleServer", "createOrganization", "createPersonalToken", "createRoleServer", "createServiceAccount",
 		"createServiceAccountToken", "deliveryArchiveEnvironment", "deliveryCreateEnvironment", "deliveryDeleteEnvironment", "deliveryLiftFreeze", "deliveryOrderEnvironments", "deliveryProtectEnvironment", "deliverySetDefaults", "deliverySetEnvironmentTier", "deliveryUpdateTier", "devicesCreateAssignment", "devicesCreateProfile", "devicesCreateProfileVersion",
 		"devicesRetireAssignment", "devicesRetireProfile", "devicesRetireProfileVersion", "devicesUpdateAssignment",
-		"devicesUpdateProfile", "finishMemberPasskey", "finishOperatorPasskey", "gitCreateRepository", "gitGetMirrorPush", "gitPurgeRepository",
-		"gitRestoreRepository", "gitSetRepositoryVisibility", "gitUpdateRepository", "issueInstallationRoleJoinCode",
+		"devicesUpdateProfile", "finishMemberPasskey", "finishOperatorPasskey", "gitCreateOrgRefRule", "gitCreateRefRule", "gitCreateRepository",
+		"gitDeleteOrgRefRule", "gitDeleteRefRule", "gitGetMirrorPush", "gitPurgeRepository",
+		"gitRestoreRepository", "gitSetRepositoryVisibility", "gitUpdateOrgRefRule", "gitUpdateRefRule", "gitUpdateRepository", "issueInstallationRoleJoinCode",
 		"issueRoleJoinCode", "issueStationJoinCode", "pipelinesCreateSecretGrant", "pipelinesPurgePipeline", "pipelinesSetCredential",
 		"pipelinesSetSecretRefs", "reissueOwnerInvitation",
 		"rejectInstallationRoleReplica", "rejectPendingInstallationRoleReplicas", "rejectPendingRoleReplicas", "rejectRoleReplica",
 		"removeMemberPasskey", "removeOperatorPasskey", "resumeOrganization", "revokeInstallationRoleReplica",
 		"revokeInstallationRoleServer", "revokeMemberSession", "revokeOperatorSession", "revokeRoleReplica", "revokeRoleServer",
-		"revokeStation", "rotateRoleKey", "rotateStationKey", "suspendOrganization", "updateProjectSettings",
+		"revokeStation", "rotateRoleKey", "rotateStationKey", "suspendOrganization", "updateProjectSettings", "vaultChangeEntry", "vaultCreateEntry", "vaultRemoveEntry",
 		"voidInstallationRoleJoinCode", "voidRoleJoinCode",
 	}
 	var got []string

@@ -35,7 +35,7 @@ Only a Station touches your systems, and it opens every connection itself.
 Launchway is built in the open, foundation first. A part is **Built** when it is on the main branch and covered by the checks, **Building** when it is partly built, and **Planned** when it is specified and not built. A page never describes a planned part as working.
 
 <!-- status:counts -->
-Of 32 parts of the platform, 17 are built, 10 are being built and 5 are planned. Updated 2026-12-19.
+Of 33 parts of the platform, 17 are built, 12 are being built and 4 are planned. Updated 2026-12-21.
 <!-- /status:counts -->
 
 <!-- status:areas -->
@@ -48,7 +48,7 @@ Of 32 parts of the platform, 17 are built, 10 are being built and 5 are planned.
 | [Encryption at rest](docs/concepts/encryption-at-rest.md) | Built | Stored secrets and customer content are sealed under a key of each Organization. |
 | [Data classification](docs/concepts/data-classification.md) | Built | Every table and column declares what it holds, and the build refuses a protected value in the clear. |
 | [API](docs/concepts/api.md) | Built | One contract describes every operation, and every Organization route runs in one bound transaction. |
-| [Web application](docs/concepts/web-app.md) | Built | The frame, the generated client and the pages that show the server's state and contract. |
+| [Web application](docs/concepts/web-app.md) | Built | The frame, the generated client, a home page for each signed-in person, the lists of repositories and pipelines, the pages for Stations, SSH keys and deploy keys, in-product lessons, and the pages that show the server's state and contract; the pages of one repository, pipeline, run or Project show sample data in development builds only. |
 | [Entry ledger](docs/concepts/ledger.md) | Built | One entry for each change, written with it and insert only. |
 | [Audit trail](docs/concepts/audit-trail.md) | Built | An Organization reads its own entries, and the operator the installation's, and every read is itself recorded. |
 | [Trail pages](docs/concepts/trail-pages.md) | Built | The browser pages that search a trail by one filter and a window, newest first, and say why a search was not answered. |
@@ -58,20 +58,21 @@ Of 32 parts of the platform, 17 are built, 10 are being built and 5 are planned.
 | [Modules](docs/concepts/modules.md) | Built | A feature declares what it adds in one manifest, and changes an Organization's data only through a unit of work that refuses a change with no entry. |
 | [Projects](docs/concepts/projects.md) | Built | The folders of an Organization, nested, moved with their old paths still leading to them, frozen when archived, and the one place each resource of a module lives. |
 | [API explorer](docs/concepts/api-explorer.md) | Built | Every operation of the served contract, each at its own address, and a form that sends it with the browser's session. |
-| [Stations](docs/concepts/next/stations.md) | Building | The program on the customer's side, which connects outbound only. |
-| [Storage placement](docs/concepts/next/storage-placement.md) | Building | One interface for stored bytes, with a placement chosen per Organization. |
-| [Records](docs/concepts/next/records.md) | Building | One record store seen as a dependency graph, an inventory and a change ledger. |
-| [Identity and access](docs/concepts/next/identity-and-access.md) | Building | People, Stations and automated agents under one permission system. |
-| [Pipelines](docs/concepts/next/pipelines.md) | Building | Pipelines are records of a Project; a person can start a Flight by hand and read it; running steps end to end, Clearances and Launches are not yet built. |
-| [Git hosting](docs/concepts/next/git-hosting.md) | Building | Built-in repositories with clone and fetch over HTTPS; push, pull requests, SSH and outside-host connections are not yet built. |
+| [Inventory](docs/concepts/next/inventory.md) | Building | Products that group Projects, the facts each Project carries, identifiers and custom fields an Organization defines, and one searchable list of Projects; health, components and security results are not in it yet. |
+| [Stations](docs/concepts/next/stations.md) | Building | The program on the customer's side, which connects outbound only: it joins with a code, claims work, runs a Flight's steps in a container or a Kubernetes pod, pushes mirrors, and ships as an image with a Helm chart; a page in the web application connects and revokes Stations. |
+| [Storage placement](docs/concepts/next/storage-placement.md) | Building | The bytes of each Organization are stored through one interface; choosing where each kind of content is held, per Organization, is not built. |
+| [Records](docs/concepts/next/records.md) | Building | A change ledger written with every change, and the software graph's write path; reading what depends on what, and the inventory of what runs, are not built. |
+| [Identity and access](docs/concepts/next/identity-and-access.md) | Building | People with passkeys, SSH keys and deploy keys, API tokens, service accounts and Stations are principals under one permission check; sign-in through an outside identity provider and groups are planned. |
+| [Pipelines](docs/concepts/next/pipelines.md) | Building | A pipeline is a record of a Project; a push or a person starts a Flight, a Station plans it from the pipeline file and runs its steps, and grants decide which pipelines may use a secret; step logs, artifacts, Clearances and Launches are not built. |
+| [Git hosting](docs/concepts/next/git-hosting.md) | Building | Built-in repositories with clone, fetch and push over HTTPS and SSH, deploy keys, push mirrors to outside hosts, rules that protect branches and tags at every push, and reading branches, commits and files through the API; pull requests are not built. |
 | [Shared library and extensions](docs/concepts/next/library.md) | Planned | Steps and templates published by Git tag and pinned exactly; three ways to extend the platform. |
 | [Machines and images](docs/concepts/next/machines.md) | Planned | Delivery to virtual machines and servers in fleets, and images of every kind built once and rolled out by digest. |
-| [Device management](docs/concepts/next/devices.md) | Building | Phones, tablets, laptops and desktops enrolled as assets, configured by profiles, checked for compliance, with setup profiles that teach. |
-| [Vault and secrets](docs/concepts/next/vault.md) | Building | A Station resolves a secret reference at the moment of use and hides the value, in several encodings, from everything it writes; entries, bindings and connectors are planned. |
-| [Registry and packages](docs/concepts/next/registry.md) | Planned | The platform will serve its own container registry, Helm charts and packages, and take in outside images only after a scan and an approval. |
-| [Delivery](docs/concepts/next/delivery.md) | Planned | A Flight will end in a recorded Launch of an environment, verified, with Clearances, and undone by the same record when it fails. |
+| [Device management](docs/concepts/next/devices.md) | Building | Phones, tablets, laptops and desktops will be enrolled as assets, configured by profiles and checked for compliance; the device records and the role-server records are built, the rest is planned. |
+| [Vault and secrets](docs/concepts/next/vault.md) | Building | A Station resolves a secret reference at the moment of use from its own files, a secret manager or Kubernetes Secrets and hides the value, in several encodings, from everything it writes; the vault module keeps entries; naming an entry in a pipeline, bindings and the platform store are planned. |
+| [Registry and packages](docs/concepts/next/registry.md) | Planned | The platform will serve its own container registry, Helm charts and packages, and take in outside images only after a scan and an approval; the registry's design and invariants are written and nothing of it is built. |
+| [Delivery](docs/concepts/next/delivery.md) | Building | Tiers, environments in promotion order with their protection, windows and freezes, and the check of whether a launch may go are built; Launches, Clearances, promotion and rollback are not. |
 | [Work tracking and dashboards](docs/concepts/next/work-tracking.md) | Planned | Work items, boards and milestones will be records linked to commits, Flights and Launches, shown on cards of the home page. |
-| [Install and operations](docs/concepts/next/operations.md) | Building | A Helm chart installs the server, the Git role and a Station; backups proven by a restore drill, upgrades and support bundles are planned. |
+| [Install and operations](docs/concepts/next/operations.md) | Building | A Helm chart installs the server, the Git role and a Station that runs steps on the Kubernetes executor, from images built in the repository, and checks the server's public Git address; backups proven by a restore drill, upgrades and support bundles are planned. |
 | [Command line, MCP server and skills](docs/concepts/next/interfaces.md) | Building | One command for each operation of the contract, a tools endpoint for agents, and a safety mark that keeps decisions with people; skills and streams are planned. |
 <!-- /status:areas -->
 

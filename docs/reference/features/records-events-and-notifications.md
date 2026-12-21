@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in graph reads, events a
 
 # Feature ledger: Graph reads, events and notifications
 
-**In short.** 14 capabilities in this area. Every row is planned. Writing graph nodes and reading what depends on what, and the past-time reads, are rows of [Kernel parts](kernel-parts.md) and are not repeated here. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 17 capabilities in this area. The inventory of Projects is built; every other row is planned. Writing graph nodes and reading what depends on what, and the past-time reads, are rows of [Kernel parts](kernel-parts.md) and are not repeated here. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -18,6 +18,9 @@ question: "Which capabilities does the platform specify in graph reads, events a
 | From a commit or a library version, list the Flights, images, Launches and environments that it reaches | - | [Software graph: Reads and their cost](../../architecture/graph/index.md#reads-and-their-cost) | Planned |
 | List the running releases that contain a package named in a new advisory, from the stored bills of materials | - | [Software graph: Reads and their cost](../../architecture/graph/index.md#reads-and-their-cost) | Planned |
 | An inventory lists each application and service with its owner, its repository, its environments and the Launch now running in each | - | [Software graph: Reads and their cost](../../architecture/graph/index.md#reads-and-their-cost) | Planned |
+| Products group Projects, and each Project carries facts: purpose, owner, support group, importance, tags and links | A fact a person wrote is never replaced by an automatic fill | [Inventory](../../architecture/inventory/index.md) | Built |
+| One searchable, filtered list of Projects, a page at a time, with stars a person keeps for themselves | A page costs the page, however much the Organization holds | [Inventory](../../architecture/inventory/index.md) | Built |
+| An Organization defines identifier schemes and custom fields of its own, and names the levels as it likes | A scheme can require a value held by one record only | [Inventory](../../architecture/inventory/index.md) | Built |
 | The owner of a node comes from an owners file or is set by hand, and the page shows which | - | [Software graph: Reads and their cost](../../architecture/graph/index.md#reads-and-their-cost) | Planned |
 | Every repository has a code graph of files, symbols and callers, read through the same operations | - | [Software graph: Known limits](../../architecture/graph/index.md#known-limits) | Planned |
 | A connector reads records from an outside configuration database into the graph, each marked with its source | - | [Software graph: Known limits](../../architecture/graph/index.md#known-limits) | Planned |

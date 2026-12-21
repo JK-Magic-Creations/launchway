@@ -498,19 +498,11 @@ func (h *Hosting) changePull(ctx context.Context, call *api.OrgCall, ev pulls.Ev
 const PermissionAdmin = "git.admin"
 
 // mayChange says whether the caller may edit, close or reopen a pull request: its author may, and so may a maintainer (a holder of
-// git.admin). An agent counts as the person it acts for, so a person's agent may change what the person opened and the person may change
-// what their agent opened. Anyone else holding git.pull_write (a developer) may not: the pull request is shown to them as it is, and
+// git.admin). The author is the actor's own identity: an agent is not the person it acts for, so the person may not change what their
+// agent opened by being that person, and a deploy key or a pipeline item is never an author. Anyone else holding git.pull_write (a developer) may not: the pull request is shown to them as it is, and
 // the refusal says why. A permission that cannot be asked is a no.
 func (h *Hosting) mayChange(ctx context.Context, call *api.OrgCall, row gitdb.GitPullRequest) error {
-	who := call.Principal.ID
-	if call.Principal.OnBehalfOf != uuid.Nil {
-		who = call.Principal.OnBehalfOf
-	}
-	author := row.AuthorPrincipal
-	if row.AuthorOnBehalfOf != nil {
-		author = *row.AuthorOnBehalfOf
-	}
-	if who == author {
+	if isAuthor(call.Unit.Actor(), row) {
 		return nil
 	}
 	if h.maintainer != nil {
@@ -519,6 +511,18 @@ func (h *Hosting) mayChange(ctx context.Context, call *api.OrgCall, row gitdb.Gi
 		}
 	}
 	return api.NewError("forbidden", "Only the author of a pull request or a maintainer may change, close or reopen it.")
+}
+
+// isAuthor says whether the actor is the one that opened the pull request: the same kind and the same id the ledger names for it, and
+// the actor's own id only (the person an agent acts for is not the actor, as for a bypass of a rule of refs). A deploy key, a pipeline
+// item, a Station, a service or the system is never an author, whatever the id.
+func isAuthor(by entry.Actor, row gitdb.GitPullRequest) bool {
+	switch by.Kind {
+	case entry.ActorPerson, entry.ActorAgent:
+		return string(by.Kind) == row.AuthorActorKind && by.Ref == row.AuthorPrincipal
+	default:
+		return false
+	}
 }
 
 // moveState applies an event to a locked pull request, and records it.

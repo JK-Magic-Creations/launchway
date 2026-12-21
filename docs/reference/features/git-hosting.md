@@ -48,7 +48,7 @@ question: "Which capabilities does the platform specify in git hosting, and wher
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Smart push over HTTPS and SSH that connects, authenticates, authorizes and admits a push | - | [Git hosting: Push path](../../architecture/git/index.md#push-path) | Planned |
+| Smart push over HTTPS and SSH that connects, authenticates, authorizes and admits a push | Push works with a token and with an SSH key; the one-call judgment against rules is not built | [Git hosting: Push path](../../architecture/git/index.md#push-path) | Building |
 | Same answer for a missing and a private repository, so existence does not leak | - | [Git hosting: Push path](../../architecture/git/index.md#push-path) | Built |
 | Pushes refused for archived repositories, mirrors, read-only keys and Flight credentials | - | [Git hosting: Push path](../../architecture/git/index.md#push-path) | Planned |
 | Concurrency slots with a fair share per caller, a wait limit and a retry hint | Limits are visible settings | [Git hosting: Push path](../../architecture/git/index.md#push-path) | Built |
@@ -67,9 +67,9 @@ question: "Which capabilities does the platform specify in git hosting, and wher
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Force push to a branch | Refused by default, allowed only by an explicit rule | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Planned |
+| Force push to a branch | Refused by default, allowed only by an explicit rule | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Building |
 | Delete the default branch by pushing | Refused always, whatever rules exist | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Building |
-| Moving or deleting a tag | Tags are immutable by default | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Planned |
+| Moving or deleting a tag | Tags are immutable by default | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Building |
 | Reserved refs for pull requests and imports that only the server writes | - | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Planned |
 | Repository head always follows the repository's chosen default branch | The stored head matches the default branch | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Planned |
 

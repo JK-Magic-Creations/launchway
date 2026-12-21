@@ -1532,6 +1532,7 @@ try {
           "/settings",
           "/account/ssh-keys",
           "/deploy-keys",
+          "/stations",
         ]);
         console.log(`web-e2e: walked ${[...walked.seen].join(", ")} in ${views.length} views each`);
         server.answer(nobody);

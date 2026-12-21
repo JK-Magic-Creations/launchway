@@ -15,7 +15,7 @@ This version joins, claims, renews and finishes work, rotates its key, and runs 
 
 ## Before you start
 
-- An Organization on the server, and a pool of Stations in it. A member with the `stations.manage` permission issues a join code for the pool, with the labels the Stations of the code get and the number of Stations that may use it.
+- An Organization on the server, and a pool of Stations in it. A member with the `stations.manage` permission (an Owner, in the web application) issues a join code for the pool on the Stations page, found in Settings under your Organization. They choose the number of Stations that may use it, how long it works (15 minutes to 7 days) and the labels the Stations of the code get. The page shows the code once, with the commands below filled in with this server's address and your Organization's slug; the same page lists each pool's Stations, when each was last seen, and revokes one.
 - The server's address. It must be `https`. Only a loopback address (`127.0.0.1`, `::1` or `localhost`) may be `http`.
 - A private certificate authority only if the server's certificate is signed by one. Keep its certificates in a PEM file and pass it with `--ca-file`.
 

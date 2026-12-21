@@ -35,8 +35,33 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 )
 
-// aNamedOrganizationWithItsOwner makes the Organization named by slug and has its Owner accept the invitation, as a browser would.
-func aNamedOrganizationWithItsOwner(t *testing.T, r *running, operator map[string]string, slug string) {
+// ownerSession is the browser session of an Owner who accepted an invitation, and the passkey it can prove itself again with.
+type ownerSession struct {
+	cookies map[string]string
+	auth    *webauthntest.Authenticator
+	passkey *webauthntest.Passkey
+}
+
+// stepUp proves the passkey again, so that the session holds a fresh one, which a decision needs.
+func (o *ownerSession) stepUp(t *testing.T, r *running) {
+	t.Helper()
+	status, body := r.browse(o.cookies, "POST", "/v1/access/member/step-up/start", map[string]any{})
+	var st access.StartedRequest
+	if err := json.Unmarshal(body, &st); status != 200 || err != nil {
+		t.Fatalf("start the step-up: %d %s", status, body)
+	}
+	as, err := o.auth.Assert(st.Options.Challenge, o.passkey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, body = r.browse(o.cookies, "POST", "/v1/access/member/step-up/finish", map[string]any{"ceremony": st.Ceremony, "credential": as}); status != 204 {
+		t.Fatalf("finish the step-up: %d %s", status, body)
+	}
+}
+
+// aNamedOrganizationWithItsOwner makes the Organization named by slug and has its Owner accept the invitation, as a browser would; the
+// Owner's session is what it answers.
+func aNamedOrganizationWithItsOwner(t *testing.T, r *running, operator map[string]string, slug string) *ownerSession {
 	t.Helper()
 	status, body := r.browse(operator, "POST", "/v1/operator/organizations", map[string]string{"slug": slug, "name": slug, "key": "create-" + slug + "-1"})
 	var created struct {
@@ -58,13 +83,15 @@ func aNamedOrganizationWithItsOwner(t *testing.T, r *running, operator map[strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, reg, err := webauthntest.New(publicOrigin, "launchway.test").Register(o.Challenge, handle)
+	auth := webauthntest.New(publicOrigin, "launchway.test")
+	passkey, reg, err := auth.Register(o.Challenge, handle)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if status, body = r.browse(joined, "POST", "/v1/access/invitations/finish", map[string]any{"credential": reg}); status != 204 {
 		t.Fatalf("finish: %d %s", status, body)
 	}
+	return &ownerSession{cookies: joined, auth: auth, passkey: passkey}
 }
 
 // gitTokenWorld is a running server with the Git listener, two Organizations and a token of each role in the first.
@@ -78,6 +105,8 @@ type gitTokenWorld struct {
 	acme, beta         tenancy.Scope
 	owner, viewer      access.Minted
 	stranger           access.Minted // an Owner's token of the other Organization
+	r                  *running
+	session            *ownerSession // the Owner of acme in a browser, for what a token may not do
 }
 
 // mint makes a token of the role for the Owner of the Organization, as the Owner would.
@@ -100,13 +129,18 @@ func (w *gitTokenWorld) mint(t *testing.T, scope tenancy.Scope, grant string) ac
 	return m
 }
 
-func newGitTokenWorld(t *testing.T) *gitTokenWorld {
+func newGitTokenWorld(t *testing.T) *gitTokenWorld { return newGitTokenWorldWith(t, publicGitURL) }
+
+// newGitTokenWorldWith is newGitTokenWorld with the public address of the server's Git given, a path prefix included; a prefix is also
+// the extra address prefix the transport answers at, as an installation that has one sets it.
+func newGitTokenWorldWith(t *testing.T, public string, extra ...string) *gitTokenWorld {
 	t.Helper()
 	w := &gitTokenWorld{root: privateRoot(t), binary: testlib.NeedTool(t, "git")}
 	s := newSetup(t)
 	w.dbURL = s.url
 	w.addr = freeAddress(t)
-	s.args = append(s.args, "-git-listen", w.addr, "-git-root", w.root, "-git-binary", w.binary, "-git-public-url", publicGitURL)
+	s.args = append(s.args, "-git-listen", w.addr, "-git-root", w.root, "-git-binary", w.binary, "-git-public-url", public)
+	s.args = append(s.args, extra...)
 	var mu sync.Mutex
 	logs := &lockedBuffer{}
 	ctx, stop := context.WithCancel(t.Context())
@@ -128,7 +162,7 @@ func newGitTokenWorld(t *testing.T) *gitTokenWorld {
 	w.client, w.base = r.client, r.base
 	operator := map[string]string{}
 	r.registerWith(operator, hostCodeOf(t, s))
-	aNamedOrganizationWithItsOwner(t, r, operator, "acme")
+	w.r, w.session = r, aNamedOrganizationWithItsOwner(t, r, operator, "acme")
 	aNamedOrganizationWithItsOwner(t, r, operator, "beta")
 	mu.Lock()
 	defer mu.Unlock()

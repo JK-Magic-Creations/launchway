@@ -10,7 +10,9 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
 )
 
 // GiveUp is what a disk job does on its last attempt, for the tests of what it leaves.
@@ -137,4 +139,39 @@ func (m maintainingModule) Start(_ context.Context, kit *module.Kit) error {
 // tests' server has no authorizer to ask.
 func WithMaintainerCheck(m Module, b Browser, f func(ctx context.Context, u *work.Unit) (bool, error)) module.Module {
 	return maintainingModule{m, b, f}
+}
+
+// JudgePush is the judgement of a push before Git runs, for the tests of the rules.
+func (h *Hosting) JudgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (api.RefPlan, error) {
+	return h.judgePush(ctx, u, repo, changes)
+}
+
+// RecordUpdates is the record of the refs a push moved, with what the judge said of each.
+func (h *Hosting) RecordUpdates(ctx context.Context, u *work.Unit, repo uuid.UUID, updates map[string]api.RefUpdate) error {
+	return h.recordTransport(ctx, u, repo, updates)
+}
+
+// LookupRepo is the lookup other modules make of a repository by id.
+func (h *Hosting) LookupRepo(ctx context.Context, u *work.Unit, id uuid.UUID) (module.Found, bool, error) {
+	return h.lookupRepository(ctx, u, id)
+}
+
+type capturingModule struct {
+	Module
+	b   Browser
+	got **Hosting
+}
+
+func (m capturingModule) Start(_ context.Context, kit *module.Kit) error {
+	return m.start(kit, true, func(h *Hosting) { h.browse = m.b; *m.got = h })
+}
+
+// WithHostingTaken is WithBrowser that hands the test the module's own Hosting, for the tests that record a push beside a request.
+func WithHostingTaken(m Module, b Browser, got **Hosting) module.Module {
+	return capturingModule{m, b, got}
+}
+
+// PullAuthoredBy says whether an actor is the author a pull request records.
+func PullAuthoredBy(by entry.Actor, kind string, principal uuid.UUID) bool {
+	return isAuthor(by, gitdb.GitPullRequest{AuthorActorKind: kind, AuthorPrincipal: principal})
 }

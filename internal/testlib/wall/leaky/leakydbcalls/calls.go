@@ -4,6 +4,7 @@ package leakydbcalls
 
 import (
 	"context"
+	"slices"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/leaky/leakydb"
@@ -13,19 +14,24 @@ import (
 func Calls() call.Table[leakydb.Queries] {
 	return call.Table[leakydb.Queries]{
 		Names: []string{"AddHelperRow", "AddLooseInsert", "AddLooseRead", "AddLooseUpdate", "AddName", "AddScrap", "CountScraps", "ListHelperRows", "ListScraps", "ListScrapsFor", "RewriteScrap"},
-		Calls: []call.Call[leakydb.Queries]{
-			{Name: "AddHelperRow", Run: runAddHelperRow},
-			{Name: "AddLooseInsert", Run: runAddLooseInsert},
-			{Name: "AddLooseRead", Run: runAddLooseRead},
-			{Name: "AddLooseUpdate", Run: runAddLooseUpdate},
-			{Name: "AddName", Run: runAddName},
-			{Name: "AddScrap", Run: runAddScrap},
-			{Name: "CountScraps", Run: runCountScraps},
-			{Name: "ListHelperRows", Run: runListHelperRows},
-			{Name: "ListScraps", Run: runListScraps},
-			{Name: "ListScrapsFor", Run: runListScrapsFor},
-			{Name: "RewriteScrap", Run: runRewriteScrap},
-		},
+		Calls: slices.Concat(calls1()),
+	}
+}
+
+// calls1 lists queries 1 to 11 of the package, in the order of their names.
+func calls1() []call.Call[leakydb.Queries] {
+	return []call.Call[leakydb.Queries]{
+		{Name: "AddHelperRow", Run: runAddHelperRow},
+		{Name: "AddLooseInsert", Run: runAddLooseInsert},
+		{Name: "AddLooseRead", Run: runAddLooseRead},
+		{Name: "AddLooseUpdate", Run: runAddLooseUpdate},
+		{Name: "AddName", Run: runAddName},
+		{Name: "AddScrap", Run: runAddScrap},
+		{Name: "CountScraps", Run: runCountScraps},
+		{Name: "ListHelperRows", Run: runListHelperRows},
+		{Name: "ListScraps", Run: runListScraps},
+		{Name: "ListScrapsFor", Run: runListScrapsFor},
+		{Name: "RewriteScrap", Run: runRewriteScrap},
 	}
 }
 

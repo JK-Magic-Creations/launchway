@@ -80,6 +80,19 @@ type Decision struct {
 	// Notify, when set, is this request's push destination. It lets the transport door keep the write unit and caller of this
 	// request apart from every other request using the same Server. Nil uses Config.Notifier.
 	Notify Notifier
+	// Judge, when set, is this request's judgement of a push: it is asked after the commands of a push are read and the Gate has allowed
+	// them, and before Git starts. A *Refusal refuses the push with its message, any other error refuses it without saying why, and the
+	// Plan it returns says how Git is to run. Nil judges nothing.
+	Judge Judge
+}
+
+// Judge judges the refs a push asks to move, for one request.
+type Judge func(ctx context.Context, p Push) (Plan, error)
+
+// Plan is how Git is to run a push the judge did not refuse.
+type Plan struct {
+	// DenyNonFastForward makes Git refuse every update of the push that is not a fast-forward.
+	DenyNonFastForward bool
 }
 
 // An Authorizer decides whether a request may go on. It is the only place a permission is read: this package has none of its

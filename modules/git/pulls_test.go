@@ -4,12 +4,16 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -252,14 +256,15 @@ func (w *serverWorld) as(t *testing.T, who, method, path, body string) answer {
 	t.Helper()
 	headers := []string{"Authorization", "Bearer " + who, "Idempotency-Key", key()}
 	if method == "PATCH" || strings.HasSuffix(path, "/close") || strings.HasSuffix(path, "/reopen") {
-		read := w.call(t, "GET", path[:strings.Index(path, "/pulls/")+len("/pulls/")+1], "", "Authorization", "Bearer "+who)
+		read := w.call(t, "GET", path[:strings.Index(path, "/pulls/")+len("/pulls/")+1], "", "Authorization", "Bearer ann") // the version is read by someone who can read, whoever changes it
 		headers = append(headers, "If-Match", read.etag)
 	}
 	return w.call(t, method, path, body, headers...)
 }
 
-// Who may edit, close and reopen a pull request: its author, a maintainer (cy), and an agent as the person it acts for; another developer
-// (bob) may not, and may still read it (GIT-21).
+// Who may edit, close and reopen a pull request: its author by the actor's own identity (as for a bypass of a rule of refs: an agent is
+// not the person it acts for, and a deploy key or a pipeline item is never an author) and a maintainer (cy); another developer (bob) may
+// not, and may still read it (GIT-21).
 func TestOnlyTheAuthorOrAMaintainerChangesAPullRequest(t *testing.T) {
 	fb := &fakeBrowser{compare: gitview.Compare{Base: tipTarget, Head: tipSource, MergeBase: tipTarget, Ahead: 2}}
 	maintainer := func(_ context.Context, u *work.Unit) (bool, error) { return u.Actor().Ref == cy, nil }
@@ -270,13 +275,16 @@ func TestOnlyTheAuthorOrAMaintainerChangesAPullRequest(t *testing.T) {
 	expect(t, "another developer edits", w.as(t, "bob", "PATCH", "/repositories/payments/pulls/1", edit), 403)
 	expect(t, "another developer closes", w.as(t, "bob", "POST", "/repositories/payments/pulls/1/close", ""), 403)
 	expect(t, "another developer reads", w.as(t, "bob", "GET", "/repositories/payments/pulls/1", ""), 200, "title", "Add the retry budget")
-	expect(t, "the agent edits what ann opened", w.as(t, "robot", "PATCH", "/repositories/payments/pulls/1", edit), 200, "title", "A better title")
+	expect(t, "the agent of the author is not the author", w.as(t, "robot", "PATCH", "/repositories/payments/pulls/1", edit), 403)
+	expect(t, "the author edits", w.as(t, "ann", "PATCH", "/repositories/payments/pulls/1", edit), 200, "title", "A better title")
 	expect(t, "a maintainer closes", w.as(t, "cy", "POST", "/repositories/payments/pulls/1/close", ""), 200, "state", "closed")
 	expect(t, "another developer reopens", w.as(t, "bob", "POST", "/repositories/payments/pulls/1/reopen", ""), 403)
 	expect(t, "the author reopens", w.as(t, "ann", "POST", "/repositories/payments/pulls/1/reopen", ""), 200, "state", "open")
-	// What an agent opened is its person's: the person may change it, another developer may not.
+	// What an agent opened is the agent's: the person it acts for is not that agent, and another developer is not either.
 	expect(t, "the agent opens", w.as(t, "robot", "POST", "/repositories/payments/pulls", `{"title":"By agent","source_branch":"other","target_branch":"trunk"}`), 201, "number", "2")
-	expect(t, "ann edits the agent's", w.as(t, "ann", "PATCH", "/repositories/payments/pulls/2", edit), 200)
+	expect(t, "the agent edits its own", w.as(t, "robot", "PATCH", "/repositories/payments/pulls/2", edit), 200)
+	expect(t, "ann does not edit the agent's", w.as(t, "ann", "PATCH", "/repositories/payments/pulls/2", edit), 403)
+	expect(t, "a maintainer edits the agent's", w.as(t, "cy", "PATCH", "/repositories/payments/pulls/2", edit), 200)
 	expect(t, "bob edits the agent's", w.as(t, "bob", "PATCH", "/repositories/payments/pulls/2", edit), 403)
 }
 
@@ -323,4 +331,98 @@ func objectOf(v any) map[string]any {
 func flag(v any) bool {
 	b, ok := v.(bool)
 	return ok && b
+}
+
+// holdingBrowser answers every comparison with the tips it holds, and on its first holds the reader until the test lets it go: a pull
+// request being opened has then read the tips of its branches and has not yet been made.
+type holdingBrowser struct {
+	*fakeBrowser
+	once    sync.Once
+	reading chan struct{}
+	proceed chan struct{}
+}
+
+func (b *holdingBrowser) Compare(ctx context.Context, c gitview.Caller, q gitview.CompareQuery) (gitview.Compare, error) {
+	got, err := b.fakeBrowser.Compare(ctx, c, q)
+	b.once.Do(func() {
+		close(b.reading)
+		<-b.proceed
+	})
+	return got, err
+}
+
+// A pull request being opened while a push moves its source branch is not left at the tips it read before the push: the open and the
+// push take one lock of the repository, so the push is recorded after the pull request exists and gives it its revision. Without the
+// lock on opening, the push is recorded before the pull request exists, moves nothing, and the pull request is made at the old tip.
+func TestAPullRequestOpenedWhileAPushMovesItsBranchIsMovedByThePush(t *testing.T) {
+	var h *git.Hosting
+	fb := &holdingBrowser{fakeBrowser: &fakeBrowser{compare: gitview.Compare{Base: tipTarget, Head: tipSource, MergeBase: tipTarget, Ahead: 1}}, reading: make(chan struct{}), proceed: make(chan struct{})}
+	w := newServerWorldWith(t, git.WithHostingTaken(git.Module{}, fb, &h))
+	made := w.call(t, "POST", "/repositories", `{"name":"payments","default_branch":"trunk"}`, "Idempotency-Key", key())
+	expect(t, "create", made, 201)
+	text, _ := made.body["id"].(string)
+	repo, err := uuid.Parse(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := recordtest.Memory()
+	if err = rec.Registry().Declare(git.Name, git.Module{}.Manifest().Records...); err != nil {
+		t.Fatal(err)
+	}
+	units := worktest.Units{Module: git.Name, Recorder: rec, Checker: w.units}
+	opened := make(chan answer, 1)
+	go func() { opened <- openPull(t, w, opening) }()
+	<-fb.reading
+	// The pull request has read the tips. The branch moves and the push is recorded.
+	pushed := make(chan error, 1)
+	newTip := strings.Repeat("a", 40)
+	go func() {
+		pushed <- units.Do(actortest.User(t.Context(), ann, uuid.New()), w.scope, false, func(ctx context.Context, u *work.Unit) error {
+			return h.RecordTransport(ctx, u, repo, map[string][2]string{"refs/heads/topic": {tipSource, newTip}})
+		})
+	}()
+	// Give the push every chance to be recorded before the opening is made: with the lock it cannot, without it it is.
+	for range 200000 {
+		if len(pushed) > 0 {
+			break
+		}
+		runtime.Gosched()
+	}
+	close(fb.proceed)
+	expect(t, "the pull request is opened", <-opened, 201, "number", "1")
+	if err = <-pushed; err != nil {
+		t.Fatal(err)
+	}
+	expect(t, "the pull request after the push", w.call(t, "GET", "/repositories/payments/pulls/1", ""), 200, "head", newTip, "revisions", "2")
+}
+
+// The author is the actor's own identity of the same kind: a person is the author of what the person opened, an agent of what it opened,
+// and the person an agent acts for is not the agent. A deploy key, a pipeline item, a Station, a service or the system is never an
+// author, even when its id is the author's.
+func TestOnlyAPersonOrAnAgentIsAnAuthorByItsOwnId(t *testing.T) {
+	other := uuid.New()
+	for _, c := range []struct {
+		name         string
+		by           entry.Actor
+		kind         string
+		author       uuid.UUID
+		wantAuthored bool
+	}{
+		{"the person", entry.Actor{Kind: entry.ActorPerson, Ref: ann}, "person", ann, true},
+		{"another person", entry.Actor{Kind: entry.ActorPerson, Ref: bob}, "person", ann, false},
+		{"the agent", entry.Actor{Kind: entry.ActorAgent, Ref: robot, OnBehalfOf: ann}, "agent", robot, true},
+		{"the agent of the author", entry.Actor{Kind: entry.ActorAgent, Ref: robot, OnBehalfOf: ann}, "person", ann, false},
+		{"the person of an agent", entry.Actor{Kind: entry.ActorPerson, Ref: ann}, "agent", robot, false},
+		{"a person of the id of an agent", entry.Actor{Kind: entry.ActorPerson, Ref: robot}, "agent", robot, false},
+		{"a deploy key", entry.Actor{Kind: entry.ActorDeployKey, Ref: ann}, "person", ann, false},
+		{"a pipeline item", entry.Actor{Kind: entry.ActorItem, Ref: ann}, "person", ann, false},
+		{"a pipeline item of its own", entry.Actor{Kind: entry.ActorItem, Ref: other}, "item", other, false},
+		{"a station", entry.Actor{Kind: entry.ActorStation, Ref: ann}, "person", ann, false},
+		{"a service", entry.Actor{Kind: entry.ActorService, Ref: ann}, "person", ann, false},
+		{"the system", entry.Actor{Kind: entry.ActorSystem, Ref: ann}, "person", ann, false},
+	} {
+		if got := git.PullAuthoredBy(c.by, c.kind, c.author); got != c.wantAuthored {
+			t.Errorf("%s: author %v, want %v", c.name, got, c.wantAuthored)
+		}
+	}
 }

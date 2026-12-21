@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-118 tables and 1128 columns.
+120 tables and 1155 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 13 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 1086 |
+| operational | 1113 |
 | public | 6 |
 
 ## Tables
@@ -49,6 +49,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.push_counters` | operational | the number of the last push of each Organization, which numbers the next one |
 | `git.push_mirror_states` | operational | the state of the copying of each push mirror |
 | `git.push_mirrors` | operational | the places outside this server that every push to a repository is copied to |
+| `git.ref_rules` | operational | the rules of the refs of a repository and of the Organization, by pattern of full ref names |
 | `git.repositories` | operational | the repositories of an Organization that the platform hosts |
 | `git.servers` | operational | the Git servers that hold the data of the repositories of an Organization |
 | `inventory.field_definitions` | operational | the custom fields an Organization defines for the records of a level |
@@ -147,6 +148,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.push_skips` | operational | the pushes that started no Flight of a pipeline, one row for each, so that the skip is recorded once however often the job is delivered |
 | `pipelines.secret_grants` | operational | the secret references a pipeline may use, as an administrator granted them, each to a repository or a pipeline |
 | `pipelines.step_attempts` | operational | the tries of the steps of a Flight, each with its status and how it ended |
+| `vault.entries` | operational | the named secrets of an Organization: where each value is kept and what it is for, never the value |
 
 ## Columns
 
@@ -358,6 +360,20 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.push_mirrors` | `is_enabled` | operational | clear | - | - | - |
 | `git.push_mirrors` | `allow_internal` | operational | clear | - | - | whether the address may be a name or a private address inside a network, which a person chose on purpose with a fresh passkey, and the Station must allow the host too |
 | `git.push_mirrors` | `created_at` | operational | clear | - | - | - |
+| `git.ref_rules` | `org_id` | operational | clear | - | - | - |
+| `git.ref_rules` | `id` | operational | clear | - | - | - |
+| `git.ref_rules` | `repository_id` | operational | clear | - | - | the repository the rule is of, none for a rule of the Organization |
+| `git.ref_rules` | `pattern` | operational | clear | - | - | the full ref names the rule covers |
+| `git.ref_rules` | `allow_delete` | operational | clear | - | - | - |
+| `git.ref_rules` | `allow_force` | operational | clear | - | - | - |
+| `git.ref_rules` | `allow_direct` | operational | clear | - | - | - |
+| `git.ref_rules` | `allow_create` | operational | clear | - | - | - |
+| `git.ref_rules` | `creator_ids` | operational | clear | - | - | who may make a ref the rule covers although creation is not allowed, by id |
+| `git.ref_rules` | `bypass_ids` | operational | clear | - | - | who may do what the rule forbids, by id, and every use is recorded with the reason |
+| `git.ref_rules` | `bypass_reason` | operational | clear | - | - | why those may bypass the rule, shown with every use |
+| `git.ref_rules` | `is_default` | operational | clear | - | - | made with the repository for its default branch, not by a person |
+| `git.ref_rules` | `created_at` | operational | clear | - | - | - |
+| `git.ref_rules` | `made_by` | operational | clear | - | - | who made the rule, by id of the person, service account or token that acted |
 | `git.repositories` | `org_id` | operational | clear | - | - | - |
 | `git.repositories` | `id` | operational | clear | - | - | - |
 | `git.repositories` | `name` | operational | clear | - | - | an address, like the slug of an Organization: the last segment of the clone address, letters, digits, dot, dash and underscore |
@@ -1280,6 +1296,19 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_attempts` | `created_at` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `started_at` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `finished_at` | operational | clear | - | - | - |
+| `vault.entries` | `org_id` | operational | clear | - | - | - |
+| `vault.entries` | `id` | operational | clear | - | - | - |
+| `vault.entries` | `name` | operational | clear | - | - | the name a pipeline writes to use the entry, unique in the Organization |
+| `vault.entries` | `use` | operational | clear | - | - | env for a variable of a step, git for a Git credential, registry for a registry credential |
+| `vault.entries` | `store_kind` | operational | clear | - | - | the kind of store the value is kept in: vault or kubernetes, read on a Station |
+| `vault.entries` | `store_name` | operational | clear | - | - | the name of the store in the store file of the Stations |
+| `vault.entries` | `key` | operational | clear | - | - | the key of the secret in its store, never the value |
+| `vault.entries` | `field` | operational | clear | - | - | the field of the key, empty when the store holds one value under it |
+| `vault.entries` | `description` | operational | clear | - | - | what the entry is for, in words a person wrote, never a value |
+| `vault.entries` | `created_by_kind` | operational | clear | - | - | the kind of the principal that made the entry |
+| `vault.entries` | `created_by` | operational | clear | - | - | the id of the principal that made the entry |
+| `vault.entries` | `created_at` | operational | clear | - | - | - |
+| `vault.entries` | `updated_at` | operational | clear | - | - | - |
 
 ## Stores of objects
 

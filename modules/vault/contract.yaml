@@ -1,0 +1,423 @@
+tags:
+  - name: vault
+    description: The vault. The named secrets of an Organization and where each value is kept, never a value.
+x-launchway-permissions:
+  vault.read:
+    description: "Lets a member see the Organization's vault entries: the places of its secrets, never a value."
+    held: organization
+    roles: [developer, maintainer, owner]
+  vault.admin:
+    description: "Lets a member make, change and remove the Organization's vault entries."
+    held: organization
+    roles: [maintainer, owner]
+paths:
+  /v1/organizations/{organization}/vault/entries:
+    get:
+      operationId: vaultListEntries
+      summary: List the entries of the vault
+      description: Returns a page of the Organization's vault entries in the order of their ids, with a cursor for the next page. An entry names where a secret's value is kept and what it is for; no answer of the vault holds a value.
+      tags: [vault]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: vault.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [id]
+        default-sort: id
+        default-limit: 50
+        max-limit: 100
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most entries a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list.
+          schema:
+            type: string
+            enum: [id]
+      responses:
+        "200":
+          description: A page of entries.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VaultEntryPage"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c10
+                    name: deploy-token
+                    use: env
+                    store_kind: vault
+                    store_name: corp-vault
+                    key: apps/payments/deploy
+                    field: token
+                    description: Token the payments deploy step uses
+                    created_by:
+                      kind: person
+                      id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                    created_at: "2026-01-02T03:04:05Z"
+                    updated_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: vaultCreateEntry
+      summary: Make an entry of the vault
+      description: Makes a named entry that says where a secret's value is kept (the kind of store, its name on the Organization's Stations, the key and optionally a field) and what it is for. It holds no value, and there is no way to send one. The platform's own store is not available yet, so the kind is vault or kubernetes. Making an entry is a decision that needs a passkey of the last five minutes, and an agent may not make it. Send an Idempotency-Key to make a retry safe.
+      tags: [vault]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: vault.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-step-up: 300
+      x-launchway-records: [vault.entry_created]
+      x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VaultEntryNew"
+            example:
+              name: deploy-token
+              use: env
+              store_kind: vault
+              store_name: corp-vault
+              key: apps/payments/deploy
+              field: token
+              description: Token the payments deploy step uses
+      responses:
+        "201":
+          description: The entry.
+          headers:
+            Location:
+              description: The address of the entry.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VaultEntry"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c10
+                name: deploy-token
+                use: env
+                store_kind: vault
+                store_name: corp-vault
+                key: apps/payments/deploy
+                field: token
+                description: Token the payments deploy step uses
+                created_by:
+                  kind: person
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/vault/entries/{entry}:
+    get:
+      operationId: vaultGetEntry
+      summary: Read an entry of the vault
+      description: Returns the entry with the name. It names where a value is kept and never holds the value.
+      tags: [vault]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: vault.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/VaultEntryName"
+      responses:
+        "200":
+          description: The entry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VaultEntry"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c10
+                name: deploy-token
+                use: env
+                store_kind: vault
+                store_name: corp-vault
+                key: apps/payments/deploy
+                field: token
+                description: Token the payments deploy step uses
+                created_by:
+                  kind: person
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: vaultChangeEntry
+      summary: Change an entry of the vault
+      description: Changes what an entry says about where its value is kept or what it is for; the fields present change and the name never does. Each change is an entry of the ledger that names the fields and never a value. Changing an entry can point a pipeline's secret at another place, so it is a decision that needs a passkey of the last five minutes, and an agent may not make it. Send an Idempotency-Key to make a retry safe.
+      tags: [vault]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: vault.admin
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-step-up: 300
+      x-launchway-records: [vault.entry_changed]
+      x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/VaultEntryName"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VaultEntryChange"
+            example:
+              key: apps/payments/deploy-v2
+      responses:
+        "200":
+          description: The entry as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VaultEntry"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c10
+                name: deploy-token
+                use: env
+                store_kind: vault
+                store_name: corp-vault
+                key: apps/payments/deploy
+                field: token
+                description: Token the payments deploy step uses
+                created_by:
+                  kind: person
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+    delete:
+      operationId: vaultRemoveEntry
+      summary: Remove an entry of the vault
+      description: Removes the entry with the name. The value in its store is not touched. A pipeline that names the entry fails at its next Flight. Removing an entry is a decision that needs a passkey of the last five minutes, and an agent may not make it.
+      tags: [vault]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: vault.admin
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-step-up: 300
+      x-launchway-records: [vault.entry_removed]
+      x-launchway-error-codes: [organization_suspended, not_found, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/VaultEntryName"
+      responses:
+        "204":
+          description: The entry was removed.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+components:
+  parameters:
+    VaultEntryName:
+      name: entry
+      in: path
+      required: true
+      description: The name of the entry.
+      schema:
+        type: string
+        maxLength: 63
+        pattern: "^[a-z0-9][a-z0-9._-]{0,62}$"
+  schemas:
+    VaultEntryNew:
+      type: object
+      description: What an entry is made with. There is no field that can hold a value.
+      additionalProperties: false
+      required: [name, use, store_kind, store_name, key]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 63
+          pattern: "^[a-z0-9][a-z0-9._-]{0,62}$"
+          description: The name a pipeline writes to use the entry; lower-case letters, digits, dots, hyphens and underscores.
+        use:
+          type: string
+          enum: [env, git, registry]
+          description: What the entry is for. env is a variable of a step, git a Git credential, registry a registry credential.
+        store_kind:
+          type: string
+          enum: [vault, kubernetes]
+          description: The kind of store the value is kept in.
+        store_name:
+          type: string
+          minLength: 1
+          maxLength: 63
+          pattern: "^[a-z][a-z0-9_-]{0,62}$"
+          description: The name of the store in the store file of the Organization's Stations.
+        key:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The key of the secret in its store, in plain segments. For a Kubernetes store it is namespace/name of the Secret.
+        field:
+          type: string
+          maxLength: 100
+          description: The field of the key, when the store holds several values under it. For a Kubernetes store it is the data key.
+        description:
+          type: string
+          maxLength: 500
+          description: What the entry is for, in words. Never a value.
+    VaultEntryChange:
+      type: object
+      description: What an entry is changed to. The fields that are present change; the name never does.
+      additionalProperties: false
+      properties:
+        use:
+          type: string
+          enum: [env, git, registry]
+          description: What the entry is for.
+        store_kind:
+          type: string
+          enum: [vault, kubernetes]
+          description: The kind of store the value is kept in.
+        store_name:
+          type: string
+          minLength: 1
+          maxLength: 63
+          pattern: "^[a-z][a-z0-9_-]{0,62}$"
+          description: The name of the store in the store file.
+        key:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The key of the secret in its store.
+        field:
+          type: string
+          maxLength: 100
+          description: The field of the key; an empty text clears it.
+        description:
+          type: string
+          maxLength: 500
+          description: What the entry is for; an empty text clears it.
+    VaultEntry:
+      type: object
+      description: An entry of the vault. It names where a value is kept and never holds the value.
+      additionalProperties: false
+      required: [id, name, use, store_kind, store_name, key, created_by, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the entry.
+        name:
+          type: string
+          description: The name a pipeline writes to use the entry.
+        use:
+          type: string
+          enum: [env, git, registry]
+          description: What the entry is for.
+        store_kind:
+          type: string
+          enum: [vault, kubernetes]
+          description: The kind of store the value is kept in.
+        store_name:
+          type: string
+          description: The name of the store in the store file of the Stations.
+        key:
+          type: string
+          description: The key of the secret in its store.
+        field:
+          type: string
+          description: The field of the key; absent when there is none.
+        description:
+          type: string
+          description: What the entry is for; absent when there is none.
+        created_by:
+          type: object
+          description: Who made the entry.
+          additionalProperties: false
+          required: [kind, id]
+          properties:
+            kind:
+              type: string
+              description: The kind of principal.
+            id:
+              type: string
+              format: uuid
+              description: The id of the principal.
+        created_at:
+          type: string
+          format: date-time
+          description: When the entry was made.
+        updated_at:
+          type: string
+          format: date-time
+          description: When the entry last changed.
+    VaultEntryPage:
+      type: object
+      description: A page of entries.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: The entries of the page.
+          items:
+            $ref: "#/components/schemas/VaultEntry"
+        next_cursor:
+          type: string
+          description: The cursor of the next page, absent on the last one.
