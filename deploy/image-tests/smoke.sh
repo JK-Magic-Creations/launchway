@@ -159,7 +159,7 @@ freshapi=$(freeport)
 freshport=$(freeport)
 # shellcheck disable=SC2086
 checkrole smoke-gitfresh "$git_image" "$freshapi" -git-listen "127.0.0.1:$freshport" -git-root /data/git/root $gitargs || exit 1
-if [ -d "$work/gitroot/root" ] && stat -c %a "$work/gitroot/root" | grep -Eq '^2?700$'; then ok "smoke-gitfresh: the root of an empty volume was made, mode 0700"; else fail "smoke-gitfresh: the root of an empty volume is not a 0700 directory"; exit 1; fi
+if [ -d "$work/gitroot/root" ] && { find "$work/gitroot/root" -prune -perm 0700 | grep -q . || find "$work/gitroot/root" -prune -perm 2700 | grep -q .; }; then ok "smoke-gitfresh: the root of an empty volume was made, mode 0700"; else fail "smoke-gitfresh: the root of an empty volume is not a 0700 directory"; exit 1; fi
 podman rm -f "smoke-gitfresh-$suffix" >/dev/null 2>&1
 # The restart on the root it made is the case below.
 gitapi=$(freeport)
