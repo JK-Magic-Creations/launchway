@@ -82,10 +82,10 @@ func (r *Records) GetState(ctx context.Context, u *work.Unit, project uuid.UUID,
 	if err != nil {
 		return State{}, err
 	}
-	return r.stored(ctx, u, t, env)
+	return stored(ctx, u, t, env)
 }
 
-func (r *Records) stored(ctx context.Context, u *work.Unit, t Toggle, env environment) (State, error) {
+func stored(ctx context.Context, u *work.Unit, t Toggle, env environment) (State, error) {
 	out := State{Toggle: t, EnvironmentID: env.ID, Environment: env.Name, ProductionLike: env.ProductionLike, State: restingState(t)}
 	row, err := togglesdb.New(u.Tx()).GetState(ctx, togglesdb.GetStateParams{OrgID: u.Organization(), ToggleID: t.ID, EnvironmentID: env.ID})
 	if tenancy.IsNoRows(err) {
@@ -119,7 +119,7 @@ const readBudget = eval.MaxPrerequisiteEvaluations + 1
 // A walk that is not bounded reads the whole closure, up to the evaluator's own bound on a ruleset, which the check of a state needs to
 // see a loop wherever it is. A bounded walk (an evaluation's) stops where the evaluator would: past the depth it follows, and past the
 // toggles it may evaluate.
-func (r *Records) walkFrom(ctx context.Context, u *work.Unit, project uuid.UUID, envID uuid.UUID, envName, root string, override *eval.State, bounded bool) (walk, error) {
+func walkFrom(ctx context.Context, u *work.Unit, project uuid.UUID, envID uuid.UUID, envName, root string, override *eval.State, bounded bool) (walk, error) {
 	w := walk{rs: &eval.Ruleset{Schema: eval.SchemaVersion, Environment: envName, Toggles: map[string]eval.Flag{}}, deep: map[string]bool{}, wide: map[string]bool{}}
 	pending, asked, parent := []string{root}, map[string]bool{root: true}, map[string]string{}
 	top := func(key string) string {
@@ -132,7 +132,7 @@ func (r *Records) walkFrom(ctx context.Context, u *work.Unit, project uuid.UUID,
 		if bounded {
 			pending = w.cut(pending, top)
 		}
-		flags, err := r.level(ctx, u, project, envID, pending)
+		flags, err := level(ctx, u, project, envID, pending)
 		if err != nil {
 			return walk{}, err
 		}
@@ -178,7 +178,7 @@ func (w walk) cut(pending []string, top func(string) string) []string {
 }
 
 // level reads the live toggles of the Project with the keys and their states in the environment, as the evaluator's flags.
-func (r *Records) level(ctx context.Context, u *work.Unit, project, envID uuid.UUID, keys []string) ([]eval.Flag, error) {
+func level(ctx context.Context, u *work.Unit, project, envID uuid.UUID, keys []string) ([]eval.Flag, error) {
 	if len(keys) == 0 {
 		return nil, nil
 	}
@@ -250,14 +250,14 @@ func (r *Records) SetState(ctx context.Context, u *work.Unit, project uuid.UUID,
 	if err = lockEnvironment(ctx, u, env.ID); err != nil {
 		return State{}, err
 	}
-	cur, err := r.stored(ctx, u, t, env)
+	cur, err := stored(ctx, u, t, env)
 	if err != nil {
 		return State{}, err
 	}
 	if err = check(cur); err != nil {
 		return State{}, err
 	}
-	if err = r.checkState(ctx, u, t, env, &in); err != nil {
+	if err = checkState(ctx, u, t, env, &in); err != nil {
 		return State{}, err
 	}
 	if env.ProductionLike && !protected && !settlesKill(t, cur.State, in) {
@@ -312,7 +312,7 @@ func save(ctx context.Context, u *work.Unit, cur State, in eval.State, protected
 }
 
 // checkState holds a state to the evaluator's rules: alone, and with the toggles it depends on, which must be there and must not loop.
-func (r *Records) checkState(ctx context.Context, u *work.Unit, t Toggle, env environment, in *eval.State) error {
+func checkState(ctx context.Context, u *work.Unit, t Toggle, env environment, in *eval.State) error {
 	if err := eval.CheckState(t.Type, in); err != nil {
 		return invalid(err)
 	}
@@ -321,7 +321,7 @@ func (r *Records) checkState(ctx context.Context, u *work.Unit, t Toggle, env en
 			return invalid(ErrSegments)
 		}
 	}
-	w, err := r.walkFrom(ctx, u, t.Project, env.ID, env.Name, t.Key, in, false)
+	w, err := walkFrom(ctx, u, t.Project, env.ID, env.Name, t.Key, in, false)
 	if err != nil {
 		return err
 	}
@@ -404,7 +404,7 @@ func (r *Records) Evaluate(ctx context.Context, u *work.Unit, project uuid.UUID,
 	case root.Archived:
 		return eval.Detail{Result: eval.Result{Reason: eval.ReasonNotFound}, Bucket: -1, Share: -1}, nil
 	}
-	w, err := r.walkFrom(ctx, u, project, env.ID, env.Name, key, nil, true)
+	w, err := walkFrom(ctx, u, project, env.ID, env.Name, key, nil, true)
 	if err != nil {
 		return eval.Detail{}, err
 	}
