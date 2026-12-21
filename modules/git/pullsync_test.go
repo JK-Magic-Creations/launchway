@@ -852,3 +852,27 @@ func TestAReadJobThatLostItsClaimReleasesAndSettlesNothing(t *testing.T) {
 		t.Errorf("the job that holds the claim did not settle it: pending %v, %d settled", w.pending(t, id), w.entriesOf(git.KindPullRevised))
 	}
 }
+
+// A read job that ran out of its time after another run took its revisions gives back nothing of them: the claim is the other run's.
+func TestAReadJobThatRanOutOfTimeAfterLosingItsClaimFreesNothingTheOtherRunHolds(t *testing.T) {
+	w := newMirrorWorldWith(t, git.Config{PullSettleBudget: time.Millisecond})
+	w.h.SetBrowserForTest(&cmpBrowser{got: gitview.Compare{MergeBase: hex("9")}, slow: true})
+	id := w.pull(t, 1, "topic", "main", "open")
+	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
+	w.claimReads(t)
+	slow := w.jobs.payloads(t, git.KindPullRead)[0]
+	w.clk.Advance(10 * time.Minute)
+	w.claimReads(t)
+	claimed := w.revisions(t, id)[1].SettleClaimedAt
+	if claimed == nil {
+		t.Fatal("the second run did not take the revision")
+	}
+	write, err := w.h.ReadPulls(t.Context(), w.scope.Organization().ID(), slow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.do(t, write)
+	if rev := w.revisions(t, id)[1]; rev.SettleClaimedAt == nil || !rev.SettleClaimedAt.Equal(*claimed) {
+		t.Errorf("the job that ran out of time freed the revision the second run holds: %+v", rev)
+	}
+}
