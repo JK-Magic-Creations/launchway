@@ -44,7 +44,7 @@ func TestAnArchiveAndAStateThatNamesTheToggleAreNeverBothKept(t *testing.T) {
 		}()
 		close(start)
 		wg.Wait()
-		if !(codes[0] == 200 && codes[1] == 422) && !(codes[0] == 422 && codes[1] == 200) {
+		if (codes[0] != 200 || codes[1] != 422) && (codes[0] != 422 || codes[1] != 200) {
 			t.Errorf("round %d: the state change answered %d and the archive %d, want exactly one kept", i, codes[0], codes[1])
 		}
 		archived := yes(s.status(t, 200, "read the toggle", "GET", "/toggles/"+needed, "").body["archived"])
