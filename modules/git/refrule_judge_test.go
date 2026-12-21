@@ -291,7 +291,7 @@ func TestTheLookupOfARepositoryNamesTheProtectedPatternsOfItsRefs(t *testing.T) 
 // judgeAs is judge with the actor the test gives, a credential that is not a signed-in person.
 func (w *judgeWorld) judgeAs(t *testing.T, actor entry.Actor, changes ...api.RefChange) (api.RefPlan, error) {
 	t.Helper()
-	ctx := entry.WithCall(entry.WithActor(t.Context(), actor), entry.Call{Operation: actortest.Operation, Method: "test", Request: uuid.NewString()})
+	ctx := actortest.As(t.Context(), actor, uuid.New())
 	var plan api.RefPlan
 	var err error
 	if e := w.units.Do(ctx, w.scope, true, func(ctx context.Context, u *work.Unit) error {
