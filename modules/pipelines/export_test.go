@@ -29,3 +29,10 @@ func (f *Flights) UseByteStore(s ByteStore) *Flights {
 
 // SetReleaseBatch sets how many objects one step of a removal lets go of.
 func (r *Records) SetReleaseBatch(n int) { r.releaseBatch = n }
+
+// FileBound is the longest definition file, and Check the planner's own check of the result a Station reports, for the tests of the one
+// bound the planner and the check of a text share.
+func FileBound() int { return fileBound() }
+
+// Check says whether the result is one the planner accepts.
+func (r PlanResult) Check() error { return r.check() }

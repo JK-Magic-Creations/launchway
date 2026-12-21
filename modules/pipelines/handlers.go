@@ -35,6 +35,15 @@ type PipelineBody struct {
 	Archived       bool            `json:"archived"`
 	CreatedAt      time.Time       `json:"created_at"`
 	UpdatedAt      time.Time       `json:"updated_at"`
+	// Can says what the caller may do with the pipeline, so a page can hide or explain an action before it is refused. It is absent
+	// from the answers of the trash, which is not the caller's to run.
+	Can *CanBody `json:"can,omitempty"`
+}
+
+// CanBody is what the caller may do with a pipeline, decided as the operation that does it is.
+type CanBody struct {
+	// Run is true when the caller may start a Flight of the pipeline: they hold pipelines.run and the pipeline is not archived.
+	Run bool `json:"run"`
 }
 
 // TrashedBody is a pipeline of the trash as the API shows it.
@@ -111,6 +120,25 @@ func bodyOf(p Pipeline) PipelineBody {
 	return out
 }
 
+// pipelineBody is a live pipeline as the caller is shown it: with what the caller may do with it.
+func (h *handlers) pipelineBody(ctx context.Context, call *api.OrgCall, p Pipeline) (PipelineBody, error) {
+	may, err := h.mayRun(ctx, call)
+	if err != nil {
+		return PipelineBody{}, err
+	}
+	return withCan(bodyOf(p), p, may), nil
+}
+
+// mayRun says whether the caller holds the permission to start a Flight, asked of the Authorizer as the start is.
+func (h *handlers) mayRun(ctx context.Context, call *api.OrgCall) (bool, error) {
+	return h.authorized(ctx, call.Unit, PermissionRun)
+}
+
+func withCan(b PipelineBody, p Pipeline, mayRun bool) PipelineBody {
+	b.Can = &CanBody{Run: mayRun && !p.Archived}
+	return b
+}
+
 func trashedOf(p Pipeline) TrashedBody {
 	out := TrashedBody{PipelineBody: bodyOf(p), ETag: etagOf(p), Purging: p.Purging}
 	if p.TrashedAt != nil {
@@ -167,9 +195,13 @@ func (h *handlers) listPipelines(ctx context.Context, call *api.OrgCall, _ api.N
 		return PipelinePage{}, problem(err)
 	}
 	rows, next, err := api.Paginate(page, rows, func(p Pipeline) []string { return []string{strings.ToLower(p.Name)} })
+	may, merr := h.mayRun(ctx, call)
+	if merr != nil {
+		return PipelinePage{}, merr
+	}
 	out := PipelinePage{Items: make([]PipelineBody, 0, len(rows)), NextCursor: next}
 	for _, p := range rows {
-		out.Items = append(out.Items, bodyOf(p))
+		out.Items = append(out.Items, withCan(bodyOf(p), p, may))
 	}
 	return out, err
 }
@@ -193,7 +225,7 @@ func (h *handlers) createPipeline(ctx context.Context, call *api.OrgCall, in New
 	call.SetStatus(201)
 	call.SetETag(etagOf(p))
 	call.SetLocation("/v1/organizations/" + call.Unit.Slug() + "/pipelines/" + p.Name)
-	return bodyOf(p), nil
+	return h.pipelineBody(ctx, call, p)
 }
 
 // parsePool reads the pool a body names: the nil id for none, and a refusal for text that is not an id.
@@ -243,7 +275,7 @@ func (h *handlers) getPipeline(ctx context.Context, call *api.OrgCall, _ api.Non
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))
-	return bodyOf(p), nil
+	return h.pipelineBody(ctx, call, p)
 }
 
 func (h *handlers) updatePipeline(ctx context.Context, call *api.OrgCall, in ChangeBody) (PipelineBody, error) {
@@ -271,7 +303,7 @@ func (h *handlers) updatePipeline(ctx context.Context, call *api.OrgCall, in Cha
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))
-	return bodyOf(p), nil
+	return h.pipelineBody(ctx, call, p)
 }
 
 // setArchived is the change of the archive mark of the pipeline of the route.
@@ -285,7 +317,7 @@ func (h *handlers) setArchived(ctx context.Context, call *api.OrgCall, archived 
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))
-	return bodyOf(p), nil
+	return h.pipelineBody(ctx, call, p)
 }
 
 func (h *handlers) archivePipeline(ctx context.Context, call *api.OrgCall, _ api.None) (PipelineBody, error) {
@@ -341,7 +373,7 @@ func (h *handlers) restorePipeline(ctx context.Context, call *api.OrgCall, _ Res
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))
-	return bodyOf(p), nil
+	return h.pipelineBody(ctx, call, p)
 }
 
 func (h *handlers) purgePipeline(ctx context.Context, call *api.OrgCall, in PurgeBody) (api.None, error) {
@@ -415,5 +447,5 @@ func (h *handlers) changeSensitive(ctx context.Context, call *api.OrgCall, c Cha
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))
-	return bodyOf(p), nil
+	return h.pipelineBody(ctx, call, p)
 }

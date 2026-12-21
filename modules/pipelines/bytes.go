@@ -554,17 +554,9 @@ func (f *Flights) LogFile(ctx context.Context, u *work.Unit, flightID uuid.UUID,
 		return api.File{}, noLogOr(err)
 	}
 	return api.File{Open: func(ctx context.Context, want api.ByteRange) (io.ReadCloser, api.FileInfo, error) {
-		state := rd.State()
-		if in.Wait > 0 && !state.Final && state.Size <= in.Offset {
-			wctx, cancel := context.WithTimeout(ctx, in.Wait)
-			grown, werr := rd.Wait(wctx, in.Offset)
-			cancel()
-			if werr != nil && ctx.Err() != nil {
-				return nil, api.FileInfo{}, werr
-			}
-			if werr == nil {
-				state = grown
-			}
+		state, werr := waitGrown(ctx, rd, in.Offset, in.Wait)
+		if werr != nil {
+			return nil, api.FileInfo{}, werr
 		}
 		start, length, ok := logPart(state.Size, want, in)
 		if !ok {
@@ -580,6 +572,37 @@ func (f *Flights) LogFile(ctx context.Context, u *work.Unit, flightID uuid.UUID,
 		}, nil
 	}}, nil
 }
+
+// waitGrown is the state of a log once a read that waits has waited: the state the read decided on when the wait is none, when the log has
+// bytes past offset already or when it is ended; else the first state with bytes past offset or with the log ended, or the state as it was
+// when the wait ran out. The time of the request ends the wait too (a little before the request would end), and a request that ended (the
+// client went away) is its error. Nothing is held while it waits: the read was decided in a unit that has ended, and both forms of a log
+// read share this.
+func waitGrown(ctx context.Context, rd objectRead, offset int64, wait time.Duration) (blob.Growing, error) {
+	state := rd.State()
+	if wait <= 0 || state.Final || state.Size > offset {
+		return state, nil
+	}
+	if limit, ok := ctx.Deadline(); ok {
+		wait = min(wait, time.Until(limit)-waitMargin)
+		if wait <= 0 {
+			return state, nil
+		}
+	}
+	wctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	grown, err := rd.Wait(wctx, offset)
+	switch {
+	case err == nil:
+		return grown, nil
+	case ctx.Err() != nil:
+		return blob.Growing{}, err
+	}
+	return state, nil
+}
+
+// waitMargin is how long before the end of the request's time a wait gives up, so the answer is made in time.
+const waitMargin = time.Second
 
 // emptyLog is the log of a step that runs and has written nothing yet: no bytes, not ended.
 func emptyLog() api.File {
@@ -653,11 +676,11 @@ func plainText(s string) string {
 // offset, or the last tail bytes when tail is set (the same form as the read of bytes: a count, which replaces offset and limit), cut to
 // whole characters, with every byte that is not text and every control character but the line feed and the tab replaced. The answer is
 // marked as untrusted content.
-func (f *Flights) LogTextOf(ctx context.Context, u *work.Unit, flightID uuid.UUID, step string, attempt int, offset, limit, tail int64) (func(context.Context) (LogText, error), error) {
+func (f *Flights) LogTextOf(ctx context.Context, u *work.Unit, flightID uuid.UUID, step string, in LogRead) (func(context.Context) (LogText, error), error) {
 	if f.blobs == nil {
 		return nil, ErrNoLog
 	}
-	a, err := f.attemptOf(ctx, u, flightID, step, attempt)
+	a, err := f.attemptOf(ctx, u, flightID, step, in.Attempt)
 	if err != nil {
 		return nil, err
 	}
@@ -674,6 +697,7 @@ func (f *Flights) LogTextOf(ctx context.Context, u *work.Unit, flightID uuid.UUI
 	if err != nil {
 		return nil, noLogOr(err)
 	}
+	limit, tail := in.Length, in.Tail
 	if tail > 0 {
 		limit = tail
 	}
@@ -682,8 +706,15 @@ func (f *Flights) LogTextOf(ctx context.Context, u *work.Unit, flightID uuid.UUI
 	}
 	limit = min(limit, MaxLogText)
 	return func(ctx context.Context) (LogText, error) {
-		size := rd.State().Size
-		start := offset
+		state := rd.State()
+		if tail == 0 {
+			var werr error
+			if state, werr = waitGrown(ctx, rd, in.Offset, in.Wait); werr != nil {
+				return LogText{}, werr
+			}
+		}
+		size := state.Size
+		start := in.Offset
 		if tail > 0 {
 			start = max(0, size-limit)
 		}
@@ -704,7 +735,7 @@ func (f *Flights) LogTextOf(ctx context.Context, u *work.Unit, flightID uuid.UUI
 		next := start + int64(len(raw))
 		raw = whole(raw, next < size)
 		return LogText{
-			Attempt: int(a.Attempt), Offset: start, NextOffset: start + int64(len(raw)), Size: size, Complete: rd.State().Final,
+			Attempt: int(a.Attempt), Offset: start, NextOffset: start + int64(len(raw)), Size: size, Complete: state.Final,
 			Untrusted: true, Source: UntrustedSource, Text: plainText(strings.ToValidUTF8(string(raw), "\uFFFD")),
 		}, nil
 	}, nil

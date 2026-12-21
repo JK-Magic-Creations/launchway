@@ -68,6 +68,7 @@ func newFlightServerWith(t *testing.T, mod pipelines.Module) *flightServer {
 	pool, _ := fix.Provision(t)
 	deps := moduletest.Deps()
 	deps.Stations = fix.Units()
+	deps.Authorizer, deps.Organizations = flightRoles, api.CellOrganizations(cell) // the module asks what the door would answer
 	started, err := set.Start(t.Context(), deps)
 	if err != nil {
 		t.Fatal(err)
@@ -96,6 +97,12 @@ var keyCount int
 // send sends a request as the caller to the Organization's API, with a fresh Idempotency-Key on a POST, and reads the answer.
 func (s *flightServer) send(t *testing.T, token, method, path, body string) (answer, http.Header) {
 	t.Helper()
+	return s.sendWith(t, token, method, path, body)
+}
+
+// sendWith is send with more headers (name, value, name, value, ...): an If-Match, say.
+func (s *flightServer) sendWith(t *testing.T, token, method, path, body string, headers ...string) (answer, http.Header) {
+	t.Helper()
 	var rd io.Reader
 	if body != "" {
 		rd = strings.NewReader(body)
@@ -105,10 +112,13 @@ func (s *flightServer) send(t *testing.T, token, method, path, body string) (ans
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if method == http.MethodPost {
+	if method == http.MethodPost && !strings.HasSuffix(path, "/pipelines/validate") { // a check takes no key
 		keyCount++
 		req.Header.Set("Idempotency-Key", fmt.Sprintf("flight-test-%d", keyCount))
 	}

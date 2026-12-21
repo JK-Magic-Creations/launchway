@@ -115,6 +115,8 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "pipelinesRevokeSecretGrant", h.revokeSecretGrant),
 		api.HandleOrg(r, "pipelinesListFlights", h.listFlights),
 		api.HandleOrg(r, "pipelinesGetFlight", h.getFlight),
+		api.HandleOrg(r, "pipelinesGetFlightByNumber", h.getFlightByNumber),
+		api.HandleOrg(r, "pipelinesValidateDefinition", validateDefinition),
 		api.HandleOrg(r, "pipelinesListFlightSteps", h.listFlightSteps),
 		api.HandleOrgFile(r, "pipelinesReadStepLog", h.readStepLog),
 		api.HandleOrg(r, "pipelinesReadStepLogText", h.readStepLogText),
