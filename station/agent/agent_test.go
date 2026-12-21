@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -749,31 +750,42 @@ func TestAClaimUnderAHigherFenceCancelsTheFencedOutAttemptWhichWritesNothing(t *
 }
 
 // Whether the agent sees the handler's end before it decides is a race by design: the item is left to its lease or finished as failed, never handed
-// back, so the scenario is run many times and no run may hand it back.
+// back, so the scenario is run many times and no run may hand it back. Run returns when the program stops, and the item's own task decides
+// after that; the test waits for the decision in a synctest bubble, where it is made when every goroutine waits, instead of spinning against a
+// wall-clock deadline that a starved process can spend before the task is scheduled.
 func TestAnItemWhoseWorkBeganIsNotHandedBackWhenTheProgramStops(t *testing.T) {
 	for range 100 {
-		clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
-		srv := &fakeServer{script: [][]client.Item{{item(clk, "test.step")}}}
-		lines := &logLines{}
-		a := newAgent(t, srv, clk, Config{Log: slog.New(lines)})
-		ran := make(chan struct{})
-		a.Register("test.step", handle(func(ctx context.Context, _ Work) (Result, error) {
-			close(ran)
-			<-ctx.Done()
-			return Result{Started: true}, ctx.Err()
-		}))
-		ctx, cancel := context.WithCancel(t.Context())
-		done := runAgent(ctx, a)
-		<-ran
-		cancel()
-		if err := <-done; err != nil {
-			t.Fatal(err)
-		}
-		until(t, "the decision on the item", func() bool {
-			return lines.has("left to its lease") || lines.has("item handed back")
+		var runErr error
+		var decided bool
+		var handedBack int
+		synctest.Test(t, func(t *testing.T) {
+			clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+			srv := &fakeServer{script: [][]client.Item{{item(clk, "test.step")}}}
+			lines := &logLines{}
+			a := newAgent(t, srv, clk, Config{Log: slog.New(lines)})
+			ran := make(chan struct{})
+			a.Register("test.step", handle(func(ctx context.Context, _ Work) (Result, error) {
+				close(ran)
+				<-ctx.Done()
+				return Result{Started: true}, ctx.Err()
+			}))
+			ctx, cancel := context.WithCancel(t.Context())
+			done := runAgent(ctx, a)
+			<-ran
+			cancel()
+			runErr = <-done
+			synctest.Wait()
+			decided = lines.has("left to its lease") || lines.has("item handed back")
+			_, _, handedBack = srv.counts()
 		})
-		if _, _, rel := srv.counts(); rel != 0 {
-			t.Fatalf("an item whose work began was handed back %d times", rel)
+		if runErr != nil {
+			t.Fatal(runErr)
+		}
+		if !decided {
+			t.Fatal("the decision on the item did not happen")
+		}
+		if handedBack != 0 {
+			t.Fatalf("an item whose work began was handed back %d times", handedBack)
 		}
 	}
 }
