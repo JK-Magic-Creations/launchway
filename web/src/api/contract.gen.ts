@@ -1094,6 +1094,71 @@ export interface Schemas {
     /** True puts it back to draft, false marks it ready for review. */
     readonly draft?: boolean;
   };
+  /** What a pull request changes. */
+  readonly GitPullChanges: {
+    /** Lines added in the files listed. */
+    readonly additions: number;
+    /** Commits the head has that the base lacks. */
+    readonly ahead: number;
+    /** The commit of the base. */
+    readonly base: string;
+    /** Commits the base has that the head lacks. */
+    readonly behind: number;
+    /** The commits of the head that the base lacks, newest first. */
+    readonly commits: readonly Schemas["GitCommitEntry"][];
+    /** True when there are more commits than are listed. */
+    readonly commits_truncated: boolean;
+    /** True when the counts stopped at a bound and are at least these numbers. */
+    readonly counts_bounded: boolean;
+    /** Lines removed in the files listed. */
+    readonly deletions: number;
+    /** The files changed from the common commit to the head. */
+    readonly files: readonly Schemas["GitPullFile"][];
+    /** True when there are more files than are listed. */
+    readonly files_truncated: boolean;
+    /** The commit of the head. */
+    readonly head: string;
+    /** The commit they have in common; left out when there is none. */
+    readonly merge_base?: string;
+    readonly owners: Schemas["GitPullOwners"];
+  };
+  /** A file a pull request changes, with the owners of its path. */
+  readonly GitPullFile: {
+    /** Lines added; 0 for a binary file. */
+    readonly additions: number;
+    /** Whether the file is binary. */
+    readonly binary: boolean;
+    /** Lines removed; 0 for a binary file. */
+    readonly deletions: number;
+    /** Where a renamed or copied file was. */
+    readonly old_path?: string;
+    /** Who owns the path, from the owners file at the base commit; empty when no line names an owner. */
+    readonly owners: readonly string[];
+    /** The path. */
+    readonly path: string;
+    /** A added, M modified, D deleted, R renamed, C copied, T type changed. */
+    readonly status: string;
+  };
+  /** Who owns what a pull request changes, and whether the answer can be relied on. */
+  readonly GitPullOwners: {
+    /** The distinct owners of the changed files, sorted. */
+    readonly all: readonly string[];
+    /** False when the list of files was cut or the owners file could not be read; owner approval is then never judged met. */
+    readonly complete: boolean;
+    /** The path of the owners file, the same for every repository. */
+    readonly file: string;
+    /** Whether the base commit has an owners file. */
+    readonly present: boolean;
+    /** What is wrong with the owners file, in plain words. */
+    readonly problems: readonly {
+      /** The line of the file; 0 is the whole file. */
+      readonly line: number;
+      /** What is wrong. */
+      readonly message: string;
+    }[];
+    /** Why the answer is not complete. */
+    readonly reason?: string;
+  };
   /** A page of pull requests. */
   readonly GitPullPage: {
     /** The items of the page. */
@@ -4258,6 +4323,61 @@ export interface Operations {
     readonly body: Record<string, never>;
     readonly result: Schemas["GitPull"];
   };
+  /** Compare two revisions of a pull request */
+  readonly gitComparePullRevisions: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: {
+      /** The number of the earlier revision. The one before the latest when left out. */
+      readonly from?: string;
+      /** The number of the later revision. The latest when left out. */
+      readonly to?: string;
+      /** A file whose patch is wanted. */
+      readonly path?: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitCompare"];
+  };
+  /** Read the patch of one file of a pull request */
+  readonly gitGetPullDiff: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: {
+      /** The file whose patch is wanted. */
+      readonly path: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitPatch"];
+  };
+  /** List what a pull request changes */
+  readonly gitGetPullFiles: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitPullChanges"];
+  };
   /** Reopen a pull request */
   readonly gitReopenPullRequest: {
     readonly path: {
@@ -6995,6 +7115,39 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitComparePullRevisions: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/compare",
+    pathParams: ["organization", "repository", "number"],
+    queryParams: ["from", "to", "path"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitGetPullDiff: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/diff",
+    pathParams: ["organization", "repository", "number"],
+    queryParams: ["path"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitGetPullFiles: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/files",
+    pathParams: ["organization", "repository", "number"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
     timeoutMs: 15000,
   },
   gitReopenPullRequest: {

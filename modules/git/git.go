@@ -211,13 +211,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		api.HandleOrg(r, "gitGetBlob", h.getBlob),
 		api.HandleOrg(r, "gitCompare", h.compare),
 		api.HandleOrg(r, "gitGetBlame", h.blame),
-		api.HandleOrg(r, "gitListPullRequests", h.listPulls),
-		api.HandleOrg(r, "gitOpenPullRequest", h.openPull),
-		api.HandleOrg(r, "gitGetPullRequest", h.getPull),
-		api.HandleOrg(r, "gitUpdatePullRequest", h.updatePull),
-		api.HandleOrg(r, "gitClosePullRequest", h.closePull),
-		api.HandleOrg(r, "gitReopenPullRequest", h.reopenPull),
-		api.HandleOrg(r, "gitListPullRevisions", h.listPullRevisions),
+		h.bindPulls(r),
 		api.HandleOrg(r, "gitListRepositories", h.listRepositories),
 		api.HandleOrg(r, "gitCreateRepository", h.createRepository),
 		api.HandleOrg(r, "gitGetRepository", h.getRepository),
@@ -231,6 +225,22 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		api.HandleOrg(r, "gitListServers", h.listServers),
 		api.HandleOrg(r, "gitRegisterServer", h.registerServer),
 		kit.Transport("/{org}/{name}", []string{"info/refs", "git-upload-pack", "git-receive-pack"}, h.ValidName, h.decideTransport, h.recordTransport),
+	)
+}
+
+// bindPulls binds the operations about pull requests.
+func (h *Hosting) bindPulls(r *api.Registry) error {
+	return errors.Join(
+		api.HandleOrg(r, "gitListPullRequests", h.listPulls),
+		api.HandleOrg(r, "gitOpenPullRequest", h.openPull),
+		api.HandleOrg(r, "gitGetPullRequest", h.getPull),
+		api.HandleOrg(r, "gitUpdatePullRequest", h.updatePull),
+		api.HandleOrg(r, "gitClosePullRequest", h.closePull),
+		api.HandleOrg(r, "gitReopenPullRequest", h.reopenPull),
+		api.HandleOrg(r, "gitListPullRevisions", h.listPullRevisions),
+		api.HandleOrg(r, "gitGetPullFiles", h.pullFiles),
+		api.HandleOrg(r, "gitGetPullDiff", h.pullDiff),
+		api.HandleOrg(r, "gitComparePullRevisions", h.comparePullRevisions),
 	)
 }
 
