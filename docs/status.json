@@ -55,7 +55,7 @@
       "name": "Web application",
       "page": "concepts/web-app.md",
       "status": "built",
-      "sentence": "The frame, the generated client, a home page for each signed-in person, the lists of repositories and pipelines, the pages for SSH and deploy keys, in-product lessons, and the pages that show the server's state and contract; the pages of one repository, pipeline, run or Project show sample data in development builds only.",
+      "sentence": "The frame, the generated client, a home page for each signed-in person, the lists of repositories and pipelines, the pages for Stations, SSH keys and deploy keys, in-product lessons, and the pages that show the server's state and contract; the pages of one repository, pipeline, run or Project show sample data in development builds only.",
       "provides": "The frame, the generated client, the home page, the repository and pipeline lists, key pages, lessons, and design rules the build enforces; detail pages wait for server operations."
     },
     {
@@ -124,7 +124,7 @@
       "name": "Stations",
       "page": "concepts/next/stations.md",
       "status": "building",
-      "sentence": "The program on the customer's side, which connects outbound only: it joins with a code, claims work, runs a Flight's steps in a container or a Kubernetes pod, pushes mirrors, and ships as an image with a Helm chart; a page to connect and watch Stations is not built.",
+      "sentence": "The program on the customer's side, which connects outbound only: it joins with a code, claims work, runs a Flight's steps in a container or a Kubernetes pod, pushes mirrors, and ships as an image with a Helm chart; a page in the web application connects and revokes Stations.",
       "provides": "Join with a code, signed requests, leases with fencing, running a Flight's steps in a container or a Kubernetes pod, mirror pushes, an image and a Helm chart."
     },
     {
@@ -226,7 +226,7 @@
     {
       "area": "1. Pipelines end to end",
       "scope": "A Station connected through a Stations page in the web app, a Flight started by a push, step logs a person can read while a step runs, and artifacts. Then Launchway builds itself with its own pipeline.",
-      "state": "A push to a hosted repository starts a Flight of the pipelines whose file lists a push. A Station reads the pipeline file at that commit, plans the Flight, runs each step in a container or a Kubernetes pod, resolves the step's secrets on the Station, hides them in the output and reports how each step ended. An administrator grants a secret to a pipeline, and it is given only on the default branch or on the refs the pipeline names. The Station ships as an image with a Helm chart. Not built: the Stations page of the web app, step logs a person can read, artifacts, and Launchway building itself. See [Pipelines](concepts/next/pipelines.md), [Stations](concepts/next/stations.md) and [Pipeline execution](architecture/pipelines/execution.md).",
+      "state": "A push to a hosted repository starts a Flight of the pipelines whose file lists a push. A Station reads the pipeline file at that commit, plans the Flight, runs each step in a container or a Kubernetes pod, resolves the step's secrets on the Station, hides them in the output and reports how each step ended. An administrator grants a secret to a pipeline, and it is given only on the default branch or on the refs the pipeline names. The Station ships as an image with a Helm chart, and the Stations page of the web app lists pools and Stations, revokes a Station and issues a join code with the commands that use it. Not built: step logs a person can read, artifacts, and Launchway building itself. See [Pipelines](concepts/next/pipelines.md), [Stations](concepts/next/stations.md) and [Pipeline execution](architecture/pipelines/execution.md).",
       "status": "building"
     },
     {
@@ -290,6 +290,10 @@
     }
   ],
   "changes": [
+    {
+      "date": "2026-12-20",
+      "text": "The web application has a Stations page: an administrator sees each pool and its Stations, revokes a Station, and issues a join code that is shown once beside the commands that use it."
+    },
     {
       "date": "2026-12-20",
       "text": "A push to a hosted repository starts a Flight of the pipelines whose file lists a push, and a Station reads the file at that commit, runs each step in a container or a Kubernetes pod and reports how each step ended."
