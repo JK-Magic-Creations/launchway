@@ -4,7 +4,6 @@ package plan
 import (
 	"crypto/sha256"
 	"errors"
-	"maps"
 	"slices"
 
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
@@ -67,7 +66,7 @@ func Manual(d *definition.Definition) (Plan, error) {
 		p.Roots = append(p.Roots, checkoutName)
 	}
 	for _, s := range d.Steps {
-		step := cloneStep(s)
+		step := s.Clone()
 		p.Nodes = append(p.Nodes, Node{Name: step.Name, Step: &step})
 		if len(step.Needs) == 0 {
 			// Checkout runs first. Joining it only to the authored roots leaves every
@@ -83,19 +82,4 @@ func Manual(d *definition.Definition) (Plan, error) {
 		}
 	}
 	return p, nil
-}
-
-func cloneStep(s definition.Step) definition.Step {
-	s.Needs = slices.Clone(s.Needs)
-	if s.When != nil {
-		when := *s.When
-		s.When = &when
-	}
-	s.Env = maps.Clone(s.Env)
-	s.Secrets = maps.Clone(s.Secrets)
-	s.Artifacts = slices.Clone(s.Artifacts)
-	for i := range s.Artifacts {
-		s.Artifacts[i].Paths = slices.Clone(s.Artifacts[i].Paths)
-	}
-	return s
 }

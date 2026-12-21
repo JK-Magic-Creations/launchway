@@ -91,12 +91,16 @@ func TestTheListFormGivesLinesAndColumns(t *testing.T) {
 }
 
 func TestACloneSharesNothingWithTheStep(t *testing.T) {
-	r := parseText(string(readFixture(t, "testdata/valid/kinds.yaml")))
-	if r.Definition == nil {
-		t.Fatal(r.Problems)
+	d := openValid(t, string(readFixture(t, "testdata/held/kinds.yaml")))
+	text := func(s Step) string {
+		out, err := marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
 	}
-	for _, s := range r.Definition.Steps {
-		before := string(mustJSON(t, s))
+	for _, s := range d.Steps {
+		before := text(s)
 		c := s.Clone()
 		c.Needs = append(c.Needs[:0], "x")
 		for k := range c.Body {
@@ -105,7 +109,7 @@ func TestACloneSharesNothingWithTheStep(t *testing.T) {
 		for i := range c.Cache {
 			c.Cache[i].Paths = append(c.Cache[i].Paths, "x")
 		}
-		if got := string(mustJSON(t, s)); got != before {
+		if got := text(s); got != before {
 			t.Errorf("changing the clone of %s changed the step:\n%s\n%s", s.Name, before, got)
 		}
 	}

@@ -10,7 +10,7 @@ import (
 // kinds are held by the golden files of the refused fixtures.
 func refuses(t *testing.T, src string, code Code, path, msg string) {
 	t.Helper()
-	r := parseText(src)
+	r := openText(src)
 	if !slices.ContainsFunc(r.Problems, func(p Problem) bool {
 		return p.Severity == SeverityError && p.Code == code && p.Path == path && strings.Contains(p.Message+" "+p.Suggestion, msg)
 	}) {
@@ -105,7 +105,7 @@ func TestASyncResourceOfAnUncommonKindNeedsItsGroup(t *testing.T) {
 	src := withKinds(strings.Replace(deployStep, "      write_back:", "      sync: { resources: [{ kind: Widget, name: w }] }\n      write_back:", 1))
 	refuses(t, src, CodeRequired, "steps.d.argocd.sync.resources[0].group", "needs its API group")
 	ok := withKinds(strings.Replace(deployStep, "      write_back:", "      sync: { resources: [{ kind: Widget, name: w, group: example.dev }] }\n      write_back:", 1))
-	if r := parseText(ok); r.Definition == nil {
+	if r := openText(ok); r.Definition == nil {
 		t.Fatalf("got %v", r.Problems)
 	}
 }
@@ -155,7 +155,7 @@ func TestKindStepsAreNormalized(t *testing.T) {
     message: Ship it?
     approvers: { groups: [owners], users: [alice, bob], count: 2 }
 `)
-	r := parseText(src)
+	r := openText(src)
 	if r.Definition == nil || len(r.Problems) != 0 {
 		t.Fatalf("got %v", r.Problems)
 	}

@@ -174,16 +174,17 @@ func TestTheKeyTablesAreTheKeysTheParserReads(t *testing.T) {
 	for _, o := range theGrammar().objects() {
 		for _, k := range o.keys {
 			t.Run(o.id+"."+k.name, func(t *testing.T) {
-				if k.later != "" {
+				switch {
+				case k.later != "":
 					checkRefused(t, o.id, k)
-				} else {
-					checkRead(t, o.id, k)
+				case !o.ahead:
+					checkRead(t, parseText, o.id, k)
 				}
 			})
 		}
 		t.Run(o.id+" unknown key", func(t *testing.T) {
 			src := place(o.id, "zzzzzz", "1")
-			r := parseText(src)
+			r := openText(src)
 			path := keyPath(o.id, "zzzzzz")
 			if !slices.ContainsFunc(r.Problems, func(p Problem) bool { return p.Code == CodeUnknownKey && p.Path == path }) {
 				t.Fatalf("got:\n%s", r.Problems.Format([]byte(src)))
@@ -192,31 +193,65 @@ func TestTheKeyTablesAreTheKeysTheParserReads(t *testing.T) {
 	}
 }
 
+// What is written ahead of what runs it is read all the same: its examples are accepted once the refusal is lifted.
+func TestTheKeysWrittenAheadAreChecked(t *testing.T) {
+	for _, o := range openGrammar().objects() {
+		for _, k := range o.keys {
+			if k.later == "" {
+				t.Run(o.id+"."+k.name, func(t *testing.T) { checkRead(t, openText, o.id, k) })
+			}
+		}
+	}
+}
+
+// Every setting that nothing carries out yet refuses the file that writes it, at its own place.
+func TestASettingThatIsNotRunRefusesTheFile(t *testing.T) {
+	g := theGrammar()
+	for _, o := range g.running() {
+		for _, k := range o.keys {
+			if k.checked {
+				t.Run(o.id+"."+k.name, func(t *testing.T) { refusedAsNotYet(t, place(o.id, k.name, k.example)) })
+			}
+		}
+	}
+	for _, kind := range kindNames[1:] {
+		o, ok := openGrammar().stepObjectFor(kind)
+		if !ok {
+			t.Fatalf("no table of %s", kind)
+		}
+		t.Run(kind, func(t *testing.T) { refusedAsNotYet(t, placeKind(o.id, "description", "a step")) })
+	}
+}
+
 func checkRefused(t *testing.T, object string, k keySpec) {
 	t.Helper()
-	src := place(object, k.name, "1")
+	value := "1"
+	if k.checked {
+		value = k.example
+	}
+	src := place(object, k.name, value)
 	r := parseText(src)
 	path := keyPath(object, k.name)
-	if !slices.ContainsFunc(r.Problems, func(p Problem) bool { return p.Code == CodeNotYet && p.Path == path }) {
+	if r.Definition != nil || !slices.ContainsFunc(r.Problems, func(p Problem) bool { return p.Code == CodeNotYet && p.Path == path }) {
 		t.Fatalf("a key that is not supported yet was not refused as such:\n%s", r.Problems.Format([]byte(src)))
 	}
 }
 
-func checkRead(t *testing.T, object string, k keySpec) {
+func checkRead(t *testing.T, parse func(string) Result, object string, k keySpec) {
 	t.Helper()
 	if k.example == "" || k.shape == nil || k.doc == "" {
 		t.Fatalf("a supported key needs a doc, a shape and an example")
 	}
 	src := place(object, k.name, k.example)
-	if r := parseText(src); len(r.Problems) != 0 {
+	if r := parse(src); len(r.Problems) != 0 {
 		t.Fatalf("the example %q was not accepted:\n%s", k.example, r.Problems.Format([]byte(src)))
 	}
 	// a value that is right for no key is a problem at that key or below it: the key is read
 	src = place(object, k.name, "{ zzz: [ 1 ] }")
 	path := keyPath(object, k.name)
-	r := parseText(src)
+	r := parse(src)
 	if !slices.ContainsFunc(r.Problems, func(p Problem) bool {
-		return p.Severity == SeverityError && (p.Path == path || strings.HasPrefix(p.Path, path+".") || strings.HasPrefix(p.Path, path+"["))
+		return p.Severity == SeverityError && p.Code != CodeNotYet && (p.Path == path || strings.HasPrefix(p.Path, path+".") || strings.HasPrefix(p.Path, path+"["))
 	}) {
 		t.Fatalf("the parser does not read the key %s:\n%s", path, r.Problems.Format([]byte(src)))
 	}
@@ -253,7 +288,7 @@ func TestTheSchemaListsTheKeysOfTheParser(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys, later := Keys(), NotYetSupported()
-	for _, o := range theGrammar().objects() {
+	for _, o := range theGrammar().running() {
 		def, ok := doc.Defs[o.id]
 		if !ok {
 			t.Fatalf("no definition of %s in the schema", o.id)
@@ -318,6 +353,31 @@ func TestEveryProblemCodeIsListed(t *testing.T) {
 	for _, c := range []Code{CodeSyntax, CodeUnknownKey, CodeNeedsCycle, CodeLimitExceeded} {
 		if !seen[c] {
 			t.Errorf("%s is not listed", c)
+		}
+	}
+}
+
+// The schema offers only what a file may hold, and every part it points at is in it.
+func TestEveryReferenceOfTheSchemaResolves(t *testing.T) {
+	for name, g := range map[string]grammar{"run": theGrammar(), "written ahead": openGrammar()} {
+		out, err := schemaOf(g, Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Defs map[string]json.RawMessage `json:"$defs"`
+		}
+		if err := json.Unmarshal(out, &doc); err != nil {
+			t.Fatal(err)
+		}
+		for _, part := range strings.Split(string(out), `"$ref": "#/$defs/`)[1:] {
+			id, _, _ := strings.Cut(part, `"`)
+			if _, ok := doc.Defs[id]; !ok {
+				t.Errorf("%s: the schema points at %s and has no such part", name, id)
+			}
+		}
+		if _, deploy := doc.Defs["step_deploy"]; deploy != (name == "written ahead") {
+			t.Errorf("%s: the schema offers a kind of step that is not run, or lacks one", name)
 		}
 	}
 }

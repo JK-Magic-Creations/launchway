@@ -13,6 +13,11 @@ import (
 // it is recognized and refused ("not yet supported", with what to do today), or it is unknown. The same lists
 // make the error messages, the published JSON Schema and the reference page, so a key cannot be in one and
 // not in the others (PIPE-21); the tests hold them to the parser.
+//
+// Some refused keys are written ahead of what runs them: their values are read and checked, so that a mistake
+// in one is reported now, and the key is then refused all the same. A file is never accepted with a setting
+// that nothing carries out. The slice that makes the platform run such a key clears its refusal here and gives
+// the definitions that use it a version of their own (see SchemaVersion).
 
 const (
 	pipelineNamePattern = `^[a-z0-9][a-z0-9-]{0,62}$`
@@ -38,6 +43,8 @@ type keySpec struct {
 	// later is set for a key that is recognized and refused: it says what is not supported yet and, where there
 	// is one, what to do today.
 	later string
+	// checked is set for a refused key whose value is still read and checked.
+	checked bool
 	// shape is the key's value as a JSON Schema fragment.
 	shape func(Limits) map[string]any
 	// example is a YAML value that is valid for the key in its place, for the tests and the reference.
@@ -57,6 +64,10 @@ type object struct {
 	// title says what it is in a sentence: "a step".
 	title string
 	keys  []keySpec
+	// later is set for the table of a kind of step that is checked and refused: it says so.
+	later string
+	// ahead is true for a table that is reached only through refused keys.
+	ahead bool
 	// check judges what the keys of a body mean together once each is read: which of them go together. It reports
 	// false after saying why.
 	check func(p *parser, n *yaml.Node, at string, v map[string]any) bool
@@ -96,6 +107,17 @@ func (g grammar) objects() []object {
 		g.cache, g.cacheKey, g.cacheVersion, g.reports, g.reportsTests, g.reportsCoverage, g.reportsFailUnder, g.reportsHTML}, g.kinds...)
 }
 
+// running lists the mappings a file the platform accepts can hold.
+func (g grammar) running() []object {
+	var out []object
+	for _, o := range g.objects() {
+		if !o.ahead {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
 // theGrammar builds the grammar once.
 var theGrammar = sync.OnceValue(func() grammar { return buildGrammar() })
 
@@ -103,12 +125,38 @@ func buildGrammar() grammar {
 	return grammar{
 		top: topObject(), on: onObject(), push: pushObject(), pullRequest: pullRequestObject(), checkout: checkoutObject(),
 		defaults: defaultsObject(), step: stepObject(), when: whenObject(), secret: secretObject(), artifact: artifactObject(),
-		service: serviceObject(), ready: readyObject(), readyHTTP: readyHTTPObject(), workspace: workspaceObject(),
-		retry: retryObject(), resources: resourcesObject(), station: stationObject(),
-		cache: cacheObject(), cacheKey: cacheKeyObject(), cacheVersion: cacheVersionObject(), reports: reportsObject(), reportsTests: reportsTestsObject(),
-		reportsCoverage: reportsCoverageObject(), reportsFailUnder: reportsFailUnderObject(), reportsHTML: reportsHTMLObject(),
-		kinds: attachChecks(kindObjects()),
+		service: ahead(serviceObject()), ready: ahead(readyObject()), readyHTTP: ahead(readyHTTPObject()), workspace: ahead(workspaceObject()),
+		retry: ahead(retryObject()), resources: ahead(resourcesObject()), station: ahead(stationObject()),
+		cache: ahead(cacheObject()), cacheKey: ahead(cacheKeyObject()), cacheVersion: ahead(cacheVersionObject()), reports: ahead(reportsObject()),
+		reportsTests: ahead(reportsTestsObject()), reportsCoverage: ahead(reportsCoverageObject()), reportsFailUnder: ahead(reportsFailUnderObject()),
+		reportsHTML: ahead(reportsHTMLObject()), kinds: aheadKinds(attachChecks(kindObjects())),
 	}
+}
+
+func ahead(o object) object {
+	o.ahead = true
+	return o
+}
+
+// aheadKinds marks the tables of the kinds of step and of what their keys hold, and gives each kind its refusal.
+func aheadKinds(objs []object) []object {
+	refusals := map[string]string{
+		"step_approval": "approval steps are not supported yet",
+		"step_image":    "image build steps are not supported yet",
+		"step_deploy":   "delivery steps are not supported yet",
+		"step_verify":   "verification steps are not supported yet",
+		"step_rollback": "rollback steps are not supported yet",
+	}
+	for i := range objs {
+		objs[i].ahead, objs[i].later = true, refusals[objs[i].id]
+	}
+	return objs
+}
+
+// held makes a key that is read and checked and then refused with the sentence.
+func held(sentence string, k keySpec) keySpec {
+	k.later, k.checked = sentence, true
+	return k
 }
 
 // later makes the entries of keys that are recognized and refused with one sentence.
@@ -147,18 +195,22 @@ func topObject() object {
 						"propertyNames": map[string]any{"pattern": stepNamePattern}, "additionalProperties": stepShape(l)},
 					ref("step_list")(l)}}
 			}, example: "[{ name: build, image: \"registry.example/tool:1\", run: make }]"},
-		{name: "supersede", doc: "true: a new Flight started by a push or a pull request cancels the older Flights of the same ref that are still going. Without it a push does not and a pull request does.",
-			shape: func(Limits) map[string]any { return map[string]any{"type": "boolean"} }, example: "true"},
-		{name: "workspace", doc: "What travels between steps: exclude lists paths left out of the workspace that is carried from step to step.",
-			shape: ref("workspace"), example: "{ exclude: [node_modules] }"},
-		{name: "services", doc: "Service containers defined once by name (a database for the tests, say). A step names the ones it needs with services: [name].",
-			shape: func(l Limits) map[string]any {
-				return map[string]any{"type": "object", "maxProperties": l.Services,
-					"propertyNames":        map[string]any{"pattern": serviceNamePattern},
-					"additionalProperties": ref("service")(l)}
-			}, example: "{ db: { image: \"registry.example/postgres:17\" } }"},
-		{name: "station", doc: "Which Stations may run the pipeline: a pool, labels a Station must all have, or both.",
-			shape: ref("station"), example: "{ labels: [arm64] }"},
+		held("canceling older Flights of the same ref is not supported yet",
+			keySpec{name: "supersede", doc: "true: a new Flight started by a push or a pull request cancels the older Flights of the same ref that are still going. Without it a push does not and a pull request does.",
+				shape: func(Limits) map[string]any { return map[string]any{"type": "boolean"} }, example: "true"}),
+		held("choosing what travels between steps is not supported yet",
+			keySpec{name: "workspace", doc: "What travels between steps: exclude lists paths left out of the workspace that is carried from step to step.",
+				shape: ref("workspace"), example: "{ exclude: [node_modules] }"}),
+		held("service containers are not supported yet",
+			keySpec{name: "services", doc: "Service containers defined once by name (a database for the tests, say). A step names the ones it needs with services: [name].",
+				shape: func(l Limits) map[string]any {
+					return map[string]any{"type": "object", "maxProperties": l.Services,
+						"propertyNames":        map[string]any{"pattern": serviceNamePattern},
+						"additionalProperties": ref("service")(l)}
+				}, example: "{ db: { image: \"registry.example/postgres:17\" } }"}),
+		held("choosing the Stations that run the pipeline is not supported yet; every step runs on a Station of the Project's pools",
+			keySpec{name: "station", doc: "Which Stations may run the pipeline: a pool, labels a Station must all have, or both.",
+				shape: ref("station"), example: "{ labels: [arm64] }"}),
 	},
 		later("shared libraries are not supported yet; write the steps in this file", "libraries"),
 		later("named containers are not supported yet; write image: on each step, or set defaults.image", "containers"),
@@ -216,8 +268,10 @@ func defaultsObject() object {
 		{name: "image", doc: "The image of a step that names none.", shape: imageShape(), example: "registry.example/tool:1"},
 		{name: "env", doc: "Variables every step gets; a step's own value wins.", shape: envShape(), example: "{ TZ: UTC }"},
 		{name: "timeout", doc: "The timeout of a step that sets none.", shape: durationShape(), example: "30m"},
-		{name: "retry", doc: "The retry of a step that sets none, written as for a step.", shape: retryShape(), example: "2"},
-		{name: "cache", doc: "The caches of a step that sets none, written as for a step.", shape: cachesShape(), example: "[{ name: go, paths: [.cache/go], key: { files: [go.sum] } }]"},
+		held("retrying a step is not supported yet",
+			keySpec{name: "retry", doc: "The retry of a step that sets none, written as for a step.", shape: retryShape(), example: "2"}),
+		held("caches are not supported yet",
+			keySpec{name: "cache", doc: "The caches of a step that sets none, written as for a step.", shape: cachesShape(), example: "[{ name: go, paths: [.cache/go], key: { files: [go.sum] } }]"}),
 	}, later("named containers are not supported yet", "container"))}
 }
 
@@ -232,6 +286,8 @@ func stepObject() object {
 		later("repeating a step over lists is not supported yet", "for_each", "include", "exclude", "max_parallel", "fail_fast", "continue_for", "serial"),
 		later("changing the steps of a template, with change:, is not supported yet", "change"),
 		later("adding steps to a template, with add:, is not supported yet", "add"),
+		later("approval steps are not supported yet", "approvers", "message"),
+		later("delivery steps are not supported yet", "deployment"),
 		later("lookup steps are not supported yet", "reads"),
 	)}
 }
@@ -267,22 +323,29 @@ func supportedStepKeys() []keySpec {
 			shape: func(l Limits) map[string]any {
 				return map[string]any{"type": "array", "maxItems": l.Artifacts, "items": ref("artifact")(l)}
 			}, example: "[{ name: report, paths: [out/] }]"},
-		{name: "retry", doc: "Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried.",
-			shape: retryShape(), example: "{ times: 2, wait: 10s, on: [timeout] }"},
-		{name: "cache", doc: "Directories kept between Flights: restored before the commands and saved after them. At most 10.", shape: cachesShape(),
-			example: "[{ name: go, paths: [.cache/go], key: { files: [go.sum] } }]"},
-		{name: "reports", doc: "Files the step writes that the platform reads once it ends, passed or failed: tests, findings, sbom, coverage, html.",
-			shape: ref("reports"), example: "{ tests: reports/junit.xml }"},
-		{name: "on_failure", doc: "stop (default): a final failure fails the Flight. continue: the step ends failed (allowed) and the Flight's outcome ignores it.",
-			shape: func(Limits) map[string]any { return map[string]any{"enum": []any{"stop", "continue"}} }, example: "continue"},
-		{name: "resources", doc: "CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit).",
-			shape: ref("resources"), example: "{ cpu: 500m, memory: 1Gi }"},
-		{name: "services", doc: "The services this step starts, by the names under the top-level services. Absent: every service. []: none.",
-			shape: func(l Limits) map[string]any {
-				return map[string]any{"type": "array", "uniqueItems": true, "maxItems": l.Services, "items": stringShape(serviceNamePattern, 40)}
-			}, example: "[db]"},
-		{name: "station", doc: "Which Stations may run this step: a pool, labels a Station must all have, or both. The step then has a workspace of its own.",
-			shape: ref("station"), example: "{ pool: build, labels: [arm64] }"},
+		held("retrying a step is not supported yet",
+			keySpec{name: "retry", doc: "Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried.",
+				shape: retryShape(), example: "{ times: 2, wait: 10s, on: [timeout] }"}),
+		held("caches are not supported yet",
+			keySpec{name: "cache", doc: "Directories kept between Flights: restored before the commands and saved after them. At most 10.", shape: cachesShape(),
+				example: "[{ name: go, paths: [.cache/go], key: { files: [go.sum] } }]"}),
+		held("test, coverage and finding reports are not supported yet",
+			keySpec{name: "reports", doc: "Files the step writes that the platform reads once it ends, passed or failed: tests, findings, sbom, coverage, html.",
+				shape: ref("reports"), example: "{ tests: reports/junit.xml }"}),
+		held("letting a failed step pass is not supported yet",
+			keySpec{name: "on_failure", doc: "stop (default): a final failure fails the Flight. continue: the step ends failed (allowed) and the Flight's outcome ignores it.",
+				shape: func(Limits) map[string]any { return map[string]any{"enum": []any{"stop", "continue"}} }, example: "continue"}),
+		held("setting CPU and memory is not supported yet",
+			keySpec{name: "resources", doc: "CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit).",
+				shape: ref("resources"), example: "{ cpu: 500m, memory: 1Gi }"}),
+		held("service containers are not supported yet",
+			keySpec{name: "services", doc: "The services this step starts, by the names under the top-level services. Absent: every service. []: none.",
+				shape: func(l Limits) map[string]any {
+					return map[string]any{"type": "array", "uniqueItems": true, "maxItems": l.Services, "items": stringShape(serviceNamePattern, 40)}
+				}, example: "[db]"}),
+		held("choosing a Station for one step is not supported yet",
+			keySpec{name: "station", doc: "Which Stations may run this step: a pool, labels a Station must all have, or both. The step then has a workspace of its own.",
+				shape: ref("station"), example: "{ pool: build, labels: [arm64] }"}),
 	}
 }
 
@@ -336,8 +399,8 @@ func topForeign() []foreignHint {
 		{[]string{"jobs", "job", "tasks", "stage_list"}, "the work is written as steps: a list of steps, or a mapping of step names to what each runs", ""},
 		{[]string{"name"}, "the pipeline's name is written pipeline:", ""},
 		{[]string{"variables", "env", "environment", "vars"}, "variables for every step go under defaults, as defaults: { env: { TZ: UTC } }", ""},
-		{[]string{"runner"}, "the key is called station: station: { pool: build, labels: [arm64] }", "station"},
-		{[]string{"runs_on", "agent", "tags", "labels", "pool"}, "choosing where the pipeline runs is called station: station: { pool: build, labels: [arm64] }", "station"},
+		{[]string{"runner"}, "the key is called station, and choosing the Stations that run a pipeline is not supported yet", "station"},
+		{[]string{"runs_on", "agent", "tags", "labels", "pool"}, "choosing where the pipeline runs is called station, and it is not supported yet", "station"},
 		{[]string{"params", "parameters"}, "what a template or a pipeline takes is called inputs, and inputs are not supported yet", "inputs"},
 		{[]string{"skip", "extend", "replace", "stages"}, "the steps of a template are changed with change: (leave out, replace or tune a step) and added to with add:; templates are not supported yet", "change"},
 		{[]string{"trigger", "triggers", "when", "only", "branches"}, "what starts a Flight is written under on:, for example on: { push: { branches: [main] } }", ""},
@@ -358,9 +421,9 @@ func stepForeign() []foreignHint {
 		{[]string{"docker", "container_image", "base_image", "from"}, "the image a step runs in is written as image:", ""},
 		{[]string{"name", "id", "title", "label"}, "a step is named by its key under steps; write a sentence under description:", ""},
 		{[]string{"timeout_minutes", "timeout_seconds", "time_limit"}, "write timeout: with a unit, for example timeout: 10m", ""},
-		{[]string{"allow_failure", "continue_on_error", "ignore_failure"}, "letting a failed step pass is written on_failure: continue", ""},
-		{[]string{"runner"}, "the key is called station: station: { pool: build, labels: [arm64] }", "station"},
-		{[]string{"runs_on", "tags", "labels", "agent"}, "choosing a Station for one step is called station: station: { pool: build, labels: [arm64] }", "station"},
+		{[]string{"allow_failure", "continue_on_error", "ignore_failure"}, "letting a failed step pass is not supported yet", ""},
+		{[]string{"runner"}, "the key is called station, and choosing a Station for one step is not supported yet", "station"},
+		{[]string{"runs_on", "tags", "labels", "agent"}, "choosing a Station for one step is called station, and it is not supported yet", "station"},
 		{[]string{"params", "parameters"}, "what a template takes is called inputs, and inputs are not supported yet", "inputs"},
 		{[]string{"fetch"}, "files that a later step needs are handed over with outputs: { dist: { type: directory, path: dist } }, which is not supported yet; artifacts: keeps files for people to download", "outputs"},
 		{[]string{"skip", "extend", "replace", "stages"}, "the steps of a template are changed with change: and added to with add:; templates are not supported yet", "change"},
@@ -384,7 +447,7 @@ func smallForeign(objectID string) []foreignHint {
 		return []foreignHint{{[]string{"into", "branches_ignore", "ignore", "exclude"},
 			"to leave branches out, list the ones to start for; to leave files out, write paths_ignore", ""}}
 	case "defaults":
-		return []foreignHint{{[]string{"run", "script", "steps"}, "defaults holds only image, env, timeout and retry; commands are written on each step", ""}}
+		return []foreignHint{{[]string{"run", "script", "steps"}, "defaults holds only image, env and timeout; commands are written on each step", ""}}
 	case "checkout":
 		return []foreignHint{{[]string{"history", "fetch_depth", "shallow", "clone_depth"},
 			"the number of commits fetched is depth: 1 (the default) is shallow and 0 is the whole history", "depth"}}

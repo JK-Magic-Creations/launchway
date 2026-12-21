@@ -16,7 +16,11 @@ import (
 // of one Definition is the lowest that can read it (see Definition.Schema): it rises only when a definition
 // uses a key that an older reader would misread, so a definition written today stays readable as the format
 // grows. A reader that meets a higher version refuses the definition and leaves it alone (PIPE-14).
-const SchemaVersion = 2
+const SchemaVersion = 1
+
+// heldSchema is the version of a definition that holds a setting written ahead of what runs it. Parse gives no
+// such definition, and Decode refuses one, so that nothing runs a definition while leaving a setting of it out.
+const heldSchema = 2
 
 // ErrNewerSchema is returned by Decode for a definition that needs a newer reader than this package.
 var ErrNewerSchema = errors.New("the definition needs a newer version of the format than this reader knows")
@@ -242,13 +246,16 @@ func marshal(v any) ([]byte, error) {
 // Decode reads the JSON form back. It refuses an unknown field and a definition that needs a newer reader
 // (ErrNewerSchema): a reader must not run what it does not understand. It trusts the rest: the text it reads
 // was written by JSON after a check, and Decode does not check it again.
-func Decode(data []byte) (*Definition, error) {
+func Decode(data []byte) (*Definition, error) { return decode(data, SchemaVersion) }
+
+// decode reads a definition of at most the version newest.
+func decode(data []byte, newest int) (*Definition, error) {
 	version, err := schemaMember(data)
 	if err != nil {
 		return nil, fmt.Errorf("reading the definition: %w", err)
 	}
-	if version > SchemaVersion {
-		return nil, fmt.Errorf("%w: it needs version %d and this reader knows %d", ErrNewerSchema, version, SchemaVersion)
+	if version > newest {
+		return nil, fmt.Errorf("%w: it needs version %d and this reader knows %d", ErrNewerSchema, version, newest)
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
@@ -305,22 +312,22 @@ func schemaMember(data []byte) (int, error) {
 	return version, nil
 }
 
-// schemaRequired is the lowest version of the format that can read the definition. Every key of version 1 is
-// in the format from the start; the keys of version 2 (services, resources, retry, on_failure, station,
-// supersede, workspace) raise it for the definitions that use them and no others.
+// schemaRequired is the lowest version of the format that can read the definition. A setting that is not run yet
+// (services, resources, retry, on_failure, station, supersede, workspace, cache, reports, a kind of step) raises
+// it for the definitions that hold it and no others.
 func schemaRequired(d *Definition) int {
 	if d.Supersede != nil || d.Workspace != nil || d.Station != nil {
-		return 2
+		return heldSchema
 	}
 	for _, s := range d.Steps {
 		if s.Resources != nil || s.Retry != nil || s.OnFailure != "" || s.Station != nil || len(s.Services) > 0 || len(s.Cache) > 0 || s.Reports != nil {
-			return 2
+			return heldSchema
 		}
 		if s.Kind != "" {
-			return 2
+			return heldSchema
 		}
 	}
-	return 1
+	return SchemaVersion
 }
 
 // size estimates the bytes of text the definition holds, for the limit on its growth.

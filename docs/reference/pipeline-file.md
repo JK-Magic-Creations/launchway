@@ -37,11 +37,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `on` | mapping | manual start only | What starts a Flight. Absent means manual start only. |
 | `checkout` | `false` or mapping | shallow clone of the Flight's commit | false, or the options of the clone step. The clone is shallow unless depth says otherwise. |
 | `defaults` | mapping | none | What every step takes unless it sets its own: image, env and timeout. |
-| `steps` | list of steps, or mapping of step name to step | required, at least one | The steps: a list that runs top to bottom, with `- parallel:` blocks, or a mapping where steps without `needs` start together. See Steps as a list. |
-| `supersede` | `true` or `false` | a push does not supersede, a pull request does | true: a new Flight started by a push or a pull request cancels the older Flights of the same ref that are still going. Without it a push does not and a pull request does. |
-| `workspace` | mapping | none | What travels between steps: exclude lists paths left out of the workspace that is carried from step to step. |
-| `services` | mapping of service name to service | none | Service containers defined once by name (a database for the tests, say). A step names the ones it needs with services: [name]. |
-| `station` | mapping | any Station of the Project's pools | Which Stations may run the pipeline: a pool, labels a Station must all have, or both. |
+| `steps` | list of steps, or mapping of step name to step | required, at least one | The steps: a list that runs top to bottom, with `- parallel:` blocks, or a mapping where steps without `needs` start together. See [steps as a list](#steps-as-a-list). |
 
 ### `on`
 
@@ -83,14 +79,12 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `image` | image reference | `defaults.image`; required if that is not set | The image of a step that names none. |
 | `env` | mapping of name to text | none | Variables every step gets; a step's own value wins. |
 | `timeout` | duration | `defaults.timeout`, then 1 hour | The timeout of a step that sets none. |
-| `retry` | whole number or mapping | none | The retry of a step that sets none, written as for a step. |
-| `cache` | list of caches | none | The caches of a step that sets none, written as for a step. |
 
 ### A step (`steps.<name>`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
-| `kind` | `step`, `approval`, `image`, `deploy`, `verify` or `rollback` | `step` | What the step is. See Kinds of step. |
+| `kind` | `step` | `step` | What the step is: a script step. The other kinds are [written ahead and refused](#checked-ahead-and-refused). |
 | `description` | one line of text | none | One line saying what the step is for. |
 | `image` | image reference | `defaults.image`; required if that is not set | The image the commands run in: a registry address with a tag or a digest. Defaults to defaults.image. |
 | `run` | text | required | The commands, run with sh -e. Nothing is ever placed into this text. |
@@ -100,13 +94,73 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `env` | mapping of name to text | none | Variables of the step. Names starting LAUNCHWAY_ are reserved. |
 | `secrets` | mapping of name to secret reference | none | Variable name to a reference (store, key, field) resolved on the Station. Never a value. |
 | `artifacts` | list of artifacts | none | Files to keep from the workspace, by name. |
-| `cache` | list of caches | `defaults.cache`, then none | Directories kept between Flights: restored before the commands and saved after them. At most 10. |
-| `reports` | mapping | none | Files the step writes that the platform reads once it ends, passed or failed: tests, findings, sbom, coverage, html. |
-| `retry` | whole number or mapping | `defaults.retry`, then none | Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried. |
-| `on_failure` | `stop` or `continue` | `stop` | stop (default): a final failure fails the Flight. continue: the step ends failed (allowed) and the Flight's outcome ignores it. |
-| `resources` | mapping | the Station's defaults | CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit). |
-| `services` | list of service names | every service of the pipeline | The services this step starts, by the names under the top-level services. Absent: every service. []: none. |
-| `station` | mapping | the pipeline's | Which Stations may run this step: a pool, labels a Station must all have, or both. The step then has a workspace of its own. |
+
+### `when`
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `if` | CEL expression | required | A CEL expression over flight.* that must be true for the step to run. |
+
+### A secret reference (`secrets.<NAME>`)
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `store` | text | required | The secret store configured on the Station. |
+| `key` | text | required | The secret's name in the store. |
+| `field` | text | none | A field of the secret, when it holds several. |
+
+### An artifact (`artifacts[]`)
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | text | required | The name later steps and people fetch the files by. Unique in the step. |
+| `paths` | text or list of patterns | required | Files and directories of the workspace, relative to its root. At least one. |
+
+## Steps as a list
+
+`steps` is a list that runs top to bottom: each step waits for the step above it. Write `- parallel:` with a list of at least two steps to run them together; the step after the block waits for all of them. A step in a list carries its name in `name`. `needs` stays available and means wait only for these steps: it may name any step above, and a step below or in the same block is refused. A block cannot hold another block. Step names are unique across the whole file, blocks included.
+
+The order is the same graph `needs` writes, with the same rule: a step runs when every step it waits for succeeded. A step that failed, or that was skipped because its condition was false, leaves the steps that wait for it skipped, so in a list everything below it is skipped unless it says `needs` for something else.
+
+The older form, a mapping of step names to steps, is still read: steps without `needs` start together. Both forms give the same normalized definition.
+
+```yaml
+steps:
+  - name: build
+    image: registry.example/go:1
+    run: make build
+  - parallel:
+      - name: lint
+        image: registry.example/go:1
+        run: make lint
+      - name: test
+        image: registry.example/go:1
+        run: make test
+  - name: package
+    image: registry.example/go:1
+    run: make package
+```
+
+## Checked ahead and refused
+
+The keys and kinds of step below are written into the parser ahead of the parts of the platform that will run them. **A file that uses one is refused** with `not_yet_supported`, so no setting is ever accepted and then left out. Their values are checked at the same time, so a mistake in one is reported with the refusal. The tables give the shape that is checked. It becomes the file format for a key when the platform runs that key.
+
+| Where | Key or kind | Value | Meaning |
+|---|---|---|---|
+| top level | `supersede` | `true` or `false` | true: a new Flight started by a push or a pull request cancels the older Flights of the same ref that are still going. Without it a push does not and a pull request does. |
+| top level | `workspace` | mapping | What travels between steps: exclude lists paths left out of the workspace that is carried from step to step. |
+| top level | `services` | mapping of service name to service | Service containers defined once by name (a database for the tests, say). A step names the ones it needs with services: [name]. |
+| top level | `station` | mapping | Which Stations may run the pipeline: a pool, labels a Station must all have, or both. |
+| `defaults` | `retry` | whole number or mapping | The retry of a step that sets none, written as for a step. |
+| `defaults` | `cache` | list of caches | The caches of a step that sets none, written as for a step. |
+| step | `cache` | list of caches | Directories kept between Flights: restored before the commands and saved after them. At most 10. |
+| step | `reports` | mapping | Files the step writes that the platform reads once it ends, passed or failed: tests, findings, sbom, coverage, html. |
+| step | `retry` | whole number or mapping | Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried. |
+| step | `on_failure` | `stop` or `continue` | stop (default): a final failure fails the Flight. continue: the step ends failed (allowed) and the Flight's outcome ignores it. |
+| step | `resources` | mapping | CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit). |
+| step | `services` | list of service names | The services this step starts, by the names under the top-level services. Absent: every service. []: none. |
+| step | `station` | mapping | Which Stations may run this step: a pool, labels a Station must all have, or both. The step then has a workspace of its own. |
+| step | `kind` | `approval`, `image`, `deploy`, `verify` or `rollback` | A step that does something other than run commands. |
 
 ### `workspace`
 
@@ -241,55 +295,11 @@ A key needs `files` or `text`.
 | `path` | directory | required | The directory the tool wrote its report to, below the workspace. |
 | `index` | file | `index.html` | The page the report opens at, relative to path. |
 
-### `when`
+### Kinds of step
 
-| Key | Value | Default | Meaning |
-|---|---|---|---|
-| `if` | CEL expression | required | A CEL expression over flight.* that must be true for the step to run. |
+A step is a script step unless `kind` says otherwise. The kinds are `approval`, `image`, `deploy`, `verify` and `rollback`. A kind has its own closed list of keys. The body of a kind is validated when the file is read. Nothing runs a kind other than a script yet, so the file is refused; the normalized form keeps the body as a tree of values (`body`) for the stages that will run it.
 
-### A secret reference (`secrets.<NAME>`)
-
-| Key | Value | Default | Meaning |
-|---|---|---|---|
-| `store` | text | required | The secret store configured on the Station. |
-| `key` | text | required | The secret's name in the store. |
-| `field` | text | none | A field of the secret, when it holds several. |
-
-### An artifact (`artifacts[]`)
-
-| Key | Value | Default | Meaning |
-|---|---|---|---|
-| `name` | text | required | The name later steps and people fetch the files by. Unique in the step. |
-| `paths` | text or list of patterns | required | Files and directories of the workspace, relative to its root. At least one. |
-
-## Steps as a list
-
-`steps` is a list that runs top to bottom: each step waits for the step above it. Write `- parallel:` with a list of at least two steps to run them together; the step after the block waits for all of them. A step in a list carries its name in `name`. `needs` stays available and means wait only for these steps: it may name any step above, and a step below or in the same block is refused. A block cannot hold another block. Step names are unique across the whole file, blocks included.
-
-The older form, a mapping of step names to steps, is still read: steps without `needs` start together. Both forms give the same normalized definition.
-
-```yaml
-steps:
-  - name: build
-    image: registry.example/go:1
-    run: make build
-  - parallel:
-      - name: lint
-        image: registry.example/go:1
-        run: make lint
-      - name: test
-        image: registry.example/go:1
-        run: make test
-  - name: package
-    image: registry.example/go:1
-    run: make package
-```
-
-## Kinds of step
-
-A step is a script step unless `kind` says otherwise. The kinds are `approval`, `image`, `deploy`, `verify` and `rollback`. A kind has its own closed list of keys. The body of a kind is validated when the file is read and kept as a tree of values in the normalized definition (`body`); the stages that run the kinds read it from there.
-
-### An approval step (`step_approval`)
+#### An approval step (`step_approval`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
@@ -302,7 +312,7 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 | `approvers` | mapping (approvers) | none | Who may decide and how many distinct people must approve. Default: anyone with the operator role, one approval. |
 | `deployment` | text | none | A deploy step this approval guards. The approval must need it. |
 
-### Approvers (`approvers`)
+#### Approvers (`approvers`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
@@ -310,7 +320,7 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 | `users` | text or list | none | Users. Any of them may decide. |
 | `count` | whole number | `1` | How many distinct people must approve, 1 to 5. With users only, not more than the users listed. |
 
-### A rollback step (`step_rollback`)
+#### A rollback step (`step_rollback`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
@@ -321,7 +331,7 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 | `deployment` | text | required | The deploy step it rolls back. The step must need it. |
 | `abort_first` | `true` or `false` | `false` | Abort the deployment's rollout first, then revert. Needs a rollout on the deploy step. |
 
-### An image step (`step_image`)
+#### An image step (`step_image`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
@@ -346,7 +356,7 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 | `sign` | `true` or `false` or mapping (image_sign) | none | true signs with the Station's own key; a mapping signs with a key from a secret store. |
 | `scan` | `true` or `false` or mapping (image_scan) | none | true scans for known vulnerabilities and records them; a mapping sets the policy { mode, fail_on }. |
 
-### An image tag (`image_tag`)
+#### An image tag (`image_tag`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
@@ -354,35 +364,35 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 | `repository` | text | required | The repository in that registry, without the host, such as team/app. |
 | `tag` | text or mapping | required | The tag: text, or { run: short_sha } or { output: step.key }. |
 
-### An image cache (`image_cache`)
+#### An image cache (`image_cache`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
 | `registry` | text | required | A registry the Station's configuration names. |
 | `repository` | text | required | The cache repository, such as team/cache/app. |
 
-### An image build secret (`image_secret`)
+#### An image build secret (`image_secret`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
 | `id` | text | required | The ID the Dockerfile uses in RUN --mount=type=secret,id=. Unique in the step. |
 | `secret` | mapping (secret) | required | Where the value is kept: a secret reference. |
 
-### Image signing (`image_sign`)
+#### Image signing (`image_sign`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
 | `key` | mapping (secret) | required | A cosign private key in a secret store: a secret reference. |
 | `password` | mapping (secret) | none | The key's password, if it is encrypted: a secret reference. |
 
-### Image scanning (`image_scan`)
+#### Image scanning (`image_scan`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
 | `mode` | `report`, `enforce` | `report` | report records what is found; enforce fails the step, before anything is pushed, on a finding at fail_on or worse. Default report. |
 | `fail_on` | `critical`, `high`, `medium`, `low` | none | critical, high, medium or low. Required with mode: enforce. |
 
-### A deploy step (`step_deploy`)
+#### A deploy step (`step_deploy`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
@@ -399,7 +409,7 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 | `rollout` | mapping (rollout_ref) | none | An Argo Rollouts rollout to wait for as well. |
 | `on_cancel` | `leave`, `abort` | `leave` | leave (default), or abort: when the run is cancelled by hand while the deployment is open, abort the rollout. abort needs rollout. |
 
-### Argocd (`argocd`)
+#### Argocd (`argocd`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
@@ -408,7 +418,7 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 | `sync` | mapping (sync) | none | Whether and how to ask Argo CD to sync. |
 | `health` | `application`, `resources` | `application` | application (default): the application's sync and health decide. resources: only the resources under sync.resources decide. |
 
-### Write_back (`write_back`)
+#### Write_back (`write_back`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
@@ -416,7 +426,7 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 | `branch` | text | required | The branch to commit to. |
 | `changes` | list | required | The edits to make: at least 1, at most 50. |
 
-### A change (`change`)
+#### A change (`change`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
@@ -428,7 +438,7 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 | `set` | text | none | The scalar to change, as a YAML path such as image.tag. With value. |
 | `value` | text or mapping | none | Its new value. |
 
-### Sync (`sync`)
+#### Sync (`sync`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
@@ -439,7 +449,7 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 | `refresh` | `ask`, `never` | `ask` | ask (default): ask Argo CD to re-read the repository while waiting. never: wait for Argo CD to look by itself. |
 | `leftovers` | `report`, `warn` | `report` | With pruning off, what to do about objects an earlier render made: report (default) or warn. |
 
-### A sync resource (`sync_resource`)
+#### A sync resource (`sync_resource`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
@@ -448,7 +458,7 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 | `namespace` | text | none | The resource's namespace. |
 | `group` | text | none | The API group. Required for kinds other than the common ones. |
 
-### Rollout (`rollout_ref`)
+#### Rollout (`rollout_ref`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
@@ -458,7 +468,7 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 | `pauses` | `wait`, `promote`, `fail` | `wait` | What to do at an indefinite pause on the way to healthy: wait (default), promote or fail. Not with until: paused. |
 | `unverified` | `true` or `false` | `false` | Say that real traffic may reach the new version before a verify step proved it. Default false. |
 
-### A verify step (`step_verify`)
+#### A verify step (`step_verify`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
@@ -482,7 +492,7 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 | `logs` | list | none | The log queries to read, cluster and compare. At most 10. |
 | `decide` | `statistics` | `statistics` | statistics (default): the verdict is made by built-in statistics. |
 
-### A verify metric (`verify_metric`)
+#### A verify metric (`verify_metric`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
@@ -503,14 +513,14 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 | `step` | text | `30` | The resolution of the readings, 5s to 1h. Default 30s. |
 | `baseline` | `true` or `false` | `true` | false turns the comparison with earlier verifications off for this metric. Default true. |
 
-### Fail_fast (`verify_fail_fast`)
+#### Fail_fast (`verify_fail_fast`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
 | `max` | number | none | A reading above this fails the verification at once. |
 | `min` | number | none | A reading below this fails the verification at once. |
 
-### A verify check (`verify_check`)
+#### A verify check (`verify_check`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
@@ -528,14 +538,14 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 | `success` | number | `1` | The share of calls in an interval that must be healthy, above 0 and at most 1. Default 1. |
 | `server_name` | text | none | The name to verify in the TLS certificate, when the address is not that name. |
 
-### A JSON check (`verify_check_json`)
+#### A JSON check (`verify_check_json`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
 | `path` | text | required | A dotted path into the JSON answer. |
 | `equals` | text | required | The text the value there must equal. |
 
-### A verify log query (`verify_log`)
+#### A verify log query (`verify_log`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
@@ -574,7 +584,6 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | step | `split` | Splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: "tests/**/test_*.py" }, is not supported yet |
 | step | `uses` | Using a template or a custom step is not supported yet; write run: and image: here |
 | step | `with` | Using a template or a custom step is not supported yet |
-| step | `kind` | Only steps that run commands are supported yet; approvals, image builds and deliveries are not |
 | step | `for_each` | Repeating a step over lists is not supported yet |
 | step | `include` | Repeating a step over lists is not supported yet |
 | step | `exclude` | Repeating a step over lists is not supported yet |
@@ -603,6 +612,19 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | deploy step | `fleet` | Delivering to a fleet of hosts is not supported yet |
 | verify step | `model` | Explaining the verdict with a model is not supported yet |
 | verify check | `insecure_tls` | Skipping the certificate check is not supported: verification of certificates is never turned off |
+| top level | `station` | Choosing the Stations that run the pipeline is not supported yet; every step runs on a Station of the Project's pools |
+| top level | `supersede` | Canceling older Flights of the same ref is not supported yet |
+| top level | `workspace` | Choosing what travels between steps is not supported yet |
+| top level | `services` | Service containers are not supported yet |
+| `defaults` | `retry` | Retrying a step is not supported yet |
+| `defaults` | `cache` | Caches are not supported yet |
+| step | `retry` | Retrying a step is not supported yet |
+| step | `on_failure` | Letting a failed step pass is not supported yet |
+| step | `cache` | Caches are not supported yet |
+| step | `reports` | Test, coverage and finding reports are not supported yet |
+| step | `resources` | Setting CPU and memory is not supported yet |
+| step | `services` | Service containers are not supported yet |
+| step | `station` | Choosing a Station for one step is not supported yet |
 
 ## Keys written another way
 
@@ -612,8 +634,7 @@ A key the format does not have is refused as `unknown_key`, and the problem sugg
 |---|---|---|
 | `runner` | top level, step | `station` |
 | `params`, `parameters` | top level, step | `inputs` |
-| `skip`, `extend`, `replace`, `stages` | step | `change`, and `add` for new steps |
-| `skip`, `extend`, `replace`, `stages`, `resources` | top level | `change`, and `add` for new steps |
+| `skip`, `extend`, `replace`, `stages` | top level, step | `change`, and `add` for new steps |
 | `fetch` | step | `outputs` |
 | `shell`, `language` | step | `interpreter` |
 | `history`, `fetch_depth`, `shallow`, `clone_depth` | `checkout` | `depth` |
@@ -733,7 +754,7 @@ Source: the types of `modules/pipelines/definition/model.go`. The JSON form is t
 
 | Field | Meaning |
 |---|---|
-| `schema` | The lowest version of the format that can read the definition. `Decode` refuses a higher one than `SchemaVersion`, which is 2: a definition that uses services, resources, retry, on_failure, station, supersede or workspace has `schema` 2, any other 1. |
+| `schema` | The lowest version of the format that can read the definition. `Decode` refuses a higher one than `SchemaVersion`, which is 1. A definition that holds a setting [written ahead](#checked-ahead-and-refused) would need 2; the parser gives no such definition. |
 | `name` | The pipeline name. |
 | `on` | An object, always present. `push` and `pull_request` are members only when the file writes them. A `push` has `all_branches` (true when the file lists no branch and no tag: every branch, and no tag), `branches`, `tags`, `paths` and `paths_ignore`, each list present and empty when not written. A `pull_request` has `into`, `paths` and `paths_ignore`. |
 | `checkout` | `enabled`, `depth`, `sparse`, `submodules` (`off`, `on` or `recursive`), `large_files`. |
@@ -756,7 +777,7 @@ Source: `Schema` in `modules/pipelines/definition/schema.go`; the golden file is
 | Property | Value |
 |---|---|
 | Dialect | JSON Schema 2020-12 |
-| Properties | The supported keys of each mapping, with their value shape and description |
+| Properties | The supported keys of each mapping, with their value shape and description; `steps` is a mapping or a list, and `kind` is `step` |
 | Refused keys | Not properties, so an editor marks them; listed with their sentence under `x-not-yet-supported` |
 | Extra keys | `additionalProperties` is false on every mapping |
 | Limits | The schema follows the `Limits` it is given |

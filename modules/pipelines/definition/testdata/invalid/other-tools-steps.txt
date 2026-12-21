@@ -19,6 +19,6 @@
 .launchway/pipeline.yaml:9:5: steps.test.shell: "shell" is not a key of a step: the interpreter of the commands is chosen with interpreter: python3, which is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py (did you mean "interpreter"?)
   9 |     shell: python
     |     ^^^^^
-.launchway/pipeline.yaml:10:5: steps.test.allow_failure: "allow_failure" is not a key of a step: letting a failed step pass is written on_failure: continue
+.launchway/pipeline.yaml:10:5: steps.test.allow_failure: "allow_failure" is not a key of a step: letting a failed step pass is not supported yet
   10 |     allow_failure: true
      |     ^^^^^^^^^^^^^

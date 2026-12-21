@@ -105,7 +105,7 @@ func (p *parser) parseStep(k, v *yaml.Node, def defaultsRead) *stepRead {
 var kindsNotYet = map[string]string{
 	"input":    "steps that ask for typed answers are not supported yet",
 	"lookup":   "lookup steps are not supported yet",
-	"rollout":  "steps that promote or abort a rollout are not supported yet; write rollout: on the deploy step and until: paused",
+	"rollout":  "steps that promote or abort a rollout are not supported yet",
 	"ai":       "model steps are not supported yet",
 	"release":  "release steps are not supported yet",
 	"promote":  "promote steps are not supported yet",
@@ -138,6 +138,10 @@ func (p *parser) stepKind(v *yaml.Node, at string) (obj object, kind string, ok 
 		if !known {
 			p.fail(kn, join(at, "kind"), CodeValue, fmt.Sprintf("%q is not a kind of step", kn.Value), "the kinds are "+strings.Join(kindNames, ", "))
 			return g.step, "", false
+		}
+		if o.later != "" {
+			// the step is still read, so that its mistakes are reported with the refusal
+			p.fail(v.Content[i], join(at, "kind"), CodeNotYet, o.later, "only steps that run commands are run today")
 		}
 		return o, kn.Value, true
 	}

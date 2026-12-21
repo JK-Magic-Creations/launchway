@@ -62,7 +62,7 @@ func TestOperationalKeysAreChecked(t *testing.T) {
 		{"the old containers key", withTop("‹containers:\n  db: { image: "+okImage+", service: true }\n", ""), []want{{code: CodeNotYet, path: "containers", msg: "named containers"}}},
 	}
 	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) { expect(t, c.src, c.want...) })
+		t.Run(c.name, func(t *testing.T) { expectOpen(t, c.src, c.want...) })
 	}
 }
 
@@ -71,7 +71,7 @@ func TestTooManyServicesAreRefused(t *testing.T) {
 	for _, n := range []string{"a", "b", "c"} {
 		top += "  " + n + ": { image: " + okImage + " }\n"
 	}
-	r := Parse([]byte(withTop(top, "")), Options{File: DefaultPath, Limits: Limits{Services: 2}})
+	r := openParse([]byte(withTop(top, "")), Options{File: DefaultPath, Limits: Limits{Services: 2}})
 	if !slices.ContainsFunc(r.Problems, func(p Problem) bool { return p.Code == CodeLimitExceeded && p.Limit == "services" }) {
 		t.Fatalf("got %v", r.Problems)
 	}
@@ -101,7 +101,7 @@ services:
     retry: { times: 3, wait: 10s, on: [timeout, exit] }
     on_failure: stop
 `)
-	r := parseText(src)
+	r := openText(src)
 	if r.Definition == nil || len(r.Problems) != 0 {
 		t.Fatalf("got %v", r.Problems)
 	}
@@ -131,14 +131,14 @@ services:
 }
 
 func TestRetryZeroOverridesTheDefault(t *testing.T) {
-	r := parseText(withTop("defaults: { retry: 3 }\n", "    retry: 0\n"))
+	r := openText(withTop("defaults: { retry: 3 }\n", "    retry: 0\n"))
 	if r.Definition == nil || r.Definition.Steps[0].Retry == nil || r.Definition.Steps[0].Retry.Times != 0 {
 		t.Fatalf("got %+v %v", r.Definition, r.Problems)
 	}
 }
 
 func TestADefinitionWithoutTheNewKeysStaysSchemaOne(t *testing.T) {
-	r := parseText(withTop("", ""))
+	r := openText(withTop("", ""))
 	if r.Definition == nil || r.Definition.Schema != 1 {
 		t.Fatalf("got %+v %v", r.Definition, r.Problems)
 	}
@@ -158,7 +158,7 @@ func TestEachNewKeyAloneRaisesTheSchema(t *testing.T) {
 		"defaults retry": withTop("defaults: { retry: 1 }\n", ""),
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := parseText(src)
+			r := openText(src)
 			if r.Definition == nil || r.Definition.Schema != 2 {
 				t.Fatalf("got %+v %v", r.Definition, r.Problems)
 			}

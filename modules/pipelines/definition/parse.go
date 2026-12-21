@@ -72,7 +72,11 @@ func (r Result) Err() error {
 // planned.
 func Parse(data []byte, opt Options) Result {
 	p := newParser(opt)
-	def := p.run(data)
+	return p.result(p.run(data))
+}
+
+// result sorts the problems and gives the definition only when none is an error.
+func (p *parser) result(def *Definition) Result {
 	p.finish()
 	for _, pr := range p.problems {
 		if pr.Severity == SeverityError {
@@ -447,8 +451,8 @@ func describe(n *yaml.Node) string {
 func isNull(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.Tag == "!!null" }
 
 // object walks the keys of a mapping against its table: an unknown key and a key that is not supported yet are
-// refused, a repeated key is refused, and fn is called for each supported key once. It reports false when n is
-// not a mapping.
+// refused, a repeated key is refused, and fn is called once for each key that is read: the supported ones, and the
+// refused ones whose values are checked. It reports false when n is not a mapping.
 func (p *parser) object(n *yaml.Node, path string, obj object, fn func(name string, k, v *yaml.Node)) bool {
 	if n.Kind != yaml.MappingNode {
 		if n.Kind != yaml.AliasNode {
@@ -476,6 +480,9 @@ func (p *parser) object(n *yaml.Node, path string, obj object, fn func(name stri
 			p.unknownKey(k, kp, name, obj)
 		case spec.later != "":
 			p.fail(k, kp, CodeNotYet, spec.later, "remove it for now; the name is reserved for later")
+			if spec.checked {
+				fn(name, k, atKeyIfEmpty(v, k))
+			}
 		default:
 			fn(name, k, atKeyIfEmpty(v, k))
 		}

@@ -42,11 +42,13 @@ var (
 
 // commonKeys picks keys that every kind shares from the script step's table, and the kind key.
 func commonKeys(kind string, names ...string) []keySpec {
-	all := append(supportedStepKeys(), stepLaterlessExtras()...)
+	all := supportedStepKeys()
 	var out []keySpec
 	for _, n := range names {
 		for _, k := range all {
 			if k.name == n {
+				// a kind is refused as a whole, so its keys are not each refused again
+				k.later, k.checked = "", false
 				out = append(out, k)
 				break
 			}
@@ -56,20 +58,8 @@ func commonKeys(kind string, names ...string) []keySpec {
 }
 
 func kindKey(kind string) keySpec {
-	return keySpec{name: "kind", doc: "What the step is: step (the default, runs commands), approval, image, deploy, verify or rollback.",
+	return keySpec{name: "kind", doc: "What the step is: step (the default, runs commands), approval, image, deploy, verify or rollback. Only step is run yet.",
 		shape: func(Limits) map[string]any { return map[string]any{"const": kind} }, example: kind, def: "step"}
-}
-
-// stepLaterlessExtras are the keys of the script step that other kinds share and that are defined outside
-// supportedStepKeys.
-func stepLaterlessExtras() []keySpec {
-	var out []keySpec
-	for _, k := range stepObject().keys {
-		if k.later == "" && (k.name == "retry" || k.name == "on_failure") {
-			out = append(out, k)
-		}
-	}
-	return out
 }
 
 func kindObject(id, title, kind string, common []string, body []keySpec, refused ...[]keySpec) object {

@@ -40,7 +40,7 @@ func TestCachesAndReportsAreChecked(t *testing.T) {
 		{"html name twice", withTop("", "    reports:\n      html:\n        - { path: a/report }\n        - ‹{ path: b/report }\n"), []want{{code: CodeDuplicateKey, path: "steps.s.reports.html[1]", msg: "used twice"}}},
 	}
 	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) { expect(t, c.src, c.want...) })
+		t.Run(c.name, func(t *testing.T) { expectOpen(t, c.src, c.want...) })
 	}
 }
 
@@ -70,7 +70,7 @@ func TestCachesAndReportsAreNormalized(t *testing.T) {
     run: y
     reports: { tests: a.xml, coverage: { paths: [c], fail_under: { lines: 70, branches: 50.5 } } }
 `)
-	r := parseText(src)
+	r := openText(src)
 	if r.Definition == nil || len(r.Problems) != 0 {
 		t.Fatalf("got %v", r.Problems)
 	}

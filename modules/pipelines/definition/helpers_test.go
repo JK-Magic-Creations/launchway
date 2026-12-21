@@ -50,8 +50,13 @@ func parseText(src string) Result {
 // (from the markers) and a part of each message.
 func expect(t *testing.T, src string, wants ...want) Result {
 	t.Helper()
+	return expectBy(t, parseText, src, wants...)
+}
+
+func expectBy(t *testing.T, parse func(string) Result, src string, wants ...want) Result {
+	t.Helper()
 	clean, marks := stripMarkers(src)
-	r := parseText(clean)
+	r := parse(clean)
 	if len(r.Problems) != len(wants) {
 		t.Fatalf("got %d problems, want %d:\n%s", len(r.Problems), len(wants), r.Problems.Format([]byte(clean)))
 	}
