@@ -75,6 +75,11 @@ type GrowParams struct {
 	Kind string
 	// Holder is the record that will refer to the object once it is made an ordinary object.
 	Holder Holder
+	// Note, when set, is called in the transaction that makes the object, with the object's id and the token of its first lease, once the
+	// row is written: what it writes commits with the object or not at all, and an error it returns ends the making, as one of the
+	// part's own would, and is the error of CreateGrowing. A part of the kernel that must know of every object it asked for (the notes
+	// of the objects Stations write) uses it; it is not for a module.
+	Note func(ctx context.Context, tx tenancy.Tx, id uuid.UUID, lease int64) error
 }
 
 // Lease is what lets one writer append: the token every append names, and when it runs out unless the writer appends.
@@ -111,6 +116,9 @@ func growingOf(r blobdb.KernelBlobGrowing) Growing {
 // could not read them.
 func (s *Service) CreateGrowing(ctx context.Context, scope tenancy.Scope, p GrowParams) (Growing, Lease, error) {
 	sp := SessionParams{Kind: p.Kind, Holder: p.Holder}
+	if p.Note != nil {
+		sp.Note = func(ctx context.Context, tx tenancy.Tx, id uuid.UUID) error { return p.Note(ctx, tx, id, 1) }
+	}
 	from := s.now()
 	id, err := newID()
 	if err != nil {
@@ -202,6 +210,11 @@ func (s *Service) createGrowingIn(ctx context.Context, q *blobdb.Queries, tx ten
 	}
 	if err = q.InsertGrowing(ctx, row); err != nil {
 		return Lease{}, err
+	}
+	if p.Note != nil {
+		if err = p.Note(ctx, tx, id); err != nil {
+			return Lease{}, err
+		}
 	}
 	if err = s.holdBytes(ctx, q, scope, step, 1); err != nil {
 		return Lease{}, err

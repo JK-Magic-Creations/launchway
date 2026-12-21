@@ -4,6 +4,7 @@ package notesdbcalls
 
 import (
 	"context"
+	"slices"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
@@ -13,19 +14,24 @@ import (
 func Calls() call.Table[notesdb.Queries] {
 	return call.Table[notesdb.Queries]{
 		Names: []string{"AddNote", "AddTag", "CountRead", "DeleteNote", "EraseNotes", "EraseReads", "GetNote", "ListNotes", "ReadsOf", "RenameNote", "TagsOf"},
-		Calls: []call.Call[notesdb.Queries]{
-			{Name: "AddNote", Run: runAddNote},
-			{Name: "AddTag", Run: runAddTag},
-			{Name: "CountRead", Run: runCountRead},
-			{Name: "DeleteNote", Run: runDeleteNote},
-			{Name: "EraseNotes", Run: runEraseNotes},
-			{Name: "EraseReads", Run: runEraseReads},
-			{Name: "GetNote", Run: runGetNote},
-			{Name: "ListNotes", Run: runListNotes},
-			{Name: "ReadsOf", Run: runReadsOf},
-			{Name: "RenameNote", Run: runRenameNote},
-			{Name: "TagsOf", Run: runTagsOf},
-		},
+		Calls: slices.Concat(calls1()),
+	}
+}
+
+// calls1 lists queries 1 to 11 of the package, in the order of their names.
+func calls1() []call.Call[notesdb.Queries] {
+	return []call.Call[notesdb.Queries]{
+		{Name: "AddNote", Run: runAddNote},
+		{Name: "AddTag", Run: runAddTag},
+		{Name: "CountRead", Run: runCountRead},
+		{Name: "DeleteNote", Run: runDeleteNote},
+		{Name: "EraseNotes", Run: runEraseNotes},
+		{Name: "EraseReads", Run: runEraseReads},
+		{Name: "GetNote", Run: runGetNote},
+		{Name: "ListNotes", Run: runListNotes},
+		{Name: "ReadsOf", Run: runReadsOf},
+		{Name: "RenameNote", Run: runRenameNote},
+		{Name: "TagsOf", Run: runTagsOf},
 	}
 }
 

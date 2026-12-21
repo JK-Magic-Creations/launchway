@@ -474,10 +474,10 @@ func (q *Queries) RenewLease(ctx context.Context, arg RenewLeaseParams) (*time.T
 	return lease_expires_at, err
 }
 
-const sweepFinished = `-- name: SweepFinished :execrows
+const sweepFinished = `-- name: SweepFinished :many
 DELETE FROM kernel.station_items WHERE (org_id, id) IN (
     SELECT f.org_id, f.id FROM kernel.station_items f WHERE f.org_id = $1 AND f.finished_at < $2 ORDER BY f.finished_at LIMIT $3
-)
+) RETURNING id
 `
 
 type SweepFinishedParams struct {
@@ -486,13 +486,25 @@ type SweepFinishedParams struct {
 	Batch  int32
 }
 
-// Removes at most batch items of the Organization that finished before the time given, oldest first.
-func (q *Queries) SweepFinished(ctx context.Context, arg SweepFinishedParams) (int64, error) {
-	result, err := q.db.Exec(ctx, sweepFinished, arg.OrgID, arg.Before, arg.Batch)
+// Removes at most batch items of the Organization that finished before the time given, oldest first, and gives their ids.
+func (q *Queries) SweepFinished(ctx context.Context, arg SweepFinishedParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, sweepFinished, arg.OrgID, arg.Before, arg.Batch)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const touchSeen = `-- name: TouchSeen :exec

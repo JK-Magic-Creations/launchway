@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -66,6 +67,7 @@ func (a *fakeAuth) Authorize(_ context.Context, _ *work.Unit, permission string)
 
 // recordedJobs keeps the jobs the module queues for itself, to be run by the test one at a time, each in a unit of its own.
 type recordedJobs struct {
+	mu   sync.Mutex
 	jobs []queuedJob
 	// again says the queue delivers a job it ran before once more, as it may.
 	again bool
@@ -74,11 +76,15 @@ type recordedJobs struct {
 type queuedJob struct {
 	kind    string
 	payload []byte
+	// options is how many options the job was queued with (a purge is queued with a key that keeps one of it waiting, and a number of tries).
+	options int
 }
 
-func (r *recordedJobs) EnqueueFor(_ context.Context, _ *work.Unit, kind string, payload any, _ ...jobs.Option) (jobs.JobID, error) {
+func (r *recordedJobs) EnqueueFor(_ context.Context, _ *work.Unit, kind string, payload any, opts ...jobs.Option) (jobs.JobID, error) {
 	raw, err := json.Marshal(payload)
-	r.jobs = append(r.jobs, queuedJob{kind, raw})
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.jobs = append(r.jobs, queuedJob{kind, raw, len(opts)})
 	return jobs.JobID{}, err
 }
 

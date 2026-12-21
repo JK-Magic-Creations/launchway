@@ -4,6 +4,7 @@ package vaultdbcalls
 
 import (
 	"context"
+	"slices"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/modules/vault/vaultdb"
@@ -13,15 +14,20 @@ import (
 func Calls() call.Table[vaultdb.Queries] {
 	return call.Table[vaultdb.Queries]{
 		Names: []string{"CountEntries", "DeleteEntry", "EraseEntries", "GetEntryByName", "InsertEntry", "ListEntries", "UpdateEntry"},
-		Calls: []call.Call[vaultdb.Queries]{
-			{Name: "CountEntries", Run: runCountEntries},
-			{Name: "DeleteEntry", Run: runDeleteEntry},
-			{Name: "EraseEntries", Run: runEraseEntries},
-			{Name: "GetEntryByName", Run: runGetEntryByName},
-			{Name: "InsertEntry", Run: runInsertEntry},
-			{Name: "ListEntries", Run: runListEntries},
-			{Name: "UpdateEntry", Run: runUpdateEntry},
-		},
+		Calls: slices.Concat(calls1()),
+	}
+}
+
+// calls1 lists queries 1 to 7 of the package, in the order of their names.
+func calls1() []call.Call[vaultdb.Queries] {
+	return []call.Call[vaultdb.Queries]{
+		{Name: "CountEntries", Run: runCountEntries},
+		{Name: "DeleteEntry", Run: runDeleteEntry},
+		{Name: "EraseEntries", Run: runEraseEntries},
+		{Name: "GetEntryByName", Run: runGetEntryByName},
+		{Name: "InsertEntry", Run: runInsertEntry},
+		{Name: "ListEntries", Run: runListEntries},
+		{Name: "UpdateEntry", Run: runUpdateEntry},
 	}
 }
 

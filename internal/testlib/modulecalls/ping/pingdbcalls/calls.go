@@ -4,6 +4,7 @@ package pingdbcalls
 
 import (
 	"context"
+	"slices"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/modules/ping/pingdb"
@@ -13,16 +14,21 @@ import (
 func Calls() call.Table[pingdb.Queries] {
 	return call.Table[pingdb.Queries]{
 		Names: []string{"AddEcho", "AddStationEcho", "CancelStationEcho", "EraseEchoes", "EraseStationEchoes", "FinishStationEcho", "GetEcho", "GetStationEcho"},
-		Calls: []call.Call[pingdb.Queries]{
-			{Name: "AddEcho", Run: runAddEcho},
-			{Name: "AddStationEcho", Run: runAddStationEcho},
-			{Name: "CancelStationEcho", Run: runCancelStationEcho},
-			{Name: "EraseEchoes", Run: runEraseEchoes},
-			{Name: "EraseStationEchoes", Run: runEraseStationEchoes},
-			{Name: "FinishStationEcho", Run: runFinishStationEcho},
-			{Name: "GetEcho", Run: runGetEcho},
-			{Name: "GetStationEcho", Run: runGetStationEcho},
-		},
+		Calls: slices.Concat(calls1()),
+	}
+}
+
+// calls1 lists queries 1 to 8 of the package, in the order of their names.
+func calls1() []call.Call[pingdb.Queries] {
+	return []call.Call[pingdb.Queries]{
+		{Name: "AddEcho", Run: runAddEcho},
+		{Name: "AddStationEcho", Run: runAddStationEcho},
+		{Name: "CancelStationEcho", Run: runCancelStationEcho},
+		{Name: "EraseEchoes", Run: runEraseEchoes},
+		{Name: "EraseStationEchoes", Run: runEraseStationEchoes},
+		{Name: "FinishStationEcho", Run: runFinishStationEcho},
+		{Name: "GetEcho", Run: runGetEcho},
+		{Name: "GetStationEcho", Run: runGetStationEcho},
 	}
 }
 

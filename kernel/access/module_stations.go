@@ -112,6 +112,7 @@ func (s *Service) registerStations(r *api.Registry) error {
 		api.HandlePart(r, "finishStationItem", s.finishItemCall),
 		api.HandlePart(r, "releaseStationItem", s.releaseItemCall),
 		api.HandlePart(r, "rotateStationKey", s.rotateKeyCall),
+		s.registerObjects(r),
 	)
 }
 

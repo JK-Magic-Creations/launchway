@@ -7,6 +7,10 @@ import (
 )
 
 func (l *linter) body(id string, op Operation) {
+	l.bytesAnswer(id, op)
+	if l.bytesBody(id, op) {
+		return
+	}
 	raw := getNode(l.doc.rawOperation(op), "requestBody")
 	if raw == nil {
 		if op.Method == "POST" || op.Method == "PUT" || op.Method == "PATCH" {
@@ -30,6 +34,99 @@ func (l *linter) body(id string, op Operation) {
 		for _, v := range l.doc.Validate(op.Body.Schema, ex) {
 			l.add(id, "request-example", "example %d does not fit the schema: %s %s", i+1, v.Pointer, v.Message)
 		}
+	}
+}
+
+// bytesBody holds the one form of body that is not JSON: raw bytes, application/octet-stream, which an operation of the class bytes
+// takes and no other. The operation says x-launchway-body: bytes; the class and the mark go together; the body is required, a binary
+// string with no example; the SHA-256 of the bytes comes in the required header X-Content-SHA256, which is checked against the bytes;
+// the operation is a PUT or a POST and takes no idempotency key (a part sent again is kept once by what it is checked against). It
+// says whether the operation is one of bytes, so the JSON rules do not apply.
+func (l *linter) bytesBody(id string, op Operation) bool {
+	raw := l.doc.rawOperation(op)
+	marked := getString(raw, bodyKey) == bodyBytes
+	if getString(raw, bodyKey) != "" && !marked {
+		l.add(id, "request-body", "%s says %q, and the only value is %q", bodyKey, getString(raw, bodyKey), bodyBytes)
+	}
+	if op.Class == BytesClass != (marked || op.BytesAnswer) {
+		l.add(id, "request-body", "the class %s goes with the mark %s or the mark %s, and each of them with the class", BytesClass, bodyKey, answerKey)
+	}
+	if !marked {
+		return false
+	}
+	l.bytesBodyShape(id, raw)
+	l.bytesBodyRules(id, op)
+	return true
+}
+
+// bytesBodyShape holds the body of an operation of bytes to its form: octet-stream and nothing else, a binary string, required.
+func (l *linter) bytesBodyShape(id string, raw node) {
+	media := getNode(l.doc.resolve(getNode(raw, "requestBody")), "content")
+	schema := getNode(getNode(media, "application/octet-stream"), "schema")
+	switch {
+	case len(media) != 1 || media["application/octet-stream"] == nil:
+		l.add(id, "request-body", "the request body of an operation of bytes must be application/octet-stream and nothing else")
+	case schema == nil || schema["type"] != "string" || schema["format"] != "binary":
+		l.add(id, "request-body", "the schema of a body of bytes is a string of format binary")
+	case !getBool(l.doc.resolve(getNode(raw, "requestBody")), "required"):
+		l.add(id, "request-body", "the body of an operation of bytes is required")
+	}
+}
+
+// bytesBodyRules holds the operation of a body of bytes: a PUT or a POST, no idempotency key, and the required header of the digest.
+func (l *linter) bytesBodyRules(id string, op Operation) {
+	if op.Method != "PUT" && op.Method != "POST" {
+		l.add(id, "request-body", "an operation of bytes is a PUT or a POST")
+	}
+	if op.Idempotency != "none" {
+		l.add(id, "request-body", "an operation of bytes takes no Idempotency-Key: a part sent again is kept once")
+	}
+	hasHeader := false
+	for _, p := range op.Params {
+		if p.In == "header" && strings.EqualFold(p.Name, BytesHeader) {
+			hasHeader = p.Required
+		}
+	}
+	if !hasHeader {
+		l.add(id, "request-body", "an operation of bytes declares the required header %s, the SHA-256 of the bytes", BytesHeader)
+	}
+}
+
+// bytesAnswer holds the operations that answer with a file (x-launchway-answer: bytes): a GET in the class bytes whose success is 200,
+// and 206 for a range, each of one media type of AnswerMedia and no other, with no schema; it may take a Range header; a file is
+// never given for a method that changes something. Every other operation answers JSON, and says no mark.
+func (l *linter) bytesAnswer(id string, op Operation) {
+	raw := l.doc.rawOperation(op)
+	if v := getString(raw, answerKey); v != "" && v != bodyBytes {
+		l.add(id, "answer", "%s says %q, and the only value is %q", answerKey, v, bodyBytes)
+	}
+	for status, r := range op.Responses {
+		if r.Media != "" && !op.BytesAnswer {
+			l.add(id, "answer", "response %d gives %s, which an operation says with %s: %s", status, r.Media, answerKey, bodyBytes)
+		}
+	}
+	if !op.BytesAnswer {
+		return
+	}
+	if op.Method != "GET" {
+		l.add(id, "answer", "an operation that answers with a file is a GET")
+	}
+	l.bytesAnswerMedia(id, op)
+}
+
+// bytesAnswerMedia holds the answers of a file: a 200, a 206 only of the same type, each of a safe media type and no schema.
+func (l *linter) bytesAnswerMedia(id string, op Operation) {
+	for _, status := range []int{200, 206} {
+		r, ok := op.Responses[status]
+		switch {
+		case !ok && status == 200:
+			l.add(id, "answer", "an operation that answers with a file answers 200")
+		case ok && (r.Media == "" || r.Events || r.Problem):
+			l.add(id, "answer", "response %d of an operation that answers with a file is one of %s, with no schema", status, strings.Join(AnswerMedia(), ", "))
+		}
+	}
+	if r, ok := op.Responses[206]; ok && r.Media != op.Responses[200].Media {
+		l.add(id, "answer", "response 206 is of the media type of response 200")
 	}
 }
 
@@ -106,7 +203,7 @@ func (l *linter) responses(id string, op Operation) {
 			l.add(id, "responses", "response %d must be application/problem+json", status)
 		}
 		if r.Schema == nil {
-			if status < 300 && status != 204 && status != 304 && (status != 202 || !op.NoUnit) {
+			if status < 300 && status != 204 && status != 304 && r.Media == "" && (status != 202 || !op.NoUnit) {
 				l.add(id, "responses", "response %d needs a schema (204 is the one with no body, and 202 on the one operation that has no unit)", status)
 			}
 			continue

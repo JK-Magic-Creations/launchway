@@ -162,6 +162,7 @@ A universal code may be answered by any operation without declaring it. Any othe
 | `gone` | 410 | yes | The Organization is deleting or deleted (`tenancy.ErrGone`). |
 | `precondition_failed` | 412 | no | `Call.CheckIfMatch` finds that `If-Match` does not name the current ETag. |
 | `payload_too_large` | 413 | yes | `Content-Length` exceeds the route class limit, or the body read exceeds it. |
+| `range_not_satisfiable` | 416 | no | The `Range` header of a request for a file starts at or after its end (`api.NotSatisfiable`); `Content-Range: bytes */length` says how long the file is. |
 | `unsupported_media_type` | 415 | yes | The `Content-Type` of a body is not `application/json`, with at most `charset=utf-8`. |
 | `idempotency_key_reuse` | 422 | yes | The key is held for another operation, path, query or body. |
 | `unprocessable` | 422 | no | A rule of the object refuses the values (`tenancy.IsRefusedValue`). |

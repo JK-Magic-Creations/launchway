@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -239,4 +240,61 @@ func (s *Settings) value(ctx context.Context, u *work.Unit, name string, typ Set
 		return v, nil
 	}
 	return decl.parse(decl.Default)
+}
+
+// IntIn reads an integer setting of a module for the Organization of scope, in a transaction of the kernel's (a route of a kernel part
+// that works for a module's kind of item, such as the objects a Station writes, bounds its work by the module's own setting). It is
+// Settings.Int for a caller that has no unit of the module: the Organization's own value if the declaration allows one and the
+// operator gave it, else the cell's, else the default.
+func (s *Set) IntIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, module, name string) (int64, error) {
+	decl, err := s.declaration(module, name)
+	if err != nil {
+		return 0, err
+	}
+	if decl.Type != SettingInt {
+		return 0, fmt.Errorf("%w: %s.%s is of the type %s, read as %s", ErrSetting, module, name, decl.Type, SettingInt)
+	}
+	kept := ""
+	if decl.Organization {
+		own, ok, oerr := tenancy.ModuleSetting(ctx, tx, scope, module, name)
+		if oerr != nil {
+			return 0, oerr
+		}
+		if ok {
+			if kept, err = decl.parse(own); err != nil {
+				return 0, fmt.Errorf("%w: the Organization's value of %s.%s is no longer one it takes: %w", ErrSetting, module, name, err)
+			}
+			return strconv.ParseInt(kept, 10, 64)
+		}
+	}
+	if v, ok := s.cell[module][name]; ok {
+		return strconv.ParseInt(v, 10, 64)
+	}
+	if kept, err = decl.parse(decl.Default); err != nil {
+		return 0, err
+	}
+	return strconv.ParseInt(kept, 10, 64)
+}
+
+// ItemWrites are the objects a Station may write for each kind of item the modules declare, by the name of the kind and the name of the
+// object, with the module that owns the kind.
+func (s *Set) ItemWrites() map[string]map[string]ItemWrite {
+	out := map[string]map[string]ItemWrite{}
+	for _, m := range s.manifests {
+		for _, it := range m.Items {
+			for _, w := range it.Writes {
+				if out[it.Kind] == nil {
+					out[it.Kind] = map[string]ItemWrite{}
+				}
+				out[it.Kind][w.Name] = ItemWrite{Module: m.Name, Write: w}
+			}
+		}
+	}
+	return out
+}
+
+// ItemWrite is a Write with the name of the module that declared it.
+type ItemWrite struct {
+	Module string
+	Write
 }

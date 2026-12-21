@@ -76,12 +76,22 @@ func (p *pipe) execute(ctx context.Context) *response {
 		// door's own finding (the end of the unit), never the handler's.
 		return rerr == nil && out.replayed, rerr
 	})
+	out, err = p.afterUnit(ctx, out, err)
 	if err != nil {
 		// A claim that waited for a concurrent request with the same key and ran out of lock time is a busy server like any other
 		// lock timeout (unavailable, retry); it is never reported as an answer about the key, which cannot be known.
 		return p.s.problem(p.rq, asProblem(err, true))
 	}
 	return out
+}
+
+// afterUnit runs what the handler left for after its unit (Later, or the opener of a File): the unit has ended and committed, so the
+// bytes move now, with no transaction of the request open. It changes nothing when the unit failed or left nothing.
+func (p *pipe) afterUnit(ctx context.Context, out *response, err error) (*response, error) {
+	if err != nil || out == nil || out.later == nil {
+		return out, err
+	}
+	return out.later(door.As(ctx, *p.caller()))
 }
 
 // recordedRead runs a read whose reading is recorded (x-launchway-recorded-read), in a transaction the door opens read-write, and
@@ -112,6 +122,8 @@ func (p *pipe) recordedRead(ctx context.Context, call *Call) *response {
 		return p.s.cfg.Recorder.Record(ctx, tx, p.scope, entry.Entry{Kind: KindRead, Target: target, Facts: call.readFacts})
 	})
 	p.s.denials.writeCount(ctx, p.s.denials.reads, ended)
+	// The read is recorded and committed before a byte of it is read, so a read that cannot be recorded gives nothing.
+	out, err = p.afterUnit(ctx, out, err)
 	if err != nil {
 		return p.s.problem(p.rq, asProblem(err, true))
 	}
@@ -123,6 +135,24 @@ func (p *pipe) invoke(ctx context.Context, oc *OrgCall, call *Call) (*response, 
 	value, err := p.rt.bind.run(ctx, oc, p.body, p.hasBody)
 	if err != nil {
 		return nil, err
+	}
+	if f, isFile := value.(File); isFile && p.rt.bind.file {
+		return &response{later: func(ctx context.Context) (*response, error) {
+			o, oerr := p.openFile(ctx, f)
+			if oerr != nil {
+				return nil, oerr
+			}
+			return &response{status: o.status, file: o}, nil
+		}}, nil
+	}
+	if call.later != nil {
+		return &response{later: func(ctx context.Context) (*response, error) {
+			after, aerr := call.later(ctx)
+			if aerr != nil {
+				return nil, aerr
+			}
+			return p.success(call, after)
+		}}, nil
 	}
 	return p.success(call, value)
 }

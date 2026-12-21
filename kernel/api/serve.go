@@ -136,6 +136,8 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, rq *reqState) *
 	switch {
 	case err == nil && resp.accepted != nil:
 		return s.stream(w, r, rq, resp.accepted)
+	case err == nil && resp.file != nil:
+		return s.sendFile(w, rq, resp.file)
 	case err == nil:
 		return resp
 	case errors.As(err, &panicked):
@@ -341,7 +343,7 @@ func (s *Server) after(r *http.Request, rq *reqState, resp *response) {
 	who, org := rq.who()
 	attrs := []slog.Attr{
 		slog.String("request_id", rq.id), slog.String("method", rq.method), slog.String("operation", opID),
-		slog.Int("status", resp.status), slog.Duration("duration", elapsed), slog.Int("bytes", len(resp.body)),
+		slog.Int("status", resp.status), slog.Duration("duration", elapsed), slog.Int64("bytes", max(int64(len(resp.body)), resp.sent)),
 		slog.String("principal", who), slog.String("organization", org),
 	}
 	attrs = append(attrs, rq.noteAttrs()...)
@@ -350,7 +352,7 @@ func (s *Server) after(r *http.Request, rq *reqState, resp *response) {
 		attrs = append(attrs, slog.String("code", resp.problem.code), slog.Any("error", resp.problem))
 	}
 	s.cfg.Logger.LogAttrs(r.Context(), level, "request", attrs...)
-	s.cfg.Metrics.ObserveRequest(RequestObservation{OperationID: opID, Method: rq.method, Status: resp.status, Duration: elapsed, ResponseBytes: len(resp.body)})
+	s.cfg.Metrics.ObserveRequest(RequestObservation{OperationID: opID, Method: rq.method, Status: resp.status, Duration: elapsed, ResponseBytes: int(max(int64(len(resp.body)), resp.sent))})
 	if safeMethod(rq.method) || resp.streamed {
 		return
 	}

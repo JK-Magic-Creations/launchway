@@ -25,10 +25,16 @@ func (c Command) Help() string {
 			fmt.Fprintf(&b, "  <%s>  %s\n", Kebab(p.Name), p.Description)
 		}
 	}
-	if len(c.Flags) > 0 || c.TakesBody {
+	if len(c.Flags) > 0 || c.TakesBody || c.FileIn || c.FileOut {
 		b.WriteString("\nFlags:\n")
 		for _, f := range c.Flags {
 			fmt.Fprintf(&b, "  --%s %s%s  %s\n", f.Name, f.Type, flagNotes(f), f.Description)
+		}
+		if c.FileIn {
+			b.WriteString("  --in FILE  the file to send, at most 16 MiB (required)\n")
+		}
+		if c.FileOut {
+			b.WriteString("  --out FILE  where to write the file, which must not exist, or - for standard output (required)\n")
 		}
 		if c.TakesBody {
 			b.WriteString("  --body FILE  the request body as JSON, from a file or - for standard input; flags are laid over it\n")

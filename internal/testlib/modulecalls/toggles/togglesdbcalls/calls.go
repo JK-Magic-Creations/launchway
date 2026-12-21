@@ -4,6 +4,7 @@ package togglesdbcalls
 
 import (
 	"context"
+	"slices"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/modules/toggles/togglesdb"
@@ -13,32 +14,37 @@ import (
 func Calls() call.Table[togglesdb.Queries] {
 	return call.Table[togglesdb.Queries]{
 		Names: []string{"CountToggles", "DeleteStatesOfToggle", "DeleteToggle", "EnsureQuotaLock", "EnvironmentsNamingPrerequisite", "EnvironmentsWhereToggleIsOn", "EraseQuotaLocks", "EraseStates", "EraseToggles", "GetState", "GetToggleByKey", "InsertState", "InsertToggle", "ListProjectToggles", "ListToggles", "LockEnvironmentStates", "LockQuota", "LockToggleByKey", "LockToggleByKeyForStateChange", "StatesOfToggles", "TogglesByKeys", "TogglesByKeysForKeyShare", "UpdateState", "UpdateToggle"},
-		Calls: []call.Call[togglesdb.Queries]{
-			{Name: "CountToggles", Run: runCountToggles},
-			{Name: "DeleteStatesOfToggle", Run: runDeleteStatesOfToggle},
-			{Name: "DeleteToggle", Run: runDeleteToggle},
-			{Name: "EnsureQuotaLock", Run: runEnsureQuotaLock},
-			{Name: "EnvironmentsNamingPrerequisite", Run: runEnvironmentsNamingPrerequisite},
-			{Name: "EnvironmentsWhereToggleIsOn", Run: runEnvironmentsWhereToggleIsOn},
-			{Name: "EraseQuotaLocks", Run: runEraseQuotaLocks},
-			{Name: "EraseStates", Run: runEraseStates},
-			{Name: "EraseToggles", Run: runEraseToggles},
-			{Name: "GetState", Run: runGetState},
-			{Name: "GetToggleByKey", Run: runGetToggleByKey},
-			{Name: "InsertState", Run: runInsertState},
-			{Name: "InsertToggle", Run: runInsertToggle},
-			{Name: "ListProjectToggles", Run: runListProjectToggles},
-			{Name: "ListToggles", Run: runListToggles},
-			{Name: "LockEnvironmentStates", Run: runLockEnvironmentStates},
-			{Name: "LockQuota", Run: runLockQuota},
-			{Name: "LockToggleByKey", Run: runLockToggleByKey},
-			{Name: "LockToggleByKeyForStateChange", Run: runLockToggleByKeyForStateChange},
-			{Name: "StatesOfToggles", Run: runStatesOfToggles},
-			{Name: "TogglesByKeys", Run: runTogglesByKeys},
-			{Name: "TogglesByKeysForKeyShare", Run: runTogglesByKeysForKeyShare},
-			{Name: "UpdateState", Run: runUpdateState},
-			{Name: "UpdateToggle", Run: runUpdateToggle},
-		},
+		Calls: slices.Concat(calls1()),
+	}
+}
+
+// calls1 lists queries 1 to 24 of the package, in the order of their names.
+func calls1() []call.Call[togglesdb.Queries] {
+	return []call.Call[togglesdb.Queries]{
+		{Name: "CountToggles", Run: runCountToggles},
+		{Name: "DeleteStatesOfToggle", Run: runDeleteStatesOfToggle},
+		{Name: "DeleteToggle", Run: runDeleteToggle},
+		{Name: "EnsureQuotaLock", Run: runEnsureQuotaLock},
+		{Name: "EnvironmentsNamingPrerequisite", Run: runEnvironmentsNamingPrerequisite},
+		{Name: "EnvironmentsWhereToggleIsOn", Run: runEnvironmentsWhereToggleIsOn},
+		{Name: "EraseQuotaLocks", Run: runEraseQuotaLocks},
+		{Name: "EraseStates", Run: runEraseStates},
+		{Name: "EraseToggles", Run: runEraseToggles},
+		{Name: "GetState", Run: runGetState},
+		{Name: "GetToggleByKey", Run: runGetToggleByKey},
+		{Name: "InsertState", Run: runInsertState},
+		{Name: "InsertToggle", Run: runInsertToggle},
+		{Name: "ListProjectToggles", Run: runListProjectToggles},
+		{Name: "ListToggles", Run: runListToggles},
+		{Name: "LockEnvironmentStates", Run: runLockEnvironmentStates},
+		{Name: "LockQuota", Run: runLockQuota},
+		{Name: "LockToggleByKey", Run: runLockToggleByKey},
+		{Name: "LockToggleByKeyForStateChange", Run: runLockToggleByKeyForStateChange},
+		{Name: "StatesOfToggles", Run: runStatesOfToggles},
+		{Name: "TogglesByKeys", Run: runTogglesByKeys},
+		{Name: "TogglesByKeysForKeyShare", Run: runTogglesByKeysForKeyShare},
+		{Name: "UpdateState", Run: runUpdateState},
+		{Name: "UpdateToggle", Run: runUpdateToggle},
 	}
 }
 

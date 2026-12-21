@@ -41,6 +41,9 @@ type PipelineBody struct {
 type TrashedBody struct {
 	PipelineBody
 	TrashedAt time.Time `json:"trashed_at"`
+	// Purging is true while the pipeline is being removed for good: a job removes what it holds, and a purge of it again queues the job
+	// again, for a removal that gave up.
+	Purging bool `json:"purging"`
 	// ETag is the version read, for the If-Match of a restore or a purge of it.
 	ETag string `json:"etag"`
 }
@@ -109,7 +112,7 @@ func bodyOf(p Pipeline) PipelineBody {
 }
 
 func trashedOf(p Pipeline) TrashedBody {
-	out := TrashedBody{PipelineBody: bodyOf(p), ETag: etagOf(p)}
+	out := TrashedBody{PipelineBody: bodyOf(p), ETag: etagOf(p), Purging: p.Purging}
 	if p.TrashedAt != nil {
 		out.TrashedAt = p.TrashedAt.UTC()
 	}

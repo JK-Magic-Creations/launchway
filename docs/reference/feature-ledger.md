@@ -33,7 +33,7 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 | [Kernel parts](features/kernel-parts.md) | 45 | 26 | 16 | 3 |
 | [Install, operations and migration](features/operations-and-migration.md) | 12 | 3 | 0 | 9 |
 | [Pipeline definition](features/pipeline-definition.md) | 36 | 31 | 3 | 2 |
-| [Pipeline execution](features/pipeline-execution.md) | 90 | 20 | 5 | 65 |
+| [Pipeline execution](features/pipeline-execution.md) | 90 | 22 | 12 | 56 |
 | [Pipelines](features/pipelines.md) | 21 | 2 | 6 | 13 |
 | [Pull requests and review](features/pull-requests.md) | 24 | 0 | 0 | 24 |
 | [Graph reads, events and notifications](features/records-events-and-notifications.md) | 17 | 3 | 0 | 14 |
@@ -42,7 +42,7 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 | [Triggers and schedules](features/triggers-and-schedules.md) | 13 | 0 | 0 | 13 |
 | [Vault and secret connectors](features/vault.md) | 15 | 2 | 5 | 8 |
 | [Work tracking and dashboards](features/work-tracking-and-dashboards.md) | 16 | 0 | 0 | 16 |
-| **All areas** | **537** | **119** | **62** | **356** |
+| **All areas** | **537** | **121** | **69** | **347** |
 <!-- /status:areas -->
 
 There are no rows yet for extensions or for machines and images. Their design is on the [Architecture](../architecture/index.md) pages.

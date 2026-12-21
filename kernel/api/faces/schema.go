@@ -61,7 +61,8 @@ func paramFlag(doc *contract.Document, p contract.Param) (Flag, bool) {
 	if p.In != "query" && p.In != "header" {
 		return Flag{}, false
 	}
-	if strings.HasPrefix(strings.ToLower(p.Name), "x-launchway-") {
+	if strings.HasPrefix(strings.ToLower(p.Name), "x-launchway-") || strings.EqualFold(p.Name, contract.BytesHeader) {
+		// The SHA-256 of a file is made by the command from the file, never typed.
 		return Flag{}, false
 	}
 	s := resolve(doc, p.Schema)

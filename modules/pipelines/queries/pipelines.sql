@@ -16,13 +16,14 @@ RETURNING id;
 -- The live pipeline of a name.
 SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND name_key = @name_key AND state = 'live';
 
--- name: LockLive :one
--- The live pipeline of an id, locked for a change: changes of one pipeline run one after the other.
-SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'live' FOR UPDATE;
+-- name: LockPipeline :one
+-- The pipeline of an id in a state ('live' or 'trashed'), locked for a change: changes of one pipeline run one after the other, and a
+-- restore and a purge of one in the trash do too.
+SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = @state::text FOR UPDATE;
 
--- name: LockTrashed :one
--- The pipeline of an id in the trash, locked, so a restore and a purge of it run one after the other.
-SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'trashed' FOR UPDATE;
+-- name: LockPurging :one
+-- The pipeline of an id that is being purged, locked: a job that removes it and another one delivered again run one after the other.
+SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'trashed' AND purging_at IS NOT NULL FOR UPDATE;
 
 -- name: UpdatePipeline :one
 -- The new values of a live pipeline, at the version that was read; no row when the version moved.
@@ -42,12 +43,17 @@ RETURNING *;
 -- name: RestorePipeline :one
 -- A pipeline of the trash made live again. A name another live pipeline holds is refused by the unique index.
 UPDATE pipelines.pipelines SET state = 'live', trashed_at = NULL, version = version + 1, updated_at = now()
-WHERE org_id = @org_id AND id = @id AND state = 'trashed'
+WHERE org_id = @org_id AND id = @id AND state = 'trashed' AND purging_at IS NULL
 RETURNING *;
 
 -- name: PurgePipeline :execrows
--- A pipeline of the trash removed for good.
-DELETE FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'trashed';
+-- A pipeline being purged, removed for good once nothing is left of it.
+DELETE FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'trashed' AND purging_at IS NOT NULL;
+
+-- name: BeginPurge :execrows
+-- A pipeline of the trash marked as being purged: it is no longer listed in the trash, nothing starts on it, and it is read as gone.
+UPDATE pipelines.pipelines SET purging_at = now(), version = version + 1, updated_at = now()
+WHERE org_id = @org_id AND id = @id AND state = 'trashed' AND purging_at IS NULL;
 
 -- name: ReserveSlot :one
 -- One more pipeline counted for the Organization, when it holds fewer than most; no row when it holds its limit. The count is moved
@@ -62,8 +68,9 @@ RETURNING held;
 UPDATE pipelines.org_counts SET held = held - 1 WHERE org_id = @org_id AND held > 0;
 
 -- name: EraseCounts :execrows
--- The count of an Organization, for its deletion.
-DELETE FROM pipelines.org_counts WHERE org_id = @org_id;
+-- The counts of an Organization (its pipelines and its grants), for its deletion.
+WITH grants AS (DELETE FROM pipelines.grant_counts g WHERE g.org_id = @org_id)
+DELETE FROM pipelines.org_counts o WHERE o.org_id = @org_id;
 
 -- name: ListLive :many
 -- A page of the live pipelines, in name order, after the name of the last one seen (empty for the first page).
@@ -73,7 +80,7 @@ ORDER BY name_key
 LIMIT @page_size::int;
 
 -- name: ListTrashed :many
--- A page of the trash, in the order of the pipelines' ids, after the id of the last one seen.
+-- A page of the trash, in the order of the pipelines' ids, after the id of the last one seen. A pipeline being purged is in it, marked by purging_at.
 SELECT * FROM pipelines.pipelines
 WHERE org_id = @org_id AND state = 'trashed' AND id > @after::uuid
 ORDER BY id
@@ -119,10 +126,6 @@ RETURNING held;
 -- name: ReleaseGrantSlots :execrows
 -- Fewer grants counted for the Organization: the ones taken away.
 UPDATE pipelines.grant_counts SET held = GREATEST(held - @taken::bigint, 0) WHERE org_id = @org_id;
-
--- name: EraseGrantCounts :execrows
--- The count of grants of an Organization, for its deletion.
-DELETE FROM pipelines.grant_counts WHERE org_id = @org_id;
 
 -- name: GrantsFor :many
 -- The grants that can cover a pipeline: those to the pipeline and those to the repository it is linked to (the nil id for none).
