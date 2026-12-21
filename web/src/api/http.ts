@@ -291,5 +291,9 @@ export function addressOf(id: CallableId, input: RawInput): string {
 /** callable says whether this build of the page has a client for an operation id that it can send as one request: an id of the
  * contract it was built from, not a stream. */
 export function callable(id: string): id is CallableId {
-  return Object.hasOwn(operations, id) && operations[id as OperationId].answer !== "stream" && operations[id as OperationId].answer !== "bytes";
+  return (
+    Object.hasOwn(operations, id) &&
+    operations[id as OperationId].answer !== "stream" &&
+    operations[id as OperationId].answer !== "bytes"
+  );
 }
