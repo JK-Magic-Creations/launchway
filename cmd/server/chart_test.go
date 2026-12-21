@@ -69,8 +69,8 @@ type (
 		PodManagement  string `yaml:"podManagementPolicy"`
 		MinAvailable   *int   `yaml:"minAvailable"`
 		MaxUnavailable *int   `yaml:"maxUnavailable"`
-		ClusterIP   string `yaml:"clusterIP"`
-		Type        string `yaml:"type"`
+		ClusterIP      string `yaml:"clusterIP"`
+		Type           string `yaml:"type"`
 		// The settings of a LoadBalancer Service: what the cluster's address pool reads.
 		LoadBalancerClass             string   `yaml:"loadBalancerClass"`
 		LoadBalancerIP                string   `yaml:"loadBalancerIP"`
