@@ -129,20 +129,14 @@ func (f neededFile) check() error {
 }
 
 // checkParent is the check of a path the program makes, which is not there: nothing is wrong when its parent is a directory its user can
-// write and enter. A path that is there as a link that leads nowhere is refused (making it would fail), and a parent that cannot be used is
-// refused with the parent's own path, mode and owner. As with a path that exists, a link to a directory is followed.
+// write and enter. A parent that cannot be used is refused with the parent's own path, mode and owner. There is no test of the parent being
+// a plain file: the stat of the path would have answered ENOTDIR (not "does not exist") and been refused before this is reached.
 func (f neededFile) checkParent(path string) error {
-	if _, err := os.Lstat(path); err == nil {
-		return f.refused(path, nil, errors.New("it is a link that leads nowhere"))
-	}
 	parent := filepath.Dir(path)
 	made := neededFile{what: "the directory the program makes " + f.what + " in", path: parent, use: useRoot}
 	info, err := os.Stat(parent)
 	if err != nil {
 		return made.refused(parent, nil, err)
-	}
-	if !info.IsDir() {
-		return made.refused(parent, info, errors.New("it is not a directory"))
 	}
 	if err = syscall.Access(parent, 0x2|0x1); err != nil {
 		return made.refused(parent, info, err)

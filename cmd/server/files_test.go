@@ -240,6 +240,24 @@ func TestAGitRootThatIsThereButCannotBeUsedIsStillRefused(t *testing.T) {
 	}
 }
 
+func TestAGitRootInAParentTheUserCannotEnterIsRefusedNamingTheRoot(t *testing.T) {
+	notRoot(t)
+	parent := filepath.Join(t.TempDir(), "volume")
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(parent, "root")
+	if err := os.Chmod(parent, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
+	err := checkNeededFiles([]neededFile{rootOf(root)})
+	var refused *neededFileError
+	if !errors.Is(err, errNeededFile) || !errors.As(err, &refused) || refused.Path != root || !errors.Is(err, syscall.EACCES) {
+		t.Fatalf("the refusal does not name the root and its cause (EACCES): %v", err)
+	}
+}
+
 func TestEveryOtherNeededPathStaysStrictWhenMissing(t *testing.T) {
 	notRoot(t)
 	dir := t.TempDir()
