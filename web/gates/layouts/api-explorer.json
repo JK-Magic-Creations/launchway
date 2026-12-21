@@ -5,7 +5,7 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [0, 60, 248, 18040],
+        "box": [0, 60, 248, 18764],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -16,7 +16,7 @@
       {
         "id": "main:API explorer",
         "kind": "main",
-        "box": [248, 60, 1192, 18040],
+        "box": [248, 60, 1192, 18764],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -27,7 +27,7 @@
       {
         "id": "page:API explorer",
         "kind": "page",
-        "box": [284, 92, 1120, 17944],
+        "box": [284, 92, 1120, 18668],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -38,7 +38,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 208, 1120, 17828],
+        "box": [284, 208, 1120, 18552],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -49,7 +49,7 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [284, 276, 1120, 17760],
+        "box": [284, 276, 1120, 18488],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
@@ -76,7 +76,7 @@
       {
         "id": "main:API explorer",
         "kind": "main",
-        "box": [0, 60, 392, 33604],
+        "box": [0, 60, 392, 35152],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -87,7 +87,7 @@
       {
         "id": "page:API explorer",
         "kind": "page",
-        "box": [16, 76, 360, 33572],
+        "box": [16, 76, 360, 35120],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -98,7 +98,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 240, 360, 33408],
+        "box": [16, 240, 360, 34956],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -109,7 +109,7 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [16, 308, 360, 33344],
+        "box": [16, 308, 360, 34888],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
@@ -125,7 +125,7 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [0, 60, 248, 18040],
+        "box": [0, 60, 248, 18764],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -136,7 +136,7 @@
       {
         "id": "main:API explorer",
         "kind": "main",
-        "box": [248, 60, 1192, 18040],
+        "box": [248, 60, 1192, 18764],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -147,7 +147,7 @@
       {
         "id": "page:API explorer",
         "kind": "page",
-        "box": [284, 92, 1120, 17944],
+        "box": [284, 92, 1120, 18668],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -158,7 +158,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 208, 1120, 17828],
+        "box": [284, 208, 1120, 18552],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -169,7 +169,7 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [284, 276, 1120, 17760],
+        "box": [284, 276, 1120, 18488],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
@@ -196,7 +196,7 @@
       {
         "id": "main:API explorer",
         "kind": "main",
-        "box": [0, 60, 392, 33604],
+        "box": [0, 60, 392, 35152],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -207,7 +207,7 @@
       {
         "id": "page:API explorer",
         "kind": "page",
-        "box": [16, 76, 360, 33572],
+        "box": [16, 76, 360, 35120],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -218,7 +218,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 240, 360, 33408],
+        "box": [16, 240, 360, 34956],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -229,7 +229,7 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [16, 308, 360, 33344],
+        "box": [16, 308, 360, 34888],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
