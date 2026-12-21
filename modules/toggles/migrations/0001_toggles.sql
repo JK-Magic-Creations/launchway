@@ -56,17 +56,17 @@ COMMENT ON COLUMN toggles.toggles.created_at IS 'class=operational';
 COMMENT ON COLUMN toggles.toggles.updated_at IS 'class=operational';
 
 -- A state belongs to a toggle of the same Organization; the module removes the states of a toggle with it, in the same transaction, so the
--- table holds no foreign key. enabled and prerequisite_keys are copies, in the clear, of two facts the sealed body holds, kept so that the
--- module can ask which toggles are on and which are named as a prerequisite without opening every state.
+-- table holds no foreign key. is_enabled and prerequisite_keys are copies of two facts the body holds, kept so that the
+-- module can ask which toggles are on and which are named as a prerequisite without reading every body.
 CREATE TABLE toggles.states (
     org_id uuid NOT NULL,
     id uuid NOT NULL,
     toggle_id uuid NOT NULL,
     environment_id uuid NOT NULL,
     environment text NOT NULL,
-    enabled boolean NOT NULL,
+    is_enabled boolean NOT NULL,
     prerequisite_keys text[] NOT NULL DEFAULT '{}',
-    body_sealed bytea NOT NULL,
+    body jsonb NOT NULL,
     version bigint NOT NULL DEFAULT 1,
     changed_by_kind text NOT NULL,
     changed_by uuid NOT NULL,
@@ -74,22 +74,22 @@ CREATE TABLE toggles.states (
     CONSTRAINT states_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT states_toggle_id_environment_id_key UNIQUE (org_id, toggle_id, environment_id),
     CONSTRAINT states_environment_check CHECK (length(environment) BETWEEN 1 AND 64),
-    CONSTRAINT states_body_sealed_check CHECK (octet_length(body_sealed) >= 62 AND get_byte(body_sealed, 0) = 1),
+    CONSTRAINT states_body_check CHECK (jsonb_typeof(body) = 'object'),
     CONSTRAINT states_version_check CHECK (version > 0),
     CONSTRAINT states_changed_by_kind_check CHECK (changed_by_kind IN ('person', 'service', 'agent', 'operator'))
 );
 
 SELECT kernel.wall('toggles.states');
 
-COMMENT ON TABLE toggles.states IS 'class=secret; about=the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise';
+COMMENT ON TABLE toggles.states IS 'class=operational; about=the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise';
 COMMENT ON COLUMN toggles.states.org_id IS 'class=operational';
 COMMENT ON COLUMN toggles.states.id IS 'class=operational';
 COMMENT ON COLUMN toggles.states.toggle_id IS 'class=operational';
 COMMENT ON COLUMN toggles.states.environment_id IS 'class=operational; note=the id of the environment, which the delivery module owns: the state belongs to this environment and to no other that may take its name';
 COMMENT ON COLUMN toggles.states.environment IS 'class=operational; note=the name the environment had when the state was last changed, kept to be shown in the ledger and the answers';
-COMMENT ON COLUMN toggles.states.enabled IS 'class=operational; note=whether the state is on, a copy of what the body says';
+COMMENT ON COLUMN toggles.states.is_enabled IS 'class=operational; note=whether the state is on, a copy of what the body says';
 COMMENT ON COLUMN toggles.states.prerequisite_keys IS 'class=operational; note=the keys of the toggles the state names as prerequisites, a copy of what the body says, at most ten';
-COMMENT ON COLUMN toggles.states.body_sealed IS 'class=secret; enc=sealed; purpose=serving what the toggle answers in the environment; retention=row-lifetime; note=the state the evaluator reads, checked against its bounds before it is sealed, sealed under the Organization key with the row id as the row because the values of its clauses may hold an email or a user id';
+COMMENT ON COLUMN toggles.states.body IS 'class=operational; note=the state the evaluator reads, checked against its bounds before it is kept, and the values of its clauses may name a person (an email, a user id), so it is customer content kept in the clear until a module can hold a sealed column';
 COMMENT ON COLUMN toggles.states.version IS 'class=operational; note=counts the changes of the state, for the ETag';
 COMMENT ON COLUMN toggles.states.changed_by_kind IS 'class=operational; note=the kind of the principal that last changed the state';
 COMMENT ON COLUMN toggles.states.changed_by IS 'class=operational; note=the id of the principal that last changed the state';

@@ -104,25 +104,18 @@ type finder interface {
 type Records struct {
 	settings *module.Settings
 	places   *projects.Units
-	sealer   sealing
 	envs     finder
 }
 
-// NewRecords makes the records over the module's settings, the register of Projects and the key service for the sealed state.
-func NewRecords(settings *module.Settings, places *projects.Units, seal sealing) *Records {
-	return &Records{settings: settings, places: places, sealer: seal}
+// NewRecords makes the records over the module's settings, and the register of Projects.
+func NewRecords(settings *module.Settings, places *projects.Units) *Records {
+	return &Records{settings: settings, places: places}
 }
 
 // WithEnvironments gives the records the way to ask the delivery module about an environment.
 func (r *Records) WithEnvironments(f finder) *Records {
 	r.envs = f
 	return r
-}
-
-// sealing is what the records use of the key service (Kit.Sealer): to seal the body of a state into its column and open it again.
-type sealing interface {
-	SealIn(ctx context.Context, u *work.Unit, table, column string, row uuid.UUID, plaintext []byte) ([]byte, error)
-	OpenIn(ctx context.Context, u *work.Unit, table, column string, row uuid.UUID, stored []byte) ([]byte, error)
 }
 
 // Refusal is a refusal with its class (the error the callers test with errors.Is) and the sentence a person reads.

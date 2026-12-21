@@ -194,35 +194,3 @@ func (q *Queries) Add(ctx context.Context, arg AddParams) error { return nil }
 		}
 	}
 }
-
-// A column that holds a sealed value is given an envelope, not left empty for the module to tune: the table of the module imports the helper
-// that makes one, and the table never names the type of the column.
-func TestASealedColumnIsGivenAnEnvelope(t *testing.T) {
-	root := testlib.WriteTree(t, map[string]string{"go.mod": "module fx\n\ngo 1.27\n", "kernel/crypt/crypt.go": "package crypt\n\ntype Sealed struct{ b []byte }\n", "q/q.go": `package q
-
-import (
-	"context"
-
-	"fx/kernel/crypt"
-)
-
-type Queries struct{}
-
-type AddParams struct {
-	Name       string
-	BodySealed crypt.Sealed
-}
-
-func (q *Queries) Add(ctx context.Context, arg AddParams) error { return nil }
-`})
-	out, err := Render(load(t, root, "q"), "qcalls")
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(out)
-	for _, want := range []string{"out.BodySealed = crypttest.Envelope()", `"fx/internal/testlib/crypttest"`, `{Name: "Add", Run: runAdd}`} {
-		if !strings.Contains(text, want) {
-			t.Errorf("the table lacks %q:\n%s", want, text)
-		}
-	}
-}

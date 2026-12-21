@@ -62,15 +62,10 @@ func (r *Records) environmentByID(ctx context.Context, u *work.Unit, id uuid.UUI
 	return env, err == nil, err
 }
 
-// stateOf opens the sealed body of a stored state: the state the evaluator reads.
-func (r *Records) stateOf(ctx context.Context, u *work.Unit, row togglesdb.TogglesState) (eval.State, error) {
-	plain, err := r.sealer.OpenIn(ctx, u, TableStates, ColumnBody, row.ID, row.BodySealed.Bytes())
-	if err != nil {
-		return eval.State{}, err
-	}
-	defer clear(plain)
+// stateOf reads the body of a stored state: the state the evaluator reads.
+func (r *Records) stateOf(row togglesdb.TogglesState) (eval.State, error) {
 	var s eval.State
-	if err = json.Unmarshal(plain, &s); err != nil {
+	if err := json.Unmarshal(row.Body, &s); err != nil {
 		return eval.State{}, err
 	}
 	return s, nil
@@ -99,7 +94,7 @@ func (r *Records) stored(ctx context.Context, u *work.Unit, t Toggle, env enviro
 	if err != nil {
 		return State{}, err
 	}
-	s, err := r.stateOf(ctx, u, row)
+	s, err := r.stateOf(row)
 	if err != nil {
 		return State{}, err
 	}
@@ -212,7 +207,7 @@ func (r *Records) level(ctx context.Context, u *work.Unit, project, envID uuid.U
 		}
 		s := restingState(t)
 		if stored, ok := byToggle[t.ID]; ok {
-			if s, err = r.stateOf(ctx, u, stored); err != nil {
+			if s, err = r.stateOf(stored); err != nil {
 				return nil, err
 			}
 		}
@@ -278,7 +273,6 @@ func (r *Records) save(ctx context.Context, u *work.Unit, cur State, in eval.Sta
 	if err != nil {
 		return State{}, err
 	}
-	defer clear(body)
 	if cur.Stored {
 		before, merr := json.Marshal(cur.State)
 		if merr != nil {
@@ -295,16 +289,8 @@ func (r *Records) save(ctx context.Context, u *work.Unit, cur State, in eval.Sta
 	}
 	var row togglesdb.TogglesState
 	if cur.Stored {
-		var sealed []byte
-		if sealed, err = r.sealed(ctx, u, cur.rowID, body); err != nil {
-			return State{}, err
-		}
-		change := togglesdb.UpdateStateParams{OrgID: u.Organization(), ToggleID: t.ID, EnvironmentID: cur.EnvironmentID, Version: cur.Version,
-			Enabled: in.On, PrerequisiteKeys: keys, Environment: cur.Environment, ChangedByKind: string(by.Kind), ChangedBy: by.Ref, Now: u.Now()}
-		if err = change.BodySealed.ScanBytes(sealed); err != nil {
-			return State{}, err
-		}
-		row, err = q.UpdateState(ctx, change)
+		row, err = q.UpdateState(ctx, togglesdb.UpdateStateParams{OrgID: u.Organization(), ToggleID: t.ID, EnvironmentID: cur.EnvironmentID, Version: cur.Version,
+			Body: body, IsEnabled: in.On, PrerequisiteKeys: keys, Environment: cur.Environment, ChangedByKind: string(by.Kind), ChangedBy: by.Ref, Now: u.Now()})
 		if tenancy.IsNoRows(err) {
 			return State{}, ErrVersion
 		}
@@ -313,16 +299,8 @@ func (r *Records) save(ctx context.Context, u *work.Unit, cur State, in eval.Sta
 		if id, err = uuid.NewV7(); err != nil {
 			return State{}, err
 		}
-		var sealed []byte
-		if sealed, err = r.sealed(ctx, u, id, body); err != nil {
-			return State{}, err
-		}
-		add := togglesdb.InsertStateParams{OrgID: u.Organization(), ID: id, ToggleID: t.ID, EnvironmentID: cur.EnvironmentID, Environment: cur.Environment,
-			Enabled: in.On, PrerequisiteKeys: keys, ChangedByKind: string(by.Kind), ChangedBy: by.Ref, Now: u.Now()}
-		if err = add.BodySealed.ScanBytes(sealed); err != nil {
-			return State{}, err
-		}
-		row, err = q.InsertState(ctx, add)
+		row, err = q.InsertState(ctx, togglesdb.InsertStateParams{OrgID: u.Organization(), ID: id, ToggleID: t.ID, EnvironmentID: cur.EnvironmentID, Environment: cur.Environment,
+			Body: body, IsEnabled: in.On, PrerequisiteKeys: keys, ChangedByKind: string(by.Kind), ChangedBy: by.Ref, Now: u.Now()})
 	}
 	if err != nil {
 		return State{}, err
@@ -331,11 +309,6 @@ func (r *Records) save(ctx context.Context, u *work.Unit, cur State, in eval.Sta
 	return out, u.Record(ctx, entry.Entry{Kind: KindStateChanged, Target: target(t.ID), Facts: map[string]any{"key": t.Key, "project": t.Project.String(), "environment": cur.Environment,
 		"environment_id": cur.EnvironmentID.String(), "on": in.On, "rules": int64(len(in.Rules)), "prerequisites": int64(len(in.Prerequisites)), "protected": protected,
 		"production_like": cur.ProductionLike, "version": row.Version}})
-}
-
-// sealed seals the plaintext body of the state row with the id.
-func (r *Records) sealed(ctx context.Context, u *work.Unit, row uuid.UUID, body []byte) ([]byte, error) {
-	return r.sealer.SealIn(ctx, u, TableStates, ColumnBody, row, body)
 }
 
 // checkState holds a state to the evaluator's rules: alone, and with the toggles it depends on, which must be there and must not loop.

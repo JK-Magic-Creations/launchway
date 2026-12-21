@@ -75,7 +75,7 @@ SELECT * FROM toggles.states WHERE org_id = @org_id AND environment_id = @enviro
 
 -- name: EnvironmentsWhereToggleIsOn :many
 -- The environments, by id, in which the toggle has a state that is on.
-SELECT environment_id, environment FROM toggles.states WHERE org_id = @org_id AND toggle_id = @toggle_id AND enabled;
+SELECT environment_id, environment FROM toggles.states WHERE org_id = @org_id AND toggle_id = @toggle_id AND is_enabled;
 
 -- name: EnvironmentsNamingPrerequisite :many
 -- The environments, by id, in which a live toggle of the Project has a state that names the key as a prerequisite, with the key of that
@@ -87,14 +87,14 @@ WHERE s.org_id = @org_id AND t.project_id = @project_id AND NOT t.is_archived AN
 
 -- name: InsertState :one
 -- The first state of a toggle in an environment.
-INSERT INTO toggles.states (org_id, id, toggle_id, environment_id, environment, enabled, prerequisite_keys, body_sealed, changed_by_kind, changed_by, updated_at)
-VALUES (@org_id, @id, @toggle_id, @environment_id, @environment, @enabled, @prerequisite_keys::text[], @body_sealed, @changed_by_kind, @changed_by, @now::timestamptz)
+INSERT INTO toggles.states (org_id, id, toggle_id, environment_id, environment, is_enabled, prerequisite_keys, body, changed_by_kind, changed_by, updated_at)
+VALUES (@org_id, @id, @toggle_id, @environment_id, @environment, @is_enabled, @prerequisite_keys::text[], @body::jsonb, @changed_by_kind, @changed_by, @now::timestamptz)
 RETURNING *;
 
 -- name: UpdateState :one
 -- Changes a state and counts the change; no row when the state is not at the version.
 UPDATE toggles.states
-SET body_sealed = @body_sealed, enabled = @enabled, prerequisite_keys = @prerequisite_keys::text[], environment = @environment::text, version = version + 1,
+SET body = @body::jsonb, is_enabled = @is_enabled, prerequisite_keys = @prerequisite_keys::text[], environment = @environment::text, version = version + 1,
     changed_by_kind = @changed_by_kind, changed_by = @changed_by, updated_at = @now::timestamptz
 WHERE org_id = @org_id AND toggle_id = @toggle_id AND environment_id = @environment_id AND version = @version
 RETURNING *;

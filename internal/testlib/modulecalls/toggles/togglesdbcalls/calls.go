@@ -5,7 +5,6 @@ package togglesdbcalls
 import (
 	"context"
 
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/modules/toggles/togglesdb"
 )
@@ -413,6 +412,7 @@ func collecttogglesdbTogglesState(dst *[]string, v togglesdb.TogglesState) {
 	call.ID(dst, v.EnvironmentID)
 	call.Text(dst, v.Environment)
 	call.Texts(dst, v.PrerequisiteKeys)
+	call.Bytes(dst, v.Body)
 	call.Text(dst, v.ChangedByKind)
 	call.ID(dst, v.ChangedBy)
 }
@@ -439,7 +439,7 @@ func maketogglesdbInsertStateParams(v call.Values) togglesdb.InsertStateParams {
 	out.EnvironmentID = v.ID()
 	out.Environment = v.Text()
 	out.PrerequisiteKeys = v.Texts()
-	out.BodySealed = crypttest.Envelope()
+	out.Body = []byte(nil)
 	out.ChangedByKind = v.Text()
 	out.ChangedBy = v.ID()
 	return out
@@ -452,6 +452,7 @@ func collecttogglesdbInsertStateParams(dst *[]string, v togglesdb.InsertStatePar
 	call.ID(dst, v.EnvironmentID)
 	call.Text(dst, v.Environment)
 	call.Texts(dst, v.PrerequisiteKeys)
+	call.Bytes(dst, v.Body)
 	call.Text(dst, v.ChangedByKind)
 	call.ID(dst, v.ChangedBy)
 }
@@ -572,7 +573,7 @@ func collecttogglesdbTogglesByKeysParams(dst *[]string, v togglesdb.TogglesByKey
 
 func maketogglesdbUpdateStateParams(v call.Values) togglesdb.UpdateStateParams {
 	var out togglesdb.UpdateStateParams
-	out.BodySealed = crypttest.Envelope()
+	out.Body = []byte(nil)
 	out.PrerequisiteKeys = v.Texts()
 	out.Environment = v.Text()
 	out.ChangedByKind = v.Text()
@@ -585,6 +586,7 @@ func maketogglesdbUpdateStateParams(v call.Values) togglesdb.UpdateStateParams {
 }
 
 func collecttogglesdbUpdateStateParams(dst *[]string, v togglesdb.UpdateStateParams) {
+	call.Bytes(dst, v.Body)
 	call.Texts(dst, v.PrerequisiteKeys)
 	call.Text(dst, v.Environment)
 	call.Text(dst, v.ChangedByKind)

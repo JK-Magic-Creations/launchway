@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/modulecalls/toggles/togglesdbcalls"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -66,9 +65,9 @@ func TestTheWallSuitePassesTheTogglesModule(t *testing.T) {
 			case *togglesdb.LockToggleByKeyParams:
 				p.Key = "tuned"
 			case *togglesdb.InsertStateParams:
-				p.Environment, p.ChangedByKind, p.PrerequisiteKeys = "dev", "person", []string{}
+				p.Environment, p.ChangedByKind, p.PrerequisiteKeys, p.Body = "dev", "person", []string{}, []byte(`{}`)
 			case *togglesdb.UpdateStateParams:
-				p.Environment, p.ChangedByKind, p.PrerequisiteKeys = "dev", "person", []string{}
+				p.Environment, p.ChangedByKind, p.PrerequisiteKeys, p.Body = "dev", "person", []string{}, []byte(`{}`)
 			case *togglesdb.EnsureQuotaLockParams:
 				p.Kind = "toggles"
 			case *togglesdb.LockQuotaParams:
@@ -90,9 +89,9 @@ func TestTheWallSuitePassesTheTogglesModule(t *testing.T) {
 					stateID, err = uuid.NewV7()
 				}
 				if err == nil {
-					seed := togglesdb.InsertStateParams{OrgID: org, ID: stateID, ToggleID: id, EnvironmentID: uuid.New(), Environment: "dev", Enabled: false, PrerequisiteKeys: []string{},
+					seed := togglesdb.InsertStateParams{OrgID: org, ID: stateID, ToggleID: id, EnvironmentID: uuid.New(), Environment: "dev", IsEnabled: false, PrerequisiteKeys: []string{},
 						ChangedByKind: "person", ChangedBy: uuid.New(), Now: time.Now()}
-					seed.BodySealed = crypttest.Envelope()
+					seed.Body = []byte(`{}`)
 					_, err = q.InsertState(ctx, seed)
 				}
 				if err != nil {

@@ -46,12 +46,6 @@ const (
 // ResourceToggle is the kind of resource a toggle is in the register of Projects.
 const ResourceToggle = "toggle"
 
-// TableStates is the table whose body is sealed, and ColumnBody the sealed column.
-const (
-	TableStates = "toggles.states"
-	ColumnBody  = "body_sealed"
-)
-
 // SettingMaxToggles is the setting of how many toggles an Organization may hold, counted across all its Projects.
 const SettingMaxToggles = "max_toggles"
 
@@ -84,7 +78,6 @@ func (Module) Manifest() module.Manifest {
 		Contract:   contractYAML,
 		Records:    kinds(),
 		Resources:  []projects.KindDecl{{Name: ResourceToggle, Explain: "A feature toggle of a Project: its key, its kind and its salt; its state in each environment is the module's own."}},
-		Sealed:     []module.SealedColumn{{Table: TableStates, Column: ColumnBody}},
 		Settings: []module.Setting{{
 			Name: SettingMaxToggles, Explain: "How many toggles an Organization may hold across all its Projects, archived ones included.",
 			Class: blob.ClassOperational, Type: module.SettingInt, Default: "1000", Min: 1, Max: eval.MaxToggles, Organization: true,
@@ -111,10 +104,10 @@ func kinds() []entry.Spec {
 
 // Start binds a handler to every operation of the contract.
 func (Module) Start(_ context.Context, kit *module.Kit) error {
-	if kit.Projects() == nil || kit.Sealer() == nil {
-		return errors.New("toggles: the kernel gave no register of Projects or no key service")
+	if kit.Projects() == nil {
+		return errors.New("toggles: the kernel gave no register of Projects")
 	}
-	h := &handlers{Records: NewRecords(kit.Settings(), kit.Projects(), kit.Sealer()).WithEnvironments(kit.Lookups())}
+	h := &handlers{Records: NewRecords(kit.Settings(), kit.Projects()).WithEnvironments(kit.Lookups())}
 	r := kit.API()
 	return errors.Join(
 		api.HandleOrg(r, "togglesListToggles", h.listToggles),

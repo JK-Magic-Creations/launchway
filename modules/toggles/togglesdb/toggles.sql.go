@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
-	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
 const countToggles = `-- name: CountToggles :one
@@ -139,7 +137,7 @@ func (q *Queries) EnvironmentsNamingPrerequisite(ctx context.Context, arg Enviro
 }
 
 const environmentsWhereToggleIsOn = `-- name: EnvironmentsWhereToggleIsOn :many
-SELECT environment_id, environment FROM toggles.states WHERE org_id = $1 AND toggle_id = $2 AND enabled
+SELECT environment_id, environment FROM toggles.states WHERE org_id = $1 AND toggle_id = $2 AND is_enabled
 `
 
 type EnvironmentsWhereToggleIsOnParams struct {
@@ -229,7 +227,7 @@ func (q *Queries) EraseToggles(ctx context.Context, arg EraseTogglesParams) (int
 }
 
 const getState = `-- name: GetState :one
-SELECT org_id, id, toggle_id, environment_id, environment, enabled, prerequisite_keys, body_sealed, version, changed_by_kind, changed_by, updated_at FROM toggles.states WHERE org_id = $1 AND toggle_id = $2 AND environment_id = $3
+SELECT org_id, id, toggle_id, environment_id, environment, is_enabled, prerequisite_keys, body, version, changed_by_kind, changed_by, updated_at FROM toggles.states WHERE org_id = $1 AND toggle_id = $2 AND environment_id = $3
 `
 
 type GetStateParams struct {
@@ -248,9 +246,9 @@ func (q *Queries) GetState(ctx context.Context, arg GetStateParams) (TogglesStat
 		&i.ToggleID,
 		&i.EnvironmentID,
 		&i.Environment,
-		&i.Enabled,
+		&i.IsEnabled,
 		&i.PrerequisiteKeys,
-		&i.BodySealed,
+		&i.Body,
 		&i.Version,
 		&i.ChangedByKind,
 		&i.ChangedBy,
@@ -294,9 +292,9 @@ func (q *Queries) GetToggleByKey(ctx context.Context, arg GetToggleByKeyParams) 
 }
 
 const insertState = `-- name: InsertState :one
-INSERT INTO toggles.states (org_id, id, toggle_id, environment_id, environment, enabled, prerequisite_keys, body_sealed, changed_by_kind, changed_by, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8, $9, $10, $11::timestamptz)
-RETURNING org_id, id, toggle_id, environment_id, environment, enabled, prerequisite_keys, body_sealed, version, changed_by_kind, changed_by, updated_at
+INSERT INTO toggles.states (org_id, id, toggle_id, environment_id, environment, is_enabled, prerequisite_keys, body, changed_by_kind, changed_by, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8::jsonb, $9, $10, $11::timestamptz)
+RETURNING org_id, id, toggle_id, environment_id, environment, is_enabled, prerequisite_keys, body, version, changed_by_kind, changed_by, updated_at
 `
 
 type InsertStateParams struct {
@@ -305,9 +303,9 @@ type InsertStateParams struct {
 	ToggleID         uuid.UUID
 	EnvironmentID    uuid.UUID
 	Environment      string
-	Enabled          bool
+	IsEnabled        bool
 	PrerequisiteKeys []string
-	BodySealed       crypt.Sealed
+	Body             []byte
 	ChangedByKind    string
 	ChangedBy        uuid.UUID
 	Now              time.Time
@@ -321,9 +319,9 @@ func (q *Queries) InsertState(ctx context.Context, arg InsertStateParams) (Toggl
 		arg.ToggleID,
 		arg.EnvironmentID,
 		arg.Environment,
-		arg.Enabled,
+		arg.IsEnabled,
 		arg.PrerequisiteKeys,
-		arg.BodySealed,
+		arg.Body,
 		arg.ChangedByKind,
 		arg.ChangedBy,
 		arg.Now,
@@ -335,9 +333,9 @@ func (q *Queries) InsertState(ctx context.Context, arg InsertStateParams) (Toggl
 		&i.ToggleID,
 		&i.EnvironmentID,
 		&i.Environment,
-		&i.Enabled,
+		&i.IsEnabled,
 		&i.PrerequisiteKeys,
-		&i.BodySealed,
+		&i.Body,
 		&i.Version,
 		&i.ChangedByKind,
 		&i.ChangedBy,
@@ -585,7 +583,7 @@ func (q *Queries) LockToggleByKey(ctx context.Context, arg LockToggleByKeyParams
 }
 
 const statesOfToggles = `-- name: StatesOfToggles :many
-SELECT org_id, id, toggle_id, environment_id, environment, enabled, prerequisite_keys, body_sealed, version, changed_by_kind, changed_by, updated_at FROM toggles.states WHERE org_id = $1 AND environment_id = $2 AND toggle_id = ANY($3::uuid[])
+SELECT org_id, id, toggle_id, environment_id, environment, is_enabled, prerequisite_keys, body, version, changed_by_kind, changed_by, updated_at FROM toggles.states WHERE org_id = $1 AND environment_id = $2 AND toggle_id = ANY($3::uuid[])
 `
 
 type StatesOfTogglesParams struct {
@@ -610,9 +608,9 @@ func (q *Queries) StatesOfToggles(ctx context.Context, arg StatesOfTogglesParams
 			&i.ToggleID,
 			&i.EnvironmentID,
 			&i.Environment,
-			&i.Enabled,
+			&i.IsEnabled,
 			&i.PrerequisiteKeys,
-			&i.BodySealed,
+			&i.Body,
 			&i.Version,
 			&i.ChangedByKind,
 			&i.ChangedBy,
@@ -677,15 +675,15 @@ func (q *Queries) TogglesByKeys(ctx context.Context, arg TogglesByKeysParams) ([
 
 const updateState = `-- name: UpdateState :one
 UPDATE toggles.states
-SET body_sealed = $1, enabled = $2, prerequisite_keys = $3::text[], environment = $4::text, version = version + 1,
+SET body = $1::jsonb, is_enabled = $2, prerequisite_keys = $3::text[], environment = $4::text, version = version + 1,
     changed_by_kind = $5, changed_by = $6, updated_at = $7::timestamptz
 WHERE org_id = $8 AND toggle_id = $9 AND environment_id = $10 AND version = $11
-RETURNING org_id, id, toggle_id, environment_id, environment, enabled, prerequisite_keys, body_sealed, version, changed_by_kind, changed_by, updated_at
+RETURNING org_id, id, toggle_id, environment_id, environment, is_enabled, prerequisite_keys, body, version, changed_by_kind, changed_by, updated_at
 `
 
 type UpdateStateParams struct {
-	BodySealed       crypt.Sealed
-	Enabled          bool
+	Body             []byte
+	IsEnabled        bool
 	PrerequisiteKeys []string
 	Environment      string
 	ChangedByKind    string
@@ -700,8 +698,8 @@ type UpdateStateParams struct {
 // Changes a state and counts the change; no row when the state is not at the version.
 func (q *Queries) UpdateState(ctx context.Context, arg UpdateStateParams) (TogglesState, error) {
 	row := q.db.QueryRow(ctx, updateState,
-		arg.BodySealed,
-		arg.Enabled,
+		arg.Body,
+		arg.IsEnabled,
 		arg.PrerequisiteKeys,
 		arg.Environment,
 		arg.ChangedByKind,
@@ -719,9 +717,9 @@ func (q *Queries) UpdateState(ctx context.Context, arg UpdateStateParams) (Toggl
 		&i.ToggleID,
 		&i.EnvironmentID,
 		&i.Environment,
-		&i.Enabled,
+		&i.IsEnabled,
 		&i.PrerequisiteKeys,
-		&i.BodySealed,
+		&i.Body,
 		&i.Version,
 		&i.ChangedByKind,
 		&i.ChangedBy,
