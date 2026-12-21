@@ -56,7 +56,7 @@ export function definitionOf(name: string, starts: readonly string[], rows: read
 }
 
 type Read =
-  | { readonly ok: true; readonly definition: Definition; readonly steps: number }
+  | { readonly ok: true; readonly definition: Definition; readonly graph: Graph }
   | { readonly ok: false; readonly message: string };
 
 const refused = (message: string): Read => ({ ok: false, message });
@@ -65,7 +65,7 @@ const refused = (message: string): Read => ({ ok: false, message });
 const drawnSteps = 200;
 
 /** The longest pipeline file the server reads (the file_bytes limit of the definition). */
-export const maxFileBytes = 256 * 1024;
+const maxFileBytes = 256 * 1024;
 
 /** tooLong says why a file of this many bytes is not read, or nothing when it is short enough. */
 export function tooLong(bytes: number): string | null {
@@ -87,7 +87,7 @@ const pipelineName = /^[a-z0-9][a-z0-9-]{0,62}$/;
 type Field = { readonly inline: string; readonly items: readonly string[]; readonly body: boolean };
 
 /** A step as the file says it: its name, the steps it waits for, the line it says it is for, and whether it has a condition. */
-export type Listed = {
+type Listed = {
   readonly name: string;
   readonly needs: readonly string[];
   readonly description: string;
@@ -95,7 +95,7 @@ export type Listed = {
 };
 
 /** The graph a file draws: its name, the keys under "on", and its steps in the order it wrote them. */
-export type Graph = { readonly name: string; readonly starts: readonly string[]; readonly steps: readonly Listed[] };
+type Graph = { readonly name: string; readonly starts: readonly string[]; readonly steps: readonly Listed[] };
 
 const fieldOf = (n: Node): Field => ({
   inline: n.inline,
@@ -188,7 +188,7 @@ function stepsOf(
 
 /** readGraph reads the text of a pipeline file into the graph it draws, or says in one plain sentence why it cannot. fallback is the
  * name of a file that writes none: the one its path gives, as the server names it. */
-export function readGraph(text: string, fallback: string): Graph | string {
+function readGraph(text: string, fallback: string): Graph | string {
   const long = tooLong(new TextEncoder().encode(text).length);
   const top = long === null ? shapeOf(text.replace(/^\uFEFF/, "")) : long;
   if (typeof top === "string") {
@@ -237,6 +237,6 @@ export function readRunway(text: string, fallback = "pipeline"): Read {
           graph.starts.map((k) => startWords[k] ?? k),
           layersOf(graph.steps),
         ),
-        steps: graph.steps.length,
+        graph,
       };
 }

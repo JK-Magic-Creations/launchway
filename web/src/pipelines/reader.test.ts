@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { flowItems, flowPairs, shapeOf, unquoted } from "./fileshape.ts";
-import { fallbackName, maxFileBytes, readGraph, readRunway, tooLong } from "./runway.ts";
+import { fallbackName, readRunway, tooLong } from "./runway.ts";
 
 // The reader of a pipeline file (fileshape.ts, runway.ts) must draw the graph the server reads from a file, or say it cannot: never
 // another graph. The table is made by the server's own parser (modules/pipelines/definition, webreader_test.go, which fails when the
@@ -22,6 +22,14 @@ type Case = {
   readonly key: string;
   readonly server: Server;
 };
+
+/** readGraph is what the reader reads from a file as a graph (the name, the starts, the steps with what each waits for), or why it cannot. */
+function readGraph(text: string, fallback: string) {
+  const read = readRunway(text, fallback);
+  return read.ok ? read.graph : read.message;
+}
+
+const maxFileBytes = 262_144;
 
 const table = JSON.parse(
   readFileSync(
