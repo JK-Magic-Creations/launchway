@@ -606,6 +606,10 @@ func (d *protocolDoor) run(w http.ResponseWriter, r *http.Request, rq request, c
 		if !g.started() {
 			d.refuse(w, r, rq, RefusedInternal, 0, nil)
 		}
+	case err == nil && g.failure() != nil && !g.started():
+		// The handler tried to start an answer where none may be started, and started none: it is not an empty success.
+		d.cfg.Logger.LogAttrs(r.Context(), slog.LevelError, "a protocol handler's writer was refused", slog.String("request_id", rq.id), slog.String("route", rq.route.Name), slog.Any("error", g.failure()))
+		d.refuse(w, r, rq, RefusedInternal, 0, nil)
 	case err != nil:
 		// The request is over and the handler may still run: nothing is written to the connection.
 		d.cfg.Logger.LogAttrs(r.Context(), slog.LevelDebug, "the protocol request ended before its handler did", slog.String("request_id", rq.id), slog.String("route", rq.route.Name))

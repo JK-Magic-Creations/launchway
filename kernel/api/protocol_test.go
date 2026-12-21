@@ -661,9 +661,13 @@ func TestABodyPastTheRoutesLimitIsRefusedAtOnceOrFailsToReadAndAHandlerCanOnlyNa
 	narrow := int64(-1)
 	w.handle = func(rw http.ResponseWriter, r *http.Request, call *api.ProtocolCall) {
 		if narrow >= 0 {
-			call.LimitBody(narrow)
+			if err := call.LimitBody(narrow); err != nil {
+				t.Error(err)
+			}
 		}
-		call.LimitBody(1 << 30) // never widens
+		if err := call.LimitBody(1 << 30); err != nil { // never widens
+			t.Error(err)
+		}
 		read, readErr = io.Copy(io.Discard, r.Body)
 		if readErr != nil {
 			call.Fail(rw, r, readErr)

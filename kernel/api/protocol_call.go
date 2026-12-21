@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -27,7 +26,6 @@ type ProtocolCall struct {
 	id        string
 	who       Principal
 	org       tenancy.Organization
-	open      atomic.Bool
 	bodyLimit int64
 	guard     *guard
 	method    string
@@ -131,10 +129,11 @@ func (c *ProtocolCall) unit(ctx context.Context, readOnly bool, fn func(ctx cont
 		return ErrProtocolNoOrganization
 	case !readOnly && c.who.IsZero():
 		return ErrProtocolAnonymous
-	case !c.open.CompareAndSwap(false, true):
-		return ErrUnitOpen
 	}
-	defer c.open.Store(false)
+	if err := c.guard.openUnit(); err != nil {
+		return err
+	}
+	defer c.guard.closeUnit()
 	ctx, cancel := context.WithTimeout(ctx, c.door.limits.UnitTimeout)
 	defer cancel()
 	var caller *door.Caller
@@ -145,14 +144,9 @@ func (c *ProtocolCall) unit(ctx context.Context, readOnly bool, fn func(ctx cont
 		func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) { return false, fn(ctx, u) })
 }
 
-// LimitBody narrows the most bytes of body the request may carry, below what the route allows. It never widens it.
-func (c *ProtocolCall) LimitBody(n int64) {
-	c.guard.mu.Lock()
-	defer c.guard.mu.Unlock()
-	if n >= 0 && n < c.bodyLimit {
-		c.bodyLimit = n
-	}
-}
+// LimitBody narrows the most bytes of body the request may carry, below what the route allows. It never widens it. A second goroutine of
+// the handler that calls it while another moves a byte is refused (ErrConcurrentUse).
+func (c *ProtocolCall) LimitBody(n int64) error { return c.guard.narrow(n) }
 
 // Refuse answers with the module's own refusal for the kind, for a handler that decided a request is not to be served.
 func (c *ProtocolCall) Refuse(w http.ResponseWriter, r *http.Request, kind ProtocolRefusalKind) {

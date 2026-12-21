@@ -19,6 +19,10 @@ import (
 // errRequestEnded says the handler wrote or read after the request was over.
 var errRequestEnded = errors.New("api: the protocol request has ended")
 
+// ErrConcurrentUse says a second goroutine of a handler used the writer, the body or the call while another was in the middle of
+// something: a handler is one goroutine as far as the door is concerned, and the second is refused, never waited for.
+var ErrConcurrentUse = errors.New("api: the protocol request's writer, body and call are used by one goroutine at a time")
+
 // guard is the writer a handler is given: it moves a byte only while no unit of the call is open and the request has not ended, renews the
 // connection's write deadline for each byte, and remembers whether an answer was started. It owns the header map the handler sets:
 // the connection's own header map is written only under the lock, when the answer starts.
@@ -32,6 +36,13 @@ type guard struct {
 	mu    sync.Mutex
 	ended bool
 	began bool
+	// open says a unit of the call is open (the lock guards it, so a check of it and the move of a byte are one step).
+	open bool
+	// refused is what the handler tried that the guard refused where it could not say so (a header written inside a unit): the next
+	// write says it, and an answer that was never started is an internal error.
+	refused error
+	// rmu guards refused alone: a goroutine refused for want of the lock must be able to say so without waiting for it.
+	rmu sync.Mutex
 	// header is what the handler sets; it is copied into the connection's header when the answer starts, and never again.
 	header http.Header
 }
@@ -69,7 +80,9 @@ func (g *guard) started() bool {
 // Header is the header the handler sets, which becomes the answer's when it starts. After the answer began or the request ended it is a
 // map nobody reads.
 func (g *guard) Header() http.Header {
-	g.mu.Lock()
+	if !g.mu.TryLock() {
+		return http.Header{}
+	}
 	defer g.mu.Unlock()
 	if g.ended || g.began {
 		return http.Header{}
@@ -87,23 +100,51 @@ func (g *guard) begin(status int) {
 	g.w.WriteHeader(status)
 }
 
+// WriteHeader starts the answer with the status. Inside a unit, or from a second goroutine, it is refused and not dropped: the next Write
+// says why, and a handler that never writes anything else is answered as an internal error.
 func (g *guard) WriteHeader(status int) {
-	g.mu.Lock()
+	if !g.mu.TryLock() {
+		g.refuse(ErrConcurrentUse)
+		return
+	}
 	defer g.mu.Unlock()
-	if g.ended || g.call.open.Load() || g.began {
+	switch {
+	case g.ended || g.began:
+		return
+	case g.open:
+		g.refuse(ErrUnitOpen)
 		return
 	}
 	g.begin(status)
 }
 
+// refuse remembers what was refused while the lock was not ours to take.
+func (g *guard) refuse(err error) {
+	g.rmu.Lock()
+	defer g.rmu.Unlock()
+	g.refused = errors.Join(g.refused, err)
+}
+
+// failure is what the guard refused that the handler could not be told at the time.
+func (g *guard) failure() error {
+	g.rmu.Lock()
+	defer g.rmu.Unlock()
+	return g.refused
+}
+
 func (g *guard) Write(p []byte) (int, error) {
-	g.mu.Lock()
+	if !g.mu.TryLock() {
+		return 0, ErrConcurrentUse
+	}
 	defer g.mu.Unlock()
 	switch {
 	case g.ended:
 		return 0, errRequestEnded
-	case g.call.open.Load():
+	case g.open:
 		return 0, ErrUnitOpen
+	}
+	if err := g.failure(); err != nil {
+		return 0, err
 	}
 	if !g.began {
 		g.begin(http.StatusOK)
@@ -114,17 +155,16 @@ func (g *guard) Write(p []byte) (int, error) {
 
 // Flush sends what is written, when no unit is open.
 func (g *guard) Flush() {
-	g.mu.Lock()
+	if !g.mu.TryLock() {
+		return
+	}
 	defer g.mu.Unlock()
-	if !g.ended && !g.call.open.Load() {
+	if !g.ended && !g.open {
 		if err := g.rc.Flush(); err != nil {
 			g.d.cfg.Logger.Debug("the protocol response cannot be flushed", slog.Any("error", err))
 		}
 	}
 }
-
-// Unwrap lets the response controller reach the connection's own writer.
-func (g *guard) Unwrap() http.ResponseWriter { return g.w }
 
 // idle gives the connection another idle time to read or write in. A writer that cannot (a recorder) has none to give.
 func (g *guard) idle(set func(time.Time) error) {
@@ -141,13 +181,15 @@ type guardBody struct {
 }
 
 func (b *guardBody) Read(p []byte) (int, error) {
-	b.g.mu.Lock()
+	if !b.g.mu.TryLock() {
+		return 0, ErrConcurrentUse
+	}
 	defer b.g.mu.Unlock()
 	limit := b.g.call.bodyLimit
 	switch {
 	case b.g.ended:
 		return 0, errRequestEnded
-	case b.g.call.open.Load():
+	case b.g.open:
 		return 0, ErrUnitOpen
 	case b.read >= limit:
 		// At the limit, one more byte is one too many; no byte more is the end.
@@ -171,10 +213,48 @@ func (b *guardBody) Read(p []byte) (int, error) {
 
 // Close closes the connection's body, once, and never after the request ended.
 func (b *guardBody) Close() error {
-	b.g.mu.Lock()
+	if !b.g.mu.TryLock() {
+		return ErrConcurrentUse
+	}
 	defer b.g.mu.Unlock()
 	if b.g.ended {
 		return nil
 	}
 	return b.in.Close()
+}
+
+// openUnit marks a unit of the call open, or refuses: the request ended, a unit is open already, or another goroutine is in the middle of
+// a move of a byte. While it is open no byte moves.
+func (g *guard) openUnit() error {
+	if !g.mu.TryLock() {
+		return ErrConcurrentUse
+	}
+	defer g.mu.Unlock()
+	switch {
+	case g.ended:
+		return errRequestEnded
+	case g.open:
+		return ErrUnitOpen
+	}
+	g.open = true
+	return nil
+}
+
+// closeUnit says the unit is over, and bytes may move again.
+func (g *guard) closeUnit() {
+	g.mu.Lock()
+	g.open = false
+	g.mu.Unlock()
+}
+
+// narrow lowers the most bytes of body the handler may read, never raises it.
+func (g *guard) narrow(n int64) error {
+	if !g.mu.TryLock() {
+		return ErrConcurrentUse
+	}
+	defer g.mu.Unlock()
+	if n >= 0 && n < g.call.bodyLimit {
+		g.call.bodyLimit = n
+	}
+	return nil
 }
