@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -68,6 +69,14 @@ func (h *Hosting) advancePulls(ctx context.Context, u *work.Unit, repository uui
 		return err
 	}
 	if err = insertPendingRevisions(ctx, u, q, repository, branch, moved); err != nil {
+		return err
+	}
+	// A push is a reason to try again the revisions of these pull requests that were given up on.
+	pullIDs := make([]uuid.UUID, 0, len(moved))
+	for _, m := range moved {
+		pullIDs = append(pullIDs, m.ID)
+	}
+	if _, err = q.RenewUnreadPullRevisions(ctx, gitdb.RenewUnreadPullRevisionsParams{OrgID: u.Organization(), PullRequestIds: pullIDs}); err != nil {
 		return err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindPullsMoved, Target: target(repository), Facts: map[string]any{"branch": branch, "pulls": int64(len(moved))}}); err != nil {
@@ -140,15 +149,21 @@ func addPendingRevision(p *gitdb.InsertPendingPullRevisionsParams, pull uuid.UUI
 	return nil
 }
 
-// settlePage is how many revisions one run of the settle job takes to read, settleAttempts how many times a revision is taken, and
-// settleLease how long a revision that was taken is left alone by the other runs: longer than the read job may run.
+// settlePage is how many revisions one run of the settle job takes to read, settleAttempts how many times the read of a revision may fail
+// for a cause of its own before it is given up on, and settleLease how long a revision that was taken is left alone by the other runs:
+// longer than the read job may run. A read that cannot be made for any other cause (the role is not ready or busy, a transport error, a run
+// that ran out of its time) is put off with a wait that doubles from settleBackoff to settleBackoffMax and costs no attempt.
 const (
-	settlePage     = 20
-	settleAttempts = 8
-	settleBackoff  = 30 * time.Second
-	settleLease    = 3 * time.Minute
-	settleReadTime = 2 * time.Minute
+	settlePage       = 20
+	settleAttempts   = 8
+	settleBackoff    = 30 * time.Second
+	settleBackoffMax = 5 * time.Minute
+	settleLease      = 3 * time.Minute
+	settleReadTime   = 2 * time.Minute
 )
+
+// unreadTooLarge is the reason a revision is given up on: its read was too large or took longer than a read may, which is the revision's own.
+const unreadTooLarge = "too_large"
 
 // The two jobs that read what pushes did to the history for the revisions they recorded. The first takes a page of pending revisions in
 // a short unit and queues the second with them; the second reads the history with no transaction open, under a time of its own, and writes
@@ -173,10 +188,14 @@ type readItem struct {
 	Side         string `json:"side"`
 	PreviousHead string `json:"previous_head"`
 	Attempts     int32  `json:"attempts"`
+	Deferrals    int32  `json:"deferrals"`
 }
 
+// readTask is what a settle job hands the read job: the revisions it took, under one claim. The claim is the time they were taken at, and
+// only the job that holds it releases or settles them.
 type readTask struct {
 	Repository string     `json:"repository"`
+	ClaimedAt  time.Time  `json:"claimed_at"`
 	Revisions  []readItem `json:"revisions"`
 }
 
@@ -189,12 +208,21 @@ func (h *Hosting) enqueueSettle(ctx context.Context, u *work.Unit, repository uu
 	key := "pull-settle/" + repository.String() + "/now"
 	var opts []jobs.Option
 	if wait > 0 {
-		key = "pull-settle/" + repository.String() + "/later"
+		key = "pull-settle/" + repository.String() + "/later/" + strconv.Itoa(int(wait.Seconds()))
 		opts = append(opts, jobs.Delay(wait))
 	}
 	opts = append(opts, jobs.DedupKey(key))
 	_, err := h.jobs.EnqueueFor(ctx, u, KindPullSettle, settleTask{Repository: repository.String()}, opts...)
 	return err
+}
+
+// enqueueNextSettle queues the next run for when the first pending revision of the repository may be taken, and none when nothing is pending.
+func (h *Hosting) enqueueNextSettle(ctx context.Context, u *work.Unit, repository uuid.UUID) error {
+	next, err := gitdb.New(u.Tx()).NextPullRevisionDue(ctx, gitdb.NextPullRevisionDueParams{OrgID: u.Organization(), RepositoryID: repository, LeaseSeconds: settleLease.Seconds(), Now: u.Now()})
+	if err != nil || next.Pending == 0 {
+		return err
+	}
+	return h.enqueueSettle(ctx, u, repository, max(next.Due.Sub(u.Now()), 0).Round(time.Second))
 }
 
 func parseRepository(text string) (uuid.UUID, error) {
@@ -205,9 +233,11 @@ func parseRepository(text string) (uuid.UUID, error) {
 	return repository, nil
 }
 
-// settlePulls is the first of the two jobs, a short one: it takes a page of the pending revisions of a repository (each marked as taken,
-// its attempt counted, in one statement that locks only revisions) and queues the read of them. It reads no Git. When every pending
-// revision is taken by a read that is still running it looks again after the lease, so a read that was lost is not forgotten.
+// settlePulls is the first of the two jobs, a short one: it takes a page of the pending revisions of a repository (each marked as taken, in
+// one statement that locks only revisions, and no attempt charged) and queues the read of them. It reads no Git. It also queues itself to
+// run again after the lease, so a read job that was lost (it never wrote) is not forgotten: its revisions are taken again then, and the
+// claim they were taken under no longer lets the lost job write them. When nothing could be taken it looks again when the first pending
+// revision may be.
 func (h *Hosting) settlePulls(ctx context.Context, u *work.Unit, raw []byte) error {
 	var t settleTask
 	if err := json.Unmarshal(raw, &t); err != nil {
@@ -219,33 +249,31 @@ func (h *Hosting) settlePulls(ctx context.Context, u *work.Unit, raw []byte) err
 	}
 	q, org, now := gitdb.New(u.Tx()), u.Organization(), u.Now()
 	rows, err := q.ClaimPendingPullRevisions(ctx, gitdb.ClaimPendingPullRevisionsParams{
-		OrgID: org, RepositoryID: repository, MaxAttempts: settleAttempts, LeaseBefore: now.Add(-settleLease), PageSize: settlePage, Now: &now,
+		OrgID: org, RepositoryID: repository, LeaseBefore: now.Add(-settleLease), PageSize: settlePage, Now: now,
 	})
 	if err != nil {
 		return err
 	}
 	if len(rows) == 0 {
-		left, cerr := q.CountPendingPullRevisions(ctx, gitdb.CountPendingPullRevisionsParams{OrgID: org, RepositoryID: repository, MaxAttempts: settleAttempts})
-		if cerr != nil || left == 0 {
-			return cerr
-		}
-		return h.enqueueSettle(ctx, u, repository, settleLease)
+		return h.enqueueNextSettle(ctx, u, repository)
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindPullTaken, Target: target(repository), Facts: map[string]any{"revisions": int64(len(rows))}}); err != nil {
 		return err
 	}
-	task := readTask{Repository: repository.String(), Revisions: make([]readItem, 0, len(rows))}
+	task := readTask{Repository: repository.String(), ClaimedAt: now, Revisions: make([]readItem, 0, len(rows))}
 	for _, r := range rows {
 		task.Revisions = append(task.Revisions, readItem{
 			ID: r.ID.String(), PullRequest: r.PullRequestID.String(), Number: r.Number, Seq: r.Seq, Head: r.Head, Base: r.Base, Side: r.PushedSide,
-			PreviousHead: r.PreviousHead, Attempts: r.SettleAttempts,
+			PreviousHead: r.PreviousHead, Attempts: r.SettleAttempts, Deferrals: r.SettleDeferrals,
 		})
 	}
 	if h.jobs == nil {
 		return nil
 	}
-	_, err = h.jobs.EnqueueFor(ctx, u, KindPullRead, task)
-	return err
+	if _, err = h.jobs.EnqueueFor(ctx, u, KindPullRead, task); err != nil {
+		return err
+	}
+	return h.enqueueSettle(ctx, u, repository, settleLease)
 }
 
 // What a read found of a revision.
@@ -256,9 +284,13 @@ const (
 	outcomeSettled readOutcome = iota
 	// outcomeUnknown: the commits of the revision are no longer in the repository (a later push replaced them), so it can never be read.
 	outcomeUnknown
-	// outcomeUnread: the history could not be read this time, which counts as a failed attempt.
+	// outcomeUnread: the read failed for a cause that is the revision's own (an answer too large, a read that took longer than a read may):
+	// it costs an attempt, and the revision is given up on at the cap.
 	outcomeUnread
-	// outcomeLeft: the time of the run was over before the revision was tried; it is given back untouched.
+	// outcomeLater: the read could not be made for a cause that is not the revision's (the role not ready or busy, a transport error): it
+	// costs no attempt and waits, longer each time, before it is taken again.
+	outcomeLater
+	// outcomeLeft: the time of the run was over before the revision was tried, or while it was: it is given back untouched, to be taken at once.
 	outcomeLeft
 )
 
@@ -271,7 +303,7 @@ type readResult struct {
 
 // readPulls is the second job, of the long form: it reads the history for each revision the first took, with no transaction open, and
 // returns the short unit that writes what it found. The whole run spends at most PullSettleBudget on Git, far under the time the job may
-// run: a revision it did not reach in that time is left for the next run, and one it tried and could not read costs an attempt.
+// run: a revision it did not reach in that time, or was reading when the time was over, is left for the next run at no cost.
 func (h *Hosting) readPulls(ctx context.Context, ref work.Ref, raw []byte) (jobs.Record, error) {
 	return h.readPullsFor(ctx, ref.Organization(), raw)
 }
@@ -302,16 +334,16 @@ func (h *Hosting) readPullsFor(ctx context.Context, org uuid.UUID, raw []byte) (
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
-	return func(ctx context.Context, u *work.Unit) error { return h.writeRead(ctx, u, repository, results) }, nil
+	return func(ctx context.Context, u *work.Unit) error {
+		return h.writeRead(ctx, u, repository, t.ClaimedAt, results)
+	}, nil
 }
 
-// writeRead writes what a read found, in one short unit: each revision that is still pending and unchanged is settled, the revisions that
-// could not be read are freed with their attempt kept, and those that were not reached are freed with theirs given back. The pull
-// requests are written in the order of their ids, as a push writes them, so two writers never wait for each other in a circle.
-func (h *Hosting) writeRead(ctx context.Context, u *work.Unit, repository uuid.UUID, results []readResult) error {
-	q, org := gitdb.New(u.Tx()), u.Organization()
-	// The pull lock first, as every unit that locks several pull requests takes it: a push to several refs locks the pull requests of its
-	// refs in the order of the refs, this unit in the order of their ids, and only the lock keeps the two from waiting for each other.
+// writeRead writes what a read found, in one short unit that does database work only: each revision that is still pending under the claim
+// is settled, the revisions whose read failed for their own cause are charged an attempt (and given up on at the cap), those that could not
+// be read for another cause are put off, and those that were not reached are freed. It takes the repository's pull lock first, as every
+// unit that writes several pull requests does (the invariant at the top of this file), and writes the pull requests in the order of their ids.
+func (h *Hosting) writeRead(ctx context.Context, u *work.Unit, repository uuid.UUID, claimed time.Time, results []readResult) error {
 	if err := lockPullRepository(ctx, u, repository); err != nil {
 		return err
 	}
@@ -321,81 +353,128 @@ func (h *Hosting) writeRead(ctx context.Context, u *work.Unit, repository uuid.U
 		}
 		return int(a.item.Seq) - int(b.item.Seq)
 	})
-	freed, returned, failed, err := writeResults(ctx, u, results)
+	back, err := writeResults(ctx, u, claimed, results)
 	if err != nil {
 		return err
 	}
-	if err = giveBack(ctx, u, repository, freed, returned); err != nil {
+	if err = giveBack(ctx, u, repository, claimed, back); err != nil {
 		return err
 	}
-	left, err := q.CountPendingPullRevisions(ctx, gitdb.CountPendingPullRevisionsParams{OrgID: org, RepositoryID: repository, MaxAttempts: settleAttempts})
-	if err != nil || left == 0 {
-		return err
-	}
-	wait := time.Duration(0)
-	if failed {
-		wait = settleBackoff
-	}
-	return h.enqueueSettle(ctx, u, repository, wait)
+	return h.enqueueNextSettle(ctx, u, repository)
 }
 
-// giveBack frees the revisions that could not be read (their attempt is kept) and gives back the attempt of those that were not reached, and
-// says so in an entry.
-func giveBack(ctx context.Context, u *work.Unit, repository uuid.UUID, freed, returned []uuid.UUID) error {
+// givenBack are the revisions of a run that are not settled, by what happens to each.
+type givenBack struct {
+	charged  []readItem
+	deferred []readItem
+	left     []uuid.UUID
+}
+
+// giveBack charges, defers or frees the revisions that were not settled, and says so in the entries.
+func giveBack(ctx context.Context, u *work.Unit, repository uuid.UUID, claimed time.Time, back givenBack) error {
 	q, org := gitdb.New(u.Tx()), u.Organization()
-	if len(freed) > 0 {
-		if err := q.ReleasePullRevisions(ctx, gitdb.ReleasePullRevisionsParams{OrgID: org, Ids: freed}); err != nil {
+	if len(back.charged) > 0 {
+		ids, err := itemIDs(back.charged)
+		if err != nil {
+			return err
+		}
+		rows, err := q.ChargePullRevisions(ctx, gitdb.ChargePullRevisionsParams{OrgID: org, MaxAttempts: settleAttempts, Reason: unreadTooLarge, ClaimedAt: claimed, Ids: ids})
+		if err != nil {
+			return err
+		}
+		gaveUp := map[uuid.UUID]bool{}
+		for _, r := range rows {
+			gaveUp[r.ID] = r.IsUnread
+		}
+		for _, it := range back.charged {
+			id, _ := uuid.Parse(it.ID)
+			pull, _ := uuid.Parse(it.PullRequest)
+			if err = u.Record(ctx, entry.Entry{Kind: KindPullUnread, Target: pullTarget(pull), Facts: map[string]any{
+				"number": int64(it.Number), "seq": int64(it.Seq), "attempts": int64(it.Attempts + 1), "given_up": gaveUp[id],
+			}}); err != nil {
+				return err
+			}
+		}
+	}
+	if err := deferItems(ctx, u, claimed, back.deferred); err != nil {
+		return err
+	}
+	if len(back.left) > 0 {
+		if err := q.ReleasePullRevisions(ctx, gitdb.ReleasePullRevisionsParams{OrgID: org, ClaimedAt: claimed, Ids: back.left}); err != nil {
 			return err
 		}
 	}
-	if len(returned) == 0 {
-		return nil
+	if n := len(back.left) + len(back.deferred); n > 0 {
+		return u.Record(ctx, entry.Entry{Kind: KindPullLeft, Target: target(repository), Facts: map[string]any{"revisions": int64(n)}})
 	}
-	if err := q.RefundPullRevisions(ctx, gitdb.RefundPullRevisionsParams{OrgID: org, Ids: returned}); err != nil {
-		return err
-	}
-	return u.Record(ctx, entry.Entry{Kind: KindPullLeft, Target: target(repository), Facts: map[string]any{"revisions": int64(len(returned))}})
+	return nil
 }
 
-// writeResults settles what was read, one revision at a time, and says which revisions are to be freed (could not be read) and which are to
-// be given back (not reached), and whether any could not be read.
-func writeResults(ctx context.Context, u *work.Unit, results []readResult) ([]uuid.UUID, []uuid.UUID, bool, error) {
+// deferItems puts off the revisions whose read could not be made, each until the wait its number of deferrals gives, which doubles up to a few minutes.
+func deferItems(ctx context.Context, u *work.Unit, claimed time.Time, items []readItem) error {
+	byWait := map[time.Duration][]readItem{}
+	for _, it := range items {
+		wait := backoffAfter(it.Deferrals, settleBackoff, settleBackoffMax)
+		byWait[wait] = append(byWait[wait], it)
+	}
+	for wait, group := range byWait {
+		ids, err := itemIDs(group)
+		if err != nil {
+			return err
+		}
+		if err = gitdb.New(u.Tx()).DeferPullRevisions(ctx, gitdb.DeferPullRevisionsParams{OrgID: u.Organization(), After: u.Now().Add(wait), ClaimedAt: claimed, Ids: ids}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func itemIDs(items []readItem) ([]uuid.UUID, error) {
+	out := make([]uuid.UUID, 0, len(items))
+	for _, it := range items {
+		id, err := uuid.Parse(it.ID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+// writeResults settles what was read, one revision at a time, and says which revisions are to be charged, put off or freed.
+func writeResults(ctx context.Context, u *work.Unit, claimed time.Time, results []readResult) (givenBack, error) {
 	q := gitdb.New(u.Tx())
-	var freed, returned []uuid.UUID
-	failed := false
+	var back givenBack
 	for _, r := range results {
 		id, err := uuid.Parse(r.item.ID)
 		if err != nil {
-			return nil, nil, false, err
+			return back, err
 		}
 		pull, err := uuid.Parse(r.item.PullRequest)
 		if err != nil {
-			return nil, nil, false, err
+			return back, err
 		}
 		switch r.outcome {
 		case outcomeLeft:
-			returned = append(returned, id)
+			back.left = append(back.left, id)
+		case outcomeLater:
+			back.deferred = append(back.deferred, r.item)
 		case outcomeUnread:
-			failed = true
-			freed = append(freed, id)
-			if err = u.Record(ctx, entry.Entry{Kind: KindPullUnread, Target: pullTarget(pull), Facts: map[string]any{
-				"number": int64(r.item.Number), "seq": int64(r.item.Seq), "attempts": int64(r.item.Attempts),
-			}}); err != nil {
-				return nil, nil, false, err
-			}
+			back.charged = append(back.charged, r.item)
 		default:
-			if err = settleRevision(ctx, u, q, r, id, pull); err != nil {
-				return nil, nil, false, err
+			if err = settleRevision(ctx, u, q, claimed, r, id, pull); err != nil {
+				return back, err
 			}
 		}
 	}
-	return freed, returned, failed, nil
+	return back, nil
 }
 
-// settleRevision writes the facts read of one revision, unless another run settled it first.
-func settleRevision(ctx context.Context, u *work.Unit, q *gitdb.Queries, r readResult, id, pull uuid.UUID) error {
+// settleRevision writes the facts read of one revision, unless another run settled it first or took it after this one's lease. What guards
+// a revision from being settled twice is the claim: only the job that holds the claim it was taken under writes it, and only while it is pending.
+func settleRevision(ctx context.Context, u *work.Unit, q *gitdb.Queries, claimed time.Time, r readResult, id, pull uuid.UUID) error {
 	unknown := r.outcome == outcomeUnknown
-	n, err := q.SettlePullRevision(ctx, gitdb.SettlePullRevisionParams{OrgID: u.Organization(), ID: id, IsForced: r.forced, IsUnknown: unknown, Head: r.item.Head, Base: r.item.Base})
+	n, err := q.SettlePullRevision(ctx, gitdb.SettlePullRevisionParams{OrgID: u.Organization(), ID: id, IsForced: r.forced, IsUnknown: unknown, ClaimedAt: claimed})
 	if err != nil || n == 0 {
 		return err
 	}
@@ -432,30 +511,55 @@ func (h *Hosting) pullComparer(org, repository uuid.UUID) pullComparer {
 // no longer in the repository cannot be compared with anything: the revision is unknown, never forced. A previous head that no ref
 // reaches any more, while the new head is readable, has been replaced, which is a rewrite.
 func (p pullComparer) read(ctx context.Context, it readItem) readResult {
-	out := readResult{item: it, outcome: outcomeUnread}
+	out := readResult{item: it, outcome: outcomeLater}
 	if p.b == nil {
 		return out
 	}
 	got, err := p.b.Compare(ctx, p.c, gitview.CompareQuery{Base: it.Base, Head: it.Head})
-	switch {
-	case errors.Is(err, gitview.ErrNotFound):
+	if out.cut(ctx, err) {
+		return out
+	}
+	if errors.Is(err, gitview.ErrNotFound) {
 		out.outcome = outcomeUnknown
 		return out
-	case err != nil:
-		return out
+	}
+	if err != nil {
+		return out.failed(err)
 	}
 	out.mergeBase = got.MergeBase
 	if it.Side == "source" && it.PreviousHead != "" {
 		moved, merr := p.b.Compare(ctx, p.c, gitview.CompareQuery{Base: it.PreviousHead, Head: it.Head})
 		switch {
+		case out.cut(ctx, merr):
+			return out
 		case merr == nil:
 			out.forced = moved.Behind > 0
 		case errors.Is(merr, gitview.ErrNotFound):
 			out.forced = true
 		default:
-			return out
+			return out.failed(merr)
 		}
 	}
 	out.outcome = outcomeSettled
 	return out
+}
+
+// cut says whether a read ended because the time of the whole run was over (and makes the revision one that was left): whatever error it
+// ended with, for a read that the run's time ended says nothing of the revision.
+func (r *readResult) cut(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() == nil {
+		return false
+	}
+	r.outcome = outcomeLeft
+	return true
+}
+
+// failed says what a read that could not be made means: an answer too large, or a read that took longer than a read may, is the revision's own
+// and costs an attempt; the role not being ready or busy, a transport error or any other failure is not, and the read is put off.
+func (r readResult) failed(err error) readResult {
+	r.outcome = outcomeLater
+	if errors.Is(err, gitview.ErrTooLarge) {
+		r.outcome = outcomeUnread
+	}
+	return r
 }

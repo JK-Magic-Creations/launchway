@@ -166,23 +166,25 @@ JOIN unnest(@sides::text[]) WITH ORDINALITY AS f(side, n) ON f.n = a.n;
 
 -- name: ClaimPendingPullRevisions :many
 -- The next revisions of a repository whose facts are still to be read, the ones tried least first, in one short statement: each is marked as
--- taken (its attempt counted now, so a read that is too slow to finish still counts, and no other job takes it until the lease is over),
--- and only the revisions are locked while the statement runs. Each comes with the head of the revision before it, which the push moved the
--- branch from as far as the pull request knows.
+-- taken at the time of the claim (the name of the claim: only the job that holds it releases or settles the revision), and no other job takes
+-- it until the lease is over or the wait after a read that was put off is. Only the revisions are locked while the statement runs. Each comes
+-- with the head of the revision before it, which the push moved the branch from as far as the pull request knows. The claim costs no
+-- attempt: an attempt is charged only when the read of the revision fails for a cause that is its own.
 WITH picked AS (
     SELECT revs.id FROM git.pull_revisions AS revs
-    WHERE revs.org_id = @org_id AND revs.repository_id = @repository_id AND revs.is_pending AND revs.settle_attempts < @max_attempts::int
+    WHERE revs.org_id = @org_id AND revs.repository_id = @repository_id AND revs.is_pending
       AND (revs.settle_claimed_at IS NULL OR revs.settle_claimed_at < @lease_before::timestamptz)
+      AND (revs.settle_after IS NULL OR revs.settle_after <= @now::timestamptz)
     ORDER BY revs.settle_attempts, revs.created_at, revs.id
     LIMIT @page_size::int
     FOR UPDATE SKIP LOCKED
 ), claimed AS (
-    UPDATE git.pull_revisions AS c SET settle_attempts = c.settle_attempts + 1, settle_claimed_at = @now
+    UPDATE git.pull_revisions AS c SET settle_claimed_at = @now::timestamptz
     FROM picked
     WHERE c.org_id = @org_id AND c.id = picked.id
-    RETURNING c.id, c.pull_request_id, c.seq, c.head, c.base, c.pushed_side, c.settle_attempts
+    RETURNING c.id, c.pull_request_id, c.seq, c.head, c.base, c.pushed_side, c.settle_attempts, c.settle_deferrals
 )
-SELECT claimed.id, claimed.pull_request_id, claimed.seq, claimed.head, claimed.base, claimed.pushed_side, claimed.settle_attempts,
+SELECT claimed.id, claimed.pull_request_id, claimed.seq, claimed.head, claimed.base, claimed.pushed_side, claimed.settle_attempts, claimed.settle_deferrals,
        p.number, COALESCE(prev.head, '')::text AS previous_head
 FROM claimed
 JOIN git.pull_requests p ON p.org_id = @org_id AND p.id = claimed.pull_request_id
@@ -190,28 +192,48 @@ LEFT JOIN git.pull_revisions prev ON prev.org_id = @org_id AND prev.pull_request
 ORDER BY claimed.pull_request_id, claimed.seq;
 
 -- name: SettlePullRevision :execrows
--- The facts a job read of a revision, written only while the revision is still pending and still at the commits that were read: whether it
--- rewrote history, or that its commits are no longer in the repository. No row when another run settled it first.
+-- The facts a job read of a revision: whether it rewrote history, or that its commits are no longer in the repository. A revision is
+-- written once, by the job that holds its claim: it must still be pending and still claimed at the time the job was given (a revision is
+-- never written at other commits, so the commits are no guard). No row when another job settled it, or took it after the lease.
 UPDATE git.pull_revisions SET is_pending = false, is_forced = @is_forced, is_unknown = @is_unknown, settle_claimed_at = NULL
-WHERE org_id = @org_id AND id = @id AND is_pending AND head = @head AND base = @base;
+WHERE org_id = @org_id AND id = @id AND is_pending AND settle_claimed_at = @claimed_at::timestamptz;
+
+-- name: ChargePullRevisions :many
+-- Revisions whose read failed for a cause that is their own (an answer too large, a read that took longer than a read may): each costs an
+-- attempt and is freed, and one that has now been tried as many times as a revision is becomes unread, with the reason, and is pending no more.
+-- Only the revisions of the claim named are touched. It answers the ones that became unread.
+UPDATE git.pull_revisions SET settle_claimed_at = NULL, settle_attempts = settle_attempts + 1,
+    is_unread = settle_attempts + 1 >= @max_attempts::int, is_pending = settle_attempts + 1 < @max_attempts::int,
+    unread_reason = CASE WHEN settle_attempts + 1 >= @max_attempts::int THEN @reason::text ELSE '' END
+WHERE org_id = @org_id AND is_pending AND settle_claimed_at = @claimed_at::timestamptz AND id = ANY(@ids::uuid[])
+RETURNING id, is_unread;
 
 -- name: ReleasePullRevisions :exec
--- Revisions a job took and could not read: they are free for the next job, the attempt they cost kept.
+-- Revisions a job took and did not reach before its time was over: they are free for the next job at once, and cost nothing.
 UPDATE git.pull_revisions SET settle_claimed_at = NULL
-WHERE org_id = @org_id AND is_pending AND id = ANY(@ids::uuid[]);
+WHERE org_id = @org_id AND is_pending AND settle_claimed_at = @claimed_at::timestamptz AND id = ANY(@ids::uuid[]);
 
--- name: RefundPullRevisions :exec
--- Revisions a job took and never tried before its time was over: they are free for the next job, and the attempt they cost is given back.
-UPDATE git.pull_revisions SET settle_claimed_at = NULL, settle_attempts = GREATEST(settle_attempts - 1, 0)
-WHERE org_id = @org_id AND is_pending AND id = ANY(@ids::uuid[]);
+-- name: DeferPullRevisions :exec
+-- Revisions whose read could not be made for a cause that is not theirs (the role not ready or busy, a transport error): they cost no attempt;
+-- each waits for the time given before any job takes it again, and the number of times it was put off grows, so the wait does.
+UPDATE git.pull_revisions SET settle_claimed_at = NULL, settle_deferrals = settle_deferrals + 1, settle_after = @after::timestamptz
+WHERE org_id = @org_id AND is_pending AND settle_claimed_at = @claimed_at::timestamptz AND id = ANY(@ids::uuid[]);
+
+-- name: RenewUnreadPullRevisions :execrows
+-- A fresh attempt for the revisions of the pull requests that were given up on: a reopening, a push or a retip of a pull request is a
+-- reason to try again.
+UPDATE git.pull_revisions SET is_unread = false, unread_reason = '', is_pending = true, settle_attempts = 0, settle_deferrals = 0, settle_after = NULL, settle_claimed_at = NULL
+WHERE org_id = @org_id AND is_unread AND pull_request_id = ANY(@pull_request_ids::uuid[]);
+
+-- name: NextPullRevisionDue :one
+-- When the first pending revision of the repository may be taken (after the wait of a read that was put off, and after the lease of a job
+-- that took it), with how many are pending.
+SELECT count(*)::int AS pending, COALESCE(MIN(COALESCE(GREATEST(settle_after, settle_claimed_at + make_interval(secs => @lease_seconds::float8)), @now::timestamptz)), @now::timestamptz)::timestamptz AS due
+FROM git.pull_revisions WHERE org_id = @org_id AND repository_id = @repository_id AND is_pending;
 
 -- name: SetPullMergeBase :exec
 -- The merge base a job read, for the pull request still at that revision.
 UPDATE git.pull_requests SET merge_base = @merge_base WHERE org_id = @org_id AND id = @id AND revision_count = @revision_count;
-
--- name: CountPendingPullRevisions :one
--- Whether any revision of the repository still waits for its facts (and may be tried again).
-SELECT count(*)::int FROM (SELECT 1 FROM git.pull_revisions WHERE org_id = @org_id AND repository_id = @repository_id AND is_pending AND settle_attempts < @max_attempts::int LIMIT 1) x;
 
 -- name: ErasePullRevisionsOfRepository :execrows
 -- A batch of the pull request revisions of one repository, for its purge.

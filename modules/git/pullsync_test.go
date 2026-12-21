@@ -2,6 +2,7 @@ package git_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -151,6 +152,13 @@ func (w *mirrorWorld) wantsRevision(t *testing.T, label string, pull uuid.UUID, 
 	}
 }
 
+// settleLater is settle after the wait a read that was put off has, which is never more than a few minutes.
+func (w *mirrorWorld) settleLater(t *testing.T) {
+	t.Helper()
+	w.clk.Advance(10 * time.Minute)
+	w.settle(t)
+}
+
 // settle runs the two jobs that read the facts of the revisions pushes recorded: the one that takes a page of them, and the one that reads
 // them (with no unit open) and writes what it found in the short unit it returns.
 func (w *mirrorWorld) settle(t *testing.T) {
@@ -248,12 +256,12 @@ func TestAPushWhoseHistoryCannotBeReadIsNeverMarkedAsRewritten(t *testing.T) {
 	open := w.pull(t, 1, "topic", "main", "open")
 	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
 	w.settle(t)
-	w.settle(t)
+	w.settleLater(t)
 	if got := w.pending(t, open); len(got) != 1 {
 		t.Fatalf("pending after a read that failed: %v", got)
 	}
-	if revs := w.revisions(t, open); revs[1].IsForced || revs[1].SettleAttempts != 2 {
-		t.Errorf("a revision whose history could not be read: %+v", revs[1])
+	if revs := w.revisions(t, open); revs[1].IsForced || revs[1].SettleAttempts != 0 || revs[1].SettleDeferrals != 2 {
+		t.Errorf("a revision whose history could not be read for a cause that is not its own costs no attempt and is put off: %+v", revs[1])
 	}
 	w.wants(t, "the merge base is not guessed", 1, hex("3"), hex("2"), hex("2"), 2)
 	if n := countKind(w.jobs.kinds(), git.KindPullSettle); n < 3 {
@@ -262,12 +270,12 @@ func TestAPushWhoseHistoryCannotBeReadIsNeverMarkedAsRewritten(t *testing.T) {
 
 	// Only the read that says whether the push rewrote history fails: the revision is still not settled, and still not marked.
 	fb.err, fb.failFrom = nil, hex("1")
-	w.settle(t)
+	w.settleLater(t)
 	if got := w.pending(t, open); len(got) != 1 || w.revisions(t, open)[1].IsForced {
 		t.Fatalf("a revision whose rewrite could not be read: pending %v", got)
 	}
 	fb.failFrom = ""
-	w.settle(t)
+	w.settleLater(t)
 	if len(w.pending(t, open)) != 0 {
 		t.Error("the revision is still pending after the history could be read")
 	}
@@ -307,7 +315,7 @@ func TestAPushToABranchOfManyPullRequestsDoesBoundedWork(t *testing.T) {
 	if fb.calls.Load() == 0 || fb.calls.Load() > 20 {
 		t.Errorf("one run of the job made %d reads, want at most one page of them", fb.calls.Load())
 	}
-	if n := countKind(w.jobs.kinds()[before:], git.KindPullSettle); n != 2 {
+	if n := countKind(w.jobs.kinds()[before:], git.KindPullSettle); n < 2 {
 		t.Errorf("%d settle jobs after one page, want the next page queued", n)
 	}
 }
@@ -445,29 +453,59 @@ func TestTheSettleJobsRefuseAPayloadThatIsNotTheirs(t *testing.T) {
 	}
 }
 
-// A server with no Git to read cannot settle a revision: it stays pending, its attempt is counted and said, and the job is queued again
-// after a wait; nothing is guessed.
-func TestWithNoGitToReadARevisionStaysPendingAndTheAttemptIsCounted(t *testing.T) {
+// A server with no Git to read cannot settle a revision: it stays pending, no attempt is charged (the lack of Git is not the revision's),
+// the job is queued again for after a wait, and the revision is not taken before that wait is over; nothing is guessed.
+func TestWithNoGitToReadARevisionStaysPendingAtNoCostAndWaits(t *testing.T) {
 	w := newMirrorWorld(t)
 	id := w.pull(t, 1, "topic", "main", "open")
 	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
 	queued := countKind(w.jobs.kinds(), git.KindPullSettle)
 	w.settle(t)
 	revs := w.revisions(t, id)
-	if !revs[1].IsPending || revs[1].IsForced || revs[1].IsUnknown || revs[1].SettleAttempts != 1 {
+	if !revs[1].IsPending || revs[1].IsForced || revs[1].IsUnknown || revs[1].IsUnread || revs[1].SettleAttempts != 0 || revs[1].SettleDeferrals != 1 || revs[1].SettleAfter == nil {
 		t.Errorf("a revision that could not be read: %+v", revs[1])
 	}
-	if got := countKind(w.jobs.kinds(), git.KindPullSettle); got != queued+1 {
-		t.Errorf("%d settle jobs queued after the failure, want one more", got-queued)
+	if got := countKind(w.jobs.kinds(), git.KindPullSettle); got <= queued {
+		t.Errorf("%d settle jobs queued after the failure, want the next run queued", got-queued)
 	}
-	if w.entriesOf(git.KindPullUnread) != 1 || w.entriesOf(git.KindPullTaken) != 1 {
-		t.Errorf("entries: %d unread, %d taken", w.entriesOf(git.KindPullUnread), w.entriesOf(git.KindPullTaken))
+	if w.entriesOf(git.KindPullUnread) != 0 || w.entriesOf(git.KindPullTaken) != 1 || w.entriesOf(git.KindPullLeft) != 1 {
+		t.Errorf("entries: %d unread, %d taken, %d left", w.entriesOf(git.KindPullUnread), w.entriesOf(git.KindPullTaken), w.entriesOf(git.KindPullLeft))
+	}
+	if got := w.claimReads(t); got != 0 {
+		t.Errorf("a revision that was put off was taken before its wait was over: %d reads", got)
 	}
 }
 
-// One run spends at most its time on Git, however many revisions it took: the one it was reading when the time was over costs an attempt, and
-// the ones it did not reach cost none and are read by the next run.
-func TestARunThatRunsOutOfTimeLeavesTheRestPendingAndGivesTheirAttemptBack(t *testing.T) {
+// Each cause that is not the revision's own is refunded and retried, whatever its number of times: the role not ready, busy, a transport error
+// and a read cut off by the time of the whole run never reach any cap, and the wait before the next try grows to a few minutes and stays there.
+func TestACauseThatIsNotTheRevisionsOwnNeverCostsAnAttemptAndTheWaitGrowsToACap(t *testing.T) {
+	for name, failure := range map[string]error{
+		"the role is not ready": gitview.ErrNotReady, "the role is busy": gitview.ErrBusy, "the transport fails": errors.New("connection reset"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newMirrorWorld(t)
+			w.h.SetBrowserForTest(&cmpBrowser{err: failure})
+			id := w.pull(t, 1, "topic", "main", "open")
+			w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
+			var waits []time.Duration
+			for range 14 {
+				w.settleLater(t)
+				rev := w.revisions(t, id)[1]
+				waits = append(waits, rev.SettleAfter.Sub(w.clk.Now()))
+				if !rev.IsPending || rev.IsUnread || rev.SettleAttempts != 0 {
+					t.Fatalf("after %d tries: %+v", len(waits), rev)
+				}
+			}
+			if waits[0] != 30*time.Second || waits[1] != time.Minute || waits[len(waits)-1] != 5*time.Minute {
+				t.Errorf("the waits: %v, want them to double from 30 seconds to 5 minutes and stay there", waits)
+			}
+		})
+	}
+}
+
+// One run spends at most its time on Git, however many revisions it took: the one it was reading when the time was over and the ones it did
+// not reach cost no attempt (a Compare cut off by the time of the run says nothing of the revision), and are read by the next run at once.
+func TestARunThatRunsOutOfTimeLeavesTheRestPendingAndChargesNoAttempt(t *testing.T) {
 	w := newMirrorWorldWith(t, git.Config{PullSettleBudget: time.Millisecond})
 	fb := &cmpBrowser{got: gitview.Compare{MergeBase: hex("9")}, slow: true}
 	w.h.SetBrowserForTest(fb)
@@ -475,50 +513,99 @@ func TestARunThatRunsOutOfTimeLeavesTheRestPendingAndGivesTheirAttemptBack(t *te
 	second := w.pull(t, 2, "topic", "other", "open")
 	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
 	w.settle(t)
-	var attempts []int32
 	for _, id := range []uuid.UUID{first, second} {
 		revs := w.revisions(t, id)
-		if !revs[1].IsPending {
-			t.Errorf("a revision that was not read is settled: %+v", revs[1])
+		if !revs[1].IsPending || revs[1].SettleAttempts != 0 || revs[1].SettleDeferrals != 0 || revs[1].SettleAfter != nil || revs[1].SettleClaimedAt != nil {
+			t.Errorf("a revision that was not read: %+v", revs[1])
 		}
-		attempts = append(attempts, revs[1].SettleAttempts)
 	}
-	slices.Sort(attempts)
-	if !slices.Equal(attempts, []int32{0, 1}) {
-		t.Errorf("the attempts of the two revisions: %v, want the one that was read to cost one and the one that was not reached none", attempts)
-	}
-	if w.entriesOf(git.KindPullUnread) != 1 || w.entriesOf(git.KindPullLeft) != 1 {
+	if w.entriesOf(git.KindPullUnread) != 0 || w.entriesOf(git.KindPullLeft) != 1 {
 		t.Errorf("entries: %d unread, %d left", w.entriesOf(git.KindPullUnread), w.entriesOf(git.KindPullLeft))
 	}
 	if fb.calls.Load() != 1 {
 		t.Errorf("%d reads, want the one that used the time", fb.calls.Load())
 	}
+	if got := w.claimReads(t); got != 1 {
+		t.Errorf("the revisions given back were not taken at once: %d reads", got)
+	}
 }
 
-// A revision that is always too slow to read reaches its attempt cap, because the attempt is counted when it is taken and a run that ends
-// in a timeout writes nothing else: it is then no longer taken, and stays pending, said so in the entries.
-func TestARevisionThatIsAlwaysTooSlowReachesItsAttemptCap(t *testing.T) {
-	w := newMirrorWorldWith(t, git.Config{PullSettleBudget: time.Millisecond})
-	w.h.SetBrowserForTest(&cmpBrowser{got: gitview.Compare{MergeBase: hex("9")}, slow: true})
+// A revision whose own read is too large, or longer than a read may take, is charged an attempt each time, and at the cap it is given up on:
+// it is no longer pending, says unread and why, is not taken again, and a reopening or the next push to the pull request gives it a fresh
+// attempt.
+func TestARevisionWhoseOwnReadIsTooLargeIsGivenUpOnAtTheCapAndTriedAgainByAPush(t *testing.T) {
+	w := newMirrorWorld(t)
+	fb := &cmpBrowser{err: gitview.ErrTooLarge}
+	w.h.SetBrowserForTest(fb)
+	id := w.pull(t, 1, "topic", "main", "open")
+	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
+	for i := range 8 {
+		w.settle(t)
+		if got := w.revisions(t, id)[1].SettleAttempts; got != int32(i+1) {
+			t.Fatalf("after %d reads that were too large: %d attempts", i+1, got)
+		}
+	}
+	rev := w.revisions(t, id)[1]
+	if rev.IsPending || !rev.IsUnread || rev.UnreadReason != "too_large" || rev.IsForced || rev.IsUnknown {
+		t.Fatalf("after eight reads that were too large: %+v", rev)
+	}
+	if got := w.claimReads(t); got != 0 {
+		t.Errorf("a revision that was given up on was taken again: %d read jobs", got)
+	}
+	if w.entriesOf(git.KindPullUnread) != 8 || !strings.Contains(lastFacts(w, git.KindPullUnread), `"given_up":true`) {
+		t.Errorf("%d entries of a read that failed, the last: %s", w.entriesOf(git.KindPullUnread), lastFacts(w, git.KindPullUnread))
+	}
+	// The next push to the pull request gives the revision a fresh attempt.
+	fb.err = nil
+	fb.got = gitview.Compare{MergeBase: hex("9")}
+	w.moved(t, "refs/heads/topic", hex("3"), hex("4"))
+	if rev = w.revisions(t, id)[1]; !rev.IsPending || rev.IsUnread || rev.SettleAttempts != 0 || rev.UnreadReason != "" {
+		t.Fatalf("after a push: %+v", rev)
+	}
+	w.settle(t)
+	if len(w.pending(t, id)) != 0 {
+		t.Errorf("the revisions were not read after the push: %v", w.pending(t, id))
+	}
+	w.wants(t, "after the push", 1, hex("4"), hex("2"), hex("9"), 3)
+}
+
+// A reopening gives a fresh attempt to a revision that was given up on, even when the branches did not move.
+func TestAReopeningTriesAgainTheRevisionsThatWereGivenUpOn(t *testing.T) {
+	w := newMirrorWorld(t)
+	fb := &cmpBrowser{err: gitview.ErrTooLarge}
+	w.h.SetBrowserForTest(fb)
 	id := w.pull(t, 1, "topic", "main", "open")
 	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
 	for range 8 {
 		w.settle(t)
 	}
-	revs := w.revisions(t, id)
-	if !revs[1].IsPending || revs[1].SettleAttempts != 8 {
-		t.Fatalf("after eight slow runs: %+v", revs[1])
+	if rev := w.revisions(t, id)[1]; !rev.IsUnread {
+		t.Fatalf("the revision was not given up on: %+v", rev)
 	}
-	if got := w.claimReads(t); got != 0 {
-		t.Errorf("a revision at its cap was taken again: %d read jobs", got)
+	fb.err = nil
+	before := countKind(w.jobs.kinds(), git.KindPullSettle)
+	w.reopened(t, 1, hex("3"), hex("2"))
+	if rev := w.revisions(t, id)[1]; !rev.IsPending || rev.IsUnread {
+		t.Errorf("after the reopening: %+v", rev)
 	}
-	if w.entriesOf(git.KindPullUnread) != 8 {
-		t.Errorf("%d entries of a revision that could not be read, want 8", w.entriesOf(git.KindPullUnread))
+	if countKind(w.jobs.kinds(), git.KindPullSettle) <= before {
+		t.Error("the reopening queued no run to read the revision again")
 	}
 }
 
+// lastFacts are the facts of the last entry of a kind.
+func lastFacts(w *mirrorWorld, kind entry.Kind) string {
+	var out string
+	for _, e := range w.rec.Entries() {
+		if e.Kind == kind {
+			out = string(e.Facts)
+		}
+	}
+	return out
+}
+
 // A revision a job took is left alone by the others while the job may still be reading it, and is taken again once the lease is over: a job
-// that was lost (it never wrote) still cost the attempt it was given.
+// that was lost (it never wrote) costs no attempt.
 func TestARevisionThatWasTakenIsNotTakenAgainBeforeTheLeaseIsOver(t *testing.T) {
 	w := newMirrorWorld(t)
 	w.h.SetBrowserForTest(&cmpBrowser{got: gitview.Compare{MergeBase: hex("9")}})
@@ -538,8 +625,8 @@ func TestARevisionThatWasTakenIsNotTakenAgainBeforeTheLeaseIsOver(t *testing.T) 
 	if got := w.claimReads(t); got != 1 {
 		t.Errorf("a revision whose lease was over was not taken: %d reads", got)
 	}
-	if revs := w.revisions(t, id); revs[1].SettleAttempts != 2 || !revs[1].IsPending {
-		t.Errorf("after a read that was lost: %+v", revs[1])
+	if revs := w.revisions(t, id); revs[1].SettleAttempts != 0 || !revs[1].IsPending {
+		t.Errorf("after a read that was lost, which is not the revision's own cause: %+v", revs[1])
 	}
 }
 

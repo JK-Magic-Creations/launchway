@@ -2703,6 +2703,7 @@ paths:
                     forced: false
                     pending: false
                     unknown: false
+                    unread: false
                     actor_kind: person
                     actor: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
                     created_at: "2026-01-02T03:04:05Z"
@@ -4236,7 +4237,7 @@ components:
       type: object
       description: The head and base of a pull request at one push.
       additionalProperties: false
-      required: [seq, head, base, forced, pending, unknown, actor_kind, actor, created_at]
+      required: [seq, head, base, forced, pending, unknown, unread, actor_kind, actor, created_at]
       properties:
         seq:
           description: The number of the revision, from 1.
@@ -4254,7 +4255,14 @@ components:
           description: The new head did not contain the head of the revision before it. Meaningless while the revision is pending, and never set for a revision that is unknown.
         pending:
           type: boolean
-          description: The push is recorded but whether it rewrote history is not read yet.
+          description: The push is recorded but whether it rewrote history is not read yet. A revision is no longer pending when it is unread.
+        unread:
+          type: boolean
+          description: The read of the revision failed for a cause of its own as many times as a revision is tried (the answer was larger than a read may give, or the read took longer than a read may), so it is given up on. Whether it rewrote history is not known, and forced means nothing. A reopening of the pull request, or the next push to it, tries again.
+        unread_reason:
+          type: string
+          maxLength: 32
+          description: Why an unread revision could not be read, a short word (too_large). Absent unless the revision is unread.
         unknown:
           type: boolean
           description: The commits of the revision are no longer in the repository (a later push replaced them), so whether it rewrote history cannot be read. It is not marked as forced.

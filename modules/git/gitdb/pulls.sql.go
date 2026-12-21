@@ -83,21 +83,72 @@ func (q *Queries) AdvancePullsOnBranch(ctx context.Context, arg AdvancePullsOnBr
 	return items, nil
 }
 
+const chargePullRevisions = `-- name: ChargePullRevisions :many
+UPDATE git.pull_revisions SET settle_claimed_at = NULL, settle_attempts = settle_attempts + 1,
+    is_unread = settle_attempts + 1 >= $1::int, is_pending = settle_attempts + 1 < $1::int,
+    unread_reason = CASE WHEN settle_attempts + 1 >= $1::int THEN $2::text ELSE '' END
+WHERE org_id = $3 AND is_pending AND settle_claimed_at = $4::timestamptz AND id = ANY($5::uuid[])
+RETURNING id, is_unread
+`
+
+type ChargePullRevisionsParams struct {
+	MaxAttempts int32
+	Reason      string
+	OrgID       uuid.UUID
+	ClaimedAt   time.Time
+	Ids         []uuid.UUID
+}
+
+type ChargePullRevisionsRow struct {
+	ID       uuid.UUID
+	IsUnread bool
+}
+
+// Revisions whose read failed for a cause that is their own (an answer too large, a read that took longer than a read may): each costs an
+// attempt and is freed, and one that has now been tried as many times as a revision is becomes unread, with the reason, and is pending no more.
+// Only the revisions of the claim named are touched. It answers the ones that became unread.
+func (q *Queries) ChargePullRevisions(ctx context.Context, arg ChargePullRevisionsParams) ([]ChargePullRevisionsRow, error) {
+	rows, err := q.db.Query(ctx, chargePullRevisions,
+		arg.MaxAttempts,
+		arg.Reason,
+		arg.OrgID,
+		arg.ClaimedAt,
+		arg.Ids,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ChargePullRevisionsRow{}
+	for rows.Next() {
+		var i ChargePullRevisionsRow
+		if err := rows.Scan(&i.ID, &i.IsUnread); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const claimPendingPullRevisions = `-- name: ClaimPendingPullRevisions :many
 WITH picked AS (
     SELECT revs.id FROM git.pull_revisions AS revs
-    WHERE revs.org_id = $1 AND revs.repository_id = $2 AND revs.is_pending AND revs.settle_attempts < $3::int
-      AND (revs.settle_claimed_at IS NULL OR revs.settle_claimed_at < $4::timestamptz)
+    WHERE revs.org_id = $1 AND revs.repository_id = $2 AND revs.is_pending
+      AND (revs.settle_claimed_at IS NULL OR revs.settle_claimed_at < $3::timestamptz)
+      AND (revs.settle_after IS NULL OR revs.settle_after <= $4::timestamptz)
     ORDER BY revs.settle_attempts, revs.created_at, revs.id
     LIMIT $5::int
     FOR UPDATE SKIP LOCKED
 ), claimed AS (
-    UPDATE git.pull_revisions AS c SET settle_attempts = c.settle_attempts + 1, settle_claimed_at = $6
+    UPDATE git.pull_revisions AS c SET settle_claimed_at = $4::timestamptz
     FROM picked
     WHERE c.org_id = $1 AND c.id = picked.id
-    RETURNING c.id, c.pull_request_id, c.seq, c.head, c.base, c.pushed_side, c.settle_attempts
+    RETURNING c.id, c.pull_request_id, c.seq, c.head, c.base, c.pushed_side, c.settle_attempts, c.settle_deferrals
 )
-SELECT claimed.id, claimed.pull_request_id, claimed.seq, claimed.head, claimed.base, claimed.pushed_side, claimed.settle_attempts,
+SELECT claimed.id, claimed.pull_request_id, claimed.seq, claimed.head, claimed.base, claimed.pushed_side, claimed.settle_attempts, claimed.settle_deferrals,
        p.number, COALESCE(prev.head, '')::text AS previous_head
 FROM claimed
 JOIN git.pull_requests p ON p.org_id = $1 AND p.id = claimed.pull_request_id
@@ -108,36 +159,36 @@ ORDER BY claimed.pull_request_id, claimed.seq
 type ClaimPendingPullRevisionsParams struct {
 	OrgID        uuid.UUID
 	RepositoryID uuid.UUID
-	MaxAttempts  int32
 	LeaseBefore  time.Time
+	Now          time.Time
 	PageSize     int32
-	Now          *time.Time
 }
 
 type ClaimPendingPullRevisionsRow struct {
-	ID             uuid.UUID
-	PullRequestID  uuid.UUID
-	Seq            int32
-	Head           string
-	Base           string
-	PushedSide     string
-	SettleAttempts int32
-	Number         int32
-	PreviousHead   string
+	ID              uuid.UUID
+	PullRequestID   uuid.UUID
+	Seq             int32
+	Head            string
+	Base            string
+	PushedSide      string
+	SettleAttempts  int32
+	SettleDeferrals int32
+	Number          int32
+	PreviousHead    string
 }
 
 // The next revisions of a repository whose facts are still to be read, the ones tried least first, in one short statement: each is marked as
-// taken (its attempt counted now, so a read that is too slow to finish still counts, and no other job takes it until the lease is over),
-// and only the revisions are locked while the statement runs. Each comes with the head of the revision before it, which the push moved the
-// branch from as far as the pull request knows.
+// taken at the time of the claim (the name of the claim: only the job that holds it releases or settles the revision), and no other job takes
+// it until the lease is over or the wait after a read that was put off is. Only the revisions are locked while the statement runs. Each comes
+// with the head of the revision before it, which the push moved the branch from as far as the pull request knows. The claim costs no
+// attempt: an attempt is charged only when the read of the revision fails for a cause that is its own.
 func (q *Queries) ClaimPendingPullRevisions(ctx context.Context, arg ClaimPendingPullRevisionsParams) ([]ClaimPendingPullRevisionsRow, error) {
 	rows, err := q.db.Query(ctx, claimPendingPullRevisions,
 		arg.OrgID,
 		arg.RepositoryID,
-		arg.MaxAttempts,
 		arg.LeaseBefore,
-		arg.PageSize,
 		arg.Now,
+		arg.PageSize,
 	)
 	if err != nil {
 		return nil, err
@@ -154,6 +205,7 @@ func (q *Queries) ClaimPendingPullRevisions(ctx context.Context, arg ClaimPendin
 			&i.Base,
 			&i.PushedSide,
 			&i.SettleAttempts,
+			&i.SettleDeferrals,
 			&i.Number,
 			&i.PreviousHead,
 		); err != nil {
@@ -167,22 +219,28 @@ func (q *Queries) ClaimPendingPullRevisions(ctx context.Context, arg ClaimPendin
 	return items, nil
 }
 
-const countPendingPullRevisions = `-- name: CountPendingPullRevisions :one
-SELECT count(*)::int FROM (SELECT 1 FROM git.pull_revisions WHERE org_id = $1 AND repository_id = $2 AND is_pending AND settle_attempts < $3::int LIMIT 1) x
+const deferPullRevisions = `-- name: DeferPullRevisions :exec
+UPDATE git.pull_revisions SET settle_claimed_at = NULL, settle_deferrals = settle_deferrals + 1, settle_after = $1::timestamptz
+WHERE org_id = $2 AND is_pending AND settle_claimed_at = $3::timestamptz AND id = ANY($4::uuid[])
 `
 
-type CountPendingPullRevisionsParams struct {
-	OrgID        uuid.UUID
-	RepositoryID uuid.UUID
-	MaxAttempts  int32
+type DeferPullRevisionsParams struct {
+	After     time.Time
+	OrgID     uuid.UUID
+	ClaimedAt time.Time
+	Ids       []uuid.UUID
 }
 
-// Whether any revision of the repository still waits for its facts (and may be tried again).
-func (q *Queries) CountPendingPullRevisions(ctx context.Context, arg CountPendingPullRevisionsParams) (int32, error) {
-	row := q.db.QueryRow(ctx, countPendingPullRevisions, arg.OrgID, arg.RepositoryID, arg.MaxAttempts)
-	var column_1 int32
-	err := row.Scan(&column_1)
-	return column_1, err
+// Revisions whose read could not be made for a cause that is not theirs (the role not ready or busy, a transport error): they cost no attempt;
+// each waits for the time given before any job takes it again, and the number of times it was put off grows, so the wait does.
+func (q *Queries) DeferPullRevisions(ctx context.Context, arg DeferPullRevisionsParams) error {
+	_, err := q.db.Exec(ctx, deferPullRevisions,
+		arg.After,
+		arg.OrgID,
+		arg.ClaimedAt,
+		arg.Ids,
+	)
+	return err
 }
 
 const erasePullRequests = `-- name: ErasePullRequests :execrows
@@ -364,7 +422,7 @@ func (q *Queries) GetPullRequestByID(ctx context.Context, arg GetPullRequestByID
 }
 
 const getPullRevision = `-- name: GetPullRevision :one
-SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, pushed_side, settle_attempts, settle_claimed_at, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq = $3
+SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, is_unread, unread_reason, pushed_side, settle_attempts, settle_deferrals, settle_after, settle_claimed_at, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq = $3
 `
 
 type GetPullRevisionParams struct {
@@ -388,8 +446,12 @@ func (q *Queries) GetPullRevision(ctx context.Context, arg GetPullRevisionParams
 		&i.IsForced,
 		&i.IsPending,
 		&i.IsUnknown,
+		&i.IsUnread,
+		&i.UnreadReason,
 		&i.PushedSide,
 		&i.SettleAttempts,
+		&i.SettleDeferrals,
+		&i.SettleAfter,
 		&i.SettleClaimedAt,
 		&i.ActorKind,
 		&i.Actor,
@@ -935,7 +997,7 @@ func (q *Queries) ListPullRequestsInState(ctx context.Context, arg ListPullReque
 }
 
 const listPullRevisions = `-- name: ListPullRevisions :many
-SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, pushed_side, settle_attempts, settle_claimed_at, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq > $3::int ORDER BY seq LIMIT $4::int
+SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, is_unread, unread_reason, pushed_side, settle_attempts, settle_deferrals, settle_after, settle_claimed_at, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq > $3::int ORDER BY seq LIMIT $4::int
 `
 
 type ListPullRevisionsParams struct {
@@ -971,8 +1033,12 @@ func (q *Queries) ListPullRevisions(ctx context.Context, arg ListPullRevisionsPa
 			&i.IsForced,
 			&i.IsPending,
 			&i.IsUnknown,
+			&i.IsUnread,
+			&i.UnreadReason,
 			&i.PushedSide,
 			&i.SettleAttempts,
+			&i.SettleDeferrals,
+			&i.SettleAfter,
 			&i.SettleClaimedAt,
 			&i.ActorKind,
 			&i.Actor,
@@ -1096,6 +1162,37 @@ func (q *Queries) LockPullRequestByID(ctx context.Context, arg LockPullRequestBy
 	return i, err
 }
 
+const nextPullRevisionDue = `-- name: NextPullRevisionDue :one
+SELECT count(*)::int AS pending, COALESCE(MIN(COALESCE(GREATEST(settle_after, settle_claimed_at + make_interval(secs => $1::float8)), $2::timestamptz)), $2::timestamptz)::timestamptz AS due
+FROM git.pull_revisions WHERE org_id = $3 AND repository_id = $4 AND is_pending
+`
+
+type NextPullRevisionDueParams struct {
+	LeaseSeconds float64
+	Now          time.Time
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+}
+
+type NextPullRevisionDueRow struct {
+	Pending int32
+	Due     time.Time
+}
+
+// When the first pending revision of the repository may be taken (after the wait of a read that was put off, and after the lease of a job
+// that took it), with how many are pending.
+func (q *Queries) NextPullRevisionDue(ctx context.Context, arg NextPullRevisionDueParams) (NextPullRevisionDueRow, error) {
+	row := q.db.QueryRow(ctx, nextPullRevisionDue,
+		arg.LeaseSeconds,
+		arg.Now,
+		arg.OrgID,
+		arg.RepositoryID,
+	)
+	var i NextPullRevisionDueRow
+	err := row.Scan(&i.Pending, &i.Due)
+	return i, err
+}
+
 const openPullBetween = `-- name: OpenPullBetween :one
 SELECT number FROM git.pull_requests
 WHERE org_id = $1 AND repository_id = $2 AND source_branch = $3 AND target_branch = $4 AND state IN ('open', 'queued')
@@ -1166,36 +1263,41 @@ func (q *Queries) PullsNameAnyBranch(ctx context.Context, arg PullsNameAnyBranch
 	return named, err
 }
 
-const refundPullRevisions = `-- name: RefundPullRevisions :exec
-UPDATE git.pull_revisions SET settle_claimed_at = NULL, settle_attempts = GREATEST(settle_attempts - 1, 0)
-WHERE org_id = $1 AND is_pending AND id = ANY($2::uuid[])
-`
-
-type RefundPullRevisionsParams struct {
-	OrgID uuid.UUID
-	Ids   []uuid.UUID
-}
-
-// Revisions a job took and never tried before its time was over: they are free for the next job, and the attempt they cost is given back.
-func (q *Queries) RefundPullRevisions(ctx context.Context, arg RefundPullRevisionsParams) error {
-	_, err := q.db.Exec(ctx, refundPullRevisions, arg.OrgID, arg.Ids)
-	return err
-}
-
 const releasePullRevisions = `-- name: ReleasePullRevisions :exec
 UPDATE git.pull_revisions SET settle_claimed_at = NULL
-WHERE org_id = $1 AND is_pending AND id = ANY($2::uuid[])
+WHERE org_id = $1 AND is_pending AND settle_claimed_at = $2::timestamptz AND id = ANY($3::uuid[])
 `
 
 type ReleasePullRevisionsParams struct {
-	OrgID uuid.UUID
-	Ids   []uuid.UUID
+	OrgID     uuid.UUID
+	ClaimedAt time.Time
+	Ids       []uuid.UUID
 }
 
-// Revisions a job took and could not read: they are free for the next job, the attempt they cost kept.
+// Revisions a job took and did not reach before its time was over: they are free for the next job at once, and cost nothing.
 func (q *Queries) ReleasePullRevisions(ctx context.Context, arg ReleasePullRevisionsParams) error {
-	_, err := q.db.Exec(ctx, releasePullRevisions, arg.OrgID, arg.Ids)
+	_, err := q.db.Exec(ctx, releasePullRevisions, arg.OrgID, arg.ClaimedAt, arg.Ids)
 	return err
+}
+
+const renewUnreadPullRevisions = `-- name: RenewUnreadPullRevisions :execrows
+UPDATE git.pull_revisions SET is_unread = false, unread_reason = '', is_pending = true, settle_attempts = 0, settle_deferrals = 0, settle_after = NULL, settle_claimed_at = NULL
+WHERE org_id = $1 AND is_unread AND pull_request_id = ANY($2::uuid[])
+`
+
+type RenewUnreadPullRevisionsParams struct {
+	OrgID          uuid.UUID
+	PullRequestIds []uuid.UUID
+}
+
+// A fresh attempt for the revisions of the pull requests that were given up on: a reopening, a push or a retip of a pull request is a
+// reason to try again.
+func (q *Queries) RenewUnreadPullRevisions(ctx context.Context, arg RenewUnreadPullRevisionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, renewUnreadPullRevisions, arg.OrgID, arg.PullRequestIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setPullMergeBase = `-- name: SetPullMergeBase :exec
@@ -1344,7 +1446,7 @@ func (q *Queries) SetPullRequestTips(ctx context.Context, arg SetPullRequestTips
 
 const settlePullRevision = `-- name: SettlePullRevision :execrows
 UPDATE git.pull_revisions SET is_pending = false, is_forced = $1, is_unknown = $2, settle_claimed_at = NULL
-WHERE org_id = $3 AND id = $4 AND is_pending AND head = $5 AND base = $6
+WHERE org_id = $3 AND id = $4 AND is_pending AND settle_claimed_at = $5::timestamptz
 `
 
 type SettlePullRevisionParams struct {
@@ -1352,20 +1454,19 @@ type SettlePullRevisionParams struct {
 	IsUnknown bool
 	OrgID     uuid.UUID
 	ID        uuid.UUID
-	Head      string
-	Base      string
+	ClaimedAt time.Time
 }
 
-// The facts a job read of a revision, written only while the revision is still pending and still at the commits that were read: whether it
-// rewrote history, or that its commits are no longer in the repository. No row when another run settled it first.
+// The facts a job read of a revision: whether it rewrote history, or that its commits are no longer in the repository. A revision is
+// written once, by the job that holds its claim: it must still be pending and still claimed at the time the job was given (a revision is
+// never written at other commits, so the commits are no guard). No row when another job settled it, or took it after the lease.
 func (q *Queries) SettlePullRevision(ctx context.Context, arg SettlePullRevisionParams) (int64, error) {
 	result, err := q.db.Exec(ctx, settlePullRevision,
 		arg.IsForced,
 		arg.IsUnknown,
 		arg.OrgID,
 		arg.ID,
-		arg.Head,
-		arg.Base,
+		arg.ClaimedAt,
 	)
 	if err != nil {
 		return 0, err

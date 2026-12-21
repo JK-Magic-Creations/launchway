@@ -166,6 +166,9 @@ func (h *Hosting) writeRetip(ctx context.Context, u *work.Unit, repository uuid.
 	if err = q.InsertPendingPullRevisions(ctx, p); err != nil {
 		return err
 	}
+	if _, err = q.RenewUnreadPullRevisions(ctx, gitdb.RenewUnreadPullRevisionsParams{OrgID: u.Organization(), PullRequestIds: []uuid.UUID{row.ID}}); err != nil {
+		return err
+	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindPullRetipped, Target: pullTarget(row.ID), Facts: map[string]any{
 		"number": int64(row.Number), "seq": int64(next.RevisionCount), "head": tips.head, "base": tips.base,
 	}}); err != nil {

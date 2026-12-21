@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-122 tables and 1179 columns.
+122 tables and 1183 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 13 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 1137 |
+| operational | 1141 |
 | public | 6 |
 
 ## Tables
@@ -331,9 +331,13 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.pull_revisions` | `is_forced` | operational | clear | - | - | the new head did not contain the old one, only true once it was read and never guessed |
 | `git.pull_revisions` | `is_pending` | operational | clear | - | - | the push is recorded, whether it rewrote history and the merge base are not yet read from the repository, a job does that |
 | `git.pull_revisions` | `is_unknown` | operational | clear | - | - | the job found that the commits of the revision are no longer in the repository (a later push replaced them), so whether it rewrote history can never be read, and it is not marked as rewritten |
+| `git.pull_revisions` | `is_unread` | operational | clear | - | - | the revision was tried as many times as a revision is and its own read could not be made (too large, or longer than a read may take): it is no longer pending, and a reopening or the next push to the pull request gives it a fresh attempt |
+| `git.pull_revisions` | `unread_reason` | operational | clear | - | - | why an unread revision could not be read, a short word (too_large), empty while it is not unread |
 | `git.pull_revisions` | `pushed_side` | operational | clear | - | - | which branch of the pull request the push moved, source or target, while the facts are pending |
-| `git.pull_revisions` | `settle_attempts` | operational | clear | - | - | how many times a job took the revision to read its facts, counted when it takes it, so a read that is too slow to finish still counts |
-| `git.pull_revisions` | `settle_claimed_at` | operational | clear | - | - | when a job last took the revision to read its facts: another job leaves it alone until the read is over or a lease has passed |
+| `git.pull_revisions` | `settle_attempts` | operational | clear | - | - | how many times the read of the revision failed for a cause that is the revision own (an answer too large, a read that took longer than a read may): the only cause that counts toward the cap, never a role that was not ready or busy, a transport error or a run that ran out of its time |
+| `git.pull_revisions` | `settle_deferrals` | operational | clear | - | - | how many times the read was put off for a cause that is not the revision own, which makes the wait before the next try grow |
+| `git.pull_revisions` | `settle_after` | operational | clear | - | - | no job takes the revision before this time (the wait after a read that was put off) |
+| `git.pull_revisions` | `settle_claimed_at` | operational | clear | - | - | when a job took the revision to read its facts, which is also the name of that claim: only the job that holds it releases or settles the revision, and another job leaves it alone until a lease has passed |
 | `git.pull_revisions` | `actor_kind` | operational | clear | - | - | - |
 | `git.pull_revisions` | `actor` | operational | clear | - | - | the id of the principal that pushed, never a name |
 | `git.pull_revisions` | `created_at` | operational | clear | - | - | - |

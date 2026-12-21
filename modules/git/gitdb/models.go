@@ -118,11 +118,19 @@ type GitPullRevision struct {
 	IsPending bool
 	// class=operational; note=the job found that the commits of the revision are no longer in the repository (a later push replaced them), so whether it rewrote history can never be read, and it is not marked as rewritten
 	IsUnknown bool
+	// class=operational; note=the revision was tried as many times as a revision is and its own read could not be made (too large, or longer than a read may take): it is no longer pending, and a reopening or the next push to the pull request gives it a fresh attempt
+	IsUnread bool
+	// class=operational; note=why an unread revision could not be read, a short word (too_large), empty while it is not unread
+	UnreadReason string
 	// class=operational; note=which branch of the pull request the push moved, source or target, while the facts are pending
 	PushedSide string
-	// class=operational; note=how many times a job took the revision to read its facts, counted when it takes it, so a read that is too slow to finish still counts
+	// class=operational; note=how many times the read of the revision failed for a cause that is the revision own (an answer too large, a read that took longer than a read may): the only cause that counts toward the cap, never a role that was not ready or busy, a transport error or a run that ran out of its time
 	SettleAttempts int32
-	// class=operational; note=when a job last took the revision to read its facts: another job leaves it alone until the read is over or a lease has passed
+	// class=operational; note=how many times the read was put off for a cause that is not the revision own, which makes the wait before the next try grow
+	SettleDeferrals int32
+	// class=operational; note=no job takes the revision before this time (the wait after a read that was put off)
+	SettleAfter *time.Time
+	// class=operational; note=when a job took the revision to read its facts, which is also the name of that claim: only the job that holds it releases or settles the revision, and another job leaves it alone until a lease has passed
 	SettleClaimedAt *time.Time
 	// class=operational
 	ActorKind string

@@ -69,13 +69,13 @@ func pullKinds() []entry.Spec {
 		{Kind: KindPullRetipped, Explain: "A pull request that was opened or reopened was found at other commits than it was made at, because a branch moved while it was being made: it gained the revision of the move, which the facts of are read afterwards.", Fields: []entry.Field{
 			number, {Name: "seq", Type: entry.FieldInt}, {Name: "head", Type: entry.FieldString, Max: 64}, {Name: "base", Type: entry.FieldString, Max: 64},
 		}},
-		{Kind: KindPullUnread, Explain: "The history of the repository could not be read for the facts of a revision a push gave a pull request: it stays pending and is tried again.", Fields: []entry.Field{
-			number, {Name: "seq", Type: entry.FieldInt}, {Name: "attempts", Type: entry.FieldInt},
+		{Kind: KindPullUnread, Explain: "The read of a revision of a pull request failed for a cause of its own, an attempt was counted, and on the last the revision is given up on and shown as unread.", Fields: []entry.Field{
+			number, {Name: "seq", Type: entry.FieldInt}, {Name: "attempts", Type: entry.FieldInt}, {Name: "given_up", Type: entry.FieldBool},
 		}},
 		{Kind: KindPullTaken, Explain: "A job took revisions that pushes gave the pull requests of a repository, to read their history: how many.", Fields: []entry.Field{
 			{Name: "revisions", Type: entry.FieldInt},
 		}},
-		{Kind: KindPullLeft, Explain: "A job ran out of the time it may spend on Git before it reached some of the revisions it took: how many; they stay pending and are read by the next job.", Fields: []entry.Field{
+		{Kind: KindPullLeft, Explain: "A job gave back revisions it took with no attempt charged, as it ran out of time or could not read them for a cause that is not theirs, and they are taken again later.", Fields: []entry.Field{
 			{Name: "revisions", Type: entry.FieldInt},
 		}},
 		{Kind: KindPullRevised, Explain: "The facts of a revision a push gave a pull request were read: the commits it was at and whether the push rewrote history; or that its commits are no longer in the repository, so that it cannot be read.", Fields: []entry.Field{
@@ -226,20 +226,26 @@ type PullPage struct {
 
 // RevisionBody is a revision of a pull request. While Pending is set the push is recorded but whether it rewrote history is not read yet:
 // Forced is then false and means nothing. Unknown says the commits of the revision are no longer in the repository, so it can never be read.
+// Unread says the read was tried as often as it is and could not be made for the revision's own reason (UnreadReason: too_large, an answer
+// larger than a read may give or a read that took longer than a read may): Forced then means nothing either, and a reopening or the next
+// push to the pull request tries again.
 type RevisionBody struct {
-	Seq       int       `json:"seq"`
-	Head      string    `json:"head"`
-	Base      string    `json:"base"`
-	Forced    bool      `json:"forced"`
-	Pending   bool      `json:"pending"`
-	Unknown   bool      `json:"unknown"`
-	ActorKind string    `json:"actor_kind"`
-	Actor     string    `json:"actor"`
-	CreatedAt time.Time `json:"created_at"`
+	Seq     int    `json:"seq"`
+	Head    string `json:"head"`
+	Base    string `json:"base"`
+	Forced  bool   `json:"forced"`
+	Pending bool   `json:"pending"`
+	Unknown bool   `json:"unknown"`
+	Unread  bool   `json:"unread"`
+	// UnreadReason says why a revision that was given up on could not be read.
+	UnreadReason string    `json:"unread_reason,omitempty"`
+	ActorKind    string    `json:"actor_kind"`
+	Actor        string    `json:"actor"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 func revisionBody(r gitdb.GitPullRevision) RevisionBody {
-	return RevisionBody{Seq: int(r.Seq), Head: r.Head, Base: r.Base, Forced: r.IsForced && !r.IsPending, Pending: r.IsPending, Unknown: r.IsUnknown, ActorKind: r.ActorKind, Actor: r.Actor.String(), CreatedAt: r.CreatedAt.UTC()}
+	return RevisionBody{Seq: int(r.Seq), Head: r.Head, Base: r.Base, Forced: r.IsForced && !r.IsPending, Pending: r.IsPending, Unknown: r.IsUnknown, Unread: r.IsUnread, UnreadReason: r.UnreadReason, ActorKind: r.ActorKind, Actor: r.Actor.String(), CreatedAt: r.CreatedAt.UTC()}
 }
 
 // RevisionPage is a page of the revisions of a pull request, oldest first.
@@ -764,10 +770,20 @@ func reopenTips(ctx context.Context, b Browser, c gitview.Caller, row gitdb.GitP
 
 // reviseOnReopen gives a pull request that was reopened with its branches somewhere else the revision of the move, pending as a push's.
 func (h *Hosting) reviseOnReopen(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, head, base string) (gitdb.GitPullRequest, error) {
+	q := gitdb.New(u.Tx())
+	// A reopening is a reason to try again the revisions of the pull request that were given up on.
+	renewed, err := q.RenewUnreadPullRevisions(ctx, gitdb.RenewUnreadPullRevisionsParams{OrgID: u.Organization(), PullRequestIds: []uuid.UUID{row.ID}})
+	if err != nil {
+		return row, err
+	}
 	if head == row.Head && base == row.Base {
+		if renewed > 0 {
+			if err = h.enqueueSettle(ctx, u, row.RepositoryID, 0); err != nil {
+				return row, err
+			}
+		}
 		return row, h.enqueueRetip(ctx, u, row, 0)
 	}
-	q := gitdb.New(u.Tx())
 	next, err := q.SetPullRequestTips(ctx, gitdb.SetPullRequestTipsParams{OrgID: u.Organization(), ID: row.ID, Version: row.Version, Head: head, Base: base, Now: u.Now()})
 	if tenancy.IsNoRows(err) {
 		return row, pullProblem(pulls.Refuse("the pull request changed while it was being reopened; read it again"))

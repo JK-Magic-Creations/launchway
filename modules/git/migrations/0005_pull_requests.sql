@@ -86,8 +86,12 @@ CREATE TABLE git.pull_revisions (
     is_forced boolean NOT NULL DEFAULT false,
     is_pending boolean NOT NULL DEFAULT false,
     is_unknown boolean NOT NULL DEFAULT false,
+    is_unread boolean NOT NULL DEFAULT false,
+    unread_reason text NOT NULL DEFAULT '',
     pushed_side text NOT NULL DEFAULT '',
     settle_attempts integer NOT NULL DEFAULT 0,
+    settle_deferrals integer NOT NULL DEFAULT 0,
+    settle_after timestamptz,
     settle_claimed_at timestamptz,
     actor_kind text NOT NULL,
     actor uuid NOT NULL,
@@ -98,9 +102,10 @@ CREATE TABLE git.pull_revisions (
         ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT pull_revisions_seq_check CHECK (seq >= 1),
     CONSTRAINT pull_revisions_pushed_side_check CHECK (pushed_side IN ('', 'source', 'target')),
-    CONSTRAINT pull_revisions_pending_check CHECK (NOT is_pending OR (pushed_side <> '' AND NOT is_forced AND NOT is_unknown)),
+    CONSTRAINT pull_revisions_pending_check CHECK (NOT is_pending OR (pushed_side <> '' AND NOT is_forced AND NOT is_unknown AND NOT is_unread)),
     CONSTRAINT pull_revisions_unknown_check CHECK (NOT (is_forced AND is_unknown)),
-    CONSTRAINT pull_revisions_attempts_check CHECK (settle_attempts >= 0),
+    CONSTRAINT pull_revisions_unread_check CHECK ((NOT is_unread OR (NOT is_forced AND NOT is_unknown AND unread_reason <> '')) AND (is_unread OR unread_reason = '')),
+    CONSTRAINT pull_revisions_attempts_check CHECK (settle_attempts >= 0 AND settle_deferrals >= 0),
     CONSTRAINT pull_revisions_commits_check CHECK (length(head) BETWEEN 40 AND 64 AND length(base) BETWEEN 40 AND 64),
     CONSTRAINT pull_revisions_actor_kind_check CHECK (actor_kind IN ('person', 'service', 'station', 'agent', 'system', 'operator', 'vendor', 'role', 'deploy_key', 'item'))
 );
@@ -159,8 +164,12 @@ COMMENT ON COLUMN git.pull_revisions.is_forced IS 'class=operational; note=the n
 COMMENT ON COLUMN git.pull_revisions.is_pending IS 'class=operational; note=the push is recorded, whether it rewrote history and the merge base are not yet read from the repository, a job does that';
 COMMENT ON COLUMN git.pull_revisions.pushed_side IS 'class=operational; note=which branch of the pull request the push moved, source or target, while the facts are pending';
 COMMENT ON COLUMN git.pull_revisions.is_unknown IS 'class=operational; note=the job found that the commits of the revision are no longer in the repository (a later push replaced them), so whether it rewrote history can never be read, and it is not marked as rewritten';
-COMMENT ON COLUMN git.pull_revisions.settle_attempts IS 'class=operational; note=how many times a job took the revision to read its facts, counted when it takes it, so a read that is too slow to finish still counts';
-COMMENT ON COLUMN git.pull_revisions.settle_claimed_at IS 'class=operational; note=when a job last took the revision to read its facts: another job leaves it alone until the read is over or a lease has passed';
+COMMENT ON COLUMN git.pull_revisions.is_unread IS 'class=operational; note=the revision was tried as many times as a revision is and its own read could not be made (too large, or longer than a read may take): it is no longer pending, and a reopening or the next push to the pull request gives it a fresh attempt';
+COMMENT ON COLUMN git.pull_revisions.unread_reason IS 'class=operational; note=why an unread revision could not be read, a short word (too_large), empty while it is not unread';
+COMMENT ON COLUMN git.pull_revisions.settle_attempts IS 'class=operational; note=how many times the read of the revision failed for a cause that is the revision own (an answer too large, a read that took longer than a read may): the only cause that counts toward the cap, never a role that was not ready or busy, a transport error or a run that ran out of its time';
+COMMENT ON COLUMN git.pull_revisions.settle_deferrals IS 'class=operational; note=how many times the read was put off for a cause that is not the revision own, which makes the wait before the next try grow';
+COMMENT ON COLUMN git.pull_revisions.settle_after IS 'class=operational; note=no job takes the revision before this time (the wait after a read that was put off)';
+COMMENT ON COLUMN git.pull_revisions.settle_claimed_at IS 'class=operational; note=when a job took the revision to read its facts, which is also the name of that claim: only the job that holds it releases or settles the revision, and another job leaves it alone until a lease has passed';
 COMMENT ON COLUMN git.pull_revisions.actor_kind IS 'class=operational';
 COMMENT ON COLUMN git.pull_revisions.actor IS 'class=operational; note=the id of the principal that pushed, never a name';
 COMMENT ON COLUMN git.pull_revisions.created_at IS 'class=operational';
