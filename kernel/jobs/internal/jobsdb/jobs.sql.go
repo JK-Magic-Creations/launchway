@@ -313,10 +313,13 @@ func (q *Queries) DatabaseNow(ctx context.Context) (time.Time, error) {
 
 const deferJob = `-- name: DeferJob :execrows
 UPDATE kernel.jobs SET state = 'scheduled', attempts = greatest(attempts - 1, 0), releases = releases + 1,
+    dedup_key = CASE WHEN dedup_key IS NOT NULL AND EXISTS (
+        SELECT 1 FROM kernel.jobs w WHERE w.org_id = kernel.jobs.org_id AND w.topic = kernel.jobs.topic AND w.dedup_key = kernel.jobs.dedup_key
+          AND w.state IN ('scheduled', 'pending') AND w.id <> kernel.jobs.id) THEN NULL ELSE dedup_key END,
     run_at = coalesce($1::timestamptz, now()) + interval '1 millisecond' * $2::bigint,
     last_error_sealed = $3, lease_expires_at = NULL, leased_by = NULL,
     updated_at = coalesce($1::timestamptz, now())
-WHERE org_id = $4 AND id = $5 AND fence = $6 AND state = 'running'
+WHERE kernel.jobs.org_id = $4 AND kernel.jobs.id = $5 AND kernel.jobs.fence = $6 AND kernel.jobs.state = 'running'
 `
 
 type DeferJobParams struct {
@@ -328,6 +331,8 @@ type DeferJobParams struct {
 	Fence           int64
 }
 
+// A job that goes back to waiting gives up its deduplication key when another job of its Organization, kind and key already waits: the index
+// of waiting keys admits one, and a job that kept its key would break it (and, in a visit, stop the Organization's queue).
 // A server that does not know the kind or the version of the payload hands the job back for another server to take, after the
 // delay (a rolling deploy has servers of two builds side by side): the attempt it began does not count, and the hand-backs are
 // counted so that a job nobody can run is parked in the end.
@@ -409,11 +414,14 @@ func (q *Queries) EnsureCounts(ctx context.Context, orgID uuid.UUID) error {
 const expireJob = `-- name: ExpireJob :one
 UPDATE kernel.jobs SET
     state = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'scheduled' END,
+    dedup_key = CASE WHEN dedup_key IS NOT NULL AND EXISTS (
+        SELECT 1 FROM kernel.jobs w WHERE w.org_id = kernel.jobs.org_id AND w.topic = kernel.jobs.topic AND w.dedup_key = kernel.jobs.dedup_key
+          AND w.state IN ('scheduled', 'pending') AND w.id <> kernel.jobs.id) THEN NULL ELSE dedup_key END,
     run_at = coalesce($1::timestamptz, now()) + interval '1 millisecond' * $2::bigint,
     last_error_sealed = $3,
     lease_expires_at = NULL, leased_by = NULL,
     updated_at = coalesce($1::timestamptz, now())
-WHERE org_id = $4 AND id = $5 AND fence = $6 AND state = 'running'
+WHERE kernel.jobs.org_id = $4 AND kernel.jobs.id = $5 AND kernel.jobs.fence = $6 AND kernel.jobs.state = 'running'
 RETURNING topic, state
 `
 
@@ -431,6 +439,8 @@ type ExpireJobRow struct {
 	State string
 }
 
+// A job that goes back to waiting gives up its deduplication key when another job of its Organization, kind and key already waits: the index
+// of waiting keys admits one, and a job that kept its key would break it (and, in a visit, stop the Organization's queue).
 // A job whose lease ended counts as a failed attempt: another try after the delay, or failed when none is left. The reason is
 // sealed by the caller.
 func (q *Queries) ExpireJob(ctx context.Context, arg ExpireJobParams) (ExpireJobRow, error) {
@@ -480,11 +490,14 @@ func (q *Queries) ExtendLease(ctx context.Context, arg ExtendLeaseParams) (int64
 const failJob = `-- name: FailJob :one
 UPDATE kernel.jobs SET
     state = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'scheduled' END,
+    dedup_key = CASE WHEN dedup_key IS NOT NULL AND EXISTS (
+        SELECT 1 FROM kernel.jobs w WHERE w.org_id = kernel.jobs.org_id AND w.topic = kernel.jobs.topic AND w.dedup_key = kernel.jobs.dedup_key
+          AND w.state IN ('scheduled', 'pending') AND w.id <> kernel.jobs.id) THEN NULL ELSE dedup_key END,
     run_at = coalesce($1::timestamptz, now()) + interval '1 millisecond' * $2::bigint,
     last_error_sealed = $3,
     lease_expires_at = NULL, leased_by = NULL,
     updated_at = coalesce($1::timestamptz, now())
-WHERE org_id = $4 AND id = $5 AND fence = $6 AND state = 'running'
+WHERE kernel.jobs.org_id = $4 AND kernel.jobs.id = $5 AND kernel.jobs.fence = $6 AND kernel.jobs.state = 'running'
 RETURNING state, run_at
 `
 
@@ -502,6 +515,8 @@ type FailJobRow struct {
 	RunAt time.Time
 }
 
+// A job that goes back to waiting gives up its deduplication key when another job of its Organization, kind and key already waits: the index
+// of waiting keys admits one, and a job that kept its key would break it (and, in a visit, stop the Organization's queue).
 // A failed attempt: another try after the delay, or failed for good when none is left. The error text is cut to what the table keeps
 // (2000 characters) and sealed by the caller.
 func (q *Queries) FailJob(ctx context.Context, arg FailJobParams) (FailJobRow, error) {
@@ -539,6 +554,9 @@ func (q *Queries) FindPending(ctx context.Context, arg FindPendingParams) (uuid.
 
 const holdJob = `-- name: HoldJob :execrows
 UPDATE kernel.jobs SET state = 'scheduled', attempts = greatest(attempts - 1, 0),
+    dedup_key = CASE WHEN dedup_key IS NOT NULL AND EXISTS (
+        SELECT 1 FROM kernel.jobs w WHERE w.org_id = kernel.jobs.org_id AND w.topic = kernel.jobs.topic AND w.dedup_key = kernel.jobs.dedup_key
+          AND w.state IN ('scheduled', 'pending') AND w.id <> kernel.jobs.id) THEN NULL ELSE dedup_key END,
     run_at = coalesce($1::timestamptz, now())
         + interval '1 millisecond' * $2::bigint,
     holds = holds + 1,
@@ -546,7 +564,7 @@ UPDATE kernel.jobs SET state = 'scheduled', attempts = greatest(attempts - 1, 0)
     hold_reason = substring($3::text from 1 for 50),
     lease_expires_at = NULL, leased_by = NULL,
     updated_at = coalesce($1::timestamptz, now())
-WHERE org_id = $4 AND id = $5 AND fence = $6 AND state = 'running'
+WHERE kernel.jobs.org_id = $4 AND kernel.jobs.id = $5 AND kernel.jobs.fence = $6 AND kernel.jobs.state = 'running'
 `
 
 type HoldJobParams struct {
@@ -558,6 +576,8 @@ type HoldJobParams struct {
 	Fence      int64
 }
 
+// A job that goes back to waiting gives up its deduplication key when another job of its Organization, kind and key already waits: the index
+// of waiting keys admits one, and a job that kept its key would break it (and, in a visit, stop the Organization's queue).
 // A claimed job whose payload this server cannot open now, for a cause that is not the job's (the key service is down or refuses,
 // or a key was rotated a moment ago on another server), waits and is claimed again: the attempt it began does not count, nor does
 // it count as handed back. The caller gives the wait (it doubles with each hold); the holds, the time of the first and the cause
@@ -1096,8 +1116,11 @@ func (q *Queries) PromoteScheduledAt(ctx context.Context, arg PromoteScheduledAt
 
 const releaseJob = `-- name: ReleaseJob :execrows
 UPDATE kernel.jobs SET state = 'pending', attempts = greatest(attempts - 1, 0), lease_expires_at = NULL, leased_by = NULL,
+    dedup_key = CASE WHEN dedup_key IS NOT NULL AND EXISTS (
+        SELECT 1 FROM kernel.jobs w WHERE w.org_id = kernel.jobs.org_id AND w.topic = kernel.jobs.topic AND w.dedup_key = kernel.jobs.dedup_key
+          AND w.state IN ('scheduled', 'pending') AND w.id <> kernel.jobs.id) THEN NULL ELSE dedup_key END,
     updated_at = coalesce($1::timestamptz, now())
-WHERE org_id = $2 AND id = $3 AND fence = $4 AND state = 'running'
+WHERE kernel.jobs.org_id = $2 AND kernel.jobs.id = $3 AND kernel.jobs.fence = $4 AND kernel.jobs.state = 'running'
 `
 
 type ReleaseJobParams struct {
@@ -1107,6 +1130,8 @@ type ReleaseJobParams struct {
 	Fence int64
 }
 
+// A job that goes back to waiting gives up its deduplication key when another job of its Organization, kind and key already waits: the index
+// of waiting keys admits one, and a job that kept its key would break it (and, in a visit, stop the Organization's queue).
 // A server that stops hands back what it was running: pending again, and the attempt it began does not count.
 func (q *Queries) ReleaseJob(ctx context.Context, arg ReleaseJobParams) (int64, error) {
 	result, err := q.db.Exec(ctx, releaseJob,
@@ -1123,8 +1148,11 @@ func (q *Queries) ReleaseJob(ctx context.Context, arg ReleaseJobParams) (int64, 
 
 const retryJob = `-- name: RetryJob :execrows
 UPDATE kernel.jobs SET state = 'pending', attempts = 0, last_error_sealed = NULL, park_reason = NULL,
+    dedup_key = CASE WHEN dedup_key IS NOT NULL AND EXISTS (
+        SELECT 1 FROM kernel.jobs w WHERE w.org_id = kernel.jobs.org_id AND w.topic = kernel.jobs.topic AND w.dedup_key = kernel.jobs.dedup_key
+          AND w.state IN ('scheduled', 'pending') AND w.id <> kernel.jobs.id) THEN NULL ELSE dedup_key END,
     run_at = coalesce($1::timestamptz, now()), updated_at = coalesce($1::timestamptz, now())
-WHERE org_id = $2 AND id = $3 AND state IN ('failed', 'parked')
+WHERE kernel.jobs.org_id = $2 AND kernel.jobs.id = $3 AND kernel.jobs.state IN ('failed', 'parked')
 `
 
 type RetryJobParams struct {
@@ -1133,7 +1161,8 @@ type RetryJobParams struct {
 	ID    uuid.UUID
 }
 
-// A person puts a failed or parked job back: pending, with its attempts again.
+// A person puts a failed or parked job back: pending, with its attempts again. Like a job that goes back to waiting, it gives up its deduplication
+// key when another job of its Organization, kind and key already waits.
 func (q *Queries) RetryJob(ctx context.Context, arg RetryJobParams) (int64, error) {
 	result, err := q.db.Exec(ctx, retryJob, arg.Now, arg.OrgID, arg.ID)
 	if err != nil {

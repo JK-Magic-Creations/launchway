@@ -154,6 +154,35 @@ func TestAHundredThousandHeldWakesDoNotKeepAnotherOrganizationsOldWakeFromBeingA
 	hog := w.orgInPart(0, 2, "hog")
 	victim := w.orgInPart(0, 2, "victim")
 	w.enqueue(hog, "quick", "first")
+	// The wakes are written before the row is held. A held transaction is idle while the test works in Go, and the pool ends one that
+	// sits idle too long (data.DefaultIdleInTxTimeout): a hundred thousand round trips on a loaded machine outlast it. A wake takes no
+	// lock and waits for none, so what the sweep meets, old wakes of an Organization whose row is held, is the same.
+	// Each transaction writes a batch, so that none lasts as long as the pool lets a transaction last (data.LongestTransaction).
+	const held, writers, batch = 100000, 4, 1000
+	var writing []*spawn.Task
+	for range writers {
+		writing = append(writing, spawn.Go(ctx, "wakes of the hog", func(ctx context.Context) error {
+			for range held / writers / batch {
+				err := tenancy.InOrg(ctx, hog, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+					for range batch {
+						if err := w.q.touch(ctx, jobsdb.New(tx), hog.Organization().ID(), options{}); err != nil {
+							return err
+						}
+					}
+					return nil
+				})
+				if err != nil {
+					return err
+				}
+			}
+			return nil
+		}))
+	}
+	for _, task := range writing {
+		if err := task.Wait(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
 	locked, release := make(chan struct{}), make(chan struct{})
 	holder := spawn.Go(ctx, "holds the row", func(ctx context.Context) error {
 		return tenancy.InOrg(ctx, hog, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
@@ -166,25 +195,6 @@ func TestAHundredThousandHeldWakesDoNotKeepAnotherOrganizationsOldWakeFromBeingA
 		})
 	})
 	<-locked
-	const held, writers = 100000, 4
-	var writing []*spawn.Task
-	for range writers {
-		writing = append(writing, spawn.Go(ctx, "wakes of the hog", func(ctx context.Context) error {
-			return tenancy.InOrg(ctx, hog, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-				for range held / writers {
-					if err := w.q.touch(ctx, jobsdb.New(tx), hog.Organization().ID(), options{}); err != nil {
-						return err
-					}
-				}
-				return nil
-			})
-		}))
-	}
-	for _, task := range writing {
-		if err := task.Wait(ctx); err != nil {
-			t.Fatal(err)
-		}
-	}
 	w.enqueueQuietly(victim, "quick", "v")
 	w.clock.Advance(time.Hour)
 	for range 2 {

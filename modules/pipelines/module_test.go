@@ -69,6 +69,8 @@ func TestTheWallSuitePassesThePipelinesModule(t *testing.T) {
 				p.Store, p.KeyPattern, p.Field, p.Use, p.DefinitionPaths, p.TargetKind, p.GrantedByKind = "vault", "tuned", "", "secret", []string{}, "pipeline", "person"
 			case *pipelinesdb.InsertStepAttemptParams:
 				p.Step, p.Attempt, p.Status, p.Needs = "build", 1, "pending", []byte("[]")
+			case *pipelinesdb.InsertArtifactParams:
+				p.Name, p.Manifest = "dist", []byte("[]")
 			}
 		},
 	})
@@ -93,8 +95,14 @@ func seedFlight(ctx context.Context, q *pipelinesdb.Queries, org, pipeline uuid.
 	}); err != nil {
 		return err
 	}
-	_, err = q.InsertStepAttempt(ctx, pipelinesdb.InsertStepAttemptParams{
+	attempt, err := q.InsertStepAttempt(ctx, pipelinesdb.InsertStepAttemptParams{
 		OrgID: org, ID: uuid.New(), FlightID: f.ID, Step: "build", Attempt: 1, Status: "pending", Needs: []byte("[]"),
+	})
+	if err != nil {
+		return err
+	}
+	_, err = q.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{
+		OrgID: org, ID: uuid.New(), FlightID: f.ID, AttemptID: attempt.ID, Name: "dist", ObjectID: uuid.New(), Files: 0, Bytes: 0, Manifest: []byte("[]"),
 	})
 	return err
 }

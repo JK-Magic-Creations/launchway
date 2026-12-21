@@ -25,6 +25,9 @@ x-launchway-classes:
   stream:
     max-body-bytes: 0
     timeout-ms: 5000
+  bytes:
+    max-body-bytes: 16777216
+    timeout-ms: 120000
   ceremony:
     max-body-bytes: 65536
     timeout-ms: 10000
@@ -142,6 +145,12 @@ x-launchway-errors:
     description: >-
       The request body is larger than the route class allows.
     universal: true
+
+  range_not_satisfiable:
+    status: 416
+    title: The range cannot be given
+    description: >-
+      The Range header of a request for a file asks for bytes the file does not have: it starts at or after the end. The Content-Range header of the answer says how long the file is.
 
   unsupported_media_type:
     status: 415
@@ -470,6 +479,24 @@ components:
             status: 404
             detail: There is no such object.
             code: not_found
+            request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
+    RangeNotSatisfiable:
+      description: The range asked of a file starts at or after its end.
+      headers:
+        Content-Range:
+          description: "bytes */ and the length of the file."
+          schema:
+            type: string
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: urn:launchway:problem:range_not_satisfiable
+            title: The range cannot be given
+            status: 416
+            detail: The file has no bytes at that place.
+            code: range_not_satisfiable
             request_id: 7d1e0c52-5d0a-4c0e-8b8b-0e3c2d9f6a10
     Conflict:
       description: The request conflicts with the current state.

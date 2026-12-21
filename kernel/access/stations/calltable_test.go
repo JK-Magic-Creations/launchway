@@ -7,6 +7,8 @@ package stations_test
 import (
 	"context"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb"
 )
@@ -14,14 +16,19 @@ import (
 // itemCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb.
 func itemCalls() call.Table[itemdb.Queries] {
 	return call.Table[itemdb.Queries]{
-		Names: []string{"BeginItem", "CancelItem", "ClaimItems", "EnqueueItem", "FinishItem", "GetItem", "GetItemRead", "NotifyLost", "ReleaseItem", "ReleaseStationItems", "RenewLease", "SweepFinished", "TouchSeen"},
+		Names: []string{"BeginItem", "CancelItem", "ClaimItems", "DeleteObjectsOfItems", "EnqueueItem", "FinishItem", "GetItem", "GetItemRead", "GetObject", "InsertObject", "ListObjectsOfFence", "ListObjectsOfItem", "NotifyLost", "ReleaseItem", "ReleaseStationItems", "RenewLease", "SweepFinished", "TouchSeen"},
 		Calls: []call.Call[itemdb.Queries]{
 			{Name: "BeginItem", Run: runBeginItem},
 			{Name: "CancelItem", Run: runCancelItem},
 			{Name: "ClaimItems", Run: runClaimItems},
+			{Name: "DeleteObjectsOfItems", Run: runDeleteObjectsOfItems},
 			{Name: "EnqueueItem", Run: runEnqueueItem},
 			{Name: "FinishItem", Run: runFinishItem},
 			{Name: "GetItem", Run: runGetItem},
+			{Name: "GetObject", Run: runGetObject},
+			{Name: "InsertObject", Run: runInsertObject},
+			{Name: "ListObjectsOfFence", Run: runListObjectsOfFence},
+			{Name: "ListObjectsOfItem", Run: runListObjectsOfItem},
 			{Name: "GetItemRead", Run: runGetItemRead},
 			{Name: "NotifyLost", Run: runNotifyLost},
 			{Name: "ReleaseItem", Run: runReleaseItem},
@@ -174,7 +181,7 @@ func runSweepFinished(ctx context.Context, qr *itemdb.Queries, v call.Values, tu
 	collectitemdbSweepFinishedParams(&out.Given, a1)
 	r0, err := qr.SweepFinished(ctx, a1)
 	out.Err = err
-	out.Number, out.HasNumber = r0, true
+	out.Number, out.HasNumber = int64(len(r0)), true
 	return out
 }
 
@@ -375,4 +382,72 @@ func makeitemdbTouchSeenParams(v call.Values) itemdb.TouchSeenParams {
 func collectitemdbTouchSeenParams(dst *[]string, v itemdb.TouchSeenParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func runDeleteObjectsOfItems(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := itemdb.DeleteObjectsOfItemsParams{OrgID: v.OrgID(), ItemIds: []uuid.UUID{uuid.New()}}
+	call.Tune(tune, "DeleteObjectsOfItems", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	r0, err := qr.DeleteObjectsOfItems(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runGetObject(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := itemdb.GetObjectParams{OrgID: v.OrgID(), ItemID: v.ID(), Name: v.Text(), Fence: int64(100)}
+	call.Tune(tune, "GetObject", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ItemID)
+	call.Text(&out.Given, a1.Name)
+	r0, err := qr.GetObject(ctx, a1)
+	out.Err = err
+	call.ID(&out.Returned, r0.ID)
+	return out
+}
+
+func runInsertObject(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := itemdb.InsertObjectParams{OrgID: v.OrgID(), ID: v.ID(), ItemID: v.ID(), Name: v.Text(), Fence: int64(100), LeaseToken: int64(1), Now: wallStart}
+	call.Tune(tune, "InsertObject", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	call.ID(&out.Given, a1.ItemID)
+	call.Text(&out.Given, a1.Name)
+	r0, err := qr.InsertObject(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runListObjectsOfFence(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := itemdb.ListObjectsOfFenceParams{OrgID: v.OrgID(), ItemID: v.ID(), Fence: int64(100), RowLimit: int32(100)}
+	call.Tune(tune, "ListObjectsOfFence", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ItemID)
+	r0, err := qr.ListObjectsOfFence(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, row itemdb.ListObjectsOfFenceRow) {
+		call.Text(dst, row.Name)
+		call.ID(dst, row.ID)
+	})
+	return out
+}
+
+func runListObjectsOfItem(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := itemdb.ListObjectsOfItemParams{OrgID: v.OrgID(), ItemID: v.ID(), RowLimit: int32(100)}
+	call.Tune(tune, "ListObjectsOfItem", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ItemID)
+	r0, err := qr.ListObjectsOfItem(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, row itemdb.ListObjectsOfItemRow) {
+		call.Text(dst, row.Name)
+		call.ID(dst, row.ID)
+	})
+	return out
 }

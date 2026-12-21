@@ -37,7 +37,9 @@ type globals struct {
 	server, org, profile, tokenFile string
 	output, outputShort, columns    string
 	body                            string
-	debug, allowHTTP, help          bool
+	// in is the file a command that takes one sends, and out where a command that gives one writes it.
+	in, out                string
+	debug, allowHTTP, help bool
 	// idempotencyKey and ifMatch are the two headers a caller controls; fetchETag reads the ETag first; yes answers the question a
 	// destructive or decision command asks; all follows the cursors of a list, up to maxPages.
 	idempotencyKey, ifMatch string
@@ -47,7 +49,7 @@ type globals struct {
 
 // valued are the global flags that take a value, which the first look at a command line must skip over to find the words.
 func valued() []string {
-	return []string{"server", "org", "profile", "token-file", "output", "o", "columns", "body", "idempotency-key", "if-match", "max-pages"}
+	return []string{"server", "org", "profile", "token-file", "output", "o", "columns", "body", "idempotency-key", "if-match", "max-pages", "in", "out"}
 }
 
 // runner is one run of the program.
@@ -175,6 +177,8 @@ func globalFlags(fs *flag.FlagSet, g *globals) {
 	fs.BoolVar(&g.all, "all", false, "follow the cursors of a list and give every item")
 	fs.IntVar(&g.maxPages, "max-pages", defaultMaxPages, "the most pages --all reads")
 	fs.StringVar(&g.columns, "columns", "", "the columns of a table, separated by commas")
+	fs.StringVar(&g.in, "in", "", "the file a command that takes one sends, at most 16 MiB")
+	fs.StringVar(&g.out, "out", "", "where a command that gives a file writes it: a new file, or - for standard output")
 	fs.StringVar(&g.body, "body", "", "the request body as JSON, from a file or - for standard input")
 	fs.BoolVar(&g.debug, "debug", false, "print each request and answer, with the credential hidden")
 	fs.BoolVar(&g.allowHTTP, "allow-http", false, "allow a server reached over plain http that is not this machine")

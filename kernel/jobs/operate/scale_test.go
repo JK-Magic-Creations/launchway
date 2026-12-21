@@ -3,6 +3,7 @@ package operate
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -209,30 +210,39 @@ func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
 	org := scaleOrgID(sample).String()
 	orgArg, none := "'"+org+"'::uuid", "NULL::timestamptz"
 	jobs := "kernel/jobs/internal/jobsdb"
+	const dedupIndex = "jobs_org_id_topic_dedup_key_key"
 	claim := "kernel/jobs/internal/claimdb"
 	cases := []struct {
 		name, dir, query string
 		bound            bool
 		args             []string
+		// uses is an index the plan must use, when the case is there to prove one.
+		uses string
 	}{
-		{"claim jobs", jobs, "claimJobs", true, []string{none, "30000", "'w'", orgArg, "32"}},
-		{"find expired leases", jobs, "listExpiredLeases", true, []string{orgArg, "100"}},
-		{"find expired leases at a time", jobs, "listExpiredLeasesAt", true, []string{orgArg, "now()", "100"}},
-		{"promote scheduled jobs", jobs, "promoteScheduled", true, []string{orgArg, "1000"}},
-		{"promote scheduled jobs at a time", jobs, "promoteScheduledAt", true, []string{"now()", orgArg, "1000"}},
-		{"count running jobs", jobs, "countRunning", true, []string{orgArg, "20"}},
-		{"what the Organization needs", jobs, "organizationNeeds", true, []string{orgArg}},
-		{"lock the Organization's row", jobs, "lockOrganization", true, []string{orgArg}},
-		{"settle the Organization's row", jobs, "settleOrganization", true, []string{"true", "1", "20", none, none, none, "5000", "20", orgArg}},
-		{"find the holder of a key", jobs, "findPending", true, []string{orgArg, "'work'", "'k'"}},
-		{"look for work", claim, "hasWork", false, []string{none}},
-		{"look for an Organization that is due", claim, "hasDue", false, []string{none}},
-		{"take the next Organizations", claim, "nextOrganizations", false, []string{"'80000000-0000-0000-0000-000000000000'::uuid", "2", "1"}},
-		{"take the first Organizations", claim, "firstOrganizations", false, []string{"2", "1"}},
-		{"promote Organizations that are due", claim, "promoteDueOrganizations", false, []string{none, "100"}},
-		{"read the wakes of one bucket", claim, "listWoken", false, []string{"3", "'00000000-0000-0000-0000-000000000000'::uuid"}},
-		{"read the Organizations with old wakes", claim, "staleWoken", false, []string{none, "100", "'00000000-0000-0000-0000-000000000000'::uuid"}},
-		{"read the changes of one bucket", claim, "changedOrganizations", false, []string{"3", "'00000000-0000-0000-0000-000000000000'::uuid"}},
+		{"claim jobs", jobs, "claimJobs", true, []string{none, "30000", "'w'", orgArg, "32"}, ""},
+		{"find expired leases", jobs, "listExpiredLeases", true, []string{orgArg, "100"}, ""},
+		{"find expired leases at a time", jobs, "listExpiredLeasesAt", true, []string{orgArg, "now()", "100"}, ""},
+		{"promote scheduled jobs", jobs, "promoteScheduled", true, []string{orgArg, "1000"}, ""},
+		{"promote scheduled jobs at a time", jobs, "promoteScheduledAt", true, []string{"now()", orgArg, "1000"}, ""},
+		{"count running jobs", jobs, "countRunning", true, []string{orgArg, "20"}, ""},
+		{"what the Organization needs", jobs, "organizationNeeds", true, []string{orgArg}, ""},
+		{"lock the Organization's row", jobs, "lockOrganization", true, []string{orgArg}, ""},
+		{"settle the Organization's row", jobs, "settleOrganization", true, []string{"true", "1", "20", none, none, none, "5000", "20", orgArg}, ""},
+		{"find the holder of a key", jobs, "findPending", true, []string{orgArg, "'work'", "'k'"}, ""},
+		{"fail a job", jobs, "failJob", true, []string{none, "1000", "NULL", orgArg, "'00000000-0000-0000-0000-000000000001'::uuid", "1"}, dedupIndex},
+		{"expire a job", jobs, "expireJob", true, []string{none, "1000", "NULL", orgArg, "'00000000-0000-0000-0000-000000000001'::uuid", "1"}, dedupIndex},
+		{"hand a job back", jobs, "deferJob", true, []string{none, "1000", "NULL", orgArg, "'00000000-0000-0000-0000-000000000001'::uuid", "1"}, dedupIndex},
+		{"hold a job", jobs, "holdJob", true, []string{none, "1000", "'x'", orgArg, "'00000000-0000-0000-0000-000000000001'::uuid", "1"}, dedupIndex},
+		{"release a job", jobs, "releaseJob", true, []string{none, orgArg, "'00000000-0000-0000-0000-000000000001'::uuid", "1"}, dedupIndex},
+		{"put a failed job back", jobs, "retryJob", true, []string{none, orgArg, "'00000000-0000-0000-0000-000000000001'::uuid"}, dedupIndex},
+		{"look for work", claim, "hasWork", false, []string{none}, ""},
+		{"look for an Organization that is due", claim, "hasDue", false, []string{none}, ""},
+		{"take the next Organizations", claim, "nextOrganizations", false, []string{"'80000000-0000-0000-0000-000000000000'::uuid", "2", "1"}, ""},
+		{"take the first Organizations", claim, "firstOrganizations", false, []string{"2", "1"}, ""},
+		{"promote Organizations that are due", claim, "promoteDueOrganizations", false, []string{none, "100"}, ""},
+		{"read the wakes of one bucket", claim, "listWoken", false, []string{"3", "'00000000-0000-0000-0000-000000000000'::uuid"}, ""},
+		{"read the Organizations with old wakes", claim, "staleWoken", false, []string{none, "100", "'00000000-0000-0000-0000-000000000000'::uuid"}, ""},
+		{"read the changes of one bucket", claim, "changedOrganizations", false, []string{"3", "'00000000-0000-0000-0000-000000000000'::uuid"}, ""},
 	}
 	for _, c := range cases {
 		var plan testlib.Plan
@@ -244,6 +254,9 @@ func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
 		t.Logf("%-36s indexes %v, seq scans %v, rows returned %d, rows read and thrown away %d", c.name, plan.Indexes, plan.SeqScans, plan.Returned, plan.Discarded)
 		if len(plan.SeqScans) != 0 {
 			t.Errorf("%s reads %v from beginning to end", c.name, plan.SeqScans)
+		}
+		if c.uses != "" && !slices.Contains(plan.Indexes, c.uses) {
+			t.Errorf("%s does not use the index %s: %v", c.name, c.uses, plan.Indexes)
 		}
 		if plan.Discarded > 200 {
 			t.Errorf("%s reads %d rows and throws them away: its index does not hold its filter", c.name, plan.Discarded)

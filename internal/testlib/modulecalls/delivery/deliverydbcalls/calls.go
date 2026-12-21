@@ -4,6 +4,7 @@ package deliverydbcalls
 
 import (
 	"context"
+	"slices"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/modules/delivery/deliverydb"
@@ -13,46 +14,51 @@ import (
 func Calls() call.Table[deliverydb.Queries] {
 	return call.Table[deliverydb.Queries]{
 		Names: []string{"AllEnvironments", "CloseFreezesOfEnvironment", "CountEnvironments", "CountEnvironmentsOfStage", "CountOpenFreezes", "CountStages", "CreateEnvironment", "CreateFreeze", "CreateStage", "DeleteEnvironment", "DeleteStage", "EnsureEnvironment", "EnsureQuotaLock", "EnvironmentByID", "EnvironmentByKey", "EnvironmentsOfStage", "EraseDefaults", "EraseEnvironments", "EraseFreezes", "EraseQuotaLocks", "EraseStages", "FreezesInForce", "GetDefaults", "LiftFreeze", "ListEnvironments", "ListFreezes", "ListStages", "LockEnvironment", "LockFreeze", "LockQuota", "LockStage", "NextPlace", "SetDefaults", "SetPlace", "ShareStage", "StageByKey", "UpdateEnvironment", "UpdateStage"},
-		Calls: []call.Call[deliverydb.Queries]{
-			{Name: "AllEnvironments", Run: runAllEnvironments},
-			{Name: "CloseFreezesOfEnvironment", Run: runCloseFreezesOfEnvironment},
-			{Name: "CountEnvironments", Run: runCountEnvironments},
-			{Name: "CountEnvironmentsOfStage", Run: runCountEnvironmentsOfStage},
-			{Name: "CountOpenFreezes", Run: runCountOpenFreezes},
-			{Name: "CountStages", Run: runCountStages},
-			{Name: "CreateEnvironment", Run: runCreateEnvironment},
-			{Name: "CreateFreeze", Run: runCreateFreeze},
-			{Name: "CreateStage", Run: runCreateStage},
-			{Name: "DeleteEnvironment", Run: runDeleteEnvironment},
-			{Name: "DeleteStage", Run: runDeleteStage},
-			{Name: "EnsureEnvironment", Run: runEnsureEnvironment},
-			{Name: "EnsureQuotaLock", Run: runEnsureQuotaLock},
-			{Name: "EnvironmentByID", Run: runEnvironmentByID},
-			{Name: "EnvironmentByKey", Run: runEnvironmentByKey},
-			{Name: "EnvironmentsOfStage", Run: runEnvironmentsOfStage},
-			{Name: "EraseDefaults", Run: runEraseDefaults},
-			{Name: "EraseEnvironments", Run: runEraseEnvironments},
-			{Name: "EraseFreezes", Run: runEraseFreezes},
-			{Name: "EraseQuotaLocks", Run: runEraseQuotaLocks},
-			{Name: "EraseStages", Run: runEraseStages},
-			{Name: "FreezesInForce", Run: runFreezesInForce},
-			{Name: "GetDefaults", Run: runGetDefaults},
-			{Name: "LiftFreeze", Run: runLiftFreeze},
-			{Name: "ListEnvironments", Run: runListEnvironments},
-			{Name: "ListFreezes", Run: runListFreezes, Unsupported: []string{"deliverydb.ListFreezesParams"}},
-			{Name: "ListStages", Run: runListStages},
-			{Name: "LockEnvironment", Run: runLockEnvironment},
-			{Name: "LockFreeze", Run: runLockFreeze},
-			{Name: "LockQuota", Run: runLockQuota},
-			{Name: "LockStage", Run: runLockStage},
-			{Name: "NextPlace", Run: runNextPlace},
-			{Name: "SetDefaults", Run: runSetDefaults},
-			{Name: "SetPlace", Run: runSetPlace},
-			{Name: "ShareStage", Run: runShareStage},
-			{Name: "StageByKey", Run: runStageByKey},
-			{Name: "UpdateEnvironment", Run: runUpdateEnvironment},
-			{Name: "UpdateStage", Run: runUpdateStage},
-		},
+		Calls: slices.Concat(calls1()),
+	}
+}
+
+// calls1 lists queries 1 to 38 of the package, in the order of their names.
+func calls1() []call.Call[deliverydb.Queries] {
+	return []call.Call[deliverydb.Queries]{
+		{Name: "AllEnvironments", Run: runAllEnvironments},
+		{Name: "CloseFreezesOfEnvironment", Run: runCloseFreezesOfEnvironment},
+		{Name: "CountEnvironments", Run: runCountEnvironments},
+		{Name: "CountEnvironmentsOfStage", Run: runCountEnvironmentsOfStage},
+		{Name: "CountOpenFreezes", Run: runCountOpenFreezes},
+		{Name: "CountStages", Run: runCountStages},
+		{Name: "CreateEnvironment", Run: runCreateEnvironment},
+		{Name: "CreateFreeze", Run: runCreateFreeze},
+		{Name: "CreateStage", Run: runCreateStage},
+		{Name: "DeleteEnvironment", Run: runDeleteEnvironment},
+		{Name: "DeleteStage", Run: runDeleteStage},
+		{Name: "EnsureEnvironment", Run: runEnsureEnvironment},
+		{Name: "EnsureQuotaLock", Run: runEnsureQuotaLock},
+		{Name: "EnvironmentByID", Run: runEnvironmentByID},
+		{Name: "EnvironmentByKey", Run: runEnvironmentByKey},
+		{Name: "EnvironmentsOfStage", Run: runEnvironmentsOfStage},
+		{Name: "EraseDefaults", Run: runEraseDefaults},
+		{Name: "EraseEnvironments", Run: runEraseEnvironments},
+		{Name: "EraseFreezes", Run: runEraseFreezes},
+		{Name: "EraseQuotaLocks", Run: runEraseQuotaLocks},
+		{Name: "EraseStages", Run: runEraseStages},
+		{Name: "FreezesInForce", Run: runFreezesInForce},
+		{Name: "GetDefaults", Run: runGetDefaults},
+		{Name: "LiftFreeze", Run: runLiftFreeze},
+		{Name: "ListEnvironments", Run: runListEnvironments},
+		{Name: "ListFreezes", Run: runListFreezes, Unsupported: []string{"deliverydb.ListFreezesParams"}},
+		{Name: "ListStages", Run: runListStages},
+		{Name: "LockEnvironment", Run: runLockEnvironment},
+		{Name: "LockFreeze", Run: runLockFreeze},
+		{Name: "LockQuota", Run: runLockQuota},
+		{Name: "LockStage", Run: runLockStage},
+		{Name: "NextPlace", Run: runNextPlace},
+		{Name: "SetDefaults", Run: runSetDefaults},
+		{Name: "SetPlace", Run: runSetPlace},
+		{Name: "ShareStage", Run: runShareStage},
+		{Name: "StageByKey", Run: runStageByKey},
+		{Name: "UpdateEnvironment", Run: runUpdateEnvironment},
+		{Name: "UpdateStage", Run: runUpdateStage},
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
@@ -16,6 +17,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
 	"github.com/jk-magic-creations/launchway-kernel/station/git"
@@ -30,7 +33,18 @@ type StepHandler struct {
 	Caller CallerOf
 	// Workspaces is the directory the step's workspace is made in, named after the item; the inner handler uses the same one.
 	Workspaces string
-	inner      *agent.StepHandler
+	// Objects says where the step's log and artifacts are sent; the default is the client of the item's work. A Station with none keeps
+	// the log in its own file only.
+	Objects ObjectsOf
+	// Pacer is the beat the log of a running step is looked at on (default wait.Real()). Log is the Station's own log.
+	Pacer wait.Pacer
+	Log   *slog.Logger
+	// LogMax is the most of a step's log the Station sends (default DefaultLogMax); Artifacts are the bounds of the sets of files it packs
+	// (the defaults are DefaultArtifactFiles, DefaultArtifactFileBytes and DefaultArtifactBytes).
+	LogMax                                        int64
+	ArtifactFiles, ArtifactFileBytes, ArtifactMax int64
+	logDir                                        string
+	inner                                         *agent.StepHandler
 
 	mu       sync.Mutex
 	prepared map[uuid.UUID]agent.Step
@@ -39,7 +53,7 @@ type StepHandler struct {
 // NewStepHandler returns a step handler over the executor. logDir is where the step's output is written, masked, until the server takes
 // logs.
 func NewStepHandler(exec agent.Executor, g Git, caller CallerOf, workspaces, logDir string) *StepHandler {
-	h := &StepHandler{Git: g, Caller: caller, Workspaces: workspaces, prepared: map[uuid.UUID]agent.Step{}}
+	h := &StepHandler{Git: g, Caller: caller, Workspaces: workspaces, logDir: logDir, prepared: map[uuid.UUID]agent.Step{}}
 	h.inner = agent.NewStepHandler(exec, h.plan, workspaces, logDir)
 	return h
 }
@@ -94,11 +108,14 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 	} else {
 		h.setPrepared(w.Item, &step)
 		defer h.setPrepared(w.Item, nil)
+		stream := h.startLog(ctx, w)
 		inner, herr := h.inner.Handle(ctx, w)
 		if herr != nil && ctx.Err() != nil {
+			stream.abandon(ctx)
 			return agent.Result{Started: true}, herr // the lease is lost or the Station is stopping: the server is not told a result
 		}
 		out = resultOf(inner, herr)
+		out.Artifacts = h.sendBytes(ctx, w, stream, workspace, work.Artifacts)
 	}
 	out.Fence = w.Fence
 	if err = report(ctx, c, w, "step-result", out); err != nil {
@@ -107,6 +124,89 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 		return agent.Result{Started: true, Reported: ctx.Err() == nil}, fmt.Errorf("flight: reporting the step: %w", err)
 	}
 	return agent.Result{Outcome: out.Outcome, Code: out.Code, Reported: true, Digest: out.ImageDigest}, nil
+}
+
+// logger is the Station's log, or one that says nothing.
+func (h *StepHandler) logger() *slog.Logger {
+	if h.Log != nil {
+		return h.Log
+	}
+	return slog.New(slog.DiscardHandler)
+}
+
+// objectsFor is where the item's objects go: none when the Station has no client for it.
+func (h *StepHandler) objectsFor(w agent.Work) Objects {
+	if h.Objects != nil {
+		return h.Objects(w)
+	}
+	if w.Client == nil {
+		return nil
+	}
+	return w.Client
+}
+
+// running is the log of a step that runs, as it is sent: the stream and the end of the goroutine that sends it.
+type running struct {
+	*logStream
+	stop context.CancelFunc
+	task *spawn.Task
+}
+
+// startLog begins sending the masked log file of the step while it runs. It returns a stream that does nothing when the Station has no
+// way to send.
+func (h *StepHandler) startLog(ctx context.Context, w agent.Work) *running {
+	obj := h.objectsFor(w)
+	if obj == nil {
+		return &running{}
+	}
+	s := newLogStream(obj, w, filepath.Join(h.logDir, w.Item.String()+".log"), h.LogMax, h.logger())
+	pacer := h.Pacer
+	if pacer == nil {
+		pacer = wait.Real()
+	}
+	rctx, cancel := context.WithCancel(ctx)
+	task := spawn.Go(rctx, "log "+w.Item.String(), func(c context.Context) error {
+		s.run(c, pacer)
+		return nil
+	})
+	return &running{logStream: s, stop: cancel, task: task}
+}
+
+// abandon ends the sending of a log when the step's own context ended: nothing more is sent.
+func (r *running) abandon(ctx context.Context) {
+	if r.logStream == nil {
+		return
+	}
+	r.stop()
+	if err := r.task.Wait(ctx); err != nil && ctx.Err() == nil {
+		r.log.Warn("the sending of the log of a step ended with an error", "error", err)
+	}
+}
+
+// sendBytes ends the log and sends the artifacts of the step that ended, before its result is reported: the result names the artifacts, and
+// the server reads what the Station wrote under its fence when it takes the result. A failure of either is the loss of that log or that
+// artifact, said in the Station's log, and never the step's outcome.
+func (h *StepHandler) sendBytes(ctx context.Context, w agent.Work, stream *running, workspace string, set []artifactWork) []artifactResult {
+	if stream.logStream == nil {
+		return nil
+	}
+	stream.abandon(ctx)
+	log := h.logger()
+	if err := stream.finish(ctx); err != nil {
+		log.Warn("the log of the step was not kept", "error", err)
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	lim := artifactLimits{files: orDefault(h.ArtifactFiles, DefaultArtifactFiles), fileBytes: orDefault(h.ArtifactFileBytes, DefaultArtifactFileBytes), bytes: orDefault(h.ArtifactMax, DefaultArtifactBytes)}
+	return uploadArtifacts(ctx, stream.obj, w, workspace, h.logDir, set, lim, log)
+}
+
+func orDefault(v, def int64) int64 {
+	if v <= 0 {
+		return def
+	}
+	return v
 }
 
 // digestPattern is the form of an image digest the module takes.

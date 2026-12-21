@@ -556,7 +556,7 @@ func TestTheKindOfAnAssertionAndOfARotationProofIsChecked(t *testing.T) {
 // Until the installation is told that every instance reads an entry made in a replica's name, a rotation is refused and nothing is
 // recorded in a replica's name, and the use of a key a replica left is counted but not entered, by the server that was not told.
 func TestAServerNotToldThatInstancesReadReplicaEntriesRecordsNone(t *testing.T) {
-	w, servers := startStationsRoles(t, 2, 0, func(i int) bool { return i == 0 })
+	w, servers := startStationsRoles(t, 2, 0, func(i int) bool { return i == 0 }, nil)
 	on, off := servers[0], servers[1]
 	rep := w.joinReplica(on, true)
 	oldKey, oldPub := rep.key, rep.pub

@@ -49,6 +49,8 @@ type fakeEngine struct {
 	refuseRemoval bool
 	// waitFails makes every wait request fail, as a runtime that fails while the step runs does.
 	waitFails bool
+	// waitGate, when set, holds a failing wait request until it is closed, so that a test can fail the runtime at a moment it chooses.
+	waitGate chan struct{}
 	// started gets a value for each container started; waits gets one for each wait request.
 	started chan struct{}
 	waits   chan struct{}
@@ -247,6 +249,14 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 func (f *fakeEngine) wait(w http.ResponseWriter, r *http.Request, c *fakeContainer) {
 	f.waitCalls++
 	if f.waitFails {
+		if f.waitGate != nil {
+			f.mu.Unlock()
+			select {
+			case <-f.waitGate:
+			case <-r.Context().Done():
+			}
+			f.mu.Lock()
+		}
 		http.Error(w, "the runtime failed", http.StatusInternalServerError)
 		return
 	}
@@ -840,6 +850,9 @@ func (g *gatedWriter) Write(p []byte) (int, error) {
 func TestRunDoesNotReturnWhileTheOutputCopyIsStillWriting(t *testing.T) {
 	f := newFakeEngine(t)
 	f.stdout, f.waitFails = "hi\n", true
+	// The runtime fails only once the output copy is inside its first write: a failure that came first would stop the copy before it had
+	// read anything, as Run stops it whenever it returns, and there would be no write to wait for.
+	f.waitGate = make(chan struct{})
 	g := &gatedWriter{open: make(chan struct{}), started: make(chan struct{}, 1)}
 	returned := make(chan error, 1)
 	limit, stopLimit := context.WithTimeout(t.Context(), 10*time.Second)
@@ -853,6 +866,7 @@ func TestRunDoesNotReturnWhileTheOutputCopyIsStillWriting(t *testing.T) {
 	case <-limit.Done():
 		t.Fatal("the output was never written")
 	}
+	close(f.waitGate)
 	quiet, stopQuiet := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer stopQuiet()
 	select {

@@ -118,7 +118,10 @@ type Config struct {
 	// recorded in a replica's name. The flag goes away when the installation records the build of each live instance.
 	RoleEntries bool
 	Queue       *stations.Queue
-	Waiters     *stations.Waiters
+	// Objects, when set, are the objects the Stations write for the items they hold (stations.Objects); without them those operations
+	// answer that the server is not configured for them.
+	Objects *stations.Objects
+	Waiters *stations.Waiters
 	// Jobs, when set, starts the Organization's schedule of the sweep of the claims a server remembers (SweepKind) when its first
 	// Station joins: the job queue implements it (jobs.Queue). Without it the claims of a Station are removed by its next claim only.
 	Jobs SweepSubscriber
@@ -190,6 +193,7 @@ type Service struct {
 	// replica left.
 	roleSeen, roleOldKey roleSeen
 	queue                *stations.Queue
+	objects              *stations.Objects
 	waiters              *stations.Waiters
 	jobs                 SweepSubscriber
 	// beforeAdmission is a test's: told, with the stage, after an assertion was verified ("verified") and again just before its
@@ -268,7 +272,7 @@ func New(cfg Config) (*Service, error) {
 	s.roleEntries = cfg.RoleEntries
 	s.joinTries, s.roleJoinTries, s.queue, s.waiters = newAddressTries(), newAddressTries(), cfg.Queue, cfg.Waiters
 	s.replays, s.roleReplays = newReplays(s.stationLimits.ReplayMemory, s.stationLimits.ReplayShare), newReplays(s.stationLimits.ReplayMemory, s.stationLimits.ReplayShare)
-	s.jobs = cfg.Jobs
+	s.jobs, s.objects = cfg.Jobs, cfg.Objects
 	s.repos = cfg.Repositories
 	for _, p := range cfg.Permissions {
 		if p.Held != contract.HeldInOrganization {

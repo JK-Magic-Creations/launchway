@@ -48,6 +48,7 @@ type identityParts struct {
 	// queue and waiters are the queue of station items and where a claim waits; the host's commands serve no Station and give none.
 	queue   *stations.Queue
 	waiters *stations.Waiters
+	objects *stations.Objects
 	jobs    access.SweepSubscriber
 	// roleEntries is -role-entries-enabled.
 	roleEntries bool
@@ -59,7 +60,7 @@ type identityParts struct {
 func identity(log *slog.Logger, clk clock.Clock, a serveArgs, cell *admin.Cell, keys *crypt.Service, pacer wait.Pacer, ip identityParts) (*access.Service, error) {
 	svc, err := access.New(access.Config{
 		Door: directory.New(cell), Keys: keys, Origin: a.origin, Cell: a.cell, Clock: clk, Pacer: pacer, Logger: log,
-		Recorder: ip.rec, Organizations: ip.orgs, OrganizationByID: cell.GetByID, Permissions: ip.permissions, NoticeKinds: orgs.NoticeKinds(), Queue: ip.queue, Waiters: ip.waiters, Jobs: ip.jobs, RoleEntries: ip.roleEntries, Repositories: ip.repositories,
+		Recorder: ip.rec, Organizations: ip.orgs, OrganizationByID: cell.GetByID, Permissions: ip.permissions, NoticeKinds: orgs.NoticeKinds(), Queue: ip.queue, Objects: ip.objects, Waiters: ip.waiters, Jobs: ip.jobs, RoleEntries: ip.roleEntries, Repositories: ip.repositories,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("the identity part (is -public-origin https://host?): %w", err)

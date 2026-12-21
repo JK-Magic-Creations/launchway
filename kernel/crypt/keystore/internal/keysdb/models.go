@@ -3547,6 +3547,26 @@ type KernelStationJoinCode struct {
 	CreatedAt time.Time
 }
 
+// class=operational; about=the stored objects a Station wrote for an item it held, by the item, the name the module declared and the fence
+type KernelStationObject struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=the id of the stored object: the growing object or the upload
+	ID uuid.UUID
+	// class=operational
+	ItemID uuid.UUID
+	// class=operational; note=a code the module declares for the kind of item, never text a Station chose
+	Name string
+	// class=operational
+	Fence int64
+	// class=operational
+	IsGrowing bool
+	// class=operational; note=the token of the lease of the growing object, which the kernel writes it under, zero for an object sent whole
+	LeaseToken int64
+	// class=operational
+	CreatedAt time.Time
+}
+
 // class=operational; about=the pools an Organization keeps its Stations in
 type KernelStationPool struct {
 	// class=operational

@@ -127,3 +127,26 @@ func declaresPerOperation(f *ast.File) bool {
 		return isFunc && fn.Recv != nil && fn.Name.Name == "DecidesPerOperation"
 	})
 }
+
+// An agent's tools carry JSON: an operation that takes or gives a file has no tool, an agent reads a log through the operation that gives
+// it as text, and the operations that are left out for being files are listed with the reason.
+func TestAnOperationThatGivesAFileHasNoToolAndTheLogAsTextHasOne(t *testing.T) {
+	set, err := buildTools([]byte(committed(t)), "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]bool{}
+	for _, tool := range set.ordered {
+		have[tool.name] = true
+	}
+	for _, name := range []string{"pipelines_read_step_log", "pipelines_download_artifact"} {
+		if have[name] {
+			t.Errorf("%s is a tool, though it gives a file", name)
+		}
+	}
+	for _, name := range []string{"pipelines_read_step_log_text", "pipelines_list_flight_artifacts"} {
+		if !have[name] {
+			t.Errorf("%s is not a tool", name)
+		}
+	}
+}

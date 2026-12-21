@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // WallTrigger is one trigger kernel.wall gives a table behind the wall, as the database prints it (pg_get_triggerdef). A mark of a
@@ -83,7 +84,7 @@ type KernelSchema struct {
 // Only a removing migration may be missing from the ledger: an expanding one the ledger lacks is ErrBehind, as CheckSchema says it
 // before the check runs, so that nothing is taken to be waiting that the rollout should have applied.
 func KernelSchemaOf(recorded []int32) (KernelSchema, error) {
-	files, err := Load(KernelSource())
+	files, err := kernelFiles()
 	if err != nil {
 		return KernelSchema{}, err
 	}
@@ -100,6 +101,39 @@ func KernelSchemaOf(recorded []int32) (KernelSchema, error) {
 		}
 	}
 	return k, nil
+}
+
+// The migrations of this build are embedded and never change, so what is read from them is read once. The start-up check reads it
+// between the statements of a transaction, and a transaction the pool finds idle for too long (DefaultIdleInTxTimeout) is ended by
+// the database: on a machine that gives the process little of its CPU, reading and scanning sixty-odd files there outlasts it. Open
+// reads them first (WarmKernelSchema), so that the check finds them ready.
+var (
+	kernelFiles = sync.OnceValues(func() ([]Migration, error) { return Load(KernelSource()) })
+	// kernelFunctionBodies is the body each kernel migration gives each function of the mark and of the check at commit, by version.
+	kernelFunctionBodies = sync.OnceValue(func() map[int32]map[string]string {
+		files, err := kernelFiles()
+		bodies := map[int32]map[string]string{}
+		if err != nil {
+			return bodies
+		}
+		for _, m := range files {
+			for _, name := range UnitFunctionNames() {
+				if body, ok := functionBody(m.SQL, name); ok {
+					if bodies[m.Version] == nil {
+						bodies[m.Version] = map[string]string{}
+					}
+					bodies[m.Version][name] = body
+				}
+			}
+		}
+		return bodies
+	})
+)
+
+// WarmKernelSchema reads the kernel's migrations and the bodies of the functions of the check at commit that the start-up check
+// compares the database's with, so that the check, which runs inside a transaction, does none of that work there.
+func WarmKernelSchema() {
+	_ = kernelFunctionBodies()
 }
 
 // Held names the kernel's migrations of this build the database has not applied, as NNNN_name.
@@ -143,7 +177,7 @@ func (k KernelSchema) UnitFunctions() (map[string]string, error) {
 	out := map[string]string{}
 	for _, name := range UnitFunctionNames() {
 		for _, m := range k.applied {
-			if body, ok := functionBody(m.SQL, name); ok {
+			if body, ok := kernelFunctionBodies()[m.Version][name]; ok {
 				out[name] = body
 			}
 		}

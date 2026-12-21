@@ -119,12 +119,12 @@ question: "Which capabilities does the platform specify in pipeline execution, a
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Station batches log lines by time and buffer size and slows the sender when the server is behind | - | [Pipeline execution: Logs](../../architecture/pipelines/execution.md#logs) | Planned |
-| Logs stored as growing compressed objects in storage, with a manifest and live relay, on customer storage where chosen | No log rows in the database | [Pipeline execution: Logs](../../architecture/pipelines/execution.md#logs) | Planned |
-| Log append with an offset so repeated writes are skipped and gaps answered with what was received | Growing objects in storage | [Pipeline execution: Logs](../../architecture/pipelines/execution.md#logs) | Planned |
+| Station batches log lines by time and buffer size and slows the sender when the server is behind | - | [Pipeline execution: Logs](../../architecture/pipelines/execution.md#logs) | Building |
+| Logs stored as growing compressed objects in storage, with a manifest and live relay, on customer storage where chosen | No log rows in the database | [Pipeline execution: Logs](../../architecture/pipelines/execution.md#logs) | Building |
+| Log append with an offset so repeated writes are skipped and gaps answered with what was received | Growing objects in storage | [Pipeline execution: Logs](../../architecture/pipelines/execution.md#logs) | Built |
 | Line batch and line size caps with a truncation marker; lines cut only on character boundaries | Cuts respect characters | [Pipeline execution: Logs](../../architecture/pipelines/execution.md#logs) | Planned |
-| Per-step log size limit is a visible setting, and an over-limit Flight is still archived and pruned | Logs bounded and always archived | [Pipeline execution: Logs](../../architecture/pipelines/execution.md#logs) | Planned |
-| Read a step's log with paging, a stream filter, tail, head or after a sequence number, never all at once | Growing objects in storage | [Pipeline execution: Logs](../../architecture/pipelines/execution.md#logs) | Planned |
+| Per-step log size limit is a visible setting, and an over-limit Flight is still archived and pruned | Logs bounded and always archived | [Pipeline execution: Logs](../../architecture/pipelines/execution.md#logs) | Building |
+| Read a step's log with paging, a stream filter, tail, head or after a sequence number, never all at once | Growing objects in storage | [Pipeline execution: Logs](../../architecture/pipelines/execution.md#logs) | Building |
 | Live event stream of a Flight to the interface | Covered by the job queue and a push channel from the cell | [Pipeline execution: Logs](../../architecture/pipelines/execution.md#logs) | Planned |
 | Live Flight and Launch updates carry the Organization and are filtered by it | Walled per Organization | [Pipeline execution: Logs](../../architecture/pipelines/execution.md#logs) | Planned |
 | A failed log fetch shows an error, not an empty No output | Error shown | [Pipeline execution: Logs](../../architecture/pipelines/execution.md#logs) | Planned |
@@ -135,13 +135,13 @@ question: "Which capabilities does the platform specify in pipeline execution, a
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
 | A step keeps artifacts by name, paths, retention and when to keep (success, failure or always) | - | [Pipeline execution: Artifacts](../../architecture/pipelines/execution.md#artifacts) | Planned |
-| Keeping an artifact never changes a step's outcome | - | [Pipeline execution: Artifacts](../../architecture/pipelines/execution.md#artifacts) | Planned |
+| Keeping an artifact never changes a step's outcome | - | [Pipeline execution: Artifacts](../../architecture/pipelines/execution.md#artifacts) | Built |
 | Artifacts have a name, kind (ordinary, bill of materials, provenance, HTML report, test attachments), size, retention and a state of uploading, kept or ended | - | [Pipeline execution: Artifacts](../../architecture/pipelines/execution.md#artifacts) | Planned |
-| Artifact files keep path, size, checksum and mode; files kept twice are stored once by content within one Organization | Deduplication stays inside one Organization | [Pipeline execution: Artifacts](../../architecture/pipelines/execution.md#artifacts) | Planned |
-| Artifact limits per file, per step and per Flight, with retention default and maximum, all visible settings | Every limit visible | [Pipeline execution: Artifacts](../../architecture/pipelines/execution.md#artifacts) | Planned |
+| Artifact files keep path, size, checksum and mode; files kept twice are stored once by content within one Organization | Deduplication stays inside one Organization | [Pipeline execution: Artifacts](../../architecture/pipelines/execution.md#artifacts) | Building |
+| Artifact limits per file, per step and per Flight, with retention default and maximum, all visible settings | Every limit visible | [Pipeline execution: Artifacts](../../architecture/pipelines/execution.md#artifacts) | Building |
 | Resumable chunked upload with begin, chunk and commit, checksum verification, restart after mismatch and already-kept files skipped, continuing on any server | Bytes go straight to storage with signed addresses | [Pipeline execution: Artifacts](../../architecture/pipelines/execution.md#artifacts) | Planned |
 | Artifact bytes stored in S3-compatible object storage | Never in or through the database | [Pipeline execution: Artifacts](../../architecture/pipelines/execution.md#artifacts) | Building |
-| Download as a zip archive or one file with range requests, ETag and checksum header | - | [Pipeline execution: Artifacts](../../architecture/pipelines/execution.md#artifacts) | Planned |
+| Download as a zip archive or one file with range requests, ETag and checksum header | - | [Pipeline execution: Artifacts](../../architecture/pipelines/execution.md#artifacts) | Building |
 | Step output files and streams are streamed, never read whole into memory | Streamed | [Pipeline execution: Artifacts](../../architecture/pipelines/execution.md#artifacts) | Planned |
 
 ### Secrets

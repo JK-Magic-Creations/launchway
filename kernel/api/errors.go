@@ -19,6 +19,8 @@ type Error struct {
 	violations []contract.Violation
 	retryAfter int
 	cause      error
+	// rangeTotal is one more than the length of the file a refused range was asked of; zero when none.
+	rangeTotal int64
 }
 
 // NewError makes an Error. The code must be in the catalogue of the contract (and declared by the operation, or universal):

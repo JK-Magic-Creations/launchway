@@ -17,18 +17,21 @@ The tables list the exported identifiers of `kernel/module` (in `kernel/module/m
 
 | Identifier | Kind | Meaning |
 |---|---|---|
-| `Deps` | struct | What the kernel gives `Set.Start`: `Jobs`, `Queue`, `Clock`, `Logger`, `StartBudget` |
+| `Blobs` | struct | The module's way to the bytes of its work, which `Kit.Blobs` returns: `Written`, `Discard`, `Read`, `Release` |
+| `Deps` | struct | What the kernel gives `Set.Start`: `Jobs`, `Queue`, `Clock`, `Logger`, `StartBudget`, `Blobs` |
 | `ErrManifest` | error | A manifest, or the set, that `Load` refuses |
 | `ErrStart` | error | A module that did not start, or bound what it did not declare |
 | `JobKind` | struct | A declared kind of job: `Kind`, `Explain`, `Long` |
 | `Jobs` | struct | The enqueuer `Kit.Jobs` returns: `EnqueueFor(ctx, u, kind, payload, opts...)`, for the kinds the manifest declares only |
-| `Kit` | struct | What a module's `Start` binds through: `API`, `Job`, `JobLong`, `Jobs` (enqueue the jobs of the module's declared kinds in its unit of work), `Health`, `Clock`, `Logger` |
+| `Kit` | struct | What a module's `Start` binds through: `API`, `Job`, `JobLong`, `Jobs` (enqueue the jobs of the module's declared kinds in its unit of work), `Blobs` (the objects Stations write for its items and the reading of its stored objects), `Health`, `Clock`, `Logger` |
 | `Load` | function | `Load(mods ...Module) (*Set, error)`: checks the manifests and fixes the order |
 | `Manifest` | struct | `Name`, `Explain`, `Needs`, `Migrations`, `Contract`, `Records`, `Jobs`, `Blobs`, `Settings`, `Bookkeeping`, `Participant`, `Health` |
+| `NewBlobs` | function | `NewBlobs(units, written) *Blobs`: the server makes it once, for `Deps.Blobs` |
 | `Migrations` | struct | The migration files of a module: `FS`, `Dir` |
 | `Module` | interface | `Manifest() Manifest`, `Start(ctx, *Kit) error` |
 | `Set` | struct | The loaded modules: `Start`, `Names`, `Manifests`, `Fragments`, `DeclareKinds`, `Bookkeeping`, `Participants`, `BlobKinds` |
 | `Setting` | struct | A declared setting: `Name`, `Explain`, `Class` |
+| `Write` | struct | An object a Station that holds an item of a kind may write: `Name`, `BlobKind`, `Growing`, `MaxBytesSetting` (a field `Writes` of `ItemKind`) |
 | `StartBudget` | constant | 5 seconds, the time a module's `Start` may take |
 | `Started` | struct | What the modules bound: `API()`, `Ready()` |
 
