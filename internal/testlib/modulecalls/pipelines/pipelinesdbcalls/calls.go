@@ -64,6 +64,7 @@ var tableCalls = []call.Call[pipelinesdb.Queries]{
 	{Name: "LockFlight", Run: runLockFlight},
 	{Name: "LockLiveShared", Run: runLockLiveShared},
 	{Name: "LockPipeline", Run: runLockPipeline},
+	{Name: "LockPurging", Run: runLockPurging},
 	{Name: "LockWaitingPushes", Run: runLockWaitingPushes},
 	{Name: "LowestFlightOfPipeline", Run: runLowestFlightOfPipeline},
 	{Name: "PlanFlight", Run: runPlanFlight},
@@ -88,7 +89,7 @@ var tableCalls = []call.Call[pipelinesdb.Queries]{
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb.
 func Calls() call.Table[pipelinesdb.Queries] {
 	return call.Table[pipelinesdb.Queries]{
-		Names: []string{"ArtifactObjectsOfAttempts", "AttemptOfStep", "AttemptsOfFlightPage", "BeginPurge", "CountFlightHoldings", "CountGrantsOfRepository", "CountOpenFlights", "CountWaitingPushes", "CreatePipeline", "DeleteAttemptsByID", "DeleteFlightByID", "DeleteGrant", "DeleteGrantsOfTarget", "DeletePushSkipsByID", "EndFlight", "EraseAttempts", "EraseBatch", "EraseCounts", "EraseDefinitions", "EraseFlightCounters", "EraseFlights", "EraseGrants", "FailStepAttempt", "FinishStepAttempt", "FlightBytes", "GetDefinition", "GetFlight", "GetFlightArtifact", "GetPipelineByID", "GetPipelineForGrant", "GetStepAttempt", "GrantsFor", "InsertArtifact", "InsertFlight", "InsertGrant", "InsertPushSkip", "InsertStepAttempt", "InsertTriggeredFlight", "KeepAttemptLog", "KeepDefinition", "LatestAttempts", "LinkedDefinitionPaths", "ListFlightArtifacts", "ListFlightSteps", "ListFlights", "ListGrants", "ListLive", "ListTrashed", "LiveByKey", "LivePipelinesOfRepository", "LockFlight", "LockLiveShared", "LockPipeline", "LockWaitingPushes", "LowestFlightOfPipeline", "PlanFlight", "PurgePipeline", "PushSkipsPage", "QueueStepAttempt", "ReleaseGrantSlots", "ReleaseSlot", "ReserveGrantSlot", "ReserveSlot", "RestorePipeline", "SkipStepAttempt", "StartFlight", "StartStepAttempt", "TakeFlightNumber", "TrashPipeline", "TriggeredFlight", "UnlinkRepository", "UpdatePipeline"},
+		Names: []string{"ArtifactObjectsOfAttempts", "AttemptOfStep", "AttemptsOfFlightPage", "BeginPurge", "CountFlightHoldings", "CountGrantsOfRepository", "CountOpenFlights", "CountWaitingPushes", "CreatePipeline", "DeleteAttemptsByID", "DeleteFlightByID", "DeleteGrant", "DeleteGrantsOfTarget", "DeletePushSkipsByID", "EndFlight", "EraseAttempts", "EraseBatch", "EraseCounts", "EraseDefinitions", "EraseFlightCounters", "EraseFlights", "EraseGrants", "FailStepAttempt", "FinishStepAttempt", "FlightBytes", "GetDefinition", "GetFlight", "GetFlightArtifact", "GetPipelineByID", "GetPipelineForGrant", "GetStepAttempt", "GrantsFor", "InsertArtifact", "InsertFlight", "InsertGrant", "InsertPushSkip", "InsertStepAttempt", "InsertTriggeredFlight", "KeepAttemptLog", "KeepDefinition", "LatestAttempts", "LinkedDefinitionPaths", "ListFlightArtifacts", "ListFlightSteps", "ListFlights", "ListGrants", "ListLive", "ListTrashed", "LiveByKey", "LivePipelinesOfRepository", "LockFlight", "LockLiveShared", "LockPipeline", "LockPurging", "LockWaitingPushes", "LowestFlightOfPipeline", "PlanFlight", "PurgePipeline", "PushSkipsPage", "QueueStepAttempt", "ReleaseGrantSlots", "ReleaseSlot", "ReserveGrantSlot", "ReserveSlot", "RestorePipeline", "SkipStepAttempt", "StartFlight", "StartStepAttempt", "TakeFlightNumber", "TrashPipeline", "TriggeredFlight", "UnlinkRepository", "UpdatePipeline"},
 		Calls: tableCalls,
 	}
 }
@@ -671,6 +672,17 @@ func runLockPipeline(ctx context.Context, qr *pipelinesdb.Queries, v call.Values
 	call.Tune(tune, "LockPipeline", &a1)
 	collectpipelinesdbLockPipelineParams(&out.Given, a1)
 	r0, err := qr.LockPipeline(ctx, a1)
+	out.Err = err
+	collectpipelinesdbPipelinesPipeline(&out.Returned, r0)
+	return out
+}
+
+func runLockPurging(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbLockPurgingParams(v)
+	call.Tune(tune, "LockPurging", &a1)
+	collectpipelinesdbLockPurgingParams(&out.Given, a1)
+	r0, err := qr.LockPurging(ctx, a1)
 	out.Err = err
 	collectpipelinesdbPipelinesPipeline(&out.Returned, r0)
 	return out
@@ -1710,6 +1722,18 @@ func collectpipelinesdbLockPipelineParams(dst *[]string, v pipelinesdb.LockPipel
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 	call.Text(dst, v.State)
+}
+
+func makepipelinesdbLockPurgingParams(v call.Values) pipelinesdb.LockPurgingParams {
+	var out pipelinesdb.LockPurgingParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectpipelinesdbLockPurgingParams(dst *[]string, v pipelinesdb.LockPurgingParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
 }
 
 func makepipelinesdbLockWaitingPushesParams(v call.Values) pipelinesdb.LockWaitingPushesParams {

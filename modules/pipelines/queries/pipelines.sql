@@ -19,7 +19,11 @@ SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND name_key = @name_ke
 -- name: LockPipeline :one
 -- The pipeline of an id in a state ('live' or 'trashed'), locked for a change: changes of one pipeline run one after the other, and a
 -- restore and a purge of one in the trash do too.
-SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = @state::text FOR UPDATE;
+SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = @state::text AND purging_at IS NULL FOR UPDATE;
+
+-- name: LockPurging :one
+-- The pipeline of an id that is being purged, locked: a job that removes it and another one delivered again run one after the other.
+SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'trashed' AND purging_at IS NOT NULL FOR UPDATE;
 
 -- name: UpdatePipeline :one
 -- The new values of a live pipeline, at the version that was read; no row when the version moved.
@@ -44,12 +48,12 @@ RETURNING *;
 
 -- name: PurgePipeline :execrows
 -- A pipeline being purged, removed for good once nothing is left of it.
-DELETE FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'purging';
+DELETE FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'trashed' AND purging_at IS NOT NULL;
 
 -- name: BeginPurge :execrows
--- A pipeline of the trash marked as being purged: it is no longer in the trash, nothing starts on it, and it is read as gone.
-UPDATE pipelines.pipelines SET state = 'purging', version = version + 1, updated_at = now()
-WHERE org_id = @org_id AND id = @id AND state = 'trashed';
+-- A pipeline of the trash marked as being purged: it is no longer listed in the trash, nothing starts on it, and it is read as gone.
+UPDATE pipelines.pipelines SET purging_at = now(), version = version + 1, updated_at = now()
+WHERE org_id = @org_id AND id = @id AND state = 'trashed' AND purging_at IS NULL;
 
 -- name: ReserveSlot :one
 -- One more pipeline counted for the Organization, when it holds fewer than most; no row when it holds its limit. The count is moved
@@ -78,7 +82,7 @@ LIMIT @page_size::int;
 -- name: ListTrashed :many
 -- A page of the trash, in the order of the pipelines' ids, after the id of the last one seen.
 SELECT * FROM pipelines.pipelines
-WHERE org_id = @org_id AND state = 'trashed' AND id > @after::uuid
+WHERE org_id = @org_id AND state = 'trashed' AND purging_at IS NULL AND id > @after::uuid
 ORDER BY id
 LIMIT @page_size::int;
 

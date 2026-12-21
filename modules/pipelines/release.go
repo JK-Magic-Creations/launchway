@@ -89,7 +89,7 @@ func (r *Records) PurgeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 		return fmt.Errorf("the payload of a purge: %w", err)
 	}
 	q, org, bound := pipelinesdb.New(u.Tx()), u.Organization(), r.purgeBound()
-	if _, err := q.LockPipeline(ctx, pipelinesdb.LockPipelineParams{OrgID: org, ID: job.Pipeline, State: "purging"}); tenancy.IsNoRows(err) {
+	if _, err := q.LockPurging(ctx, pipelinesdb.LockPurgingParams{OrgID: org, ID: job.Pipeline}); tenancy.IsNoRows(err) {
 		return nil
 	} else if err != nil {
 		return err

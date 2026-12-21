@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-117 tables and 1104 columns.
+117 tables and 1105 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 1063 |
+| operational | 1064 |
 | public | 6 |
 
 ## Tables
@@ -1218,6 +1218,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.pipelines` | `pool_id` | operational | clear | - | - | the pool of Stations that run the Flights of the pipeline, empty until one is named |
 | `pipelines.pipelines` | `repository_id` | operational | clear | - | - | the id of the hosted repository whose pushes start the pipeline, none for a pipeline that only people start |
 | `pipelines.pipelines` | `secret_refs` | operational | clear | - | - | patterns on full ref names that a secret of the pipeline may be used on besides the default branch, none for the default branch only |
+| `pipelines.pipelines` | `purging_at` | operational | clear | - | - | when the removal for good of the pipeline began, empty until then |
 | `pipelines.push_skips` | `org_id` | operational | clear | - | - | - |
 | `pipelines.push_skips` | `id` | operational | clear | - | - | - |
 | `pipelines.push_skips` | `pipeline_id` | operational | clear | - | - | - |
