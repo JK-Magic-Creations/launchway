@@ -20,6 +20,35 @@ func (w *gitTokenWorld) remoteRef(t *testing.T, dir, name, ref string) string {
 	return w.must(t, dir, w.owner.Text, "ls-remote", w.url("acme", name), ref)
 }
 
+// wholeRule gives a rule the fields a test leaves out their old defaults, because the API takes none: a rule says all of what it does.
+func wholeRule(body string) json.RawMessage {
+	var m map[string]any
+	if err := json.Unmarshal([]byte(body), &m); err != nil {
+		panic(err)
+	}
+	for _, name := range []string{"allow_delete", "allow_force", "allow_direct"} {
+		if _, ok := m[name]; !ok {
+			m[name] = false
+		}
+	}
+	if _, ok := m["allow_create"]; !ok {
+		m["allow_create"] = true
+	}
+	for _, name := range []string{"creators", "bypass"} {
+		if _, ok := m[name]; !ok {
+			m[name] = []string{}
+		}
+	}
+	if _, ok := m["bypass_reason"]; !ok {
+		m["bypass_reason"] = ""
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		panic(err)
+	}
+	return out
+}
+
 // makeRule makes a rule of refs of a repository (or, with no repository, of the Organization) as the Owner in a browser who has just
 // proven the passkey: a rule is a decision, which a token does not make.
 func (w *gitTokenWorld) makeRule(t *testing.T, repository, body string) {
@@ -29,7 +58,7 @@ func (w *gitTokenWorld) makeRule(t *testing.T, repository, body string) {
 		path = "/v1/organizations/acme/git/repositories/" + repository + "/ref-rules"
 	}
 	w.session.stepUp(t, w.r)
-	status, got := w.r.browse(w.session.cookies, "POST", path, json.RawMessage(body), "Idempotency-Key", uuid.NewString())
+	status, got := w.r.browse(w.session.cookies, "POST", path, wholeRule(body), "Idempotency-Key", uuid.NewString())
 	if status != http.StatusCreated {
 		t.Fatalf("the rule %s: %d %s", body, status, got)
 	}
@@ -196,8 +225,13 @@ func (o *tour) bypassAndTheTrail() {
 	}
 	w.makeRule(t, o.name, fmt.Sprintf(`{"pattern":"refs/heads/frozen","allow_direct":false,"bypass":[%q],"bypass_reason":"the release manager"}`, member.String()))
 	o.taken(o.remote, "main:refs/heads/frozen")
-	if used := w.auditEntries(t, "git.ref_rule_bypassed", 1); len(used) != 1 {
+	used := w.auditEntries(t, "git.ref_rule_bypassed", 1)
+	if len(used) != 1 {
 		t.Fatalf("the uses of a bypass on the trail: %d", len(used))
+	}
+	// The ref was made and pushed to directly, which the rule forbade and which is known by name: that is what is recorded, and no force.
+	if text := fmt.Sprint(used[0].Facts); !strings.Contains(text, "direct") || strings.Contains(text, "force") || !strings.Contains(text, "the release manager") {
+		t.Errorf("the facts of the bypass: %s", text)
 	}
 	w.auditEntries(t, "git.ref_rule_created", 7) // the default rule, and the six made here
 	// Each refusal of a rule (the default branch's deletion is the storage's own, before the rules) is on the trail, as the act of the token

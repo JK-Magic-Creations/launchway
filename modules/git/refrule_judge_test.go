@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -284,5 +285,88 @@ func TestTheLookupOfARepositoryNamesTheProtectedPatternsOfItsRefs(t *testing.T) 
 		if protected := slices.ContainsFunc(found.ProtectedRefs, func(p string) bool { return refrule.Match(p, c.ref) }); protected != c.want {
 			t.Errorf("%s protected: %v, want %v", c.ref, protected, c.want)
 		}
+	}
+}
+
+// judgeAs is judge with the actor the test gives, a credential that is not a signed-in person.
+func (w *judgeWorld) judgeAs(t *testing.T, actor entry.Actor, changes ...api.RefChange) (api.RefPlan, error) {
+	t.Helper()
+	ctx := entry.WithCall(entry.WithActor(t.Context(), actor), entry.Call{Operation: actortest.Operation, Method: "test", Request: uuid.NewString()})
+	var plan api.RefPlan
+	var err error
+	if e := w.units.Do(ctx, w.scope, true, func(ctx context.Context, u *work.Unit) error {
+		plan, err = w.h.JudgePush(ctx, u, w.repo, changes)
+		return nil
+	}); e != nil {
+		t.Fatal(e)
+	}
+	return plan, err
+}
+
+// A rule that lists a Station lets no item of that Station bypass it: the credential of an item acts as the item, and that it runs for the
+// Station is not a name a bypass list is matched against. Listing the item itself, or a person, does work, and a deploy key bypasses as the
+// id of the key.
+func TestAStationOnWhoseBehalfAnItemActsIsNotWhoBypasses(t *testing.T) {
+	w := newJudgeWorld(t)
+	station, item, key, holder := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	w.rule(t, false, git.RefRuleSettings{Pattern: "refs/heads/main", AllowDelete: false, AllowForce: true, AllowDirect: true, AllowCreate: true,
+		Bypass: []uuid.UUID{station, key, holder}, BypassReason: "listed"})
+	itemOfStation := entry.Actor{Kind: entry.ActorItem, Ref: item, Via: entry.ViaToken, OnBehalfOf: station, TokenRef: item}
+	if _, err := w.judgeAs(t, itemOfStation, del("refs/heads/main")); err == nil {
+		t.Error("an item bypassed a rule because the Station it runs on is listed")
+	}
+	if _, err := w.judgeAs(t, entry.Actor{Kind: entry.ActorStation, Ref: station, Via: entry.ViaStation}, del("refs/heads/main")); err != nil {
+		t.Errorf("a credential that is the listed id itself was refused: %v", err)
+	}
+	if _, err := w.judgeAs(t, entry.Actor{Kind: entry.ActorDeployKey, Ref: key, Via: entry.ViaToken, TokenRef: key}, del("refs/heads/main")); err != nil {
+		t.Errorf("a deploy key listed by the id of the key was refused: %v", err)
+	}
+	token := entry.Actor{Kind: entry.ActorPerson, Ref: holder, Via: entry.ViaToken, TokenRef: uuid.New()}
+	if _, err := w.judgeAs(t, token, del("refs/heads/main")); err != nil {
+		t.Errorf("a token acts as its holder, and the holder is listed: %v", err)
+	}
+}
+
+// The default rule made with a repository is the whole of its protection at the judge: take it away and the default branch may be
+// deleted there; the judge has no other reason to refuse it (the storage's floor, before the judge, is another).
+func TestTheDefaultRuleAloneProtectsTheDefaultBranchAtTheJudge(t *testing.T) {
+	w := newJudgeWorld(t)
+	person := uuid.New()
+	_, err := w.judge(t, person, del("refs/heads/trunk"))
+	if m := refused(t, err); !strings.Contains(m, "refs/heads/trunk: it may not be deleted") {
+		t.Errorf("the default branch deleted: %q", m)
+	}
+	var id uuid.UUID
+	w.do(t, person, true, func(ctx context.Context, u *work.Unit) error {
+		rules, err := w.h.RefRules(ctx, u, w.repo, uuid.Nil, 10)
+		if len(rules) == 1 {
+			id = rules[0].ID
+		}
+		return err
+	})
+	if id == uuid.Nil {
+		t.Fatal("the repository has no default rule")
+	}
+	w.do(t, person, false, func(ctx context.Context, u *work.Unit) error { return w.h.DeleteRefRule(ctx, u, w.repo, id) })
+	if _, err = w.judge(t, person, del("refs/heads/trunk")); err != nil {
+		t.Errorf("the default branch deleted with its rule removed: %v", err)
+	}
+	if plan, err := w.judge(t, person, update("refs/heads/other")); err != nil || !plan.DenyNonFastForward {
+		t.Errorf("a branch no rule covers is held to a fast-forward by the default floor alone: %+v %v", plan, err)
+	}
+}
+
+// A refusal names at most fifty refs and counts the rest.
+func TestARefusalNamesFiftyRefsAndCountsTheRest(t *testing.T) {
+	w := newJudgeWorld(t)
+	w.rule(t, false, git.RefRuleSettings{Pattern: "refs/heads/keep/**", AllowDelete: false, AllowForce: true, AllowDirect: true, AllowCreate: true})
+	var changes []api.RefChange
+	for i := 0; i < 70; i++ {
+		changes = append(changes, del(fmt.Sprintf("refs/heads/keep/%d", i)))
+	}
+	_, err := w.judge(t, uuid.New(), changes...)
+	m := refused(t, err)
+	if n := strings.Count(m, "\n  refs/"); n != 50 || !strings.Contains(m, "and 20 more") {
+		t.Errorf("a refusal of seventy refs names %d, and says %q", n, m)
 	}
 }

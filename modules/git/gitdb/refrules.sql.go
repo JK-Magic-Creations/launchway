@@ -146,6 +146,16 @@ func (q *Queries) ListRefRules(ctx context.Context, arg ListRefRulesParams) ([]G
 	return items, nil
 }
 
+const lockOrgRefRules = `-- name: LockOrgRefRules :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
+`
+
+// The lock the makers of the Organization's rules take, which no row of a repository stands for: two makers do not both pass the bound.
+func (q *Queries) LockOrgRefRules(ctx context.Context, key string) error {
+	_, err := q.db.Exec(ctx, lockOrgRefRules, key)
+	return err
+}
+
 const lockRefRules = `-- name: LockRefRules :one
 SELECT count(*) FROM git.ref_rules WHERE org_id = $1 AND repository_id IS NOT DISTINCT FROM $2::uuid
 `
@@ -201,16 +211,18 @@ const refRulesOf = `-- name: RefRulesOf :many
 SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by FROM git.ref_rules
 WHERE org_id = $1 AND (repository_id IS NULL OR repository_id = $2::uuid)
 ORDER BY repository_id NULLS FIRST, pattern
+LIMIT $3
 `
 
 type RefRulesOfParams struct {
 	OrgID        uuid.UUID
 	RepositoryID uuid.UUID
+	Cap          int32
 }
 
 // Every rule that can cover a ref of a repository: the Organization's and the repository's own.
 func (q *Queries) RefRulesOf(ctx context.Context, arg RefRulesOfParams) ([]GitRefRule, error) {
-	rows, err := q.db.Query(ctx, refRulesOf, arg.OrgID, arg.RepositoryID)
+	rows, err := q.db.Query(ctx, refRulesOf, arg.OrgID, arg.RepositoryID, arg.Cap)
 	if err != nil {
 		return nil, err
 	}

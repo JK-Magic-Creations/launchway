@@ -12,7 +12,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb.
 func Calls() call.Table[gitdb.Queries] {
 	return call.Table[gitdb.Queries]{
-		Names: []string{"AddAlias", "AliasByKey", "CountMirrors", "CreateDefaultServer", "CreateMirror", "CreateMirrorState", "CreateRefRule", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "DeleteMirror", "DeleteRefRule", "DisableMirror", "EraseAliases", "ErasePushCounters", "EraseRepositories", "EraseServers", "ListLive", "ListMirrors", "ListRefRules", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockLive", "LockMirror", "LockRefRules", "LockRepositoryMirrors", "LockTrashed", "MarkMirrorDue", "MarkMirrorsDue", "MirrorByID", "MirrorNewTarget", "MirrorNoPool", "MirrorNoSource", "MirrorPushFailed", "MirrorPushed", "MirrorRepositoryName", "MirrorRest", "MirrorState", "MirrorStates", "NextPushOrder", "PlatformRepositoriesBefore", "PurgeRepository", "QueueMirror", "ReconcilePage", "RefRuleByID", "RefRulesOf", "ReleaseAlias", "RepositoryExists", "RepositoryStatesOf", "RestoreRepository", "SearchLive", "ServerByID", "TrashRepository", "UpdateMirror", "UpdateRefRule", "UpdateRepository"},
+		Names: []string{"AddAlias", "AliasByKey", "CountMirrors", "CreateDefaultServer", "CreateMirror", "CreateMirrorState", "CreateRefRule", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "DeleteMirror", "DeleteRefRule", "DisableMirror", "EraseAliases", "ErasePushCounters", "EraseRepositories", "EraseServers", "ListLive", "ListMirrors", "ListRefRules", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockLive", "LockMirror", "LockOrgRefRules", "LockRefRules", "LockRepositoryMirrors", "LockTrashed", "MarkMirrorDue", "MarkMirrorsDue", "MirrorByID", "MirrorNewTarget", "MirrorNoPool", "MirrorNoSource", "MirrorPushFailed", "MirrorPushed", "MirrorRepositoryName", "MirrorRest", "MirrorState", "MirrorStates", "NextPushOrder", "PlatformRepositoriesBefore", "PurgeRepository", "QueueMirror", "ReconcilePage", "RefRuleByID", "RefRulesOf", "ReleaseAlias", "RepositoryExists", "RepositoryStatesOf", "RestoreRepository", "SearchLive", "ServerByID", "TrashRepository", "UpdateMirror", "UpdateRefRule", "UpdateRepository"},
 		Calls: []call.Call[gitdb.Queries]{
 			{Name: "AddAlias", Run: runAddAlias},
 			{Name: "AliasByKey", Run: runAliasByKey},
@@ -42,6 +42,7 @@ func Calls() call.Table[gitdb.Queries] {
 			{Name: "LiveByKey", Run: runLiveByKey},
 			{Name: "LockLive", Run: runLockLive},
 			{Name: "LockMirror", Run: runLockMirror},
+			{Name: "LockOrgRefRules", Run: runLockOrgRefRules},
 			{Name: "LockRefRules", Run: runLockRefRules},
 			{Name: "LockRepositoryMirrors", Run: runLockRepositoryMirrors},
 			{Name: "LockTrashed", Run: runLockTrashed},
@@ -381,6 +382,15 @@ func runLockMirror(ctx context.Context, qr *gitdb.Queries, v call.Values, tune c
 	r0, err := qr.LockMirror(ctx, a1)
 	out.Err = err
 	collectgitdbGitPushMirror(&out.Returned, r0)
+	return out
+}
+
+func runLockOrgRefRules(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.Text()
+	call.Tune(tune, "LockOrgRefRules", &a1)
+	call.Text(&out.Given, a1)
+	out.Err = qr.LockOrgRefRules(ctx, a1)
 	return out
 }
 
@@ -1448,6 +1458,7 @@ func makegitdbRefRulesOfParams(v call.Values) gitdb.RefRulesOfParams {
 	var out gitdb.RefRulesOfParams
 	out.OrgID = v.OrgID()
 	out.RepositoryID = v.ID()
+	out.Cap = int32(100)
 	return out
 }
 

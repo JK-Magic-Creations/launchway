@@ -33,18 +33,40 @@ type RefRulePage struct {
 	NextCursor *string       `json:"next_cursor,omitempty"`
 }
 
-// RefRuleSettingsBody is the body of the make and change of a rule of refs.
+// RefRuleSettingsBody is the body of the make and of the replacement of a rule of refs: every field but the two that are not available
+// yet is given, and one that is missing is refused, never taken as a default.
 type RefRuleSettingsBody struct {
 	Pattern              string   `json:"pattern"`
-	AllowDelete          bool     `json:"allow_delete"`
-	AllowForce           bool     `json:"allow_force"`
-	AllowDirect          bool     `json:"allow_direct"`
-	AllowCreate          *bool    `json:"allow_create,omitempty"`
-	Creators             []string `json:"creators,omitempty"`
-	Bypass               []string `json:"bypass,omitempty"`
-	BypassReason         string   `json:"bypass_reason,omitempty"`
+	AllowDelete          *bool    `json:"allow_delete"`
+	AllowForce           *bool    `json:"allow_force"`
+	AllowDirect          *bool    `json:"allow_direct"`
+	AllowCreate          *bool    `json:"allow_create"`
+	Creators             []string `json:"creators"`
+	Bypass               []string `json:"bypass"`
+	BypassReason         *string  `json:"bypass_reason"`
 	RequireLinearHistory bool     `json:"require_linear_history,omitempty"`
 	RequireSignedCommits bool     `json:"require_signed_commits,omitempty"`
+}
+
+// missingSetting says which field of the body is not given, or nothing when all are.
+func (in RefRuleSettingsBody) missingSetting() string {
+	switch {
+	case in.AllowDelete == nil:
+		return "allow_delete"
+	case in.AllowForce == nil:
+		return "allow_force"
+	case in.AllowDirect == nil:
+		return "allow_direct"
+	case in.AllowCreate == nil:
+		return "allow_create"
+	case in.Creators == nil:
+		return "creators"
+	case in.Bypass == nil:
+		return "bypass"
+	case in.BypassReason == nil:
+		return "bypass_reason"
+	}
+	return ""
 }
 
 // RefRuleRemoved is the answer of the removal of a rule.
@@ -89,6 +111,9 @@ func parseIDs(in []string) ([]uuid.UUID, error) {
 }
 
 func ruleSettingsOf(in RefRuleSettingsBody) (RefRuleSettings, error) {
+	if field := in.missingSetting(); field != "" {
+		return RefRuleSettings{}, refuse(ErrInvalid, "a rule says all of what it does: "+field+" is not given, and no field has a default")
+	}
 	creators, err := parseIDs(in.Creators)
 	if err != nil {
 		return RefRuleSettings{}, err
@@ -97,12 +122,8 @@ func ruleSettingsOf(in RefRuleSettingsBody) (RefRuleSettings, error) {
 	if err != nil {
 		return RefRuleSettings{}, err
 	}
-	create := true
-	if in.AllowCreate != nil {
-		create = *in.AllowCreate
-	}
-	return RefRuleSettings{Pattern: in.Pattern, AllowDelete: in.AllowDelete, AllowForce: in.AllowForce, AllowDirect: in.AllowDirect, AllowCreate: create,
-		Creators: creators, Bypass: bypass, BypassReason: in.BypassReason, RequireLinearHistory: in.RequireLinearHistory, RequireSignedCommits: in.RequireSignedCommits}, nil
+	return RefRuleSettings{Pattern: in.Pattern, AllowDelete: *in.AllowDelete, AllowForce: *in.AllowForce, AllowDirect: *in.AllowDirect, AllowCreate: *in.AllowCreate,
+		Creators: creators, Bypass: bypass, BypassReason: *in.BypassReason, RequireLinearHistory: in.RequireLinearHistory, RequireSignedCommits: in.RequireSignedCommits}, nil
 }
 
 func ruleProblem(err error) error {

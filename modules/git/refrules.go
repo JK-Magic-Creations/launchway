@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -43,6 +44,9 @@ const (
 
 // ErrRefRuleNotFound is a rule that is not there.
 var ErrRefRuleNotFound = errors.New("git: no such rule of refs")
+
+// errTooManyRules is a repository whose rules, with the Organization's, are more than the bounds allow: what judges a push refuses it.
+var errTooManyRules = errors.New("git: more rules of refs than the places may hold")
 
 // ErrRefRuleBound is a place that holds as many rules as it may.
 var ErrRefRuleBound = errors.New("git: the place holds as many rules of refs as it may")
@@ -112,7 +116,7 @@ func validRefRule(in RefRuleSettings) (RefRuleSettings, error) {
 	if len(in.Creators) > refrule.MaxPeople || len(in.Bypass) > refrule.MaxPeople {
 		return in, refuse(ErrInvalid, fmt.Sprintf("a rule names at most %d who may create and %d who may bypass", refrule.MaxPeople, refrule.MaxPeople))
 	}
-	if len(in.Bypass) > 0 && (in.BypassReason == "" || len(in.BypassReason) > refrule.MaxReasons) {
+	if reason := utf8.RuneCountInString(in.BypassReason); len(in.Bypass) > 0 && (reason == 0 || reason > refrule.MaxReasons) {
 		return in, refuse(ErrInvalid, fmt.Sprintf("those who may bypass a rule need a reason of 1 to %d characters, which is recorded with every use", refrule.MaxReasons))
 	}
 	if len(in.Bypass) == 0 && in.BypassReason != "" {
@@ -178,6 +182,11 @@ func (h *Hosting) CreateRefRule(ctx context.Context, u *work.Unit, repo uuid.UUI
 			return RefRule{}, err
 		}
 	}
+	if repo == uuid.Nil {
+		if err = q.LockOrgRefRules(ctx, "git.ref_rules/"+u.Organization().String()); err != nil {
+			return RefRule{}, err
+		}
+	}
 	n, err := q.LockRefRules(ctx, gitdb.LockRefRulesParams{OrgID: u.Organization(), RepositoryID: scopeOf(repo)})
 	if err != nil {
 		return RefRule{}, err
@@ -204,12 +213,22 @@ func (*Hosting) insertRefRule(ctx context.Context, u *work.Unit, q *gitdb.Querie
 	return r, u.Record(ctx, entry.Entry{Kind: KindRefRuleCreated, Target: entry.Ref{Kind: TargetRefRule, ID: r.ID}, Facts: ruleFacts(r)})
 }
 
-// UpdateRefRule changes a rule; a rule a person changes is no longer the default one.
+// UpdateRefRule replaces the settings of a rule, all of them; a rule a person changes is no longer the default one. A rule of a
+// repository that is no longer live is not changed.
 func (*Hosting) UpdateRefRule(ctx context.Context, u *work.Unit, repo, id uuid.UUID, in RefRuleSettings) (RefRule, error) {
 	in, err := validRefRule(in)
 	if err != nil {
 		return RefRule{}, err
 	}
+	if repo != uuid.Nil {
+		if _, err = gitdb.New(u.Tx()).LockLive(ctx, gitdb.LockLiveParams{OrgID: u.Organization(), ID: repo}); err != nil {
+			if tenancy.IsNoRows(err) {
+				return RefRule{}, ErrNotFound
+			}
+			return RefRule{}, err
+		}
+	}
+	in.Creators, in.Bypass = nonNil(in.Creators), nonNil(in.Bypass)
 	row, err := gitdb.New(u.Tx()).UpdateRefRule(ctx, gitdb.UpdateRefRuleParams{OrgID: u.Organization(), ID: id, RepositoryID: scopeOf(repo), Pattern: in.Pattern,
 		AllowDelete: in.AllowDelete, AllowForce: in.AllowForce, AllowDirect: in.AllowDirect, AllowCreate: in.AllowCreate, CreatorIds: in.Creators, BypassIds: in.Bypass,
 		BypassReason: in.BypassReason})
@@ -241,7 +260,10 @@ func (*Hosting) DeleteRefRule(ctx context.Context, u *work.Unit, repo, id uuid.U
 // refRulesOf are the rules that can cover a ref of the repository: the Organization's and its own. A repository whose rules cannot be
 // read has no answer, and what asks (the gate of a push) refuses.
 func (*Hosting) refRulesOf(ctx context.Context, u *work.Unit, repo uuid.UUID) ([]RefRule, error) {
-	rows, err := gitdb.New(u.Tx()).RefRulesOf(ctx, gitdb.RefRulesOfParams{OrgID: u.Organization(), RepositoryID: repo})
+	rows, err := gitdb.New(u.Tx()).RefRulesOf(ctx, gitdb.RefRulesOfParams{OrgID: u.Organization(), RepositoryID: repo, Cap: int32(2*MaxRefRules + 1)})
+	if err == nil && len(rows) > 2*MaxRefRules {
+		return nil, errTooManyRules // more rules than the two places may hold: the rules cannot be trusted to be all of them
+	}
 	out := make([]RefRule, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, ruleOf(r))
@@ -324,7 +346,7 @@ func refRuleKinds() []entry.Spec {
 		{Kind: KindRefRuleCreated, Explain: "A rule of refs was made, for a repository or for the Organization: the pattern, what it forbids and how many may bypass it.", Fields: refRuleFields()},
 		{Kind: KindRefRuleChanged, Explain: "A rule of refs was changed.", Fields: refRuleFields()},
 		{Kind: KindRefRuleDeleted, Explain: "A rule of refs was removed.", Fields: refRuleFields()},
-		{Kind: KindRefRuleOverridden, Explain: "A push used the bypass of a rule: who, which ref, which rule and why they may.",
+		{Kind: KindRefRuleOverridden, Explain: "A push used the bypass of a rule: who, which ref, which rule and why they may. A branch update under a no-force rule reads force_maybe, because only Git knows if it was forced.",
 			Fields: append(refNameFields(), entry.Field{Name: "rule", Type: entry.FieldUUID}, entry.Field{Name: "forbade", Type: entry.FieldString, Max: 16},
 				entry.Field{Name: "reason", Type: entry.FieldString, Max: refrule.MaxReasons}, entry.Field{Name: "repository", Type: entry.FieldUUID})},
 		{Kind: KindPushRefused, Explain: "A push was refused by the rules of refs, and nothing of it was stored: who pushed, how many of its refs broke a rule, and the first of them with the rule and what it forbade.",

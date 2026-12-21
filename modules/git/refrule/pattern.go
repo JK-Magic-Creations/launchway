@@ -37,7 +37,15 @@ func ValidPattern(p string) error {
 
 // validSegments holds each part of the pattern, between slashes, to what a part of a name may be, with "**" only as a whole part.
 func validSegments(p string) error {
+	stars, last := 0, false
 	for _, seg := range strings.Split(p, "/") {
+		if seg == "**" {
+			stars++
+			if last || stars > MaxDoubleStars {
+				return fmt.Errorf("%w: at most %d parts of ** and never two together", ErrPattern, MaxDoubleStars)
+			}
+		}
+		last = seg == "**"
 		switch {
 		case seg == "" || strings.HasPrefix(seg, ".") || strings.HasSuffix(seg, ".lock"):
 			return fmt.Errorf("%w: a part of the name is empty, starts with a dot or ends in .lock", ErrPattern)
@@ -48,30 +56,57 @@ func validSegments(p string) error {
 	return nil
 }
 
-// Match says whether the pattern covers the whole of the full ref name. A pattern that is not valid covers nothing.
-func Match(pattern, ref string) bool {
-	if ValidPattern(pattern) != nil {
-		return false
+// MaxDoubleStars is the most "**" parts a pattern holds, and none of them follows another: a pattern is a path with a few gaps, not a search.
+const MaxDoubleStars = 2
+
+// Pattern is a pattern that was held to ValidPattern once and split once: it is what a push is judged with, so the pattern is neither
+// checked nor split for each ref of the push.
+type Pattern struct{ parts []string }
+
+// Compile checks the pattern and splits it into its parts. A pattern that is not valid does not compile.
+func Compile(p string) (Pattern, error) {
+	if err := ValidPattern(p); err != nil {
+		return Pattern{}, err
 	}
-	return matchSegments(strings.Split(pattern, "/"), strings.Split(ref, "/"))
+	return Pattern{parts: strings.Split(p, "/")}, nil
 }
 
-func matchSegments(pat, ref []string) bool {
-	for len(pat) > 0 {
-		if pat[0] == "**" {
-			for i := 0; i <= len(ref); i++ {
-				if matchSegments(pat[1:], ref[i:]) {
-					return true
-				}
-			}
-			return false
-		}
-		if len(ref) == 0 || !matchSegment(pat[0], ref[0]) {
-			return false
-		}
-		pat, ref = pat[1:], ref[1:]
+// Matches says whether the pattern covers the whole of the ref name, in time of the parts of the pattern times the parts of the name,
+// whatever the pattern: each "**" is a move along the name, never a search that starts again. The zero Pattern covers nothing.
+func (p Pattern) Matches(ref string) bool {
+	if len(p.parts) == 0 {
+		return false
 	}
-	return len(ref) == 0
+	return matchSegments(p.parts, strings.Split(ref, "/"))
+}
+
+// Match says whether the pattern covers the whole of the full ref name. A pattern that is not valid covers nothing.
+func Match(pattern, ref string) bool {
+	c, err := Compile(pattern)
+	return err == nil && c.Matches(ref)
+}
+
+// matchSegments is the match as a table over the parts of the name: at[j] says the parts of the pattern so far match the first j parts
+// of the name.
+func matchSegments(pat, ref []string) bool {
+	at := make([]bool, len(ref)+1)
+	at[0] = true
+	for _, part := range pat {
+		next := make([]bool, len(ref)+1)
+		if part == "**" {
+			seen := false
+			for j := range at {
+				seen = seen || at[j]
+				next[j] = seen
+			}
+		} else {
+			for j := range ref {
+				next[j+1] = at[j] && matchSegment(part, ref[j])
+			}
+		}
+		at = next
+	}
+	return at[len(ref)]
 }
 
 // matchSegment matches one segment, where "*" is any run of characters.

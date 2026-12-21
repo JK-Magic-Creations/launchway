@@ -1,6 +1,7 @@
 package git_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -44,7 +45,7 @@ func TestANewRepositoryProtectsItsDefaultBranchAndTheAnswerForARefNamesTheRule(t
 func TestRulesOfARepositoryAndOfTheOrganizationAreMadeChangedAndRemovedWithAFreshPasskey(t *testing.T) {
 	w := newServerWorldTuned(t, func(c *api.Config) { c.Authenticator = freshWhenAsked{} })
 	expect(t, "create", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
-	const release = `{"pattern":"refs/heads/release/**","allow_direct":false,"allow_force":false,"allow_delete":false}`
+	const release = `{"pattern":"refs/heads/release/**","allow_direct":false,"allow_force":false,"allow_delete":false,"allow_create":true,"creators":[],"bypass":[],"bypass_reason":""}`
 	if a := w.call(t, "POST", "/repositories/payments/ref-rules", release, "Idempotency-Key", key()); a.status != 401 || fmt.Sprint(a.body["code"]) != "step_up_required" {
 		t.Errorf("the making of a rule with no fresh passkey: %d %v", a.status, a.body)
 	}
@@ -52,25 +53,25 @@ func TestRulesOfARepositoryAndOfTheOrganizationAreMadeChangedAndRemovedWithAFres
 	expect(t, "make a rule", made, 201, "pattern", "refs/heads/release/**", "allow_create", "true", "allow_direct", "false", "default", "false", "scope", "repository")
 	id := fmt.Sprint(made.body["id"])
 	expect(t, "the same pattern again", w.call(t, "POST", "/repositories/payments/ref-rules", release, "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 409)
-	expect(t, "a bad pattern", w.call(t, "POST", "/repositories/payments/ref-rules", `{"pattern":"main"}`, "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 422)
-	expect(t, "a linear history", w.call(t, "POST", "/repositories/payments/ref-rules", `{"pattern":"refs/heads/x","require_linear_history":true}`, "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 422, "detail~", "linear history")
-	expect(t, "signed commits", w.call(t, "POST", "/repositories/payments/ref-rules", `{"pattern":"refs/heads/x","require_signed_commits":true}`, "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 422, "detail~", "signed")
-	expect(t, "bypass without a reason", w.call(t, "POST", "/repositories/payments/ref-rules", `{"pattern":"refs/heads/x","bypass":["0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"]}`, "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 422)
+	expect(t, "a bad pattern", w.call(t, "POST", "/repositories/payments/ref-rules", whole(`{"pattern":"main"}`), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 422)
+	expect(t, "a linear history", w.call(t, "POST", "/repositories/payments/ref-rules", whole(`{"pattern":"refs/heads/x","require_linear_history":true}`), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 422, "detail~", "linear history")
+	expect(t, "signed commits", w.call(t, "POST", "/repositories/payments/ref-rules", whole(`{"pattern":"refs/heads/x","require_signed_commits":true}`), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 422, "detail~", "signed")
+	expect(t, "bypass without a reason", w.call(t, "POST", "/repositories/payments/ref-rules", whole(`{"pattern":"refs/heads/x","bypass":["0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"]}`), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 422)
 	expect(t, "read", w.call(t, "GET", "/repositories/payments/ref-rules/"+id, ""), 200, "id", id)
 	expect(t, "read at no id", w.call(t, "GET", "/repositories/payments/ref-rules/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aff", ""), 404)
 
-	change := `{"pattern":"refs/heads/release/**","allow_direct":true,"allow_force":false,"allow_delete":false,"bypass":["0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"],"bypass_reason":"the release manager"}`
+	change := whole(`{"pattern":"refs/heads/release/**","allow_direct":true,"allow_force":false,"allow_delete":false,"bypass":["0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"],"bypass_reason":"the release manager"}`)
 	path := "/repositories/payments/ref-rules/" + id
-	if a := w.call(t, "PATCH", path, change, "Idempotency-Key", key()); a.status != 401 || fmt.Sprint(a.body["code"]) != "step_up_required" {
+	if a := w.call(t, "PUT", path, change, "Idempotency-Key", key()); a.status != 401 || fmt.Sprint(a.body["code"]) != "step_up_required" {
 		t.Errorf("a change with no fresh passkey: %d %v", a.status, a.body)
 	}
 	if a := w.call(t, "DELETE", path, ""); a.status != 401 || fmt.Sprint(a.body["code"]) != "step_up_required" {
 		t.Errorf("a removal with no fresh passkey: %d %v", a.status, a.body)
 	}
 	expect(t, "the rule is as it was", w.call(t, "GET", path, ""), 200, "allow_direct", "false")
-	expect(t, "change", w.call(t, "PATCH", path, change, "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 200, "allow_direct", "true", "bypass_reason", "the release manager")
+	expect(t, "change", w.call(t, "PUT", path, change, "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 200, "allow_direct", "true", "bypass_reason", "the release manager")
 
-	org := w.call(t, "POST", "/ref-rules", `{"pattern":"refs/tags/**","allow_delete":false,"allow_force":false}`, "Idempotency-Key", key(), "X-Test-Fresh", "yes")
+	org := w.call(t, "POST", "/ref-rules", whole(`{"pattern":"refs/tags/**","allow_delete":false,"allow_force":false}`), "Idempotency-Key", key(), "X-Test-Fresh", "yes")
 	expect(t, "an Organization rule", org, 201, "scope", "organization")
 	expect(t, "the Organization's rules", w.call(t, "GET", "/ref-rules", ""), 200)
 	prot := w.call(t, "GET", "/repositories/payments/ref-protection?ref=refs/tags/v1", "")
@@ -117,4 +118,92 @@ func itemsOf(t *testing.T, v any) []any {
 		t.Fatalf("not a list: %v", v)
 	}
 	return list
+}
+
+// whole gives a body the fields a test leaves out, as the old defaults were: the API takes none of them.
+func whole(body string) string {
+	var m map[string]any
+	if err := json.Unmarshal([]byte(body), &m); err != nil {
+		panic(err)
+	}
+	for _, name := range []string{"allow_delete", "allow_force", "allow_direct"} {
+		if _, ok := m[name]; !ok {
+			m[name] = false
+		}
+	}
+	if _, ok := m["allow_create"]; !ok {
+		m["allow_create"] = true
+	}
+	for _, name := range []string{"creators", "bypass"} {
+		if _, ok := m[name]; !ok {
+			m[name] = []string{}
+		}
+	}
+	if _, ok := m["bypass_reason"]; !ok {
+		m["bypass_reason"] = ""
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		panic(err)
+	}
+	return string(out)
+}
+
+// A rule says every field: one that is left out is refused (422) in making and in replacing, not taken as a default; a replacement is
+// the whole rule, and what was given comes back as it was; a rule of a repository that is in the trash is not changed.
+func TestARuleSaysAllItsFieldsAndAReplacementIsTheWholeRule(t *testing.T) {
+	w := newServerWorldTuned(t, func(c *api.Config) { c.Authenticator = freshWhenAsked{} })
+	made := w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key())
+	expect(t, "create", made, 201)
+	const who = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"
+	full := map[string]any{"pattern": "refs/heads/rel/**", "allow_delete": false, "allow_force": true, "allow_direct": false, "allow_create": false,
+		"creators": []string{who}, "bypass": []string{who}, "bypass_reason": "release manager"}
+	without := func(field string) string {
+		m := map[string]any{}
+		for k, v := range full {
+			if k != field {
+				m[k] = v
+			}
+		}
+		b, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	for field := range full {
+		if field == "pattern" {
+			continue
+		}
+		expect(t, "making without "+field, w.call(t, "POST", "/repositories/payments/ref-rules", without(field), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 422)
+	}
+	body, _ := json.Marshal(full)
+	rule := w.call(t, "POST", "/repositories/payments/ref-rules", string(body), "Idempotency-Key", key(), "X-Test-Fresh", "yes")
+	expect(t, "making with every field", rule, 201, "allow_force", "true", "allow_create", "false", "bypass_reason", "release manager")
+	path := "/repositories/payments/ref-rules/" + fmt.Sprint(rule.body["id"])
+	for field := range full {
+		if field == "pattern" {
+			continue
+		}
+		expect(t, "replacing without "+field, w.call(t, "PUT", path, without(field), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 422)
+	}
+	full["allow_force"], full["allow_delete"], full["bypass"], full["bypass_reason"], full["creators"] = false, true, []string{}, "", []string{}
+	body, _ = json.Marshal(full)
+	expect(t, "replacing with every field", w.call(t, "PUT", path, string(body), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 200,
+		"allow_force", "false", "allow_delete", "true", "bypass_reason", "", "bypass", "[]", "creators", "[]")
+	expect(t, "read back", w.call(t, "GET", path, ""), 200, "allow_delete", "true", "allow_create", "false", "bypass", "[]")
+	expect(t, "a PATCH is no operation", w.call(t, "PATCH", path, string(body), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 405)
+
+	tooMany := make([]string, 51)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a%02d", i)
+	}
+	full["bypass"], full["bypass_reason"] = tooMany, "many"
+	body, _ = json.Marshal(full)
+	expect(t, "fifty-one who may bypass", w.call(t, "PUT", path, string(body), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 422)
+
+	full["bypass"], full["bypass_reason"] = []string{}, ""
+	body, _ = json.Marshal(full)
+	expect(t, "delete the repository", w.call(t, "DELETE", "/repositories/payments", "", "If-Match", made.etag, "X-Test-Fresh", "yes"), 200)
+	expect(t, "a rule of a repository in the trash is not changed", w.call(t, "PUT", path, string(body), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 404)
 }

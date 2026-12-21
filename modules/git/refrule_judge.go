@@ -26,8 +26,8 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 	for _, r := range all {
 		rules = append(rules, r.judged())
 	}
-	by := u.Actor()
-	who := refrule.Actor{ID: by.Ref, OnBehalfOf: by.OnBehalfOf}
+	rules = refrule.Prepare(rules)
+	who := refrule.Actor{ID: u.Actor().Ref}
 	var plan api.RefPlan
 	var lines []string
 	var first *refusedRef
@@ -48,10 +48,21 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 		}
 	}
 	if len(lines) > 0 {
-		return api.RefPlan{}, &api.RefusedPush{Message: "The push was refused by the rules of this repository's refs, and nothing was changed:\n" + strings.Join(lines, "\n"),
+		return api.RefPlan{}, &api.RefusedPush{Message: "The push was refused by the rules of this repository's refs, and nothing was changed:\n" + strings.Join(capLines(lines), "\n"),
 			Record: refusalEntry(repo, first, len(lines))}
 	}
 	return plan, nil
+}
+
+// MaxRefusalLines is the most refs a refusal names; the rest are counted.
+const MaxRefusalLines = 50
+
+// capLines keeps a refusal to a screen: the first lines, and the number of the others.
+func capLines(lines []string) []string {
+	if len(lines) <= MaxRefusalLines {
+		return lines
+	}
+	return append(lines[:MaxRefusalLines:MaxRefusalLines], fmt.Sprintf("  and %d more", len(lines)-MaxRefusalLines))
 }
 
 func isZeroObject(id string) bool { return id != "" && strings.Trim(id, "0") == "" }
@@ -61,7 +72,7 @@ func refusedWords(kind string) string {
 	switch kind {
 	case refrule.KindDelete:
 		return "it may not be deleted"
-	case refrule.KindForce:
+	case refrule.KindForce, refrule.KindMaybeForce:
 		return "it may not be forced"
 	case refrule.KindDirect:
 		return "it may not be pushed to directly"

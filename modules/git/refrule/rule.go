@@ -38,14 +38,36 @@ type Rule struct {
 	// why they may; every use is recorded with who and the reason.
 	Bypass       []uuid.UUID
 	BypassReason string
+
+	pat      Pattern
+	prepared bool
 }
 
-// Actor is who pushes: the id the credential names, and the person it acts for, when it acts for one.
-type Actor struct{ ID, OnBehalfOf uuid.UUID }
-
-func (a Actor) in(ids []uuid.UUID) bool {
-	return (a.ID != uuid.Nil && slices.Contains(ids, a.ID)) || (a.OnBehalfOf != uuid.Nil && slices.Contains(ids, a.OnBehalfOf))
+// Prepare compiles the pattern of each rule once, so that judging the many refs of a push neither checks nor splits a pattern again.
+// A rule whose pattern is not valid covers nothing, as before.
+func Prepare(rules []Rule) []Rule {
+	out := make([]Rule, len(rules))
+	for i, r := range rules {
+		r.pat, _ = Compile(r.Pattern)
+		r.prepared = true
+		out[i] = r
+	}
+	return out
 }
+
+func (r Rule) covers(ref string) bool {
+	if r.prepared {
+		return r.pat.Matches(ref)
+	}
+	return Match(r.Pattern, ref)
+}
+
+// Actor is who pushes: the id the credential acts as, and no other. A person's token acts as the person, a service account's as the
+// service account, a deploy key as the key, and a Station's item as the item: listing a Station names no one, so no item that runs on it
+// bypasses a rule because of where it runs.
+type Actor struct{ ID uuid.UUID }
+
+func (a Actor) in(ids []uuid.UUID) bool { return a.ID != uuid.Nil && slices.Contains(ids, a.ID) }
 
 // Change is one ref a push moves.
 type Change struct {
@@ -63,6 +85,9 @@ const (
 	KindDirect = "direct"
 	KindCreate = "create"
 	KindForce  = "force"
+	// KindMaybeForce is what a bypass of a rule that forbids forcing a branch records: whether the push forced it is Git's to say, once it has
+	// the objects, so the entry says the bypasser may have, not that they did.
+	KindMaybeForce = "force_maybe"
 )
 
 // Use is a rule's forbidding of a change, and whether the actor bypassed it.
@@ -95,7 +120,7 @@ func (v Verdict) Allowed() bool { return len(v.Refused) == 0 }
 func Covering(rules []Rule, ref string) []Rule {
 	var out []Rule
 	for _, r := range rules {
-		if Match(r.Pattern, ref) {
+		if r.covers(ref) {
 			out = append(out, r)
 		}
 	}
@@ -115,6 +140,9 @@ func Judge(rules []Rule, who Actor, ch Change) Verdict {
 			use := Use{Rule: r.ID, Scope: r.Scope, Pattern: r.Pattern, Kind: kind}
 			if who.in(r.Bypass) {
 				use.Bypassed, use.Reason = true, r.BypassReason
+				if kind == KindForce && !ch.Created && strings.HasPrefix(ch.Ref, "refs/heads/") {
+					use.Kind = KindMaybeForce
+				}
 				v.Bypassed = append(v.Bypassed, use)
 				continue
 			}

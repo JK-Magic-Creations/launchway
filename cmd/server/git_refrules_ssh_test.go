@@ -24,7 +24,7 @@ func TestTheRulesOfRefsHoldEveryPushOverSSH(t *testing.T) {
 	s.must("commit", "--allow-empty", "-m", "first")
 	s.must("push", s.remote, "HEAD:refs/heads/main")
 	for _, rule := range []string{`{"pattern":"refs/heads/frozen","allow_direct":false}`, `{"pattern":"refs/tags/pinned-*","allow_delete":true,"allow_direct":true}`, `{"pattern":"refs/heads/keep","allow_force":true,"allow_direct":true}`} {
-		if status, body := w.call("POST", "/v1/organizations/acme/git/repositories/payments/ref-rules", json.RawMessage(rule), "Idempotency-Key", uuid.NewString()); status != 201 {
+		if status, body := w.call("POST", "/v1/organizations/acme/git/repositories/payments/ref-rules", wholeRule(rule), "Idempotency-Key", uuid.NewString()); status != 201 {
 			t.Fatalf("make the rule %s: %d %s", rule, status, body)
 		}
 	}

@@ -1362,22 +1362,22 @@ export interface Schemas {
     /** True. */
     readonly removed: boolean;
   };
-  /** What a rule of refs says. */
+  /** What a rule of refs says, all of it: a rule says every field, and a field that is left out is refused, never taken as a default. Changing a rule replaces all of it. */
   readonly GitRefRuleSettings: {
-    /** Whether a covered ref that does not exist may be made. True when left out. */
-    readonly allow_create?: boolean;
-    /** Whether a covered ref may be deleted. False when left out. */
-    readonly allow_delete?: boolean;
-    /** Whether a person may push to a covered ref. False means only a merge the server makes moves it. False when left out. */
-    readonly allow_direct?: boolean;
-    /** Whether a covered ref may be moved to a commit that is not a fast-forward. False when left out. */
-    readonly allow_force?: boolean;
-    /** Who may do what the rule forbids, by id. Every use is recorded with the reason. */
-    readonly bypass?: readonly string[];
-    /** Why those may bypass the rule, recorded with every use. Needed when bypass is not empty. */
-    readonly bypass_reason?: string;
+    /** Whether a covered ref that does not exist may be made. */
+    readonly allow_create: boolean;
+    /** Whether a covered ref may be deleted. */
+    readonly allow_delete: boolean;
+    /** Whether anyone may push to a covered ref. False means a push moves it only for those who may bypass the rule; the server makes no merge of its own yet, so no one else moves it. */
+    readonly allow_direct: boolean;
+    /** Whether a covered ref may be moved to a commit that is not a fast-forward. */
+    readonly allow_force: boolean;
+    /** Who may do what the rule forbids, by the id of the person, service account, agent or deploy key the push is made as. A token acts as its holder. A Station, and the items that run on it, are not named: listing one lets no item bypass. Every use is recorded with the reason. */
+    readonly bypass: readonly string[];
+    /** Why those may bypass the rule, recorded with every use. One to 200 characters when bypass is not empty, and empty when it is. */
+    readonly bypass_reason: string;
     /** Who may make a covered ref although creation is not allowed, by id. */
-    readonly creators?: readonly string[];
+    readonly creators: readonly string[];
     /** The full ref names the rule covers, such as refs/heads/main, refs/heads/release/** or refs/tags/v*. */
     readonly pattern: string;
     /** Not available yet; true is refused. */
@@ -4797,22 +4797,6 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["GitRefRule"];
   };
-  /** Remove a rule of refs of the Organization */
-  readonly gitDeleteOrgRefRule: {
-    readonly path: {
-      /** The slug of the Organization the call is for. */
-      readonly organization: string;
-      /** The id of the rule of refs. */
-      readonly rule: string;
-    };
-    readonly query: Record<string, never>;
-    readonly headers: {
-      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
-      readonly "X-Launchway-CSRF"?: "1";
-    };
-    readonly body: undefined;
-    readonly result: Schemas["GitRefRuleRemoved"];
-  };
   /** Change a rule of refs of the Organization */
   readonly gitUpdateOrgRefRule: {
     readonly path: {
@@ -4830,6 +4814,22 @@ export interface Operations {
     };
     readonly body: Schemas["GitRefRuleSettings"];
     readonly result: Schemas["GitRefRule"];
+  };
+  /** Remove a rule of refs of the Organization */
+  readonly gitDeleteOrgRefRule: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the rule of refs. */
+      readonly rule: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: Schemas["GitRefRuleRemoved"];
   };
   /** List the repositories of an Organization */
   readonly gitListRepositories: {
@@ -5197,24 +5197,6 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["GitRefRule"];
   };
-  /** Remove a rule of refs of a repository */
-  readonly gitDeleteRefRule: {
-    readonly path: {
-      /** The slug of the Organization the call is for. */
-      readonly organization: string;
-      /** The name of the repository, in any case, or a name it had before a rename. */
-      readonly repository: string;
-      /** The id of the rule of refs. */
-      readonly rule: string;
-    };
-    readonly query: Record<string, never>;
-    readonly headers: {
-      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
-      readonly "X-Launchway-CSRF"?: "1";
-    };
-    readonly body: undefined;
-    readonly result: Schemas["GitRefRuleRemoved"];
-  };
   /** Change a rule of refs of a repository */
   readonly gitUpdateRefRule: {
     readonly path: {
@@ -5234,6 +5216,24 @@ export interface Operations {
     };
     readonly body: Schemas["GitRefRuleSettings"];
     readonly result: Schemas["GitRefRule"];
+  };
+  /** Remove a rule of refs of a repository */
+  readonly gitDeleteRefRule: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The id of the rule of refs. */
+      readonly rule: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: Schemas["GitRefRuleRemoved"];
   };
   /** List the branches or tags of a repository */
   readonly gitListRefs: {
@@ -8401,6 +8401,17 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 15000,
   },
+  gitUpdateOrgRefRule: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/git/ref-rules/{rule}",
+    pathParams: ["organization", "rule"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
   gitDeleteOrgRefRule: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/git/ref-rules/{rule}",
@@ -8410,17 +8421,6 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "none",
-    timeoutMs: 15000,
-  },
-  gitUpdateOrgRefRule: {
-    method: "PATCH",
-    path: "/v1/organizations/{organization}/git/ref-rules/{rule}",
-    pathParams: ["organization", "rule"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
-    answer: "json",
-    status: 200,
-    idempotency: "optional",
     timeoutMs: 15000,
   },
   gitListRepositories: {
@@ -8643,6 +8643,17 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 15000,
   },
+  gitUpdateRefRule: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/ref-rules/{rule}",
+    pathParams: ["organization", "repository", "rule"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
   gitDeleteRefRule: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/ref-rules/{rule}",
@@ -8652,17 +8663,6 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "none",
-    timeoutMs: 15000,
-  },
-  gitUpdateRefRule: {
-    method: "PATCH",
-    path: "/v1/organizations/{organization}/git/repositories/{repository}/ref-rules/{rule}",
-    pathParams: ["organization", "repository", "rule"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
-    answer: "json",
-    status: 200,
-    idempotency: "optional",
     timeoutMs: 15000,
   },
   gitListRefs: {

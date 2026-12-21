@@ -1724,7 +1724,7 @@ paths:
     post:
       operationId: gitCreateRefRule
       summary: Make a rule of refs of a repository
-      description: "Makes a rule of a repository. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. Send an Idempotency-Key to make a retry safe."
+      description: "Makes a rule of a repository. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. Send an Idempotency-Key to make a retry safe."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -1753,6 +1753,7 @@ paths:
               allow_force: false
               allow_direct: false
               allow_create: true
+              creators: []
               bypass: [0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01]
               bypass_reason: the release manager merges hotfixes
       responses:
@@ -1823,10 +1824,10 @@ paths:
                 created_at: "2026-01-02T03:04:05Z"
         "404":
           $ref: "#/components/responses/NotFound"
-    patch:
+    put:
       operationId: gitUpdateRefRule
       summary: Change a rule of refs of a repository
-      description: "Replaces the settings of a rule. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes and is recorded as a decision."
+      description: "Replaces the settings of a rule, all of them (every field is given, as when it is made). A rule of a repository that is no longer live is not changed. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes and is recorded as a decision."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -1856,6 +1857,7 @@ paths:
               allow_force: false
               allow_direct: false
               allow_create: true
+              creators: []
               bypass: [0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01]
               bypass_reason: the release manager merges hotfixes
       responses:
@@ -2039,7 +2041,7 @@ paths:
     post:
       operationId: gitCreateOrgRefRule
       summary: Make a rule of refs of the Organization
-      description: "Makes a rule of the Organization. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. Send an Idempotency-Key to make a retry safe."
+      description: "Makes a rule of the Organization. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. Send an Idempotency-Key to make a retry safe."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2067,6 +2069,7 @@ paths:
               allow_force: false
               allow_direct: false
               allow_create: true
+              creators: []
               bypass: [0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01]
               bypass_reason: the release manager merges hotfixes
       responses:
@@ -2136,10 +2139,10 @@ paths:
                 created_at: "2026-01-02T03:04:05Z"
         "404":
           $ref: "#/components/responses/NotFound"
-    patch:
+    put:
       operationId: gitUpdateOrgRefRule
       summary: Change a rule of refs of the Organization
-      description: "Replaces the settings of a rule. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes and is recorded as a decision."
+      description: "Replaces the settings of a rule, all of them (every field is given, as when it is made). A rule of a repository that is no longer live is not changed. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes and is recorded as a decision."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2168,6 +2171,7 @@ paths:
               allow_force: false
               allow_direct: false
               allow_create: true
+              creators: []
               bypass: [0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01]
               bypass_reason: the release manager merges hotfixes
       responses:
@@ -2596,9 +2600,9 @@ components:
           description: "Lets the address be a name inside a network (a name with no dot, or ending in .internal, .local or .svc) or a private address. It is refused unless this is true, which needs a passkey asserted in the last five minutes (a request without one is answered step_up_required), and the Station that pushes must allow the host too (its --mirror-allow-host). Loopback and link-local addresses are always refused. False when left out."
     GitRefRuleSettings:
       type: object
-      description: What a rule of refs says.
+      description: "What a rule of refs says, all of it: a rule says every field, and a field that is left out is refused, never taken as a default. Changing a rule replaces all of it."
       additionalProperties: false
-      required: [pattern]
+      required: [pattern, allow_delete, allow_force, allow_direct, allow_create, creators, bypass, bypass_reason]
       properties:
         pattern:
           type: string
@@ -2606,33 +2610,33 @@ components:
           maxLength: 200
         allow_delete:
           type: boolean
-          description: Whether a covered ref may be deleted. False when left out.
+          description: Whether a covered ref may be deleted.
         allow_force:
           type: boolean
-          description: Whether a covered ref may be moved to a commit that is not a fast-forward. False when left out.
+          description: Whether a covered ref may be moved to a commit that is not a fast-forward.
         allow_direct:
           type: boolean
-          description: Whether a person may push to a covered ref. False means only a merge the server makes moves it. False when left out.
+          description: Whether anyone may push to a covered ref. False means a push moves it only for those who may bypass the rule; the server makes no merge of its own yet, so no one else moves it.
         allow_create:
           type: boolean
-          description: Whether a covered ref that does not exist may be made. True when left out.
+          description: Whether a covered ref that does not exist may be made.
         creators:
           type: array
           description: Who may make a covered ref although creation is not allowed, by id.
-          maxItems: 100
+          maxItems: 50
           items:
             type: string
             format: uuid
         bypass:
           type: array
-          description: Who may do what the rule forbids, by id. Every use is recorded with the reason.
-          maxItems: 100
+          description: "Who may do what the rule forbids, by the id of the person, service account, agent or deploy key the push is made as. A token acts as its holder. A Station, and the items that run on it, are not named: listing one lets no item bypass. Every use is recorded with the reason."
+          maxItems: 50
           items:
             type: string
             format: uuid
         bypass_reason:
           type: string
-          description: Why those may bypass the rule, recorded with every use. Needed when bypass is not empty.
+          description: Why those may bypass the rule, recorded with every use. One to 200 characters when bypass is not empty, and empty when it is.
           maxLength: 200
         require_linear_history:
           type: boolean
@@ -2672,14 +2676,14 @@ components:
         creators:
           type: array
           description: Who may make a covered ref although creation is not allowed.
-          maxItems: 100
+          maxItems: 50
           items:
             type: string
             format: uuid
         bypass:
           type: array
           description: Who may bypass the rule.
-          maxItems: 100
+          maxItems: 50
           items:
             type: string
             format: uuid

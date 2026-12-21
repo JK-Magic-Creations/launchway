@@ -127,8 +127,9 @@ func TestABypassBelongsToTheRuleThatNamesItAndIsRecordedWithWhoAndWhy(t *testing
 	if v := refrule.Judge([]refrule.Rule{repo}, refrule.Actor{ID: ann}, del); v.Allowed() || len(v.Bypassed) != 0 {
 		t.Errorf("someone who may not bypass: %+v", v)
 	}
-	if v := refrule.Judge([]refrule.Rule{repo}, refrule.Actor{ID: uuid.New(), OnBehalfOf: bob}, del); !v.Allowed() {
-		t.Errorf("a credential that acts for a person who may bypass: %+v", v)
+	// A credential bypasses as the id it acts as, never as the person or Station it acts for: there is no way to name that in an Actor.
+	if v := refrule.Judge([]refrule.Rule{repo}, refrule.Actor{ID: uuid.New()}, del); v.Allowed() {
+		t.Errorf("a credential of another id bypassed the rule: %+v", v)
 	}
 }
 
@@ -139,8 +140,15 @@ func TestAForcedUpdateOfARefWithABypassIsRecordedAndNeedsNoFastForward(t *testin
 		r.BypassReason = "rebase day"
 	})
 	v := refrule.Judge([]refrule.Rule{r}, refrule.Actor{ID: bob}, refrule.Change{Ref: "refs/heads/main"})
-	if v.NeedsFastForward || len(v.Bypassed) != 1 || v.Bypassed[0].Kind != refrule.KindForce {
-		t.Errorf("the bypass of a forced update: %+v", v)
+	if v.NeedsFastForward || len(v.Bypassed) != 1 || v.Bypassed[0].Kind != refrule.KindMaybeForce {
+		t.Errorf("the bypass of an update of a branch is recorded as one that may have forced it: %+v", v)
+	}
+	tag := with("refs/tags/v1", func(r *refrule.Rule) {
+		r.AllowForce = false
+		r.Bypass, r.BypassReason = []uuid.UUID{bob}, "retag"
+	})
+	if v := refrule.Judge([]refrule.Rule{tag}, refrule.Actor{ID: bob}, refrule.Change{Ref: "refs/tags/v1"}); len(v.Bypassed) != 1 || v.Bypassed[0].Kind != refrule.KindForce {
+		t.Errorf("a tag is moved by name, so its bypass is a force for sure: %+v", v)
 	}
 }
 

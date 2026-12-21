@@ -8,7 +8,8 @@ ORDER BY id LIMIT @size;
 -- Every rule that can cover a ref of a repository: the Organization's and the repository's own.
 SELECT * FROM git.ref_rules
 WHERE org_id = @org_id AND (repository_id IS NULL OR repository_id = @repository_id::uuid)
-ORDER BY repository_id NULLS FIRST, pattern;
+ORDER BY repository_id NULLS FIRST, pattern
+LIMIT @cap;
 
 -- name: RefRuleByID :one
 -- A rule of the Organization (repository none) or of one repository.
@@ -18,6 +19,10 @@ WHERE org_id = @org_id AND id = @id AND repository_id IS NOT DISTINCT FROM sqlc.
 -- name: LockRefRules :one
 -- The count of the rules of a place, taken with a lock on the repository's row (or none for the Organization's) so two makers do not both pass the bound.
 SELECT count(*) FROM git.ref_rules WHERE org_id = @org_id AND repository_id IS NOT DISTINCT FROM sqlc.narg(repository_id)::uuid;
+
+-- name: LockOrgRefRules :exec
+-- The lock the makers of the Organization's rules take, which no row of a repository stands for: two makers do not both pass the bound.
+SELECT pg_advisory_xact_lock(hashtextextended(@key::text, 0));
 
 -- name: CreateRefRule :one
 -- A new rule.
