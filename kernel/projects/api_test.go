@@ -23,7 +23,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
 // bearer authenticates a caller named by a uuid in the Authorization header, as a token would.
@@ -59,7 +58,7 @@ type apiWorld struct {
 	svc   *projects.Service
 	mem   *recordtest.MemoryRecorder
 	scope tenancy.Scope
-	cell  *admin.Cell
+	units *work.Checker
 }
 
 func newAPIWorld(t *testing.T, change ...func(*projects.Config)) *apiWorld {
@@ -96,7 +95,7 @@ func newAPIWorld(t *testing.T, change ...func(*projects.Config)) *apiWorld {
 	}
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	return &apiWorld{t: t, ts: ts, svc: svc, mem: mem, scope: acme, cell: cell}
+	return &apiWorld{t: t, ts: ts, svc: svc, mem: mem, scope: acme, units: wall.Checker(t, cell)}
 }
 
 // reply is an answer of the server.

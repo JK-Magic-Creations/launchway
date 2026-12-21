@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
@@ -45,7 +44,7 @@ func graphOf(t *testing.T, capped bool) *graph.Graph {
 func (w *apiWorld) placeWithNode(g *graph.Graph, id, project uuid.UUID) {
 	w.t.Helper()
 	pings := g.UnitsFor("ping", nil, nil)
-	units := worktest.Units{Module: pingModule, Recorder: w.mem, Checker: wall.Checker(w.t, w.cell)}
+	units := worktest.Units{Module: pingModule, Recorder: w.mem, Checker: w.units}
 	err := units.Do(actortest.User(w.t.Context(), person, uuid.New()), w.scope, false, func(ctx context.Context, u *work.Unit) error {
 		b := graph.Batch{Nodes: []graph.Node{{Ref: graph.Ref{Kind: "ping.thing", Key: id.String()}, How: graph.Observed}}}
 		if _, err := pings.WriteIn(ctx, u, b); err != nil {
