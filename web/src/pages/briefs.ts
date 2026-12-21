@@ -65,14 +65,10 @@ export const briefs: Readonly<Record<string, Brief>> = {
   ),
   "/repositories/:repository": brief(
     "Someone about to change or review a repository.",
-    [
-      "How is this branch doing: pipelines, tests, security, where it is live?",
-      "What is in it?",
-      "What is waiting on me?",
-    ],
+    ["Which branch am I looking at?", "What is in it?", "How do I get a copy?"],
     leading,
     null,
-    ["the other branches", "pull requests", "clone addresses"],
+    ["the other branches and tags", "the history of commits", "a file's contents", "pull requests"],
   ),
   "/pipelines": longer(
     brief(

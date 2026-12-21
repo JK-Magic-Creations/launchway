@@ -58,14 +58,27 @@ export const shippedTargets: readonly Target[] = [
   "/account/ssh-keys",
   "/deploy-keys",
   "/stations",
-].map((p) => ({
-  path: p,
-  address: p,
-  baseline: `shipped ${p}`,
-  counted: true,
-  learn: "acme",
-  expected: ["/v1/access/me"],
-}));
+]
+  .map((p) => ({
+    path: p,
+    address: p,
+    baseline: `shipped ${p}`,
+    counted: true,
+    learn: "acme",
+    expected: ["/v1/access/me"],
+  }))
+  .concat([
+    // A repository's page on real data: the repository of the contract's own examples ("payments"), whose files, branches and commits
+    // the test server answers with the contract's examples.
+    {
+      path: "/repositories/:repository",
+      address: "/repositories/payments",
+      baseline: "shipped /repositories/:repository",
+      counted: true,
+      learn: "acme",
+      expected: ["/v1/access/me"],
+    },
+  ]);
 
 /** targets lists every routed page that a signed-in browser can open, with an address that has fixture data. The Organization of the
  * operator's pages is the one the test server's contract example names. */
