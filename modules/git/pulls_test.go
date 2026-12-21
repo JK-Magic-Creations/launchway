@@ -360,9 +360,9 @@ func TestAPullRequestOpenedWhileAPushMovesItsBranchIsMovedByThePush(t *testing.T
 	w := newServerWorldWith(t, git.WithHostingTaken(git.Module{}, fb, &h))
 	made := w.call(t, "POST", "/repositories", `{"name":"payments","default_branch":"trunk"}`, "Idempotency-Key", key())
 	expect(t, "create", made, 201)
-	text, _ := made.body["id"].(string)
+	text, isText := made.body["id"].(string)
 	repo, err := uuid.Parse(text)
-	if err != nil {
+	if err != nil || !isText {
 		t.Fatal(err)
 	}
 	rec := recordtest.Memory()

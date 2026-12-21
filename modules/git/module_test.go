@@ -83,6 +83,9 @@ func TestTheWallSuitePassesTheGitModule(t *testing.T) {
 
 // tuneGitParams gives the wall suite's parameters the values the tables' checks hold a row to; the suite's own are not ones a row can have.
 func tuneGitParams(params any) {
+	if tunePullParams(params) {
+		return
+	}
 	// The values the table's checks hold a row to; the suite's own values are not ones a repository can have.
 	switch p := params.(type) {
 	case *gitdb.CreateRepositoryParams:
@@ -106,6 +109,14 @@ func tuneGitParams(params any) {
 		p.Pattern, p.CreatorIds, p.BypassIds, p.BypassReason = "refs/heads/tuned", []uuid.UUID{}, []uuid.UUID{}, ""
 	case *gitdb.CreateMirrorStateParams:
 		p.ID = stateless(p.OrgID)
+	case *gitdb.UpdateMirrorParams:
+		p.TargetUrl, p.CredentialStore, p.CredentialKey, p.PruneMode, p.RefsFilter = "https://example.org/a.git", "vault", "k", "off", []string{"refs/heads/"}
+	}
+}
+
+// tunePullParams tunes the arguments of the queries of pull requests, and says whether it did.
+func tunePullParams(params any) bool {
+	switch p := params.(type) {
 	case *gitdb.InsertPullRequestParams:
 		p.RepositoryID, p.Number, p.BodySealed = anchorRepo(p.OrgID), 9000, crypttest.Envelope()
 		p.Title, p.SourceBranch, p.TargetBranch, p.Head, p.Base, p.AuthorActorKind = "tuned", "tuned-source", "tuned-target", sha, sha, "person"
@@ -116,9 +127,10 @@ func tuneGitParams(params any) {
 		p.Head, p.Base, p.ActorKind = sha, sha, "person"
 	case *gitdb.TakePullNumberParams:
 		p.RepositoryID = anchorRepo(p.OrgID)
-	case *gitdb.UpdateMirrorParams:
-		p.TargetUrl, p.CredentialStore, p.CredentialKey, p.PruneMode, p.RefsFilter = "https://example.org/a.git", "vault", "k", "off", []string{"refs/heads/"}
+	default:
+		return false
 	}
+	return true
 }
 
 // serverWorld is the module loaded and started as the server does it, in a cell with its tables and one Organization, served

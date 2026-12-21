@@ -1246,6 +1246,19 @@ export interface Schemas {
     /** Where to push: an https address with a public host and no user part. An ssh address is refused, because a Station pushes over https only. */
     readonly url: string;
   };
+  /** What a pull request is opened with. */
+  readonly GitNewPull: {
+    /** A short title, as a repository name is a label for people to read; it is shown in lists and never held secret. */
+    readonly title: string;
+    /** The description, in Markdown. It is kept sealed. */
+    readonly body?: string;
+    /** Opens it as a draft, which cannot be merged until it is marked ready. */
+    readonly draft?: boolean;
+    /** The branch with the changes, without refs/heads/. */
+    readonly source_branch: string;
+    /** The branch the changes are proposed for, without refs/heads/. */
+    readonly target_branch: string;
+  };
   /** What a repository is made with. */
   readonly GitNewRepository: {
     /** The name, the last segment of the clone address. Letters, digits, dot, dash and underscore, starting with a letter or digit. */
@@ -1272,6 +1285,205 @@ export interface Schemas {
     readonly text?: string;
     /** True when the patch stops at the bound. */
     readonly truncated: boolean;
+  };
+  /** A pull request. */
+  readonly GitPull: {
+    /** The title. */
+    readonly title: string;
+    /** The id of the principal that opened it. */
+    readonly author: string;
+    /** The kind of principal that opened it; agent marks a pull request an agent wrote. */
+    readonly author_kind: string;
+    /** The commit at the tip of the target branch, at its latest revision. */
+    readonly base: string;
+    /** The description. */
+    readonly body: string;
+    /** When it was closed. */
+    readonly closed_at?: string;
+    /** When it was opened. */
+    readonly created_at: string;
+    /** Whether it is a draft. */
+    readonly draft: boolean;
+    /** The commit at the tip of the source branch, at its latest revision. */
+    readonly head: string;
+    /** The id. */
+    readonly id: string;
+    /** The commit the two branches have in common. */
+    readonly merge_base: string;
+    /** The commit a merge made, empty until merged. */
+    readonly merge_commit?: string;
+    /** How it was merged. */
+    readonly merge_method?: string;
+    /** When it was merged. */
+    readonly merged_at?: string;
+    /** Its number in the repository. */
+    readonly number: number;
+    /** For an agent, the id of the person it acts for. */
+    readonly on_behalf_of?: string;
+    /** The number of the pull request this one reverts. */
+    readonly reverts?: number;
+    /** How many revisions it has. */
+    readonly revisions: number;
+    /** The branch with the changes. */
+    readonly source_branch: string;
+    /** Where the pull request is in its life. */
+    readonly state: "open" | "queued" | "merged" | "closed";
+    /** The branch the changes are proposed for. */
+    readonly target_branch: string;
+    /** When it last changed. */
+    readonly updated_at: string;
+  };
+  /** The changes to make; a field left out is not changed. */
+  readonly GitPullChange: {
+    /** The new title. */
+    readonly title?: string;
+    /** The new description. */
+    readonly body?: string;
+    /** True puts it back to draft, false marks it ready for review. */
+    readonly draft?: boolean;
+  };
+  /** What a pull request changes. */
+  readonly GitPullChanges: {
+    /** Lines added in the files listed. */
+    readonly additions: number;
+    /** Commits the head has that the base lacks. */
+    readonly ahead: number;
+    /** The commit of the base. */
+    readonly base: string;
+    /** Commits the base has that the head lacks. */
+    readonly behind: number;
+    /** The commits of the head that the base lacks, newest first. */
+    readonly commits: readonly Schemas["GitCommitEntry"][];
+    /** True when there are more commits than are listed. */
+    readonly commits_truncated: boolean;
+    /** True when the counts stopped at a bound and are at least these numbers. */
+    readonly counts_bounded: boolean;
+    /** Lines removed in the files listed. */
+    readonly deletions: number;
+    /** The files changed from the common commit to the head. */
+    readonly files: readonly Schemas["GitPullFile"][];
+    /** True when there are more files than are listed. */
+    readonly files_truncated: boolean;
+    /** The commit of the head. */
+    readonly head: string;
+    /** The commit they have in common; left out when there is none. */
+    readonly merge_base?: string;
+    readonly owners: Schemas["GitPullOwners"];
+  };
+  /** A file a pull request changes, with the owners of its path. */
+  readonly GitPullFile: {
+    /** Lines added; 0 for a binary file. */
+    readonly additions: number;
+    /** Whether the file is binary. */
+    readonly binary: boolean;
+    /** Lines removed; 0 for a binary file. */
+    readonly deletions: number;
+    /** Where a renamed or copied file was. */
+    readonly old_path?: string;
+    /** Who owns the path, from the owners file at the base commit; empty when no line names an owner. */
+    readonly owners: readonly string[];
+    /** The path. */
+    readonly path: string;
+    /** A added, M modified, D deleted, R renamed, C copied, T type changed. */
+    readonly status: string;
+  };
+  /** Who owns what a pull request changes, and whether the answer can be relied on. */
+  readonly GitPullOwners: {
+    /** The distinct owners of the changed files, sorted. */
+    readonly all: readonly string[];
+    /** False when the list of files was cut or the owners file could not be read; owner approval is then never judged met. */
+    readonly complete: boolean;
+    /** The path of the owners file, the same for every repository. */
+    readonly file: string;
+    /** Whether the base commit has an owners file. */
+    readonly present: boolean;
+    /** What is wrong with the owners file, in plain words. */
+    readonly problems: readonly {
+      /** The line of the file; 0 is the whole file. */
+      readonly line: number;
+      /** What is wrong. */
+      readonly message: string;
+    }[];
+    /** Why the answer is not complete. */
+    readonly reason?: string;
+  };
+  /** A page of pull requests. */
+  readonly GitPullPage: {
+    /** The items of the page. */
+    readonly items: readonly Schemas["GitPullSummary"][];
+    /** The cursor of the next page, absent on the last. */
+    readonly next_cursor?: string;
+  };
+  /** The head and base of a pull request at one push. */
+  readonly GitPullRevision: {
+    /** The id of the principal that pushed. */
+    readonly actor: string;
+    /** The kind of principal that pushed. */
+    readonly actor_kind: string;
+    /** The commit at the tip of the target branch. */
+    readonly base: string;
+    /** When it was opened. */
+    readonly created_at: string;
+    /** The new head did not contain the old one. Meaningless while the revision is pending. */
+    readonly forced: boolean;
+    /** The commit at the tip of the source branch. */
+    readonly head: string;
+    /** The push is recorded but whether it rewrote history is not read yet. */
+    readonly pending: boolean;
+    /** The number of the revision, from 1. */
+    readonly seq: number;
+  };
+  /** The revisions of a pull request. */
+  readonly GitPullRevisions: {
+    /** The items of the page. */
+    readonly items: readonly Schemas["GitPullRevision"][];
+    /** The cursor of the next page, absent on the last. */
+    readonly next_cursor?: string;
+  };
+  /** A pull request as a list shows it: the description is left out. */
+  readonly GitPullSummary: {
+    /** The title. */
+    readonly title: string;
+    /** The id of the principal that opened it. */
+    readonly author: string;
+    /** The kind of principal that opened it; agent marks a pull request an agent wrote. */
+    readonly author_kind: string;
+    /** The commit at the tip of the target branch, at its latest revision. */
+    readonly base: string;
+    /** When it was closed. */
+    readonly closed_at?: string;
+    /** When it was opened. */
+    readonly created_at: string;
+    /** Whether it is a draft. */
+    readonly draft: boolean;
+    /** The commit at the tip of the source branch, at its latest revision. */
+    readonly head: string;
+    /** The id. */
+    readonly id: string;
+    /** The commit the two branches have in common. */
+    readonly merge_base: string;
+    /** The commit a merge made, empty until merged. */
+    readonly merge_commit?: string;
+    /** How it was merged. */
+    readonly merge_method?: string;
+    /** When it was merged. */
+    readonly merged_at?: string;
+    /** Its number in the repository. */
+    readonly number: number;
+    /** For an agent, the id of the person it acts for. */
+    readonly on_behalf_of?: string;
+    /** The number of the pull request this one reverts. */
+    readonly reverts?: number;
+    /** How many revisions it has. */
+    readonly revisions: number;
+    /** The branch with the changes. */
+    readonly source_branch: string;
+    /** Where the pull request is in its life. */
+    readonly state: "open" | "queued" | "merged" | "closed";
+    /** The branch the changes are proposed for. */
+    readonly target_branch: string;
+    /** When it last changed. */
+    readonly updated_at: string;
   };
   /** The confirmation of a removal for good. */
   readonly GitPurge: {
@@ -5197,6 +5409,212 @@ export interface Operations {
     readonly body: Record<string, never>;
     readonly result: Schemas["GitMirror"];
   };
+  /** List pull requests */
+  readonly gitListPullRequests: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most pull requests a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "number";
+      /** Only pull requests in this state. */
+      readonly state?: "open" | "queued" | "merged" | "closed";
+      /** Only pull requests opened by this principal. */
+      readonly author?: string;
+      /** Only pull requests from this branch. */
+      readonly source_branch?: string;
+      /** Only pull requests into this branch. */
+      readonly target_branch?: string;
+      /** Only pull requests whose title holds this text, in any case. */
+      readonly q?: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitPullPage"];
+  };
+  /** Open a pull request */
+  readonly gitOpenPullRequest: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitNewPull"];
+    readonly result: Schemas["GitPull"];
+  };
+  /** Read a pull request */
+  readonly gitGetPullRequest: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitPull"];
+  };
+  /** Change a pull request */
+  readonly gitUpdatePullRequest: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitPullChange"];
+    readonly result: Schemas["GitPull"];
+  };
+  /** Close a pull request */
+  readonly gitClosePullRequest: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Record<string, never>;
+    readonly result: Schemas["GitPull"];
+  };
+  /** Compare two revisions of a pull request */
+  readonly gitComparePullRevisions: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: {
+      /** The number of the earlier revision. The one before the latest when left out. */
+      readonly from?: string;
+      /** The number of the later revision. The latest when left out. */
+      readonly to?: string;
+      /** A file whose patch is wanted. */
+      readonly path?: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitCompare"];
+  };
+  /** Read the patch of one file of a pull request */
+  readonly gitGetPullDiff: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: {
+      /** The file whose patch is wanted. */
+      readonly path: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitPatch"];
+  };
+  /** List what a pull request changes */
+  readonly gitGetPullFiles: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitPullChanges"];
+  };
+  /** Reopen a pull request */
+  readonly gitReopenPullRequest: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Record<string, never>;
+    readonly result: Schemas["GitPull"];
+  };
+  /** List the revisions of a pull request */
+  readonly gitListPullRevisions: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most revisions a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "seq";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitPullRevisions"];
+  };
   /** Say what applies to a ref */
   readonly gitGetRefProtection: {
     readonly path: {
@@ -8747,6 +9165,116 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitListPullRequests: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls",
+    pathParams: ["organization", "repository"],
+    queryParams: ["cursor", "limit", "sort", "state", "author", "source_branch", "target_branch", "q"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitOpenPullRequest: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls",
+    pathParams: ["organization", "repository"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitGetPullRequest: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}",
+    pathParams: ["organization", "repository", "number"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitUpdatePullRequest: {
+    method: "PATCH",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}",
+    pathParams: ["organization", "repository", "number"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitClosePullRequest: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/close",
+    pathParams: ["organization", "repository", "number"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitComparePullRevisions: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/compare",
+    pathParams: ["organization", "repository", "number"],
+    queryParams: ["from", "to", "path"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitGetPullDiff: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/diff",
+    pathParams: ["organization", "repository", "number"],
+    queryParams: ["path"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitGetPullFiles: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/files",
+    pathParams: ["organization", "repository", "number"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitReopenPullRequest: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/reopen",
+    pathParams: ["organization", "repository", "number"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitListPullRevisions: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/revisions",
+    pathParams: ["organization", "repository", "number"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
     timeoutMs: 15000,
   },
   gitGetRefProtection: {
