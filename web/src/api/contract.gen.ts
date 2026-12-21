@@ -1296,7 +1296,7 @@ export interface Schemas {
     readonly author_kind: string;
     /** The commit at the tip of the target branch, at its latest revision. */
     readonly base: string;
-    /** The description, empty in a list. */
+    /** The description. */
     readonly body: string;
     /** When it was closed. */
     readonly closed_at?: string;
@@ -1410,7 +1410,7 @@ export interface Schemas {
   /** A page of pull requests. */
   readonly GitPullPage: {
     /** The items of the page. */
-    readonly items: readonly Schemas["GitPull"][];
+    readonly items: readonly Schemas["GitPullSummary"][];
     /** The cursor of the next page, absent on the last. */
     readonly next_cursor?: string;
   };
@@ -1424,10 +1424,12 @@ export interface Schemas {
     readonly base: string;
     /** When it was opened. */
     readonly created_at: string;
-    /** The new head did not contain the old one. */
+    /** The new head did not contain the old one. Meaningless while the revision is pending. */
     readonly forced: boolean;
     /** The commit at the tip of the source branch. */
     readonly head: string;
+    /** The push is recorded but whether it rewrote history is not read yet. */
+    readonly pending: boolean;
     /** The number of the revision, from 1. */
     readonly seq: number;
   };
@@ -1435,6 +1437,53 @@ export interface Schemas {
   readonly GitPullRevisions: {
     /** The items of the page. */
     readonly items: readonly Schemas["GitPullRevision"][];
+    /** The cursor of the next page, absent on the last. */
+    readonly next_cursor?: string;
+  };
+  /** A pull request as a list shows it: the description is left out. */
+  readonly GitPullSummary: {
+    /** The title. */
+    readonly title: string;
+    /** The id of the principal that opened it. */
+    readonly author: string;
+    /** The kind of principal that opened it; agent marks a pull request an agent wrote. */
+    readonly author_kind: string;
+    /** The commit at the tip of the target branch, at its latest revision. */
+    readonly base: string;
+    /** When it was closed. */
+    readonly closed_at?: string;
+    /** When it was opened. */
+    readonly created_at: string;
+    /** Whether it is a draft. */
+    readonly draft: boolean;
+    /** The commit at the tip of the source branch, at its latest revision. */
+    readonly head: string;
+    /** The id. */
+    readonly id: string;
+    /** The commit the two branches have in common. */
+    readonly merge_base: string;
+    /** The commit a merge made, empty until merged. */
+    readonly merge_commit?: string;
+    /** How it was merged. */
+    readonly merge_method?: string;
+    /** When it was merged. */
+    readonly merged_at?: string;
+    /** Its number in the repository. */
+    readonly number: number;
+    /** For an agent, the id of the person it acts for. */
+    readonly on_behalf_of?: string;
+    /** The number of the pull request this one reverts. */
+    readonly reverts?: number;
+    /** How many revisions it has. */
+    readonly revisions: number;
+    /** The branch with the changes. */
+    readonly source_branch: string;
+    /** Where the pull request is in its life. */
+    readonly state: "open" | "queued" | "merged" | "closed";
+    /** The branch the changes are proposed for. */
+    readonly target_branch: string;
+    /** When it last changed. */
+    readonly updated_at: string;
   };
   /** The confirmation of a removal for good. */
   readonly GitPurge: {
@@ -5331,7 +5380,14 @@ export interface Operations {
       /** The number of the pull request in its repository. */
       readonly number: string;
     };
-    readonly query: Record<string, never>;
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most revisions a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "seq";
+    };
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["GitPullRevisions"];
@@ -8748,7 +8804,7 @@ export const operations = {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/revisions",
     pathParams: ["organization", "repository", "number"],
-    queryParams: [],
+    queryParams: ["cursor", "limit", "sort"],
     headerParams: [],
     answer: "json",
     status: 200,

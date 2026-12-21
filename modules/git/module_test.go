@@ -100,11 +100,11 @@ func tuneGitParams(params any) {
 		p.ID = stateless(p.OrgID)
 	case *gitdb.InsertPullRequestParams:
 		p.RepositoryID, p.Number, p.BodySealed = anchorRepo(p.OrgID), 9000, crypttest.Envelope()
-		p.Title, p.SourceBranch, p.TargetBranch, p.Head, p.Base, p.AuthorActorKind = "tuned", "topic", "main", sha, sha, "person"
+		p.Title, p.SourceBranch, p.TargetBranch, p.Head, p.Base, p.AuthorActorKind = "tuned", "tuned-source", "tuned-target", sha, sha, "person"
 	case *gitdb.UpdatePullRequestTextParams:
 		p.BodySealed = crypttest.Envelope()
 	case *gitdb.InsertPullRevisionParams:
-		p.PullRequestID, p.Seq = anchorPull(p.OrgID), 9000
+		p.RepositoryID, p.PullRequestID, p.Seq = anchorRepo(p.OrgID), anchorPull(p.OrgID), 9000
 		p.Head, p.Base, p.ActorKind = sha, sha, "person"
 	case *gitdb.TakePullNumberParams:
 		p.RepositoryID = anchorRepo(p.OrgID)
@@ -451,6 +451,11 @@ func TestTheModuleErasesWhatItKeepsOfADeletedOrganization(t *testing.T) {
 			if err == nil && i%2 == 0 {
 				_, err = h.Update(ctx, u, r.ID, r.Version, git.Change{Name: ptr(fmt.Sprintf("renamed%d", i))})
 			}
+			if err == nil && i < 50 {
+				// A pull request with a revision on the first fifty: with steps of 20 their erasure takes several, a batch of revisions and a
+				// batch of pull requests at a time, and no repository takes them all with it in one cascade.
+				err = seedPull(ctx, gitdb.New(u.Tx()), u.Organization(), r.ID)
+			}
 			if err != nil {
 				return err
 			}
@@ -532,7 +537,7 @@ func seedPull(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID) error 
 		return err
 	}
 	return q.InsertPullRevision(ctx, gitdb.InsertPullRevisionParams{
-		OrgID: org, ID: uuid.New(), PullRequestID: id, Seq: 1, Head: sha, Base: sha, ActorKind: "person", Actor: uuid.New(), Now: time.Now(),
+		OrgID: org, ID: uuid.New(), RepositoryID: repo, PullRequestID: id, Seq: 1, Head: sha, Base: sha, ActorKind: "person", Actor: uuid.New(), Now: time.Now(),
 	})
 }
 

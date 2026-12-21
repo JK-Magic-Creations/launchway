@@ -33,6 +33,16 @@ func (h *Hosting) Reconcile(ctx context.Context, ref work.Ref, payload []byte) (
 	return h.reconcile(ctx, ref, payload)
 }
 
+// SettlePulls is the handler of the job that reads the facts of the revisions that pushes recorded.
+func (h *Hosting) SettlePulls(ctx context.Context, u *work.Unit, payload []byte) error {
+	return h.settlePulls(ctx, u, payload)
+}
+
+// LockPullRepository is the lock a unit takes before it opens a pull request on a repository, which a recorded push takes too.
+func (*Hosting) LockPullRepository(ctx context.Context, u *work.Unit, repo uuid.UUID) error {
+	return lockPullRepository(ctx, u, repo)
+}
+
 // DiskAttempts is how many attempts a disk job has.
 const DiskAttempts = diskAttempts
 
@@ -112,3 +122,19 @@ func WithBrowser(m Module, b Browser) module.Module { return browsingModule{m, b
 
 // SetBrowserForTest gives the module the Browser a pull request reads the history with.
 func (h *Hosting) SetBrowserForTest(b Browser) { h.browse = b }
+
+type maintainingModule struct {
+	Module
+	b Browser
+	f func(ctx context.Context, u *work.Unit) (bool, error)
+}
+
+func (m maintainingModule) Start(_ context.Context, kit *module.Kit) error {
+	return m.start(kit, true, func(h *Hosting) { h.browse, h.maintainer = m.b, m.f })
+}
+
+// WithMaintainerCheck is WithBrowser with the answer to "does the caller hold the maintainer permission" given by the test, which the
+// tests' server has no authorizer to ask.
+func WithMaintainerCheck(m Module, b Browser, f func(ctx context.Context, u *work.Unit) (bool, error)) module.Module {
+	return maintainingModule{m, b, f}
+}

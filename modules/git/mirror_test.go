@@ -90,7 +90,12 @@ func (w *mirrorWorld) do(t *testing.T, fn func(ctx context.Context, u *work.Unit
 
 func (w *mirrorWorld) try(t *testing.T, fn func(ctx context.Context, u *work.Unit) error) error {
 	t.Helper()
-	ctx := actortest.User(t.Context(), uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"), uuid.New())
+	return w.tryIn(t.Context(), fn)
+}
+
+// tryIn is try for a context given, for a unit that runs beside another from a goroutine.
+func (w *mirrorWorld) tryIn(parent context.Context, fn func(ctx context.Context, u *work.Unit) error) error {
+	ctx := actortest.User(parent, uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"), uuid.New())
 	return w.units.Do(ctx, w.scope, false, fn)
 }
 

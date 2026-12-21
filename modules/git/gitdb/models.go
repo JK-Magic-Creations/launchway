@@ -103,6 +103,8 @@ type GitPullRevision struct {
 	// class=operational
 	ID uuid.UUID
 	// class=operational
+	RepositoryID uuid.UUID
+	// class=operational
 	PullRequestID uuid.UUID
 	// class=operational
 	Seq int32
@@ -110,8 +112,16 @@ type GitPullRevision struct {
 	Head string
 	// class=operational
 	Base string
-	// class=operational; note=the new head did not contain the old one
+	// class=operational; note=the new head did not contain the old one, only true once it was read and never guessed
 	IsForced bool
+	// class=operational; note=the push is recorded, whether it rewrote history and the merge base are not yet read from the repository, a job does that
+	IsPending bool
+	// class=operational; note=which branch of the pull request the push moved, source or target, while the facts are pending
+	PushedSide string
+	// class=operational; note=the commit the moved branch was at before the push, kept for the job that reads the facts
+	PushedFrom string
+	// class=operational; note=how many times the job tried to read the facts and could not
+	SettleAttempts int32
 	// class=operational
 	ActorKind string
 	// class=operational; note=the id of the principal that pushed, never a name

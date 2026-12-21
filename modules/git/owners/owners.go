@@ -85,6 +85,8 @@ func validPattern(p string) string {
 		return say("a path pattern is empty")
 	case len(p) > maxPattern:
 		return say("the pattern %q is longer than %d characters", p[:40]+"...", maxPattern)
+	case p == "/":
+		return say("%q names no path: write ** for every file, or a folder such as docs/", p)
 	case strings.HasPrefix(p, "!"):
 		return say("%q: patterns cannot be negated; list the files that are owned, and end the list with a pattern with no owners to make files unowned again", p)
 	case strings.ContainsAny(p, "[]{}\\ \t\x00\n\r"):

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // State is where a pull request is in its life. A draft is not a state: it is a mark on an open pull request (the table of
@@ -181,6 +183,8 @@ func (n *New) Validate() error {
 	switch {
 	case n.Title == "":
 		return invalid("a pull request needs a title")
+	case !validText(n.Title):
+		return invalid("the title cannot hold a control character, such as a line break, or text that is not valid UTF-8")
 	case len(n.Title) > MaxTitle:
 		return invalid("the title is %d characters, more than the %d allowed", len(n.Title), MaxTitle)
 	case len(n.Body) > MaxBody:
@@ -249,4 +253,18 @@ func IsWIP(title string) bool {
 		}
 	}
 	return false
+}
+
+// validText says a one-line text is valid UTF-8 with no control character (a NUL, a line break, a tab or an escape in a title breaks the
+// places that show or store it).
+func validText(s string) bool {
+	if !utf8.ValidString(s) {
+		return false
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
 }

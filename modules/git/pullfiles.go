@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strconv"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
@@ -80,6 +82,10 @@ func ownersOf(ctx context.Context, b Browser, c gitview.Caller, base string, fil
 	text, found, reason := readOwnersFile(ctx, b, c, base)
 	out := pullOwners{Complete: reason == "", Reason: reason}
 	out.View, out.Doc = owners.Resolve(text, found, changed)
+	if len(out.View.Problems) > 0 && out.Complete {
+		// A line that is not valid owns nothing, which would read as "no owner is needed": whoever decides must not take it as that.
+		out.Complete, out.Reason = false, "the owners file has lines that are not valid, so who owns what is not known"
+	}
 	if cut {
 		out.Complete, out.Reason = false, "the pull request changes more files than can be listed, so who owns them all is not known"
 	}
@@ -144,6 +150,16 @@ func (h *Hosting) pullReader(ctx context.Context, call *api.OrgCall) (Browser, g
 	return b, c, row, err
 }
 
+// pullReadProblem is the answer when the commits of a pull request cannot be read: when they are not there, its source branch was deleted
+// (or rewritten) and nothing else holds them, and the answer says so, with the branch, in place of a bare "not found".
+func pullReadProblem(err error, row gitdb.GitPullRequest) error {
+	if errors.Is(err, gitview.ErrNotFound) {
+		return api.NewError("not_found", "The changes of this pull request can no longer be read: its source branch "+row.SourceBranch+
+			" was deleted or rewritten, and no other branch holds its commits. The pull request is still here to read, and to close.")
+	}
+	return browseProblem(err)
+}
+
 func (h *Hosting) pullFiles(ctx context.Context, call *api.OrgCall, _ api.None) (PullChangesBody, error) {
 	b, c, row, err := h.pullReader(ctx, call)
 	if err != nil {
@@ -151,7 +167,7 @@ func (h *Hosting) pullFiles(ctx context.Context, call *api.OrgCall, _ api.None) 
 	}
 	cmp, err := b.Compare(ctx, c, gitview.CompareQuery{Base: row.Base, Head: row.Head})
 	if err != nil {
-		return PullChangesBody{}, browseProblem(err)
+		return PullChangesBody{}, pullReadProblem(err, row)
 	}
 	o := ownersOf(ctx, b, c, row.Base, cmp.Files, cmp.FilesCut)
 	return PullChangesBody{
@@ -172,7 +188,7 @@ func (h *Hosting) pullDiff(ctx context.Context, call *api.OrgCall, _ api.None) (
 	}
 	cmp, err := b.Compare(ctx, c, gitview.CompareQuery{Base: row.Base, Head: row.Head, Path: path})
 	if err != nil {
-		return gitview.Patch{}, browseProblem(err)
+		return gitview.Patch{}, pullReadProblem(err, row)
 	}
 	if cmp.Patch == nil {
 		return gitview.Patch{}, api.NewError("not_found", "That file did not change in the pull request.")
@@ -180,26 +196,17 @@ func (h *Hosting) pullDiff(ctx context.Context, call *api.OrgCall, _ api.None) (
 	return *cmp.Patch, nil
 }
 
-// revisionHeads finds the heads of two revisions of a pull request.
-func revisionHeads(revs []gitdb.GitPullRevision, from, to int32) (string, string, bool) {
-	var a, z string
-	for _, r := range revs {
-		if r.Seq == from {
-			a = r.Head
-		}
-		if r.Seq == to {
-			z = r.Head
-		}
+// revisionHead is the head of one revision of a pull request, read by its number and not out of the whole list.
+func revisionHead(ctx context.Context, call *api.OrgCall, pull uuid.UUID, seq int32) (string, error) {
+	r, err := gitdb.New(call.Unit.Tx()).GetPullRevision(ctx, gitdb.GetPullRevisionParams{OrgID: call.Unit.Organization(), PullRequestID: pull, Seq: seq})
+	if tenancy.IsNoRows(err) {
+		return "", api.NewError("not_found", "There is no such revision of the pull request.")
 	}
-	return a, z, a != "" && z != ""
+	return r.Head, err
 }
 
 func (h *Hosting) comparePullRevisions(ctx context.Context, call *api.OrgCall, _ api.None) (gitview.Compare, error) {
 	b, c, row, err := h.pullReader(ctx, call)
-	if err != nil {
-		return gitview.Compare{}, err
-	}
-	revs, err := gitdb.New(call.Unit.Tx()).ListPullRevisions(ctx, gitdb.ListPullRevisionsParams{OrgID: call.Unit.Organization(), PullRequestID: row.ID})
 	if err != nil {
 		return gitview.Compare{}, err
 	}
@@ -215,9 +222,13 @@ func (h *Hosting) comparePullRevisions(ctx context.Context, call *api.OrgCall, _
 			return gitview.Compare{}, err
 		}
 	}
-	older, newer, ok := revisionHeads(revs, from, to)
-	if !ok {
-		return gitview.Compare{}, api.NewError("not_found", "There is no such revision of the pull request.")
+	older, err := revisionHead(ctx, call, row.ID, from)
+	if err != nil {
+		return gitview.Compare{}, err
+	}
+	newer, err := revisionHead(ctx, call, row.ID, to)
+	if err != nil {
+		return gitview.Compare{}, err
 	}
 	path, _ := call.Query("path")
 	got, err := b.Compare(ctx, c, gitview.CompareQuery{Base: older, Head: newer, Path: path})

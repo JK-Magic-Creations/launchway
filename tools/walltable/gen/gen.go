@@ -38,14 +38,19 @@ func Render(pkg *packages.Package, outName string) ([]byte, error) {
 	w := &writer{pkg: pkg.Types, imports: map[string]string{}, helpers: map[string]string{}, order: nil}
 	methods := queryMethods(obj.Type())
 	var calls, bodies, names strings.Builder
+	var lines []string
 	for _, m := range methods {
 		fmt.Fprintf(&names, "%q, ", m.Name())
 		body, unsupported, err := w.query(m)
 		if err != nil {
 			return nil, err
 		}
-		fmt.Fprintf(&calls, "\t\t{Name: %q, Run: run%s%s},\n", m.Name(), m.Name(), unsupportedField(unsupported))
+		lines = append(lines, fmt.Sprintf("\t\t{Name: %q, Run: run%s%s},\n", m.Name(), m.Name(), unsupportedField(unsupported)))
 		bodies.WriteString(body)
+	}
+	parts := callParts(pkg.Name, lines, &calls)
+	if parts != "" {
+		w.imports["slices"] = "slices"
 	}
 	w.imports[pkg.PkgPath] = pkg.Name
 	w.imports[pkg.Module.Path+"/"+callPackage] = "call"
@@ -65,7 +70,7 @@ func Render(pkg *packages.Package, outName string) ([]byte, error) {
 		src.WriteString("\n")
 	}
 	src.Truncate(src.Len() - 1)
-	fmt.Fprintf(&src, ")\n\n// Calls is every query of %s.\nfunc Calls() call.Table[%s.Queries] {\n\treturn call.Table[%s.Queries]{\n\t\tNames: []string{%s},\n\t\tCalls: []call.Call[%s.Queries]{\n%s\t\t},\n\t}\n}\n", pkg.PkgPath, pkg.Name, pkg.Name, strings.TrimSuffix(names.String(), ", "), pkg.Name, calls.String())
+	fmt.Fprintf(&src, ")\n\n// Calls is every query of %s.\nfunc Calls() call.Table[%s.Queries] {\n\treturn call.Table[%s.Queries]{\n\t\tNames: []string{%s},\n%s\t}\n}\n%s", pkg.PkgPath, pkg.Name, pkg.Name, strings.TrimSuffix(names.String(), ", "), calls.String(), parts)
 	src.WriteString(bodies.String())
 	for _, key := range w.order {
 		src.WriteString(w.helpers[key])
@@ -75,6 +80,27 @@ func Render(pkg *packages.Package, outName string) ([]byte, error) {
 		return nil, fmt.Errorf("%s: format the table: %w", pkg.PkgPath, err)
 	}
 	return out, nil
+}
+
+// maxCallLines is the most entries the table lists in the one function: a package with more queries is written as parts of this many
+// each, so that no function of a generated file is longer than the linter allows a function to be.
+const maxCallLines = 60
+
+// callParts writes the entries of the table into calls, as one list when they are few and as the join of parts when they are many; it
+// returns the source of the functions of the parts (none for a list).
+func callParts(pkgName string, lines []string, calls *strings.Builder) string {
+	if len(lines) <= maxCallLines {
+		fmt.Fprintf(calls, "\t\tCalls: []call.Call[%s.Queries]{\n%s\t\t},\n", pkgName, strings.Join(lines, ""))
+		return ""
+	}
+	var funcs, joined strings.Builder
+	for i := 0; i*maxCallLines < len(lines); i++ {
+		end := min((i+1)*maxCallLines, len(lines))
+		fmt.Fprintf(&funcs, "\nfunc callsPart%d() []call.Call[%s.Queries] {\n\treturn []call.Call[%s.Queries]{\n%s\t}\n}\n", i+1, pkgName, pkgName, strings.Join(lines[i*maxCallLines:end], ""))
+		fmt.Fprintf(&joined, "callsPart%d(), ", i+1)
+	}
+	fmt.Fprintf(calls, "\t\tCalls: slices.Concat(%s),\n", strings.TrimSuffix(joined.String(), ", "))
+	return funcs.String()
 }
 
 // importGroups sorts the import paths into the standard library, other modules and the module itself, each sorted, and

@@ -324,6 +324,23 @@ func TestARealPushGivesTheOpenPullRequestARevision(t *testing.T) {
 	}
 }
 
+// settledRevisions is revisionsOf once the facts of the first want revisions are read: the job that reads whether a push rewrote history
+// runs after the push is acknowledged.
+func (w *gitTokenWorld) settledRevisions(t *testing.T, number, want int) []any {
+	t.Helper()
+	var list []any
+	eventually(t, "the facts of the revisions to be read", func() bool {
+		list = w.revisionsOf(t, number, want)
+		for _, r := range list[:want] {
+			if truthy(object(t, r)["pending"]) {
+				return false
+			}
+		}
+		return true
+	})
+	return list
+}
+
 // pushing is a working copy that pushes to a repository of the real server with the Owner's token.
 type pushing struct {
 	t        *testing.T
@@ -352,7 +369,7 @@ func (p *pushing) push(args ...string) {
 // checkPush checks the revision a push to the source gave the first pull request, and that the comparison of the two latest shows it.
 func (p *pushing) checkPush(head string) {
 	p.t.Helper()
-	revs := p.w.revisionsOf(p.t, 1, 2)
+	revs := p.w.settledRevisions(p.t, 1, 2)
 	if r := object(p.t, revs[1]); r["head"] != head || truthy(r["forced"]) || num(r["seq"]) != 2 {
 		p.t.Errorf("the revision of a push: %v", r)
 	}
@@ -366,7 +383,7 @@ func (p *pushing) checkPush(head string) {
 // checkForcePush checks that a force push gave a revision marked forced and that the earlier revision is still there.
 func (p *pushing) checkForcePush(replaced, head string) {
 	p.t.Helper()
-	revs := p.w.revisionsOf(p.t, 1, 3)
+	revs := p.w.settledRevisions(p.t, 1, 3)
 	if r := object(p.t, revs[2]); r["head"] != head || !truthy(r["forced"]) {
 		p.t.Errorf("the revision of a force push: %v", r)
 	}

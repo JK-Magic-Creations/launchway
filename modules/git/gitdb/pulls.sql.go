@@ -14,30 +14,139 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
 
-const advancePullRequest = `-- name: AdvancePullRequest :exec
-UPDATE git.pull_requests SET head = $1, base = $2, merge_base = $3, revision_count = revision_count + 1, version = version + 1, updated_at = $4
-WHERE org_id = $5 AND id = $6
+const advancePullsOnBranch = `-- name: AdvancePullsOnBranch :many
+UPDATE git.pull_requests AS p SET
+    head = CASE WHEN p.source_branch = $1 THEN $2::text ELSE p.head END,
+    base = CASE WHEN p.target_branch = $1 THEN $2::text ELSE p.base END,
+    revision_count = p.revision_count + 1, version = p.version + 1, updated_at = $3
+WHERE p.org_id = $4 AND p.repository_id = $5 AND p.state IN ('open', 'queued')
+  AND ((p.source_branch = $1 AND p.head <> $2::text) OR (p.target_branch = $1 AND p.base <> $2::text))
+RETURNING p.id, p.revision_count, p.head, p.base, p.source_branch
 `
 
-type AdvancePullRequestParams struct {
-	Head      string
-	Base      string
-	MergeBase string
-	Now       time.Time
-	OrgID     uuid.UUID
-	ID        uuid.UUID
+type AdvancePullsOnBranchParams struct {
+	Branch       string
+	NewID        string
+	Now          time.Time
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
 }
 
-// A pull request moved to the head, base and merge base a push left, with one revision more.
-func (q *Queries) AdvancePullRequest(ctx context.Context, arg AdvancePullRequestParams) error {
-	_, err := q.db.Exec(ctx, advancePullRequest,
-		arg.Head,
-		arg.Base,
-		arg.MergeBase,
+type AdvancePullsOnBranchRow struct {
+	ID            uuid.UUID
+	RevisionCount int32
+	Head          string
+	Base          string
+	SourceBranch  string
+}
+
+// What a push to a branch does to every live pull request of the repository that has it as source or target, in one statement and with no
+// Git process: each is moved to the new tip, and the statement answers the pull requests it moved with the number of their new revision,
+// for InsertPendingPullRevisions. A pull request already at the tip is left alone.
+func (q *Queries) AdvancePullsOnBranch(ctx context.Context, arg AdvancePullsOnBranchParams) ([]AdvancePullsOnBranchRow, error) {
+	rows, err := q.db.Query(ctx, advancePullsOnBranch,
+		arg.Branch,
+		arg.NewID,
 		arg.Now,
 		arg.OrgID,
-		arg.ID,
+		arg.RepositoryID,
 	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AdvancePullsOnBranchRow{}
+	for rows.Next() {
+		var i AdvancePullsOnBranchRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RevisionCount,
+			&i.Head,
+			&i.Base,
+			&i.SourceBranch,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countPendingPullRevisions = `-- name: CountPendingPullRevisions :one
+SELECT count(*)::int FROM (SELECT 1 FROM git.pull_revisions WHERE org_id = $1 AND repository_id = $2 AND is_pending AND settle_attempts < $3::int LIMIT 1) x
+`
+
+type CountPendingPullRevisionsParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	MaxAttempts  int32
+}
+
+// Whether any revision of the repository still waits for its facts (and may be tried again).
+func (q *Queries) CountPendingPullRevisions(ctx context.Context, arg CountPendingPullRevisionsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countPendingPullRevisions, arg.OrgID, arg.RepositoryID, arg.MaxAttempts)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const erasePullRequests = `-- name: ErasePullRequests :execrows
+DELETE FROM git.pull_requests
+WHERE git.pull_requests.org_id = $1::uuid AND git.pull_requests.id IN (
+    SELECT p.id FROM git.pull_requests p WHERE p.org_id = $1::uuid ORDER BY p.id LIMIT $2::int
+)
+`
+
+type ErasePullRequestsParams struct {
+	OrgID uuid.UUID
+	Batch int32
+}
+
+// A batch of an Organization's pull requests, for its deletion; the revisions are gone first, so each takes no others with it.
+func (q *Queries) ErasePullRequests(ctx context.Context, arg ErasePullRequestsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, erasePullRequests, arg.OrgID, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const erasePullRevisions = `-- name: ErasePullRevisions :execrows
+DELETE FROM git.pull_revisions
+WHERE git.pull_revisions.org_id = $1::uuid AND git.pull_revisions.id IN (
+    SELECT git.pull_revisions.id FROM git.pull_revisions WHERE git.pull_revisions.org_id = $1::uuid ORDER BY git.pull_revisions.id LIMIT $2::int
+)
+`
+
+type ErasePullRevisionsParams struct {
+	OrgID uuid.UUID
+	Batch int32
+}
+
+// A batch of an Organization's pull request revisions, for its deletion.
+func (q *Queries) ErasePullRevisions(ctx context.Context, arg ErasePullRevisionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, erasePullRevisions, arg.OrgID, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const failPullRevision = `-- name: FailPullRevision :exec
+UPDATE git.pull_revisions SET settle_attempts = settle_attempts + 1 WHERE org_id = $1 AND id = $2
+`
+
+type FailPullRevisionParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// A revision whose facts could not be read this time.
+func (q *Queries) FailPullRevision(ctx context.Context, arg FailPullRevisionParams) error {
+	_, err := q.db.Exec(ctx, failPullRevision, arg.OrgID, arg.ID)
 	return err
 }
 
@@ -85,6 +194,86 @@ func (q *Queries) GetPullRequest(ctx context.Context, arg GetPullRequestParams) 
 		&i.ClosedAt,
 	)
 	return i, err
+}
+
+const getPullRevision = `-- name: GetPullRevision :one
+SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, pushed_side, pushed_from, settle_attempts, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq = $3
+`
+
+type GetPullRevisionParams struct {
+	OrgID         uuid.UUID
+	PullRequestID uuid.UUID
+	Seq           int32
+}
+
+// One revision of a pull request by its sequence number.
+func (q *Queries) GetPullRevision(ctx context.Context, arg GetPullRevisionParams) (GitPullRevision, error) {
+	row := q.db.QueryRow(ctx, getPullRevision, arg.OrgID, arg.PullRequestID, arg.Seq)
+	var i GitPullRevision
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.RepositoryID,
+		&i.PullRequestID,
+		&i.Seq,
+		&i.Head,
+		&i.Base,
+		&i.IsForced,
+		&i.IsPending,
+		&i.PushedSide,
+		&i.PushedFrom,
+		&i.SettleAttempts,
+		&i.ActorKind,
+		&i.Actor,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const insertPendingPullRevisions = `-- name: InsertPendingPullRevisions :exec
+INSERT INTO git.pull_revisions (org_id, id, repository_id, pull_request_id, seq, head, base, is_pending, pushed_side, pushed_from, actor_kind, actor, created_at)
+SELECT $1, a.id, $2, b.pull_request_id, c.seq, d.head, e.base, true, f.side, $3::text, $4, $5, $6
+FROM unnest($7::uuid[]) WITH ORDINALITY AS a(id, n)
+JOIN unnest($8::uuid[]) WITH ORDINALITY AS b(pull_request_id, n) ON b.n = a.n
+JOIN unnest($9::int[]) WITH ORDINALITY AS c(seq, n) ON c.n = a.n
+JOIN unnest($10::text[]) WITH ORDINALITY AS d(head, n) ON d.n = a.n
+JOIN unnest($11::text[]) WITH ORDINALITY AS e(base, n) ON e.n = a.n
+JOIN unnest($12::text[]) WITH ORDINALITY AS f(side, n) ON f.n = a.n
+`
+
+type InsertPendingPullRevisionsParams struct {
+	OrgID          uuid.UUID
+	RepositoryID   uuid.UUID
+	OldID          string
+	ActorKind      string
+	Actor          uuid.UUID
+	Now            time.Time
+	Ids            []uuid.UUID
+	PullRequestIds []uuid.UUID
+	Seqs           []int32
+	Heads          []string
+	Bases          []string
+	Sides          []string
+}
+
+// The revisions a push gave the pull requests it moved, in one statement from lists of equal length: their facts are marked pending for the
+// job that reads them (a rewrite and the merge base need the repository's history).
+func (q *Queries) InsertPendingPullRevisions(ctx context.Context, arg InsertPendingPullRevisionsParams) error {
+	_, err := q.db.Exec(ctx, insertPendingPullRevisions,
+		arg.OrgID,
+		arg.RepositoryID,
+		arg.OldID,
+		arg.ActorKind,
+		arg.Actor,
+		arg.Now,
+		arg.Ids,
+		arg.PullRequestIds,
+		arg.Seqs,
+		arg.Heads,
+		arg.Bases,
+		arg.Sides,
+	)
+	return err
 }
 
 const insertPullRequest = `-- name: InsertPullRequest :one
@@ -170,13 +359,14 @@ func (q *Queries) InsertPullRequest(ctx context.Context, arg InsertPullRequestPa
 }
 
 const insertPullRevision = `-- name: InsertPullRevision :exec
-INSERT INTO git.pull_revisions (org_id, id, pull_request_id, seq, head, base, is_forced, actor_kind, actor, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+INSERT INTO git.pull_revisions (org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, actor_kind, actor, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 `
 
 type InsertPullRevisionParams struct {
 	OrgID         uuid.UUID
 	ID            uuid.UUID
+	RepositoryID  uuid.UUID
 	PullRequestID uuid.UUID
 	Seq           int32
 	Head          string
@@ -192,6 +382,7 @@ func (q *Queries) InsertPullRevision(ctx context.Context, arg InsertPullRevision
 	_, err := q.db.Exec(ctx, insertPullRevision,
 		arg.OrgID,
 		arg.ID,
+		arg.RepositoryID,
 		arg.PullRequestID,
 		arg.Seq,
 		arg.Head,
@@ -202,6 +393,77 @@ func (q *Queries) InsertPullRevision(ctx context.Context, arg InsertPullRevision
 		arg.Now,
 	)
 	return err
+}
+
+const listPendingPullRevisions = `-- name: ListPendingPullRevisions :many
+SELECT r.id, r.pull_request_id, r.seq, r.head, r.base, r.pushed_side, r.pushed_from, r.settle_attempts,
+       p.number, p.revision_count, p.merge_base
+FROM git.pull_revisions r
+JOIN git.pull_requests p ON p.org_id = r.org_id AND p.id = r.pull_request_id
+WHERE r.org_id = $1 AND r.repository_id = $2 AND r.is_pending AND r.settle_attempts < $3::int
+ORDER BY r.settle_attempts, r.created_at, r.id
+LIMIT $4::int
+FOR UPDATE SKIP LOCKED
+`
+
+type ListPendingPullRevisionsParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	MaxAttempts  int32
+	PageSize     int32
+}
+
+type ListPendingPullRevisionsRow struct {
+	ID             uuid.UUID
+	PullRequestID  uuid.UUID
+	Seq            int32
+	Head           string
+	Base           string
+	PushedSide     string
+	PushedFrom     string
+	SettleAttempts int32
+	Number         int32
+	RevisionCount  int32
+	MergeBase      string
+}
+
+// The next revisions of a repository whose facts are still to be read, the ones tried least first, locked so that two jobs do not read
+// the same; with what the job needs of their pull request.
+func (q *Queries) ListPendingPullRevisions(ctx context.Context, arg ListPendingPullRevisionsParams) ([]ListPendingPullRevisionsRow, error) {
+	rows, err := q.db.Query(ctx, listPendingPullRevisions,
+		arg.OrgID,
+		arg.RepositoryID,
+		arg.MaxAttempts,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPendingPullRevisionsRow{}
+	for rows.Next() {
+		var i ListPendingPullRevisionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PullRequestID,
+			&i.Seq,
+			&i.Head,
+			&i.Base,
+			&i.PushedSide,
+			&i.PushedFrom,
+			&i.SettleAttempts,
+			&i.Number,
+			&i.RevisionCount,
+			&i.MergeBase,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listPullRequests = `-- name: ListPullRequests :many
@@ -290,17 +552,24 @@ func (q *Queries) ListPullRequests(ctx context.Context, arg ListPullRequestsPara
 }
 
 const listPullRevisions = `-- name: ListPullRevisions :many
-SELECT org_id, id, pull_request_id, seq, head, base, is_forced, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 ORDER BY seq
+SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, pushed_side, pushed_from, settle_attempts, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq > $3::int ORDER BY seq LIMIT $4::int
 `
 
 type ListPullRevisionsParams struct {
 	OrgID         uuid.UUID
 	PullRequestID uuid.UUID
+	After         int32
+	PageSize      int32
 }
 
-// The revisions of a pull request, oldest first.
+// A page of the revisions of a pull request, oldest first; a sequence number after the cursor is the last one of the page before.
 func (q *Queries) ListPullRevisions(ctx context.Context, arg ListPullRevisionsParams) ([]GitPullRevision, error) {
-	rows, err := q.db.Query(ctx, listPullRevisions, arg.OrgID, arg.PullRequestID)
+	rows, err := q.db.Query(ctx, listPullRevisions,
+		arg.OrgID,
+		arg.PullRequestID,
+		arg.After,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -311,11 +580,16 @@ func (q *Queries) ListPullRevisions(ctx context.Context, arg ListPullRevisionsPa
 		if err := rows.Scan(
 			&i.OrgID,
 			&i.ID,
+			&i.RepositoryID,
 			&i.PullRequestID,
 			&i.Seq,
 			&i.Head,
 			&i.Base,
 			&i.IsForced,
+			&i.IsPending,
+			&i.PushedSide,
+			&i.PushedFrom,
+			&i.SettleAttempts,
 			&i.ActorKind,
 			&i.Actor,
 			&i.CreatedAt,
@@ -330,67 +604,20 @@ func (q *Queries) ListPullRevisions(ctx context.Context, arg ListPullRevisionsPa
 	return items, nil
 }
 
-const lockLiveRepositoryPullsOnBranch = `-- name: LockLiveRepositoryPullsOnBranch :many
-SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests
-WHERE org_id = $1 AND repository_id = $2 AND state IN ('open', 'queued') AND (source_branch = $3 OR target_branch = $3)
-ORDER BY number
-FOR UPDATE
+const lockPullRepository = `-- name: LockPullRepository :exec
+SELECT pg_advisory_xact_lock(hashtextextended(CAST($1::uuid AS text) || '/' || CAST($2::uuid AS text), 0))
 `
 
-type LockLiveRepositoryPullsOnBranchParams struct {
+type LockPullRepositoryParams struct {
 	OrgID        uuid.UUID
 	RepositoryID uuid.UUID
-	Branch       string
 }
 
-// The pull requests of a repository that are open or queued and have the branch as their source or their target, locked: a push moves
-// their head or base, one change after another.
-func (q *Queries) LockLiveRepositoryPullsOnBranch(ctx context.Context, arg LockLiveRepositoryPullsOnBranchParams) ([]GitPullRequest, error) {
-	rows, err := q.db.Query(ctx, lockLiveRepositoryPullsOnBranch, arg.OrgID, arg.RepositoryID, arg.Branch)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []GitPullRequest{}
-	for rows.Next() {
-		var i GitPullRequest
-		if err := rows.Scan(
-			&i.OrgID,
-			&i.ID,
-			&i.RepositoryID,
-			&i.Number,
-			&i.State,
-			&i.IsDraft,
-			&i.Title,
-			&i.BodySealed,
-			&i.SourceBranch,
-			&i.TargetBranch,
-			&i.Head,
-			&i.Base,
-			&i.MergeBase,
-			&i.MergeCommit,
-			&i.MergeMethod,
-			&i.MergedBy,
-			&i.ClosedBy,
-			&i.AuthorActorKind,
-			&i.AuthorPrincipal,
-			&i.AuthorOnBehalfOf,
-			&i.RevertsNumber,
-			&i.RevisionCount,
-			&i.Version,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.MergedAt,
-			&i.ClosedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+// Orders the units that open a pull request on a repository and the units that record a push to it: whichever comes second waits for the
+// first, so a pull request opened while a branch moves ends at the tip the push left.
+func (q *Queries) LockPullRepository(ctx context.Context, arg LockPullRepositoryParams) error {
+	_, err := q.db.Exec(ctx, lockPullRepository, arg.OrgID, arg.RepositoryID)
+	return err
 }
 
 const lockPullRequest = `-- name: LockPullRequest :one
@@ -465,6 +692,28 @@ func (q *Queries) OpenPullBetween(ctx context.Context, arg OpenPullBetweenParams
 	return number, err
 }
 
+const setPullMergeBase = `-- name: SetPullMergeBase :exec
+UPDATE git.pull_requests SET merge_base = $1 WHERE org_id = $2 AND id = $3 AND revision_count = $4
+`
+
+type SetPullMergeBaseParams struct {
+	MergeBase     string
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	RevisionCount int32
+}
+
+// The merge base a job read, for the pull request still at that revision.
+func (q *Queries) SetPullMergeBase(ctx context.Context, arg SetPullMergeBaseParams) error {
+	_, err := q.db.Exec(ctx, setPullMergeBase,
+		arg.MergeBase,
+		arg.OrgID,
+		arg.ID,
+		arg.RevisionCount,
+	)
+	return err
+}
+
 const setPullRequestState = `-- name: SetPullRequestState :one
 UPDATE git.pull_requests SET state = $1, is_draft = $2, closed_by = $3, closed_at = $4, version = version + 1, updated_at = $5
 WHERE org_id = $6 AND id = $7 AND version = $8
@@ -526,6 +775,22 @@ func (q *Queries) SetPullRequestState(ctx context.Context, arg SetPullRequestSta
 		&i.ClosedAt,
 	)
 	return i, err
+}
+
+const settlePullRevision = `-- name: SettlePullRevision :exec
+UPDATE git.pull_revisions SET is_pending = false, is_forced = $1 WHERE org_id = $2 AND id = $3
+`
+
+type SettlePullRevisionParams struct {
+	IsForced bool
+	OrgID    uuid.UUID
+	ID       uuid.UUID
+}
+
+// The facts a job read of a revision: whether it rewrote history.
+func (q *Queries) SettlePullRevision(ctx context.Context, arg SettlePullRevisionParams) error {
+	_, err := q.db.Exec(ctx, settlePullRevision, arg.IsForced, arg.OrgID, arg.ID)
+	return err
 }
 
 const takePullNumber = `-- name: TakePullNumber :one

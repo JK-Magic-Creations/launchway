@@ -243,3 +243,29 @@ func (q *Queries) Save(ctx context.Context, arg SaveParams) error { return nil }
 		t.Errorf("the sealed value was collected as a text:\n%s", text)
 	}
 }
+
+// A package with more queries than a function of the table may list is written as parts joined together, and none of them lists more than
+// the bound; a package with fewer is one list.
+func TestAManyQueryTableIsWrittenAsPartsAndAFewAsOneList(t *testing.T) {
+	lines := make([]string, maxCallLines*2+1)
+	for i := range lines {
+		lines[i] = "\t\t{Name: \"q\"},\n"
+	}
+	var calls strings.Builder
+	parts := callParts("db", lines, &calls)
+	if got := strings.Count(parts, "func callsPart"); got != 3 {
+		t.Errorf("%d parts for %d queries, want 3", got, len(lines))
+	}
+	if !strings.Contains(calls.String(), "slices.Concat(callsPart1(), callsPart2(), callsPart3())") {
+		t.Errorf("the parts are not joined: %s", calls.String())
+	}
+	for _, part := range strings.Split(parts, "func callsPart")[1:] {
+		if n := strings.Count(part, "{Name:"); n > maxCallLines {
+			t.Errorf("a part lists %d queries, more than %d", n, maxCallLines)
+		}
+	}
+	var one strings.Builder
+	if parts := callParts("db", lines[:maxCallLines], &one); parts != "" || strings.Contains(one.String(), "slices") {
+		t.Errorf("a table of %d queries is not one list: %q %q", maxCallLines, parts, one.String())
+	}
+}

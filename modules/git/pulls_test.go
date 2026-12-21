@@ -1,11 +1,18 @@
 package git_test
 
 import (
+	"context"
 	"fmt"
+	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
@@ -66,6 +73,8 @@ func TestAPullRequestWithNothingToMergeOrAnOpenTwinIsRefused(t *testing.T) {
 		"same branch":  `{"title":"x","source_branch":"trunk","target_branch":"trunk"}`,
 		"bad branch":   `{"title":"x","source_branch":"a b","target_branch":"trunk"}`,
 		"missing body": `{"title":"x"}`,
+		"nul title":    `{"title":"a\u0000b","source_branch":"topic","target_branch":"trunk"}`,
+		"line break":   `{"title":"a\nb","source_branch":"topic","target_branch":"trunk"}`,
 	} {
 		if a := openPull(t, w, body); a.status != 422 && a.status != 400 {
 			t.Errorf("%s: %d %v", name, a.status, a.body)
@@ -77,7 +86,7 @@ func TestAPullRequestWithNothingToMergeOrAnOpenTwinIsRefused(t *testing.T) {
 	expect(t, "first", openPull(t, w, opening), 201)
 	expect(t, "a twin", openPull(t, w, opening), 409, "detail~", "#1")
 	fb.err = gitview.Missing("no such branch")
-	expect(t, "a branch that is not there", openPull(t, w, `{"title":"y","source_branch":"nope","target_branch":"trunk"}`), 404)
+	expect(t, "a branch that is not there", openPull(t, w, `{"title":"y","source_branch":"nope","target_branch":"trunk"}`), 422, "detail~", "source_branch")
 }
 
 func TestAListIsNewestFirstPagedAndNarrowedWithoutShowingDescriptions(t *testing.T) {
@@ -95,7 +104,7 @@ func TestAListIsNewestFirstPagedAndNarrowedWithoutShowingDescriptions(t *testing
 	if !ok {
 		t.Fatalf("an item: %+v", list[0])
 	}
-	if top["number"] != float64(3) || top["body"] != "" {
+	if _, hasBody := top["body"]; top["number"] != float64(3) || hasBody {
 		t.Errorf("newest first, no description: %+v", top)
 	}
 	second := w.call(t, "GET", "/repositories/payments/pulls?limit=2&cursor="+fmt.Sprint(first.body["next_cursor"]), "")
@@ -174,4 +183,144 @@ func TestPullRequestsOfOneOrganizationAreNotSeenByAnother(t *testing.T) {
 	if other := w.callIn(t, "nobody", "GET", "/repositories/payments/pulls/1"); other.status != 404 {
 		t.Errorf("another Organization: %d", other.status)
 	}
+}
+
+// Two opens at once between the same branches: one wins and the other is told, with a sentence, that one is open already. After the first is
+// closed another may be opened, and the first then cannot be reopened while the second is live (GIT-21).
+func TestOnlyOneLivePullRequestExistsBetweenTwoBranches(t *testing.T) {
+	w, _ := pullWorld(t)
+	const racers = 6
+	statuses := make(chan int, racers)
+	var wg sync.WaitGroup
+	for range racers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			statuses <- openPull(t, w, opening).status
+		}()
+	}
+	wg.Wait()
+	close(statuses)
+	won, refused := 0, 0
+	for s := range statuses {
+		switch s {
+		case 201:
+			won++
+		case 409:
+			refused++
+		default:
+			t.Errorf("an open answered %d", s)
+		}
+	}
+	if won != 1 || refused != racers-1 {
+		t.Fatalf("%d opens won and %d were refused, want 1 and %d", won, refused, racers-1)
+	}
+	first := w.call(t, "GET", "/repositories/payments/pulls/1", "")
+	closed := w.call(t, "POST", "/repositories/payments/pulls/1/close", "", "Idempotency-Key", key(), "If-Match", first.etag)
+	expect(t, "close the first", closed, 200, "state", "closed")
+	expect(t, "open another", openPull(t, w, opening), 201, "number", "2")
+	expect(t, "reopen the first", w.call(t, "POST", "/repositories/payments/pulls/1/reopen", "", "Idempotency-Key", key(), "If-Match", closed.etag), 409, "detail~", "already open")
+	expect(t, "the first stays closed", w.call(t, "GET", "/repositories/payments/pulls/1", ""), 200, "state", "closed")
+}
+
+// The people of the tests that need more than one: each is known by the text of its token. The agent acts for ann.
+var (
+	ann   = uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60")
+	bob   = uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61")
+	cy    = uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62")
+	robot = uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70")
+)
+
+type people struct{}
+
+func (people) Authenticate(_ context.Context, r *http.Request) (api.Principal, error) {
+	switch strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ") {
+	case "ann":
+		return api.Principal{ID: ann, Kind: entry.ActorPerson, Via: entry.ViaToken}, nil
+	case "bob":
+		return api.Principal{ID: bob, Kind: entry.ActorPerson, Via: entry.ViaToken}, nil
+	case "cy":
+		return api.Principal{ID: cy, Kind: entry.ActorPerson, Via: entry.ViaToken}, nil
+	case "robot":
+		return api.Principal{ID: robot, Kind: entry.ActorAgent, Via: entry.ViaToken, OnBehalfOf: ann}, nil
+	}
+	return api.Principal{}, api.ErrUnauthenticated
+}
+
+// as is a request by the person whose token text is given, for the version of the pull request that person reads first when it changes one.
+func (w *serverWorld) as(t *testing.T, who, method, path, body string) answer {
+	t.Helper()
+	headers := []string{"Authorization", "Bearer " + who, "Idempotency-Key", key()}
+	if method == "PATCH" || strings.HasSuffix(path, "/close") || strings.HasSuffix(path, "/reopen") {
+		read := w.call(t, "GET", path[:strings.Index(path, "/pulls/")+len("/pulls/")+1], "", "Authorization", "Bearer "+who)
+		headers = append(headers, "If-Match", read.etag)
+	}
+	return w.call(t, method, path, body, headers...)
+}
+
+// Who may edit, close and reopen a pull request: its author, a maintainer (cy), and an agent as the person it acts for; another developer
+// (bob) may not, and may still read it (GIT-21).
+func TestOnlyTheAuthorOrAMaintainerChangesAPullRequest(t *testing.T) {
+	fb := &fakeBrowser{compare: gitview.Compare{Base: tipTarget, Head: tipSource, MergeBase: tipTarget, Ahead: 2}}
+	maintainer := func(_ context.Context, u *work.Unit) (bool, error) { return u.Actor().Ref == cy, nil }
+	w := newServerWorldWith(t, git.WithMaintainerCheck(git.Module{}, fb, maintainer), func(c *api.Config) { c.Authenticator = people{} })
+	expect(t, "create", w.as(t, "ann", "POST", "/repositories", `{"name":"payments","default_branch":"trunk"}`), 201)
+	expect(t, "ann opens", w.as(t, "ann", "POST", "/repositories/payments/pulls", opening), 201, "number", "1")
+	const edit = `{"title":"A better title"}`
+	expect(t, "another developer edits", w.as(t, "bob", "PATCH", "/repositories/payments/pulls/1", edit), 403)
+	expect(t, "another developer closes", w.as(t, "bob", "POST", "/repositories/payments/pulls/1/close", ""), 403)
+	expect(t, "another developer reads", w.as(t, "bob", "GET", "/repositories/payments/pulls/1", ""), 200, "title", "Add the retry budget")
+	expect(t, "the agent edits what ann opened", w.as(t, "robot", "PATCH", "/repositories/payments/pulls/1", edit), 200, "title", "A better title")
+	expect(t, "a maintainer closes", w.as(t, "cy", "POST", "/repositories/payments/pulls/1/close", ""), 200, "state", "closed")
+	expect(t, "another developer reopens", w.as(t, "bob", "POST", "/repositories/payments/pulls/1/reopen", ""), 403)
+	expect(t, "the author reopens", w.as(t, "ann", "POST", "/repositories/payments/pulls/1/reopen", ""), 200, "state", "open")
+	// What an agent opened is its person's: the person may change it, another developer may not.
+	expect(t, "the agent opens", w.as(t, "robot", "POST", "/repositories/payments/pulls", `{"title":"By agent","source_branch":"other","target_branch":"trunk"}`), 201, "number", "2")
+	expect(t, "ann edits the agent's", w.as(t, "ann", "PATCH", "/repositories/payments/pulls/2", edit), 200)
+	expect(t, "bob edits the agent's", w.as(t, "bob", "PATCH", "/repositories/payments/pulls/2", edit), 403)
+}
+
+// An owners file with a line that is not valid makes the owners answer incomplete (such a line owns nothing, which must never be read as
+// "no owner is needed"); a source branch that is gone gives an answer that says so, not a bare "not found".
+func TestAnOwnersFileWithABadLineIsIncompleteAndAGoneSourceIsSaid(t *testing.T) {
+	w, fb := pullWorld(t)
+	fb.compare.Files = []gitview.FileChange{{Path: "a.go", Status: "M", Additions: 1}}
+	expect(t, "open", openPull(t, w, opening), 201)
+	fb.blob = gitview.Blob{Kind: "file", Encoding: "utf8", Content: "a.go @group:platform\n"}
+	files := w.call(t, "GET", "/repositories/payments/pulls/1/files", "")
+	expect(t, "a good owners file", files, 200)
+	if o := objectOf(files.body["owners"]); !flag(o["complete"]) {
+		t.Errorf("a good owners file: %v", o)
+	}
+	fb.blob = gitview.Blob{Kind: "file", Encoding: "utf8", Content: "a.go @group:platform\n/ @group:all\n"}
+	files = w.call(t, "GET", "/repositories/payments/pulls/1/files", "")
+	o := objectOf(files.body["owners"])
+	if flag(o["complete"]) || fmt.Sprint(o["reason"]) == "" || len(listOf(o["problems"])) == 0 {
+		t.Errorf("a bad line: %v", o)
+	}
+	fb.err = gitview.Missing("there is no branch, tag or commit")
+	expect(t, "files of a gone source", w.call(t, "GET", "/repositories/payments/pulls/1/files", ""), 404, "detail~", "source branch topic")
+	expect(t, "diff of a gone source", w.call(t, "GET", "/repositories/payments/pulls/1/diff?path=a.go", ""), 404, "detail~", "source branch topic")
+}
+
+// listOf is a list of an answer, nil when the field is not one.
+func listOf(v any) []any {
+	if l, ok := v.([]any); ok {
+		return l
+	}
+	return nil
+}
+
+// objectOf is an object of an answer, nil when the field is not one.
+func objectOf(v any) map[string]any {
+	if o, ok := v.(map[string]any); ok {
+		return o
+	}
+	return nil
+}
+
+// flag is a field of an answer that is true.
+func flag(v any) bool {
+	b, ok := v.(bool)
+	return ok && b
 }

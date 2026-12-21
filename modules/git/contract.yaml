@@ -1749,7 +1749,6 @@ paths:
                   - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
                     number: 7
                     title: Add the retry budget
-                    body: ""
                     state: open
                     draft: false
                     source_branch: retry-budget
@@ -1890,7 +1889,7 @@ paths:
       x-launchway-concurrency: etag
       x-launchway-safety: change
       x-launchway-records: [git.pull_edited, git.pull_ready, git.pull_drafted]
-      x-launchway-error-codes: [conflict, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
+      x-launchway-error-codes: [conflict, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found, forbidden]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -1958,7 +1957,7 @@ paths:
       x-launchway-concurrency: etag
       x-launchway-safety: change
       x-launchway-records: [git.pull_closed]
-      x-launchway-error-codes: [conflict, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
+      x-launchway-error-codes: [conflict, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found, forbidden]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -2025,7 +2024,7 @@ paths:
       x-launchway-concurrency: etag
       x-launchway-safety: change
       x-launchway-records: [git.pull_reopened]
-      x-launchway-error-codes: [conflict, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
+      x-launchway-error-codes: [conflict, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found, forbidden]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -2081,7 +2080,7 @@ paths:
     get:
       operationId: gitListPullRevisions
       summary: List the revisions of a pull request
-      description: "The revisions of a pull request, oldest first: the head and base commits at each push, with whether the push was forced. A force push adds a revision and removes none."
+      description: "A page of the revisions of a pull request, oldest first: the head and base commits at each push, with whether the push was forced. A force push adds a revision and removes none. Whether a push rewrote history is read after the push, so a revision is pending until then and its forced mark means nothing yet."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2091,11 +2090,32 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: read
-      x-launchway-error-codes: [not_found]
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [seq]
+        default-sort: seq
+        default-limit: 100
+        max-limit: 100
       parameters:
         - $ref: "#/components/parameters/Organization"
         - $ref: "#/components/parameters/GitRepositoryName"
         - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most revisions a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list.
+          schema:
+            type: string
+            enum: [seq]
       responses:
         "200":
           description: The revisions.
@@ -2109,9 +2129,12 @@ paths:
                     head: 0123456789abcdef0123456789abcdef01234567
                     base: 89abcdef0123456789abcdef0123456789abcdef
                     forced: false
+                    pending: false
                     actor_kind: person
                     actor: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
                     created_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
   /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/files:
@@ -2390,8 +2413,97 @@ components:
           maxLength: 256
         body:
           type: string
-          description: The description, empty in a list.
+          description: The description.
           maxLength: 262144
+        state:
+          description: Where the pull request is in its life.
+          type: string
+          enum: [open, queued, merged, closed]
+        draft:
+          description: Whether it is a draft.
+          type: boolean
+        source_branch:
+          description: The branch with the changes.
+          type: string
+          maxLength: 255
+        target_branch:
+          description: The branch the changes are proposed for.
+          type: string
+          maxLength: 255
+        head:
+          type: string
+          description: The commit at the tip of the source branch, at its latest revision.
+          maxLength: 64
+        base:
+          type: string
+          description: The commit at the tip of the target branch, at its latest revision.
+          maxLength: 64
+        merge_base:
+          description: The commit the two branches have in common.
+          type: string
+          maxLength: 64
+        merge_commit:
+          description: The commit a merge made, empty until merged.
+          type: string
+          maxLength: 64
+        merge_method:
+          description: How it was merged.
+          type: string
+          maxLength: 16
+        author:
+          type: string
+          format: uuid
+          description: The id of the principal that opened it.
+          maxLength: 36
+        author_kind:
+          type: string
+          description: The kind of principal that opened it; agent marks a pull request an agent wrote.
+          maxLength: 32
+        on_behalf_of:
+          type: string
+          format: uuid
+          description: For an agent, the id of the person it acts for.
+          maxLength: 36
+        reverts:
+          type: integer
+          description: The number of the pull request this one reverts.
+        revisions:
+          description: How many revisions it has.
+          type: integer
+        created_at:
+          description: When it was opened.
+          type: string
+          format: date-time
+        updated_at:
+          description: When it last changed.
+          type: string
+          format: date-time
+        merged_at:
+          description: When it was merged.
+          type: string
+          format: date-time
+        closed_at:
+          description: When it was closed.
+          type: string
+          format: date-time
+    GitPullSummary:
+      type: object
+      description: "A pull request as a list shows it: the description is left out."
+      additionalProperties: false
+      required: [id, number, title, state, draft, source_branch, target_branch, head, base, merge_base, author, author_kind, revisions, created_at, updated_at]
+      properties:
+        id:
+          description: The id.
+          type: string
+          format: uuid
+          maxLength: 36
+        number:
+          type: integer
+          description: Its number in the repository.
+        title:
+          description: The title.
+          type: string
+          maxLength: 256
         state:
           description: Where the pull request is in its life.
           type: string
@@ -2474,7 +2586,7 @@ components:
           type: array
           maxItems: 100
           items:
-            $ref: "#/components/schemas/GitPull"
+            $ref: "#/components/schemas/GitPullSummary"
         next_cursor:
           description: The cursor of the next page, absent on the last.
           type: string
@@ -2483,7 +2595,7 @@ components:
       type: object
       description: The head and base of a pull request at one push.
       additionalProperties: false
-      required: [seq, head, base, forced, actor_kind, actor, created_at]
+      required: [seq, head, base, forced, pending, actor_kind, actor, created_at]
       properties:
         seq:
           description: The number of the revision, from 1.
@@ -2498,7 +2610,10 @@ components:
           maxLength: 64
         forced:
           type: boolean
-          description: The new head did not contain the old one.
+          description: The new head did not contain the old one. Meaningless while the revision is pending.
+        pending:
+          type: boolean
+          description: The push is recorded but whether it rewrote history is not read yet.
         actor_kind:
           description: The kind of principal that pushed.
           type: string
@@ -2521,9 +2636,12 @@ components:
         items:
           description: The items of the page.
           type: array
-          maxItems: 1000
+          maxItems: 100
           items:
             $ref: "#/components/schemas/GitPullRevision"
+        next_cursor:
+          description: The cursor of the next page, absent on the last.
+          type: string
     GitPullFile:
       type: object
       description: A file a pull request changes, with the owners of its path.

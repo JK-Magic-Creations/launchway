@@ -147,6 +147,9 @@ type Hosting struct {
 	browse Browser
 	// sealer seals the descriptions of pull requests; nil for a Hosting made with New alone.
 	sealer sealerOf
+	// maintainer says whether the actor of a unit holds the permission of a maintainer of repositories (git.admin); nil means nobody does,
+	// so a question that cannot be asked is answered no.
+	maintainer func(ctx context.Context, u *work.Unit) (bool, error)
 }
 
 // New makes the module's work with the Config, the defaults filling what it leaves at zero, and refuses a Config whose limits are

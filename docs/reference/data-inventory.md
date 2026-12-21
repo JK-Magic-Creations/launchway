@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-118 tables and 1123 columns.
+118 tables and 1128 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 13 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 1081 |
+| operational | 1086 |
 | public | 6 |
 
 ## Tables
@@ -319,11 +319,16 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.pull_requests` | `closed_at` | operational | clear | - | - | - |
 | `git.pull_revisions` | `org_id` | operational | clear | - | - | - |
 | `git.pull_revisions` | `id` | operational | clear | - | - | - |
+| `git.pull_revisions` | `repository_id` | operational | clear | - | - | - |
 | `git.pull_revisions` | `pull_request_id` | operational | clear | - | - | - |
 | `git.pull_revisions` | `seq` | operational | clear | - | - | - |
 | `git.pull_revisions` | `head` | operational | clear | - | - | - |
 | `git.pull_revisions` | `base` | operational | clear | - | - | - |
-| `git.pull_revisions` | `is_forced` | operational | clear | - | - | the new head did not contain the old one |
+| `git.pull_revisions` | `is_forced` | operational | clear | - | - | the new head did not contain the old one, only true once it was read and never guessed |
+| `git.pull_revisions` | `is_pending` | operational | clear | - | - | the push is recorded, whether it rewrote history and the merge base are not yet read from the repository, a job does that |
+| `git.pull_revisions` | `pushed_side` | operational | clear | - | - | which branch of the pull request the push moved, source or target, while the facts are pending |
+| `git.pull_revisions` | `pushed_from` | operational | clear | - | - | the commit the moved branch was at before the push, kept for the job that reads the facts |
+| `git.pull_revisions` | `settle_attempts` | operational | clear | - | - | how many times the job tried to read the facts and could not |
 | `git.pull_revisions` | `actor_kind` | operational | clear | - | - | - |
 | `git.pull_revisions` | `actor` | operational | clear | - | - | the id of the principal that pushed, never a name |
 | `git.pull_revisions` | `created_at` | operational | clear | - | - | - |

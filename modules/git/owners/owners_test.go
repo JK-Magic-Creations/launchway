@@ -80,7 +80,7 @@ func TestAFileOverTheLimitAndAnEmptyFileAreJudgedWhole(t *testing.T) {
 }
 
 func TestPatternsAreRefusedWhenTheyCannotBeHeld(t *testing.T) {
-	for _, p := range []string{"", "a b", "a{b}", "a***", "src/..", ".."} {
+	for _, p := range []string{"", "/", "a b", "a{b}", "a***", "src/..", ".."} {
 		if validPattern(p) == "" {
 			t.Errorf("%q was taken", p)
 		}

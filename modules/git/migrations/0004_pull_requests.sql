@@ -67,16 +67,23 @@ CREATE INDEX pull_requests_org_id_repository_id_state_number_idx ON git.pull_req
 -- A push finds the open pull requests that name its branch as source or as target.
 CREATE INDEX pull_requests_org_id_repository_id_source_idx ON git.pull_requests (org_id, repository_id, source_branch) WHERE state IN ('open', 'queued');
 CREATE INDEX pull_requests_org_id_repository_id_target_idx ON git.pull_requests (org_id, repository_id, target_branch) WHERE state IN ('open', 'queued');
+-- One live pull request between two branches of a repository (GIT-21): a second open, or the reopening of an older one, is refused by the table.
+CREATE UNIQUE INDEX pull_requests_live_between_key ON git.pull_requests (org_id, repository_id, source_branch, target_branch) WHERE state IN ('open', 'queued');
 
 -- The head and base at each update of a pull request: a force push adds one and erases none (GIT-28).
 CREATE TABLE git.pull_revisions (
     org_id uuid NOT NULL,
     id uuid NOT NULL,
+    repository_id uuid NOT NULL,
     pull_request_id uuid NOT NULL,
     seq integer NOT NULL,
     head text NOT NULL,
     base text NOT NULL,
     is_forced boolean NOT NULL DEFAULT false,
+    is_pending boolean NOT NULL DEFAULT false,
+    pushed_side text NOT NULL DEFAULT '',
+    pushed_from text NOT NULL DEFAULT '',
+    settle_attempts integer NOT NULL DEFAULT 0,
     actor_kind text NOT NULL,
     actor uuid NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -85,9 +92,15 @@ CREATE TABLE git.pull_revisions (
     CONSTRAINT pull_revisions_pull_request_fkey FOREIGN KEY (org_id, pull_request_id) REFERENCES git.pull_requests (org_id, id)
         ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT pull_revisions_seq_check CHECK (seq >= 1),
+    CONSTRAINT pull_revisions_pushed_side_check CHECK (pushed_side IN ('', 'source', 'target')),
+    CONSTRAINT pull_revisions_pending_check CHECK (NOT is_pending OR (pushed_side <> '' AND NOT is_forced)),
+    CONSTRAINT pull_revisions_attempts_check CHECK (settle_attempts >= 0),
     CONSTRAINT pull_revisions_commits_check CHECK (length(head) BETWEEN 40 AND 64 AND length(base) BETWEEN 40 AND 64),
     CONSTRAINT pull_revisions_actor_kind_check CHECK (actor_kind IN ('person', 'service', 'station', 'agent', 'operator', 'vendor', 'role', 'deploy_key', 'item'))
 );
+
+-- A push records the revision cheaply and the job that settles it finds what is still waiting for it, a repository at a time.
+CREATE INDEX pull_revisions_pending_idx ON git.pull_revisions (org_id, repository_id, created_at, id) WHERE is_pending;
 
 SELECT kernel.wall('git.pull_counters');
 SELECT kernel.wall('git.pull_requests');
@@ -131,11 +144,16 @@ COMMENT ON COLUMN git.pull_requests.closed_at IS 'class=operational';
 COMMENT ON TABLE git.pull_revisions IS 'class=operational; about=the head and base of a pull request at each push, kept when a branch is force pushed';
 COMMENT ON COLUMN git.pull_revisions.org_id IS 'class=operational';
 COMMENT ON COLUMN git.pull_revisions.id IS 'class=operational';
+COMMENT ON COLUMN git.pull_revisions.repository_id IS 'class=operational';
 COMMENT ON COLUMN git.pull_revisions.pull_request_id IS 'class=operational';
 COMMENT ON COLUMN git.pull_revisions.seq IS 'class=operational';
 COMMENT ON COLUMN git.pull_revisions.head IS 'class=operational';
 COMMENT ON COLUMN git.pull_revisions.base IS 'class=operational';
-COMMENT ON COLUMN git.pull_revisions.is_forced IS 'class=operational; note=the new head did not contain the old one';
+COMMENT ON COLUMN git.pull_revisions.is_forced IS 'class=operational; note=the new head did not contain the old one, only true once it was read and never guessed';
+COMMENT ON COLUMN git.pull_revisions.is_pending IS 'class=operational; note=the push is recorded, whether it rewrote history and the merge base are not yet read from the repository, a job does that';
+COMMENT ON COLUMN git.pull_revisions.pushed_side IS 'class=operational; note=which branch of the pull request the push moved, source or target, while the facts are pending';
+COMMENT ON COLUMN git.pull_revisions.pushed_from IS 'class=operational; note=the commit the moved branch was at before the push, kept for the job that reads the facts';
+COMMENT ON COLUMN git.pull_revisions.settle_attempts IS 'class=operational; note=how many times the job tried to read the facts and could not';
 COMMENT ON COLUMN git.pull_revisions.actor_kind IS 'class=operational';
 COMMENT ON COLUMN git.pull_revisions.actor IS 'class=operational; note=the id of the principal that pushed, never a name';
 COMMENT ON COLUMN git.pull_revisions.created_at IS 'class=operational';

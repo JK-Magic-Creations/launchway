@@ -26,6 +26,9 @@ func TestOpeningNeedsWhatAPersonMustSay(t *testing.T) {
 		"bad assign":  {Title: "x", SourceBranch: "a", TargetBranch: "b", Assignees: []string{strings.Repeat("a", 65)}},
 		"bad request": {Title: "x", SourceBranch: "a", TargetBranch: "b", Reviewers: []string{"\x00"}},
 		"bad group":   {Title: "x", SourceBranch: "a", TargetBranch: "b", ReviewerGroups: []string{"a\nb"}},
+		"nul title":   {Title: "a\x00b", SourceBranch: "a", TargetBranch: "b"},
+		"line break":  {Title: "a\nb", SourceBranch: "a", TargetBranch: "b"},
+		"bad utf8":    {Title: "a\xffb", SourceBranch: "a", TargetBranch: "b"},
 	} {
 		if err := n.Validate(); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: %v", name, err)

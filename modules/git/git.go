@@ -145,6 +145,7 @@ func (m Module) Manifest() module.Manifest {
 				Explain: "Brings one repository on disk to what its record says: makes it for a new repository, removes it for a purged one."},
 			{Kind: KindReconcile, Long: true,
 				Explain: "Compares one Organization's repository records with its disk, a page at a time: queues the making of a repository that is missing, reports directories with no record, removes nothing."},
+			{Kind: KindPullSettle, Explain: "Reads, for the revisions that pushes gave the pull requests of a repository, whether each push rewrote history and the merge base, a page at a time; a revision it cannot read yet stays pending and is tried again."},
 			{Kind: KindMirrorRetry, Explain: "Queues the push of a mirror whose backoff after a failed push is over."},
 			{Kind: KindMirrorResync, Explain: "Pushes a mirror again when its interval is over, and queues the next one."},
 			{Kind: KindMirrorLost, Explain: "Fails the push of a mirror whose item the queue lost, so it is tried again after the backoff."},
@@ -182,6 +183,9 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		h.sealer = s
 	}
 	h.stations = kit.Stations()
+	if h.maintainer == nil {
+		h.maintainer = func(ctx context.Context, u *work.Unit) (bool, error) { return kit.Authorize(ctx, u, PermissionAdmin) }
+	}
 	if kj := kit.Jobs(); kj != nil && h.jobs == nil {
 		h.jobs, h.log = kj, kit.Logger()
 	}
@@ -190,6 +194,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 	}
 	r := kit.API()
 	return errors.Join(
+		kit.Job(KindPullSettle, h.settlePulls, jobs.KindOptions{}),
 		kit.Job(KindMirrorRetry, h.retryMirror, jobs.KindOptions{}),
 		kit.Job(KindMirrorLost, h.lostMirror, jobs.KindOptions{}),
 		kit.Job(KindMirrorResync, h.resyncMirror, jobs.KindOptions{}),
@@ -289,6 +294,14 @@ func (p participant) eraseRows(ctx context.Context, e *work.Erasure) (done bool,
 		aliases, aerr := q.EraseAliases(ctx, gitdb.EraseAliasesParams{OrgID: e.Organization(), Batch: p.batch})
 		if aerr != nil {
 			return aerr
+		}
+		// The pull requests go first, a batch of revisions and a batch of pull requests at a time, so that no repository takes thousands of rows
+		// with it in one statement.
+		if revs, verr := q.ErasePullRevisions(ctx, gitdb.ErasePullRevisionsParams{OrgID: e.Organization(), Batch: p.batch}); verr != nil || revs == int64(p.batch) {
+			return verr
+		}
+		if prs, perr := q.ErasePullRequests(ctx, gitdb.ErasePullRequestsParams{OrgID: e.Organization(), Batch: p.batch}); perr != nil || prs == int64(p.batch) {
+			return perr
 		}
 		repos, rerr := q.EraseRepositories(ctx, gitdb.EraseRepositoriesParams{OrgID: e.Organization(), Batch: p.batch})
 		if rerr != nil || repos == int64(p.batch) {
