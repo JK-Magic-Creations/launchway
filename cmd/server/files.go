@@ -207,9 +207,17 @@ func checkNeededFiles(files []neededFile) error {
 	return errors.Join(errs...)
 }
 
-// filesReadyCheck is the readiness check of the same paths.
+// filesReadyCheck is the readiness check of the same paths. A path the program makes at its first start is made by the time the server is
+// ready (the storage is open), so readiness checks it as the strict directory it is: a root that vanishes is not ready.
 func filesReadyCheck(files []neededFile) api.ReadyCheck {
-	return api.ReadyCheck{Name: "files", Check: func(context.Context) error { return checkNeededFiles(files) }}
+	strict := make([]neededFile, len(files))
+	for i, f := range files {
+		if f.use == useRootMade {
+			f.use = useRoot
+		}
+		strict[i] = f
+	}
+	return api.ReadyCheck{Name: "files", Check: func(context.Context) error { return checkNeededFiles(strict) }}
 }
 
 // gitListenReadyCheck is the readiness check that the Git transport's listener accepts a connection, made to the loopback address of its

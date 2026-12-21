@@ -136,7 +136,7 @@ func rootOf(path string) neededFile {
 	return neededFile{"the Git storage root (-git-root)", path, useRootMade}
 }
 
-func TestAMissingGitRootInAWritableDirectoryIsAcceptedAndNothingIsMadeByTheCheck(t *testing.T) {
+func TestAMissingGitRootInAWritableDirectoryIsAcceptedAtTheStartButNotByReadinessAndNothingIsMadeByTheCheck(t *testing.T) {
 	notRoot(t)
 	root := filepath.Join(t.TempDir(), "root")
 	// The paths of a Git role as the start builds them (the root of a fresh volume is not there yet); the other paths are left out.
@@ -154,8 +154,8 @@ func TestAMissingGitRootInAWritableDirectoryIsAcceptedAndNothingIsMadeByTheCheck
 	if err := checkNeededFiles(files); err != nil {
 		t.Fatalf("a missing root below a writable directory: %v", err)
 	}
-	if err := filesReadyCheck(files).Check(context.Background()); err != nil {
-		t.Fatalf("readiness of the same: %v", err)
+	if filesReadyCheck(files).Check(context.Background()) == nil {
+		t.Fatal("readiness passed with no root: it must be as strict as any other path")
 	}
 	if _, err := os.Lstat(root); err == nil {
 		t.Fatal("the check made the root")
