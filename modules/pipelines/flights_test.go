@@ -37,6 +37,7 @@ var fixedNow = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 // the module's own code, and the plan work they queue is claimed by a Station of the pool the pipelines name.
 type flightWorld struct {
 	cell    *wall.Cell
+	appURL  string
 	erasure *watched
 	a, b    tenancy.Scope
 	rec     *recordtest.MemoryRecorder
@@ -65,7 +66,7 @@ func newFlightWorld(t *testing.T) *flightWorld {
 		participants = append(participants, p)
 	}
 	man := pipelines.Module{}.Manifest()
-	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: participants, Settings: started.Set},
+	cell, appURL := wall.NewCellWith(t, wall.Pool{Participants: participants, Settings: started.Set},
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	a, b := wall.NewOrganization(t, cell, "flights-a"), wall.NewOrganization(t, cell, "flights-b")
 	crypttest.Provision(t, keys, a)
@@ -80,7 +81,7 @@ func newFlightWorld(t *testing.T) *flightWorld {
 	repos, queued, auth := &fakeRepos{names: map[uuid.UUID]string{}, branch: map[uuid.UUID]string{}}, &recordedJobs{}, &fakeAuth{denied: map[string]bool{}}
 	records := pipelines.New(started.Set.Settings(pipelines.Name)).WithLookups(repos).WithAuthorizer(auth)
 	return &flightWorld{
-		cell: cell, erasure: erasure, a: a, b: b, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units()).WithJobs(queued), fix: fix, pool: pool, station: st, repos: repos, auth: auth, queued: queued,
+		cell: cell, appURL: appURL, erasure: erasure, a: a, b: b, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units()).WithJobs(queued), fix: fix, pool: pool, station: st, repos: repos, auth: auth, queued: queued,
 		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell), Clock: clk}, clk: clk,
 	}
 }

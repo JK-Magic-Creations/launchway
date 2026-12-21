@@ -7,27 +7,28 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
 )
 
-// JobReleaseBytes is the job that lets go of a batch of stored objects (logs and artifacts) of a pipeline that was removed for good: the
-// removal records how many it left to jobs, and each job carries its own batch, because the rows that named the objects go with the pipeline.
-const JobReleaseBytes = "pipelines.release_bytes"
+// JobPurge is the job that removes a pipeline that is being purged, a page of its attempts at a time: it lets go of the stored logs and
+// artifacts of the page, removes the rows of the page, and queues itself again until nothing is left, when it removes the pipeline and
+// records the removal. The purge itself only marks the pipeline and queues the first job, so no unit of work grows with the pipeline.
+const JobPurge = "pipelines.purge_pipeline"
 
-// releaseBatch is how many stored objects one step of a removal lets go of: the first batch in the removal's own transaction, each later one
-// in a job of its own.
-const releaseBatch = 500
+// purgePage is how many attempts one unit of a purge lets go of and removes (each with at most the limit of artifacts), and how many
+// skipped pushes it removes.
+const purgePage = 200
 
-// heldObject is a stored object an attempt held, and the attempt (the record the blob part knows it by).
-type heldObject struct {
-	Object uuid.UUID `json:"object"`
-	Holder uuid.UUID `json:"holder"`
-}
-
-// releaseJob is the payload of JobReleaseBytes.
-type releaseJob struct {
-	Objects []heldObject `json:"objects"`
+// purgeJob is the payload of JobPurge: the pipeline, its name for the entry of the removal, and what the earlier units did. The rows that
+// are left are the rest of the work, so a unit that is run again goes on from where the last committed one ended.
+type purgeJob struct {
+	Pipeline uuid.UUID `json:"pipeline"`
+	Name     string    `json:"name"`
+	Objects  int       `json:"objects"`
+	Pages    int       `json:"pages"`
 }
 
 // WithBytes gives the work on pipelines the module's way to the bytes of the steps and its queue of jobs, which a removal for good needs:
@@ -37,62 +38,132 @@ func (r *Records) WithBytes(b byteStore, q jobEnqueuer) *Records {
 	return r
 }
 
-// releaseBytesOf lets go of every stored object the pipeline's attempts hold, so the blob part collects them and they stop counting against
-// the Organization: the first batch here, in the transaction of the removal, every later batch in a job of its own that the removal queues.
-// It answers how many objects there were and how many jobs it queued. Without a store of bytes there is nothing held.
-func (r *Records) releaseBytesOf(ctx context.Context, u *work.Unit, pipeline uuid.UUID) (objects, queued int, err error) {
-	if r.blobs == nil {
-		return 0, 0, nil
+func (r *Records) purgeBound() int32 {
+	if r.releaseBatch > 0 {
+		return clampInt32(int64(r.releaseBatch))
 	}
-	bound := r.releaseBatch
-	if bound <= 0 {
-		bound = releaseBatch
-	}
-	q, after := pipelinesdb.New(u.Tx()), uuid.Nil
-	for {
-		rows, qerr := q.ObjectsOfPipeline(ctx, pipelinesdb.ObjectsOfPipelineParams{OrgID: u.Organization(), PipelineID: pipeline, After: after, PageSize: clampInt32(int64(bound))})
-		if qerr != nil {
-			return objects, queued, qerr
-		}
-		held := make([]heldObject, 0, len(rows))
-		for _, row := range rows {
-			held = append(held, heldObject{Object: row.ObjectID, Holder: row.HolderID})
-		}
-		if len(held) == 0 {
-			return objects, queued, nil
-		}
-		after = held[len(held)-1].Object
-		if objects == 0 {
-			err = r.letGo(ctx, u, held)
-		} else {
-			queued++
-			_, err = r.queue.EnqueueFor(ctx, u, JobReleaseBytes, releaseJob{Objects: held})
-		}
-		objects += len(held)
-		if err != nil {
-			return objects, queued, err
-		}
-	}
+	return purgePage
 }
 
-// letGo lets go of a batch of stored objects, each as the attempt that held it. One that is let go of already is not an error.
-func (r *Records) letGo(ctx context.Context, u *work.Unit, held []heldObject) error {
-	for _, h := range held {
-		if err := r.blobs.Release(ctx, u, h.Object, h.Holder); err != nil {
-			return err
-		}
+// startPurge is the whole of what a purge does in its own unit: it marks the pipeline as being purged, which takes it out of the trash,
+// frees its place and its grants and ends every read of it, and queues the job that removes what it holds. Without a queue of jobs (a
+// server that gives none) there are no bytes to let go of and the pipeline is removed at once.
+func (r *Records) startPurge(ctx context.Context, u *work.Unit, id uuid.UUID, name string) error {
+	q, org := pipelinesdb.New(u.Tx()), u.Organization()
+	if _, err := q.BeginPurge(ctx, pipelinesdb.BeginPurgeParams{OrgID: org, ID: id}); err != nil {
+		return err
 	}
-	return nil
+	if _, err := q.ReleaseSlot(ctx, org); err != nil {
+		return err
+	}
+	if err := removeGrantsOf(ctx, u, GrantToPipeline, id); err != nil {
+		return err
+	}
+	if err := u.Record(ctx, entry.Entry{Kind: KindPurgeStarted, Target: target(id), Facts: map[string]any{"name": name}}); err != nil {
+		return err
+	}
+	if r.queue == nil {
+		return r.finishPurge(ctx, u, purgeJob{Pipeline: id, Name: name})
+	}
+	_, err := r.queue.EnqueueFor(ctx, u, JobPurge, purgeJob{Pipeline: id, Name: name})
+	return err
 }
 
-// ReleaseBytes is the job of JobReleaseBytes: it lets go of the batch of stored objects it carries.
-func (r *Records) ReleaseBytes(ctx context.Context, u *work.Unit, raw []byte) error {
-	var in releaseJob
-	if err := json.Unmarshal(raw, &in); err != nil {
-		return fmt.Errorf("the payload of a release of bytes: %w", err)
+// finishPurge removes the pipeline, which has nothing left, and records the removal.
+func (*Records) finishPurge(ctx context.Context, u *work.Unit, job purgeJob) error {
+	if _, err := pipelinesdb.New(u.Tx()).PurgePipeline(ctx, pipelinesdb.PurgePipelineParams{OrgID: u.Organization(), ID: job.Pipeline}); err != nil {
+		return err
 	}
-	if r.blobs == nil {
+	return u.Record(ctx, entry.Entry{Kind: KindPurged, Target: target(job.Pipeline), Facts: map[string]any{
+		"name": job.Name, "objects": int64(job.Objects), "pages": int64(job.Pages)}})
+}
+
+// PurgeJob is the job of JobPurge: one bounded page of the removal of a pipeline that is being purged. It works on the Flight with the lowest
+// number: it lets go of the logs and artifacts of a page of its attempts, each as the attempt that holds it (an object let go of already
+// is no error), removes those attempts, and removes the Flight with the last of them; with no Flight left it removes a page of the
+// skipped pushes, and the pipeline with the last of those. It queues itself again unless it removed the pipeline. A pipeline that is gone
+// is the work done, so a job that is delivered again does nothing.
+func (r *Records) PurgeJob(ctx context.Context, u *work.Unit, raw []byte) error {
+	var job purgeJob
+	if err := json.Unmarshal(raw, &job); err != nil {
+		return fmt.Errorf("the payload of a purge: %w", err)
+	}
+	q, org, bound := pipelinesdb.New(u.Tx()), u.Organization(), r.purgeBound()
+	if _, err := q.LockPipeline(ctx, pipelinesdb.LockPipelineParams{OrgID: org, ID: job.Pipeline, State: "purging"}); tenancy.IsNoRows(err) {
 		return nil
+	} else if err != nil {
+		return err
 	}
-	return r.letGo(ctx, u, in.Objects)
+	done, rows, released, err := r.purgePageOf(ctx, u, q, job.Pipeline, bound)
+	if err != nil {
+		return err
+	}
+	job.Objects += released
+	job.Pages++
+	if done {
+		return r.finishPurge(ctx, u, job)
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindPurgePage, Target: target(job.Pipeline), Facts: map[string]any{"rows": rows, "objects": int64(released)}}); err != nil {
+		return err
+	}
+	_, err = r.queue.EnqueueFor(ctx, u, JobPurge, job)
+	return err
+}
+
+// purgePageOf does one page of the work: whether nothing is left of the pipeline after it, how many rows it removed and how many objects it
+// let go of.
+func (r *Records) purgePageOf(ctx context.Context, u *work.Unit, q *pipelinesdb.Queries, pipeline uuid.UUID, bound int32) (done bool, rows int64, released int, err error) {
+	org := u.Organization()
+	flight, err := q.LowestFlightOfPipeline(ctx, pipelinesdb.LowestFlightOfPipelineParams{OrgID: org, PipelineID: pipeline})
+	if tenancy.IsNoRows(err) {
+		skips, perr := q.PushSkipsPage(ctx, pipelinesdb.PushSkipsPageParams{OrgID: org, PipelineID: pipeline, PageSize: bound})
+		if perr != nil || len(skips) == 0 {
+			return perr == nil, 0, 0, perr
+		}
+		n, perr := q.DeletePushSkipsByID(ctx, pipelinesdb.DeletePushSkipsByIDParams{OrgID: org, Ids: skips})
+		return len(skips) < int(bound), n, 0, perr
+	}
+	if err != nil {
+		return false, 0, 0, err
+	}
+	attempts, err := q.AttemptsOfFlightPage(ctx, pipelinesdb.AttemptsOfFlightPageParams{OrgID: org, FlightID: flight, PageSize: bound})
+	if err != nil {
+		return false, 0, 0, err
+	}
+	ids := make([]uuid.UUID, 0, len(attempts))
+	for _, a := range attempts {
+		ids = append(ids, a.ID)
+		if a.LogObjectID != nil && r.blobs != nil {
+			if err = r.blobs.Release(ctx, u, *a.LogObjectID, a.ID); err != nil {
+				return false, 0, released, err
+			}
+			released++
+		}
+	}
+	rows = int64(len(ids))
+	if len(ids) > 0 {
+		arts, aerr := q.ArtifactObjectsOfAttempts(ctx, pipelinesdb.ArtifactObjectsOfAttemptsParams{OrgID: org, AttemptIds: ids})
+		if aerr != nil {
+			return false, 0, released, aerr
+		}
+		for _, x := range arts {
+			if r.blobs == nil {
+				break
+			}
+			if err = r.blobs.Release(ctx, u, x.ObjectID, x.AttemptID); err != nil {
+				return false, 0, released, err
+			}
+			released++
+		}
+		rows += int64(len(arts))
+		if _, err = q.DeleteAttemptsByID(ctx, pipelinesdb.DeleteAttemptsByIDParams{OrgID: org, Ids: ids}); err != nil {
+			return false, 0, released, err
+		}
+	}
+	if len(ids) < int(bound) {
+		if _, err = q.DeleteFlightByID(ctx, pipelinesdb.DeleteFlightByIDParams{OrgID: org, ID: flight}); err == nil {
+			rows++
+		}
+	}
+	return false, rows, released, err
 }

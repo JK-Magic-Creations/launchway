@@ -4,7 +4,6 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -61,6 +60,8 @@ type fakeStore struct {
 	holders   map[uuid.UUID]uuid.UUID
 	discarded []int64
 	failWrite error
+	// quarantined are the objects the store says are set apart.
+	quarantined map[uuid.UUID]bool
 }
 
 func newStore() *fakeStore {
@@ -113,6 +114,9 @@ func (s *fakeStore) Release(_ context.Context, _ *work.Unit, id, holder uuid.UUI
 func (s *fakeStore) Read(_ context.Context, _ *work.Unit, id uuid.UUID) (pipelines.ObjectRead, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.quarantined[id] {
+		return nil, blob.ErrQuarantined
+	}
 	o, ok := s.objects[id]
 	if !ok {
 		return nil, blob.ErrNotFound
@@ -731,65 +735,6 @@ func (b *bytesWorld) purge(t *testing.T, p pipelines.Pipeline, confirm string) e
 	})
 }
 
-// Removing a pipeline for good lets go of the stored logs and artifacts of all its Flights, each as the attempt that holds it, so the
-// blob part collects them and they stop counting against the Organization; a removal that is refused lets go of nothing.
-func TestPurgingAPipelineLetsGoOfItsLogsAndArtifacts(t *testing.T) {
-	b, n, attempt, p := purgedWorld(t, "purgebytes")
-	if err := b.purge(t, p, "not-the-name"); err == nil || len(b.store.released) != 0 {
-		t.Fatalf("a removal that was refused released %v: %v", b.store.released, err)
-	}
-	if err := b.purge(t, p, "purgebytes"); err != nil {
-		t.Fatal(err)
-	}
-	if len(b.store.released) != 3 || !slices.Contains(b.store.released, n.dist) || !slices.Contains(b.store.released, n.reports) {
-		t.Fatalf("the objects let go of: %v", b.store.released)
-	}
-	for _, id := range b.store.released {
-		if b.store.holders[id] != attempt {
-			t.Errorf("object %v was let go of as %v, want the attempt %v", id, b.store.holders[id], attempt)
-		}
-	}
-	for _, e := range b.rec.Entries() {
-		var facts struct {
-			Objects int `json:"objects"`
-			Jobs    int `json:"release_jobs"`
-		}
-		if e.Kind != pipelines.KindPurged {
-			continue
-		}
-		if err := json.Unmarshal(e.Facts, &facts); err != nil || facts.Objects != 3 || facts.Jobs != 0 {
-			t.Errorf("the entry of the removal: %s %v", e.Facts, err)
-		}
-	}
-}
-
-// Past the bound of one batch the rest is let go of by jobs the removal queues, each with its own batch, and the removal records how many.
-func TestPurgingAPipelineWithMoreObjectsThanOneBatchQueuesJobs(t *testing.T) {
-	b, _, _, p := purgedWorld(t, "purgejobs")
-	b.records.SetReleaseBatch(1)
-	b.queued.jobs = nil
-	if err := b.purge(t, p, "purgejobs"); err != nil {
-		t.Fatal(err)
-	}
-	if len(b.store.released) != 1 || len(b.queued.jobs) != 2 {
-		t.Fatalf("one batch inline, the rest in jobs: released %v, jobs %d", b.store.released, len(b.queued.jobs))
-	}
-	for _, j := range b.queued.jobs {
-		if j.kind != pipelines.JobReleaseBytes {
-			t.Fatalf("a job of kind %s", j.kind)
-		}
-		if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error { return b.records.ReleaseBytes(ctx, u, j.payload) }); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if len(b.store.released) != 3 {
-		t.Errorf("after the jobs: %v", b.store.released)
-	}
-	if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error { return b.records.ReleaseBytes(ctx, u, []byte("{")) }); err == nil {
-		t.Error("a payload that is not JSON was run")
-	}
-}
-
 // The module's declarations agree with what the loader checks: every object a Station may write is of a kind the module declares and is
 // bounded by an integer setting of its own, a log grows and an artifact does not, there is a place for every artifact a step may keep, and
 // the kinds live ninety days, a log can be taken back for an hour and an artifact for a week.
@@ -817,5 +762,16 @@ func TestTheModulesDeclarationsOfItsBytesAreComplete(t *testing.T) {
 		if want := map[string]int{pipelines.BlobLog: 3600, pipelines.BlobArtifact: 7 * 24 * 3600}[k.Kind]; k.UndoSeconds != want {
 			t.Errorf("the kind %s can be taken back for %d seconds, want %d", k.Kind, k.UndoSeconds, want)
 		}
+	}
+}
+
+// One artifact whose stored file was set apart does not fail the page: it is listed as quarantined, the others as they are.
+func TestAQuarantinedArtifactDoesNotFailTheListing(t *testing.T) {
+	b := newBytesWorld(t, "quarantine")
+	n := b.endWithBytes(t)
+	b.store.quarantined = map[uuid.UUID]bool{n.reports: true}
+	got := b.artifacts(t)
+	if len(got) != 2 || got[0].Name != "dist" || got[0].Quarantined || got[0].Expired || got[1].Name != "reports" || !got[1].Quarantined || got[1].Expired {
+		t.Fatalf("the artifacts: %+v", got)
 	}
 }

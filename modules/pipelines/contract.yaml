@@ -1332,6 +1332,7 @@ paths:
                         sha256: 5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03
                         mode: 420
                     expired: false
+                    quarantined: false
                     created_at: "2026-01-02T03:04:05Z"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -2658,7 +2659,7 @@ components:
       type: object
       description: A set of files a step attempt kept, stored as one tar file.
       additionalProperties: false
-      required: [id, step, attempt, name, files, bytes, manifest, expired, created_at]
+      required: [id, step, attempt, name, files, bytes, manifest, expired, quarantined, created_at]
       properties:
         id:
           type: string
@@ -2688,6 +2689,9 @@ components:
         expired:
           type: boolean
           description: True when the stored tar file is gone, its lifetime having ended; the list of files stays.
+        quarantined:
+          type: boolean
+          description: True when the stored tar file was set apart because its content was not what was declared; the artifact is listed and cannot be downloaded.
         created_at:
           type: string
           format: date-time

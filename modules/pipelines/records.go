@@ -105,7 +105,11 @@ const (
 	KindTrashed    entry.Kind = "pipelines.pipeline_trashed"
 	KindRestored   entry.Kind = "pipelines.pipeline_restored"
 	KindPurged     entry.Kind = "pipelines.pipeline_purged"
-	TargetPipeline            = "pipelines.pipeline"
+	// KindPurgePage is one page of the removal of a pipeline that is being purged: how many rows and stored objects it removed.
+	KindPurgePage entry.Kind = "pipelines.pipeline_purge_page"
+	// KindPurgeStarted is a pipeline of the trash marked as being purged, which a job then removes page by page.
+	KindPurgeStarted entry.Kind = "pipelines.pipeline_purge_started"
+	TargetPipeline              = "pipelines.pipeline"
 )
 
 // SettingMaxPipelines is the setting of how many pipelines an Organization may hold: live, archived and in the trash alike, until
@@ -124,8 +128,11 @@ func kinds() []entry.Spec {
 		{Kind: KindUnarchived, Explain: "A pipeline was taken out of the archive."},
 		{Kind: KindTrashed, Explain: "A pipeline was moved to the trash; its name is free from then on.", Fields: []entry.Field{name}},
 		{Kind: KindRestored, Explain: "A pipeline was restored from the trash under the name it had.", Fields: []entry.Field{name}},
-		{Kind: KindPurged, Explain: "A pipeline of the trash was removed for good, and its stored logs and artifacts were let go of: the entry counts them, and the jobs queued for the ones past the first batch",
-			Fields: []entry.Field{name, {Name: "objects", Type: entry.FieldInt}, {Name: "release_jobs", Type: entry.FieldInt}}},
+		{Kind: KindPurgeStarted, Explain: "A pipeline of the trash was marked as being purged: it is out of the trash and a job removes its Flights, logs and artifacts a page at a time.", Fields: []entry.Field{name}},
+		{Kind: KindPurgePage, Explain: "A page of the removal of a pipeline being purged was done: the entry counts the rows it removed and the stored logs and artifacts it let go of.",
+			Fields: []entry.Field{{Name: "rows", Type: entry.FieldInt}, {Name: "objects", Type: entry.FieldInt}}},
+		{Kind: KindPurged, Explain: "A pipeline being purged was removed for good, and its stored logs and artifacts were let go of: the entry counts the objects let go of and the pages of work the removal took",
+			Fields: []entry.Field{name, {Name: "objects", Type: entry.FieldInt}, {Name: "pages", Type: entry.FieldInt}}},
 	}
 }
 
@@ -681,21 +688,8 @@ func (r *Records) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version
 	if open > 0 {
 		return refuse(ErrOpenFlights, "the pipeline has a Flight that has not ended: cancel it or wait for it, then remove the pipeline")
 	}
-	// The rows that name the stored logs and artifacts go with the pipeline, so they are let go of first.
-	objects, queued, err := r.releaseBytesOf(ctx, u, id)
-	if err != nil {
-		return err
-	}
-	if _, err = q.PurgePipeline(ctx, pipelinesdb.PurgePipelineParams{OrgID: org, ID: id}); err != nil {
-		return err
-	}
-	if _, err = q.ReleaseSlot(ctx, org); err != nil {
-		return err
-	}
-	if err = removeGrantsOf(ctx, u, GrantToPipeline, id); err != nil {
-		return err
-	}
-	return u.Record(ctx, entry.Entry{Kind: KindPurged, Target: target(id), Facts: map[string]any{"name": row.Name, "objects": int64(objects), "release_jobs": int64(queued)}})
+	// Nothing more is done here: the pipeline is marked, and a job of its own removes what it holds a page at a time.
+	return r.startPurge(ctx, u, id, row.Name)
 }
 
 // FindTrashed reads a pipeline of the trash of the unit's Organization by its id.

@@ -11,6 +11,25 @@ import (
 	"github.com/google/uuid"
 )
 
+const beginPurge = `-- name: BeginPurge :execrows
+UPDATE pipelines.pipelines SET state = 'purging', version = version + 1, updated_at = now()
+WHERE org_id = $1 AND id = $2 AND state = 'trashed'
+`
+
+type BeginPurgeParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// A pipeline of the trash marked as being purged: it is no longer in the trash, nothing starts on it, and it is read as gone.
+func (q *Queries) BeginPurge(ctx context.Context, arg BeginPurgeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, beginPurge, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countGrantsOfRepository = `-- name: CountGrantsOfRepository :one
 SELECT count(*)::bigint AS held FROM (SELECT 1 FROM pipelines.secret_grants WHERE org_id = $1 AND target_kind = 'repository' AND target_id = $2 LIMIT 1) AS g
 `
@@ -610,7 +629,7 @@ func (q *Queries) LockPipeline(ctx context.Context, arg LockPipelineParams) (Pip
 }
 
 const purgePipeline = `-- name: PurgePipeline :execrows
-DELETE FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'trashed'
+DELETE FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'purging'
 `
 
 type PurgePipelineParams struct {
@@ -618,7 +637,7 @@ type PurgePipelineParams struct {
 	ID    uuid.UUID
 }
 
-// A pipeline of the trash removed for good.
+// A pipeline being purged, removed for good once nothing is left of it.
 func (q *Queries) PurgePipeline(ctx context.Context, arg PurgePipelineParams) (int64, error) {
 	result, err := q.db.Exec(ctx, purgePipeline, arg.OrgID, arg.ID)
 	if err != nil {

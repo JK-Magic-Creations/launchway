@@ -43,8 +43,13 @@ WHERE org_id = @org_id AND id = @id AND state = 'trashed'
 RETURNING *;
 
 -- name: PurgePipeline :execrows
--- A pipeline of the trash removed for good.
-DELETE FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'trashed';
+-- A pipeline being purged, removed for good once nothing is left of it.
+DELETE FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'purging';
+
+-- name: BeginPurge :execrows
+-- A pipeline of the trash marked as being purged: it is no longer in the trash, nothing starts on it, and it is read as gone.
+UPDATE pipelines.pipelines SET state = 'purging', version = version + 1, updated_at = now()
+WHERE org_id = @org_id AND id = @id AND state = 'trashed';
 
 -- name: ReserveSlot :one
 -- One more pipeline counted for the Organization, when it holds fewer than most; no row when it holds its limit. The count is moved

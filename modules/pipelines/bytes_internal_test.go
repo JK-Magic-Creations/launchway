@@ -45,6 +45,16 @@ func TestTheManifestOfAnArtifactIsHeldToItsShape(t *testing.T) {
 		"a line feed in a path":        {[]ManifestEntry{entryOf("a\nb")}, dropManifest},
 		"a delete character":           {[]ManifestEntry{entryOf("a\x7fb")}, dropManifest},
 		"a C1 control character":       {[]ManifestEntry{entryOf("a\u0085b")}, dropManifest},
+		"a right-to-left override":     {[]ManifestEntry{entryOf("a\u202egpj.exe")}, dropManifest},
+		"a bidirectional isolate":      {[]ManifestEntry{entryOf("a\u2066b")}, dropManifest},
+		"a left-to-right mark":         {[]ManifestEntry{entryOf("a\u200eb")}, dropManifest},
+		"a zero-width space":           {[]ManifestEntry{entryOf("a\u200bb")}, dropManifest},
+		"a zero-width joiner":          {[]ManifestEntry{entryOf("a\u200db")}, dropManifest},
+		"a word joiner":                {[]ManifestEntry{entryOf("a\u2060b")}, dropManifest},
+		"a byte order mark":            {[]ManifestEntry{entryOf("\ufeffa")}, dropManifest},
+		"a line separator":             {[]ManifestEntry{entryOf("a\u2028b")}, dropManifest},
+		"a paragraph separator":        {[]ManifestEntry{entryOf("a\u2029b")}, dropManifest},
+		"a letter of another script":   {[]ManifestEntry{entryOf("dist/\u00e9t\u00e9.txt")}, ""},
 		"a negative mode":              {[]ManifestEntry{{Path: "a", Size: 1, SHA256: bad.SHA256, Mode: -1}}, dropManifest},
 	} {
 		if got := checkManifest(c.m, 2); got != c.want {

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -189,8 +190,10 @@ type Artifact struct {
 	Bytes    int64
 	Manifest []ManifestEntry
 	// Expired says the stored tar file is gone, its lifetime having ended.
-	Expired   bool
-	CreatedAt time.Time
+	Expired bool
+	// Quarantined says the stored tar file was set apart (its content was not what was declared): the artifact is listed, and no download works.
+	Quarantined bool
+	CreatedAt   time.Time
 }
 
 // The reasons an artifact is not kept.
@@ -222,13 +225,18 @@ func shaHex(s string) bool {
 // isControl says the character is a control character: a C0 control, DEL or a C1 control.
 func isControl(r rune) bool { return r < 0x20 || (r >= 0x7f && r <= 0x9f) }
 
+// isInvisible says the character changes how text reads without being seen: a format character (the bidirectional controls, the zero-width
+// characters, the word joiner, the byte order mark and the like) or a line or paragraph separator. A path that holds one can be made to look
+// like another.
+func isInvisible(r rune) bool { return unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) }
+
 // plainPath says whether the path of a file of an artifact is one the Station may name: text, bounded, relative, already in its clean form
-// (no empty, "." or ".." segment, no doubled or trailing slash), with no backslash and no control character.
+// (no empty, "." or ".." segment, no doubled or trailing slash), with no backslash, no control character and no invisible one (isInvisible).
 func plainPath(p string) bool {
 	if p == "" || len(p) > manifestPathBound || !utf8.ValidString(p) || strings.HasPrefix(p, "/") || strings.ContainsRune(p, '\\') {
 		return false
 	}
-	if strings.ContainsFunc(p, isControl) {
+	if strings.ContainsFunc(p, func(r rune) bool { return isControl(r) || isInvisible(r) }) {
 		return false
 	}
 	for _, seg := range strings.Split(p, "/") {
@@ -733,6 +741,8 @@ func (f *Flights) ListArtifacts(ctx context.Context, u *work.Unit, flightID uuid
 		if f.blobs != nil {
 			if _, rerr := f.blobs.Read(ctx, u, r.ObjectID); errors.Is(rerr, blob.ErrNotFound) {
 				a.Expired = true
+			} else if errors.Is(rerr, blob.ErrQuarantined) {
+				a.Quarantined = true
 			} else if rerr != nil {
 				return nil, rerr
 			}

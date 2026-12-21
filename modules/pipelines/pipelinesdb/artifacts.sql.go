@@ -12,6 +12,41 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const artifactObjectsOfAttempts = `-- name: ArtifactObjectsOfAttempts :many
+SELECT attempt_id, object_id FROM pipelines.artifacts WHERE org_id = $1 AND attempt_id = ANY($2::uuid[])
+`
+
+type ArtifactObjectsOfAttemptsParams struct {
+	OrgID      uuid.UUID
+	AttemptIds []uuid.UUID
+}
+
+type ArtifactObjectsOfAttemptsRow struct {
+	AttemptID uuid.UUID
+	ObjectID  uuid.UUID
+}
+
+// The stored objects the artifacts of some attempts hold, each with its attempt.
+func (q *Queries) ArtifactObjectsOfAttempts(ctx context.Context, arg ArtifactObjectsOfAttemptsParams) ([]ArtifactObjectsOfAttemptsRow, error) {
+	rows, err := q.db.Query(ctx, artifactObjectsOfAttempts, arg.OrgID, arg.AttemptIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ArtifactObjectsOfAttemptsRow{}
+	for rows.Next() {
+		var i ArtifactObjectsOfAttemptsRow
+		if err := rows.Scan(&i.AttemptID, &i.ObjectID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const attemptOfStep = `-- name: AttemptOfStep :one
 SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2 AND step = $3 AND ($4::int = 0 OR attempt = $4::int)
 ORDER BY attempt DESC LIMIT 1
@@ -55,6 +90,99 @@ func (q *Queries) AttemptOfStep(ctx context.Context, arg AttemptOfStepParams) (P
 		&i.ArtifactCount,
 	)
 	return i, err
+}
+
+const attemptsOfFlightPage = `-- name: AttemptsOfFlightPage :many
+SELECT id, log_object_id FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2
+ORDER BY step, attempt
+LIMIT $3::int
+`
+
+type AttemptsOfFlightPageParams struct {
+	OrgID    uuid.UUID
+	FlightID uuid.UUID
+	PageSize int32
+}
+
+type AttemptsOfFlightPageRow struct {
+	ID          uuid.UUID
+	LogObjectID *uuid.UUID
+}
+
+// A page of the attempts of a Flight that a purge lets go of, the first ones by step and attempt, with the stored log each holds. A purge
+// removes the ones it has let go of, so the next page is the first page again.
+func (q *Queries) AttemptsOfFlightPage(ctx context.Context, arg AttemptsOfFlightPageParams) ([]AttemptsOfFlightPageRow, error) {
+	rows, err := q.db.Query(ctx, attemptsOfFlightPage, arg.OrgID, arg.FlightID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AttemptsOfFlightPageRow{}
+	for rows.Next() {
+		var i AttemptsOfFlightPageRow
+		if err := rows.Scan(&i.ID, &i.LogObjectID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteAttemptsByID = `-- name: DeleteAttemptsByID :execrows
+DELETE FROM pipelines.step_attempts WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type DeleteAttemptsByIDParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+// Removes attempts, with the artifacts they kept (through the foreign key).
+func (q *Queries) DeleteAttemptsByID(ctx context.Context, arg DeleteAttemptsByIDParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteAttemptsByID, arg.OrgID, arg.Ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteFlightByID = `-- name: DeleteFlightByID :execrows
+DELETE FROM pipelines.flights WHERE org_id = $1 AND id = $2
+`
+
+type DeleteFlightByIDParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// Removes a Flight that has no attempt left.
+func (q *Queries) DeleteFlightByID(ctx context.Context, arg DeleteFlightByIDParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteFlightByID, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deletePushSkipsByID = `-- name: DeletePushSkipsByID :execrows
+DELETE FROM pipelines.push_skips WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type DeletePushSkipsByIDParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+// Removes pushes a purged pipeline skipped.
+func (q *Queries) DeletePushSkipsByID(ctx context.Context, arg DeletePushSkipsByIDParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePushSkipsByID, arg.OrgID, arg.Ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const flightBytes = `-- name: FlightBytes :one
@@ -269,53 +397,47 @@ func (q *Queries) ListFlightArtifacts(ctx context.Context, arg ListFlightArtifac
 	return items, nil
 }
 
-const objectsOfPipeline = `-- name: ObjectsOfPipeline :many
-SELECT o.object_id::uuid AS object_id, o.holder_id::uuid AS holder_id FROM (
-    SELECT a.log_object_id AS object_id, a.id AS holder_id
-    FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
-    WHERE a.org_id = $1 AND f.pipeline_id = $2 AND a.log_object_id IS NOT NULL
-    UNION ALL
-    SELECT x.object_id, x.attempt_id
-    FROM pipelines.artifacts x JOIN pipelines.flights f ON f.org_id = x.org_id AND f.id = x.flight_id
-    WHERE x.org_id = $1 AND f.pipeline_id = $2
-) o
-WHERE o.object_id > $3::uuid
-ORDER BY o.object_id
-LIMIT $4::int
+const lowestFlightOfPipeline = `-- name: LowestFlightOfPipeline :one
+SELECT id FROM pipelines.flights WHERE org_id = $1 AND pipeline_id = $2 ORDER BY number LIMIT 1
 `
 
-type ObjectsOfPipelineParams struct {
+type LowestFlightOfPipelineParams struct {
 	OrgID      uuid.UUID
 	PipelineID uuid.UUID
-	After      uuid.UUID
+}
+
+// The Flight of a pipeline with the lowest number, the next one a purge works on (there is none when none is left).
+func (q *Queries) LowestFlightOfPipeline(ctx context.Context, arg LowestFlightOfPipelineParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lowestFlightOfPipeline, arg.OrgID, arg.PipelineID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const pushSkipsPage = `-- name: PushSkipsPage :many
+SELECT id FROM pipelines.push_skips WHERE org_id = $1 AND pipeline_id = $2 ORDER BY event_id LIMIT $3::int
+`
+
+type PushSkipsPageParams struct {
+	OrgID      uuid.UUID
+	PipelineID uuid.UUID
 	PageSize   int32
 }
 
-type ObjectsOfPipelineRow struct {
-	ObjectID uuid.UUID
-	HolderID uuid.UUID
-}
-
-// A page of the stored objects the attempts of a pipeline's Flights hold (their logs and their artifacts), each with the attempt that holds it,
-// in the order of the object ids, after the one given (the nil id for the first page).
-func (q *Queries) ObjectsOfPipeline(ctx context.Context, arg ObjectsOfPipelineParams) ([]ObjectsOfPipelineRow, error) {
-	rows, err := q.db.Query(ctx, objectsOfPipeline,
-		arg.OrgID,
-		arg.PipelineID,
-		arg.After,
-		arg.PageSize,
-	)
+// A page of the pushes a purged pipeline skipped, which a purge removes: the first ones, in the order of the index of their events.
+func (q *Queries) PushSkipsPage(ctx context.Context, arg PushSkipsPageParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, pushSkipsPage, arg.OrgID, arg.PipelineID, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ObjectsOfPipelineRow{}
+	items := []uuid.UUID{}
 	for rows.Next() {
-		var i ObjectsOfPipelineRow
-		if err := rows.Scan(&i.ObjectID, &i.HolderID); err != nil {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

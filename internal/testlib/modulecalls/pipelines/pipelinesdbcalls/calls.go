@@ -12,16 +12,22 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb.
 func Calls() call.Table[pipelinesdb.Queries] {
 	return call.Table[pipelinesdb.Queries]{
-		Names: []string{"AttemptOfStep", "CountFlightHoldings", "CountGrantsOfRepository", "CountOpenFlights", "CountWaitingPushes", "CreatePipeline", "DeleteGrant", "DeleteGrantsOfTarget", "EndFlight", "EraseAttempts", "EraseBatch", "EraseCounts", "EraseDefinitions", "EraseFlightCounters", "EraseFlights", "EraseGrants", "FailStepAttempt", "FinishStepAttempt", "FlightBytes", "GetDefinition", "GetFlight", "GetFlightArtifact", "GetPipelineByID", "GetPipelineForGrant", "GetStepAttempt", "GrantsFor", "InsertArtifact", "InsertFlight", "InsertGrant", "InsertPushSkip", "InsertStepAttempt", "InsertTriggeredFlight", "KeepAttemptLog", "KeepDefinition", "LatestAttempts", "LinkedDefinitionPaths", "ListFlightArtifacts", "ListFlightSteps", "ListFlights", "ListGrants", "ListLive", "ListTrashed", "LiveByKey", "LivePipelinesOfRepository", "LockFlight", "LockLiveShared", "LockPipeline", "LockWaitingPushes", "ObjectsOfPipeline", "PlanFlight", "PurgePipeline", "QueueStepAttempt", "ReleaseGrantSlots", "ReleaseSlot", "ReserveGrantSlot", "ReserveSlot", "RestorePipeline", "SkipStepAttempt", "StartFlight", "StartStepAttempt", "TakeFlightNumber", "TrashPipeline", "TriggeredFlight", "UnlinkRepository", "UpdatePipeline"},
+		Names: []string{"ArtifactObjectsOfAttempts", "AttemptOfStep", "AttemptsOfFlightPage", "BeginPurge", "CountFlightHoldings", "CountGrantsOfRepository", "CountOpenFlights", "CountWaitingPushes", "CreatePipeline", "DeleteAttemptsByID", "DeleteFlightByID", "DeleteGrant", "DeleteGrantsOfTarget", "DeletePushSkipsByID", "EndFlight", "EraseAttempts", "EraseBatch", "EraseCounts", "EraseDefinitions", "EraseFlightCounters", "EraseFlights", "EraseGrants", "FailStepAttempt", "FinishStepAttempt", "FlightBytes", "GetDefinition", "GetFlight", "GetFlightArtifact", "GetPipelineByID", "GetPipelineForGrant", "GetStepAttempt", "GrantsFor", "InsertArtifact", "InsertFlight", "InsertGrant", "InsertPushSkip", "InsertStepAttempt", "InsertTriggeredFlight", "KeepAttemptLog", "KeepDefinition", "LatestAttempts", "LinkedDefinitionPaths", "ListFlightArtifacts", "ListFlightSteps", "ListFlights", "ListGrants", "ListLive", "ListTrashed", "LiveByKey", "LivePipelinesOfRepository", "LockFlight", "LockLiveShared", "LockPipeline", "LockWaitingPushes", "LowestFlightOfPipeline", "PlanFlight", "PurgePipeline", "PushSkipsPage", "QueueStepAttempt", "ReleaseGrantSlots", "ReleaseSlot", "ReserveGrantSlot", "ReserveSlot", "RestorePipeline", "SkipStepAttempt", "StartFlight", "StartStepAttempt", "TakeFlightNumber", "TrashPipeline", "TriggeredFlight", "UnlinkRepository", "UpdatePipeline"},
 		Calls: []call.Call[pipelinesdb.Queries]{
+			{Name: "ArtifactObjectsOfAttempts", Run: runArtifactObjectsOfAttempts},
 			{Name: "AttemptOfStep", Run: runAttemptOfStep},
+			{Name: "AttemptsOfFlightPage", Run: runAttemptsOfFlightPage},
+			{Name: "BeginPurge", Run: runBeginPurge},
 			{Name: "CountFlightHoldings", Run: runCountFlightHoldings},
 			{Name: "CountGrantsOfRepository", Run: runCountGrantsOfRepository},
 			{Name: "CountOpenFlights", Run: runCountOpenFlights},
 			{Name: "CountWaitingPushes", Run: runCountWaitingPushes},
 			{Name: "CreatePipeline", Run: runCreatePipeline},
+			{Name: "DeleteAttemptsByID", Run: runDeleteAttemptsByID},
+			{Name: "DeleteFlightByID", Run: runDeleteFlightByID},
 			{Name: "DeleteGrant", Run: runDeleteGrant},
 			{Name: "DeleteGrantsOfTarget", Run: runDeleteGrantsOfTarget},
+			{Name: "DeletePushSkipsByID", Run: runDeletePushSkipsByID},
 			{Name: "EndFlight", Run: runEndFlight},
 			{Name: "EraseAttempts", Run: runEraseAttempts},
 			{Name: "EraseBatch", Run: runEraseBatch},
@@ -62,9 +68,10 @@ func Calls() call.Table[pipelinesdb.Queries] {
 			{Name: "LockLiveShared", Run: runLockLiveShared},
 			{Name: "LockPipeline", Run: runLockPipeline},
 			{Name: "LockWaitingPushes", Run: runLockWaitingPushes},
-			{Name: "ObjectsOfPipeline", Run: runObjectsOfPipeline},
+			{Name: "LowestFlightOfPipeline", Run: runLowestFlightOfPipeline},
 			{Name: "PlanFlight", Run: runPlanFlight},
 			{Name: "PurgePipeline", Run: runPurgePipeline},
+			{Name: "PushSkipsPage", Run: runPushSkipsPage},
 			{Name: "QueueStepAttempt", Run: runQueueStepAttempt},
 			{Name: "ReleaseGrantSlots", Run: runReleaseGrantSlots},
 			{Name: "ReleaseSlot", Run: runReleaseSlot},
@@ -83,6 +90,17 @@ func Calls() call.Table[pipelinesdb.Queries] {
 	}
 }
 
+func runArtifactObjectsOfAttempts(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbArtifactObjectsOfAttemptsParams(v)
+	call.Tune(tune, "ArtifactObjectsOfAttempts", &a1)
+	collectpipelinesdbArtifactObjectsOfAttemptsParams(&out.Given, a1)
+	r0, err := qr.ArtifactObjectsOfAttempts(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectpipelinesdbArtifactObjectsOfAttemptsRow)
+	return out
+}
+
 func runAttemptOfStep(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makepipelinesdbAttemptOfStepParams(v)
@@ -91,6 +109,28 @@ func runAttemptOfStep(ctx context.Context, qr *pipelinesdb.Queries, v call.Value
 	r0, err := qr.AttemptOfStep(ctx, a1)
 	out.Err = err
 	collectpipelinesdbPipelinesStepAttempt(&out.Returned, r0)
+	return out
+}
+
+func runAttemptsOfFlightPage(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbAttemptsOfFlightPageParams(v)
+	call.Tune(tune, "AttemptsOfFlightPage", &a1)
+	collectpipelinesdbAttemptsOfFlightPageParams(&out.Given, a1)
+	r0, err := qr.AttemptsOfFlightPage(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectpipelinesdbAttemptsOfFlightPageRow)
+	return out
+}
+
+func runBeginPurge(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbBeginPurgeParams(v)
+	call.Tune(tune, "BeginPurge", &a1)
+	collectpipelinesdbBeginPurgeParams(&out.Given, a1)
+	r0, err := qr.BeginPurge(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
 	return out
 }
 
@@ -149,6 +189,28 @@ func runCreatePipeline(ctx context.Context, qr *pipelinesdb.Queries, v call.Valu
 	return out
 }
 
+func runDeleteAttemptsByID(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbDeleteAttemptsByIDParams(v)
+	call.Tune(tune, "DeleteAttemptsByID", &a1)
+	collectpipelinesdbDeleteAttemptsByIDParams(&out.Given, a1)
+	r0, err := qr.DeleteAttemptsByID(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runDeleteFlightByID(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbDeleteFlightByIDParams(v)
+	call.Tune(tune, "DeleteFlightByID", &a1)
+	collectpipelinesdbDeleteFlightByIDParams(&out.Given, a1)
+	r0, err := qr.DeleteFlightByID(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runDeleteGrant(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makepipelinesdbDeleteGrantParams(v)
@@ -168,6 +230,17 @@ func runDeleteGrantsOfTarget(ctx context.Context, qr *pipelinesdb.Queries, v cal
 	r0, err := qr.DeleteGrantsOfTarget(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectpipelinesdbPipelinesSecretGrant)
+	return out
+}
+
+func runDeletePushSkipsByID(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbDeletePushSkipsByIDParams(v)
+	call.Tune(tune, "DeletePushSkipsByID", &a1)
+	collectpipelinesdbDeletePushSkipsByIDParams(&out.Given, a1)
+	r0, err := qr.DeletePushSkipsByID(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
 	return out
 }
 
@@ -611,14 +684,14 @@ func runLockWaitingPushes(ctx context.Context, qr *pipelinesdb.Queries, v call.V
 	return out
 }
 
-func runObjectsOfPipeline(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runLowestFlightOfPipeline(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := makepipelinesdbObjectsOfPipelineParams(v)
-	call.Tune(tune, "ObjectsOfPipeline", &a1)
-	collectpipelinesdbObjectsOfPipelineParams(&out.Given, a1)
-	r0, err := qr.ObjectsOfPipeline(ctx, a1)
+	a1 := makepipelinesdbLowestFlightOfPipelineParams(v)
+	call.Tune(tune, "LowestFlightOfPipeline", &a1)
+	collectpipelinesdbLowestFlightOfPipelineParams(&out.Given, a1)
+	r0, err := qr.LowestFlightOfPipeline(ctx, a1)
 	out.Err = err
-	call.Each(&out.Returned, r0, collectpipelinesdbObjectsOfPipelineRow)
+	call.ID(&out.Returned, r0)
 	return out
 }
 
@@ -641,6 +714,17 @@ func runPurgePipeline(ctx context.Context, qr *pipelinesdb.Queries, v call.Value
 	r0, err := qr.PurgePipeline(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runPushSkipsPage(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbPushSkipsPageParams(v)
+	call.Tune(tune, "PushSkipsPage", &a1)
+	collectpipelinesdbPushSkipsPageParams(&out.Given, a1)
+	r0, err := qr.PushSkipsPage(ctx, a1)
+	out.Err = err
+	call.IDs(&out.Returned, r0)
 	return out
 }
 
@@ -798,6 +882,23 @@ func runUpdatePipeline(ctx context.Context, qr *pipelinesdb.Queries, v call.Valu
 	return out
 }
 
+func makepipelinesdbArtifactObjectsOfAttemptsParams(v call.Values) pipelinesdb.ArtifactObjectsOfAttemptsParams {
+	var out pipelinesdb.ArtifactObjectsOfAttemptsParams
+	out.OrgID = v.OrgID()
+	out.AttemptIds = v.IDs()
+	return out
+}
+
+func collectpipelinesdbArtifactObjectsOfAttemptsParams(dst *[]string, v pipelinesdb.ArtifactObjectsOfAttemptsParams) {
+	call.ID(dst, v.OrgID)
+	call.IDs(dst, v.AttemptIds)
+}
+
+func collectpipelinesdbArtifactObjectsOfAttemptsRow(dst *[]string, v pipelinesdb.ArtifactObjectsOfAttemptsRow) {
+	call.ID(dst, v.AttemptID)
+	call.ID(dst, v.ObjectID)
+}
+
 func makepipelinesdbAttemptOfStepParams(v call.Values) pipelinesdb.AttemptOfStepParams {
 	var out pipelinesdb.AttemptOfStepParams
 	out.OrgID = v.OrgID()
@@ -826,6 +927,36 @@ func collectpipelinesdbPipelinesStepAttempt(dst *[]string, v pipelinesdb.Pipelin
 	call.TextPtr(dst, v.SkipKind)
 	call.IDPtr(dst, v.LogObjectID)
 	call.IDPtr(dst, v.StationID)
+}
+
+func makepipelinesdbAttemptsOfFlightPageParams(v call.Values) pipelinesdb.AttemptsOfFlightPageParams {
+	var out pipelinesdb.AttemptsOfFlightPageParams
+	out.OrgID = v.OrgID()
+	out.FlightID = v.ID()
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectpipelinesdbAttemptsOfFlightPageParams(dst *[]string, v pipelinesdb.AttemptsOfFlightPageParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.FlightID)
+}
+
+func collectpipelinesdbAttemptsOfFlightPageRow(dst *[]string, v pipelinesdb.AttemptsOfFlightPageRow) {
+	call.ID(dst, v.ID)
+	call.IDPtr(dst, v.LogObjectID)
+}
+
+func makepipelinesdbBeginPurgeParams(v call.Values) pipelinesdb.BeginPurgeParams {
+	var out pipelinesdb.BeginPurgeParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectpipelinesdbBeginPurgeParams(dst *[]string, v pipelinesdb.BeginPurgeParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
 }
 
 func collectpipelinesdbCountFlightHoldingsRow(dst *[]string, v pipelinesdb.CountFlightHoldingsRow) {
@@ -923,6 +1054,30 @@ func collectpipelinesdbPipelinesPipeline(dst *[]string, v pipelinesdb.PipelinesP
 	call.Texts(dst, v.SecretRefs)
 }
 
+func makepipelinesdbDeleteAttemptsByIDParams(v call.Values) pipelinesdb.DeleteAttemptsByIDParams {
+	var out pipelinesdb.DeleteAttemptsByIDParams
+	out.OrgID = v.OrgID()
+	out.Ids = v.IDs()
+	return out
+}
+
+func collectpipelinesdbDeleteAttemptsByIDParams(dst *[]string, v pipelinesdb.DeleteAttemptsByIDParams) {
+	call.ID(dst, v.OrgID)
+	call.IDs(dst, v.Ids)
+}
+
+func makepipelinesdbDeleteFlightByIDParams(v call.Values) pipelinesdb.DeleteFlightByIDParams {
+	var out pipelinesdb.DeleteFlightByIDParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectpipelinesdbDeleteFlightByIDParams(dst *[]string, v pipelinesdb.DeleteFlightByIDParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
 func makepipelinesdbDeleteGrantParams(v call.Values) pipelinesdb.DeleteGrantParams {
 	var out pipelinesdb.DeleteGrantParams
 	out.OrgID = v.OrgID()
@@ -961,6 +1116,18 @@ func collectpipelinesdbDeleteGrantsOfTargetParams(dst *[]string, v pipelinesdb.D
 	call.ID(dst, v.OrgID)
 	call.Text(dst, v.TargetKind)
 	call.ID(dst, v.TargetID)
+}
+
+func makepipelinesdbDeletePushSkipsByIDParams(v call.Values) pipelinesdb.DeletePushSkipsByIDParams {
+	var out pipelinesdb.DeletePushSkipsByIDParams
+	out.OrgID = v.OrgID()
+	out.Ids = v.IDs()
+	return out
+}
+
+func collectpipelinesdbDeletePushSkipsByIDParams(dst *[]string, v pipelinesdb.DeletePushSkipsByIDParams) {
+	call.ID(dst, v.OrgID)
+	call.IDs(dst, v.Ids)
 }
 
 func makepipelinesdbEndFlightParams(v call.Values) pipelinesdb.EndFlightParams {
@@ -1558,24 +1725,16 @@ func collectpipelinesdbLockWaitingPushesParams(dst *[]string, v pipelinesdb.Lock
 	call.Text(dst, v.TriggerRefKind)
 }
 
-func makepipelinesdbObjectsOfPipelineParams(v call.Values) pipelinesdb.ObjectsOfPipelineParams {
-	var out pipelinesdb.ObjectsOfPipelineParams
+func makepipelinesdbLowestFlightOfPipelineParams(v call.Values) pipelinesdb.LowestFlightOfPipelineParams {
+	var out pipelinesdb.LowestFlightOfPipelineParams
 	out.OrgID = v.OrgID()
 	out.PipelineID = v.ID()
-	out.After = v.ID()
-	out.PageSize = int32(100)
 	return out
 }
 
-func collectpipelinesdbObjectsOfPipelineParams(dst *[]string, v pipelinesdb.ObjectsOfPipelineParams) {
+func collectpipelinesdbLowestFlightOfPipelineParams(dst *[]string, v pipelinesdb.LowestFlightOfPipelineParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.PipelineID)
-	call.ID(dst, v.After)
-}
-
-func collectpipelinesdbObjectsOfPipelineRow(dst *[]string, v pipelinesdb.ObjectsOfPipelineRow) {
-	call.ID(dst, v.ObjectID)
-	call.ID(dst, v.HolderID)
 }
 
 func makepipelinesdbPlanFlightParams(v call.Values) pipelinesdb.PlanFlightParams {
@@ -1608,6 +1767,19 @@ func makepipelinesdbPurgePipelineParams(v call.Values) pipelinesdb.PurgePipeline
 func collectpipelinesdbPurgePipelineParams(dst *[]string, v pipelinesdb.PurgePipelineParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func makepipelinesdbPushSkipsPageParams(v call.Values) pipelinesdb.PushSkipsPageParams {
+	var out pipelinesdb.PushSkipsPageParams
+	out.OrgID = v.OrgID()
+	out.PipelineID = v.ID()
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectpipelinesdbPushSkipsPageParams(dst *[]string, v pipelinesdb.PushSkipsPageParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.PipelineID)
 }
 
 func makepipelinesdbQueueStepAttemptParams(v call.Values) pipelinesdb.QueueStepAttemptParams {
