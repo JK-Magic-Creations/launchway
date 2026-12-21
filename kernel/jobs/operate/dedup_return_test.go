@@ -21,12 +21,12 @@ type returning struct {
 // returns are the five ways a running job goes back to waiting (a sixth, parking, leaves the index's states).
 func returns() []returning {
 	return []returning{
-		{"fail", func(w *world, scope tenancy.Scope, c *claimed) error {
+		{"fail", func(w *world, _ tenancy.Scope, c *claimed) error {
 			entry := w.q.reg.kinds["note"]
 			w.q.fail(w.t.Context(), c, entry, errBoom, false)
 			return nil
 		}},
-		{"expire", func(w *world, scope tenancy.Scope, c *claimed) error {
+		{"expire", func(w *world, scope tenancy.Scope, _ *claimed) error {
 			w.clock.Advance(time.Hour)
 			_, err := w.q.visit(w.t.Context(), scope.Organization().ID())
 			return err

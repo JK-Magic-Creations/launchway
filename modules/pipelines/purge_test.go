@@ -719,7 +719,7 @@ func TestAStaleContinuationNeverSkipsTheAttemptsOfAnotherFlight(t *testing.T) {
 	}
 	continuation := b.queued.jobs[len(b.queued.jobs)-1]
 	b.queued.jobs = nil
-	stoppedIn := b.cursorOf2(t, continuation.payload)
+	stoppedIn := cursorOf2(t, continuation.payload)
 	if stoppedIn == 0 {
 		t.Fatal("the page did not stop inside a Flight")
 	}
@@ -758,7 +758,7 @@ func TestAStaleContinuationNeverSkipsTheAttemptsOfAnotherFlight(t *testing.T) {
 }
 
 // cursorOf2 is the number of the Flight the place of a payload belongs to (zero when it has none).
-func (b *bytesWorld) cursorOf2(t *testing.T, payload []byte) (n int64) {
+func cursorOf2(t *testing.T, payload []byte) (n int64) {
 	t.Helper()
 	var c struct {
 		FromNumber int64  `json:"from_number"`
