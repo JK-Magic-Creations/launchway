@@ -1,6 +1,6 @@
 {
-  "updated": "2026-12-19",
-  "scopeTo": "2027-01-11",
+  "updated": "2026-12-20",
+  "scopeTo": "2027-01-17",
   "parts": [
     {
       "name": "Organizations and isolation",
@@ -55,8 +55,8 @@
       "name": "Web application",
       "page": "concepts/web-app.md",
       "status": "built",
-      "sentence": "The frame, the generated client and the pages that show the server's state and contract.",
-      "provides": "The frame, the generated client and the pages that show the server's state and contract."
+      "sentence": "The frame, the generated client, a home page for each signed-in person, the lists of repositories and pipelines, the pages for SSH and deploy keys, in-product lessons, and the pages that show the server's state and contract; the pages of one repository, pipeline, run or Project show sample data in development builds only.",
+      "provides": "The frame, the generated client, the home page, the repository and pipeline lists, key pages, lessons, and design rules the build enforces; detail pages wait for server operations."
     },
     {
       "name": "Entry ledger",
@@ -114,42 +114,53 @@
       "sentence": "Every operation of the served contract, each at its own address, and a form that sends it with the browser's session."
     },
     {
+      "name": "Inventory",
+      "page": "concepts/next/inventory.md",
+      "status": "building",
+      "sentence": "Products that group Projects, the facts each Project carries, identifiers and custom fields an Organization defines, and one searchable list of Projects; health, components and security results are not in it yet.",
+      "provides": "Products, Project facts, stars, identifier schemes, custom fields, level names and a searchable, paged list of Projects."
+    },
+    {
       "name": "Stations",
       "page": "concepts/next/stations.md",
       "status": "building",
-      "sentence": "The program on the customer's side, which connects outbound only."
+      "sentence": "The program on the customer's side, which connects outbound only: it joins with a code, claims work, runs a Flight's steps in a container or a Kubernetes pod, pushes mirrors, and ships as an image with a Helm chart; a page to connect and watch Stations is not built.",
+      "provides": "Join with a code, signed requests, leases with fencing, running a Flight's steps in a container or a Kubernetes pod, mirror pushes, an image and a Helm chart."
     },
     {
       "name": "Storage placement",
       "page": "concepts/next/storage-placement.md",
       "status": "building",
-      "sentence": "One interface for stored bytes, with a placement chosen per Organization."
+      "sentence": "The bytes of each Organization are stored through one interface; choosing where each kind of content is held, per Organization, is not built.",
+      "provides": "Stored bytes behind one interface; per-kind placement planned."
     },
     {
       "name": "Records",
       "page": "concepts/next/records.md",
       "status": "building",
-      "sentence": "One record store seen as a dependency graph, an inventory and a change ledger."
+      "sentence": "A change ledger written with every change, and the software graph's write path; reading what depends on what, and the inventory of what runs, are not built.",
+      "provides": "The ledger of each Organization and the software graph's write path; reads of what depends on what planned."
     },
     {
       "name": "Identity and access",
       "page": "concepts/next/identity-and-access.md",
       "status": "building",
-      "sentence": "People, Stations and automated agents under one permission system."
+      "sentence": "People with passkeys, SSH keys and deploy keys, API tokens, service accounts and Stations are principals under one permission check; sign-in through an outside identity provider and groups are planned.",
+      "provides": "Passkeys, SSH and deploy keys, API tokens, service accounts and Station identity under one permission check."
     },
     {
       "name": "Pipelines",
       "page": "concepts/next/pipelines.md",
       "status": "building",
-      "sentence": "Pipelines are records of a Project; a person can start a Flight by hand and read it; running steps end to end, Clearances and Launches are not yet built.",
-      "provides": "Pipeline records, a checked pipeline file, and Flights that are started by hand, read and listed."
+      "sentence": "A pipeline is a record of a Project; a push or a person starts a Flight, a Station plans it from the pipeline file and runs its steps, and grants decide which pipelines may use a secret; step logs, artifacts, Clearances and Launches are not built.",
+      "provides": "Pipeline records, a checked pipeline file, Flights started by a push or by hand, steps run by a Station, secret grants and ref rules."
     },
     {
       "name": "Git hosting",
       "page": "concepts/next/git-hosting.md",
       "status": "building",
-      "sentence": "Built-in repositories with clone and fetch over HTTPS; push, pull requests, SSH and outside-host connections are not yet built.",
-      "provides": "Repository records, visibility, trash and restore, and the smart HTTP transport for clone and fetch of public repositories."
+      "sentence": "Built-in repositories with clone, fetch and push over HTTPS and SSH, deploy keys, push mirrors to outside hosts, and reading branches, commits and files through the API; pull requests, protected branches and tag rules are not built.",
+      "provides": "Repository records, visibility, trash and restore, clone, fetch and push over HTTPS and SSH, deploy keys, push mirrors and reads of refs, commits, files, comparisons and blame."
     },
     {
       "name": "Shared library and extensions",
@@ -167,26 +178,28 @@
       "name": "Device management",
       "page": "concepts/next/devices.md",
       "status": "building",
-      "sentence": "Phones, tablets, laptops and desktops enrolled as assets, configured by profiles, checked for compliance, with setup profiles that teach."
+      "sentence": "Phones, tablets, laptops and desktops will be enrolled as assets, configured by profiles and checked for compliance; the device records and the role-server records are built, the rest is planned.",
+      "provides": "Device records and role-server records; enrollment, profiles and compliance planned."
     },
     {
       "name": "Vault and secrets",
       "page": "concepts/next/vault.md",
       "status": "building",
-      "sentence": "A Station resolves a secret reference at the moment of use and hides the value, in several encodings, from everything it writes; entries, bindings and connectors are planned.",
-      "provides": "Station-side secret resolution with store files and a ceiling, and a masker for multi-line, base64, hex and percent forms; entries, bindings and connectors planned."
+      "sentence": "A Station resolves a secret reference at the moment of use from its own files or Kubernetes Secrets and hides the value, in several encodings, from everything it writes; entries, bindings and connectors are planned.",
+      "provides": "Station-side secret resolution from store files and Kubernetes Secrets, a masker for multi-line, base64, hex and percent forms, and grants of references to pipelines; entries, bindings and connectors planned."
     },
     {
       "name": "Registry and packages",
       "page": "concepts/next/registry.md",
       "status": "planned",
-      "sentence": "The platform will serve its own container registry, Helm charts and packages, and take in outside images only after a scan and an approval."
+      "sentence": "The platform will serve its own container registry, Helm charts and packages, and take in outside images only after a scan and an approval; the registry's design and invariants are written and nothing of it is built."
     },
     {
       "name": "Delivery",
       "page": "concepts/next/delivery.md",
-      "status": "planned",
-      "sentence": "A Flight will end in a recorded Launch of an environment, verified, with Clearances, and undone by the same record when it fails."
+      "status": "building",
+      "sentence": "Tiers, environments in promotion order with their protection, windows and freezes, and the check of whether a launch may go are built; Launches, Clearances, promotion and rollback are not.",
+      "provides": "Tiers, environments with protection settings, windows, freezes and the admission check, through the API and the command line."
     },
     {
       "name": "Work tracking and dashboards",
@@ -198,8 +211,8 @@
       "name": "Install and operations",
       "page": "concepts/next/operations.md",
       "status": "building",
-      "sentence": "A Helm chart installs the server, the Git role and a Station; backups proven by a restore drill, upgrades and support bundles are planned.",
-      "provides": "A Helm chart with network policies, a migrate job and readiness with draining; backup, upgrade and offline bundles planned."
+      "sentence": "A Helm chart installs the server, the Git role and a Station that runs steps on the Kubernetes executor, from images built in the repository, and checks the server's public Git address; backups proven by a restore drill, upgrades and support bundles are planned.",
+      "provides": "A Helm chart with network policies, a migrate job, readiness with draining, a Station image and chart on the Kubernetes executor; backup, upgrade and offline bundles planned."
     },
     {
       "name": "Command line, MCP server and skills",
@@ -211,69 +224,63 @@
   ],
   "fourWeeks": [
     {
-      "area": "Git hosting",
-      "scope": "Headless access first: clone and push over HTTPS at the address of each repository, with a credential. Push rules that refuse a force push, the deletion of the default branch and the move of a tag by default. Then SSH and basic repository pages.",
-      "state": "Building. The repository record, its visibility, renaming, archiving, trash and restore are built, with the repository kept on the platform's Git server and a removed one kept for a retention. The smart HTTP transport answers at the address of the Organization and the repository and serves clone and fetch of public repositories, with its limits, when the Git listener is turned on. A push is refused until the transport accepts a credential. The Station side of Git access is built: a credential bound to one host and path prefix, address rules, submodule scope and a checked Git minimum version. Push rules, repository pages and SSH are next. See [Git hosting](concepts/next/git-hosting.md) and [Git hosting design](architecture/git/index.md).",
-      "status": "building",
-      "builtRows": [
-        "Create a repository with owner",
-        "Rename a repository; the old name",
-        "Delete a repository to a trash",
-        "Read one repository",
-        "Same answer for a missing"
-      ],
-      "openRows": [
-        "Smart push over HTTPS and SSH",
-        "Force push to a branch",
-        "Moving or deleting a tag",
-        "Old-address redirects for Git"
-      ]
-    },
-    {
-      "area": "Pipelines",
-      "scope": "Next: a Flight started by a push. The first ability end to end: a Station runs a step in the user's image, clones a repository, shows logs, and uploads to platform storage or to an outside registry.",
-      "state": "Building. The pipeline file is read and checked, a pipeline is a record that is made, changed, archived and restored through the API, and a person can start a Flight by hand, read it and list its steps; the steps of a manual start are planned. The Station has a container executor and a masker for secrets, which `station run` does not yet start. Running a step end to end and starting a Flight from a push are next. See [Pipelines](concepts/next/pipelines.md) and [Pipeline definition](architecture/pipelines/definition.md).",
+      "area": "1. Pipelines end to end",
+      "scope": "A Station connected through a Stations page in the web app, a Flight started by a push, step logs a person can read while a step runs, and artifacts. Then Launchway builds itself with its own pipeline.",
+      "state": "A push to a hosted repository starts a Flight of the pipelines whose file lists a push. A Station reads the pipeline file at that commit, plans the Flight, runs each step in a container or a Kubernetes pod, resolves the step's secrets on the Station, hides them in the output and reports how each step ended. An administrator grants a secret to a pipeline, and it is given only on the default branch or on the refs the pipeline names. The Station ships as an image with a Helm chart. Not built: the Stations page of the web app, step logs a person can read, artifacts, and Launchway building itself. See [Pipelines](concepts/next/pipelines.md), [Stations](concepts/next/stations.md) and [Pipeline execution](architecture/pipelines/execution.md).",
       "status": "building"
     },
     {
-      "area": "Stations",
-      "scope": "Join with a code, claim work, run it.",
-      "state": "Joining with a code and a key proof, signed requests, revocation, leases with fencing, fair waking and the loop that claims, runs and finishes work are built. Listing join codes, the Station's kind, single use of every assertion across servers and handing back when a Station disconnects are not. Running a pipeline step through it is next. See [Stations](concepts/next/stations.md) and [Pipeline execution](architecture/pipelines/execution.md#enrollment-and-identity).",
+      "area": "2. Web pages on real data",
+      "scope": "A repository's code, branches and commits; a pipeline's page with its picture, file editor and runs; Projects with their inventory.",
+      "state": "The home page, the lists of repositories and pipelines, and the pages for SSH and deploy keys read the server. The server already answers what the other pages need for repositories (branches, tags, commits, files, comparisons and blame) and for Projects (Products and their facts), and a pipeline's runs and steps. The pages of one repository, one pipeline, one run and one Project still show sample data in development builds only, and a production build leaves them out. See [Web application](concepts/web-app.md) and [Inventory](concepts/next/inventory.md).",
+      "status": "building"
+    },
+    {
+      "area": "3. Git hosting",
+      "scope": "Pull requests with reviews and merge, protected branches and tags, and push mirrors to outside hosts.",
+      "state": "Clone, fetch and push work over HTTPS and SSH, with person keys, deploy keys and tokens. Push mirrors are built: a Station copies a repository to an outside host over HTTPS after every push, with retries, and the server never holds the credential. Not built: pull requests and reviews, protected branches, rules for tags (until they exist, a push may move any ref its credential may write), pull mirrors and mirrors over SSH. See [Git hosting](concepts/next/git-hosting.md) and [Git hosting design](architecture/git/index.md).",
+      "status": "building",
+      "openRows": [
+        "Smart push over HTTPS and SSH",
+        "Force push to a branch",
+        "Moving or deleting a tag"
+      ]
+    },
+    {
+      "area": "4. No single point of failure",
+      "scope": "Several Stations in a pool, with work handed over when one stops; Stations on other machines and in clouds; more than one Git server; several API servers. Each is proven by a test that stops one.",
+      "state": "Leases with fencing give a stopped Station's work to another, the Station runs in a Kubernetes pod or on a machine with a container engine, the Git server is a role with its own record and registration, and the chart installs readiness with draining. Not built: handing work back the moment a Station disconnects, a pool of Git servers that share repositories, and the tests that stop one part of each kind and watch the rest carry on. See [Scale](architecture/scale.md) and [Server roles](architecture/server-roles.md).",
       "status": "building",
       "builtRows": [
-        "Leases with a time to live",
-        "Fair wake:",
-        "Station requests are signed with a short validity",
-        "Join code names a pool",
-        "Create a join code with labels",
-        "Station identity record keeps",
-        "A Station hands back an item",
-        "Revocation checked on every request"
+        "Leases with a time to live"
       ],
       "openRows": [
-        "Enrollment returns the Station's kind",
-        "List unexpired join codes",
-        "Every signed assertion is accepted once across",
         "Hand back when a Station disconnects"
       ]
     },
     {
-      "area": "Command line and agents",
-      "scope": "Every operation reachable by a command and by a tool, with decisions kept with people.",
-      "status": "building",
-      "state": "Building. The `launchway` command, its sign-in, paging, idempotency keys, ETags and confirmation are built, and so is the tools endpoint that serves the contract's operations to an agent that holds a token. Making a token by an operation, streams that follow, skills and the standard-input server are next. See [Using the command line](guide/command-line.md) and [Tools endpoint](reference/mcp.md)."
+      "area": "5. The same operations everywhere",
+      "scope": "Each operation in the command line, the API, the tools endpoint for agents and the pages, including a way for the command line to act as a signed-in person for decisions.",
+      "state": "The `launchway` command and the tools endpoint are made from the served contract and held to the same permission check, so a new operation, such as environments, Products or repository reads, appears in both. A decision is never a tool. Not built: a command-line sign-in that lets a person make a decision, making a token by an operation, streams that follow, skills and the standard-input server. See [Using the command line](guide/command-line.md) and [Tools endpoint](reference/mcp.md).",
+      "status": "building"
+    },
+    {
+      "area": "6. Vault, registry and outside sign-in",
+      "scope": "Vault entries and bindings; the registry's first push and pull, after its three kernel seams; sign-in through an outside identity provider (OpenID Connect) with group-to-role mapping.",
+      "state": "Today a pipeline names a secret reference that a Station resolves from its own files or Kubernetes Secrets, and an administrator grants references to pipelines. The registry has a written design with invariants and nothing of it is built. Sign-in is by passkey; an outside identity provider is not built. See [Vault and secrets](concepts/next/vault.md), [Registry and packages](concepts/next/registry.md) and [Identity and access](concepts/next/identity-and-access.md).",
+      "status": "planned"
+    },
+    {
+      "area": "Delivery",
+      "scope": "Environments, tiers, freezes and the admission check are built; Launches follow the pipeline work above.",
+      "state": "Environments in promotion order, tiers, protection, windows, freezes and the check of whether a launch may go are built. Launches, Clearances, promotion and rollback are not. See [Delivery](concepts/next/delivery.md).",
+      "status": "continuing"
     },
     {
       "area": "Device management",
-      "scope": "Device records (slice D0); the role-server foundation (slices R0 to R3), with the device server skeleton (D1) as its integration deliverable; desktop agent enrollment on Linux, macOS and Windows laptops (D2).",
+      "scope": "Device records and the role-server foundation; desktop agent enrollment on Linux, macOS and Windows laptops.",
       "state": "The device records and the role-server records (servers, replicas and join codes, with a service and the routes that enroll a replica) are built; the rest is planned. See [Device management](concepts/next/devices.md), [Devices design](architecture/devices/index.md) and [Server roles and placement](architecture/server-roles.md).",
-      "status": "building",
-      "builtRows": [
-        "Every device fact carries its source"
-      ],
-      "openRows": [
-        "Every device view says"
-      ]
+      "status": "continuing"
     },
     {
       "area": "Kernel",
@@ -283,6 +290,46 @@
     }
   ],
   "changes": [
+    {
+      "date": "2026-12-20",
+      "text": "A push to a hosted repository starts a Flight of the pipelines whose file lists a push, and a Station reads the file at that commit, runs each step in a container or a Kubernetes pod and reports how each step ended."
+    },
+    {
+      "date": "2026-12-20",
+      "text": "A secret is given to a step only when an administrator granted it to the pipeline and the Flight's ref is the default branch or one the pipeline names, and the Station checks the ref again."
+    },
+    {
+      "date": "2026-12-20",
+      "text": "The Station has an image and a Helm chart on the Kubernetes executor, takes a private certificate authority for Git, and reports a refusal by an image's registry as what it is."
+    },
+    {
+      "date": "2026-12-20",
+      "text": "An Organization names its tiers and environments in promotion order, sets protection, windows and freezes, and asks whether a launch to an environment may go; nothing makes a production-like environment weaker by a guess."
+    },
+    {
+      "date": "2026-12-20",
+      "text": "An Organization keeps Products, the facts of each Project (owner, support group, importance, tags and links), identifiers and fields of its own, and finds a Project in one searchable list."
+    },
+    {
+      "date": "2026-12-20",
+      "text": "A repository can be copied to an outside Git host after every push by a Station that holds the credential; the server never does."
+    },
+    {
+      "date": "2026-12-20",
+      "text": "A repository's branches, tags, commits, files, comparisons and blame are read through the API, the command line and the tools endpoint."
+    },
+    {
+      "date": "2026-12-20",
+      "text": "The Git server checks at start-up that its storage root is the one the database records, and the server checks its public Git address at start-up and in the chart."
+    },
+    {
+      "date": "2026-12-20",
+      "text": "The web application has a home page, lists of repositories and pipelines, pages for SSH and deploy keys and in-product lessons, and its design rules are enforced by the build."
+    },
+    {
+      "date": "2026-12-20",
+      "text": "The container registry's design is written with its invariants; nothing of the registry is built."
+    },
     {
       "date": "2026-12-19",
       "text": "The `launchway` command line makes a command of each operation a token can reach, and a tools endpoint serves the same operations to agents; a decision is never a tool."

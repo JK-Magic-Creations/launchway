@@ -10,7 +10,7 @@ question: "How will the platform name, store and hand out secrets without ever h
 **In short.** A secret will be a named entry with bindings that say which pipelines, refs, environments and hosts may use it. The platform will keep only ciphertext sealed to a site key, which only that Organization's own Stations hold, and connectors will read values from outside secret managers on the Station. The server will never hold or send a secret value.
 
 ::: warning Partly built
-A resolver exists on the main branch. Wiring it into steps and the fuller masker are being built; named entries, bindings, the platform store and the connectors are planned.
+A Station resolves a step's secret reference from its own store files or from Kubernetes Secrets, and its masker hides the value, in several encodings, from everything the step writes; an administrator grants references to pipelines. Named entries, bindings, the platform store and the connectors are planned.
 :::
 
 **Up:** [Product model](../product-model.md)  

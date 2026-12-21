@@ -12,19 +12,37 @@ question: What exists, and what is scheduled for the next four weeks?
 The status of a part is one of **Built** (on the main branch, covered by the checks), **Building** (partly on the main branch or being written) and **Planned** (not built, or built only in part as stated).
 
 <!-- status:counts -->
-Of 32 parts of the platform, 17 are built, 10 are being built and 5 are planned. Updated 2026-12-19.
+Of 33 parts of the platform, 17 are built, 12 are being built and 4 are planned. Updated 2026-12-20.
 <!-- /status:counts -->
 
 <!-- status:window -->
-The scope below covers the next four weeks, to 2027-01-11.
+The scope below covers the next four weeks, to 2027-01-17.
 <!-- /status:window -->
 It is set again every Friday: what was finished moves to **Now**, and the scope is extended to four weeks ahead.
+
+## In plain words
+
+**What works today.** An Organization of people who sign in with passkeys, its Projects, repositories you can clone, fetch and push over HTTPS and SSH, and pipelines whose Flights a Station plans and runs when you push. Environments with their freezes, the inventory of Products and Projects, and a command line and a tools endpoint for agents work against the same operations as the API. The web application shows the home page, the lists of repositories and pipelines, and keys.
+
+**What is being built.** The pages of one repository, pipeline, run and Project on real data, a page to connect Stations, logs and artifacts, pull requests, protected branches, and the proof that stopping one machine stops nothing.
+
+**What comes next.** In the four weeks: vault entries, the registry's first push and pull, and outside sign-in. After them, Launches and rollback. The tables below say where each part stands.
 
 ## What changed this week
 
 <!-- status:changes -->
 | Date | What changed |
 |---|---|
+| 2026-12-20 | A push to a hosted repository starts a Flight of the pipelines whose file lists a push, and a Station reads the file at that commit, runs each step in a container or a Kubernetes pod and reports how each step ended. |
+| 2026-12-20 | A secret is given to a step only when an administrator granted it to the pipeline and the Flight's ref is the default branch or one the pipeline names, and the Station checks the ref again. |
+| 2026-12-20 | The Station has an image and a Helm chart on the Kubernetes executor, takes a private certificate authority for Git, and reports a refusal by an image's registry as what it is. |
+| 2026-12-20 | An Organization names its tiers and environments in promotion order, sets protection, windows and freezes, and asks whether a launch to an environment may go; nothing makes a production-like environment weaker by a guess. |
+| 2026-12-20 | An Organization keeps Products, the facts of each Project (owner, support group, importance, tags and links), identifiers and fields of its own, and finds a Project in one searchable list. |
+| 2026-12-20 | A repository can be copied to an outside Git host after every push by a Station that holds the credential; the server never does. |
+| 2026-12-20 | A repository's branches, tags, commits, files, comparisons and blame are read through the API, the command line and the tools endpoint. |
+| 2026-12-20 | The Git server checks at start-up that its storage root is the one the database records, and the server checks its public Git address at start-up and in the chart. |
+| 2026-12-20 | The web application has a home page, lists of repositories and pipelines, pages for SSH and deploy keys and in-product lessons, and its design rules are enforced by the build. |
+| 2026-12-20 | The container registry's design is written with its invariants; nothing of the registry is built. |
 | 2026-12-19 | The `launchway` command line makes a command of each operation a token can reach, and a tools endpoint serves the same operations to agents; a decision is never a tool. |
 | 2026-12-19 | A Helm chart installs the server, the Git role, a Station and the migrations, with network policies and no secret as a value. |
 | 2026-12-19 | The Git transport answers at the address of the Organization and the repository, and a repository has an operation that sets its visibility. |
@@ -50,7 +68,7 @@ It is set again every Friday: what was finished moves to **Now**, and the scope 
 | [Encryption at rest](concepts/encryption-at-rest.md) | Built | Secrets and customer content sealed under a key of each Organization. |
 | [Data classification](concepts/data-classification.md) | Built | Every column declares its class; the build refuses a protected value in the clear. |
 | [API](concepts/api.md) | Built | One contract, one error shape, idempotency and the ledger entry in the effect's transaction. |
-| [Web application](concepts/web-app.md) | Built | The frame, the generated client and the pages that show the server's state and contract. |
+| [Web application](concepts/web-app.md) | Built | The frame, the generated client, the home page, the repository and pipeline lists, key pages, lessons, and design rules the build enforces; detail pages wait for server operations. |
 | [Entry ledger](concepts/ledger.md) | Built | One entry for each change, written with it and insert only. |
 | [Audit trail](concepts/audit-trail.md) | Built | An Organization reads its own entries, and the operator the installation's, and every read is itself recorded. |
 | [Trail pages](concepts/trail-pages.md) | Built | The browser pages that search a trail by one filter and a window, newest first, and say why a search was not answered. |
@@ -60,15 +78,17 @@ It is set again every Friday: what was finished moves to **Now**, and the scope 
 | [Modules](concepts/modules.md) | Built | One manifest for what a feature adds, checked at start, and a unit of work that refuses a change with no entry. |
 | [Projects](concepts/projects.md) | Built | The folders of an Organization, nested, moved with their old paths still leading to them, frozen when archived, and the one place each resource of a module lives. |
 | [API explorer](concepts/api-explorer.md) | Built | Every operation of the served contract, each at its own address, and a form that sends it with the browser's session. |
-| [Stations](concepts/next/stations.md) | Building | The program on the customer's side, which connects outbound only. |
-| [Storage placement](concepts/next/storage-placement.md) | Building | One interface for stored bytes, with a placement chosen per Organization. |
-| [Records](concepts/next/records.md) | Building | One record store seen as a dependency graph, an inventory and a change ledger. |
-| [Identity and access](concepts/next/identity-and-access.md) | Building | People, Stations and automated agents under one permission system. |
-| [Pipelines](concepts/next/pipelines.md) | Building | Pipeline records, a checked pipeline file, and Flights that are started by hand, read and listed. |
-| [Git hosting](concepts/next/git-hosting.md) | Building | Repository records, visibility, trash and restore, and the smart HTTP transport for clone and fetch of public repositories. |
-| [Device management](concepts/next/devices.md) | Building | Phones, tablets, laptops and desktops enrolled as assets, configured by profiles, checked for compliance, with setup profiles that teach. |
-| [Vault and secrets](concepts/next/vault.md) | Building | Station-side secret resolution with store files and a ceiling, and a masker for multi-line, base64, hex and percent forms; entries, bindings and connectors planned. |
-| [Install and operations](concepts/next/operations.md) | Building | A Helm chart with network policies, a migrate job and readiness with draining; backup, upgrade and offline bundles planned. |
+| [Inventory](concepts/next/inventory.md) | Building | Products, Project facts, stars, identifier schemes, custom fields, level names and a searchable, paged list of Projects. |
+| [Stations](concepts/next/stations.md) | Building | Join with a code, signed requests, leases with fencing, running a Flight's steps in a container or a Kubernetes pod, mirror pushes, an image and a Helm chart. |
+| [Storage placement](concepts/next/storage-placement.md) | Building | Stored bytes behind one interface; per-kind placement planned. |
+| [Records](concepts/next/records.md) | Building | The ledger of each Organization and the software graph's write path; reads of what depends on what planned. |
+| [Identity and access](concepts/next/identity-and-access.md) | Building | Passkeys, SSH and deploy keys, API tokens, service accounts and Station identity under one permission check. |
+| [Pipelines](concepts/next/pipelines.md) | Building | Pipeline records, a checked pipeline file, Flights started by a push or by hand, steps run by a Station, secret grants and ref rules. |
+| [Git hosting](concepts/next/git-hosting.md) | Building | Repository records, visibility, trash and restore, clone, fetch and push over HTTPS and SSH, deploy keys, push mirrors and reads of refs, commits, files, comparisons and blame. |
+| [Device management](concepts/next/devices.md) | Building | Device records and role-server records; enrollment, profiles and compliance planned. |
+| [Vault and secrets](concepts/next/vault.md) | Building | Station-side secret resolution from store files and Kubernetes Secrets, a masker for multi-line, base64, hex and percent forms, and grants of references to pipelines; entries, bindings and connectors planned. |
+| [Delivery](concepts/next/delivery.md) | Building | Tiers, environments with protection settings, windows, freezes and the admission check, through the API and the command line. |
+| [Install and operations](concepts/next/operations.md) | Building | A Helm chart with network policies, a migrate job, readiness with draining, a Station image and chart on the Kubernetes executor; backup, upgrade and offline bundles planned. |
 | [Command line, MCP server and skills](concepts/next/interfaces.md) | Building | The launchway command and a tools endpoint, both made from the served contract and held to the same permission check; skills, streams and file transfer planned. |
 <!-- /status:now -->
 
@@ -77,11 +97,14 @@ It is set again every Friday: what was finished moves to **Now**, and the scope 
 <!-- status:fourweeks -->
 | Area | Scope | State |
 |---|---|---|
-| Git hosting | Headless access first: clone and push over HTTPS at the address of each repository, with a credential. Push rules that refuse a force push, the deletion of the default branch and the move of a tag by default. Then SSH and basic repository pages. | Building. Building. The repository record, its visibility, renaming, archiving, trash and restore are built, with the repository kept on the platform's Git server and a removed one kept for a retention. The smart HTTP transport answers at the address of the Organization and the repository and serves clone and fetch of public repositories, with its limits, when the Git listener is turned on. A push is refused until the transport accepts a credential. The Station side of Git access is built: a credential bound to one host and path prefix, address rules, submodule scope and a checked Git minimum version. Push rules, repository pages and SSH are next. See [Git hosting](concepts/next/git-hosting.md) and [Git hosting design](architecture/git/index.md). |
-| Pipelines | Next: a Flight started by a push. The first ability end to end: a Station runs a step in the user's image, clones a repository, shows logs, and uploads to platform storage or to an outside registry. | Building. Building. The pipeline file is read and checked, a pipeline is a record that is made, changed, archived and restored through the API, and a person can start a Flight by hand, read it and list its steps; the steps of a manual start are planned. The Station has a container executor and a masker for secrets, which `station run` does not yet start. Running a step end to end and starting a Flight from a push are next. See [Pipelines](concepts/next/pipelines.md) and [Pipeline definition](architecture/pipelines/definition.md). |
-| Stations | Join with a code, claim work, run it. | Building. Joining with a code and a key proof, signed requests, revocation, leases with fencing, fair waking and the loop that claims, runs and finishes work are built. Listing join codes, the Station's kind, single use of every assertion across servers and handing back when a Station disconnects are not. Running a pipeline step through it is next. See [Stations](concepts/next/stations.md) and [Pipeline execution](architecture/pipelines/execution.md#enrollment-and-identity). |
-| Command line and agents | Every operation reachable by a command and by a tool, with decisions kept with people. | Building. Building. The `launchway` command, its sign-in, paging, idempotency keys, ETags and confirmation are built, and so is the tools endpoint that serves the contract's operations to an agent that holds a token. Making a token by an operation, streams that follow, skills and the standard-input server are next. See [Using the command line](guide/command-line.md) and [Tools endpoint](reference/mcp.md). |
-| Device management | Device records (slice D0); the role-server foundation (slices R0 to R3), with the device server skeleton (D1) as its integration deliverable; desktop agent enrollment on Linux, macOS and Windows laptops (D2). | Building. The device records and the role-server records (servers, replicas and join codes, with a service and the routes that enroll a replica) are built; the rest is planned. See [Device management](concepts/next/devices.md), [Devices design](architecture/devices/index.md) and [Server roles and placement](architecture/server-roles.md). |
+| 1. Pipelines end to end | A Station connected through a Stations page in the web app, a Flight started by a push, step logs a person can read while a step runs, and artifacts. Then Launchway builds itself with its own pipeline. | Building. A push to a hosted repository starts a Flight of the pipelines whose file lists a push. A Station reads the pipeline file at that commit, plans the Flight, runs each step in a container or a Kubernetes pod, resolves the step's secrets on the Station, hides them in the output and reports how each step ended. An administrator grants a secret to a pipeline, and it is given only on the default branch or on the refs the pipeline names. The Station ships as an image with a Helm chart. Not built: the Stations page of the web app, step logs a person can read, artifacts, and Launchway building itself. See [Pipelines](concepts/next/pipelines.md), [Stations](concepts/next/stations.md) and [Pipeline execution](architecture/pipelines/execution.md). |
+| 2. Web pages on real data | A repository's code, branches and commits; a pipeline's page with its picture, file editor and runs; Projects with their inventory. | Building. The home page, the lists of repositories and pipelines, and the pages for SSH and deploy keys read the server. The server already answers what the other pages need for repositories (branches, tags, commits, files, comparisons and blame) and for Projects (Products and their facts), and a pipeline's runs and steps. The pages of one repository, one pipeline, one run and one Project still show sample data in development builds only, and a production build leaves them out. See [Web application](concepts/web-app.md) and [Inventory](concepts/next/inventory.md). |
+| 3. Git hosting | Pull requests with reviews and merge, protected branches and tags, and push mirrors to outside hosts. | Building. Clone, fetch and push work over HTTPS and SSH, with person keys, deploy keys and tokens. Push mirrors are built: a Station copies a repository to an outside host over HTTPS after every push, with retries, and the server never holds the credential. Not built: pull requests and reviews, protected branches, rules for tags (until they exist, a push may move any ref its credential may write), pull mirrors and mirrors over SSH. See [Git hosting](concepts/next/git-hosting.md) and [Git hosting design](architecture/git/index.md). |
+| 4. No single point of failure | Several Stations in a pool, with work handed over when one stops; Stations on other machines and in clouds; more than one Git server; several API servers. Each is proven by a test that stops one. | Building. Leases with fencing give a stopped Station's work to another, the Station runs in a Kubernetes pod or on a machine with a container engine, the Git server is a role with its own record and registration, and the chart installs readiness with draining. Not built: handing work back the moment a Station disconnects, a pool of Git servers that share repositories, and the tests that stop one part of each kind and watch the rest carry on. See [Scale](architecture/scale.md) and [Server roles](architecture/server-roles.md). |
+| 5. The same operations everywhere | Each operation in the command line, the API, the tools endpoint for agents and the pages, including a way for the command line to act as a signed-in person for decisions. | Building. The `launchway` command and the tools endpoint are made from the served contract and held to the same permission check, so a new operation, such as environments, Products or repository reads, appears in both. A decision is never a tool. Not built: a command-line sign-in that lets a person make a decision, making a token by an operation, streams that follow, skills and the standard-input server. See [Using the command line](guide/command-line.md) and [Tools endpoint](reference/mcp.md). |
+| 6. Vault, registry and outside sign-in | Vault entries and bindings; the registry's first push and pull, after its three kernel seams; sign-in through an outside identity provider (OpenID Connect) with group-to-role mapping. | Planned. Today a pipeline names a secret reference that a Station resolves from its own files or Kubernetes Secrets, and an administrator grants references to pipelines. The registry has a written design with invariants and nothing of it is built. Sign-in is by passkey; an outside identity provider is not built. See [Vault and secrets](concepts/next/vault.md), [Registry and packages](concepts/next/registry.md) and [Identity and access](concepts/next/identity-and-access.md). |
+| Delivery | Environments, tiers, freezes and the admission check are built; Launches follow the pipeline work above. | Continuing. Environments in promotion order, tiers, protection, windows, freezes and the check of whether a launch may go are built. Launches, Clearances, promotion and rollback are not. See [Delivery](concepts/next/delivery.md). |
+| Device management | Device records and the role-server foundation; desktop agent enrollment on Linux, macOS and Windows laptops. | Continuing. The device records and the role-server records (servers, replicas and join codes, with a service and the routes that enroll a replica) are built; the rest is planned. See [Device management](concepts/next/devices.md), [Devices design](architecture/devices/index.md) and [Server roles and placement](architecture/server-roles.md). |
 | Kernel | Fixes as the work above needs them. | Continuing. The module interface is on `main`; see [Modules](concepts/modules.md). |
 <!-- /status:fourweeks -->
 
@@ -93,11 +116,11 @@ The [feature ledger](reference/feature-ledger.md) lists these capabilities row b
 
 | When | What | Why it comes here |
 |---|---|---|
-| **Now** | Git hosting and headless access: repositories, clone and fetch, the command line and the tools endpoint for agents. | A developer or an agent can already create a repository and read the platform's state without a browser. |
-| **Next** | Pipelines from a push, SSH for Git, and the move of a running installation onto the platform. | A push that starts a Flight, a key that works for Git, and a path for an existing installation to arrive with its repositories and its trail are what make the platform usable for real work every day. |
-| **After** | The registry and packages, delivery to environments, the software graph, device management for people's phones and laptops, AI help, compliance evidence, service mesh support and delivery to several clouds. | These build on pipelines and records that run end to end. |
+| **Now** | Pipelines end to end: a push starts a Flight, a Station runs its steps, and secrets stay on the Station. Git hosting over HTTPS and SSH with push mirrors. Environments, freezes and the inventory of Projects. | These are on the main branch and covered by the checks. A developer or an agent can already create a repository, push to it, and see a Station run the steps of a pipeline, through the API, the command line or the tools endpoint. |
+| **Next** | A Stations page in the web app, step logs and artifacts, the web pages on real data, pull requests, protected branches and tags, removing every single point of failure, and then vault entries, the registry's first push and pull, and sign-in through an outside identity provider. | A person should connect a Station, push, and watch the result in the browser, and no one machine should stop the work. Launchway then builds itself with its own pipeline. |
+| **After** | Launches and rollback, packages and the rest of the registry, the software graph's reads, device management for people's phones and laptops, AI help, compliance evidence and delivery to several clouds. | These build on pipelines and records that run end to end. |
 
-Of the last two rows only the device records are built, and the pipeline file is read and checked. Later work appears in the tables above when it is scheduled.
+Of the last two rows, only the device records, the environments and the registry's written design exist today. Later work appears in the tables above when it is scheduled.
 
 Related pages that state what is fixed about who controls a pipeline: [your pipeline is yours](concepts/your-pipeline-is-yours.md) and [protected pipeline definitions](concepts/protected-pipeline-definitions.md).
 
