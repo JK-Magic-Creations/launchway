@@ -128,12 +128,17 @@ func (w *gitTokenWorld) mint(t *testing.T, scope tenancy.Scope, grant string) ac
 	return m
 }
 
-func newGitTokenWorld(t *testing.T) *gitTokenWorld {
+func newGitTokenWorld(t *testing.T) *gitTokenWorld { return newGitTokenWorldWith(t, publicGitURL) }
+
+// newGitTokenWorldWith is newGitTokenWorld with the public address of the server's Git given, a path prefix included; a prefix is also
+// the extra address prefix the transport answers at, as an installation that has one sets it.
+func newGitTokenWorldWith(t *testing.T, public string, extra ...string) *gitTokenWorld {
 	t.Helper()
 	w := &gitTokenWorld{root: privateRoot(t), binary: testlib.NeedTool(t, "git")}
 	s := newSetup(t)
 	w.addr = freeAddress(t)
-	s.args = append(s.args, "-git-listen", w.addr, "-git-root", w.root, "-git-binary", w.binary, "-git-public-url", publicGitURL)
+	s.args = append(s.args, "-git-listen", w.addr, "-git-root", w.root, "-git-binary", w.binary, "-git-public-url", public)
+	s.args = append(s.args, extra...)
 	var mu sync.Mutex
 	logs := &lockedBuffer{}
 	ctx, stop := context.WithCancel(t.Context())

@@ -44,6 +44,7 @@
 {{- end -}}
 {{- end -}}
 {{- if and $v.git.enabled (not $v.git.publicURL) -}}{{- fail "git.enabled needs git.publicURL (https://host[/prefix], the address clients reach the hosted Git at): without it no repository has an address and every pipeline linked to one is treated as unlinked" -}}{{- end -}}
+{{- if and $v.git.publicURL (not (regexMatch "^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$" $v.git.publicURL)) -}}{{- fail "git.publicURL must be https://host[:port][/prefix], the prefix of clean segments with no dot segment and no slash at its end" -}}{{- end -}}
 {{- /* The server's stop: the wait before the signal, then the drain, the requests, the jobs and the closing (69 s). */ -}}
 {{- if le (int $v.server.terminationGracePeriodSeconds) (add (int $v.server.preStopSeconds) 69) -}}
 {{- fail (printf "server.terminationGracePeriodSeconds (%d) must exceed server.preStopSeconds plus the server's 69 second stop" (int $v.server.terminationGracePeriodSeconds)) -}}
@@ -62,7 +63,7 @@
 {{- if and $v.migrate.removing.run (ne $v.migrate.removing.rolledOutImage $v.images.server) -}}
 {{- fail (printf "migrate.removing.rolledOutImage must equal images.server (%q) for migrate.removing.run: name the server image that is fully rolled out, in the values file of this one upgrade" $v.images.server) -}}
 {{- end -}}
-{{- if and $v.git.enabled (not (regexMatch "^/[A-Za-z0-9._-]+$" $v.git.pathPrefix)) -}}
+{{- if and $v.git.enabled (not (regexMatch "^/[A-Za-z0-9_-][A-Za-z0-9._-]*$" $v.git.pathPrefix)) -}}
 {{- fail "git.pathPrefix must be one word after a slash (such as /git): the Git role takes it as -git-address-prefix" -}}
 {{- end -}}
 {{- /* The Git volume is for one pod. */ -}}
