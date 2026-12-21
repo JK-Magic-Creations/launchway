@@ -1,0 +1,264 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { memberSession, rememberOrganization } from "../../access/memberSession.ts";
+import { fakeServer, problem, type Reply } from "../../api/testing.server.ts";
+import { App } from "../../app/App.tsx";
+import { fakeAuthenticator } from "../../webauthn/testing.passkeys.ts";
+import { asMember, memberMe, memberStepUp } from "../testing.member.ts";
+import { clusterCommands, machineCommands, parseLabels, parseUses } from "./commands.ts";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+});
+
+const org = "/v1/organizations/acme";
+const poolId = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72";
+const stationId = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70";
+const secret = "lwj_SECRETCODE0123456789";
+const pool = { id: poolId, name: "builders", created_at: "2026-01-02T03:04:05Z" };
+const station = (id: string, extra: object = {}) => ({
+  id,
+  pool: poolId,
+  key_version: 1,
+  labels: ["linux", "x64"],
+  joined_at: "2026-01-02T03:04:05Z",
+  seen_at: "2026-01-03T03:04:00Z",
+  ...extra,
+});
+const viewer: Readonly<Record<string, Reply>> = {
+  "GET /v1/access/member/me": { status: 200, body: { ...memberMe, role: "viewer" } },
+};
+
+async function open(routes: Readonly<Record<string, Reply | readonly Reply[]>>) {
+  window.history.replaceState(null, "", "/stations");
+  fakeAuthenticator();
+  const sent = fakeServer({ ...asMember, ...memberStepUp, ...routes });
+  await memberSession.read();
+  rememberOrganization("acme");
+  render(<App />);
+  return sent;
+}
+
+const withPool = (stations: unknown[]) => ({
+  [`GET ${org}/station-pools?limit=50`]: { status: 200, body: { items: [pool] } },
+  [`GET ${org}/station-pools/${poolId}/stations?limit=50`]: { status: 200, body: { items: stations } },
+});
+
+async function issue() {
+  const sent = await open({
+    ...withPool([]),
+    [`POST ${org}/station-pools/${poolId}/join-codes`]: {
+      status: 201,
+      body: { id: poolId, code: secret, uses: 1, expires_at: "2026-01-02T04:04:05Z" },
+    },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Issue a join code" }));
+  await screen.findByText(secret);
+  return sent;
+}
+
+describe("Stations page", () => {
+  it("says it is reading the pools while it waits", async () => {
+    window.history.replaceState(null, "", "/stations");
+    fakeServer({ ...asMember });
+    const real = window.fetch;
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+      url.includes("station-pools") ? new Promise(() => undefined) : real(url, init),
+    );
+    await memberSession.read();
+    rememberOrganization("acme");
+    render(<App />);
+    expect(await screen.findByText("Reading the pools…")).toBeTruthy();
+  });
+
+  it("is reached from Settings", async () => {
+    window.history.replaceState(null, "", "/settings");
+    fakeServer({ ...asMember });
+    await memberSession.read();
+    rememberOrganization("acme");
+    render(<App />);
+    expect(await screen.findByRole("link", { name: /Stations/ })).toBeTruthy();
+  });
+
+  it("teaches what a Station is when there is no pool, and makes a pool by the contract's name rule", async () => {
+    const sent = await open({
+      [`GET ${org}/station-pools?limit=50`]: [
+        { status: 200, body: { items: [] } },
+        { status: 200, body: { items: [pool] } },
+      ],
+      [`GET ${org}/station-pools/${poolId}/stations?limit=50`]: { status: 200, body: { items: [] } },
+      [`POST ${org}/station-pools`]: { status: 201, body: pool },
+    });
+    expect(await screen.findByText("No pool yet")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Bad Name" } });
+    fireEvent.click(screen.getByRole("button", { name: "Make the pool" }));
+    expect(await screen.findByText(/Lower-case words joined by dashes, beginning/)).toBeTruthy();
+    expect(sent.some((s) => s.route === `POST ${org}/station-pools`)).toBe(false);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "builders" } });
+    fireEvent.click(screen.getByRole("button", { name: "Make the pool" }));
+    expect(await screen.findByText("The pool builders was made.")).toBeTruthy();
+    const post = sent.find((s) => s.route === `POST ${org}/station-pools`);
+    expect(post?.body).toEqual({ name: "builders" });
+    expect(post?.headers.get("X-Launchway-CSRF")).toBe("1");
+  });
+
+  it("explains an empty pool: what a Station is and the next step", async () => {
+    await open(withPool([]));
+    expect(await screen.findByText("No Station in builders yet")).toBeTruthy();
+    expect(screen.getByText(/the program you run on your own machine/)).toBeTruthy();
+    expect(screen.getByText(/Connect one below/)).toBeTruthy();
+  });
+
+  it("lists the Stations with labels, when last seen and state", async () => {
+    await open(
+      withPool([station(stationId), station("s2", { revoked_at: "2026-01-04T00:00:00Z", seen_at: undefined })]),
+    );
+    const list = await screen.findByRole("list", { name: "Stations in builders" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0] as HTMLElement).getByText("Active")).toBeTruthy();
+    expect(within(rows[0] as HTMLElement).getByText(/linux, x64/)).toBeTruthy();
+    expect(within(rows[0] as HTMLElement).getByText(/last seen/)).toBeTruthy();
+    expect(within(rows[1] as HTMLElement).getByText("Revoked")).toBeTruthy();
+    expect(within(rows[1] as HTMLElement).getByText(/not seen yet/)).toBeTruthy();
+    expect(within(rows[1] as HTMLElement).queryByRole("button")).toBeNull();
+  });
+
+  it("revokes a Station only after a confirmation that names it", async () => {
+    const sent = await open({
+      ...withPool([station(stationId)]),
+      [`DELETE ${org}/stations/${stationId}`]: { status: 204 },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: `Revoke Station ${stationId}` }));
+    expect(screen.getByText(`Revoke Station ${stationId}?`)).toBeTruthy();
+    expect(sent.some((s) => s.route.startsWith("DELETE"))).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Revoke Station ${stationId}` }));
+    fireEvent.click(screen.getByRole("button", { name: `Revoke Station ${stationId}` }));
+    expect(await screen.findByText(`Station ${stationId} was revoked.`)).toBeTruthy();
+    expect(sent.find((s) => s.route.startsWith("DELETE"))?.headers.get("X-Launchway-CSRF")).toBe("1");
+  });
+
+  it("shows the join code once, with commands built from real values and not holding the code", async () => {
+    const sent = await issue();
+    const post = sent.find((s) => s.route === `POST ${org}/station-pools/${poolId}/join-codes`);
+    expect(post?.body).toEqual({ uses: 1, life_seconds: 3600, labels: [] });
+    expect(post?.headers.get("X-Launchway-CSRF")).toBe("1");
+    expect(screen.getByText(/This code is shown once/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy the code" })).toBeTruthy();
+    const origin = window.location.origin;
+    expect(screen.getByText(/--server .*--organization acme/s, { selector: "code" }).textContent).toContain(origin);
+    expect(
+      screen.getByText(/kubectl -n launchway create secret generic station-join --from-file=join-code=\/dev\/stdin/),
+    ).toBeTruthy();
+    expect(screen.getByText(/server: \{url: .*organization: acme\}/)).toBeTruthy();
+    for (const code of document.querySelectorAll("pre code")) {
+      expect(code.textContent).not.toContain(secret);
+    }
+    expect(window.location.href).not.toContain(secret);
+    expect(JSON.stringify({ ...window.localStorage })).not.toContain(secret);
+    expect(JSON.stringify({ ...window.sessionStorage })).not.toContain(secret);
+  });
+
+  it("forgets the code once the panel is closed", async () => {
+    await issue();
+    fireEvent.click(screen.getByRole("button", { name: "Close and forget the code" }));
+    await waitFor(() => expect(screen.queryByText(secret)).toBeNull());
+    expect(document.body.textContent).not.toContain(secret);
+    expect(screen.getByRole("button", { name: "Issue a join code" })).toBeTruthy();
+  });
+
+  it("forgets the code on leaving the page", async () => {
+    await issue();
+    cleanup();
+    expect(document.body.textContent).not.toContain(secret);
+  });
+
+  it("copies the code and says so, and says when it could not", async () => {
+    await issue();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    fireEvent.click(screen.getByRole("button", { name: "Copy the code" }));
+    expect(await screen.findByText(/^Copied/)).toBeTruthy();
+    expect(writeText).toHaveBeenCalledWith(secret);
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+    fireEvent.click(screen.getByRole("button", { name: "Copy the code" }));
+    expect(await screen.findByText(/^Not copied/)).toBeTruthy();
+  });
+
+  it("sends the uses, lifetime and labels chosen, and refuses what the contract does not allow", async () => {
+    const sent = await open({
+      ...withPool([]),
+      [`POST ${org}/station-pools/${poolId}/join-codes`]: {
+        status: 201,
+        body: { id: poolId, code: secret, uses: 3, expires_at: "2026-01-03T03:04:05Z" },
+      },
+    });
+    fireEvent.change(await screen.findByLabelText("How many Stations may use it"), { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: "Issue a join code" }));
+    expect(await screen.findByText("A whole number from 1 to 1000.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("How many Stations may use it"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("How long it works"), { target: { value: "86400" } });
+    fireEvent.change(screen.getByLabelText("Labels (optional)"), { target: { value: "linux, X64" } });
+    fireEvent.click(screen.getByRole("button", { name: "Issue a join code" }));
+    expect(await screen.findByText(/is not a label/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Labels (optional)"), { target: { value: "linux, x64" } });
+    fireEvent.click(screen.getByRole("button", { name: "Issue a join code" }));
+    await screen.findByText(secret);
+    expect(sent.find((s) => s.route.includes("join-codes"))?.body).toEqual({
+      uses: 3,
+      life_seconds: 86400,
+      labels: ["linux", "x64"],
+    });
+  });
+
+  it("shows the server's refusal with the app's problem component, and no code", async () => {
+    await open({
+      ...withPool([]),
+      [`POST ${org}/station-pools/${poolId}/join-codes`]: problem(422, "unprocessable"),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Issue a join code" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Request id");
+    expect(document.body.textContent).not.toContain("lwj_");
+  });
+
+  it("offers no control to make, issue or revoke without stations.manage, but lists", async () => {
+    await open({ ...viewer, ...withPool([station(stationId)]) });
+    await screen.findByRole("list", { name: "Stations in builders" });
+    expect(screen.queryByRole("button", { name: "Issue a join code" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Make the pool" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Revoke/ })).toBeNull();
+    expect(screen.queryByLabelText("Name")).toBeNull();
+  });
+
+  it("says so when the role cannot read Stations", async () => {
+    await open({ ...viewer, [`GET ${org}/station-pools?limit=50`]: problem(403, "forbidden") });
+    expect(await screen.findByText("Your role does not let you see Stations")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Issue a join code" })).toBeNull();
+  });
+});
+
+describe("commands", () => {
+  it("are built from the server and the slug, and hold no code", () => {
+    const m = machineCommands("https://launchway.example.com", "acme");
+    expect(m.join).toContain("--server https://launchway.example.com");
+    expect(m.join).toContain("--organization acme");
+    expect(m.join).toContain("--join-code-file -");
+    expect(m.run).toContain("--no-secrets");
+    const c = clusterCommands("https://launchway.example.com", "acme");
+    expect(c.values).toContain("server: {url: https://launchway.example.com, organization: acme}");
+  });
+
+  it("reads uses and labels within the contract", () => {
+    expect(parseUses("1")).toEqual({ uses: 1 });
+    expect(parseUses("1001")).toHaveProperty("error");
+    expect(parseUses("1.5")).toHaveProperty("error");
+    expect(parseLabels("a, b a")).toEqual({ labels: ["a", "b"] });
+    expect(parseLabels("")).toEqual({ labels: [] });
+    expect(parseLabels(Array.from({ length: 33 }, (_, i) => `l${i}`).join(" "))).toHaveProperty("error");
+  });
+});

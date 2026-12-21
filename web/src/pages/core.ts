@@ -8,6 +8,7 @@ import {
   LazyOperatorAccount,
   LazyOperatorOrganization,
   LazyOrganizationTrail,
+  LazyStations,
 } from "../app/lazyPages.tsx";
 import { pipelineListPages, pipelineSamplePages } from "../pipelines/pages.ts";
 import { projectSamplePages } from "../projects/pages.ts";
@@ -153,6 +154,19 @@ export const pages = definePages([
       description: "What happened in the Organization, who did it and when.",
       order: 20,
       address: trailAddress,
+    },
+  },
+  {
+    path: "/stations",
+    title: "Stations",
+    component: LazyStations,
+    access: "member",
+    settings: {
+      section: "organization",
+      label: "Stations",
+      icon: "device",
+      description: "Connect the machines that run your pipeline work, and see which are connected.",
+      order: 22,
     },
   },
   {
