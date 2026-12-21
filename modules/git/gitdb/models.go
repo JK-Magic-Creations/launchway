@@ -264,7 +264,7 @@ type GitRepository struct {
 	CreatedAt time.Time
 	// class=operational
 	UpdatedAt time.Time
-	// class=operational; note=when the purge of a repository of the trash began; the repository is erased a batch at a time and removed after the last
+	// class=operational; note=when the purge of a repository of the trash began, which is erased a batch at a time and removed after the last
 	PurgingAt *time.Time
 }
 

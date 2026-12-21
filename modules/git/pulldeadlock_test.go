@@ -20,6 +20,28 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
 
+// blockRow holds the row of a pull request in a unit of its own until it is let go, and answers how the unit ended.
+func (w *mirrorWorld) blockRow(errs chan<- error, id uuid.UUID, held chan<- struct{}, release <-chan struct{}) {
+	errs <- w.tryIn(context.Background(), func(ctx context.Context, u *work.Unit) error {
+		if _, err := gitdb.New(u.Tx()).LockPullRequestByID(ctx, gitdb.LockPullRequestByIDParams{OrgID: u.Organization(), ID: id}); err != nil {
+			return err
+		}
+		close(held)
+		<-release
+		return u.Record(ctx, entry.Entry{Kind: git.KindPullReopened, Target: entry.Ref{Kind: git.TargetPull, ID: id}, Facts: map[string]any{"number": int64(1)}})
+	})
+}
+
+// writeRead reads what a read job took and writes it in the unit the job returns, and answers how the unit ended.
+func (w *mirrorWorld) writeRead(errs chan<- error, payload []byte) {
+	write, err := w.h.ReadPulls(context.Background(), w.scope.Organization().ID(), payload)
+	if err != nil || write == nil {
+		errs <- err
+		return
+	}
+	errs <- w.tryIn(context.Background(), write)
+}
+
 // bothRefs is a push of the two refs, each from one commit to another.
 func bothRefs(from, to int) map[string][2]string {
 	return map[string][2]string{
@@ -86,39 +108,26 @@ func TestAPushOfTwoRefsAndTheWriteOfASettleOverPullRequestsInTheOppositeOrderDoN
 			return w.h.SettlePulls(ctx, u, []byte(`{"repository":"`+w.repo.ID.String()+`"}`))
 		})
 		raws := w.jobs.payloads(t, git.KindPullRead)
-		write, err := w.h.ReadPulls(t.Context(), w.scope.Organization().ID(), raws[len(raws)-1])
-		if err != nil {
-			t.Fatal(err)
-		}
 		// A unit that holds the row of the first pull request the write touches (the smallest id) holds the write and then the push at that row:
 		// the write comes to it first, and then the push, which holds the pull requests of its first ref by then. Without the pull lock the
 		// write, let go first, takes the row and waits for the row of the push, which waits for it.
 		held, release, errs := make(chan struct{}), make(chan struct{}), make(chan error, 3)
-		go func() {
-			errs <- w.tryIn(context.Background(), func(ctx context.Context, u *work.Unit) error {
-				if _, lerr := gitdb.New(u.Tx()).LockPullRequestByID(ctx, gitdb.LockPullRequestByIDParams{OrgID: u.Organization(), ID: ids[0]}); lerr != nil {
-					return lerr
-				}
-				close(held)
-				<-release
-				return u.Record(ctx, entry.Entry{Kind: git.KindPullReopened, Target: entry.Ref{Kind: git.TargetPull, ID: ids[0]}, Facts: map[string]any{"number": int64(1)}})
-			})
-		}()
+		go w.blockRow(errs, ids[0], held, release)
 		<-held
-		go func() { errs <- w.tryIn(context.Background(), write) }()
+		go w.writeRead(errs, raws[len(raws)-1])
 		spinWhileQueued()
 		go func() { errs <- push(racer, to, to+1) }()
 		spinWhileQueued()
 		close(release)
 		for range 3 {
-			if err = <-errs; err != nil {
+			if err := <-errs; err != nil {
 				t.Errorf("round %d: %v", round, err)
 			}
 		}
 		// Make the next round start from where the racing push left the branches.
 		if round < 11 {
 			next := 16 + 3*(round+1)
-			if err = push(w.units, to+1, next); err != nil {
+			if err := push(w.units, to+1, next); err != nil {
 				t.Fatalf("round %d: %v", round, err)
 			}
 		}
