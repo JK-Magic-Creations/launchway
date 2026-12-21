@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { Failure } from "../access/Failure.tsx";
+import { ApiError } from "../api/http.ts";
 import { useOrganizationSlug } from "../access/memberSession.ts";
 import { navigate } from "../kit/Link.tsx";
 import { useParam, useQuery } from "../app/router.ts";
@@ -9,6 +10,7 @@ import { useRead } from "../app/useRead.ts";
 import { Button } from "../kit/Button.tsx";
 import { Card } from "../kit/Card.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
+import { ErrorState } from "../kit/ErrorState.tsx";
 import { Link } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
 import { Page, Split, Stack } from "../kit/layout.tsx";
@@ -18,6 +20,7 @@ import { ShowMore } from "../kit/ShowMore.tsx";
 import { Time } from "../kit/Time.tsx";
 import { viewAddress } from "../repositories/addresses.ts";
 import { serverCode } from "../repositories/code.ts";
+import type { CodeSource } from "../repositories/source.ts";
 import { FileView } from "../repositories/FileView.tsx";
 import { HiddenNote, Name } from "../repositories/Name.tsx";
 import { RefPicker } from "../repositories/RefPicker.tsx";
@@ -197,37 +200,108 @@ function Definition({ source, pipeline }: { readonly source: PipelineSource; rea
   return <Hosted source={source} pipeline={pipeline} repository={repositoryNameOf(pipeline.repository_url)} />;
 }
 
-/** Start is the one primary action of the page: a run at a branch or tag the repository has (a pipeline whose repository is hosted
- * here offers them to choose from), else at the default branch. */
+/** hasRef says whether the repository has a branch or a tag of exactly this name: the lists of refs are searched by the name, a few
+ * pages of each at most. */
+async function hasRef(code: CodeSource, name: string, signal: AbortSignal): Promise<boolean> {
+  for (const kind of ["branch", "tag"] as const) {
+    let cursor: string | undefined;
+    for (let page = 0; page < 3; page += 1) {
+      const { items, next } = await code.refs({ kind, q: name, limit: 100 }, cursor, signal);
+      if (items.some((r) => r.name === name)) {
+        return true;
+      }
+      if (next === undefined) {
+        break;
+      }
+      cursor = next;
+    }
+  }
+  return false;
+}
+
+/** What a run starts at: ref is null while the page checks that the repository has the ref the address asks for, and ignored is the
+ * ref the address asked for that the page did not use (it is no ref of the repository, or it cannot be checked here). */
+type StartAt = { readonly ref: string | null; readonly ignored: string | null };
+
+/** useStartAt decides the ref a run starts at: the default branch, or the ref of the address (?ref=) when the repository has that branch
+ * or tag. An address cannot make the page start a run at a ref no one chose from the repository's own list. */
+function useStartAt(code: CodeSource | null, pipeline: Pipeline): StartAt {
+  const asked = useQuery().get("ref") ?? "";
+  const home = pipeline.default_branch;
+  const wanted = asked !== "" && asked !== home && refPattern.test(asked) ? asked : null;
+  const check = useRead(
+    useCallback(
+      (signal: AbortSignal) =>
+        wanted === null || code === null ? Promise.resolve(false) : hasRef(code, wanted, signal),
+      [code, wanted],
+    ),
+  );
+  if (asked === "" || asked === home) {
+    return { ref: home, ignored: null };
+  }
+  if (wanted !== null && check.state === "loading") {
+    return { ref: null, ignored: null };
+  }
+  return check.state === "done" && check.value ? { ref: asked, ignored: null } : { ref: home, ignored: asked };
+}
+
+/** StartFailed says why a run did not start: for a role that may not, the permission it lacks; for a refusal of the pipeline's state, the
+ * server's own words; for anything else, what the kind of failure says. */
+function StartFailed({ error }: { readonly error: unknown }) {
+  return error instanceof ApiError && error.kind === "forbidden" ? (
+    <ErrorState
+      error={error}
+      wording={{
+        title: "Your role does not let you start a run",
+        advice: "Starting a run needs the pipelines.run permission. Ask an Owner to give you a role that has it.",
+      }}
+    />
+  ) : (
+    <Failure error={error} />
+  );
+}
+
+/** Start is the one primary action of the page: a run at the default branch, or at a branch or tag the repository has (a pipeline whose
+ * repository is hosted here offers them to choose from). The button names the ref it runs at.
+ *
+ * It is shown to every member: the pipeline's answer does not yet say what the caller may do (another branch makes it carry the caller's
+ * permissions, and the button then hides for a role that may not start a run). Until then a role without pipelines.run is refused, and
+ * told which permission it lacks (StartFailed). */
 function Start({
   source,
-  slug,
   pipeline,
-  repository,
+  code,
+  at,
   action,
 }: {
   readonly source: PipelineSource;
-  readonly slug: string;
   readonly pipeline: Pipeline;
-  readonly repository: string | null;
+  readonly code: CodeSource | null;
+  readonly at: StartAt;
   readonly action: ReturnType<typeof useAction>;
 }) {
-  const asked = useQuery().get("ref");
-  const ref = asked !== null && refPattern.test(asked) ? asked : pipeline.default_branch;
-  const code = useMemo(() => (repository === null ? null : serverCode(slug, repository)), [slug, repository]);
+  const { ref } = at;
   const start = () =>
     action.run(async (signal) => {
-      const flight = await source.start(ref === pipeline.default_branch ? undefined : ref, signal);
+      const flight = await source.start(ref === pipeline.default_branch ? undefined : (ref ?? undefined), signal);
       navigate(runAddress(pipeline.name, flight.number, flight.id));
     });
   return (
     <>
       {code === null ? null : (
-        <RefPicker source={code} current={ref} to={(chosen) => pipelineAddress(pipeline.name, chosen)} />
+        <RefPicker
+          source={code}
+          current={ref ?? pipeline.default_branch}
+          to={(chosen) => pipelineAddress(pipeline.name, chosen)}
+        />
       )}
-      <Button kind="primary" onClick={start} busy={action.busy}>
-        Start a run
-      </Button>
+      {ref === null ? (
+        <Loading what="the ref" />
+      ) : (
+        <Button kind="primary" onClick={start} busy={action.busy}>
+          Start a run at <Name>{ref}</Name>
+        </Button>
+      )}
     </>
   );
 }
@@ -236,7 +310,8 @@ function Start({
 function headerOf(
   props: {
     readonly source: PipelineSource;
-    readonly slug: string;
+    readonly code: CodeSource | null;
+    readonly at: StartAt;
     readonly action: ReturnType<typeof useAction>;
   },
   pipeline: Pipeline,
@@ -244,10 +319,46 @@ function headerOf(
 ) {
   return {
     lead: `${pipeline.definition_path} on ${pipeline.default_branch}${repository === null ? "" : ` in ${repository}`}.`,
-    ...(pipeline.archived
-      ? { badge: <Pill>Archived</Pill> }
-      : { actions: <Start {...props} pipeline={pipeline} repository={repository} /> }),
+    ...(pipeline.archived ? { badge: <Pill>Archived</Pill> } : { actions: <Start {...props} pipeline={pipeline} /> }),
   };
+}
+
+/** Opened is the page of a pipeline that is read: its header with the one action, the runway and its file, and the recent runs. */
+function Opened({
+  slug,
+  source,
+  pipeline,
+}: {
+  readonly slug: string;
+  readonly source: PipelineSource;
+  readonly pipeline: Pipeline;
+}) {
+  const action = useAction();
+  const repository = pipeline.repository_id === undefined ? null : repositoryNameOf(pipeline.repository_url);
+  const code = useMemo(() => (repository === null ? null : serverCode(slug, repository)), [slug, repository]);
+  const at = useStartAt(code, pipeline);
+  return (
+    <Page
+      crumbs={[{ label: "Pipelines", to: pipelinesAddress }]}
+      here={pipeline.name}
+      title={pipeline.name}
+      {...headerOf({ source, code, at, action }, pipeline, repository)}
+    >
+      {action.error === null ? null : <StartFailed error={action.error} />}
+      {at.ignored === null ? null : (
+        <p role="note" className="muted">
+          The address asks for the ref <Name>{at.ignored}</Name>, which is not a branch or a tag this page can find in
+          the repository, so a run starts at <Name>{pipeline.default_branch}</Name>.
+        </p>
+      )}
+      <Split ratio="2:1">
+        <Stack>
+          <Definition source={source} pipeline={pipeline} />
+        </Stack>
+        <Runs source={source} name={pipeline.name} />
+      </Split>
+    </Page>
+  );
 }
 
 function Loaded({
@@ -262,19 +373,12 @@ function Loaded({
   readonly onRetry: () => void;
 }) {
   const read = useRead(source.pipeline);
-  const action = useAction();
-  const pipeline = read.state === "done" ? read.value : null;
-  const title =
-    read.state === "failed" && read.error.kind === "not_found" ? "Pipeline not found" : (pipeline?.name ?? name);
-  const repository =
-    pipeline === null || pipeline.repository_id === undefined ? null : repositoryNameOf(pipeline.repository_url);
+  if (read.state === "done") {
+    return <Opened slug={slug} source={source} pipeline={read.value} />;
+  }
+  const title = read.state === "failed" && read.error.kind === "not_found" ? "Pipeline not found" : name;
   return (
-    <Page
-      crumbs={[{ label: "Pipelines", to: pipelinesAddress }]}
-      here={title}
-      title={title}
-      {...(pipeline === null ? {} : headerOf({ source, slug, action }, pipeline, repository))}
-    >
+    <Page crumbs={[{ label: "Pipelines", to: pipelinesAddress }]} here={title} title={title}>
       {read.state === "loading" ? <Loading what="the pipeline" /> : null}
       {read.state === "failed" ? (
         <Refused
@@ -288,20 +392,6 @@ function Loaded({
           }
         />
       ) : null}
-      {action.error === null ? null : (
-        <Failure
-          error={action.error}
-          action={<p>Starting a run needs the pipelines.run permission, and a pipeline that is not archived.</p>}
-        />
-      )}
-      {pipeline === null ? null : (
-        <Split ratio="2:1">
-          <Stack>
-            <Definition source={source} pipeline={pipeline} />
-          </Stack>
-          <Runs source={source} name={pipeline.name} />
-        </Split>
-      )}
     </Page>
   );
 }

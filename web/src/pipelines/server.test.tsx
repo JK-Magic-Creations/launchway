@@ -505,41 +505,154 @@ describe("the page of a pipeline", () => {
 });
 
 describe("starting a run", () => {
-  it("starts at the default branch and opens the run", async () => {
-    const sent = await openPipeline("/pipelines/payments", {
-      [`POST ${org}/pipelines/payments/flights`]: { status: 201, body: flight(9, { status: "queued" }) },
-    });
-    fireEvent.click(await screen.findByRole("button", { name: "Start a run" }));
+  const refs = `${org}/git/repositories/payments/refs`;
+  const found = (...names: string[]): Reply => ({ status: 200, body: { items: names.map((name) => ({ name })) } });
+  const lookup = (kind: "branch" | "tag", q: string, reply: Reply) => ({
+    [`GET ${refs}?kind=${kind}&limit=100&q=${encodeURIComponent(q)}`]: reply,
+  });
+  const started = {
+    [`POST ${org}/pipelines/payments/flights`]: { status: 201, body: flight(9, { status: "queued" }) },
+  };
+
+  it("starts at the default branch and opens the run, and the button names the ref", async () => {
+    const sent = await openPipeline("/pipelines/payments", started);
+    fireEvent.click(await screen.findByRole("button", { name: "Start a run at main" }));
     await waitFor(() => expect(window.location.pathname).toBe("/pipelines/payments/runs/9"));
     const post = sent.find((s) => s.route.startsWith("POST"));
     expect(post?.body).toEqual({});
     expect(post?.headers.get("X-Launchway-CSRF")).toBe("1");
     expect(post?.headers.get("Idempotency-Key")).toBeTruthy();
     expect(window.location.search).toBe(`?flight=${flight(9).id}`);
+    expect(requests(sent, "/refs")).toHaveLength(0);
   });
 
-  it("starts at the ref chosen from the repository's own branches and tags", async () => {
+  it("starts at the ref of the address once the repository is found to have that branch", async () => {
     const sent = await openPipeline("/pipelines/payments?ref=release%2F1", {
-      [`POST ${org}/pipelines/payments/flights`]: { status: 201, body: flight(9, { ref: "release/1" }) },
+      ...started,
+      ...lookup("branch", "release/1", found("release/10", "release/1")),
     });
-    expect((await screen.findByRole("button", { name: "Branch or tag: release/1" })).textContent).toBe("release/1");
-    fireEvent.click(screen.getByRole("button", { name: "Start a run" }));
+    const button = await screen.findByRole("button", { name: "Start a run at release/1" });
+    expect(screen.getByRole("button", { name: "Branch or tag: release/1" })).toBeTruthy();
+    expect(screen.queryByRole("note")).toBeNull();
+    fireEvent.click(button);
     await waitFor(() => expect(sent.some((s) => s.route.startsWith("POST"))).toBe(true));
     expect(sent.find((s) => s.route.startsWith("POST"))?.body).toEqual({ ref: "release/1" });
   });
 
-  it("ignores a ref in the address that the contract would refuse", async () => {
-    await openPipeline("/pipelines/payments?ref=..%2F..%20x");
-    expect(await screen.findByRole("button", { name: "Branch or tag: main" })).toBeTruthy();
+  it("finds a tag of that name when no branch has it", async () => {
+    await openPipeline("/pipelines/payments?ref=v1.2", {
+      ...lookup("branch", "v1.2", found()),
+      ...lookup("tag", "v1.2", found("v1.2")),
+    });
+    expect(await screen.findByRole("button", { name: "Start a run at v1.2" })).toBeTruthy();
+  });
+
+  it("does not offer a run until the ref of the address is known to be there", async () => {
+    const held: { answer?: (r: Response) => void } = {};
+    window.history.replaceState(null, "", "/pipelines/payments?ref=late");
+    fakeServer({ ...asMember, ...pipelineRoutes });
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+      url.includes("/refs?")
+        ? new Promise<Response>((resolve) => {
+            held.answer = resolve;
+          })
+        : real(url, init),
+    );
+    await memberSession.read();
+    rememberOrganization("acme");
+    render(
+      <Params value={{ pipeline: "payments" }}>
+        <ServerPipeline />
+      </Params>,
+    );
+    await screen.findByRole("heading", { level: 1, name: "payments" });
+    expect(screen.queryByRole("button", { name: /Start a run/ })).toBeNull();
+    await waitFor(() => expect(held.answer).toBeDefined());
+    held.answer?.(
+      new Response(JSON.stringify({ items: [{ name: "late" }] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    expect(await screen.findByRole("button", { name: "Start a run at late" })).toBeTruthy();
+  });
+
+  it("ignores a ref the repository does not have, says so, and starts at the default branch", async () => {
+    const sent = await openPipeline("/pipelines/payments?ref=nothing-here", {
+      ...started,
+      ...lookup("branch", "nothing-here", found("nothing-here-either")),
+      ...lookup("tag", "nothing-here", found()),
+    });
+    expect((await screen.findByRole("note")).textContent).toMatch(
+      /asks for the ref nothing-here, which is not a branch or a tag/,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Start a run at main" }));
+    await waitFor(() => expect(sent.some((s) => s.route.startsWith("POST"))).toBe(true));
+    expect(sent.find((s) => s.route.startsWith("POST"))?.body).toEqual({});
+  });
+
+  it("ignores a ref it cannot check, and a ref that is not one at all", async () => {
+    await openPipeline("/pipelines/payments?ref=x", {
+      [`GET ${org}/pipelines/payments`]: { status: 200, body: pipeline({ repository_id: undefined }) },
+    });
+    expect(await screen.findByRole("button", { name: "Start a run at main" })).toBeTruthy();
+    expect(screen.getByRole("note").textContent).toMatch(/ref x/);
+    cleanup();
+    const sent = await openPipeline("/pipelines/payments?ref=..%2F..%20x");
+    expect(await screen.findByRole("button", { name: "Start a run at main" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Branch or tag: main" })).toBeTruthy();
+    expect(screen.getByRole("note").textContent).toMatch(/\.\.\/\.\. x/);
+    expect(requests(sent, "/refs")).toHaveLength(0);
+  });
+
+  it("ignores a ref when the list of refs may not be read", async () => {
+    await openPipeline("/pipelines/payments?ref=other", lookup("branch", "other", problem(403, "forbidden")));
+    expect(await screen.findByRole("button", { name: "Start a run at main" })).toBeTruthy();
+    expect(screen.getByRole("note").textContent).toMatch(/ref other/);
   });
 
   it("names the permission when a person may not start a run", async () => {
     await openPipeline("/pipelines/payments", {
       [`POST ${org}/pipelines/payments/flights`]: problem(403, "forbidden"),
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Start a run" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start a run at main" }));
     expect(await screen.findByText(/needs the pipelines\.run permission/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Your role does not let you start a run" })).toBeTruthy();
     expect(window.location.pathname).toBe("/pipelines/payments");
+  });
+
+  it("shows the server's own words when it refuses the run, and plain words for any other failure", async () => {
+    await openPipeline("/pipelines/payments", {
+      [`POST ${org}/pipelines/payments/flights`]: {
+        status: 422,
+        body: {
+          type: "urn:launchway:problem:unprocessable",
+          title: "unprocessable",
+          status: 422,
+          code: "unprocessable",
+          detail: "the pipeline file has a step that waits for itself",
+          request_id: "req-1",
+        },
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Start a run at main" }));
+    expect(await screen.findByText("the pipeline file has a step that waits for itself")).toBeTruthy();
+    expect(screen.queryByText(/pipelines\.run permission/)).toBeNull();
+    cleanup();
+    await openPipeline("/pipelines/payments", { [`POST ${org}/pipelines/payments/flights`]: problem(500, "internal") });
+    fireEvent.click(await screen.findByRole("button", { name: "Start a run at main" }));
+    expect(await screen.findByText("Something went wrong on the server")).toBeTruthy();
+    expect(screen.queryByText(/pipelines\.run permission/)).toBeNull();
+  });
+
+  it("does not start a second run while the first is being asked for", async () => {
+    const sent = await openPipeline("/pipelines/payments", started);
+    const button = await screen.findByRole("button", { name: "Start a run at main" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(window.location.pathname).toBe("/pipelines/payments/runs/9"));
+    expect(requests(sent, "POST")).toHaveLength(1);
   });
 });
 
