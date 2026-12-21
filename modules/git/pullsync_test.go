@@ -738,3 +738,23 @@ func TestPurgingARepositoryErasesItsPullRequestsABatchAtATimeInSeveralUnits(t *t
 		t.Errorf("a step of a purge that is over: %v", err)
 	}
 }
+
+// A repository that is not on the server (it is being purged, or the storage lags the records) says nothing of the commits of a revision: it
+// is not unknown, it stays pending, costs no attempt and is put off; only a commit that is missing makes a revision unknown.
+func TestAMissingRepositoryLeavesTheRevisionPendingAndAMissingCommitMakesItUnknown(t *testing.T) {
+	w := newMirrorWorld(t)
+	fb := &cmpBrowser{got: gitview.Compare{MergeBase: hex("9")}, err: gitview.NoRepository()}
+	w.h.SetBrowserForTest(fb)
+	id := w.pull(t, 1, "topic", "main", "open")
+	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
+	w.settle(t)
+	rev := w.revisions(t, id)[1]
+	if !rev.IsPending || rev.IsUnknown || rev.IsForced || rev.SettleAttempts != 0 || rev.SettleDeferrals != 1 {
+		t.Errorf("a revision whose repository is missing: %+v", rev)
+	}
+	fb.err = gitview.Missing("there is no branch, tag or commit %q", hex("3"))
+	w.settleLater(t)
+	if rev = w.revisions(t, id)[1]; rev.IsPending || !rev.IsUnknown {
+		t.Errorf("a revision whose commit is missing: %+v", rev)
+	}
+}

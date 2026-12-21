@@ -519,7 +519,7 @@ func (p pullComparer) read(ctx context.Context, it readItem) readResult {
 	if out.cut(ctx, err) {
 		return out
 	}
-	if errors.Is(err, gitview.ErrNotFound) {
+	if commitMissing(err) {
 		out.outcome = outcomeUnknown
 		return out
 	}
@@ -534,7 +534,7 @@ func (p pullComparer) read(ctx context.Context, it readItem) readResult {
 			return out
 		case merr == nil:
 			out.forced = moved.Behind > 0
-		case errors.Is(merr, gitview.ErrNotFound):
+		case commitMissing(merr):
 			out.forced = true
 		default:
 			return out.failed(merr)
@@ -542,6 +542,12 @@ func (p pullComparer) read(ctx context.Context, it readItem) readResult {
 	}
 	out.outcome = outcomeSettled
 	return out
+}
+
+// commitMissing says an error is a commit that is not there, which is all that makes a revision unknown or a rewrite: a repository that is
+// not there says nothing of the commits, and leaves the revision pending.
+func commitMissing(err error) bool {
+	return errors.Is(err, gitview.ErrNotFound) && !errors.Is(err, gitview.ErrNoRepository)
 }
 
 // cut says whether a read ended because the time of the whole run was over (and makes the revision one that was left): whatever error it

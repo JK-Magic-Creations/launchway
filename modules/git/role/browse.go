@@ -54,7 +54,7 @@ func (s *Server) read(ctx context.Context, c gitview.Caller, fn func(ctx context
 	l, err := s.storage.acquire(c.Organization, c.Repository)
 	switch {
 	case errors.Is(err, ErrNotFound):
-		return gitview.Missing("there is no such repository")
+		return gitview.NoRepository()
 	case errors.Is(err, ErrImportBusy):
 		return gitview.ErrBusy
 	case err != nil:
@@ -63,7 +63,7 @@ func (s *Server) read(ctx context.Context, c gitview.Caller, fn func(ctx context
 	defer l.release()
 	if err = l.verify(); err != nil {
 		if errors.Is(err, ErrNotFound) {
-			return gitview.Missing("there is no such repository")
+			return gitview.NoRepository()
 		}
 		return err
 	}
@@ -97,7 +97,7 @@ func (s *Server) read(ctx context.Context, c gitview.Caller, fn func(ctx context
 func slotError(err error) error {
 	switch {
 	case errors.Is(err, errGone):
-		return gitview.Missing("there is no such repository")
+		return gitview.NoRepository()
 	case errors.Is(err, errCallerCap), errors.Is(err, errBusy):
 		return gitview.ErrBusy
 	}

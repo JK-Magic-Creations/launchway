@@ -354,7 +354,7 @@ func readTips(ctx context.Context, b Browser, c gitview.Caller, source, target s
 	var t tipsRead
 	tip := func(branch string, gone *bool) (string, error) {
 		page, err := b.Commits(ctx, c, gitview.CommitQuery{Rev: branchRefPrefix + branch, Limit: 1})
-		if errors.Is(err, gitview.ErrNotFound) {
+		if commitMissing(err) {
 			*gone = true
 			return "", nil
 		}

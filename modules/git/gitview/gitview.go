@@ -29,6 +29,16 @@ var (
 	ErrNotReady = errors.New("gitview: the Git storage is not ready")
 )
 
+// ErrNoRepository is a repository that is not on the server: it is being purged, or the Git storage lags the records. It is an ErrNotFound for a reader
+// that only asks whether something is there, and something a reader that works on a pull request tells from a commit that is gone: only a
+// missing commit says a revision can never be read, a missing repository says nothing of it.
+var ErrNoRepository = fmt.Errorf("%w: there is no such repository", ErrNotFound)
+
+// NoRepository is ErrNoRepository with the sentence to show.
+func NoRepository() error {
+	return &Refusal{Reason: ErrNoRepository, Detail: "there is no such repository"}
+}
+
 // Refusal is an error with the sentence to show.
 type Refusal struct {
 	Reason error
