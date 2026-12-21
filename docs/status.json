@@ -205,8 +205,8 @@
       "name": "Feature toggles",
       "page": "architecture/toggles/index.md",
       "status": "building",
-      "sentence": "The evaluator is built; the toggles module keeps boolean toggles of a Project and their state in each environment by its id, and answers an evaluation through it; segments, other value types, SDKs and a web page are not built.",
-      "provides": "Toggles of a Project, their state per environment checked by the evaluator, production-like changes as decisions, and an evaluate operation."
+      "sentence": "The evaluator is built; the toggles module keeps boolean toggles of a Project and their state in each environment by its id, and answers an evaluation through it; the state of a toggle is kept in the clear, not sealed (an exception, noted on the page); segments, other value types, SDKs and a web page are not built.",
+      "provides": "Toggles of a Project, their state per environment (kept in the clear, not sealed) checked by the evaluator, production-like changes as decisions, and an evaluate operation."
     },
     {
       "name": "Work tracking and dashboards",

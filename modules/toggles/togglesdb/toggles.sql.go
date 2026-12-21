@@ -99,7 +99,7 @@ const environmentsNamingPrerequisite = `-- name: EnvironmentsNamingPrerequisite 
 SELECT DISTINCT s.environment_id, s.environment, t.key
 FROM toggles.states s
 JOIN toggles.toggles t ON t.org_id = s.org_id AND t.id = s.toggle_id
-WHERE s.org_id = $1 AND t.project_id = $2 AND NOT t.is_archived AND $3::text = ANY(s.prerequisite_keys)
+WHERE s.org_id = $1 AND s.prerequisite_keys <> '{}' AND t.project_id = $2 AND NOT t.is_archived AND $3::text = ANY(s.prerequisite_keys)
 `
 
 type EnvironmentsNamingPrerequisiteParams struct {
@@ -582,6 +582,42 @@ func (q *Queries) LockToggleByKey(ctx context.Context, arg LockToggleByKeyParams
 	return i, err
 }
 
+const lockToggleByKeyForStateChange = `-- name: LockToggleByKeyForStateChange :one
+SELECT org_id, id, project_id, key, description, value_type, kind, salt, safe_value, is_archived, version, created_by_kind, created_by, created_at, updated_at FROM toggles.toggles WHERE org_id = $1 AND project_id = $2 AND key = $3::text FOR NO KEY UPDATE
+`
+
+type LockToggleByKeyForStateChangeParams struct {
+	OrgID     uuid.UUID
+	ProjectID uuid.UUID
+	Key       string
+}
+
+// The toggle of the Project with the key, locked as a change of its state needs it: FOR NO KEY UPDATE, which waits for another change of
+// the same toggle and for an archiving (FOR UPDATE), and does not wait for the key-share locks the check of another state's prerequisites
+// takes on it.
+func (q *Queries) LockToggleByKeyForStateChange(ctx context.Context, arg LockToggleByKeyForStateChangeParams) (TogglesToggle, error) {
+	row := q.db.QueryRow(ctx, lockToggleByKeyForStateChange, arg.OrgID, arg.ProjectID, arg.Key)
+	var i TogglesToggle
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.ProjectID,
+		&i.Key,
+		&i.Description,
+		&i.ValueType,
+		&i.Kind,
+		&i.Salt,
+		&i.SafeValue,
+		&i.IsArchived,
+		&i.Version,
+		&i.CreatedByKind,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const statesOfToggles = `-- name: StatesOfToggles :many
 SELECT org_id, id, toggle_id, environment_id, environment, is_enabled, prerequisite_keys, body, version, changed_by_kind, changed_by, updated_at FROM toggles.states WHERE org_id = $1 AND environment_id = $2 AND toggle_id = ANY($3::uuid[])
 `
@@ -639,6 +675,55 @@ type TogglesByKeysParams struct {
 // The toggles of the Project with the keys, archived ones left out: what an evaluation reads.
 func (q *Queries) TogglesByKeys(ctx context.Context, arg TogglesByKeysParams) ([]TogglesToggle, error) {
 	rows, err := q.db.Query(ctx, togglesByKeys, arg.OrgID, arg.ProjectID, arg.Keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TogglesToggle{}
+	for rows.Next() {
+		var i TogglesToggle
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.ProjectID,
+			&i.Key,
+			&i.Description,
+			&i.ValueType,
+			&i.Kind,
+			&i.Salt,
+			&i.SafeValue,
+			&i.IsArchived,
+			&i.Version,
+			&i.CreatedByKind,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const togglesByKeysForKeyShare = `-- name: TogglesByKeysForKeyShare :many
+SELECT org_id, id, project_id, key, description, value_type, kind, salt, safe_value, is_archived, version, created_by_kind, created_by, created_at, updated_at FROM toggles.toggles WHERE org_id = $1 AND project_id = $2 AND key = ANY($3::text[]) AND NOT is_archived FOR KEY SHARE
+`
+
+type TogglesByKeysForKeyShareParams struct {
+	OrgID     uuid.UUID
+	ProjectID uuid.UUID
+	Keys      []string
+}
+
+// The same as TogglesByKeys, each row locked FOR KEY SHARE until the transaction ends: the check of a state's prerequisites reads them so
+// that an archiving of one of them (FOR UPDATE) waits for the change of state or is seen by it. FOR SHARE would wait for a change of the
+// state of the prerequisite, which holds its row and waits for the environment lock this check already holds: a deadlock.
+func (q *Queries) TogglesByKeysForKeyShare(ctx context.Context, arg TogglesByKeysForKeyShareParams) ([]TogglesToggle, error) {
+	rows, err := q.db.Query(ctx, togglesByKeysForKeyShare, arg.OrgID, arg.ProjectID, arg.Keys)
 	if err != nil {
 		return nil, err
 	}

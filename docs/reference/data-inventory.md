@@ -146,7 +146,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.secret_grants` | operational | the secret references a pipeline may use, as an administrator granted them, each to a repository or a pipeline |
 | `pipelines.step_attempts` | operational | the tries of the steps of a Flight, each with its status and how it ended |
 | `toggles.quota_locks` | operational | the row a creation locks before it counts against the limit of an Organization |
-| `toggles.states` | operational | the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise |
+| `toggles.states` | operational | the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise. It holds personal data in the clear (the values of rules: user ids, email addresses) until a module can hold a sealed column |
 | `toggles.toggles` | operational | the feature toggles of an Organization: key, type, kind, salt and the safe value of a kill switch |
 | `vault.entries` | operational | the named secrets of an Organization: where each value is kept and what it is for, never the value |
 

@@ -98,7 +98,7 @@ func stored(ctx context.Context, u *work.Unit, t Toggle, env environment) (State
 	if err != nil {
 		return State{}, err
 	}
-	out.State, out.Version, out.Stored, out.UpdatedAt, out.rowID = s, row.Version, true, row.UpdatedAt, row.ID
+	out.State, out.Version, out.Stored, out.UpdatedAt = s, row.Version, true, row.UpdatedAt
 	return out, nil
 }
 
@@ -132,7 +132,7 @@ func walkFrom(ctx context.Context, u *work.Unit, project uuid.UUID, envID uuid.U
 		if bounded {
 			pending = w.cut(pending, top)
 		}
-		flags, err := level(ctx, u, project, envID, pending)
+		flags, err := level(ctx, u, project, envID, pending, !bounded)
 		if err != nil {
 			return walk{}, err
 		}
@@ -177,13 +177,21 @@ func (w walk) cut(pending []string, top func(string) string) []string {
 	return pending[:room]
 }
 
-// level reads the live toggles of the Project with the keys and their states in the environment, as the evaluator's flags.
-func level(ctx context.Context, u *work.Unit, project, envID uuid.UUID, keys []string) ([]eval.Flag, error) {
+// level reads the live toggles of the Project with the keys and their states in the environment, as the evaluator's flags. With keyShare
+// it holds each toggle's row FOR KEY SHARE for the rest of the unit, which the check of a state to be kept needs (an archiving waits for it,
+// or finds the state kept); an evaluation holds nothing.
+func level(ctx context.Context, u *work.Unit, project, envID uuid.UUID, keys []string, keyShare bool) ([]eval.Flag, error) {
 	if len(keys) == 0 {
 		return nil, nil
 	}
 	q := togglesdb.New(u.Tx())
-	rows, err := q.TogglesByKeys(ctx, togglesdb.TogglesByKeysParams{OrgID: u.Organization(), ProjectID: project, Keys: keys})
+	var rows []togglesdb.TogglesToggle
+	var err error
+	if keyShare {
+		rows, err = q.TogglesByKeysForKeyShare(ctx, togglesdb.TogglesByKeysForKeyShareParams{OrgID: u.Organization(), ProjectID: project, Keys: keys})
+	} else {
+		rows, err = q.TogglesByKeys(ctx, togglesdb.TogglesByKeysParams{OrgID: u.Organization(), ProjectID: project, Keys: keys})
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -225,12 +233,17 @@ func lockEnvironment(ctx context.Context, u *work.Unit, envID uuid.UUID) error {
 // SetState replaces the state of the toggle of the Project with the key in the environment with the name. The state is checked by the
 // evaluator's own rules, together with every toggle it depends on, so a state that the evaluator could not read, a loop of prerequisites
 // and a kill switch that would serve the risky value on a failure are refused; changes of states in one environment wait for each other, so
-// two that race cannot store a loop between them. A change in a production-like environment is for the protected route (protected true),
+// two that race cannot store a loop between them. The toggle's row is held FOR NO KEY UPDATE and the rows of the prerequisites FOR KEY
+// SHARE (lock order in the comment of Create), so that an archiving of a prerequisite at the same moment is either waited for or finds
+// the state kept. A change in a production-like environment is for the protected route (protected true),
 // except the change that only turns a kill switch to its safe value; the protected route changes only an environment that is
 // production-like. check says whether the version the caller read is current (it is given the state as it is stored now). A state that
 // equals the stored one writes nothing.
 func (r *Records) SetState(ctx context.Context, u *work.Unit, project uuid.UUID, key, envName string, in eval.State, protected bool, check func(State) error) (State, error) {
-	t, err := lock(ctx, u, project, key, func(Toggle) error { return nil })
+	if err := r.writable(ctx, u, project); err != nil {
+		return State{}, err
+	}
+	t, err := lockForStateChange(ctx, u, project, key)
 	if err != nil {
 		return State{}, err
 	}
@@ -344,33 +357,48 @@ func settlesKill(t Toggle, cur, next eval.State) bool {
 }
 
 // archivable refuses the archiving of a toggle that would change what a production-like environment serves: one that is on there, and one
-// a live toggle names as a prerequisite there. The environments are asked of the delivery module by id, in its own unit.
+// a live toggle names as a prerequisite there. The environments are asked of the delivery module by id, in its own unit, each once for the
+// check however many states name it. An environment that is archived is skipped: it serves nothing.
 func (r *Records) archivable(ctx context.Context, u *work.Unit, t Toggle) error {
 	q := togglesdb.New(u.Tx())
 	on, err := q.EnvironmentsWhereToggleIsOn(ctx, togglesdb.EnvironmentsWhereToggleIsOnParams{OrgID: u.Organization(), ToggleID: t.ID})
 	if err != nil {
 		return err
 	}
-	for _, row := range on {
-		env, ok, lookup := r.environmentByID(ctx, u, row.EnvironmentID)
-		if lookup != nil {
-			return lookup
-		}
-		if ok && env.ProductionLike {
-			return refuse(ErrArchiveOn, "it is on in "+env.Name)
-		}
-	}
 	named, err := q.EnvironmentsNamingPrerequisite(ctx, togglesdb.EnvironmentsNamingPrerequisiteParams{OrgID: u.Organization(), ProjectID: t.Project, Key: t.Key})
 	if err != nil {
 		return err
 	}
-	for _, row := range named {
-		env, ok, lookup := r.environmentByID(ctx, u, row.EnvironmentID)
+	served := map[uuid.UUID]bool{}
+	names := map[uuid.UUID]string{}
+	asked := func(id uuid.UUID) (bool, error) {
+		if live, seen := served[id]; seen {
+			return live, nil
+		}
+		env, ok, lookup := r.environmentByID(ctx, u, id)
+		if lookup != nil {
+			return false, lookup
+		}
+		served[id] = ok && env.ProductionLike && !env.Archived
+		names[id] = env.Name
+		return served[id], nil
+	}
+	for _, row := range on {
+		live, lookup := asked(row.EnvironmentID)
 		if lookup != nil {
 			return lookup
 		}
-		if ok && env.ProductionLike {
-			return refuse(ErrArchiveOn, "the toggle "+row.Key+" names it as a prerequisite in "+env.Name)
+		if live {
+			return refuse(ErrArchiveOn, "it is on in "+names[row.EnvironmentID])
+		}
+	}
+	for _, row := range named {
+		live, lookup := asked(row.EnvironmentID)
+		if lookup != nil {
+			return lookup
+		}
+		if live {
+			return refuse(ErrArchiveOn, "the toggle "+row.Key+" names it as a prerequisite in "+names[row.EnvironmentID])
 		}
 	}
 	return nil
@@ -383,6 +411,9 @@ func (r *Records) archivable(ctx context.Context, u *work.Unit, t Toggle) error 
 // chain is deeper than an evaluation follows says so in the explanation, as one that would need more toggles than an evaluation's budget
 // answers the error the evaluator gives for it.
 func (r *Records) Evaluate(ctx context.Context, u *work.Unit, project uuid.UUID, envName, key string, c eval.Context) (eval.Detail, error) {
+	if _, err := r.readable(ctx, u, project); err != nil {
+		return eval.Detail{}, err
+	}
 	env, err := r.environmentOf(ctx, u, envName)
 	if err != nil {
 		return eval.Detail{}, err
@@ -393,7 +424,7 @@ func (r *Records) Evaluate(ctx context.Context, u *work.Unit, project uuid.UUID,
 	if err = eval.CheckContext(c); err != nil {
 		return eval.Detail{}, invalid(err)
 	}
-	root, err := r.Get(ctx, u, project, key)
+	root, err := get(ctx, u, project, key)
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return eval.Detail{Result: eval.Result{Reason: eval.ReasonNotFound}, Bucket: -1, Share: -1}, nil

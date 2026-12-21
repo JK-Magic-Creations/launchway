@@ -44,7 +44,7 @@ func (Module) Manifest() module.Manifest {
 			Kind:    SignalEnvironmentChanged,
 			Explain: "An environment was made, changed, archived or removed, its tier changed meaning, or the order or the Organization's defaults were set: the payload carries the environment's id, name and tier, whether the tier was only guessed, and what happened.",
 		}},
-		Lookups: []module.LookupKind{{Kind: LookupEnvironment, Explain: "Whether an id names an environment of the Organization, with its name, tier, whether the tier is production-like or was only guessed, and whether it is archived."}},
+		Lookups: []module.LookupKind{{Kind: LookupEnvironment, Explain: "Whether an id names an environment of the Organization, with its id (the attribute id), name, tier, whether the tier is production-like or was only guessed, and whether it is archived."}},
 		Settings: []module.Setting{
 			{Name: SettingMaxEnvironments, Explain: "How many environments an Organization may hold, the archived ones included.", Class: blob.ClassOperational,
 				Type: module.SettingInt, Default: "500", Min: 1, Max: 5000, Organization: true},

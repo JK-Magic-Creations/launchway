@@ -20,7 +20,7 @@ type TogglesQuotaLock struct {
 	Kind string
 }
 
-// class=operational; about=the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise
+// class=operational; about=the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise. It holds personal data in the clear (the values of rules: user ids, email addresses) until a module can hold a sealed column
 type TogglesState struct {
 	// class=operational
 	OrgID uuid.UUID

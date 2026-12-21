@@ -12,7 +12,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/toggles/togglesdb.
 func Calls() call.Table[togglesdb.Queries] {
 	return call.Table[togglesdb.Queries]{
-		Names: []string{"CountToggles", "DeleteStatesOfToggle", "DeleteToggle", "EnsureQuotaLock", "EnvironmentsNamingPrerequisite", "EnvironmentsWhereToggleIsOn", "EraseQuotaLocks", "EraseStates", "EraseToggles", "GetState", "GetToggleByKey", "InsertState", "InsertToggle", "ListProjectToggles", "ListToggles", "LockEnvironmentStates", "LockQuota", "LockToggleByKey", "StatesOfToggles", "TogglesByKeys", "UpdateState", "UpdateToggle"},
+		Names: []string{"CountToggles", "DeleteStatesOfToggle", "DeleteToggle", "EnsureQuotaLock", "EnvironmentsNamingPrerequisite", "EnvironmentsWhereToggleIsOn", "EraseQuotaLocks", "EraseStates", "EraseToggles", "GetState", "GetToggleByKey", "InsertState", "InsertToggle", "ListProjectToggles", "ListToggles", "LockEnvironmentStates", "LockQuota", "LockToggleByKey", "LockToggleByKeyForStateChange", "StatesOfToggles", "TogglesByKeys", "TogglesByKeysForKeyShare", "UpdateState", "UpdateToggle"},
 		Calls: []call.Call[togglesdb.Queries]{
 			{Name: "CountToggles", Run: runCountToggles},
 			{Name: "DeleteStatesOfToggle", Run: runDeleteStatesOfToggle},
@@ -32,8 +32,10 @@ func Calls() call.Table[togglesdb.Queries] {
 			{Name: "LockEnvironmentStates", Run: runLockEnvironmentStates},
 			{Name: "LockQuota", Run: runLockQuota},
 			{Name: "LockToggleByKey", Run: runLockToggleByKey},
+			{Name: "LockToggleByKeyForStateChange", Run: runLockToggleByKeyForStateChange},
 			{Name: "StatesOfToggles", Run: runStatesOfToggles},
 			{Name: "TogglesByKeys", Run: runTogglesByKeys},
+			{Name: "TogglesByKeysForKeyShare", Run: runTogglesByKeysForKeyShare},
 			{Name: "UpdateState", Run: runUpdateState},
 			{Name: "UpdateToggle", Run: runUpdateToggle},
 		},
@@ -236,6 +238,17 @@ func runLockToggleByKey(ctx context.Context, qr *togglesdb.Queries, v call.Value
 	return out
 }
 
+func runLockToggleByKeyForStateChange(ctx context.Context, qr *togglesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := maketogglesdbLockToggleByKeyForStateChangeParams(v)
+	call.Tune(tune, "LockToggleByKeyForStateChange", &a1)
+	collecttogglesdbLockToggleByKeyForStateChangeParams(&out.Given, a1)
+	r0, err := qr.LockToggleByKeyForStateChange(ctx, a1)
+	out.Err = err
+	collecttogglesdbTogglesToggle(&out.Returned, r0)
+	return out
+}
+
 func runStatesOfToggles(ctx context.Context, qr *togglesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := maketogglesdbStatesOfTogglesParams(v)
@@ -253,6 +266,17 @@ func runTogglesByKeys(ctx context.Context, qr *togglesdb.Queries, v call.Values,
 	call.Tune(tune, "TogglesByKeys", &a1)
 	collecttogglesdbTogglesByKeysParams(&out.Given, a1)
 	r0, err := qr.TogglesByKeys(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collecttogglesdbTogglesToggle)
+	return out
+}
+
+func runTogglesByKeysForKeyShare(ctx context.Context, qr *togglesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := maketogglesdbTogglesByKeysForKeyShareParams(v)
+	call.Tune(tune, "TogglesByKeysForKeyShare", &a1)
+	collecttogglesdbTogglesByKeysForKeyShareParams(&out.Given, a1)
+	r0, err := qr.TogglesByKeysForKeyShare(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collecttogglesdbTogglesToggle)
 	return out
@@ -543,6 +567,20 @@ func collecttogglesdbLockToggleByKeyParams(dst *[]string, v togglesdb.LockToggle
 	call.Text(dst, v.Key)
 }
 
+func maketogglesdbLockToggleByKeyForStateChangeParams(v call.Values) togglesdb.LockToggleByKeyForStateChangeParams {
+	var out togglesdb.LockToggleByKeyForStateChangeParams
+	out.OrgID = v.OrgID()
+	out.ProjectID = v.ID()
+	out.Key = v.Text()
+	return out
+}
+
+func collecttogglesdbLockToggleByKeyForStateChangeParams(dst *[]string, v togglesdb.LockToggleByKeyForStateChangeParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ProjectID)
+	call.Text(dst, v.Key)
+}
+
 func maketogglesdbStatesOfTogglesParams(v call.Values) togglesdb.StatesOfTogglesParams {
 	var out togglesdb.StatesOfTogglesParams
 	out.OrgID = v.OrgID()
@@ -566,6 +604,20 @@ func maketogglesdbTogglesByKeysParams(v call.Values) togglesdb.TogglesByKeysPara
 }
 
 func collecttogglesdbTogglesByKeysParams(dst *[]string, v togglesdb.TogglesByKeysParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ProjectID)
+	call.Texts(dst, v.Keys)
+}
+
+func maketogglesdbTogglesByKeysForKeyShareParams(v call.Values) togglesdb.TogglesByKeysForKeyShareParams {
+	var out togglesdb.TogglesByKeysForKeyShareParams
+	out.OrgID = v.OrgID()
+	out.ProjectID = v.ID()
+	out.Keys = v.Texts()
+	return out
+}
+
+func collecttogglesdbTogglesByKeysForKeyShareParams(dst *[]string, v togglesdb.TogglesByKeysForKeyShareParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ProjectID)
 	call.Texts(dst, v.Keys)

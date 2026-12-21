@@ -226,3 +226,89 @@ func TestTheMarksOfTheTogglesOperationsAreTheOnesTheDesignNames(t *testing.T) {
 		}
 	}
 }
+
+// replaceEnvironment removes the environment with the name (archive, then remove) and makes it again with the tier.
+func (w *togglesWorld) replaceEnvironment(t *testing.T, name, tier string) {
+	t.Helper()
+	env := "/v1/organizations/acme/delivery/environments/" + name
+	archived := w.call(t, 200, "archive "+name, "POST", env+"/archive", togglesPerson, "{}", "If-Match", str(w.call(t, 200, "read "+name, "GET", env, togglesPerson, ""), "etag"))
+	w.call(t, 204, "remove "+name, "POST", env+"/remove", togglesPerson, `{"confirm":"`+name+`"}`, "If-Match", str(archived, "etag"))
+	w.environment(t, `{"name":"`+name+`","tier":"`+tier+`"}`)
+}
+
+// A state's ETag belongs to the environment's id: the ETag read before an environment was removed and made again under the same name does not
+// let a write through to the new one, on the ordinary route and on the protected one, even when the new environment's state is at the version
+// the old one was.
+func TestRealTogglesAStateETagReadBeforeAnEnvironmentWasMadeAgainIsStale(t *testing.T) {
+	for _, route := range []struct{ name, tier, suffix string }{{"qa", "test", ""}, {"prod-eu", "production", "/protected"}} {
+		t.Run(route.name, func(t *testing.T) {
+			w := startToggles(t)
+			w.environment(t, `{"name":"`+route.name+`","tier":"`+route.tier+`"}`)
+			w.call(t, 201, "make the toggle", "POST", w.base+"/toggles", togglesPerson, `{"key":"checkout-redesign","type":"boolean"}`, "Idempotency-Key", uuid.NewString())
+			path := w.base + "/toggles/checkout-redesign/environments/" + route.name
+			on := `{"on":true,"off_value":false,"fallthrough":{"value":true}}`
+			off := `{"on":false,"off_value":false,"fallthrough":{"value":false}}`
+			first := w.call(t, 200, "set once in the old environment", "PUT", path+route.suffix, togglesPerson, on, "If-Match", str(w.call(t, 200, "read", "GET", path, togglesPerson, ""), "etag"))
+			stale := str(first, "etag")
+
+			w.replaceEnvironment(t, route.name, route.tier)
+			fresh := w.call(t, 200, "read in the new environment", "GET", path, togglesPerson, "")
+			if str(fresh, "environment_id") == str(first, "environment_id") {
+				t.Fatalf("the new environment has the id of the old one: %v", fresh)
+			}
+			set := w.call(t, 200, "set once in the new environment", "PUT", path+route.suffix, togglesPerson, on, "If-Match", str(fresh, "etag"))
+			if stale == str(set, "etag") {
+				t.Errorf("the state of the new environment has the ETag of the old one: %s", stale)
+			}
+			w.call(t, 412, "a write with the ETag of the old environment", "PUT", path+route.suffix, togglesPerson, off, "If-Match", stale)
+			if got := w.call(t, 200, "the state is as it was set", "GET", path, togglesPerson, ""); !yes(got["on"]) {
+				t.Errorf("a refused write was kept: %v", got)
+			}
+		})
+	}
+}
+
+// An environment whose tier is strengthened to production-like after a toggle was turned on in it, or after a toggle named another as a
+// prerequisite in it, holds the archiving of both; archiving the environment lets them go, because an archived environment serves nothing.
+func TestRealTogglesAToggleIsHeldByAnEnvironmentStrengthenedLaterAndFreedByItsArchiving(t *testing.T) {
+	w := startToggles(t)
+	w.environment(t, `{"name":"qa","tier":"test"}`)
+	for _, key := range []string{"alpha", "beta", "gamma"} {
+		w.call(t, 201, "make "+key, "POST", w.base+"/toggles", togglesPerson, `{"key":"`+key+`","type":"boolean"}`, "Idempotency-Key", uuid.NewString())
+	}
+	set := func(key, state string) {
+		t.Helper()
+		path := w.base + "/toggles/" + key + "/environments/qa"
+		w.call(t, 200, "set "+key, "PUT", path, togglesPerson, state, "If-Match", str(w.call(t, 200, "read "+key, "GET", path, togglesPerson, ""), "etag"))
+	}
+	set("alpha", `{"on":true,"off_value":false,"fallthrough":{"value":true}}`)
+	set("beta", `{"on":false,"off_value":false,"prerequisites":[{"toggle":"gamma","value":true}],"fallthrough":{"value":true}}`)
+	archive := func(key string, want int, what string) map[string]any {
+		t.Helper()
+		path := w.base + "/toggles/" + key
+		return w.call(t, want, what, "POST", path+"/archive", togglesPerson, "{}", "If-Match", str(w.call(t, 200, "read "+key, "GET", path, togglesPerson, ""), "etag"))
+	}
+
+	env := "/v1/organizations/acme/delivery/environments/qa"
+	strengthened := w.call(t, 200, "qa becomes production", "PUT", env+"/tier", togglesPerson, `{"tier":"production"}`, "If-Match", str(w.call(t, 200, "read qa", "GET", env, togglesPerson, ""), "etag"))
+	if got := archive("alpha", 422, "archive a toggle that is on in the environment now production-like"); !strings.Contains(str(got, "detail"), "qa") {
+		t.Errorf("the refusal names the environment: %v", got)
+	}
+	if got := archive("gamma", 422, "archive a prerequisite of a toggle in the environment now production-like"); !strings.Contains(str(got, "detail"), "beta") {
+		t.Errorf("the refusal names the toggle that needs it: %v", got)
+	}
+
+	w.call(t, 200, "archive qa", "POST", env+"/archive", togglesPerson, "{}", "If-Match", str(strengthened, "etag"))
+	archive("alpha", 200, "archive the toggle that was on, once the environment is archived")
+	archive("gamma", 200, "archive the prerequisite, once the environment is archived")
+}
+
+// Environment names are letters of the alphabet, digits, dots, dashes and underscores: the contract refuses a name with an accent before
+// the module reads it, so no accent variant of a name reaches an environment, or another.
+func TestRealTogglesAnEnvironmentNameWithAnAccentIsRefusedByTheContract(t *testing.T) {
+	w := startToggles(t)
+	w.environment(t, `{"name":"qa","tier":"test"}`)
+	w.call(t, 201, "make the toggle", "POST", w.base+"/toggles", togglesPerson, `{"key":"checkout-redesign","type":"boolean"}`, "Idempotency-Key", uuid.NewString())
+	w.call(t, 400, "read in an accent variant", "GET", w.base+"/toggles/checkout-redesign/environments/q%C3%A1", togglesPerson, "")
+	w.call(t, 400, "evaluate in an accent variant", "POST", w.base+"/environments/q%C3%A1/evaluate", togglesPerson, `{"key":"checkout-redesign"}`)
+}

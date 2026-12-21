@@ -1,9 +1,9 @@
 -- The toggles of an Organization and their state in each environment. A toggle belongs to a Project of the Organization and is a definition
 -- (a key that is unique in the Project, a type, a kind, a salt that fixes its percentage buckets and, for a kill switch, its safe value);
 -- its state in an environment (on or off, rules, prerequisites and what it serves otherwise) is the document the evaluator package reads,
--- kept sealed as it was checked, because its rules hold the values of clauses that may name people (an email, a user id). A state belongs
--- to an environment by the environment's id, which the delivery module answers: a name can be given again to another environment, an id
--- never is, so a state is never inherited by an environment that only has the name of the one it was set for. The name is kept beside the
+-- kept in the clear as it was checked (a module cannot hold a sealed column yet), though its rules hold the values of clauses that may name
+-- people (an email, a user id): personal data. A state belongs to an environment by the
+-- environment's id, which the delivery module answers: a name can be given again to another environment, an id never is, so a state is never inherited by an environment that only has the name of the one it was set for. The name is kept beside the
 -- id only to be shown. The Organization's limit on toggles is counted under a lock row, so creations that race cannot pass it. Every table
 -- follows the conventions of a module's table: org_id first, the key starts with it, and the wall is put on each in the file that makes it.
 CREATE TABLE toggles.toggles (
@@ -79,9 +79,12 @@ CREATE TABLE toggles.states (
     CONSTRAINT states_changed_by_kind_check CHECK (changed_by_kind IN ('person', 'service', 'agent', 'operator'))
 );
 
+-- The check of an archive asks which states of the Organization name any prerequisite: only those rows are in this index.
+CREATE INDEX states_org_id_with_prerequisites_idx ON toggles.states (org_id) WHERE prerequisite_keys <> '{}';
+
 SELECT kernel.wall('toggles.states');
 
-COMMENT ON TABLE toggles.states IS 'class=operational; about=the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise';
+COMMENT ON TABLE toggles.states IS 'class=operational; about=the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise. It holds personal data in the clear (the values of rules: user ids, email addresses) until a module can hold a sealed column';
 COMMENT ON COLUMN toggles.states.org_id IS 'class=operational';
 COMMENT ON COLUMN toggles.states.id IS 'class=operational';
 COMMENT ON COLUMN toggles.states.toggle_id IS 'class=operational';

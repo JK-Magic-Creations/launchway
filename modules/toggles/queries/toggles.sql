@@ -29,6 +29,12 @@ SELECT * FROM toggles.toggles WHERE org_id = @org_id AND project_id = @project_i
 -- The toggle of the Project with the key, locked for a change so that two changes of it wait for each other.
 SELECT * FROM toggles.toggles WHERE org_id = @org_id AND project_id = @project_id AND key = @key::text FOR UPDATE;
 
+-- name: LockToggleByKeyForStateChange :one
+-- The toggle of the Project with the key, locked as a change of its state needs it: FOR NO KEY UPDATE, which waits for another change of
+-- the same toggle and for an archiving (FOR UPDATE), and does not wait for the key-share locks the check of another state's prerequisites
+-- takes on it.
+SELECT * FROM toggles.toggles WHERE org_id = @org_id AND project_id = @project_id AND key = @key::text FOR NO KEY UPDATE;
+
 -- name: ListProjectToggles :many
 -- A page of the toggles of one Project in the order of their keys, after the key given (empty for the first page), the archived ones only
 -- when asked for.
@@ -65,6 +71,12 @@ DELETE FROM toggles.states WHERE org_id = @org_id AND toggle_id = @toggle_id;
 -- The toggles of the Project with the keys, archived ones left out: what an evaluation reads.
 SELECT * FROM toggles.toggles WHERE org_id = @org_id AND project_id = @project_id AND key = ANY(@keys::text[]) AND NOT is_archived;
 
+-- name: TogglesByKeysForKeyShare :many
+-- The same as TogglesByKeys, each row locked FOR KEY SHARE until the transaction ends: the check of a state's prerequisites reads them so
+-- that an archiving of one of them (FOR UPDATE) waits for the change of state or is seen by it. FOR SHARE would wait for a change of the
+-- state of the prerequisite, which holds its row and waits for the environment lock this check already holds: a deadlock.
+SELECT * FROM toggles.toggles WHERE org_id = @org_id AND project_id = @project_id AND key = ANY(@keys::text[]) AND NOT is_archived FOR KEY SHARE;
+
 -- name: GetState :one
 -- The state of a toggle in an environment, by the environment's id; no row when it has none.
 SELECT * FROM toggles.states WHERE org_id = @org_id AND toggle_id = @toggle_id AND environment_id = @environment_id;
@@ -83,7 +95,7 @@ SELECT environment_id, environment FROM toggles.states WHERE org_id = @org_id AN
 SELECT DISTINCT s.environment_id, s.environment, t.key
 FROM toggles.states s
 JOIN toggles.toggles t ON t.org_id = s.org_id AND t.id = s.toggle_id
-WHERE s.org_id = @org_id AND t.project_id = @project_id AND NOT t.is_archived AND @key::text = ANY(s.prerequisite_keys);
+WHERE s.org_id = @org_id AND s.prerequisite_keys <> '{}' AND t.project_id = @project_id AND NOT t.is_archived AND @key::text = ANY(s.prerequisite_keys);
 
 -- name: InsertState :one
 -- The first state of a toggle in an environment.

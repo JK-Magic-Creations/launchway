@@ -128,7 +128,7 @@ func toggleETag(t Toggle) string {
 }
 
 func stateETag(s State) string {
-	return api.ETagOf("toggles-state", s.Toggle.ID.String(), s.Environment, strconv.FormatInt(s.Version, 10))
+	return api.ETagOf("toggles-state", s.Toggle.ID.String(), s.EnvironmentID.String(), strconv.FormatInt(s.Version, 10))
 }
 
 func problem(err error) error {
@@ -140,7 +140,7 @@ func problem(err error) error {
 	case errors.Is(err, ErrNoProject):
 		return api.NewError("not_found", "There is no such Project.")
 	case errors.Is(err, ErrProjectFrozen):
-		return api.NewError("conflict", "The Project is archived and takes no new toggle.")
+		return api.NewError("conflict", "The Project is archived and takes no change of its toggles.")
 	case errors.Is(err, ErrNoEnvironment):
 		return api.NewError("not_found", "There is no such environment. Make it with the delivery operations first.")
 	case errors.Is(err, ErrTaken):
@@ -246,7 +246,10 @@ func (h *handlers) listProjectToggles(ctx context.Context, call *api.OrgCall, _ 
 		return TogglePage{}, err
 	}
 	after := ""
-	if len(page.After) > 0 {
+	if page.After != nil {
+		if len(page.After) != 1 {
+			return TogglePage{}, api.NewError("invalid_cursor", "The cursor is not one this list gave.")
+		}
 		after = page.After[0]
 	}
 	rows, err := h.List(ctx, call.Unit, project, after, archivedAsked(call), page.Fetch())
@@ -263,7 +266,10 @@ func (h *handlers) listToggles(ctx context.Context, call *api.OrgCall, _ api.Non
 		return TogglePage{}, err
 	}
 	afterKey, afterProject := "", uuid.Nil
-	if len(page.After) > 1 {
+	if page.After != nil {
+		if len(page.After) != 2 {
+			return TogglePage{}, api.NewError("invalid_cursor", "The cursor is not one this list gave.")
+		}
 		afterKey = page.After[0]
 		if afterProject, err = uuid.Parse(page.After[1]); err != nil {
 			return TogglePage{}, api.NewError("invalid_cursor", "The cursor is not one this list gave.")
@@ -355,6 +361,9 @@ func (h *handlers) setProtectedState(ctx context.Context, call *api.OrgCall, in 
 }
 
 func (h *handlers) evaluate(ctx context.Context, call *api.OrgCall, in EvaluateAsk) (EvaluationBody, error) {
+	if _, has := call.Header("Idempotency-Key"); has {
+		return EvaluationBody{}, api.NewError("unprocessable", "An evaluation takes no Idempotency-Key: it changes nothing, and a stored answer would be replayed after the toggle changed.")
+	}
 	project, err := projectOf(call)
 	if err != nil {
 		return EvaluationBody{}, err

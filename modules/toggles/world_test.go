@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -77,7 +78,10 @@ var contractRoles = roles{byCaller: map[uuid.UUID][]string{
 // deliveryStub stands for the delivery module in the tests of this module, which only needs its lookup of an environment: a module never
 // imports another, and the two are tested together where the server composes them (cmd/server). It knows dev, staging and production
 // (production-like) and old, which is archived; names are read in any case, and each has the id that stubEnvironment gives it.
-type deliveryStub struct{}
+type deliveryStub struct {
+	// finds counts the lookups of an environment by its id, which a test of the cost of a check reads.
+	finds *atomic.Int64
+}
 
 // stubEnvironments are the environments the stub knows.
 var stubEnvironments = map[string]map[string]string{
@@ -112,9 +116,10 @@ func (deliveryStub) Manifest() module.Manifest {
 	}
 }
 
-func (deliveryStub) Start(_ context.Context, kit *module.Kit) error {
+func (d deliveryStub) Start(_ context.Context, kit *module.Kit) error {
 	return errors.Join(
 		kit.Lookup(toggles.LookupEnvironment, func(_ context.Context, _ *work.Unit, id uuid.UUID) (module.Found, bool, error) {
+			d.finds.Add(1)
 			for name := range stubEnvironments {
 				if stubEnvironment(name) == id {
 					f, ok := stubFound(name)
@@ -146,11 +151,13 @@ type server struct {
 	acme   tenancy.Scope
 	globex tenancy.Scope
 	places *projects.Service
+	finds  *atomic.Int64
 }
 
 func newServer(t *testing.T) *server {
 	t.Helper()
-	set, err := module.Load(toggles.Module{}, deliveryStub{})
+	finds := &atomic.Int64{}
+	set, err := module.Load(toggles.Module{}, deliveryStub{finds: finds})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +196,7 @@ func newServer(t *testing.T) *server {
 	}
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	return &server{ts: ts, rec: rec, cell: cell, acme: acme, globex: globex, places: places}
+	return &server{ts: ts, rec: rec, cell: cell, acme: acme, globex: globex, places: places, finds: finds}
 }
 
 type answer struct {
