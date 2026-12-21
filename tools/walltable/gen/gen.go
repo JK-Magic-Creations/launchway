@@ -274,6 +274,15 @@ func isTime(t types.Type) bool {
 	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "time" && n.Obj().Name() == "Time"
 }
 
+// isIntegerKind says the type is a signed integer of a size the table makes numbers of.
+func isIntegerKind(t types.Type) bool {
+	switch basicKind(t) {
+	case types.Int, types.Int32, types.Int64:
+		return true
+	}
+	return false
+}
+
 func basicKind(t types.Type) types.BasicKind {
 	if b, ok := t.Underlying().(*types.Basic); ok {
 		return b.Kind()
@@ -311,10 +320,10 @@ func (w *writer) supported(t types.Type) bool {
 			return true
 		}
 	case *types.Pointer:
-		return isUUID(u.Elem()) || basicKind(u.Elem()) == types.String
+		return isUUID(u.Elem()) || isTime(u.Elem()) || basicKind(u.Elem()) == types.String
 	case *types.Slice:
 		e := u.Elem()
-		return isUUID(e) || e == types.Typ[types.String] || basicKind(e) == types.Uint8
+		return isUUID(e) || e == types.Typ[types.String] || basicKind(e) == types.Uint8 || isIntegerKind(e)
 	}
 	return false
 }
@@ -351,6 +360,10 @@ func (w *writer) value(t types.Type, field string) (expr string, ok bool) {
 			return "v.IDs()", true
 		case basicKind(u.Elem()) == types.Uint8:
 			return "[]byte(nil)", true
+		case isIntegerKind(u.Elem()):
+			// A list of numbers has no value of the Organization's to take: one number, which a statement that joins it with the lists of
+			// identifiers and texts (unnest) pairs with the first of each.
+			return w.typeName(t) + "{100}", true
 		}
 		return "v.Texts()", true
 	}

@@ -7,7 +7,6 @@
 package owners
 
 import (
-	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -30,29 +29,6 @@ const (
 	maxPattern = 300
 	maxName    = 100
 )
-
-// ErrInvalid is a file or pattern that is not valid.
-var ErrInvalid = errors.New("invalid owners file")
-
-// problems is the error of a file that is not valid: ErrInvalid and the plain words that say what is wrong.
-type problems struct{ words string }
-
-func (p *problems) Error() string { return ErrInvalid.Error() + ": " + p.words }
-
-// Unwrap gives ErrInvalid.
-func (*problems) Unwrap() error { return ErrInvalid }
-
-// Words are the plain words of an error of this package, or "" for another error.
-func Words(err error) string {
-	if p := (*problems)(nil); errors.As(err, &p) {
-		return p.words
-	}
-	return ""
-}
-
-func invalid(format string, a ...any) error {
-	return &problems{words: fmt.Sprintf(format, a...)}
-}
 
 // Rule is one line of the owners file: a path pattern and who owns what it matches. A pattern with no owners makes what it
 // matches unowned again.
@@ -140,15 +116,6 @@ func compile(p string) (*regexp.Regexp, error) {
 	return regexp.Compile(b.String())
 }
 
-// MatchPath reports whether a path pattern of the owners file (or of a branch rule's paths) covers a file.
-func MatchPath(pattern, file string) bool {
-	if validPattern(pattern) != "" {
-		return false
-	}
-	re, err := compile(pattern)
-	return err == nil && re.MatchString(file)
-}
-
 func validOwner(tok string) string {
 	name := strings.TrimPrefix(strings.TrimPrefix(tok, "@"), GroupPrefix)
 	switch {
@@ -163,7 +130,7 @@ func validOwner(tok string) string {
 }
 
 // Parse reads an owners file. It never fails: what is wrong is listed in Problems with its line, and the lines that are right
-// still count, but a file with problems is refused when it is checked (see Valid).
+// still count, but a file with problems is reported with them, and whoever decides on owner approval refuses to pass it.
 func Parse(text string) Doc {
 	doc := Doc{Rules: []Rule{}, Problems: []Problem{}}
 	if len(text) > maxBytes {
@@ -218,26 +185,6 @@ func Parse(text string) Doc {
 	return doc
 }
 
-// Valid is nil when the file has no problems, else one error naming the first few with their lines.
-func (d Doc) Valid() error {
-	if len(d.Problems) == 0 {
-		return nil
-	}
-	var parts []string
-	for i, p := range d.Problems {
-		if i == 3 {
-			parts = append(parts, fmt.Sprintf("and %d more", len(d.Problems)-3))
-			break
-		}
-		if p.Line > 0 {
-			parts = append(parts, fmt.Sprintf("line %d: %s", p.Line, p.Message))
-		} else {
-			parts = append(parts, p.Message)
-		}
-	}
-	return invalid("%s has problems (%s)", File, strings.Join(parts, "; "))
-}
-
 // Of returns who owns a file: the owners of the last line that matches it (nil when no line does, or the last matching line
 // names no one).
 func (d Doc) Of(file string) []string {
@@ -250,18 +197,11 @@ func (d Doc) Of(file string) []string {
 	return out
 }
 
-// FileOwners says who owns one changed file.
-type FileOwners struct {
-	Path   string
-	Owners []string
-}
-
 // View is the owners of a pull request's changed files.
 type View struct {
 	// Present says the base commit has an owners file.
 	Present  bool
 	Problems []Problem
-	Files    []FileOwners
 	// All are the distinct owners of the changed files, sorted.
 	All []string
 }
@@ -270,7 +210,7 @@ type View struct {
 // parsed; the owner-approval rule refuses to pass while the file is broken. A change of any number of files is resolved for
 // every one of them: the size of a change never skips an owner (GIT-23).
 func Resolve(text string, found bool, files []string) (View, Doc) {
-	v := View{Problems: []Problem{}, Files: []FileOwners{}, All: []string{}}
+	v := View{Problems: []Problem{}, All: []string{}}
 	if !found {
 		return v, Doc{}
 	}
@@ -278,12 +218,7 @@ func Resolve(text string, found bool, files []string) (View, Doc) {
 	v.Present, v.Problems = true, doc.Problems
 	all := map[string]bool{}
 	for _, f := range files {
-		o := doc.Of(f)
-		if o == nil {
-			o = []string{}
-		}
-		v.Files = append(v.Files, FileOwners{f, o})
-		for _, w := range o {
+		for _, w := range doc.Of(f) {
 			all[w] = true
 		}
 	}

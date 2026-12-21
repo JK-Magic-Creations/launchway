@@ -66,9 +66,9 @@ func pullKinds() []entry.Spec {
 		{Kind: KindPullUnread, Explain: "The history of the repository could not be read for the facts of a revision a push gave a pull request: it stays pending and is tried again.", Fields: []entry.Field{
 			number, {Name: "seq", Type: entry.FieldInt}, {Name: "attempts", Type: entry.FieldInt},
 		}},
-		{Kind: KindPullRevised, Explain: "The facts of a revision a push gave a pull request were read: the commits it was at and whether the push rewrote history.", Fields: []entry.Field{
+		{Kind: KindPullRevised, Explain: "The facts of a revision a push gave a pull request were read: the commits it was at and whether the push rewrote history; or that its commits are no longer in the repository, so that it cannot be read.", Fields: []entry.Field{
 			number, {Name: "seq", Type: entry.FieldInt}, {Name: "head", Type: entry.FieldString, Max: 64}, {Name: "base", Type: entry.FieldString, Max: 64},
-			{Name: "forced", Type: entry.FieldBool},
+			{Name: "forced", Type: entry.FieldBool}, {Name: "unknown", Type: entry.FieldBool},
 		}},
 	}
 }
@@ -213,20 +213,21 @@ type PullPage struct {
 }
 
 // RevisionBody is a revision of a pull request. While Pending is set the push is recorded but whether it rewrote history is not read yet:
-// Forced is then false and means nothing.
+// Forced is then false and means nothing. Unknown says the commits of the revision are no longer in the repository, so it can never be read.
 type RevisionBody struct {
 	Seq       int       `json:"seq"`
 	Head      string    `json:"head"`
 	Base      string    `json:"base"`
 	Forced    bool      `json:"forced"`
 	Pending   bool      `json:"pending"`
+	Unknown   bool      `json:"unknown"`
 	ActorKind string    `json:"actor_kind"`
 	Actor     string    `json:"actor"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
 func revisionBody(r gitdb.GitPullRevision) RevisionBody {
-	return RevisionBody{Seq: int(r.Seq), Head: r.Head, Base: r.Base, Forced: r.IsForced && !r.IsPending, Pending: r.IsPending, ActorKind: r.ActorKind, Actor: r.Actor.String(), CreatedAt: r.CreatedAt.UTC()}
+	return RevisionBody{Seq: int(r.Seq), Head: r.Head, Base: r.Base, Forced: r.IsForced && !r.IsPending, Pending: r.IsPending, Unknown: r.IsUnknown, ActorKind: r.ActorKind, Actor: r.Actor.String(), CreatedAt: r.CreatedAt.UTC()}
 }
 
 // RevisionPage is a page of the revisions of a pull request, oldest first.
@@ -267,32 +268,75 @@ func lockPull(ctx context.Context, call *api.OrgCall, repo uuid.UUID, number int
 	return row, call.CheckIfMatch(pullETag(row))
 }
 
+// branchRead is a new pull request checked, with the two branches it names read as they were, and what is needed to read their tips again.
+type branchRead struct {
+	n   pulls.New
+	cmp gitview.Compare
+	b   Browser
+	c   gitview.Caller
+}
+
 // readBranches checks the new pull request and reads the two branches it names, as they are now.
-func (h *Hosting) readBranches(ctx context.Context, call *api.OrgCall, in NewPullBody) (pulls.New, gitview.Compare, error) {
+func (h *Hosting) readBranches(ctx context.Context, call *api.OrgCall, in NewPullBody) (branchRead, error) {
 	n := pulls.New{Title: in.Title, Body: in.Body, SourceBranch: in.SourceBranch, TargetBranch: in.TargetBranch, Draft: in.Draft}
 	if err := n.Validate(); err != nil {
-		return n, gitview.Compare{}, pullProblem(err)
+		return branchRead{}, pullProblem(err)
 	}
 	for _, b := range []string{n.SourceBranch, n.TargetBranch} {
 		if err := h.ValidBranch(b); err != nil {
-			return n, gitview.Compare{}, api.NewError("unprocessable", sentence(err))
+			return branchRead{}, api.NewError("unprocessable", sentence(err))
 		}
 	}
 	b, c, _, err := h.target(ctx, call)
 	if err != nil {
-		return n, gitview.Compare{}, err
+		return branchRead{}, err
 	}
 	cmp, err := b.Compare(ctx, c, gitview.CompareQuery{Base: "refs/heads/" + n.TargetBranch, Head: "refs/heads/" + n.SourceBranch})
 	if errors.Is(err, gitview.ErrNotFound) {
-		return n, cmp, missingBranch(ctx, b, c, n)
+		return branchRead{}, missingBranch(ctx, b, c, n)
 	}
 	if err != nil {
-		return n, cmp, browseProblem(err)
+		return branchRead{}, browseProblem(err)
 	}
 	if cmp.Ahead == 0 {
-		return n, cmp, pullProblem(pulls.Invalid("%s has nothing that %s lacks, so there is nothing to merge", n.SourceBranch, n.TargetBranch))
+		return branchRead{}, pullProblem(pulls.Invalid("%s has nothing that %s lacks, so there is nothing to merge", n.SourceBranch, n.TargetBranch))
 	}
-	return n, cmp, nil
+	return branchRead{n: n, cmp: cmp, b: b, c: c}, nil
+}
+
+// moved says whether either branch is at another commit than the one the read found: two cheap reads of a tip, which a pull request
+// being made does under the lock of the repository, so that what it stores is what a push meanwhile left.
+func (r branchRead) moved(ctx context.Context) (bool, error) {
+	head, base, err := branchTips(ctx, r.b, r.c, r.n.SourceBranch, r.n.TargetBranch)
+	if errors.Is(err, gitview.ErrNotFound) {
+		return true, nil
+	}
+	return head != r.cmp.Head || base != r.cmp.Base, err
+}
+
+// branchTips reads the commits a source and a target branch are at. A branch that is not there is gitview.ErrNotFound.
+func branchTips(ctx context.Context, b Browser, c gitview.Caller, source, target string) (head, base string, err error) {
+	tip := func(branch string) (string, error) {
+		page, perr := b.Commits(ctx, c, gitview.CommitQuery{Rev: branchRefPrefix + branch, Limit: 1})
+		if perr != nil {
+			return "", perr
+		}
+		return page.Tip, nil
+	}
+	if head, err = tip(source); err != nil {
+		return "", "", wrapTip(err)
+	}
+	if base, err = tip(target); err != nil {
+		return "", "", wrapTip(err)
+	}
+	return head, base, nil
+}
+
+func wrapTip(err error) error {
+	if errors.Is(err, gitview.ErrNotFound) {
+		return err
+	}
+	return browseProblem(err)
 }
 
 // missingBranch says which of the two branches of a new pull request is not there, naming the field: the answer is for the request, not a
@@ -308,22 +352,53 @@ func missingBranch(ctx context.Context, b Browser, c gitview.Caller, n pulls.New
 	return api.NewError("unprocessable", "A branch of the pull request is not a branch of this repository.")
 }
 
+// errBranchesMoved is the answer when a branch moved while a pull request was being made, twice: nothing is wrong with the request.
+func errBranchesMoved() error {
+	return api.NewError("conflict", "A branch of the pull request moved while it was being made. Try again: the pull request is made at the commits the branches are at then.")
+}
+
+// errArchived is the answer for a change to a pull request of an archived repository that opens, edits or reopens it: reading and closing
+// stay allowed.
+func errArchived() error {
+	return api.NewError("conflict", "This repository is archived, so a pull request cannot be opened, edited or reopened in it. Take the repository out of the archive first.")
+}
+
 func (h *Hosting) openPull(ctx context.Context, call *api.OrgCall, in NewPullBody) (PullBody, error) {
 	u, p := call.Unit, call.Principal
 	repo, err := h.pullRepository(ctx, call)
 	if err != nil {
 		return PullBody{}, err
 	}
-	// The lock comes before the branches are read and lasts to the end of the unit: a push that moves a branch meanwhile waits for this
-	// pull request to exist (and so gives it its revision), or ran before and left the tips this reads.
+	if repo.Archived {
+		return PullBody{}, errArchived()
+	}
+	// The branches are read before the lock is taken, so that no lock is held while Git works. If a branch moved while they were read, they are
+	// read once more, still with no lock; the lock is taken only to check the tips again (two cheap reads) and to write the pull request.
+	rd, err := h.readBranches(ctx, call, in)
+	if err != nil {
+		return PullBody{}, err
+	}
+	moved, err := rd.moved(ctx)
+	if err != nil {
+		return PullBody{}, err
+	}
+	if moved {
+		if rd, err = h.readBranches(ctx, call, in); err != nil {
+			return PullBody{}, err
+		}
+	}
+	// The lock lasts to the end of the unit: a push that moves a branch meanwhile waits for this pull request to exist (and so gives it its
+	// revision), or ran before and left the tips this checks.
 	q, org := gitdb.New(u.Tx()), u.Organization()
 	if err = lockPullRepository(ctx, u, repo.ID); err != nil {
 		return PullBody{}, err
 	}
-	n, cmp, err := h.readBranches(ctx, call, in)
-	if err != nil {
+	if moved, err = rd.moved(ctx); err != nil {
 		return PullBody{}, err
+	} else if moved {
+		return PullBody{}, errBranchesMoved()
 	}
+	n, cmp := rd.n, rd.cmp
 	if num, qerr := q.OpenPullBetween(ctx, gitdb.OpenPullBetweenParams{OrgID: org, RepositoryID: repo.ID, SourceBranch: n.SourceBranch, TargetBranch: n.TargetBranch}); qerr == nil {
 		return PullBody{}, pullProblem(pulls.Refuse("pull request #%d is already open between %s and %s", num, n.SourceBranch, n.TargetBranch))
 	} else if !tenancy.IsNoRows(qerr) {
@@ -441,10 +516,8 @@ func (h *Hosting) listPulls(ctx context.Context, call *api.OrgCall, _ api.None) 
 	}
 	source, _ := call.Query("source_branch")
 	targetBranch, _ := call.Query("target_branch")
-	text, _ := call.Query("q")
-	rows, err := gitdb.New(call.Unit.Tx()).ListPullRequests(ctx, gitdb.ListPullRequestsParams{
-		OrgID: call.Unit.Organization(), RepositoryID: repo.ID, State: state, Author: author, SourceBranch: source, TargetBranch: targetBranch,
-		TitleText: text, After: after, PageSize: pageSize(page.Limit),
+	rows, err := listPullRows(ctx, gitdb.New(call.Unit.Tx()), listFilter{
+		org: call.Unit.Organization(), repo: repo.ID, state: state, author: author, source: source, target: targetBranch, after: after, size: pageSize(page.Limit),
 	})
 	if err != nil {
 		return PullPage{}, err
@@ -463,6 +536,35 @@ func (h *Hosting) listPulls(ctx context.Context, call *api.OrgCall, _ api.None) 
 		}
 	}
 	return out, nil
+}
+
+// listFilter is what a list of pull requests is narrowed by.
+type listFilter struct {
+	org, repo, author uuid.UUID
+	state             string
+	source, target    string
+	after, size       int32
+}
+
+// listPullRows reads a page through the index of the narrowing that has one: the author, else the source branch, else the target branch,
+// else the state, else the number alone. Whatever else is asked is applied to the rows of that index, so a page never reads the pull
+// requests of a repository that it does not show.
+func listPullRows(ctx context.Context, q *gitdb.Queries, f listFilter) ([]gitdb.GitPullRequest, error) {
+	switch {
+	case f.author != uuid.Nil:
+		return q.ListPullRequestsByAuthor(ctx, gitdb.ListPullRequestsByAuthorParams{
+			OrgID: f.org, RepositoryID: f.repo, Author: f.author, State: f.state, SourceBranch: f.source, TargetBranch: f.target, After: f.after, PageSize: f.size,
+		})
+	case f.source != "":
+		return q.ListPullRequestsBySource(ctx, gitdb.ListPullRequestsBySourceParams{
+			OrgID: f.org, RepositoryID: f.repo, SourceBranch: f.source, State: f.state, TargetBranch: f.target, After: f.after, PageSize: f.size,
+		})
+	case f.target != "":
+		return q.ListPullRequestsByTarget(ctx, gitdb.ListPullRequestsByTargetParams{OrgID: f.org, RepositoryID: f.repo, TargetBranch: f.target, State: f.state, After: f.after, PageSize: f.size})
+	case f.state != "":
+		return q.ListPullRequestsInState(ctx, gitdb.ListPullRequestsInStateParams{OrgID: f.org, RepositoryID: f.repo, State: f.state, After: f.after, PageSize: f.size})
+	}
+	return q.ListPullRequests(ctx, gitdb.ListPullRequestsParams{OrgID: f.org, RepositoryID: f.repo, After: f.after, PageSize: f.size})
 }
 
 // changePull moves a pull request through the state machine and records what the move was.
@@ -553,14 +655,131 @@ func (h *Hosting) closePull(ctx context.Context, call *api.OrgCall, _ api.None) 
 	return h.changePull(ctx, call, pulls.EventClose)
 }
 
+// reopenPull makes a closed pull request live again. The branches may have moved while it was closed (a push to a branch of a closed pull
+// request gives it nothing), so it reads both tips, and when they are not the commits the pull request holds it gives it their revision:
+// the facts of that revision (whether it rewrote history, the merge base) are read afterwards, as for a push. A source branch that is gone
+// is refused. Like opening, it reads before it takes the lock of the repository and checks the tips again under it.
 func (h *Hosting) reopenPull(ctx context.Context, call *api.OrgCall, _ api.None) (PullBody, error) {
-	return h.changePull(ctx, call, pulls.EventReopen)
+	repo, err := h.pullRepository(ctx, call)
+	if err != nil {
+		return PullBody{}, err
+	}
+	if repo.Archived {
+		return PullBody{}, errArchived()
+	}
+	number, err := pullNumber(call)
+	if err != nil {
+		return PullBody{}, err
+	}
+	u := call.Unit
+	seen, err := gitdb.New(u.Tx()).GetPullRequest(ctx, gitdb.GetPullRequestParams{OrgID: u.Organization(), RepositoryID: repo.ID, Number: number})
+	if tenancy.IsNoRows(err) {
+		return PullBody{}, pullProblem(pulls.ErrNotFound)
+	}
+	if err != nil {
+		return PullBody{}, err
+	}
+	if _, _, err = pulls.Next(pulls.State(seen.State), seen.IsDraft, pulls.EventReopen); err != nil {
+		return PullBody{}, pullProblem(err)
+	}
+	b, c, _, err := h.target(ctx, call)
+	if err != nil {
+		return PullBody{}, err
+	}
+	head, base, err := reopenTips(ctx, b, c, seen)
+	if err != nil {
+		return PullBody{}, err
+	}
+	if err = lockPullRepository(ctx, u, repo.ID); err != nil {
+		return PullBody{}, err
+	}
+	row, err := lockPull(ctx, call, repo.ID, number)
+	if err != nil {
+		return PullBody{}, err
+	}
+	if err = h.mayChange(ctx, call, row); err != nil {
+		return PullBody{}, err
+	}
+	if again, aerr := stillAtTips(ctx, b, c, row, head, base); aerr != nil {
+		return PullBody{}, aerr
+	} else if !again {
+		return PullBody{}, errBranchesMoved()
+	}
+	text, err := h.openBody(ctx, u, row)
+	if err != nil {
+		return PullBody{}, err
+	}
+	row, err = moveState(ctx, u, call.Principal.ID, row, pulls.EventReopen)
+	if err != nil {
+		return PullBody{}, pullProblem(err)
+	}
+	if row, err = h.reviseOnReopen(ctx, u, row, head, base); err != nil {
+		return PullBody{}, err
+	}
+	call.SetETag(pullETag(row))
+	return pullBodyOf(row, text), nil
+}
+
+// reopenTips reads the tips of the branches of a pull request that is to be reopened. A branch that is gone is a refusal that names it.
+func reopenTips(ctx context.Context, b Browser, c gitview.Caller, row gitdb.GitPullRequest) (head, base string, err error) {
+	head, base, err = branchTips(ctx, b, c, row.SourceBranch, row.TargetBranch)
+	if !errors.Is(err, gitview.ErrNotFound) {
+		return head, base, err
+	}
+	n := pulls.New{SourceBranch: row.SourceBranch, TargetBranch: row.TargetBranch}
+	for _, f := range []struct{ field, branch string }{{"source", n.SourceBranch}, {"target", n.TargetBranch}} {
+		if _, perr := b.Commits(ctx, c, gitview.CommitQuery{Rev: branchRefPrefix + f.branch, Limit: 1}); errors.Is(perr, gitview.ErrNotFound) {
+			return "", "", api.NewError("unprocessable", fmt.Sprintf("The %s branch %q of this pull request is gone, so it cannot be reopened. Make the branch again, or open a new pull request.", f.field, f.branch))
+		} else if perr != nil {
+			return "", "", browseProblem(perr)
+		}
+	}
+	return "", "", errBranchesMoved()
+}
+
+// stillAtTips says whether the branches are still at the tips that were read before the lock was taken.
+func stillAtTips(ctx context.Context, b Browser, c gitview.Caller, row gitdb.GitPullRequest, head, base string) (bool, error) {
+	nowHead, nowBase, err := branchTips(ctx, b, c, row.SourceBranch, row.TargetBranch)
+	if errors.Is(err, gitview.ErrNotFound) {
+		return false, nil
+	}
+	return nowHead == head && nowBase == base, err
+}
+
+// reviseOnReopen gives a pull request that was reopened with its branches somewhere else the revision of the move, pending as a push's.
+func (h *Hosting) reviseOnReopen(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, head, base string) (gitdb.GitPullRequest, error) {
+	if head == row.Head && base == row.Base {
+		return row, nil
+	}
+	q := gitdb.New(u.Tx())
+	next, err := q.SetPullRequestTips(ctx, gitdb.SetPullRequestTipsParams{OrgID: u.Organization(), ID: row.ID, Version: row.Version, Head: head, Base: base, Now: u.Now()})
+	if tenancy.IsNoRows(err) {
+		return row, pullProblem(pulls.Refuse("the pull request changed while it was being reopened; read it again"))
+	}
+	if err != nil {
+		return row, err
+	}
+	side := "target"
+	if head != row.Head {
+		side = "source"
+	}
+	p := gitdb.InsertPendingPullRevisionsParams{OrgID: u.Organization(), RepositoryID: row.RepositoryID, ActorKind: string(u.Actor().Kind), Actor: u.Actor().Ref, Now: u.Now()}
+	if err = addPendingRevision(&p, row.ID, next.RevisionCount, head, base, side); err != nil {
+		return row, err
+	}
+	if err = q.InsertPendingPullRevisions(ctx, p); err != nil {
+		return row, err
+	}
+	return next, h.enqueueSettle(ctx, u, row.RepositoryID, 0)
 }
 
 func (h *Hosting) updatePull(ctx context.Context, call *api.OrgCall, in PullChangeBody) (PullBody, error) {
 	repo, err := h.pullRepository(ctx, call)
 	if err != nil {
 		return PullBody{}, err
+	}
+	if repo.Archived {
+		return PullBody{}, errArchived()
 	}
 	number, err := pullNumber(call)
 	if err != nil {

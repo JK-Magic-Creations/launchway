@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-120 tables and 1155 columns.
+120 tables and 1156 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 13 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 1113 |
+| operational | 1114 |
 | public | 6 |
 
 ## Tables
@@ -328,9 +328,10 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.pull_revisions` | `base` | operational | clear | - | - | - |
 | `git.pull_revisions` | `is_forced` | operational | clear | - | - | the new head did not contain the old one, only true once it was read and never guessed |
 | `git.pull_revisions` | `is_pending` | operational | clear | - | - | the push is recorded, whether it rewrote history and the merge base are not yet read from the repository, a job does that |
+| `git.pull_revisions` | `is_unknown` | operational | clear | - | - | the job found that the commits of the revision are no longer in the repository (a later push replaced them), so whether it rewrote history can never be read, and it is not marked as rewritten |
 | `git.pull_revisions` | `pushed_side` | operational | clear | - | - | which branch of the pull request the push moved, source or target, while the facts are pending |
-| `git.pull_revisions` | `pushed_from` | operational | clear | - | - | the commit the moved branch was at before the push, kept for the job that reads the facts |
-| `git.pull_revisions` | `settle_attempts` | operational | clear | - | - | how many times the job tried to read the facts and could not |
+| `git.pull_revisions` | `settle_attempts` | operational | clear | - | - | how many times a job took the revision to read its facts, counted when it takes it, so a read that is too slow to finish still counts |
+| `git.pull_revisions` | `settle_claimed_at` | operational | clear | - | - | when a job last took the revision to read its facts: another job leaves it alone until the read is over or a lease has passed |
 | `git.pull_revisions` | `actor_kind` | operational | clear | - | - | - |
 | `git.pull_revisions` | `actor` | operational | clear | - | - | the id of the principal that pushed, never a name |
 | `git.pull_revisions` | `created_at` | operational | clear | - | - | - |

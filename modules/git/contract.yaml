@@ -2245,7 +2245,7 @@ paths:
     get:
       operationId: gitListPullRequests
       summary: List pull requests
-      description: "A page of the pull requests of a repository, newest number first. The list narrows by state, by author (the id of the principal that opened it), by source and target branch, and by a text that the title holds in any case. A page leaves the descriptions out."
+      description: "A page of the pull requests of a repository, newest number first. The list narrows by state, by author (the id of the principal that opened it), by source and target branch; each narrowing is read through an index of its own, so a page reads only the rows it shows. A search of titles is not built. A page leaves the descriptions out."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2309,13 +2309,6 @@ paths:
           schema:
             type: string
             maxLength: 255
-        - name: q
-          in: query
-          required: false
-          description: Only pull requests whose title holds this text, in any case.
-          schema:
-            type: string
-            maxLength: 100
       responses:
         "200":
           description: A page of pull requests.
@@ -2349,7 +2342,7 @@ paths:
     post:
       operationId: gitOpenPullRequest
       summary: Open a pull request
-      description: "Opens a pull request that proposes the changes of one branch of the repository for another. The two branches are read now, and the pull request keeps the commits they are at (the first revision). A branch that has nothing the other lacks, and a second pull request between two branches that already have an open one, are refused. The description is kept sealed. The caller is recorded as the author; for an agent, the person it acts for is recorded too. Send an Idempotency-Key to make a retry safe."
+      description: "Opens a pull request that proposes the changes of one branch of the repository for another. The two branches are read now, and the pull request keeps the commits they are at (the first revision). A branch that has nothing the other lacks, and a second pull request between two branches that already have an open one, are refused, and so is an archived repository (conflict). The branches are read before the repository is locked; when one moved meanwhile they are read once more, and a branch that moves again while the pull request is being made is answered with a conflict to be tried again. The description is kept sealed. The caller is recorded as the author; for an agent, the person it acts for is recorded too. Send an Idempotency-Key to make a retry safe."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2457,7 +2450,7 @@ paths:
     patch:
       operationId: gitUpdatePullRequest
       summary: Change a pull request
-      description: "Changes the title, the description or the draft mark of an open pull request, when If-Match holds the ETag of the version that was read. Marking a draft ready and putting a pull request back to draft are each an entry of their own. A merged or closed pull request is not changed; a closed one is reopened first."
+      description: "Changes the title, the description or the draft mark of an open pull request, when If-Match holds the ETag of the version that was read. Marking a draft ready and putting a pull request back to draft are each an entry of their own. A merged or closed pull request is not changed; a closed one is reopened first. A repository that is archived refuses the change (conflict)."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2592,7 +2585,7 @@ paths:
     post:
       operationId: gitReopenPullRequest
       summary: Reopen a pull request
-      description: "Reopens a closed pull request, when If-Match holds the ETag of the version that was read. It keeps the revisions it had; the branches are read again by the next push."
+      description: "Reopens a closed pull request, when If-Match holds the ETag of the version that was read. It keeps the revisions it had. The branches are read again: when either is at another commit than the pull request holds, the pull request is moved to them and gains a revision, whose facts are read afterwards as for a push. A source or target branch that is gone is refused (unprocessable), and so is a repository that is archived (conflict)."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2603,7 +2596,7 @@ paths:
       x-launchway-concurrency: etag
       x-launchway-safety: change
       x-launchway-records: [git.pull_reopened]
-      x-launchway-error-codes: [conflict, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found, forbidden]
+      x-launchway-error-codes: [conflict, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found, forbidden]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -2709,6 +2702,7 @@ paths:
                     base: 89abcdef0123456789abcdef0123456789abcdef
                     forced: false
                     pending: false
+                    unknown: false
                     actor_kind: person
                     actor: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
                     created_at: "2026-01-02T03:04:05Z"
@@ -2822,7 +2816,7 @@ paths:
     get:
       operationId: gitComparePullRevisions
       summary: Compare two revisions of a pull request
-      description: "What changed between the head of one revision of a pull request and the head of another: by default the latest revision and the one before it. A force push made a revision and erased none, so an earlier revision can always be compared. With path the patch of that one file is given too."
+      description: "What changed between the head of one revision of a pull request and the head of another: by default the latest revision and the one before it; a pull request with one revision has nothing to compare, which is refused (unprocessable). A force push made a revision and erased none, but a head that no branch holds any more cannot be read, so revisions on either side of a force push cannot be compared yet. With path the patch of that one file is given too."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -4242,7 +4236,7 @@ components:
       type: object
       description: The head and base of a pull request at one push.
       additionalProperties: false
-      required: [seq, head, base, forced, pending, actor_kind, actor, created_at]
+      required: [seq, head, base, forced, pending, unknown, actor_kind, actor, created_at]
       properties:
         seq:
           description: The number of the revision, from 1.
@@ -4257,10 +4251,13 @@ components:
           maxLength: 64
         forced:
           type: boolean
-          description: The new head did not contain the old one. Meaningless while the revision is pending.
+          description: The new head did not contain the head of the revision before it. Meaningless while the revision is pending, and never set for a revision that is unknown.
         pending:
           type: boolean
           description: The push is recorded but whether it rewrote history is not read yet.
+        unknown:
+          type: boolean
+          description: The commits of the revision are no longer in the repository (a later push replaced them), so whether it rewrote history cannot be read. It is not marked as forced.
         actor_kind:
           description: The kind of principal that pushed.
           type: string

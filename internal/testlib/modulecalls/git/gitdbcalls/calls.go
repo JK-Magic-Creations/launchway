@@ -5,6 +5,7 @@ package gitdbcalls
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
@@ -13,7 +14,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb.
 func Calls() call.Table[gitdb.Queries] {
 	return call.Table[gitdb.Queries]{
-		Names: []string{"AddAlias", "AdvancePullsOnBranch", "AliasByKey", "CountMirrors", "CountPendingPullRevisions", "CreateDefaultServer", "CreateMirror", "CreateMirrorState", "CreateRefRule", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "DeleteMirror", "DeleteRefRule", "DisableMirror", "EraseAliases", "ErasePullRequests", "ErasePullRevisions", "ErasePushCounters", "EraseRepositories", "EraseServers", "FailPullRevision", "GetPullRequest", "GetPullRevision", "InsertPendingPullRevisions", "InsertPullRequest", "InsertPullRevision", "ListLive", "ListMirrors", "ListPendingPullRevisions", "ListPullRequests", "ListPullRevisions", "ListRefRules", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockLive", "LockMirror", "LockOrgRefRules", "LockPullRepository", "LockPullRequest", "LockRefRules", "LockRepositoryMirrors", "LockTrashed", "MarkMirrorDue", "MarkMirrorsDue", "MirrorByID", "MirrorNewTarget", "MirrorNoPool", "MirrorNoSource", "MirrorPushFailed", "MirrorPushed", "MirrorRepositoryName", "MirrorRest", "MirrorState", "MirrorStates", "NextPushOrder", "OpenPullBetween", "PlatformRepositoriesBefore", "PurgeRepository", "QueueMirror", "ReconcilePage", "RefRuleByID", "RefRulesOf", "ReleaseAlias", "RepositoryExists", "RepositoryStatesOf", "RestoreRepository", "SearchLive", "ServerByID", "SetPullMergeBase", "SetPullRequestState", "SettlePullRevision", "TakePullNumber", "TrashRepository", "UpdateMirror", "UpdatePullRequestText", "UpdateRefRule", "UpdateRepository"},
+		Names: []string{"AddAlias", "AdvancePullsOnBranch", "AliasByKey", "ClaimPendingPullRevisions", "CountMirrors", "CountPendingPullRevisions", "CreateDefaultServer", "CreateMirror", "CreateMirrorState", "CreateRefRule", "CreateRepository", "CreateServer", "DefaultServer", "DeleteAlias", "DeleteMirror", "DeleteRefRule", "DisableMirror", "EraseAliases", "ErasePullRequests", "ErasePullRequestsOfRepository", "ErasePullRevisions", "ErasePullRevisionsOfRepository", "ErasePushCounters", "EraseRepositories", "EraseServers", "GetPullRequest", "GetPullRevision", "InsertPendingPullRevisions", "InsertPullRequest", "InsertPullRevision", "ListLive", "ListMirrors", "ListPullRequests", "ListPullRequestsByAuthor", "ListPullRequestsBySource", "ListPullRequestsByTarget", "ListPullRequestsInState", "ListPullRevisions", "ListRefRules", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockLive", "LockMirror", "LockOrgRefRules", "LockPullRepository", "LockPullRequest", "LockRefRules", "LockRepositoryMirrors", "LockTrashed", "MarkMirrorDue", "MarkMirrorsDue", "MirrorByID", "MirrorNewTarget", "MirrorNoPool", "MirrorNoSource", "MirrorPushFailed", "MirrorPushed", "MirrorRepositoryName", "MirrorRest", "MirrorState", "MirrorStates", "NextPushOrder", "OpenPullBetween", "PlatformRepositoriesBefore", "PullNamesBranch", "PurgeRepository", "QueueMirror", "ReconcilePage", "RefRuleByID", "RefRulesOf", "RefundPullRevisions", "ReleaseAlias", "ReleasePullRevisions", "RepositoryExists", "RepositoryStatesOf", "RestoreRepository", "SearchLive", "ServerByID", "SetPullMergeBase", "SetPullRequestState", "SetPullRequestTips", "SettlePullRevision", "TakePullNumber", "TrashRepository", "UpdateMirror", "UpdatePullRequestText", "UpdateRefRule", "UpdateRepository"},
 		Calls: slices.Concat(calls1(), calls2(), calls3()),
 	}
 }
@@ -24,6 +25,7 @@ func calls1() []call.Call[gitdb.Queries] {
 		{Name: "AddAlias", Run: runAddAlias},
 		{Name: "AdvancePullsOnBranch", Run: runAdvancePullsOnBranch},
 		{Name: "AliasByKey", Run: runAliasByKey},
+		{Name: "ClaimPendingPullRevisions", Run: runClaimPendingPullRevisions},
 		{Name: "CountMirrors", Run: runCountMirrors},
 		{Name: "CountPendingPullRevisions", Run: runCountPendingPullRevisions},
 		{Name: "CreateDefaultServer", Run: runCreateDefaultServer},
@@ -39,34 +41,38 @@ func calls1() []call.Call[gitdb.Queries] {
 		{Name: "DisableMirror", Run: runDisableMirror},
 		{Name: "EraseAliases", Run: runEraseAliases},
 		{Name: "ErasePullRequests", Run: runErasePullRequests},
+		{Name: "ErasePullRequestsOfRepository", Run: runErasePullRequestsOfRepository},
 		{Name: "ErasePullRevisions", Run: runErasePullRevisions},
+		{Name: "ErasePullRevisionsOfRepository", Run: runErasePullRevisionsOfRepository},
 		{Name: "ErasePushCounters", Run: runErasePushCounters},
 		{Name: "EraseRepositories", Run: runEraseRepositories},
 		{Name: "EraseServers", Run: runEraseServers},
-		{Name: "FailPullRevision", Run: runFailPullRevision},
 		{Name: "GetPullRequest", Run: runGetPullRequest},
 		{Name: "GetPullRevision", Run: runGetPullRevision},
-		{Name: "InsertPendingPullRevisions", Run: runInsertPendingPullRevisions, Unsupported: []string{"gitdb.InsertPendingPullRevisionsParams"}},
+		{Name: "InsertPendingPullRevisions", Run: runInsertPendingPullRevisions},
 		{Name: "InsertPullRequest", Run: runInsertPullRequest},
 		{Name: "InsertPullRevision", Run: runInsertPullRevision},
 		{Name: "ListLive", Run: runListLive},
 		{Name: "ListMirrors", Run: runListMirrors},
-		{Name: "ListPendingPullRevisions", Run: runListPendingPullRevisions},
 		{Name: "ListPullRequests", Run: runListPullRequests},
+		{Name: "ListPullRequestsByAuthor", Run: runListPullRequestsByAuthor},
+		{Name: "ListPullRequestsBySource", Run: runListPullRequestsBySource},
+		{Name: "ListPullRequestsByTarget", Run: runListPullRequestsByTarget},
+		{Name: "ListPullRequestsInState", Run: runListPullRequestsInState},
 		{Name: "ListPullRevisions", Run: runListPullRevisions},
 		{Name: "ListRefRules", Run: runListRefRules},
 		{Name: "ListServers", Run: runListServers},
-		{Name: "ListTrashed", Run: runListTrashed},
-		{Name: "LiveByAlias", Run: runLiveByAlias},
-		{Name: "LiveByID", Run: runLiveByID},
-		{Name: "LiveByKey", Run: runLiveByKey},
-		{Name: "LockLive", Run: runLockLive},
 	}
 }
 
 // calls2 lists queries 41 to 80 of the package, in the order of their names.
 func calls2() []call.Call[gitdb.Queries] {
 	return []call.Call[gitdb.Queries]{
+		{Name: "ListTrashed", Run: runListTrashed},
+		{Name: "LiveByAlias", Run: runLiveByAlias},
+		{Name: "LiveByID", Run: runLiveByID},
+		{Name: "LiveByKey", Run: runLiveByKey},
+		{Name: "LockLive", Run: runLockLive},
 		{Name: "LockMirror", Run: runLockMirror},
 		{Name: "LockOrgRefRules", Run: runLockOrgRefRules},
 		{Name: "LockPullRepository", Run: runLockPullRepository},
@@ -89,30 +95,34 @@ func calls2() []call.Call[gitdb.Queries] {
 		{Name: "NextPushOrder", Run: runNextPushOrder},
 		{Name: "OpenPullBetween", Run: runOpenPullBetween},
 		{Name: "PlatformRepositoriesBefore", Run: runPlatformRepositoriesBefore},
+		{Name: "PullNamesBranch", Run: runPullNamesBranch},
 		{Name: "PurgeRepository", Run: runPurgeRepository},
 		{Name: "QueueMirror", Run: runQueueMirror},
 		{Name: "ReconcilePage", Run: runReconcilePage},
 		{Name: "RefRuleByID", Run: runRefRuleByID},
 		{Name: "RefRulesOf", Run: runRefRulesOf},
+		{Name: "RefundPullRevisions", Run: runRefundPullRevisions},
 		{Name: "ReleaseAlias", Run: runReleaseAlias},
+		{Name: "ReleasePullRevisions", Run: runReleasePullRevisions},
 		{Name: "RepositoryExists", Run: runRepositoryExists},
 		{Name: "RepositoryStatesOf", Run: runRepositoryStatesOf},
 		{Name: "RestoreRepository", Run: runRestoreRepository},
 		{Name: "SearchLive", Run: runSearchLive},
+	}
+}
+
+// calls3 lists queries 81 to 91 of the package, in the order of their names.
+func calls3() []call.Call[gitdb.Queries] {
+	return []call.Call[gitdb.Queries]{
 		{Name: "ServerByID", Run: runServerByID},
 		{Name: "SetPullMergeBase", Run: runSetPullMergeBase},
-		{Name: "SetPullRequestState", Run: runSetPullRequestState, Unsupported: []string{"gitdb.SetPullRequestStateParams"}},
+		{Name: "SetPullRequestState", Run: runSetPullRequestState},
+		{Name: "SetPullRequestTips", Run: runSetPullRequestTips},
 		{Name: "SettlePullRevision", Run: runSettlePullRevision},
 		{Name: "TakePullNumber", Run: runTakePullNumber},
 		{Name: "TrashRepository", Run: runTrashRepository},
 		{Name: "UpdateMirror", Run: runUpdateMirror},
 		{Name: "UpdatePullRequestText", Run: runUpdatePullRequestText},
-	}
-}
-
-// calls3 lists queries 81 to 82 of the package, in the order of their names.
-func calls3() []call.Call[gitdb.Queries] {
-	return []call.Call[gitdb.Queries]{
 		{Name: "UpdateRefRule", Run: runUpdateRefRule},
 		{Name: "UpdateRepository", Run: runUpdateRepository},
 	}
@@ -146,6 +156,17 @@ func runAliasByKey(ctx context.Context, qr *gitdb.Queries, v call.Values, tune c
 	r0, err := qr.AliasByKey(ctx, a1)
 	out.Err = err
 	collectgitdbAliasByKeyRow(&out.Returned, r0)
+	return out
+}
+
+func runClaimPendingPullRevisions(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbClaimPendingPullRevisionsParams(v)
+	call.Tune(tune, "ClaimPendingPullRevisions", &a1)
+	collectgitdbClaimPendingPullRevisionsParams(&out.Given, a1)
+	r0, err := qr.ClaimPendingPullRevisions(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectgitdbClaimPendingPullRevisionsRow)
 	return out
 }
 
@@ -314,12 +335,34 @@ func runErasePullRequests(ctx context.Context, qr *gitdb.Queries, v call.Values,
 	return out
 }
 
+func runErasePullRequestsOfRepository(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbErasePullRequestsOfRepositoryParams(v)
+	call.Tune(tune, "ErasePullRequestsOfRepository", &a1)
+	collectgitdbErasePullRequestsOfRepositoryParams(&out.Given, a1)
+	r0, err := qr.ErasePullRequestsOfRepository(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runErasePullRevisions(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makegitdbErasePullRevisionsParams(v)
 	call.Tune(tune, "ErasePullRevisions", &a1)
 	collectgitdbErasePullRevisionsParams(&out.Given, a1)
 	r0, err := qr.ErasePullRevisions(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runErasePullRevisionsOfRepository(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbErasePullRevisionsOfRepositoryParams(v)
+	call.Tune(tune, "ErasePullRevisionsOfRepository", &a1)
+	collectgitdbErasePullRevisionsOfRepositoryParams(&out.Given, a1)
+	r0, err := qr.ErasePullRevisionsOfRepository(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out
@@ -358,15 +401,6 @@ func runEraseServers(ctx context.Context, qr *gitdb.Queries, v call.Values, tune
 	return out
 }
 
-func runFailPullRevision(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
-	var out call.Outcome
-	a1 := makegitdbFailPullRevisionParams(v)
-	call.Tune(tune, "FailPullRevision", &a1)
-	collectgitdbFailPullRevisionParams(&out.Given, a1)
-	out.Err = qr.FailPullRevision(ctx, a1)
-	return out
-}
-
 func runGetPullRequest(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makegitdbGetPullRequestParams(v)
@@ -391,7 +425,7 @@ func runGetPullRevision(ctx context.Context, qr *gitdb.Queries, v call.Values, t
 
 func runInsertPendingPullRevisions(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	var a1 gitdb.InsertPendingPullRevisionsParams
+	a1 := makegitdbInsertPendingPullRevisionsParams(v)
 	call.Tune(tune, "InsertPendingPullRevisions", &a1)
 	collectgitdbInsertPendingPullRevisionsParams(&out.Given, a1)
 	out.Err = qr.InsertPendingPullRevisions(ctx, a1)
@@ -440,23 +474,56 @@ func runListMirrors(ctx context.Context, qr *gitdb.Queries, v call.Values, tune 
 	return out
 }
 
-func runListPendingPullRevisions(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
-	var out call.Outcome
-	a1 := makegitdbListPendingPullRevisionsParams(v)
-	call.Tune(tune, "ListPendingPullRevisions", &a1)
-	collectgitdbListPendingPullRevisionsParams(&out.Given, a1)
-	r0, err := qr.ListPendingPullRevisions(ctx, a1)
-	out.Err = err
-	call.Each(&out.Returned, r0, collectgitdbListPendingPullRevisionsRow)
-	return out
-}
-
 func runListPullRequests(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makegitdbListPullRequestsParams(v)
 	call.Tune(tune, "ListPullRequests", &a1)
 	collectgitdbListPullRequestsParams(&out.Given, a1)
 	r0, err := qr.ListPullRequests(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectgitdbGitPullRequest)
+	return out
+}
+
+func runListPullRequestsByAuthor(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbListPullRequestsByAuthorParams(v)
+	call.Tune(tune, "ListPullRequestsByAuthor", &a1)
+	collectgitdbListPullRequestsByAuthorParams(&out.Given, a1)
+	r0, err := qr.ListPullRequestsByAuthor(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectgitdbGitPullRequest)
+	return out
+}
+
+func runListPullRequestsBySource(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbListPullRequestsBySourceParams(v)
+	call.Tune(tune, "ListPullRequestsBySource", &a1)
+	collectgitdbListPullRequestsBySourceParams(&out.Given, a1)
+	r0, err := qr.ListPullRequestsBySource(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectgitdbGitPullRequest)
+	return out
+}
+
+func runListPullRequestsByTarget(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbListPullRequestsByTargetParams(v)
+	call.Tune(tune, "ListPullRequestsByTarget", &a1)
+	collectgitdbListPullRequestsByTargetParams(&out.Given, a1)
+	r0, err := qr.ListPullRequestsByTarget(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectgitdbGitPullRequest)
+	return out
+}
+
+func runListPullRequestsInState(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbListPullRequestsInStateParams(v)
+	call.Tune(tune, "ListPullRequestsInState", &a1)
+	collectgitdbListPullRequestsInStateParams(&out.Given, a1)
+	r0, err := qr.ListPullRequestsInState(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectgitdbGitPullRequest)
 	return out
@@ -788,6 +855,16 @@ func runPlatformRepositoriesBefore(ctx context.Context, qr *gitdb.Queries, v cal
 	return out
 }
 
+func runPullNamesBranch(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbPullNamesBranchParams(v)
+	call.Tune(tune, "PullNamesBranch", &a1)
+	collectgitdbPullNamesBranchParams(&out.Given, a1)
+	r0, err := qr.PullNamesBranch(ctx, a1)
+	out.Err = err
+	return out
+}
+
 func runPurgeRepository(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makegitdbPurgeRepositoryParams(v)
@@ -843,6 +920,15 @@ func runRefRulesOf(ctx context.Context, qr *gitdb.Queries, v call.Values, tune c
 	return out
 }
 
+func runRefundPullRevisions(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbRefundPullRevisionsParams(v)
+	call.Tune(tune, "RefundPullRevisions", &a1)
+	collectgitdbRefundPullRevisionsParams(&out.Given, a1)
+	out.Err = qr.RefundPullRevisions(ctx, a1)
+	return out
+}
+
 func runReleaseAlias(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makegitdbReleaseAliasParams(v)
@@ -851,6 +937,15 @@ func runReleaseAlias(ctx context.Context, qr *gitdb.Queries, v call.Values, tune
 	r0, err := qr.ReleaseAlias(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runReleasePullRevisions(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbReleasePullRevisionsParams(v)
+	call.Tune(tune, "ReleasePullRevisions", &a1)
+	collectgitdbReleasePullRevisionsParams(&out.Given, a1)
+	out.Err = qr.ReleasePullRevisions(ctx, a1)
 	return out
 }
 
@@ -920,10 +1015,21 @@ func runSetPullMergeBase(ctx context.Context, qr *gitdb.Queries, v call.Values, 
 
 func runSetPullRequestState(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	var a1 gitdb.SetPullRequestStateParams
+	a1 := makegitdbSetPullRequestStateParams(v)
 	call.Tune(tune, "SetPullRequestState", &a1)
 	collectgitdbSetPullRequestStateParams(&out.Given, a1)
 	r0, err := qr.SetPullRequestState(ctx, a1)
+	out.Err = err
+	collectgitdbGitPullRequest(&out.Returned, r0)
+	return out
+}
+
+func runSetPullRequestTips(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbSetPullRequestTipsParams(v)
+	call.Tune(tune, "SetPullRequestTips", &a1)
+	collectgitdbSetPullRequestTipsParams(&out.Given, a1)
+	r0, err := qr.SetPullRequestTips(ctx, a1)
 	out.Err = err
 	collectgitdbGitPullRequest(&out.Returned, r0)
 	return out
@@ -934,7 +1040,9 @@ func runSettlePullRevision(ctx context.Context, qr *gitdb.Queries, v call.Values
 	a1 := makegitdbSettlePullRevisionParams(v)
 	call.Tune(tune, "SettlePullRevision", &a1)
 	collectgitdbSettlePullRevisionParams(&out.Given, a1)
-	out.Err = qr.SettlePullRevision(ctx, a1)
+	r0, err := qr.SettlePullRevision(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
 	return out
 }
 
@@ -1059,6 +1167,30 @@ func collectgitdbAliasByKeyRow(dst *[]string, v gitdb.AliasByKeyRow) {
 	call.ID(dst, v.ID)
 	call.ID(dst, v.RepositoryID)
 	call.Text(dst, v.RepositoryName)
+}
+
+func makegitdbClaimPendingPullRevisionsParams(v call.Values) gitdb.ClaimPendingPullRevisionsParams {
+	var out gitdb.ClaimPendingPullRevisionsParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
+	out.MaxAttempts = int32(100)
+	out.PageSize = int32(100)
+	out.Now = call.Ptr(*new(time.Time))
+	return out
+}
+
+func collectgitdbClaimPendingPullRevisionsParams(dst *[]string, v gitdb.ClaimPendingPullRevisionsParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
+}
+
+func collectgitdbClaimPendingPullRevisionsRow(dst *[]string, v gitdb.ClaimPendingPullRevisionsRow) {
+	call.ID(dst, v.ID)
+	call.ID(dst, v.PullRequestID)
+	call.Text(dst, v.Head)
+	call.Text(dst, v.Base)
+	call.Text(dst, v.PushedSide)
+	call.Text(dst, v.PreviousHead)
 }
 
 func makegitdbCountMirrorsParams(v call.Values) gitdb.CountMirrorsParams {
@@ -1332,6 +1464,19 @@ func collectgitdbErasePullRequestsParams(dst *[]string, v gitdb.ErasePullRequest
 	call.ID(dst, v.OrgID)
 }
 
+func makegitdbErasePullRequestsOfRepositoryParams(v call.Values) gitdb.ErasePullRequestsOfRepositoryParams {
+	var out gitdb.ErasePullRequestsOfRepositoryParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
+	out.Batch = int32(100)
+	return out
+}
+
+func collectgitdbErasePullRequestsOfRepositoryParams(dst *[]string, v gitdb.ErasePullRequestsOfRepositoryParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
+}
+
 func makegitdbErasePullRevisionsParams(v call.Values) gitdb.ErasePullRevisionsParams {
 	var out gitdb.ErasePullRevisionsParams
 	out.OrgID = v.OrgID()
@@ -1341,6 +1486,19 @@ func makegitdbErasePullRevisionsParams(v call.Values) gitdb.ErasePullRevisionsPa
 
 func collectgitdbErasePullRevisionsParams(dst *[]string, v gitdb.ErasePullRevisionsParams) {
 	call.ID(dst, v.OrgID)
+}
+
+func makegitdbErasePullRevisionsOfRepositoryParams(v call.Values) gitdb.ErasePullRevisionsOfRepositoryParams {
+	var out gitdb.ErasePullRevisionsOfRepositoryParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
+	out.Batch = int32(100)
+	return out
+}
+
+func collectgitdbErasePullRevisionsOfRepositoryParams(dst *[]string, v gitdb.ErasePullRevisionsOfRepositoryParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
 }
 
 func makegitdbEraseRepositoriesParams(v call.Values) gitdb.EraseRepositoriesParams {
@@ -1363,18 +1521,6 @@ func makegitdbEraseServersParams(v call.Values) gitdb.EraseServersParams {
 
 func collectgitdbEraseServersParams(dst *[]string, v gitdb.EraseServersParams) {
 	call.ID(dst, v.OrgID)
-}
-
-func makegitdbFailPullRevisionParams(v call.Values) gitdb.FailPullRevisionParams {
-	var out gitdb.FailPullRevisionParams
-	out.OrgID = v.OrgID()
-	out.ID = v.ID()
-	return out
-}
-
-func collectgitdbFailPullRevisionParams(dst *[]string, v gitdb.FailPullRevisionParams) {
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.ID)
 }
 
 func makegitdbGetPullRequestParams(v call.Values) gitdb.GetPullRequestParams {
@@ -1431,15 +1577,28 @@ func collectgitdbGitPullRevision(dst *[]string, v gitdb.GitPullRevision) {
 	call.Text(dst, v.Head)
 	call.Text(dst, v.Base)
 	call.Text(dst, v.PushedSide)
-	call.Text(dst, v.PushedFrom)
 	call.Text(dst, v.ActorKind)
 	call.ID(dst, v.Actor)
+}
+
+func makegitdbInsertPendingPullRevisionsParams(v call.Values) gitdb.InsertPendingPullRevisionsParams {
+	var out gitdb.InsertPendingPullRevisionsParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
+	out.ActorKind = v.Text()
+	out.Actor = v.ID()
+	out.Ids = v.IDs()
+	out.PullRequestIds = v.IDs()
+	out.Seqs = []int32{100}
+	out.Heads = v.Texts()
+	out.Bases = v.Texts()
+	out.Sides = v.Texts()
+	return out
 }
 
 func collectgitdbInsertPendingPullRevisionsParams(dst *[]string, v gitdb.InsertPendingPullRevisionsParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.RepositoryID)
-	call.Text(dst, v.OldID)
 	call.Text(dst, v.ActorKind)
 	call.ID(dst, v.Actor)
 	call.IDs(dst, v.Ids)
@@ -1537,39 +1696,10 @@ func collectgitdbListMirrorsParams(dst *[]string, v gitdb.ListMirrorsParams) {
 	call.ID(dst, v.After)
 }
 
-func makegitdbListPendingPullRevisionsParams(v call.Values) gitdb.ListPendingPullRevisionsParams {
-	var out gitdb.ListPendingPullRevisionsParams
-	out.OrgID = v.OrgID()
-	out.RepositoryID = v.ID()
-	out.MaxAttempts = int32(100)
-	out.PageSize = int32(100)
-	return out
-}
-
-func collectgitdbListPendingPullRevisionsParams(dst *[]string, v gitdb.ListPendingPullRevisionsParams) {
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.RepositoryID)
-}
-
-func collectgitdbListPendingPullRevisionsRow(dst *[]string, v gitdb.ListPendingPullRevisionsRow) {
-	call.ID(dst, v.ID)
-	call.ID(dst, v.PullRequestID)
-	call.Text(dst, v.Head)
-	call.Text(dst, v.Base)
-	call.Text(dst, v.PushedSide)
-	call.Text(dst, v.PushedFrom)
-	call.Text(dst, v.MergeBase)
-}
-
 func makegitdbListPullRequestsParams(v call.Values) gitdb.ListPullRequestsParams {
 	var out gitdb.ListPullRequestsParams
 	out.OrgID = v.OrgID()
 	out.RepositoryID = v.ID()
-	out.State = v.Text()
-	out.Author = v.ID()
-	out.SourceBranch = v.Text()
-	out.TargetBranch = v.Text()
-	out.TitleText = v.Text()
 	out.After = int32(100)
 	out.PageSize = int32(100)
 	return out
@@ -1578,11 +1708,82 @@ func makegitdbListPullRequestsParams(v call.Values) gitdb.ListPullRequestsParams
 func collectgitdbListPullRequestsParams(dst *[]string, v gitdb.ListPullRequestsParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.RepositoryID)
-	call.Text(dst, v.State)
+}
+
+func makegitdbListPullRequestsByAuthorParams(v call.Values) gitdb.ListPullRequestsByAuthorParams {
+	var out gitdb.ListPullRequestsByAuthorParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
+	out.Author = v.ID()
+	out.State = v.Text()
+	out.SourceBranch = v.Text()
+	out.TargetBranch = v.Text()
+	out.After = int32(100)
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectgitdbListPullRequestsByAuthorParams(dst *[]string, v gitdb.ListPullRequestsByAuthorParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
 	call.ID(dst, v.Author)
+	call.Text(dst, v.State)
 	call.Text(dst, v.SourceBranch)
 	call.Text(dst, v.TargetBranch)
-	call.Text(dst, v.TitleText)
+}
+
+func makegitdbListPullRequestsBySourceParams(v call.Values) gitdb.ListPullRequestsBySourceParams {
+	var out gitdb.ListPullRequestsBySourceParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
+	out.SourceBranch = v.Text()
+	out.State = v.Text()
+	out.TargetBranch = v.Text()
+	out.After = int32(100)
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectgitdbListPullRequestsBySourceParams(dst *[]string, v gitdb.ListPullRequestsBySourceParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
+	call.Text(dst, v.SourceBranch)
+	call.Text(dst, v.State)
+	call.Text(dst, v.TargetBranch)
+}
+
+func makegitdbListPullRequestsByTargetParams(v call.Values) gitdb.ListPullRequestsByTargetParams {
+	var out gitdb.ListPullRequestsByTargetParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
+	out.TargetBranch = v.Text()
+	out.State = v.Text()
+	out.After = int32(100)
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectgitdbListPullRequestsByTargetParams(dst *[]string, v gitdb.ListPullRequestsByTargetParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
+	call.Text(dst, v.TargetBranch)
+	call.Text(dst, v.State)
+}
+
+func makegitdbListPullRequestsInStateParams(v call.Values) gitdb.ListPullRequestsInStateParams {
+	var out gitdb.ListPullRequestsInStateParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
+	out.State = v.Text()
+	out.After = int32(100)
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectgitdbListPullRequestsInStateParams(dst *[]string, v gitdb.ListPullRequestsInStateParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
+	call.Text(dst, v.State)
 }
 
 func makegitdbListPullRevisionsParams(v call.Values) gitdb.ListPullRevisionsParams {
@@ -1959,6 +2160,20 @@ func collectgitdbPlatformRepositoriesBeforeParams(dst *[]string, v gitdb.Platfor
 	call.ID(dst, v.After)
 }
 
+func makegitdbPullNamesBranchParams(v call.Values) gitdb.PullNamesBranchParams {
+	var out gitdb.PullNamesBranchParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
+	out.Branch = v.Text()
+	return out
+}
+
+func collectgitdbPullNamesBranchParams(dst *[]string, v gitdb.PullNamesBranchParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
+	call.Text(dst, v.Branch)
+}
+
 func makegitdbPurgeRepositoryParams(v call.Values) gitdb.PurgeRepositoryParams {
 	var out gitdb.PurgeRepositoryParams
 	out.OrgID = v.OrgID()
@@ -2030,6 +2245,18 @@ func collectgitdbRefRulesOfParams(dst *[]string, v gitdb.RefRulesOfParams) {
 	call.ID(dst, v.RepositoryID)
 }
 
+func makegitdbRefundPullRevisionsParams(v call.Values) gitdb.RefundPullRevisionsParams {
+	var out gitdb.RefundPullRevisionsParams
+	out.OrgID = v.OrgID()
+	out.Ids = v.IDs()
+	return out
+}
+
+func collectgitdbRefundPullRevisionsParams(dst *[]string, v gitdb.RefundPullRevisionsParams) {
+	call.ID(dst, v.OrgID)
+	call.IDs(dst, v.Ids)
+}
+
 func makegitdbReleaseAliasParams(v call.Values) gitdb.ReleaseAliasParams {
 	var out gitdb.ReleaseAliasParams
 	out.OrgID = v.OrgID()
@@ -2042,6 +2269,18 @@ func collectgitdbReleaseAliasParams(dst *[]string, v gitdb.ReleaseAliasParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.RepositoryID)
 	call.Bytes(dst, v.NameKey)
+}
+
+func makegitdbReleasePullRevisionsParams(v call.Values) gitdb.ReleasePullRevisionsParams {
+	var out gitdb.ReleasePullRevisionsParams
+	out.OrgID = v.OrgID()
+	out.Ids = v.IDs()
+	return out
+}
+
+func collectgitdbReleasePullRevisionsParams(dst *[]string, v gitdb.ReleasePullRevisionsParams) {
+	call.ID(dst, v.OrgID)
+	call.IDs(dst, v.Ids)
 }
 
 func makegitdbRepositoryExistsParams(v call.Values) gitdb.RepositoryExistsParams {
@@ -2133,9 +2372,37 @@ func collectgitdbSetPullMergeBaseParams(dst *[]string, v gitdb.SetPullMergeBaseP
 	call.ID(dst, v.ID)
 }
 
+func makegitdbSetPullRequestStateParams(v call.Values) gitdb.SetPullRequestStateParams {
+	var out gitdb.SetPullRequestStateParams
+	out.State = v.Text()
+	out.ClosedBy = call.Ptr(v.ID())
+	out.ClosedAt = call.Ptr(*new(time.Time))
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Version = int64(100)
+	return out
+}
+
 func collectgitdbSetPullRequestStateParams(dst *[]string, v gitdb.SetPullRequestStateParams) {
 	call.Text(dst, v.State)
 	call.IDPtr(dst, v.ClosedBy)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makegitdbSetPullRequestTipsParams(v call.Values) gitdb.SetPullRequestTipsParams {
+	var out gitdb.SetPullRequestTipsParams
+	out.Head = v.Text()
+	out.Base = v.Text()
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Version = int64(100)
+	return out
+}
+
+func collectgitdbSetPullRequestTipsParams(dst *[]string, v gitdb.SetPullRequestTipsParams) {
+	call.Text(dst, v.Head)
+	call.Text(dst, v.Base)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 }
@@ -2144,12 +2411,16 @@ func makegitdbSettlePullRevisionParams(v call.Values) gitdb.SettlePullRevisionPa
 	var out gitdb.SettlePullRevisionParams
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
+	out.Head = v.Text()
+	out.Base = v.Text()
 	return out
 }
 
 func collectgitdbSettlePullRevisionParams(dst *[]string, v gitdb.SettlePullRevisionParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+	call.Text(dst, v.Head)
+	call.Text(dst, v.Base)
 }
 
 func makegitdbTakePullNumberParams(v call.Values) gitdb.TakePullNumberParams {

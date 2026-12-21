@@ -116,12 +116,14 @@ type GitPullRevision struct {
 	IsForced bool
 	// class=operational; note=the push is recorded, whether it rewrote history and the merge base are not yet read from the repository, a job does that
 	IsPending bool
+	// class=operational; note=the job found that the commits of the revision are no longer in the repository (a later push replaced them), so whether it rewrote history can never be read, and it is not marked as rewritten
+	IsUnknown bool
 	// class=operational; note=which branch of the pull request the push moved, source or target, while the facts are pending
 	PushedSide string
-	// class=operational; note=the commit the moved branch was at before the push, kept for the job that reads the facts
-	PushedFrom string
-	// class=operational; note=how many times the job tried to read the facts and could not
+	// class=operational; note=how many times a job took the revision to read its facts, counted when it takes it, so a read that is too slow to finish still counts
 	SettleAttempts int32
+	// class=operational; note=when a job last took the revision to read its facts: another job leaves it alone until the read is over or a lease has passed
+	SettleClaimedAt *time.Time
 	// class=operational
 	ActorKind string
 	// class=operational; note=the id of the principal that pushed, never a name

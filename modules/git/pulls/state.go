@@ -5,13 +5,10 @@ type Event string
 
 // The events, one for each edge of the diagram in review.md.
 const (
-	EventReady   Event = "ready_for_review"
-	EventDraft   Event = "back_to_draft"
-	EventQueue   Event = "add_to_queue"
-	EventDequeue Event = "remove_from_queue"
-	EventMerge   Event = "merge"
-	EventClose   Event = "close"
-	EventReopen  Event = "reopen"
+	EventReady  Event = "ready_for_review"
+	EventDraft  Event = "back_to_draft"
+	EventClose  Event = "close"
+	EventReopen Event = "reopen"
 )
 
 // move is the rule of one event: the state and draft mark after it, or the refusal.
@@ -19,9 +16,9 @@ type move func(state State, draft bool) (State, bool, error)
 
 // moves holds the rule of each event.
 //
-//	draft:   ready -> open;  merge, queue -> refused (a draft is not ready)
-//	open:    draft -> draft; queue -> queued; merge -> merged; close -> closed
-//	queued:  dequeue -> open; merge -> merged (the tested commit lands)
+//	draft:   ready -> open
+//	open:    draft -> draft; close -> closed
+//	queued:  nothing yet (the queue is not built; a queued pull request cannot be closed)
 //	closed:  reopen -> open (the draft mark is kept)
 //	merged:  nothing
 func moveOf(ev Event) (move, bool) {
@@ -37,32 +34,6 @@ func moveOf(ev Event) (move, bool) {
 				return state, draft, conflict("only an open pull request that is ready can go back to draft (it is %s)", describe(state, draft))
 			}
 			return Open, true, nil
-		},
-		EventQueue: func(state State, draft bool) (State, bool, error) {
-			switch {
-			case state == Queued:
-				return state, draft, conflict("the pull request is already in the merge queue")
-			case state != Open:
-				return state, draft, conflict("a pull request that is %s cannot join the merge queue", state)
-			case draft:
-				return state, draft, conflict("a draft cannot join the merge queue; mark it ready for review first")
-			}
-			return Queued, false, nil
-		},
-		EventDequeue: func(state State, draft bool) (State, bool, error) {
-			if state != Queued {
-				return state, draft, conflict("the pull request is not in the merge queue")
-			}
-			return Open, false, nil
-		},
-		EventMerge: func(state State, draft bool) (State, bool, error) {
-			switch {
-			case state == Closed:
-				return state, draft, conflict("a closed pull request cannot be merged; reopen it first")
-			case draft:
-				return state, draft, conflict("a draft cannot be merged; mark it ready for review first")
-			}
-			return Merged, false, nil
 		},
 		EventClose: func(state State, draft bool) (State, bool, error) {
 			switch state {

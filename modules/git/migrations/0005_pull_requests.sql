@@ -62,8 +62,12 @@ CREATE TABLE git.pull_requests (
 
 -- A number is unique in its repository.
 CREATE UNIQUE INDEX pull_requests_org_id_repository_id_number_key ON git.pull_requests (org_id, repository_id, number);
--- The list of a repository reads by state, newest first.
+-- The list of a repository reads by state, by author, by source branch or by target branch, newest first: each narrowing has an index that
+-- ends in the number, so a page of a list reads the rows of the page and no others.
 CREATE INDEX pull_requests_org_id_repository_id_state_number_idx ON git.pull_requests (org_id, repository_id, state, number DESC);
+CREATE INDEX pull_requests_org_id_repository_id_author_number_idx ON git.pull_requests (org_id, repository_id, author_principal, number DESC);
+CREATE INDEX pull_requests_org_id_repository_id_source_number_idx ON git.pull_requests (org_id, repository_id, source_branch, number DESC);
+CREATE INDEX pull_requests_org_id_repository_id_target_number_idx ON git.pull_requests (org_id, repository_id, target_branch, number DESC);
 -- A push finds the open pull requests that name its branch as source or as target.
 CREATE INDEX pull_requests_org_id_repository_id_source_idx ON git.pull_requests (org_id, repository_id, source_branch) WHERE state IN ('open', 'queued');
 CREATE INDEX pull_requests_org_id_repository_id_target_idx ON git.pull_requests (org_id, repository_id, target_branch) WHERE state IN ('open', 'queued');
@@ -81,9 +85,10 @@ CREATE TABLE git.pull_revisions (
     base text NOT NULL,
     is_forced boolean NOT NULL DEFAULT false,
     is_pending boolean NOT NULL DEFAULT false,
+    is_unknown boolean NOT NULL DEFAULT false,
     pushed_side text NOT NULL DEFAULT '',
-    pushed_from text NOT NULL DEFAULT '',
     settle_attempts integer NOT NULL DEFAULT 0,
+    settle_claimed_at timestamptz,
     actor_kind text NOT NULL,
     actor uuid NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -93,7 +98,8 @@ CREATE TABLE git.pull_revisions (
         ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT pull_revisions_seq_check CHECK (seq >= 1),
     CONSTRAINT pull_revisions_pushed_side_check CHECK (pushed_side IN ('', 'source', 'target')),
-    CONSTRAINT pull_revisions_pending_check CHECK (NOT is_pending OR (pushed_side <> '' AND NOT is_forced)),
+    CONSTRAINT pull_revisions_pending_check CHECK (NOT is_pending OR (pushed_side <> '' AND NOT is_forced AND NOT is_unknown)),
+    CONSTRAINT pull_revisions_unknown_check CHECK (NOT (is_forced AND is_unknown)),
     CONSTRAINT pull_revisions_attempts_check CHECK (settle_attempts >= 0),
     CONSTRAINT pull_revisions_commits_check CHECK (length(head) BETWEEN 40 AND 64 AND length(base) BETWEEN 40 AND 64),
     CONSTRAINT pull_revisions_actor_kind_check CHECK (actor_kind IN ('person', 'service', 'station', 'agent', 'operator', 'vendor', 'role', 'deploy_key', 'item'))
@@ -152,8 +158,9 @@ COMMENT ON COLUMN git.pull_revisions.base IS 'class=operational';
 COMMENT ON COLUMN git.pull_revisions.is_forced IS 'class=operational; note=the new head did not contain the old one, only true once it was read and never guessed';
 COMMENT ON COLUMN git.pull_revisions.is_pending IS 'class=operational; note=the push is recorded, whether it rewrote history and the merge base are not yet read from the repository, a job does that';
 COMMENT ON COLUMN git.pull_revisions.pushed_side IS 'class=operational; note=which branch of the pull request the push moved, source or target, while the facts are pending';
-COMMENT ON COLUMN git.pull_revisions.pushed_from IS 'class=operational; note=the commit the moved branch was at before the push, kept for the job that reads the facts';
-COMMENT ON COLUMN git.pull_revisions.settle_attempts IS 'class=operational; note=how many times the job tried to read the facts and could not';
+COMMENT ON COLUMN git.pull_revisions.is_unknown IS 'class=operational; note=the job found that the commits of the revision are no longer in the repository (a later push replaced them), so whether it rewrote history can never be read, and it is not marked as rewritten';
+COMMENT ON COLUMN git.pull_revisions.settle_attempts IS 'class=operational; note=how many times a job took the revision to read its facts, counted when it takes it, so a read that is too slow to finish still counts';
+COMMENT ON COLUMN git.pull_revisions.settle_claimed_at IS 'class=operational; note=when a job last took the revision to read its facts: another job leaves it alone until the read is over or a lease has passed';
 COMMENT ON COLUMN git.pull_revisions.actor_kind IS 'class=operational';
 COMMENT ON COLUMN git.pull_revisions.actor IS 'class=operational; note=the id of the principal that pushed, never a name';
 COMMENT ON COLUMN git.pull_revisions.created_at IS 'class=operational';

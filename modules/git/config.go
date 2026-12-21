@@ -47,6 +47,9 @@ type Config struct {
 	EraseDiskBatch int
 	// ReconcilePage is how many repository records one job of the disk reconciler compares with the disk.
 	ReconcilePage int32
+	// PullSettleBudget is the most time one run of the job that reads the history for the revisions of pull requests spends on Git in all, whatever
+	// the number of revisions it holds: what it did not reach stays pending for the next run. From a millisecond to a minute; the default is 30 seconds.
+	PullSettleBudget time.Duration
 	// OldNameDays is how many days an old name of a renamed repository keeps leading to it and stays reserved; zero keeps it
 	// until it is released.
 	OldNameDays int
@@ -67,7 +70,7 @@ type Config struct {
 // DefaultConfig is the Config of a module made with none.
 func DefaultConfig() Config {
 	return Config{MaxNameLength: nameBound, MaxBranchLength: branchBound, EraseBatch: 500, EraseDiskBatch: 64, ReconcilePage: 200, OldNameDays: 0,
-		MaxMirrors: 16, MirrorBackoff: 30 * time.Second, MirrorBackoffMax: time.Hour}
+		MaxMirrors: 16, MirrorBackoff: 30 * time.Second, MirrorBackoffMax: time.Hour, PullSettleBudget: 30 * time.Second}
 }
 
 // withDefaults is the Config with the default of every limit left at zero; OldNameDays has zero as its default.
@@ -90,6 +93,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.MaxMirrors == 0 {
 		c.MaxMirrors = d.MaxMirrors
+	}
+	if c.PullSettleBudget == 0 {
+		c.PullSettleBudget = d.PullSettleBudget
 	}
 	if c.MirrorBackoff == 0 {
 		c.MirrorBackoff = d.MirrorBackoff
@@ -122,6 +128,9 @@ func (c Config) check() error {
 	}
 	if err := checkAddresses(c); err != nil {
 		errs = append(errs, err)
+	}
+	if c.PullSettleBudget < time.Millisecond || c.PullSettleBudget > time.Minute {
+		errs = append(errs, fmt.Errorf("git: PullSettleBudget is from a millisecond to a minute, not %v", c.PullSettleBudget))
 	}
 	if c.MaxMirrors < 1 || c.MaxMirrors > 64 {
 		errs = append(errs, fmt.Errorf("git: MaxMirrors is from 1 to 64, not %d", c.MaxMirrors))

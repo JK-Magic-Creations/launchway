@@ -69,6 +69,9 @@ type Params struct {
 	When   time.Time
 	Flag   bool
 	Inner  Inner
+	Nums   []int32
+	Seen   *time.Time
+	Names  []string
 }
 
 func (q *Queries) Save(ctx context.Context, arg Params) (Row, error)  { return Row{}, nil }
@@ -100,6 +103,7 @@ func TestTheTableCallsEveryQueryAndOnlyTheQueries(t *testing.T) {
 		"a1 := q.Status(v.Text())", "out.Number, out.HasNumber = r0, true", "out.Err = qr.Drop(ctx, a1)",
 		"call.Each(&out.Returned, r0, collectqRow)", "call.Deref(dst, v.Maybe, collectqInner)", "call.Bytes(dst, v.Raw)",
 		"call.TextPtr(dst, v.Note)", "call.Texts(dst, v.Tags)", "out.N = int64(100)", "out.Ratio = float64(1.0)", "call.Ptr(",
+		"out.Nums = []int32{100}", "out.Seen = call.Ptr(*new(time.Time))", "out.Names = v.Texts()",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the table lacks %q:\n%s", want, text)

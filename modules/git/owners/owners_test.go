@@ -1,7 +1,6 @@
 package owners
 
 import (
-	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -61,21 +60,14 @@ func TestProblemsAreSaidPlainlyWithTheirLine(t *testing.T) {
 	if lines[1] || len(doc.Rules) != 1 {
 		t.Errorf("the good line counts: %+v", doc.Rules)
 	}
-	err := doc.Valid()
-	if !errors.Is(err, ErrInvalid) || !strings.Contains(Words(err), "line 2") || !strings.Contains(Words(err), "and ") || !strings.Contains(Words(err), File) {
-		t.Errorf("Valid: %v", err)
-	}
 }
 
 func TestAFileOverTheLimitAndAnEmptyFileAreJudgedWhole(t *testing.T) {
 	if got := Parse(strings.Repeat("a", maxBytes+1)); len(got.Problems) != 1 || got.Problems[0].Line != 0 {
 		t.Errorf("a file over the limit: %+v", got)
 	}
-	if err := Parse("").Valid(); err != nil {
-		t.Errorf("an empty file is valid: %v", err)
-	}
-	if err := Parse(strings.Repeat("a", maxBytes+1)).Valid(); err == nil || strings.Contains(Words(err), "line 0") {
-		t.Errorf("a whole-file problem names no line: %v", err)
+	if got := Parse(""); len(got.Problems) != 0 || len(got.Rules) != 0 {
+		t.Errorf("an empty file has no rule and no problem: %+v", got)
 	}
 }
 
@@ -105,7 +97,7 @@ func TestPatternsAreRefusedWhenTheyCannotBeHeld(t *testing.T) {
 	}
 }
 
-func TestMatchPath(t *testing.T) {
+func TestPatternsMatchTheFilesTheyCover(t *testing.T) {
 	for _, c := range []struct {
 		pat, file string
 		want      bool
@@ -114,7 +106,7 @@ func TestMatchPath(t *testing.T) {
 		{"docs/", "docs", false}, {"docs/", "docs/a", true}, {"src/*/gen", "src/a/gen", true}, {"src/*/gen", "src/a/b/gen", false},
 		{"**/gen.go", "gen.go", true}, {"a?c", "abc", true}, {"a?c", "a/c", false}, {"!a", "a", false},
 	} {
-		if got := MatchPath(c.pat, c.file); got != c.want {
+		if got := len(Parse(c.pat+" @x\n").Of(c.file)) > 0; got != c.want {
 			t.Errorf("%s vs %s: %v", c.pat, c.file, got)
 		}
 	}
@@ -122,7 +114,7 @@ func TestMatchPath(t *testing.T) {
 
 func TestResolveNeverSkipsAFileWhateverTheSizeOfTheChange(t *testing.T) {
 	v, doc := Resolve("", false, []string{"a"})
-	if v.Present || len(doc.Rules) != 0 || len(v.Files) != 0 {
+	if v.Present || len(doc.Rules) != 0 || len(v.All) != 0 {
 		t.Fatalf("no file: %+v", v)
 	}
 	files := make([]string, 0, 5000)
@@ -130,19 +122,19 @@ func TestResolveNeverSkipsAFileWhateverTheSizeOfTheChange(t *testing.T) {
 		files = append(files, "pkg/f"+strings.Repeat("x", i%7)+".go")
 	}
 	files = append(files, "secret/key.pem")
-	v, _ = Resolve("* @ada\nsecret/ @bob @group:sec\n", true, files)
-	if !v.Present || len(v.Files) != len(files) {
-		t.Fatalf("every file resolved: %d of %d", len(v.Files), len(files))
+	v, doc = Resolve("* @ada\nsecret/ @bob @group:sec\n", true, files)
+	if !v.Present {
+		t.Fatalf("the file is present: %+v", v)
 	}
-	if last := v.Files[len(v.Files)-1]; !slices.Equal(last.Owners, []string{"bob", "group:sec"}) {
-		t.Errorf("the last file of a large change: %+v", last)
+	if got := doc.Of(files[len(files)-1]); !slices.Equal(got, []string{"bob", "group:sec"}) {
+		t.Errorf("the last file of a large change: %v", got)
 	}
 	if !slices.Equal(v.All, []string{"ada", "bob", "group:sec"}) {
 		t.Errorf("All: %v", v.All)
 	}
 	v, _ = Resolve("a @ada\nbad line\n", true, []string{"z"})
-	if len(v.Problems) == 0 || v.Files[0].Owners == nil || len(v.Files[0].Owners) != 0 {
-		t.Errorf("a broken file is reported and an unowned file has an empty list: %+v", v)
+	if len(v.Problems) == 0 || len(v.All) != 0 {
+		t.Errorf("a broken file is reported and an unowned file has no owner: %+v", v)
 	}
 }
 

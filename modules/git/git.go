@@ -145,7 +145,9 @@ func (m Module) Manifest() module.Manifest {
 				Explain: "Brings one repository on disk to what its record says: makes it for a new repository, removes it for a purged one."},
 			{Kind: KindReconcile, Long: true,
 				Explain: "Compares one Organization's repository records with its disk, a page at a time: queues the making of a repository that is missing, reports directories with no record, removes nothing."},
-			{Kind: KindPullSettle, Explain: "Reads, for the revisions that pushes gave the pull requests of a repository, whether each push rewrote history and the merge base, a page at a time; a revision it cannot read yet stays pending and is tried again."},
+			{Kind: KindPullSettle, Explain: "Takes a page of the revisions that pushes gave the pull requests of a repository and queues the read of their history; it reads no Git."},
+			{Kind: KindPullRead, Long: true,
+				Explain: "Reads, for a page of those revisions, whether each push rewrote history and the merge base, with no transaction open and under a time of its own, and writes what it found in one short unit; a revision it cannot read yet stays pending and is tried again."},
 			{Kind: KindMirrorRetry, Explain: "Queues the push of a mirror whose backoff after a failed push is over."},
 			{Kind: KindMirrorResync, Explain: "Pushes a mirror again when its interval is over, and queues the next one."},
 			{Kind: KindMirrorLost, Explain: "Fails the push of a mirror whose item the queue lost, so it is tried again after the backoff."},
@@ -195,6 +197,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 	r := kit.API()
 	return errors.Join(
 		kit.Job(KindPullSettle, h.settlePulls, jobs.KindOptions{}),
+		kit.JobLong(KindPullRead, h.readPulls, jobs.KindOptions{Timeout: settleReadTime}),
 		kit.Job(KindMirrorRetry, h.retryMirror, jobs.KindOptions{}),
 		kit.Job(KindMirrorLost, h.lostMirror, jobs.KindOptions{}),
 		kit.Job(KindMirrorResync, h.resyncMirror, jobs.KindOptions{}),

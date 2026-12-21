@@ -211,6 +211,11 @@ func (h *Hosting) comparePullRevisions(ctx context.Context, call *api.OrgCall, _
 		return gitview.Compare{}, err
 	}
 	to, from := row.RevisionCount, row.RevisionCount-1
+	toText, _ := call.Query("to")
+	fromText, _ := call.Query("from")
+	if toText == "" && fromText == "" && row.RevisionCount < 2 {
+		return gitview.Compare{}, api.NewError("unprocessable", "This pull request has one revision, so there is nothing to compare it with yet.")
+	}
 	if v, ok := call.Query("to"); ok && v != "" {
 		if to, err = revisionNumber(v); err != nil {
 			return gitview.Compare{}, err
@@ -221,6 +226,9 @@ func (h *Hosting) comparePullRevisions(ctx context.Context, call *api.OrgCall, _
 		if from, err = revisionNumber(v); err != nil {
 			return gitview.Compare{}, err
 		}
+	}
+	if from < 1 {
+		return gitview.Compare{}, api.NewError("unprocessable", "Revision 1 has no revision before it: name the revision to compare it from.")
 	}
 	older, err := revisionHead(ctx, call, row.ID, from)
 	if err != nil {
