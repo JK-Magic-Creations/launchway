@@ -1,0 +1,172 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+)
+
+// The files the program needs at run time, and the directories it keeps things in, are checked as the user the program runs as, which is
+// the only user whose reading counts. An image whose file was copied with a mode only root can read (a headers file made 0600 on a
+// build host) starts a program that cannot read it: the pod crash-loops with a message that names a path and "permission denied" and
+// nothing of why. The start refuses with a sentence that says which file, which user, what the file's mode and owner are and what to
+// change, before anything is opened; and the readiness check opens the same files again, so a file that stops being readable (a volume
+// remounted with other ownership) makes the pod not ready instead of passing a check that asks only whether the database answers.
+
+// errNeededFile is a file or directory the program needs and cannot use as its own user.
+var errNeededFile = errors.New("server: a file the program needs cannot be used by the user it runs as")
+
+// fileUse is what the program does with a needed path.
+type fileUse int
+
+const (
+	// useRead is a plain file the program reads.
+	useRead fileUse = iota
+	// useProgram is a file the program runs.
+	useProgram
+	// useTree is a directory the program reads and lists.
+	useTree
+	// useRoot is a directory the program reads, writes and enters.
+	useRoot
+)
+
+// neededFile is one path the program needs: what it is for, where it is and how it is used.
+type neededFile struct {
+	what string
+	path string
+	use  fileUse
+}
+
+// neededFiles are the paths this configuration needs at run time. The secret files are checked for being readable only: their other
+// rule (owner only) is the start's own (readSecret).
+func (a serveArgs) neededFiles() []neededFile {
+	files := []neededFile{
+		{"the web headers file (-web-headers-file)", a.more.headersFile, useRead},
+		{"the built web application (-web-dir)", a.more.webDir, useTree},
+		{"the database address file (-database-url-file)", a.dbFile, useRead},
+		{"the erase login's database address file (-erase-database-url-file)", a.eraseFile, useRead},
+		{"the cursor key file (-cursor-key-file)", a.keyFile, useRead},
+		{"the keyring file (-keyring-file)", a.keyringFile, useRead},
+	}
+	if a.more.store.dir != "" {
+		files = append(files, neededFile{"the blob store directory (-blob-dir)", a.more.store.dir, useRoot})
+	}
+	if a.more.store.credentialsFile != "" {
+		files = append(files, neededFile{"the object store credentials file (-blob-s3-credentials-file)", a.more.store.credentialsFile, useRead})
+	}
+	if g := a.more.git; g.listen != "" {
+		files = append(files, neededFile{"the Git program (-git-binary)", g.binary, useProgram}, neededFile{"the Git storage root (-git-root)", g.root, useRoot})
+		if g.ssh.hostKeyFile != "" {
+			files = append(files, neededFile{"the SSH host key file (-git-ssh-host-key-file)", g.ssh.hostKeyFile, useRead})
+		}
+	}
+	return files
+}
+
+// check opens the path as the user the program runs as. It reads no content.
+func (f neededFile) check() error {
+	if f.path == "" {
+		return nil
+	}
+	path := filepath.Clean(f.path)
+	info, err := os.Stat(path)
+	if err != nil {
+		return f.refused(path, nil, err)
+	}
+	want, access := "a plain file", uint32(0x4) // R_OK
+	switch f.use {
+	case useProgram:
+		access |= 0x1 // X_OK
+	case useTree:
+		want, access = "a directory", access|0x1
+	case useRoot:
+		want, access = "a directory", access|0x1|0x2 // W_OK
+	}
+	if (want == "a directory") != info.IsDir() || (want == "a plain file" && !info.Mode().IsRegular()) {
+		return f.refused(path, info, fmt.Errorf("it is not %s", want))
+	}
+	if err = syscall.Access(path, access); err != nil {
+		return f.refused(path, info, err)
+	}
+	if f.use == useTree || f.use == useRoot {
+		d, oerr := os.Open(path)
+		if oerr != nil {
+			return f.refused(path, info, oerr)
+		}
+		_, rerr := d.Readdirnames(1)
+		if cerr := d.Close(); rerr != nil && !errors.Is(rerr, io.EOF) {
+			return f.refused(path, info, rerr)
+		} else if cerr != nil {
+			return f.refused(path, info, cerr)
+		}
+		return nil
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return f.refused(path, info, err)
+	}
+	return file.Close()
+}
+
+// refused is the sentence for a path that cannot be used: which, by whom, why, and what to change.
+func (f neededFile) refused(path string, info os.FileInfo, why error) error {
+	owner := ""
+	if info != nil {
+		owner = fmt.Sprintf("; it has mode %04o and is owned by uid %s", info.Mode().Perm(), ownerOf(info))
+	}
+	return fmt.Errorf("%w: %s, %s, cannot be used by uid %d gid %d, the user this program runs as: %w%s; make it usable by that user in the image or the volume",
+		errNeededFile, f.what, path, os.Getuid(), os.Getgid(), why, owner)
+}
+
+// ownerOf is the uid of the file's owner, or "unknown".
+func ownerOf(info os.FileInfo) string {
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		return strconv.FormatUint(uint64(st.Uid), 10)
+	}
+	return "unknown"
+}
+
+// checkNeededFiles refuses the start when any needed path cannot be used, naming each.
+func checkNeededFiles(files []neededFile) error {
+	var errs []error
+	for _, f := range files {
+		if err := f.check(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// filesReadyCheck is the readiness check of the same paths.
+func filesReadyCheck(files []neededFile) api.ReadyCheck {
+	return api.ReadyCheck{Name: "files", Check: func(context.Context) error { return checkNeededFiles(files) }}
+}
+
+// gitListenReadyCheck is the readiness check that the Git transport's listener accepts a connection, made to the loopback address of its
+// port: it sends nothing, so it is no request and no sign-in attempt. A listener on port 0 (a test's) has no known port and gets no check.
+func gitListenReadyCheck(listen string) (api.ReadyCheck, bool) {
+	_, port, err := net.SplitHostPort(listen)
+	if err != nil || port == "" || port == "0" {
+		return api.ReadyCheck{}, false
+	}
+	target := net.JoinHostPort("127.0.0.1", port)
+	return api.ReadyCheck{Name: "git-listen", Check: func(ctx context.Context) error {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		var d net.Dialer
+		c, err := d.DialContext(ctx, "tcp", target)
+		if err != nil {
+			return fmt.Errorf("the Git transport does not answer on %s: %w", target, err)
+		}
+		return c.Close()
+	}}, true
+}

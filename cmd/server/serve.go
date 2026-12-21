@@ -660,6 +660,9 @@ func configuredModules(values map[string]string, disk *git.DiskLink, cloneBase s
 // loadInputs reads what the server is made from before it opens a connection: the modules with the cell's values of their
 // settings, the web application and the blob stores.
 func loadInputs(a serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *site, *blob.Stores, error) {
+	if err := checkNeededFiles(a.neededFiles()); err != nil {
+		return nil, nil, nil, err
+	}
 	set, err := configuredModules(a.more.settings, a.more.git.disk, a.more.git.publicURL)
 	if err != nil {
 		return nil, nil, nil, err
@@ -712,7 +715,10 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	if err != nil {
 		return err
 	}
-	ready := withSSHReadiness(&a, append([]api.ReadyCheck{{Name: "stopping", Check: stop.check}}, readyChecks(pool, erase, schema, p)...))
+	ready := withSSHReadiness(&a, append([]api.ReadyCheck{{Name: "stopping", Check: stop.check}, filesReadyCheck(a.neededFiles())}, readyChecks(pool, erase, schema, p)...))
+	if c, ok := gitListenReadyCheck(a.more.git.listen); ok && a.more.git.listen != "" && !a.more.check {
+		ready = append(ready, c)
+	}
 	authn, authz := w.hooks(p.access)
 	if err = p.authz.Set(authz); err != nil { // the modules ask what the door would answer
 		return err
