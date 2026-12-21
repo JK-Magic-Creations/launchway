@@ -57,17 +57,23 @@ The status of each part is the status of its area page. A part that is Building 
 | `kernel/expression` | Built | `main` | The expression language. |
 | `kernel/jobs` | Built | `main` | The job queue. |
 | `kernel/api`, `modules/ping`, `cmd/server` | Built | `main` | The contract, the server, one module, the serving command. |
-| `modules/pipelines` | Building | `main` | The pipeline records: create, read, change, archive, trash, restore and purge. The definition is read by a Station, which is next. |
+| `modules/pipelines` | Building | `main` | The [pipeline](pipelines/index.md) records, Flights started by a push or by hand, their planning from the file a Station reads, step attempts, secret grants and ref rules. Logs, artifacts, Clearances and Launches are not built. |
+| `modules/git` | Building | `main` | [Git hosting](git/index.md): repository records, clone, fetch and push over HTTPS and SSH, deploy keys, push mirrors, reads of refs and files, and the Git role. Pull requests, protected branches and tag rules are not built. |
+| `modules/delivery` | Building | `main` | [Environments](delivery/index.md): tiers, environments in promotion order, protection, windows, freezes and the admission check. Launches, Clearances and rollback are not built. |
+| `modules/inventory` | Building | `main` | [Inventory](inventory/index.md): Products, the facts of Projects, stars, the searchable list of Projects, identifier schemes, custom fields and level names. Health, components and relationships are not built. |
+| `modules/toggles/eval` | Building | `main` | [Toggle evaluation](toggles/index.md): the model and the evaluator, a package with no database. The toggles module that stores and serves them is not built. |
 | `kernel/projects` | Built | `main` | The folders of each Organization: nesting, paths, moves with old paths, archive, deletion, settings, and the register of modules' resources. |
 | `kernel/blob` | Built | `main` | Objects in stores: uploads, sealing, references, holds, lifetimes, quota and the erasure of a deleted Organization's bytes. |
 | `kernel/records` | Built | `main` | The ledger of each Organization and the installation's trail, insert only, written in the transaction of the change. |
 | `kernel/records/graph` | Building | `main` | The [software graph](graph/index.md) of each Organization: declared kinds of node and edge, kept as spans, written in the transaction of the work that learns them. |
 | Web application | Built | `main` | The frame, the page registry, the generated client and the pages that show the server's state and contract. |
 | `kernel/keys` | Building | `main` | The [secret reference](keys/index.md): the one type that names where a secret is kept, with no value field. Custody and rotation are next. |
+| Vault | Building | `main` | [Vault](vault/index.md): a Station resolves a secret reference from its own stores and masks the value; entries, bindings and connectors are not built. |
+| Registry | Planned | none | [Container registry](registry/index.md): the design and its invariants are written; nothing of it is built. |
 | `kernel/access` | Built | `main` | People, sessions, passkeys, operator access, API tokens, and Station identity, enrollment and claims. |
 | `kernel/events`, `observe`, `storage` | Planned | none | A package with a `doc.go` and no code. |
-| Station | Building | `main` | The program that joins with a code, signs its requests, claims, renews and finishes work, with a container executor and a Git client. Running a pipeline step through it is next. See [Stations](../concepts/next/stations.md). |
-| Role servers (Git server, device server) | Planned | none | The record of the Git servers that hold repositories is built. The role itself is not; it reuses the Station identity, which is in development. See [Server roles and placement](server-roles.md). |
+| Station | Building | `main` | The program that joins with a code, signs its requests, claims, renews and finishes work, runs a Flight's steps in a container or a Kubernetes pod, pushes mirrors, and ships as an image with a Helm chart. See [Stations](../concepts/next/stations.md). |
+| Role servers (Git server, device server) | Building | `main` | The records of role servers, replicas and join codes are built, and the Git role serves repositories. The device server is not built. See [Server roles and placement](server-roles.md). |
 
 ```mermaid
 %% alt: The parts that exist, are in development or are next, joined by what crosses between them; dashed boxes are not built.
@@ -146,6 +152,10 @@ sequenceDiagram
 | Tenancy | [Wall](tenancy/wall.md), [Organization lifecycle](tenancy/lifecycle.md) |
 | Expressions | [Expressions](expressions.md) |
 | Delivery | [Environments](delivery/index.md) |
+| Inventory | [Inventory](inventory/index.md) |
+| Vault | [Vault](vault/index.md) |
+| Container registry | [Container registry](registry/index.md) |
+| Software graph | [Software graph](graph/index.md) |
 | Feature toggles | [Toggle evaluation](toggles/index.md) |
 | Job queue | [Jobs](jobs/index.md), [Leases and fencing](jobs/leases-and-fencing.md), [Fairness](jobs/fairness.md) |
 | Blob storage | [Blob storage](blob/index.md), [Growing objects](blob/growing.md) |

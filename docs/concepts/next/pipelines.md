@@ -10,7 +10,7 @@ question: "What is a pipeline, what does a person do with one, and what will the
 **In short.** A pipeline will be a file in the repository that lists steps, each a container image plus commands. A Flight, one run of it, will be planned and recorded by the server and carried out by a Station on the customer's side, so secrets and network access never leave the customer. Every Flight will pin what it used, so a re-run runs the same thing, and every wait or skipped start will record its reason.
 
 ::: warning Building
-What is built: a pipeline is a record of a Project, made, read, changed, archived, trashed and restored through the API; its file is read and checked; a person can start a Flight at a branch, tag or commit and read it and its steps; the Station has a container executor and claims and finishes work. What is not built: `station run` does not yet start that executor, so a Station does not run a Flight's steps from end to end, a push does not start a Flight, and the guarantees below are the design the code is written against.
+What is built: a pipeline is a record of a Project, made, read, changed, archived, trashed and restored through the API; its file is read and checked; a push, or a person, starts a Flight at a branch, tag or commit; a Station reads the file at that commit, runs each step in a container or a Kubernetes pod, resolves the step's secrets and hides them in its output, and reports how each step ended; an administrator grants secret references to pipelines. What is not built: step logs a person can read while a step runs, artifacts, Clearances and Launches, and the guarantees below are the design the code is written against.
 :::
 
 **Up:** [Product model](../product-model.md)  

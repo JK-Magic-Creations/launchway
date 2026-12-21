@@ -286,6 +286,7 @@ export default defineConfig({
             { text: "Stations", link: '/concepts/next/stations' },
             { text: "Storage placement", link: '/concepts/next/storage-placement' },
             { text: "Records", link: '/concepts/next/records' },
+            { text: "Inventory", link: '/concepts/next/inventory' },
             { text: "Identity and access", link: '/concepts/next/identity-and-access' },
             { text: "Pipelines", link: '/concepts/next/pipelines' },
             { text: "Git hosting", link: '/concepts/next/git-hosting' },
