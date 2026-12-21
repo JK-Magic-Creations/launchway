@@ -33,6 +33,7 @@ It is set again every Friday: what was finished moves to **Now**, and the scope 
 <!-- status:changes -->
 | Date | What changed |
 |---|---|
+| 2026-12-21 | The server checks at start-up that every file it was told to read is there and readable, and says which is not; readiness waits for those files and for the Git listener; the Git server has a disruption budget and its pods start in parallel. A push mirror is not enabled where the server has no address for the Station to read from,, and a malformed address of that kind is refused when the server starts. |
 | 2026-12-21 | A step's log is sent to the server as the step runs and read through the API, the command line and the tools endpoint, and a step's artifacts are stored, listed and downloaded; removing a pipeline releases what its Flights stored, a page at a time. |
 | 2026-12-21 | A repository and an Organization have rules for branches and tags: a rule forbids deleting, forcing, pushing directly to or creating the refs its pattern covers, names who may bypass it, and is enforced on every push over HTTPS and SSH; where no rule covers a ref, a branch is not forced and a tag is not moved or deleted. |
 | 2026-12-20 | The vault module keeps entries: a named pointer to a secret in a store, made, changed and removed as decisions of a signed-in person, with the secret itself never held by the server. |
