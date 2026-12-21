@@ -333,6 +333,28 @@ func TestARetipWhoseRevisionWasMovedOnByAPushWritesNothing(t *testing.T) {
 	}
 }
 
+// A retip is for the revision it was queued at, not only for the commits: when pushes moved the branch away and back, the pull request holds
+// the same commits it did, at a later revision, and what the job reads is the business of the push that moved it last, so it writes nothing.
+func TestARetipWhoseCommitsAreTheSameAtALaterRevisionWritesNothing(t *testing.T) {
+	s := newHeldServer(t)
+	expect(t, "opened", openPull(t, s.w, openFresh), 201, "number", "1")
+	away := hex("f")
+	for _, move := range [][2]string{{tipSource, away}, {away, tipSource}} {
+		if err := s.pushTo("fresh", move[0], move[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.fb.setTip("fresh", hex("e"))
+	expect(t, "two pushes, two revisions", s.w.call(t, "GET", "/repositories/payments/pulls/1", ""), 200, "head", tipSource, "revisions", "3")
+	if err := s.retips(t); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, "nothing was added", s.w.call(t, "GET", "/repositories/payments/pulls/1", ""), 200, "head", tipSource, "revisions", "3")
+	if n := countOf(s.rec, git.KindPullRetipped); n != 0 {
+		t.Errorf("%d entries of a retip, want none", n)
+	}
+}
+
 // A retip that finds the pull request closed writes nothing, and a branch that is gone leaves the pull request as it is.
 func TestARetipOfAClosedPullRequestOrOfABranchThatIsGoneWritesNothing(t *testing.T) {
 	s := newHeldServer(t)
