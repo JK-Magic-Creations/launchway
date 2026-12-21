@@ -2245,7 +2245,7 @@ paths:
     get:
       operationId: gitListPullRequests
       summary: List pull requests
-      description: "A page of the pull requests of a repository, newest number first. The list narrows by state, by author (the id of the principal that opened it), by source and target branch; each narrowing is read through an index of its own, so a page reads only the rows it shows. A search of titles is not built. A page leaves the descriptions out."
+      description: "A page of the pull requests of a repository, newest number first. The list narrows by state, by author (the id of the principal that opened it), by source branch or by target branch, and by one of the last three together with a state; any other combination is refused (422). Each of these lists is read through an index that ends in the number, so a page reads the rows it shows and one more. A search of titles is not built. A page leaves the descriptions out."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization

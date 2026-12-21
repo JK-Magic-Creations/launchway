@@ -732,7 +732,9 @@ func TestPurgingARepositoryErasesItsPullRequestsABatchAtATimeInSeveralUnits(t *t
 	if left != 0 || kept != 1 {
 		t.Errorf("%d pull requests of the purged repository are left, %d of the other's kept", left, kept)
 	}
-	if err := w.try(t, func(ctx context.Context, u *work.Unit) error { return w.h.PurgeStep(ctx, u, w.jobs.rawPayloads(git.KindRepositoryPurge)[0]) }); err != nil {
+	if err := w.try(t, func(ctx context.Context, u *work.Unit) error {
+		return w.h.PurgeStep(ctx, u, w.jobs.rawPayloads(git.KindRepositoryPurge)[0])
+	}); err != nil {
 		t.Errorf("a step of a purge that is over: %v", err)
 	}
 }

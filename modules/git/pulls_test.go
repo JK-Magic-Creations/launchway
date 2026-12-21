@@ -124,8 +124,8 @@ func TestAListIsNewestFirstPagedAndNarrowedWithoutShowingDescriptions(t *testing
 	const ann0 = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"
 	for q, want := range map[string]int{
 		"?state=closed": 0, "?state=open": 3, "?source_branch=a": 1, "?target_branch=trunk": 3, "?author=" + ann0: 3,
-		"?author=0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aff": 0, "?author=" + ann0 + "&state=closed": 0, "?author=" + ann0 + "&source_branch=b": 1,
-		"?author=" + ann0 + "&source_branch=b&target_branch=elsewhere": 0, "?source_branch=a&state=open": 1, "?source_branch=a&target_branch=elsewhere": 0,
+		"?author=0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aff": 0, "?author=" + ann0 + "&state=closed": 0, "?author=" + ann0 + "&state=open": 3, "?source_branch=b&state=closed": 0,
+		"?source_branch=a&state=open":     1,
 		"?target_branch=trunk&state=open": 3, "?target_branch=trunk&state=merged": 0, "?target_branch=elsewhere": 0,
 	} {
 		a := w.call(t, "GET", "/repositories/payments/pulls"+q, "")
@@ -133,7 +133,26 @@ func TestAListIsNewestFirstPagedAndNarrowedWithoutShowingDescriptions(t *testing
 			t.Errorf("%s: %d pull requests, want %d", q, len(l), want)
 		}
 	}
-	for _, bad := range []string{"?state=weird", "?author=nobody", "?cursor=zzz"} {
+	// Each narrowing with a state pages by the cursor through its own index: every pull request is seen once, newest first.
+	for _, q := range []string{"?state=open&limit=1", "?author=" + ann0 + "&state=open&limit=1", "?target_branch=trunk&state=open&limit=1"} {
+		var numbers []string
+		path := "/repositories/payments/pulls" + q
+		for range 5 {
+			a := w.call(t, "GET", path, "")
+			for _, it := range items(t, a) {
+				numbers = append(numbers, fmt.Sprint(object(t, it)["number"]))
+			}
+			next, more := a.body["next_cursor"]
+			if !more || next == nil {
+				break
+			}
+			path = "/repositories/payments/pulls" + q + "&cursor=" + fmt.Sprint(next)
+		}
+		if fmt.Sprint(numbers) != "[3 2 1]" {
+			t.Errorf("%s: paged through %v, want [3 2 1]", q, numbers)
+		}
+	}
+	for _, bad := range []string{"?state=weird", "?author=nobody", "?cursor=zzz", "?author=" + ann0 + "&source_branch=b", "?source_branch=a&target_branch=trunk", "?author=" + ann0 + "&source_branch=b&target_branch=trunk&state=open"} {
 		if a := w.call(t, "GET", "/repositories/payments/pulls"+bad, ""); a.status != 422 && a.status != 400 {
 			t.Errorf("%s: %d", bad, a.status)
 		}

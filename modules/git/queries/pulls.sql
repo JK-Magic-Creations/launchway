@@ -41,50 +41,66 @@ WHERE org_id = @org_id AND repository_id = @repository_id AND source_branch = @s
 LIMIT 1;
 
 -- name: ListPullRequests :many
--- A page of the pull requests of a repository, newest first, with none of the narrowings that have an index of their own: the number
--- index of the repository is read from the cursor on, and only the rows of the page.
+-- A page of the pull requests of a repository, newest first, with no narrowing: the unique index on the number of the repository is read from the cursor on.
 SELECT * FROM git.pull_requests
 WHERE org_id = @org_id AND repository_id = @repository_id
-  AND (@after::int = 0 OR number < @after::int)
+  AND number < COALESCE(NULLIF(@after::int, 0), 2147483647)
 ORDER BY number DESC
 LIMIT @page_size::int;
 
 -- name: ListPullRequestsInState :many
--- A page of the pull requests of a repository that are in a state, newest first, read through the index of the state.
+-- A page of the pull requests of a repository that are in a state, newest first, from the index of the state and the number.
 SELECT * FROM git.pull_requests
 WHERE org_id = @org_id AND repository_id = @repository_id AND state = @state::text
-  AND (@after::int = 0 OR number < @after::int)
+  AND number < COALESCE(NULLIF(@after::int, 0), 2147483647)
 ORDER BY number DESC
 LIMIT @page_size::int;
 
 -- name: ListPullRequestsByAuthor :many
--- A page of the pull requests a principal opened, newest first, read through the index of the author; the other narrowings are applied to
--- those rows.
+-- A page of the pull requests a principal opened, newest first, from the index of the author and the number.
 SELECT * FROM git.pull_requests
 WHERE org_id = @org_id AND repository_id = @repository_id AND author_principal = @author::uuid
-  AND (@state::text = '' OR state = @state::text)
-  AND (@source_branch::text = '' OR source_branch = @source_branch::text)
-  AND (@target_branch::text = '' OR target_branch = @target_branch::text)
-  AND (@after::int = 0 OR number < @after::int)
+  AND number < COALESCE(NULLIF(@after::int, 0), 2147483647)
+ORDER BY number DESC
+LIMIT @page_size::int;
+
+-- name: ListPullRequestsByAuthorInState :many
+-- A page of the pull requests a principal opened that are in a state, newest first, from the index of the author, the state and the number.
+SELECT * FROM git.pull_requests
+WHERE org_id = @org_id AND repository_id = @repository_id AND author_principal = @author::uuid AND state = @state::text
+  AND number < COALESCE(NULLIF(@after::int, 0), 2147483647)
 ORDER BY number DESC
 LIMIT @page_size::int;
 
 -- name: ListPullRequestsBySource :many
--- A page of the pull requests whose source is a branch, newest first, read through the index of the source branch.
+-- A page of the pull requests whose source is a branch, newest first, from the index of the source branch and the number.
 SELECT * FROM git.pull_requests
 WHERE org_id = @org_id AND repository_id = @repository_id AND source_branch = @source_branch::text
-  AND (@state::text = '' OR state = @state::text)
-  AND (@target_branch::text = '' OR target_branch = @target_branch::text)
-  AND (@after::int = 0 OR number < @after::int)
+  AND number < COALESCE(NULLIF(@after::int, 0), 2147483647)
+ORDER BY number DESC
+LIMIT @page_size::int;
+
+-- name: ListPullRequestsBySourceInState :many
+-- A page of the pull requests whose source is a branch and that are in a state, newest first, from the index of the source branch, the state and the number.
+SELECT * FROM git.pull_requests
+WHERE org_id = @org_id AND repository_id = @repository_id AND source_branch = @source_branch::text AND state = @state::text
+  AND number < COALESCE(NULLIF(@after::int, 0), 2147483647)
 ORDER BY number DESC
 LIMIT @page_size::int;
 
 -- name: ListPullRequestsByTarget :many
--- A page of the pull requests whose target is a branch, newest first, read through the index of the target branch.
+-- A page of the pull requests whose target is a branch, newest first, from the index of the target branch and the number.
 SELECT * FROM git.pull_requests
 WHERE org_id = @org_id AND repository_id = @repository_id AND target_branch = @target_branch::text
-  AND (@state::text = '' OR state = @state::text)
-  AND (@after::int = 0 OR number < @after::int)
+  AND number < COALESCE(NULLIF(@after::int, 0), 2147483647)
+ORDER BY number DESC
+LIMIT @page_size::int;
+
+-- name: ListPullRequestsByTargetInState :many
+-- A page of the pull requests whose target is a branch and that are in a state, newest first, from the index of the target branch, the state and the number.
+SELECT * FROM git.pull_requests
+WHERE org_id = @org_id AND repository_id = @repository_id AND target_branch = @target_branch::text AND state = @state::text
+  AND number < COALESCE(NULLIF(@after::int, 0), 2147483647)
 ORDER BY number DESC
 LIMIT @page_size::int;
 

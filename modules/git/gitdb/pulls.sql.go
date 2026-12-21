@@ -626,7 +626,7 @@ func (q *Queries) InsertPullRevision(ctx context.Context, arg InsertPullRevision
 const listPullRequests = `-- name: ListPullRequests :many
 SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests
 WHERE org_id = $1 AND repository_id = $2
-  AND ($3::int = 0 OR number < $3::int)
+  AND number < COALESCE(NULLIF($3::int, 0), 2147483647)
 ORDER BY number DESC
 LIMIT $4::int
 `
@@ -638,8 +638,7 @@ type ListPullRequestsParams struct {
 	PageSize     int32
 }
 
-// A page of the pull requests of a repository, newest first, with none of the narrowings that have an index of their own: the number
-// index of the repository is read from the cursor on, and only the rows of the page.
+// A page of the pull requests of a repository, newest first, with no narrowing: the unique index on the number of the repository is read from the cursor on.
 func (q *Queries) ListPullRequests(ctx context.Context, arg ListPullRequestsParams) ([]GitPullRequest, error) {
 	rows, err := q.db.Query(ctx, listPullRequests,
 		arg.OrgID,
@@ -696,35 +695,98 @@ func (q *Queries) ListPullRequests(ctx context.Context, arg ListPullRequestsPara
 const listPullRequestsByAuthor = `-- name: ListPullRequestsByAuthor :many
 SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests
 WHERE org_id = $1 AND repository_id = $2 AND author_principal = $3::uuid
-  AND ($4::text = '' OR state = $4::text)
-  AND ($5::text = '' OR source_branch = $5::text)
-  AND ($6::text = '' OR target_branch = $6::text)
-  AND ($7::int = 0 OR number < $7::int)
+  AND number < COALESCE(NULLIF($4::int, 0), 2147483647)
 ORDER BY number DESC
-LIMIT $8::int
+LIMIT $5::int
 `
 
 type ListPullRequestsByAuthorParams struct {
 	OrgID        uuid.UUID
 	RepositoryID uuid.UUID
 	Author       uuid.UUID
-	State        string
-	SourceBranch string
-	TargetBranch string
 	After        int32
 	PageSize     int32
 }
 
-// A page of the pull requests a principal opened, newest first, read through the index of the author; the other narrowings are applied to
-// those rows.
+// A page of the pull requests a principal opened, newest first, from the index of the author and the number.
 func (q *Queries) ListPullRequestsByAuthor(ctx context.Context, arg ListPullRequestsByAuthorParams) ([]GitPullRequest, error) {
 	rows, err := q.db.Query(ctx, listPullRequestsByAuthor,
 		arg.OrgID,
 		arg.RepositoryID,
 		arg.Author,
+		arg.After,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GitPullRequest{}
+	for rows.Next() {
+		var i GitPullRequest
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.RepositoryID,
+			&i.Number,
+			&i.State,
+			&i.IsDraft,
+			&i.Title,
+			&i.BodySealed,
+			&i.SourceBranch,
+			&i.TargetBranch,
+			&i.Head,
+			&i.Base,
+			&i.MergeBase,
+			&i.MergeCommit,
+			&i.MergeMethod,
+			&i.MergedBy,
+			&i.ClosedBy,
+			&i.AuthorActorKind,
+			&i.AuthorPrincipal,
+			&i.AuthorOnBehalfOf,
+			&i.RevertsNumber,
+			&i.RevisionCount,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.MergedAt,
+			&i.ClosedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPullRequestsByAuthorInState = `-- name: ListPullRequestsByAuthorInState :many
+SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests
+WHERE org_id = $1 AND repository_id = $2 AND author_principal = $3::uuid AND state = $4::text
+  AND number < COALESCE(NULLIF($5::int, 0), 2147483647)
+ORDER BY number DESC
+LIMIT $6::int
+`
+
+type ListPullRequestsByAuthorInStateParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	Author       uuid.UUID
+	State        string
+	After        int32
+	PageSize     int32
+}
+
+// A page of the pull requests a principal opened that are in a state, newest first, from the index of the author, the state and the number.
+func (q *Queries) ListPullRequestsByAuthorInState(ctx context.Context, arg ListPullRequestsByAuthorInStateParams) ([]GitPullRequest, error) {
+	rows, err := q.db.Query(ctx, listPullRequestsByAuthorInState,
+		arg.OrgID,
+		arg.RepositoryID,
+		arg.Author,
 		arg.State,
-		arg.SourceBranch,
-		arg.TargetBranch,
 		arg.After,
 		arg.PageSize,
 	)
@@ -777,31 +839,98 @@ func (q *Queries) ListPullRequestsByAuthor(ctx context.Context, arg ListPullRequ
 const listPullRequestsBySource = `-- name: ListPullRequestsBySource :many
 SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests
 WHERE org_id = $1 AND repository_id = $2 AND source_branch = $3::text
-  AND ($4::text = '' OR state = $4::text)
-  AND ($5::text = '' OR target_branch = $5::text)
-  AND ($6::int = 0 OR number < $6::int)
+  AND number < COALESCE(NULLIF($4::int, 0), 2147483647)
 ORDER BY number DESC
-LIMIT $7::int
+LIMIT $5::int
 `
 
 type ListPullRequestsBySourceParams struct {
 	OrgID        uuid.UUID
 	RepositoryID uuid.UUID
 	SourceBranch string
-	State        string
-	TargetBranch string
 	After        int32
 	PageSize     int32
 }
 
-// A page of the pull requests whose source is a branch, newest first, read through the index of the source branch.
+// A page of the pull requests whose source is a branch, newest first, from the index of the source branch and the number.
 func (q *Queries) ListPullRequestsBySource(ctx context.Context, arg ListPullRequestsBySourceParams) ([]GitPullRequest, error) {
 	rows, err := q.db.Query(ctx, listPullRequestsBySource,
 		arg.OrgID,
 		arg.RepositoryID,
 		arg.SourceBranch,
+		arg.After,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GitPullRequest{}
+	for rows.Next() {
+		var i GitPullRequest
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.RepositoryID,
+			&i.Number,
+			&i.State,
+			&i.IsDraft,
+			&i.Title,
+			&i.BodySealed,
+			&i.SourceBranch,
+			&i.TargetBranch,
+			&i.Head,
+			&i.Base,
+			&i.MergeBase,
+			&i.MergeCommit,
+			&i.MergeMethod,
+			&i.MergedBy,
+			&i.ClosedBy,
+			&i.AuthorActorKind,
+			&i.AuthorPrincipal,
+			&i.AuthorOnBehalfOf,
+			&i.RevertsNumber,
+			&i.RevisionCount,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.MergedAt,
+			&i.ClosedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPullRequestsBySourceInState = `-- name: ListPullRequestsBySourceInState :many
+SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests
+WHERE org_id = $1 AND repository_id = $2 AND source_branch = $3::text AND state = $4::text
+  AND number < COALESCE(NULLIF($5::int, 0), 2147483647)
+ORDER BY number DESC
+LIMIT $6::int
+`
+
+type ListPullRequestsBySourceInStateParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	SourceBranch string
+	State        string
+	After        int32
+	PageSize     int32
+}
+
+// A page of the pull requests whose source is a branch and that are in a state, newest first, from the index of the source branch, the state and the number.
+func (q *Queries) ListPullRequestsBySourceInState(ctx context.Context, arg ListPullRequestsBySourceInStateParams) ([]GitPullRequest, error) {
+	rows, err := q.db.Query(ctx, listPullRequestsBySourceInState,
+		arg.OrgID,
+		arg.RepositoryID,
+		arg.SourceBranch,
 		arg.State,
-		arg.TargetBranch,
 		arg.After,
 		arg.PageSize,
 	)
@@ -854,13 +983,83 @@ func (q *Queries) ListPullRequestsBySource(ctx context.Context, arg ListPullRequ
 const listPullRequestsByTarget = `-- name: ListPullRequestsByTarget :many
 SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests
 WHERE org_id = $1 AND repository_id = $2 AND target_branch = $3::text
-  AND ($4::text = '' OR state = $4::text)
-  AND ($5::int = 0 OR number < $5::int)
+  AND number < COALESCE(NULLIF($4::int, 0), 2147483647)
+ORDER BY number DESC
+LIMIT $5::int
+`
+
+type ListPullRequestsByTargetParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	TargetBranch string
+	After        int32
+	PageSize     int32
+}
+
+// A page of the pull requests whose target is a branch, newest first, from the index of the target branch and the number.
+func (q *Queries) ListPullRequestsByTarget(ctx context.Context, arg ListPullRequestsByTargetParams) ([]GitPullRequest, error) {
+	rows, err := q.db.Query(ctx, listPullRequestsByTarget,
+		arg.OrgID,
+		arg.RepositoryID,
+		arg.TargetBranch,
+		arg.After,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GitPullRequest{}
+	for rows.Next() {
+		var i GitPullRequest
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.RepositoryID,
+			&i.Number,
+			&i.State,
+			&i.IsDraft,
+			&i.Title,
+			&i.BodySealed,
+			&i.SourceBranch,
+			&i.TargetBranch,
+			&i.Head,
+			&i.Base,
+			&i.MergeBase,
+			&i.MergeCommit,
+			&i.MergeMethod,
+			&i.MergedBy,
+			&i.ClosedBy,
+			&i.AuthorActorKind,
+			&i.AuthorPrincipal,
+			&i.AuthorOnBehalfOf,
+			&i.RevertsNumber,
+			&i.RevisionCount,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.MergedAt,
+			&i.ClosedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPullRequestsByTargetInState = `-- name: ListPullRequestsByTargetInState :many
+SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests
+WHERE org_id = $1 AND repository_id = $2 AND target_branch = $3::text AND state = $4::text
+  AND number < COALESCE(NULLIF($5::int, 0), 2147483647)
 ORDER BY number DESC
 LIMIT $6::int
 `
 
-type ListPullRequestsByTargetParams struct {
+type ListPullRequestsByTargetInStateParams struct {
 	OrgID        uuid.UUID
 	RepositoryID uuid.UUID
 	TargetBranch string
@@ -869,9 +1068,9 @@ type ListPullRequestsByTargetParams struct {
 	PageSize     int32
 }
 
-// A page of the pull requests whose target is a branch, newest first, read through the index of the target branch.
-func (q *Queries) ListPullRequestsByTarget(ctx context.Context, arg ListPullRequestsByTargetParams) ([]GitPullRequest, error) {
-	rows, err := q.db.Query(ctx, listPullRequestsByTarget,
+// A page of the pull requests whose target is a branch and that are in a state, newest first, from the index of the target branch, the state and the number.
+func (q *Queries) ListPullRequestsByTargetInState(ctx context.Context, arg ListPullRequestsByTargetInStateParams) ([]GitPullRequest, error) {
+	rows, err := q.db.Query(ctx, listPullRequestsByTargetInState,
 		arg.OrgID,
 		arg.RepositoryID,
 		arg.TargetBranch,
@@ -928,7 +1127,7 @@ func (q *Queries) ListPullRequestsByTarget(ctx context.Context, arg ListPullRequ
 const listPullRequestsInState = `-- name: ListPullRequestsInState :many
 SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests
 WHERE org_id = $1 AND repository_id = $2 AND state = $3::text
-  AND ($4::int = 0 OR number < $4::int)
+  AND number < COALESCE(NULLIF($4::int, 0), 2147483647)
 ORDER BY number DESC
 LIMIT $5::int
 `
@@ -941,7 +1140,7 @@ type ListPullRequestsInStateParams struct {
 	PageSize     int32
 }
 
-// A page of the pull requests of a repository that are in a state, newest first, read through the index of the state.
+// A page of the pull requests of a repository that are in a state, newest first, from the index of the state and the number.
 func (q *Queries) ListPullRequestsInState(ctx context.Context, arg ListPullRequestsInStateParams) ([]GitPullRequest, error) {
 	rows, err := q.db.Query(ctx, listPullRequestsInState,
 		arg.OrgID,

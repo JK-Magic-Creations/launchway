@@ -538,9 +538,11 @@ func (h *Hosting) listPulls(ctx context.Context, call *api.OrgCall, _ api.None) 
 	}
 	source, _ := call.Query("source_branch")
 	targetBranch, _ := call.Query("target_branch")
-	rows, err := listPullRows(ctx, gitdb.New(call.Unit.Tx()), listFilter{
-		org: call.Unit.Organization(), repo: repo.ID, state: state, author: author, source: source, target: targetBranch, after: after, size: pageSize(page.Limit),
-	})
+	filter := listFilter{org: call.Unit.Organization(), repo: repo.ID, state: state, author: author, source: source, target: targetBranch, after: after, size: pageSize(page.Limit)}
+	if filter.narrowed() > 1 {
+		return PullPage{}, pullProblem(pulls.Invalid("a list is narrowed by one of the author, the source branch and the target branch, and may also be narrowed by a state"))
+	}
+	rows, err := listPullRows(ctx, gitdb.New(call.Unit.Tx()), filter)
 	if err != nil {
 		return PullPage{}, err
 	}
@@ -568,25 +570,43 @@ type listFilter struct {
 	after, size       int32
 }
 
-// listPullRows reads a page through the index of the narrowing that has one: the author, else the source branch, else the target branch,
-// else the state, else the number alone. Whatever else is asked is applied to the rows of that index, so a page never reads the pull
-// requests of a repository that it does not show.
+// listPullRows reads a page through the one index that serves the narrowing asked for: the author, the source branch or the target branch,
+// each alone or with a state, a state alone, or no narrowing. The cursor is a range condition on the number in each, so a page reads the
+// rows it shows and one more. A list narrowed by more than one of the author and the two branches has no one index to read through and is
+// refused (narrowed(f) is how many of them were given).
 func listPullRows(ctx context.Context, q *gitdb.Queries, f listFilter) ([]gitdb.GitPullRequest, error) {
 	switch {
+	case f.author != uuid.Nil && f.state != "":
+		return q.ListPullRequestsByAuthorInState(ctx, gitdb.ListPullRequestsByAuthorInStateParams{OrgID: f.org, RepositoryID: f.repo, Author: f.author, State: f.state, After: f.after, PageSize: f.size})
 	case f.author != uuid.Nil:
-		return q.ListPullRequestsByAuthor(ctx, gitdb.ListPullRequestsByAuthorParams{
-			OrgID: f.org, RepositoryID: f.repo, Author: f.author, State: f.state, SourceBranch: f.source, TargetBranch: f.target, After: f.after, PageSize: f.size,
-		})
+		return q.ListPullRequestsByAuthor(ctx, gitdb.ListPullRequestsByAuthorParams{OrgID: f.org, RepositoryID: f.repo, Author: f.author, After: f.after, PageSize: f.size})
+	case f.source != "" && f.state != "":
+		return q.ListPullRequestsBySourceInState(ctx, gitdb.ListPullRequestsBySourceInStateParams{OrgID: f.org, RepositoryID: f.repo, SourceBranch: f.source, State: f.state, After: f.after, PageSize: f.size})
 	case f.source != "":
-		return q.ListPullRequestsBySource(ctx, gitdb.ListPullRequestsBySourceParams{
-			OrgID: f.org, RepositoryID: f.repo, SourceBranch: f.source, State: f.state, TargetBranch: f.target, After: f.after, PageSize: f.size,
-		})
+		return q.ListPullRequestsBySource(ctx, gitdb.ListPullRequestsBySourceParams{OrgID: f.org, RepositoryID: f.repo, SourceBranch: f.source, After: f.after, PageSize: f.size})
+	case f.target != "" && f.state != "":
+		return q.ListPullRequestsByTargetInState(ctx, gitdb.ListPullRequestsByTargetInStateParams{OrgID: f.org, RepositoryID: f.repo, TargetBranch: f.target, State: f.state, After: f.after, PageSize: f.size})
 	case f.target != "":
-		return q.ListPullRequestsByTarget(ctx, gitdb.ListPullRequestsByTargetParams{OrgID: f.org, RepositoryID: f.repo, TargetBranch: f.target, State: f.state, After: f.after, PageSize: f.size})
+		return q.ListPullRequestsByTarget(ctx, gitdb.ListPullRequestsByTargetParams{OrgID: f.org, RepositoryID: f.repo, TargetBranch: f.target, After: f.after, PageSize: f.size})
 	case f.state != "":
 		return q.ListPullRequestsInState(ctx, gitdb.ListPullRequestsInStateParams{OrgID: f.org, RepositoryID: f.repo, State: f.state, After: f.after, PageSize: f.size})
 	}
 	return q.ListPullRequests(ctx, gitdb.ListPullRequestsParams{OrgID: f.org, RepositoryID: f.repo, After: f.after, PageSize: f.size})
+}
+
+// narrowed says how many of the author, the source branch and the target branch a list is narrowed by.
+func (f listFilter) narrowed() int {
+	n := 0
+	if f.author != uuid.Nil {
+		n++
+	}
+	if f.source != "" {
+		n++
+	}
+	if f.target != "" {
+		n++
+	}
+	return n
 }
 
 // changePull moves a pull request through the state machine and records what the move was. The row is read with no lock, the description

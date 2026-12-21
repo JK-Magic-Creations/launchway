@@ -62,12 +62,16 @@ CREATE TABLE git.pull_requests (
 
 -- A number is unique in its repository.
 CREATE UNIQUE INDEX pull_requests_org_id_repository_id_number_key ON git.pull_requests (org_id, repository_id, number);
--- The list of a repository reads by state, by author, by source branch or by target branch, newest first: each narrowing has an index that
--- ends in the number, so a page of a list reads the rows of the page and no others.
+-- The list of a repository reads by state, by author, by source branch or by target branch, newest first, and by each of the three with a
+-- state: each of these eight lists has an index that ends in the number (and the unique index of the number serves the list with none), so a
+-- page of a list reads the rows of the page and one more. Any other combination of narrowings is refused by the list.
 CREATE INDEX pull_requests_org_id_repository_id_state_number_idx ON git.pull_requests (org_id, repository_id, state, number DESC);
 CREATE INDEX pull_requests_org_id_repository_id_author_number_idx ON git.pull_requests (org_id, repository_id, author_principal, number DESC);
 CREATE INDEX pull_requests_org_id_repository_id_source_number_idx ON git.pull_requests (org_id, repository_id, source_branch, number DESC);
 CREATE INDEX pull_requests_org_id_repository_id_target_number_idx ON git.pull_requests (org_id, repository_id, target_branch, number DESC);
+CREATE INDEX pull_requests_org_id_repository_id_author_state_number_idx ON git.pull_requests (org_id, repository_id, author_principal, state, number DESC);
+CREATE INDEX pull_requests_org_id_repository_id_source_state_number_idx ON git.pull_requests (org_id, repository_id, source_branch, state, number DESC);
+CREATE INDEX pull_requests_org_id_repository_id_target_state_number_idx ON git.pull_requests (org_id, repository_id, target_branch, state, number DESC);
 -- A push finds the open pull requests that name its branch as source or as target.
 CREATE INDEX pull_requests_org_id_repository_id_source_idx ON git.pull_requests (org_id, repository_id, source_branch) WHERE state IN ('open', 'queued');
 CREATE INDEX pull_requests_org_id_repository_id_target_idx ON git.pull_requests (org_id, repository_id, target_branch) WHERE state IN ('open', 'queued');
