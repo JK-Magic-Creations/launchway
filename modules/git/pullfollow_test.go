@@ -598,6 +598,9 @@ func TestAHeldKeyServiceHoldsNoLockOfTheSubscriberOrOfAPurge(t *testing.T) {
 		return err
 	})
 	steps := s.q.payloads(t, git.KindRepositoryPurge)
+	if len(steps) == 0 {
+		t.Fatal("the purge queued no step")
+	}
 	holdThen("a step of the purge", func(ctx context.Context, u *work.Unit) error { return s.h.PurgeStep(ctx, u, steps[0]) })
 }
 
