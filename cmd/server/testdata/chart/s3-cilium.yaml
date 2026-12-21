@@ -1,4 +1,25 @@
 ---
+# Source: launchway/templates/git.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: lw-launchway-git
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: git
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: git
+
+---
 # Source: launchway/templates/server.yaml
 apiVersion: policy/v1
 kind: PodDisruptionBudget
@@ -522,7 +543,12 @@ spec:
   replicas: 1
   serviceName: lw-launchway-git
   revisionHistoryLimit: 3
-  podManagementPolicy: OrderedReady
+  # Parallel, not OrderedReady: under OrderedReady the controller does not replace a pod that is not Running and Ready, even to move it to
+  # a fixed revision, so one pod that crash-loops on the old revision stays on it until someone deletes the pod by hand (Git was down 25
+  # minutes that way). Under Parallel the rolling update deletes a pod that is on the old revision whether it is healthy or not, so a fixed
+  # image replaces a crash-looping pod by itself. With one replica nothing else changes (there is no order to keep). The field cannot be
+  # changed on an existing StatefulSet: see "Rolling out safely" in the guide for the one-time step on an installation that has one.
+  podManagementPolicy: Parallel
   updateStrategy:
     type: RollingUpdate
   persistentVolumeClaimRetentionPolicy:
