@@ -35,7 +35,7 @@ Only a Station touches your systems, and it opens every connection itself.
 Launchway is built in the open, foundation first. A part is **Built** when it is on the main branch and covered by the checks, **Building** when it is partly built, and **Planned** when it is specified and not built. A page never describes a planned part as working.
 
 <!-- status:counts -->
-Of 33 parts of the platform, 17 are built, 12 are being built and 4 are planned. Updated 2026-12-20.
+Of 34 parts of the platform, 17 are built, 13 are being built and 4 are planned. Updated 2026-12-21.
 <!-- /status:counts -->
 
 <!-- status:areas -->
@@ -71,6 +71,7 @@ Of 33 parts of the platform, 17 are built, 12 are being built and 4 are planned.
 | [Vault and secrets](docs/concepts/next/vault.md) | Building | A Station resolves a secret reference at the moment of use from its own files, a secret manager or Kubernetes Secrets and hides the value, in several encodings, from everything it writes; the vault module keeps entries; naming an entry in a pipeline, bindings and the platform store are planned. |
 | [Registry and packages](docs/concepts/next/registry.md) | Planned | The platform will serve its own container registry, Helm charts and packages, and take in outside images only after a scan and an approval; the registry's design and invariants are written and nothing of it is built. |
 | [Delivery](docs/concepts/next/delivery.md) | Building | Tiers, environments in promotion order with their protection, windows and freezes, and the check of whether a launch may go are built; Launches, Clearances, promotion and rollback are not. |
+| [Feature toggles](docs/architecture/toggles/index.md) | Building | The evaluator is built; the toggles module keeps boolean toggles and their state in each environment and answers an evaluation through it; segments, other value types, SDKs and a web page are not built. |
 | [Work tracking and dashboards](docs/concepts/next/work-tracking.md) | Planned | Work items, boards and milestones will be records linked to commits, Flights and Launches, shown on cards of the home page. |
 | [Install and operations](docs/concepts/next/operations.md) | Building | A Helm chart installs the server, the Git role and a Station that runs steps on the Kubernetes executor, from images built in the repository, and checks the server's public Git address; backups proven by a restore drill, upgrades and support bundles are planned. |
 | [Command line, MCP server and skills](docs/concepts/next/interfaces.md) | Building | One command for each operation of the contract, a tools endpoint for agents, and a safety mark that keeps decisions with people; skills and streams are planned. |

@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-116 tables and 1095 columns.
+118 tables and 1118 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 1054 |
+| operational | 1077 |
 | public | 6 |
 
 ## Tables
@@ -144,6 +144,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.push_skips` | operational | the pushes that started no Flight of a pipeline, one row for each, so that the skip is recorded once however often the job is delivered |
 | `pipelines.secret_grants` | operational | the secret references a pipeline may use, as an administrator granted them, each to a repository or a pipeline |
 | `pipelines.step_attempts` | operational | the tries of the steps of a Flight, each with its status and how it ended |
+| `toggles.states` | operational | the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise |
+| `toggles.toggles` | operational | the feature toggles of an Organization: key, type, kind, salt and the safe value of a kill switch |
 | `vault.entries` | operational | the named secrets of an Organization: where each value is kept and what it is for, never the value |
 
 ## Columns
@@ -1232,6 +1234,29 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_attempts` | `created_at` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `started_at` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `finished_at` | operational | clear | - | - | - |
+| `toggles.states` | `org_id` | operational | clear | - | - | - |
+| `toggles.states` | `id` | operational | clear | - | - | - |
+| `toggles.states` | `toggle_id` | operational | clear | - | - | - |
+| `toggles.states` | `environment` | operational | clear | - | - | the name of the environment as the delivery module gives it |
+| `toggles.states` | `body` | operational | clear | - | - | the state the evaluator reads, checked against its bounds before it is kept, and the values in it name no person |
+| `toggles.states` | `version` | operational | clear | - | - | counts the changes of the state, for the ETag |
+| `toggles.states` | `changed_by_kind` | operational | clear | - | - | the kind of the principal that last changed the state |
+| `toggles.states` | `changed_by` | operational | clear | - | - | the id of the principal that last changed the state |
+| `toggles.states` | `updated_at` | operational | clear | - | - | - |
+| `toggles.toggles` | `org_id` | operational | clear | - | - | - |
+| `toggles.toggles` | `id` | operational | clear | - | - | - |
+| `toggles.toggles` | `key` | operational | clear | - | - | the key an application asks for, unique in the Organization |
+| `toggles.toggles` | `description` | operational | clear | - | - | what the toggle is for, in words a person wrote |
+| `toggles.toggles` | `value_type` | operational | clear | - | - | boolean, string, number or json |
+| `toggles.toggles` | `kind` | operational | clear | - | - | release, kill, experiment, operational or permission |
+| `toggles.toggles` | `salt` | operational | clear | - | - | the text that fixes the buckets of a percentage rollout, never changed once made |
+| `toggles.toggles` | `safe_value` | operational | clear | - | - | the value of a kill switch that stops the risky thing, empty for another kind |
+| `toggles.toggles` | `is_archived` | operational | clear | - | - | an archived toggle is not served and takes no change of state |
+| `toggles.toggles` | `version` | operational | clear | - | - | counts the changes of the definition, for the ETag |
+| `toggles.toggles` | `created_by_kind` | operational | clear | - | - | the kind of the principal that made the toggle |
+| `toggles.toggles` | `created_by` | operational | clear | - | - | the id of the principal that made the toggle |
+| `toggles.toggles` | `created_at` | operational | clear | - | - | - |
+| `toggles.toggles` | `updated_at` | operational | clear | - | - | - |
 | `vault.entries` | `org_id` | operational | clear | - | - | - |
 | `vault.entries` | `id` | operational | clear | - | - | - |
 | `vault.entries` | `name` | operational | clear | - | - | the name a pipeline writes to use the entry, unique in the Organization |

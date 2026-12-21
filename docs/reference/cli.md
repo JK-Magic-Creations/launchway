@@ -224,6 +224,15 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `projects resolve-project-path` | `resolveProjectPath` | Find the Project at a path | `project.read` |
 | `projects update-project <project>` | `updateProject` | Rename, move, archive or restore a Project | `project.manage` |
 
+### toggles
+
+| Command | Operation | What it does | Permission |
+|---|---|---|---|
+| `toggles evaluate <toggle> <environment>` | `togglesEvaluate` | Evaluate a toggle in an environment for a context | `toggles.read` |
+| `toggles get-state <toggle> <environment>` | `togglesGetState` | Read the state of a toggle in an environment | `toggles.read` |
+| `toggles get-toggle <toggle>` | `togglesGetToggle` | Read a toggle | `toggles.read` |
+| `toggles list-toggles` | `togglesListToggles` | List the toggles of an Organization | `toggles.read` |
+
 ### vault
 
 | Command | Operation | What it does | Permission |
@@ -346,6 +355,12 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `startOperatorSignIn` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `startOperatorStepUp` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `suspendOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `togglesArchiveToggle` | the route does not take a bearer token |
+| `togglesCreateToggle` | the route does not take a bearer token |
+| `togglesRemoveToggle` | the route does not take a bearer token |
+| `togglesSetProtectedState` | the route does not take a bearer token |
+| `togglesSetState` | the route does not take a bearer token |
+| `togglesUpdateToggle` | the route does not take a bearer token |
 | `updateProjectSettings` | the route does not take a bearer token |
 | `vaultChangeEntry` | the route does not take a bearer token |
 | `vaultCreateEntry` | the route does not take a bearer token |

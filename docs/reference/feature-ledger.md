@@ -24,7 +24,7 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 |---|---|---|---|---|
 | [Image build, scanning and signing](features/build-scan-and-sign.md) | 24 | 0 | 0 | 24 |
 | [Command line, MCP server and skills](features/command-line-mcp-and-skills.md) | 23 | 9 | 0 | 14 |
-| [Delivery](features/delivery.md) | 28 | 4 | 2 | 22 |
+| [Delivery](features/delivery.md) | 30 | 4 | 3 | 23 |
 | [Device management](features/devices.md) | 19 | 3 | 0 | 16 |
 | [Fan-out, services and caches](features/fan-out-services-and-caches.md) | 13 | 0 | 0 | 13 |
 | [Git access and integration](features/git-access-and-integration.md) | 21 | 3 | 4 | 14 |
@@ -42,7 +42,7 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 | [Triggers and schedules](features/triggers-and-schedules.md) | 13 | 0 | 0 | 13 |
 | [Vault and secret connectors](features/vault.md) | 15 | 2 | 5 | 8 |
 | [Work tracking and dashboards](features/work-tracking-and-dashboards.md) | 16 | 0 | 0 | 16 |
-| **All areas** | **535** | **119** | **59** | **357** |
+| **All areas** | **537** | **119** | **60** | **358** |
 <!-- /status:areas -->
 
 There are no rows yet for extensions or for machines and images. Their design is on the [Architecture](../architecture/index.md) pages.

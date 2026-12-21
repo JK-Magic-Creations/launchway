@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-20",
+  "updated": "2026-12-21",
   "scopeTo": "2027-01-17",
   "parts": [
     {
@@ -202,6 +202,13 @@
       "provides": "Tiers, environments with protection settings, windows, freezes and the admission check, through the API and the command line."
     },
     {
+      "name": "Feature toggles",
+      "page": "architecture/toggles/index.md",
+      "status": "building",
+      "sentence": "The evaluator is built; the toggles module keeps boolean toggles and their state in each environment and answers an evaluation through it; segments, other value types, SDKs and a web page are not built.",
+      "provides": "Toggles of an Organization, their state per environment checked by the evaluator, production-like changes as decisions, and an evaluate operation."
+    },
+    {
       "name": "Work tracking and dashboards",
       "page": "concepts/next/work-tracking.md",
       "status": "planned",
@@ -290,6 +297,10 @@
     }
   ],
   "changes": [
+    {
+      "date": "2026-12-21",
+      "text": "The toggles module keeps boolean toggles and their state in each environment, and answers what a toggle serves for a context through the evaluator; a change in a production-like environment is a decision."
+    },
     {
       "date": "2026-12-20",
       "text": "The vault module keeps entries: a named pointer to a secret in a store, made, changed and removed as decisions of a signed-in person, with the secret itself never held by the server."

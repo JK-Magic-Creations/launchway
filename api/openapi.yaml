@@ -30,6 +30,8 @@ tags:
     name: pipelines
   - description: 'The Projects of an Organization: the folders its resources are grouped in, nested, found by path, renamed and moved with their old paths kept, archived and deleted when empty.'
     name: projects
+  - description: Feature toggles. The toggles of an Organization, their state in each environment and what they serve for a context.
+    name: toggles
   - description: 'The audit trail of an Organization, and the installation''s own trail: what happened, who did it and when, as the ledger recorded it. Thirteen months can be searched; older months are archived.'
     name: audit
   - description: The vault. The named secrets of an Organization and where each value is kept, never a value.
@@ -14290,6 +14292,686 @@ paths:
         - access.station_items.released
       x-launchway-safety: decision
       x-launchway-scope: organization
+  /v1/organizations/{organization}/toggles/toggles:
+    get:
+      tags:
+        - toggles
+      operationId: togglesListToggles
+      summary: List the toggles of an Organization
+      description: Returns a page of the Organization's toggles in the order of their keys, with a cursor for the next page. Archived toggles are left out unless archived is true.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most toggles a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - key
+        - description: Whether archived toggles are listed too.
+          name: archived
+          in: query
+          required: false
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: A page of toggles.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TogglesTogglePage'
+              example:
+                items:
+                  - description: The redesigned checkout page.
+                    type: boolean
+                    archived: false
+                    created_at: "2026-01-02T03:04:05Z"
+                    created_by:
+                      id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                      kind: person
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d10
+                    key: checkout-redesign
+                    kind: release
+                    salt: 5b1e8c77-aa42-4c0d-9d7e-2f6a1b3c4d5e
+                    updated_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: key
+        max-limit: 100
+        sorts:
+          - key
+      x-launchway-permission: toggles.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    post:
+      tags:
+        - toggles
+      operationId: togglesCreateToggle
+      summary: Make a toggle
+      description: 'Makes a toggle: a key an application asks for, a type (boolean for now) and a kind (release, kill, experiment, operational or permission; release when left out). A kill switch names its safe value, the one that stops the risky thing, and serves it whenever it is off or anything goes wrong. The toggle has a salt, made for it, that fixes the buckets of a percentage rollout. A new toggle is off in every environment and serves false (or its safe value) until its state in an environment is set. The Organization may hold as many toggles as its setting allows, archived ones included. Send an Idempotency-Key to make a retry safe.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TogglesToggleNew'
+            example:
+              description: The redesigned checkout page.
+              type: boolean
+              key: checkout-redesign
+              kind: release
+      responses:
+        "201":
+          description: The toggle.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TogglesToggle'
+              example:
+                description: The redesigned checkout page.
+                type: boolean
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                created_by:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                  kind: person
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d10
+                key: checkout-redesign
+                kind: release
+                salt: 5b1e8c77-aa42-4c0d-9d7e-2f6a1b3c4d5e
+                updated_at: "2026-01-02T03:04:05Z"
+          headers:
+            ETag:
+              description: The version of the toggle.
+              schema:
+                type: string
+            Location:
+              description: The address of the toggle.
+              schema:
+                type: string
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - already_exists
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: toggles.manage
+      x-launchway-records:
+        - toggles.toggle_created
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/toggles/toggles/{toggle}:
+    delete:
+      tags:
+        - toggles
+      operationId: togglesRemoveToggle
+      summary: Remove an archived toggle for good
+      description: Removes an archived toggle and its state in every environment for good, when If-Match holds the ETag of the version that was read. A toggle that is not archived is not removed. There is no undo; its key is free from then on. An application that still asks for the key is answered not_found and uses its own default.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/TogglesToggleKey'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        "204":
+          description: The toggle was removed for good.
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: toggles.manage
+      x-launchway-records:
+        - toggles.toggle_removed
+      x-launchway-safety: destructive
+      x-launchway-scope: organization
+    get:
+      tags:
+        - toggles
+      operationId: togglesGetToggle
+      summary: Read a toggle
+      description: Returns the toggle with the key. The answer carries an ETag, the version to send in If-Match to change it.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/TogglesToggleKey'
+      responses:
+        "200":
+          description: The toggle.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TogglesToggle'
+              example:
+                description: The redesigned checkout page.
+                type: boolean
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                created_by:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                  kind: person
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d10
+                key: checkout-redesign
+                kind: release
+                salt: 5b1e8c77-aa42-4c0d-9d7e-2f6a1b3c4d5e
+                updated_at: "2026-01-02T03:04:05Z"
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: toggles.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    patch:
+      tags:
+        - toggles
+      operationId: togglesUpdateToggle
+      summary: Change the description of a toggle
+      description: Changes the description of a toggle, when If-Match holds the ETag of the version that was read. Its key, type, kind and salt never change; a toggle of another shape is a new toggle.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/TogglesToggleKey'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TogglesToggleChange'
+            example:
+              description: The checkout page, second version.
+      responses:
+        "200":
+          description: The toggle as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TogglesToggle'
+              example:
+                description: The redesigned checkout page.
+                type: boolean
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                created_by:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                  kind: person
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d10
+                key: checkout-redesign
+                kind: release
+                salt: 5b1e8c77-aa42-4c0d-9d7e-2f6a1b3c4d5e
+                updated_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - unprocessable
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: toggles.manage
+      x-launchway-records:
+        - toggles.toggle_changed
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/toggles/toggles/{toggle}/archive:
+    post:
+      tags:
+        - toggles
+      operationId: togglesArchiveToggle
+      summary: Archive a toggle
+      description: 'Archives a toggle, when If-Match holds the ETag of the version that was read: it keeps its record and its states, is no longer served (an evaluation answers not_found, so the application''s own default applies) and takes no change of state. Archiving an archived toggle changes nothing.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/TogglesToggleKey'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TogglesEmpty'
+            example: {}
+      responses:
+        "200":
+          description: The toggle as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TogglesToggle'
+              example:
+                description: The redesigned checkout page.
+                type: boolean
+                archived: true
+                created_at: "2026-01-02T03:04:05Z"
+                created_by:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                  kind: person
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d10
+                key: checkout-redesign
+                kind: release
+                salt: 5b1e8c77-aa42-4c0d-9d7e-2f6a1b3c4d5e
+                updated_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: toggles.manage
+      x-launchway-records:
+        - toggles.toggle_archived
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/toggles/toggles/{toggle}/environments/{environment}:
+    get:
+      tags:
+        - toggles
+      operationId: togglesGetState
+      summary: Read the state of a toggle in an environment
+      description: Returns the state of the toggle in the environment, which is off with the toggle's resting value until someone sets it (stored is false then). The environment is named as the delivery module names it, in any case. The answer carries an ETag, the version to send in If-Match to change it, and says whether the environment is production-like.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/TogglesToggleKey'
+        - $ref: '#/components/parameters/TogglesEnvironmentName'
+      responses:
+        "200":
+          description: The state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TogglesState'
+              example:
+                environment: staging
+                fallthrough:
+                  rollout:
+                    buckets:
+                      - value: true
+                        weight: 2500
+                      - value: false
+                        weight: 7500
+                off_value: false
+                on: true
+                production_like: false
+                rules:
+                  - description: Staff first
+                    clauses:
+                      - attribute: email
+                        op: suffix
+                        values:
+                          - '@example.com'
+                    id: r1
+                    serve:
+                      value: true
+                stored: true
+                toggle: checkout-redesign
+                updated_at: "2026-01-02T03:04:05Z"
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: toggles.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    put:
+      tags:
+        - toggles
+      operationId: togglesSetState
+      summary: Set the state of a toggle in an environment
+      description: 'Replaces the state of the toggle in the environment that is not production-like, when If-Match holds the ETag of the version that was read (the ETag of the resting state works for the first change). The state is the whole of what the toggle does in the environment: whether it is on, the value served while off, prerequisites (other toggles that must serve a value first), rules in order (clauses that all must match, serving one value or a percentage rollout) and what is served when no rule matches. It is checked by the evaluator''s own rules together with the toggles it depends on: a rule past a bound, a value of the wrong type, a loop of prerequisites, a prerequisite that is not a live toggle and a kill switch whose off value is not its safe value are refused with the reason. A production-like environment is changed by togglesSetProtectedState; the one change allowed here is to turn a kill switch off, with everything else as it was, so a kill switch can always be thrown at once. A state that equals the stored one changes nothing. The change is an entry of the ledger.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/TogglesToggleKey'
+        - $ref: '#/components/parameters/TogglesEnvironmentName'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TogglesStateChange'
+            example:
+              fallthrough:
+                rollout:
+                  buckets:
+                    - value: true
+                      weight: 2500
+                    - value: false
+                      weight: 7500
+              off_value: false
+              on: true
+              rules:
+                - description: Staff first
+                  clauses:
+                    - attribute: email
+                      op: suffix
+                      values:
+                        - '@example.com'
+                  serve:
+                    value: true
+      responses:
+        "200":
+          description: The state as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TogglesState'
+              example:
+                environment: staging
+                fallthrough:
+                  rollout:
+                    buckets:
+                      - value: true
+                        weight: 2500
+                      - value: false
+                        weight: 7500
+                off_value: false
+                on: true
+                production_like: false
+                rules:
+                  - description: Staff first
+                    clauses:
+                      - attribute: email
+                        op: suffix
+                        values:
+                          - '@example.com'
+                    id: r1
+                    serve:
+                      value: true
+                stored: true
+                toggle: checkout-redesign
+                updated_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: toggles.manage
+      x-launchway-records:
+        - toggles.state_changed
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/toggles/toggles/{toggle}/environments/{environment}/evaluate:
+    get:
+      tags:
+        - toggles
+      operationId: togglesEvaluate
+      summary: Evaluate a toggle in an environment for a context
+      description: 'Answers what the toggle serves in the environment for a context, exactly as the evaluator package and every SDK answer it: the value, the reason (not_found, off, prerequisite_failed, rule_match, fallthrough, missing_bucket_key or error) and, when a rule or a percentage rollout decided, the rule and the bucket. A toggle that is archived or is not there answers not_found with no value, and the application''s own default applies. The context is a JSON object of attributes (text, numbers, booleans and lists of them); key names who or what is asking and is what a rollout buckets by.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/TogglesToggleKey'
+        - $ref: '#/components/parameters/TogglesEnvironmentName'
+        - description: 'The key of the context: who or what is asking. It overrides a key inside context.'
+          name: key
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 256
+        - description: The attributes of the context, as a JSON object.
+          name: context
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 4096
+      responses:
+        "200":
+          description: The answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TogglesEvaluation'
+              example:
+                reason: rule_match
+                rule_id: r1
+                value: true
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - unprocessable
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: toggles.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/toggles/toggles/{toggle}/environments/{environment}/protected:
+    put:
+      tags:
+        - toggles
+      operationId: togglesSetProtectedState
+      summary: Set the state of a toggle in a production-like environment
+      description: 'Replaces the state of the toggle in any environment, production-like ones included, when If-Match holds the ETag of the version that was read. The state is the whole of what the toggle does in the environment: whether it is on, the value served while off, prerequisites (other toggles that must serve a value first), rules in order (clauses that all must match, serving one value or a percentage rollout) and what is served when no rule matches. It is checked by the evaluator''s own rules together with the toggles it depends on: a rule past a bound, a value of the wrong type, a loop of prerequisites, a prerequisite that is not a live toggle and a kill switch whose off value is not its safe value are refused with the reason. This is a decision that needs a passkey of the last five minutes and toggles.protect, and an agent may not make it. A state that equals the stored one changes nothing. The change is an entry of the ledger that says it was protected.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/TogglesToggleKey'
+        - $ref: '#/components/parameters/TogglesEnvironmentName'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TogglesStateChange'
+            example:
+              fallthrough:
+                rollout:
+                  buckets:
+                    - value: true
+                      weight: 2500
+                    - value: false
+                      weight: 7500
+              off_value: false
+              on: true
+              rules:
+                - description: Staff first
+                  clauses:
+                    - attribute: email
+                      op: suffix
+                      values:
+                        - '@example.com'
+                  serve:
+                    value: true
+      responses:
+        "200":
+          description: The state as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TogglesState'
+              example:
+                environment: production
+                fallthrough:
+                  rollout:
+                    buckets:
+                      - value: true
+                        weight: 2500
+                      - value: false
+                        weight: 7500
+                off_value: false
+                on: true
+                production_like: true
+                rules:
+                  - description: Staff first
+                    clauses:
+                      - attribute: email
+                        op: suffix
+                        values:
+                          - '@example.com'
+                    id: r1
+                    serve:
+                      value: true
+                stored: true
+                toggle: checkout-redesign
+                updated_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+        - step_up_required
+      x-launchway-idempotency: optional
+      x-launchway-permission: toggles.protect
+      x-launchway-records:
+        - toggles.state_changed
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
   /v1/organizations/{organization}/tokens:
     get:
       tags:
@@ -15454,6 +16136,24 @@ components:
       schema:
         type: string
         format: uuid
+    TogglesEnvironmentName:
+      description: The name of the environment, in any case.
+      name: environment
+      in: path
+      required: true
+      schema:
+        type: string
+        maxLength: 64
+        pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$
+    TogglesToggleKey:
+      description: The key of the toggle.
+      name: toggle
+      in: path
+      required: true
+      schema:
+        type: string
+        maxLength: 64
+        pattern: ^[a-z][a-z0-9._-]{0,63}$
     Token:
       description: The id of an API token.
       name: token
@@ -22675,6 +23375,398 @@ components:
                 type: string
                 maxLength: 128
           maxItems: 50
+    TogglesClause:
+      description: 'One condition of a rule: the attribute of the context tested with an operator against the values.'
+      required:
+        - op
+      type: object
+      additionalProperties: false
+      properties:
+        attribute:
+          description: The attribute of the context that is tested; not used by in_segment.
+          type: string
+          maxLength: 64
+        negate:
+          description: Turns the answer round, for an attribute the context has.
+          type: boolean
+        op:
+          description: The operator. There is no regular expression, so no rule can cost more than its size. in_segment is refused until segments are kept, and the number operators until a value can be a number.
+          type: string
+          enum:
+            - equals
+            - in
+            - prefix
+            - suffix
+            - contains
+            - exists
+            - in_segment
+            - semver_eq
+            - semver_lt
+            - semver_lte
+            - semver_gt
+            - semver_gte
+        values:
+          description: The texts the attribute is compared with (a version for the semver operators). Numbers and booleans in a context are not compared yet.
+          type: array
+          items:
+            description: A text of the comparison.
+            type: string
+            maxLength: 4096
+          maxItems: 200
+    TogglesEmpty:
+      description: No fields.
+      type: object
+      additionalProperties: false
+      properties: {}
+    TogglesEvaluation:
+      description: What a toggle serves for a context, and why.
+      required:
+        - reason
+      type: object
+      additionalProperties: false
+      properties:
+        bucket:
+          description: The bucket, 0 to 9999, a rollout used.
+          type: integer
+        prerequisite:
+          description: The prerequisite that did not serve its value, for prerequisite_failed.
+          type: string
+        reason:
+          description: Why the value was served.
+          type: string
+          enum:
+            - not_found
+            - off
+            - prerequisite_failed
+            - rule_match
+            - fallthrough
+            - missing_bucket_key
+            - error
+        rule_id:
+          description: The rule that decided, for rule_match.
+          type: string
+        share:
+          description: The index of the share that holds the bucket.
+          type: integer
+        value:
+          description: The value served; absent when the reason is not_found.
+          type: boolean
+        why:
+          description: For the reasons that are not the ordinary path, what went wrong.
+          type: string
+    TogglesPrerequisite:
+      description: A toggle that must serve a value in the same environment and context first.
+      required:
+        - toggle
+        - value
+      type: object
+      additionalProperties: false
+      properties:
+        toggle:
+          description: The key of the other toggle.
+          type: string
+          maxLength: 64
+        value:
+          description: The value it must serve.
+          type: boolean
+    TogglesRule:
+      description: 'A rule: it serves when every clause matches.'
+      required:
+        - serve
+      type: object
+      additionalProperties: false
+      properties:
+        description:
+          description: What the rule is for.
+          type: string
+          maxLength: 1024
+        clauses:
+          description: The conditions that must all match.
+          type: array
+          items:
+            $ref: '#/components/schemas/TogglesClause'
+          maxItems: 20
+        id:
+          description: The id of the rule; made for it when left out, and kept when written.
+          type: string
+          maxLength: 40
+        serve:
+          $ref: '#/components/schemas/TogglesServe'
+    TogglesRuleShown:
+      description: 'A rule: it serves when every clause matches.'
+      required:
+        - serve
+        - id
+      type: object
+      additionalProperties: false
+      properties:
+        description:
+          description: What the rule is for.
+          type: string
+          maxLength: 1024
+        clauses:
+          description: The conditions that must all match.
+          type: array
+          items:
+            $ref: '#/components/schemas/TogglesClause'
+          maxItems: 20
+        id:
+          description: The id of the rule; made for it when left out, and kept when written.
+          type: string
+          maxLength: 40
+        serve:
+          $ref: '#/components/schemas/TogglesServe'
+    TogglesServe:
+      description: 'What a rule or the fallthrough hands out: one value, or a percentage rollout.'
+      type: object
+      additionalProperties: false
+      properties:
+        rollout:
+          description: A percentage rollout.
+          required:
+            - buckets
+          type: object
+          additionalProperties: false
+          properties:
+            buckets:
+              description: The shares, laid end to end in order, with weights that add up to 10000.
+              type: array
+              items:
+                description: One share of a rollout.
+                required:
+                  - value
+                  - weight
+                type: object
+                additionalProperties: false
+                properties:
+                  value:
+                    description: The value this share serves.
+                    type: boolean
+                  weight:
+                    description: The share in hundredths of a percent.
+                    type: integer
+                    maximum: 10000
+                    minimum: 0
+              maxItems: 20
+              minItems: 1
+            by:
+              description: The attribute of the context the percentage is taken over; key when left out.
+              type: string
+              maxLength: 64
+        value:
+          description: The value served.
+          type: boolean
+    TogglesState:
+      description: The state of a toggle in an environment.
+      required:
+        - toggle
+        - environment
+        - on
+        - off_value
+        - fallthrough
+        - stored
+        - production_like
+      type: object
+      additionalProperties: false
+      properties:
+        environment:
+          description: The name of the environment as the delivery module gives it.
+          type: string
+        fallthrough:
+          $ref: '#/components/schemas/TogglesServe'
+        off_value:
+          description: The value served while the toggle is off; the safe value of a kill switch.
+          type: boolean
+        on:
+          description: Whether the toggle is on in this environment.
+          type: boolean
+        prerequisites:
+          description: Toggles that must serve a value first.
+          type: array
+          items:
+            $ref: '#/components/schemas/TogglesPrerequisite'
+          maxItems: 10
+        production_like:
+          description: Whether the environment is production-like, which is changed only by the protected route.
+          type: boolean
+        rules:
+          description: The rules in order; the first that matches decides.
+          type: array
+          items:
+            $ref: '#/components/schemas/TogglesRuleShown'
+          maxItems: 100
+        stored:
+          description: Whether the state was set; false for the resting state of a toggle nobody has set there.
+          type: boolean
+        toggle:
+          description: The key of the toggle.
+          type: string
+        updated_at:
+          description: When the state was last set; absent when it never was.
+          type: string
+          format: date-time
+    TogglesStateChange:
+      description: 'The state a toggle is set to in an environment: all of it, since a state replaces the one before.'
+      required:
+        - on
+        - off_value
+        - fallthrough
+      type: object
+      additionalProperties: false
+      properties:
+        fallthrough:
+          $ref: '#/components/schemas/TogglesServe'
+        off_value:
+          description: The value served while the toggle is off; the safe value of a kill switch.
+          type: boolean
+        on:
+          description: Whether the toggle is on in this environment.
+          type: boolean
+        prerequisites:
+          description: Toggles that must serve a value first.
+          type: array
+          items:
+            $ref: '#/components/schemas/TogglesPrerequisite'
+          maxItems: 10
+        rules:
+          description: The rules in order; the first that matches decides.
+          type: array
+          items:
+            $ref: '#/components/schemas/TogglesRule'
+          maxItems: 100
+    TogglesToggle:
+      description: A toggle.
+      required:
+        - id
+        - key
+        - description
+        - type
+        - kind
+        - salt
+        - archived
+        - created_by
+        - created_at
+        - updated_at
+      type: object
+      additionalProperties: false
+      properties:
+        description:
+          description: What the toggle is for.
+          type: string
+        type:
+          description: The type of its values.
+          type: string
+          enum:
+            - boolean
+        archived:
+          description: Whether the toggle is archived.
+          type: boolean
+        created_at:
+          description: When the toggle was made.
+          type: string
+          format: date-time
+        created_by:
+          description: Who made the toggle.
+          required:
+            - kind
+            - id
+          type: object
+          additionalProperties: false
+          properties:
+            id:
+              description: The id of the principal.
+              type: string
+              format: uuid
+            kind:
+              description: The kind of principal.
+              type: string
+        id:
+          description: The id of the toggle.
+          type: string
+          format: uuid
+        key:
+          description: The key an application asks for.
+          type: string
+        kind:
+          description: What it is for.
+          type: string
+          enum:
+            - release
+            - kill
+            - experiment
+            - operational
+            - permission
+        safe_value:
+          description: The safe value of a kill switch; absent for another kind.
+          type: boolean
+        salt:
+          description: The text that fixes the buckets of a percentage rollout, which an SDK repeats.
+          type: string
+        updated_at:
+          description: When the toggle last changed.
+          type: string
+          format: date-time
+    TogglesToggleChange:
+      description: What a toggle is changed to.
+      required:
+        - description
+      type: object
+      additionalProperties: false
+      properties:
+        description:
+          description: What the toggle is for; an empty text clears it.
+          type: string
+          maxLength: 1024
+    TogglesToggleNew:
+      description: What a toggle is made with.
+      required:
+        - key
+        - type
+      type: object
+      additionalProperties: false
+      properties:
+        description:
+          description: What the toggle is for.
+          type: string
+          maxLength: 1024
+        type:
+          description: The type of the values the toggle serves. Only boolean for now.
+          type: string
+          enum:
+            - boolean
+        key:
+          description: 'The key an application asks for: lower-case letters, digits, dots, hyphens and underscores, starting with a letter.'
+          type: string
+          maxLength: 64
+          minLength: 1
+          pattern: ^[a-z][a-z0-9._-]{0,63}$
+        kind:
+          description: What the toggle is for; release when left out.
+          type: string
+          enum:
+            - release
+            - kill
+            - experiment
+            - operational
+            - permission
+        safe_value:
+          description: For a kill switch, the value that stops the risky thing; a boolean, and no other kind has one.
+          type: boolean
+    TogglesTogglePage:
+      description: A page of toggles.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The toggles of the page.
+          type: array
+          items:
+            $ref: '#/components/schemas/TogglesToggle'
+        next_cursor:
+          description: The cursor of the next page, absent on the last one.
+          type: string
     TokenInfo:
       description: 'An API token in a list: never its text.'
       required:
@@ -23424,6 +24516,27 @@ x-launchway-permissions:
   stations.work:
     description: 'Lets a Station claim, renew, finish and hand back the work of its own pool and Organization, and rotate its own key: held by Stations only, and no role holds it.'
     held: station
+  toggles.manage:
+    description: Lets a member make, change, archive and remove toggles and change their state in environments that are not production-like.
+    held: organization
+    roles:
+      - developer
+      - maintainer
+      - owner
+  toggles.protect:
+    description: Lets a member change the state of a toggle in a production-like environment, as a decision.
+    held: organization
+    roles:
+      - maintainer
+      - owner
+  toggles.read:
+    description: Lets a member see the Organization's toggles, their states and what they evaluate to.
+    held: organization
+    roles:
+      - viewer
+      - developer
+      - maintainer
+      - owner
   tokens.manage:
     description: Lets a member make, list and revoke their own API tokens in this Organization.
     held: organization
