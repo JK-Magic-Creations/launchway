@@ -50,13 +50,9 @@ function RepoRow({ repo, extra }: { readonly repo: Listed; readonly extra: Repos
   );
   return (
     <li>
-      {extra === undefined ? (
-        <Row columns={4}>{body}</Row>
-      ) : (
-        <Row columns={4} to={repositoryAddress(repo.name)}>
-          {body}
-        </Row>
-      )}
+      <Row columns={4} to={repositoryAddress(repo.name)}>
+        {body}
+      </Row>
     </li>
   );
 }
@@ -139,7 +135,7 @@ function List({ slug, onRetry }: { readonly slug: string; readonly onRetry: () =
 }
 
 /** RepositoriesList is the way in to every repository of the Organization, from the server's own list. With sample data on, each row
- * also names its project and the result of its latest pipeline, and opens the repository's page. */
+ * also names its project and the result of its latest pipeline. Each row opens the repository's page. */
 export function RepositoriesList() {
   const slug = useOrganizationSlug();
   const [round, setRound] = useState(0);

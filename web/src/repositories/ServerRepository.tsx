@@ -1,0 +1,159 @@
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { useOrganizationSlug } from "../access/memberSession.ts";
+import { useParam, useQueryString } from "../app/router.ts";
+import { useRead } from "../app/useRead.ts";
+import { Button } from "../kit/Button.tsx";
+import { EmptyState } from "../kit/EmptyState.tsx";
+import { Link } from "../kit/Link.tsx";
+import { Loading } from "../kit/Loading.tsx";
+import { Page } from "../kit/layout.tsx";
+import { Pill } from "../kit/Pill.tsx";
+import { Tabs } from "../kit/Tabs.tsx";
+import { repositoriesAddress, viewAddress, viewOf } from "./addresses.ts";
+import { cloneAddresses, orEmpty, serverCode } from "./code.ts";
+import { Failed } from "./Failed.tsx";
+import { ServerBranches } from "./ServerBranches.tsx";
+import { ServerCode } from "./ServerCode.tsx";
+import { ServerCommits } from "./ServerCommits.tsx";
+import type { CodeSource } from "./source.ts";
+import type { Schemas } from "../api/contract.gen.ts";
+
+const visibilityWords = { private: "Private", internal: "Internal", public: "Public" } as const;
+const tabWords = { code: "Code", branches: "Branches", commits: "Commits" } as const;
+
+/** Landing is where the keyboard and a screen reader go when the screen inside a repository changes without the page changing: another
+ * folder, ref or tab only changes the address's query, which the frame does not follow. It takes the focus on a change, never when the
+ * page first appears (the frame has put it on the heading then). */
+function Landing({
+  place,
+  label,
+  children,
+}: {
+  readonly place: string;
+  readonly label: string;
+  readonly children: ReactNode;
+}) {
+  const here = useRef<HTMLDivElement>(null);
+  const first = useRef(place);
+  useEffect(() => {
+    if (first.current !== place) {
+      first.current = place;
+      here.current?.focus();
+    }
+  }, [place]);
+  return (
+    <section ref={here} tabIndex={-1} className="focus-here" aria-label={label}>
+      {children}
+    </section>
+  );
+}
+
+function Sections({
+  source,
+  repo,
+  slug,
+}: {
+  readonly source: CodeSource;
+  readonly repo: Schemas["GitRepository"];
+  readonly slug: string;
+}) {
+  const search = useQueryString();
+  const view = useMemo(() => viewOf(new URLSearchParams(search)), [search]);
+  const tab = view.tab ?? "code";
+  const clone = cloneAddresses(window.location, slug, repo.name);
+  return (
+    <>
+      <Tabs
+        label={`${repo.name} sections`}
+        current={tab}
+        tabs={(["code", "branches", "commits"] as const).map((t) => ({
+          id: t,
+          label: tabWords[t],
+          to: viewAddress(repo.name, { tab: t }),
+        }))}
+      />
+      <Landing place={search} label={tabWords[tab]}>
+        {tab === "code" ? <ServerCode source={source} repo={repo} view={view} clone={clone} /> : null}
+        {tab === "branches" ? <ServerBranches source={source} name={repo.name} /> : null}
+        {tab === "commits" ? (
+          <ServerCommits source={source} name={repo.name} defaultBranch={repo.default_branch} view={view} />
+        ) : null}
+      </Landing>
+    </>
+  );
+}
+
+/** Loaded draws the one page the whole time the repository is read, so that its heading, where the frame has put the focus, is the same
+ * heading when the repository has arrived. */
+function Loaded({
+  slug,
+  name,
+  source,
+  onRetry,
+}: {
+  readonly slug: string;
+  readonly name: string;
+  readonly source: CodeSource;
+  readonly onRetry: () => void;
+}) {
+  const read = useRead(source.repository);
+  const repo = read.state === "done" ? read.value : null;
+  const title =
+    read.state === "failed" && read.error.kind === "not_found" ? "Repository not found" : (repo?.name ?? name);
+  return (
+    <Page
+      crumbs={[{ label: "Repositories", to: repositoriesAddress }]}
+      here={title}
+      title={title}
+      {...(repo === null
+        ? {}
+        : {
+            ...(orEmpty(repo.default_branch) === "" ? {} : { lead: `Default branch ${repo.default_branch}.` }),
+            badge: (
+              <>
+                <Pill>{visibilityWords[repo.visibility]}</Pill>
+                {repo.archived ? <Pill>Archived</Pill> : null}
+              </>
+            ),
+          })}
+    >
+      {read.state === "loading" ? <Loading what="the repository" /> : null}
+      {read.state === "failed" ? (
+        <Failed
+          error={read.error}
+          what="This repository"
+          action={
+            <>
+              <Button onClick={onRetry}>Try again</Button>{" "}
+              <Link to={repositoriesAddress}>Back to all repositories</Link>
+            </>
+          }
+        />
+      ) : null}
+      {repo === null ? null : <Sections source={source} repo={repo} slug={slug} />}
+    </Page>
+  );
+}
+
+function Reading({ slug, name }: { readonly slug: string; readonly name: string }) {
+  const [round, setRound] = useState(0);
+  const source = useMemo(() => serverCode(slug, name), [slug, name]);
+  return <Loaded key={round} slug={slug} name={name} source={source} onRetry={() => setRound(round + 1)} />;
+}
+
+/** ServerRepository is one repository on real data: its name, who may read it and where to clone it, and its code, its branches and
+ * tags, and its commits, each read from the server's own operations. */
+export function ServerRepository() {
+  const name = useParam("repository");
+  const slug = useOrganizationSlug();
+  if (slug === null) {
+    return (
+      <Page title={name}>
+        <EmptyState title="Name your Organization first">
+          <Link to="/organization">Open your Organization</Link> to read its repositories.
+        </EmptyState>
+      </Page>
+    );
+  }
+  return <Reading key={`${slug}/${name}`} slug={slug} name={name} />;
+}

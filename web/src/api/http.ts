@@ -140,11 +140,16 @@ export type RawInput = {
   readonly body?: unknown;
 };
 
-/** address is an operation's address with the request's path parameters, escaped, and its query. */
+/** address is an operation's address with the request's path parameters, escaped, and its query. A path value that is empty, "." or ".."
+ * is refused: escaping leaves dots as they are, and a browser reads such a segment as another address. */
 export function address(path: string, input: RawInput): string {
   let url = path;
   for (const [name, value] of Object.entries(input.path ?? {})) {
-    url = url.replace(`{${name}}`, encodeURIComponent(String(value)));
+    const text = String(value);
+    if (text === "" || text === "." || text === "..") {
+      throw new RangeError(`the path parameter ${name} cannot be empty, "." or ".."`);
+    }
+    url = url.replace(`{${name}}`, encodeURIComponent(text));
   }
   const query = new URLSearchParams();
   for (const [name, value] of Object.entries(input.query ?? {})) {
@@ -213,8 +218,10 @@ async function document(spec: Spec, res: Response, requestId: string | null): Pr
 
 /** fetched sends the operation and returns the server's answer, or throws the ApiError of a request that was not answered. */
 async function fetched(spec: Spec, input: RawInput, signal: AbortSignal | undefined): Promise<Response> {
+  // An address that cannot be made is a mistake of the caller, thrown as it is, not an answer that did not come.
+  const url = address(spec.path, input);
   try {
-    return await fetch(address(spec.path, input), request(spec, input, signal));
+    return await fetch(url, request(spec, input, signal));
   } catch (err) {
     if (signal?.aborted === true) {
       throw err;
