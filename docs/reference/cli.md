@@ -78,6 +78,32 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `audit list-audit-kinds` | `listAuditKinds` | List the kinds of entry of the audit trail | `audit.read` |
 | `audit list-audit-trail` | `listAuditTrail` | Search the audit trail of an Organization | `audit.read` |
 
+### delivery
+
+| Command | Operation | What it does | Permission |
+|---|---|---|---|
+| `delivery archive-environment <environment>` | `deliveryArchiveEnvironment` | Archive an environment | `delivery.admin` |
+| `delivery check-environment <environment>` | `deliveryCheckEnvironment` | Check whether a launch to an environment may go | `delivery.read` |
+| `delivery create-environment` | `deliveryCreateEnvironment` | Make an environment | `delivery.create` |
+| `delivery create-freeze` | `deliveryCreateFreeze` | Set a freeze | `delivery.admin` |
+| `delivery create-tier` | `deliveryCreateTier` | Define a tier | `delivery.admin` |
+| `delivery delete-environment <environment>` | `deliveryDeleteEnvironment` | Remove an archived environment for good | `delivery.protect` |
+| `delivery delete-tier <tier>` | `deliveryDeleteTier` | Remove a tier | `delivery.protect` |
+| `delivery ensure-environment` | `deliveryEnsureEnvironment` | Find an environment, or make it if the caller may | `delivery.create` |
+| `delivery get-defaults` | `deliveryGetDefaults` | Read what the Organization sets for all its environments | `delivery.read` |
+| `delivery get-environment <environment>` | `deliveryGetEnvironment` | Read an environment | `delivery.read` |
+| `delivery lift-freeze <freeze>` | `deliveryLiftFreeze` | Lift a freeze | `delivery.protect` |
+| `delivery list-environments` | `deliveryListEnvironments` | List the environments of an Organization | `delivery.read` |
+| `delivery list-freezes` | `deliveryListFreezes` | List the freezes of an Organization | `delivery.read` |
+| `delivery list-tiers` | `deliveryListTiers` | List the tiers of an Organization | `delivery.read` |
+| `delivery order-environments` | `deliveryOrderEnvironments` | Set the promotion order of the environments | `delivery.admin` |
+| `delivery protect-environment <environment>` | `deliveryProtectEnvironment` | Change the protection of an environment | `delivery.protect` |
+| `delivery set-defaults` | `deliverySetDefaults` | Set what the Organization sets for all its environments | `delivery.protect` |
+| `delivery set-environment-tier <environment>` | `deliverySetEnvironmentTier` | Set or confirm the tier of an environment | `delivery.admin` |
+| `delivery unarchive-environment <environment>` | `deliveryUnarchiveEnvironment` | Take out of the archive an environment | `delivery.admin` |
+| `delivery update-environment <environment>` | `deliveryUpdateEnvironment` | Change the description of an environment | `delivery.admin` |
+| `delivery update-tier <tier>` | `deliveryUpdateTier` | Change a tier | `delivery.protect` |
+
 ### devices
 
 | Command | Operation | What it does | Permission |
@@ -142,6 +168,34 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `git set-repository-visibility <repository>` | `gitSetRepositoryVisibility` | Set who may read a repository | `git.visibility` |
 | `git update-pull-request <repository> <number>` | `gitUpdatePullRequest` | Change a pull request | `git.pull_write` |
 | `git update-repository <repository>` | `gitUpdateRepository` | Change a repository | `git.admin` |
+
+### inventory
+
+| Command | Operation | What it does | Permission |
+|---|---|---|---|
+| `inventory archive-product <product>` | `inventoryArchiveProduct` | Archive a Product | `inventory.manage` |
+| `inventory clear-product-owner <product>` | `inventoryClearProductOwner` | Clear the owner of a Product | `inventory.configure` |
+| `inventory clear-project-owner <project>` | `inventoryClearProjectOwner` | Clear the owner of a Project | `inventory.configure` |
+| `inventory create-product` | `inventoryCreateProduct` | Make a Product | `inventory.manage` |
+| `inventory define-field-definition` | `inventoryDefineFieldDefinition` | Define a custom field | `inventory.configure` |
+| `inventory define-identifier-scheme` | `inventoryDefineIdentifierScheme` | Define an identifier scheme | `inventory.configure` |
+| `inventory get-level-names` | `inventoryGetLevelNames` | Read the names of the levels | `inventory.read` |
+| `inventory get-product <product>` | `inventoryGetProduct` | Read a Product | `inventory.read` |
+| `inventory get-project <project>` | `inventoryGetProject` | Read the facts of a Project | `inventory.read` |
+| `inventory list-field-definitions` | `inventoryListFieldDefinitions` | List the custom fields | `inventory.read` |
+| `inventory list-identifier-schemes` | `inventoryListIdentifierSchemes` | List the identifier schemes | `inventory.read` |
+| `inventory list-products` | `inventoryListProducts` | List the Products of an Organization | `inventory.read` |
+| `inventory list-projects` | `inventoryListProjects` | List the Projects of an Organization | `inventory.read` |
+| `inventory retire-field-definition <level> <key>` | `inventoryRetireFieldDefinition` | Retire a custom field | `inventory.configure` |
+| `inventory retire-identifier-scheme <scheme>` | `inventoryRetireIdentifierScheme` | Retire an identifier scheme | `inventory.configure` |
+| `inventory set-level-names` | `inventorySetLevelNames` | Name the levels | `inventory.configure` |
+| `inventory star-project <project>` | `inventoryStarProject` | Star a Project | `inventory.read` |
+| `inventory take-product-ownership <product>` | `inventoryTakeProductOwnership` | Take the ownership of a Product | `inventory.configure` |
+| `inventory take-project-ownership <project>` | `inventoryTakeProjectOwnership` | Take the ownership of a Project | `inventory.configure` |
+| `inventory unarchive-product <product>` | `inventoryUnarchiveProduct` | Take a Product out of the archive a Product | `inventory.manage` |
+| `inventory unstar-project <project>` | `inventoryUnstarProject` | Take the star off a Project | `inventory.read` |
+| `inventory update-product <product>` | `inventoryUpdateProduct` | Change a Product | `inventory.manage` |
+| `inventory update-project <project>` | `inventoryUpdateProject` | Change the facts of a Project | `inventory.manage` |
 
 ### ping
 

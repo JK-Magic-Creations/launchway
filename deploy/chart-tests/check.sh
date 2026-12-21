@@ -28,6 +28,10 @@ for values in "$here"/ci/*.yaml; do
 done
 helm lint "$chart/charts/station" --strict -f "$here/station-ci/standalone.yaml" >"$work/lint.txt" 2>&1 || { cat "$work/lint.txt"; echo "FAIL lint station"; failed=1; }
 render station-standalone "$chart/charts/station" "$here/station-ci/standalone.yaml"
+helm lint "$chart/charts/station" --strict -f "$here/station-ci/ca-no-stores.yaml" >"$work/lint.txt" 2>&1 || { cat "$work/lint.txt"; echo "FAIL lint station ca-no-stores"; failed=1; }
+render station-ca-no-stores "$chart/charts/station" "$here/station-ci/ca-no-stores.yaml"
+helm lint "$chart/charts/station" --strict -f "$here/station-ci/stores-no-join.yaml" >"$work/lint.txt" 2>&1 || { cat "$work/lint.txt"; echo "FAIL lint station stores-no-join"; failed=1; }
+render station-stores-no-join "$chart/charts/station" "$here/station-ci/stores-no-join.yaml"
 
 # The hash of the chart and of what tests it (deploy/chart and deploy/chart-tests, the values files, the refused cases and this script
 # included): the sha256 of every file's sha256 line, in byte order of the paths (cmd/server/chart_test.go computes the same).

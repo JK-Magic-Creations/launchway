@@ -55,6 +55,52 @@ spec:
       ports:
         - protocol: TCP
           port: 443
+    - to:
+        - ipBlock:
+            cidr: "192.0.2.1/32"
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 6443
+
+---
+# Source: station/templates/steps-networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lw-station-steps
+  namespace: launchway-steps
+  labels:
+    app.kubernetes.io/name: station
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: station
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: station-0.1.0
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "kube-system"
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: "203.0.113.0/24"
+      ports:
+        - protocol: TCP
+          port: 443
 
 ---
 # Source: station/templates/serviceaccount.yaml
@@ -70,7 +116,59 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: launchway
     helm.sh/chart: station-0.1.0
-automountServiceAccountToken: false
+automountServiceAccountToken: true
+
+---
+# Source: station/templates/rbac.yaml
+# What the Kubernetes executor does, and no more: it makes a pod for each step in one namespace, looks at it, runs the step and the copy
+# of the workspace through the exec stream of the pod (a WebSocket opens with GET, the older stream with POST: get and create), lists
+# its own pods to clean up, deletes them, and reads the namespace's limit ranges and resource quotas to say why a pod was refused.
+# Nothing cluster-wide, no secret, no config map, no log. The namespace is the step namespace, never the release's own.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: lw-station-executor
+  namespace: launchway-steps
+  labels:
+    app.kubernetes.io/name: station
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: station
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: station-0.1.0
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create", "get"]
+  - apiGroups: [""]
+    resources: ["limitranges", "resourcequotas"]
+    verbs: ["list"]
+
+---
+# Source: station/templates/rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: lw-station-executor
+  namespace: launchway-steps
+  labels:
+    app.kubernetes.io/name: station
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: station
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: station-0.1.0
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: lw-station-executor
+subjects:
+  - kind: ServiceAccount
+    name: lw-station
+    namespace: launchway
 
 ---
 # Source: station/templates/station.yaml
@@ -130,7 +228,7 @@ spec:
         helm.sh/chart: station-0.1.0
     spec:
       serviceAccountName: lw-station
-      automountServiceAccountToken: false
+      automountServiceAccountToken: true
       enableServiceLinks: false
       # The stop signal gives running work graceSeconds; the rest is the program's own exit.
       terminationGracePeriodSeconds: 60
@@ -218,6 +316,13 @@ spec:
             - "--max-items=1"
             - "--grace=30s"
             - "--log-format=json"
+            - "--executor=kubernetes"
+            - "--namespace=launchway-steps"
+            - "--helper-image=registry.internal.example/launchway/helper:v0.1.0@sha256:5555555555555555555555555555555555555555555555555555555555555555"
+            - "--git=/usr/bin/git"
+            - "--work-dir=/work"
+            # Without stores the steps read no secret: the program requires that to be said.
+            - "--no-secrets"
           securityContext:
             privileged: false
             allowPrivilegeEscalation: false
@@ -237,6 +342,8 @@ spec:
               mountPath: /var/lib/station
             - name: tmp
               mountPath: /tmp
+            - name: work
+              mountPath: /work
             - name: config
               mountPath: /run/station
               readOnly: true
@@ -244,6 +351,11 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 256Mi
+        # --work-dir: the workspaces of the steps, their logs and Git's scratch space. Lost with the pod, by design: the identity is in
+        # the state volume alone.
+        - name: work
+          emptyDir:
+            sizeLimit: "2Gi"
         - name: config
           emptyDir:
             medium: Memory

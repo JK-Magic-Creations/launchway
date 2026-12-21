@@ -66,7 +66,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: openbao-test test-runtime help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn chart-check $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
+.PHONY: openbao-test test-runtime help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image station-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn chart-check $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry. The pipeline does not use this image yet.
@@ -86,6 +86,14 @@ server-image:
 	git archive --format=tar HEAD > bin/server-image.tar
 	tar -x -f bin/server-image.tar -C bin/server-image
 	podman build -f bin/server-image/deploy/images/server/Containerfile -t $(SERVER_IMAGE) bin/server-image
+
+# The image of the Station, from the committed tree of HEAD alone, as the server's is.
+STATION_IMAGE ?= localhost/launchway-station:dev
+station-image:
+	rm -rf bin/station-image && mkdir -p bin/station-image
+	git archive --format=tar HEAD > bin/station-image.tar
+	tar -x -f bin/station-image.tar -C bin/station-image
+	podman build --format oci -f bin/station-image/deploy/images/station/Containerfile -t $(STATION_IMAGE) bin/station-image
 
 help:
 	@echo "make check     every gate, with the time each took: $(GATES)"

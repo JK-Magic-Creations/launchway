@@ -376,6 +376,9 @@ export default defineConfig({
             { text: "Pull requests and review", link: '/architecture/git/review' },
             { text: "Git access and integration", link: '/architecture/git/access' },
           ] },
+          { text: "Container registry (next)", collapsed: true, items: [
+            { text: "Container registry", link: '/architecture/registry/' },
+          ] },
           { text: "Shared library (next)", collapsed: true, items: [
             { text: "Shared library", link: '/architecture/library/' },
             { text: "Extensions", link: '/architecture/library/extensions' },
@@ -385,12 +388,18 @@ export default defineConfig({
             { text: "Images", link: '/architecture/machines/images' },
             { text: "Adopt and convert machines", link: '/architecture/machines/adopt' },
           ] },
+          { text: "Delivery (next)", collapsed: true, items: [
+            { text: "Environments", link: '/architecture/delivery/' },
+          ] },
           { text: "Feature toggles (next)", collapsed: true, items: [
             { text: "Toggle evaluation", link: '/architecture/toggles/' },
           ] },
           { text: "Device management (next)", collapsed: true, items: [
             { text: "Device management", link: '/architecture/devices/' },
             { text: "Setup profiles", link: '/architecture/devices/setup-profiles' },
+          ] },
+          { text: "Inventory (next)", collapsed: true, items: [
+            { text: "Inventory", link: '/architecture/inventory/' },
           ] },
         ],
       }],
