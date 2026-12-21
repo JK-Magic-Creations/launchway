@@ -733,7 +733,7 @@ func TestAStationIsToldWhereToReadTheRepository(t *testing.T) {
 
 // One rule holds an installation's Git address: https, a host, and at most a clean path prefix.
 func TestTheGitAddressRuleAcceptsAHostWithACleanPrefixOnly(t *testing.T) {
-	for _, ok := range []string{"https://git.example.com", "https://git.example.com/", "https://example.com/git", "https://example.com/a/b-c_d.e", "https://example.com:8443/git"} {
+	for _, ok := range []string{"https://git.example.com", "https://git.example.com/", "https://example.com/git", "https://example.com/a/b-c_d.e", "https://example.com:8443/git", "https://[::1]/git", "https://[::1]:8443/git", "https://127.0.0.1:8443"} {
 		if err := git.CheckGitAddress(ok); err != nil {
 			t.Errorf("%q refused: %v", ok, err)
 		}
@@ -744,7 +744,8 @@ func TestTheGitAddressRuleAcceptsAHostWithACleanPrefixOnly(t *testing.T) {
 	for _, bad := range []string{"http://git.example.com", "http://example.com/git", "https://user@git.example.com", "https://user:pw@example.com/git", "https://example.com/git/",
 		"https://example.com/git?x=1", "https://example.com/git?", "https://example.com/git#f", "https://example.com/#f", "https://example.com/./git", "https://example.com/git/..",
 		"https://example.com/../git", "https://example.com//git", "https://example.com/git//x", "https://example.com/g%2fit", "https://example.com/a%20b", "https://example.com/a\\b",
-		"https://example.com/a b", "https:///git", "https://", "example.com/git", "ssh://example.com/git", "https://example.com/git/."} {
+		"https://example.com/a b", "https:///git", "https://", "example.com/git", "ssh://example.com/git", "https://example.com/git/.", "HTTPS://example.com/git", "Https://example.com", "https://:443/git", "https://:443", "https://example.com/%2e%2e", "https://example.com/%2E",
+		"https://[::1/git", "https://[::1]:/x/", "https://" + strings.Repeat("a", 250) + ".example.com/git"} {
 		if err := git.CheckGitAddress(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}

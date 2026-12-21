@@ -109,7 +109,7 @@ func (c Config) check() error {
 	if c.OldNameDays < 0 {
 		errs = append(errs, fmt.Errorf("git: OldNameDays is zero (never) or more, not %d", c.OldNameDays))
 	}
-	if err := checkMirrorSource(c); err != nil {
+	if err := checkAddresses(c); err != nil {
 		errs = append(errs, err)
 	}
 	if c.MaxMirrors < 1 || c.MaxMirrors > 64 {
@@ -172,25 +172,35 @@ func (h *Hosting) ValidName(s string) error { return validName(s, h.cfg.MaxNameL
 // ValidBranch says whether a default branch is allowed, and what is wrong with it when it is not.
 func (h *Hosting) ValidBranch(s string) error { return validBranch(s, h.cfg.MaxBranchLength) }
 
-// checkMirrorSource holds the address a Station reads from to the form of a Git address, and its credential reference to the form a
-// credential reference has.
-func checkMirrorSource(c Config) error {
-	if c.MirrorSourceURL == "" {
-		return nil
+// checkAddresses holds the address clients reach the server's Git at and the address a Station reads from to the form of a Git address.
+func checkAddresses(c Config) error {
+	var errs []error
+	if c.CloneBase != "" {
+		if err := CheckGitAddress(c.CloneBase); err != nil {
+			errs = append(errs, fmt.Errorf("git: CloneBase (-git-public-url) %w", err))
+		}
 	}
-	if err := CheckGitAddress(c.MirrorSourceURL); err != nil {
-		return fmt.Errorf("git: MirrorSourceURL %w", err)
+	if c.MirrorSourceURL != "" {
+		if err := CheckGitAddress(c.MirrorSourceURL); err != nil {
+			errs = append(errs, fmt.Errorf("git: MirrorSourceURL %w", err))
+		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
+
+// MaxGitAddress is the longest address of an installation's Git, in bytes, as long as the address of a mirror the trail keeps.
+const MaxGitAddress = 256
 
 // CheckGitAddress holds the address of an installation's Git (the form CloneBase and MirrorSourceURL take) to one rule: https, a host,
 // no user part, no query, no fragment, and an optional path prefix of clean segments ("https://example.com/git"), with no dot
-// segment, no empty segment, no escape and no slash at the end of a prefix. A bare "/" is the same as no prefix.
+// segment, no empty segment, no escape and no slash at the end of a prefix, in lower case "https" and at most MaxGitAddress bytes. A bare "/" is the same as no prefix.
 func CheckGitAddress(raw string) error {
 	bad := fmt.Errorf("is an https address with a host and at most a clean path prefix, not %q", raw)
+	if len(raw) > MaxGitAddress || !strings.HasPrefix(raw, "https://") || strings.Contains(raw, "#") {
+		return bad
+	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#") {
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return bad
 	}
 	if u.Path == "" || u.Path == "/" {

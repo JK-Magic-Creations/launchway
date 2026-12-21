@@ -128,6 +128,11 @@ func (g gitArgs) validate() error {
 	if _, err := time.Parse(time.DateOnly, g.trustClock); g.trustClock != "" && err != nil {
 		return fmt.Errorf("server: -git-removed-trust-clock is a date as YYYY-MM-DD, not %q", g.trustClock)
 	}
+	if g.publicURL != "" {
+		if err := gitmodule.CheckGitAddress(g.publicURL); err != nil {
+			return fmt.Errorf("server: -git-public-url %w", err)
+		}
+	}
 	if err := g.checkHolder(); err != nil {
 		return err
 	}

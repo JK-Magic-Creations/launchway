@@ -207,22 +207,13 @@ func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
 	return authn, api.RefuseAgentDecisions(authz)
 }
 
-// mirrorSource is the address a Station reads a repository from to push it to a mirror: the address of the server's own Git, with its
-// prefix, when it is one the module accepts, else none, and then a mirror push has no source to read.
-func mirrorSource(cloneBase string) string {
-	if git.CheckGitAddress(cloneBase) != nil {
-		return ""
-	}
-	return cloneBase
-}
-
 // modules are the modules the server serves. The kernel's own parts served through the API (the trail, the operators'
 // Organizations) are not modules: they are added to the server's Config beside them.
 //
 // disk is the link to the disk of the Git transport, which the Git module is made with when the transport is on and the server
 // serves; nil for every other use of the set, which keeps no repositories on disk.
 func modules(disk *git.DiskLink, cloneBase string) []module.Module {
-	return []module.Module{devices.Module{}, git.Module{Disk: disk, Config: git.Config{CloneBase: cloneBase, MirrorSourceURL: mirrorSource(cloneBase)}}, ping.Module{}, pipelines.Module{}}
+	return []module.Module{devices.Module{}, git.Module{Disk: disk, Config: git.Config{CloneBase: cloneBase, MirrorSourceURL: cloneBase}}, ping.Module{}, pipelines.Module{}}
 }
 
 // sourcesOf are the modules' migrations as the data layer's runner takes them: one source for each module that has tables, named
