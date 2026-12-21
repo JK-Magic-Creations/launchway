@@ -65,6 +65,13 @@ type Config struct {
 	// MaxBufferedBytes is how many bytes of sealed parts of hosted-sealed uploads may be in memory at once, across all
 	// Organizations; zero means DefaultMaxBufferedBytes. A request that finds no room is told ErrBusy.
 	MaxBufferedBytes int64
+	// MaxUploadBufferBytes is how many bytes of the parts of uploads that clients send in parts (Upload.Stream) may be held in memory at
+	// once, across all Organizations and requests; zero means DefaultMaxUploadBufferBytes. A request waits for room at most
+	// UploadBufferWait and is then told ErrBusy, which it may try again after.
+	MaxUploadBufferBytes int64
+	// UploadBufferWait is how long a request for room in the upload buffers waits before it is told ErrBusy; zero means
+	// DefaultUploadBufferWait.
+	UploadBufferWait time.Duration
 	// MaxPartSize is the largest part of any upload, and MaxHostedPartSize the largest part of an upload the control plane seals
 	// (which is held in memory while it is sealed); MaxObjectSize is the largest object. Zero means the defaults. They are checked
 	// when the session is made, and again by the stores, which refuse a part above what an object store takes.
@@ -108,6 +115,9 @@ type GrowConfig struct {
 	ReserveStep int64
 	// MaxSegments is the most parts one growing object may have. Zero means DefaultMaxSegments.
 	MaxSegments int32
+	// MaxOpenUploads is how many uploads in parts (Upload) an Organization may have open at once; more is ErrTooManyUploads. Zero means
+	// DefaultMaxOpenUploads.
+	MaxOpenUploads int
 	// MaxSegmentSize is the largest part of a growing object (a part is held in memory while it is sealed). Zero means
 	// MaxHostedPartSize.
 	MaxSegmentSize int64
@@ -155,8 +165,10 @@ const (
 	// DefaultGrowCacheEntriesPerOrg is an Organization's share of the facts a server keeps of growing objects.
 	DefaultGrowCacheEntriesPerOrg = 1_000
 	DefaultGrowReadPage           = 200
-	DefaultComposeTimeout         = time.Hour
-	DefaultGrowRemoveTimeout      = 10 * time.Minute
+	// DefaultMaxOpenUploads is how many uploads in parts an Organization may have open.
+	DefaultMaxOpenUploads    = 1_000
+	DefaultComposeTimeout    = time.Hour
+	DefaultGrowRemoveTimeout = 10 * time.Minute
 )
 
 func (g *GrowConfig) defaults(c *Config) {
@@ -174,6 +186,9 @@ func (g *GrowConfig) defaults(c *Config) {
 	set(&g.RemoveTimeout, DefaultGrowRemoveTimeout)
 	if g.CacheEntriesPerOrg == 0 {
 		g.CacheEntriesPerOrg = DefaultGrowCacheEntriesPerOrg
+	}
+	if g.MaxOpenUploads == 0 {
+		g.MaxOpenUploads = DefaultMaxOpenUploads
 	}
 	if g.ReadPage == 0 {
 		g.ReadPage = DefaultGrowReadPage
@@ -232,8 +247,12 @@ func (g *GrowConfig) validateKeys(c *Config) error {
 
 // The defaults and bounds.
 const (
-	DefaultMaxObjects        = 10_000_000
-	DefaultMaxBufferedBytes  = 256 << 20
+	DefaultMaxObjects       = 10_000_000
+	DefaultMaxBufferedBytes = 256 << 20
+	// DefaultMaxUploadBufferBytes is the budget of memory for the parts of uploads that clients send in parts, across every request.
+	DefaultMaxUploadBufferBytes = 512 << 20
+	// DefaultUploadBufferWait is how long a request waits for room in that budget.
+	DefaultUploadBufferWait  = 2 * time.Second
 	DefaultMaxPartSize       = 256 << 20
 	DefaultMaxHostedPartSize = 16 << 20
 	DefaultMaxObjectSize     = 1 << 40
@@ -290,11 +309,14 @@ func (c *Config) defaults() {
 	for _, d := range []struct {
 		v   *int64
 		def int64
-	}{{&c.MaxBufferedBytes, DefaultMaxBufferedBytes}, {&c.MaxPartSize, DefaultMaxPartSize},
+	}{{&c.MaxBufferedBytes, DefaultMaxBufferedBytes}, {&c.MaxUploadBufferBytes, DefaultMaxUploadBufferBytes}, {&c.MaxPartSize, DefaultMaxPartSize},
 		{&c.MaxHostedPartSize, DefaultMaxHostedPartSize}, {&c.MaxObjectSize, DefaultMaxObjectSize}} {
 		if *d.v == 0 {
 			*d.v = d.def
 		}
+	}
+	if c.UploadBufferWait == 0 {
+		c.UploadBufferWait = DefaultUploadBufferWait
 	}
 	c.Grow.defaults(c)
 }
@@ -334,7 +356,7 @@ func (c *Config) validateErasure() error {
 // validateLimits checks the sizes against each other: a part fits a hosted part, a hosted part fits the buffer budget and the
 // store's limit, an object holds a part.
 func (c *Config) validateLimits() error {
-	if c.MaxObjectsPerOrg < 1 || c.MaxBufferedBytes < c.MaxHostedPartSize+HeaderSize+TagSize || c.MaxHostedPartSize < c.PartSize ||
+	if c.MaxObjectsPerOrg < 1 || c.MaxUploadBufferBytes < c.Grow.MaxSegmentSize || c.UploadBufferWait < 0 || c.Grow.MaxOpenUploads < 1 || c.MaxBufferedBytes < c.MaxHostedPartSize+HeaderSize+TagSize || c.MaxHostedPartSize < c.PartSize ||
 		c.MaxPartSize < c.MaxHostedPartSize || c.MaxPartSize > store.MaxPartBytes || c.MaxObjectSize < c.MaxPartSize {
 		return fmt.Errorf("%w: the limits must be positive and satisfy part size <= hosted part limit <= part limit <= %d, part limit <= object limit, and one hosted part must fit the buffer budget", ErrInvalid, store.MaxPartBytes)
 	}

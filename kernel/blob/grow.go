@@ -279,6 +279,12 @@ func (s *Service) TakeLease(ctx context.Context, scope tenancy.Scope, id uuid.UU
 // a second sent while one is under way is ErrBusy, so the bytes at the store not yet counted in the quota are at most one part per
 // object on each server.
 func (s *Service) Append(ctx context.Context, scope tenancy.Scope, id uuid.UUID, token, offset int64, body io.Reader, size int64, sha256hex string) (Appended, error) {
+	return s.appendPart(ctx, scope, id, token, offset, body, size, sha256hex, nil)
+}
+
+// appendPart is Append with, for an upload in parts, the state of the running digest as it stands once the part is in: it is sealed and
+// written in the statement that makes the part durable, so the row's digest state always stands for exactly the bytes it holds.
+func (s *Service) appendPart(ctx context.Context, scope tenancy.Scope, id uuid.UUID, token, offset int64, body io.Reader, size int64, sha256hex string, state []byte) (Appended, error) {
 	if err := store.CheckDeclared(size, sha256hex); err != nil {
 		return Appended{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
@@ -305,7 +311,7 @@ func (s *Service) Append(ctx context.Context, scope tenancy.Scope, id uuid.UUID,
 	if err != nil {
 		return Appended{}, err
 	}
-	row := segmentRow{id: seg, offset: offset, plain: size, stored: stored, sum: sum, plainHex: sha256hex}
+	row := segmentRow{id: seg, offset: offset, plain: size, stored: stored, sum: sum, plainHex: sha256hex, state: state}
 	out, err := s.makeDurable(ctx, scope, id, token, row)
 	if errors.Is(err, errStalePlacement) {
 		// The placement changed since this server learned the object: learn it again (the store must still be allowed) and make the
@@ -412,6 +418,8 @@ type segmentRow struct {
 	offset, plain int64
 	stored        int64
 	sum, plainHex string
+	// state is the state of the running digest once the part is in, for an upload in parts; nil for any other growing object.
+	state []byte
 }
 
 // durable is what the transaction of an append decided: how much the object holds, and whether the part was one it held already.
@@ -447,6 +455,11 @@ func (s *Service) makeDurable(ctx context.Context, scope tenancy.Scope, id uuid.
 				return serr
 			}
 			p.ContentDigestSealed = sealed
+			if len(seg.state) > 0 {
+				if p.DigestStateSealed, serr = s.sealDigestState(ctx, tx, scope, id, seg.state); serr != nil {
+					return serr
+				}
+			}
 		}
 		for attempt := 0; ; attempt++ {
 			n, aerr := q.AppendSegment(ctx, p)

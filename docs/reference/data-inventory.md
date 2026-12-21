@@ -15,13 +15,13 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-122 tables and 1162 columns.
+122 tables and 1163 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
-| customer-content | 9 |
+| customer-content | 10 |
 | operational | 1121 |
 | public | 6 |
 
@@ -488,6 +488,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.blob_growing` | `committed_at` | operational | clear | - | - | - |
 | `kernel.blob_growing` | `composed_at` | operational | clear | - | - | - |
 | `kernel.blob_growing` | `quarantined_at` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `digest_state_sealed` | customer-content | sealed | checking the digest a client declares for an object it uploads in parts, against the bytes the kernel received | `row-lifetime` | the internal state of a running SHA-256 over the plaintext, which stands for exactly the bytes in plain_size |
 | `kernel.blob_growing_parts` | `org_id` | operational | clear | - | - | - |
 | `kernel.blob_growing_parts` | `id` | operational | clear | - | - | - |
 | `kernel.blob_growing_parts` | `object_id` | operational | clear | - | - | - |

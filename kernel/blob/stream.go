@@ -13,24 +13,73 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/internal/blobdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // An upload is an object of a module's own kind that a client sends in parts over many requests, to any server, and that is committed once
-// under a digest the part checked while the bytes went by. It is a growing object (grow.go) with the forms a module needs: each decides in
-// the module's unit of work and holds the Organization of that unit, which the module cannot name, and the bytes move after the unit has
-// ended, so no transaction is open while a body streams. A module keeps what it must to go on in its own row: the id, the lease token, how
-// far the object had come and the state of the running digest (Streamed.State), which is not a secret but is kept sealed all the same.
+// under a digest the kernel checked while the bytes went by. It is a growing object (grow.go) with the forms a module needs: each decides in
+// the module's unit of work and holds the Organization of that unit, which the module cannot name, and the caller of the unit, in whose
+// name every form after the unit records what it changes. The bytes move after the unit has ended, so no transaction is open while a body
+// streams. The running SHA-256 is the kernel's: its state is kept, sealed, in the growing object's own row, written in the statement that
+// makes a part durable, so it stands for exactly the bytes the row holds and no module can supply or change it.
 
 // ErrTooLarge says an upload would hold more than the limit the module gave it. Nothing past the limit was kept.
 var ErrTooLarge = errors.New("blob: the upload would be larger than its limit")
 
-// ErrDigestState says the state of a running digest is not that of the bytes the upload holds at the offset given: it is not a state of
-// this package's making, or it stands for another number of bytes. Upload.DigestAt makes the state again from the bytes.
-var ErrDigestState = errors.New("blob: the state of the running digest does not belong to this offset")
+// ErrTooManyUploads says the Organization has as many uploads open as it may (GrowConfig.MaxOpenUploads).
+var ErrTooManyUploads = errors.New("blob: the Organization has too many uploads open")
+
+// ErrTruncated says the body of a part ended with an error (the client went away) and not with its end: the part it was reading was not
+// kept. TruncatedError says where the upload stands.
+var ErrTruncated = errors.New("blob: the body of the part did not end cleanly")
+
+// TruncatedError is a body that failed while a part was read: Received is how many bytes the upload holds (what came before that part),
+// where the writer sends again from, and Err is what the body failed with.
+type TruncatedError struct {
+	Received int64
+	Err      error
+}
+
+func (e *TruncatedError) Error() string {
+	return ErrTruncated.Error() + ": the upload holds " + strconv.FormatInt(e.Received, 10) + " bytes: " + e.Err.Error()
+}
+
+// Is makes a TruncatedError ErrTruncated.
+func (*TruncatedError) Is(target error) bool { return target == ErrTruncated }
+
+// Unwrap is what the body failed with.
+func (e *TruncatedError) Unwrap() error { return e.Err }
+
+// errNoCaller says an upload form that changes something was asked for a unit that had no caller to name in the ledger.
+var errNoCaller = fmt.Errorf("%w: an upload moves only in the name of the caller of the unit that decided it", ErrInvalid)
+
+// caller is who asked, and through what: what the unit of the module carried, kept by the forms of an upload so the entries they record
+// after the unit name the caller by construction.
+type caller struct {
+	actor entry.Actor
+	call  entry.Call
+	set   bool
+}
+
+func callerOf(ctx context.Context) caller {
+	actor, ok := entry.ActorFrom(ctx)
+	call, _ := entry.CallFrom(ctx)
+	return caller{actor: actor, call: call, set: ok}
+}
+
+// as puts the caller in the context of a form that runs after the unit.
+func (c caller) as(ctx context.Context) (context.Context, error) {
+	if !c.set {
+		return ctx, errNoCaller
+	}
+	return entry.WithCall(entry.WithActor(ctx, c.actor), c.call), nil
+}
 
 // UploadStart is the decision to start an upload of a kind of the module, made in its unit of work.
 type UploadStart struct {
@@ -38,23 +87,29 @@ type UploadStart struct {
 	scope  tenancy.Scope
 	kind   string
 	holder Holder
+	who    caller
 }
 
-// Upload is an upload of the module's, as it was decided in a unit of work. It holds the Organization the unit was for.
+// Upload is an upload of the module's, as it was decided in a unit of work. It holds the Organization the unit was for and the caller.
 type Upload struct {
 	s     *Service
 	scope tenancy.Scope
 	id    uuid.UUID
+	who   caller
 	// State is how far the object had come when the unit decided: how many bytes are durable.
 	State Growing
 }
 
 // StartUploadIn decides, in the unit of work, to start an upload of a kind the module declared (its name starts with the module's), held by
-// a record of the module (the holder's name is the module's). It makes nothing: Create does, after the unit.
+// a record of the module (the holder's name is the module's). The unit changes things (a read-only unit is refused) and has a caller,
+// whom Create and the forms after it name in the ledger. It makes nothing: Create does, after the unit.
 func (b *Units) StartUploadIn(ctx context.Context, u *work.Unit, kind string, holder Holder) (UploadStart, error) {
 	_, k, err := work.KernelOf(ctx, u)
 	if err != nil {
 		return UploadStart{}, err
+	}
+	if u.ReadOnly() {
+		return UploadStart{}, fmt.Errorf("%w: an upload starts in a unit that may change things", ErrInvalid)
 	}
 	if !strings.HasPrefix(kind, u.Module()+"-") {
 		return UploadStart{}, fmt.Errorf("%w: %q is not a kind of module %s", ErrUnknownKind, kind, u.Module())
@@ -65,27 +120,47 @@ func (b *Units) StartUploadIn(ctx context.Context, u *work.Unit, kind string, ho
 	if err = holder.valid(); err != nil {
 		return UploadStart{}, err
 	}
-	return UploadStart{s: b.s, scope: k.Scope, kind: kind, holder: holder}, nil
+	who := callerOf(ctx)
+	if !who.set {
+		return UploadStart{}, errNoCaller
+	}
+	return UploadStart{s: b.s, scope: k.Scope, kind: kind, holder: holder, who: who}, nil
 }
 
-// Create makes the growing object and gives the writer its lease. It runs after the unit, in transactions of its own: when the module's
-// unit then fails to keep the id, the object is one nobody writes and the sweep removes it when it has been idle.
+// Create makes the growing object and gives the writer its lease, in the name of the caller of the unit. It runs after the unit, in
+// transactions of its own: when the module's unit then fails to keep the id, the object is one nobody writes and the sweep removes it
+// when it has been idle. An Organization with as many uploads open as it may have is refused (ErrTooManyUploads).
 func (st UploadStart) Create(ctx context.Context) (Upload, Lease, error) {
+	ctx, err := st.who.as(ctx)
+	if err != nil {
+		return Upload{}, Lease{}, err
+	}
+	var open int64
+	if err = st.s.tx(ctx, st.scope, true, func(ctx context.Context, q *blobdb.Queries, _ tenancy.Tx) (qerr error) {
+		open, qerr = q.CountOpenGrowing(ctx, blobdb.CountOpenGrowingParams{OrgID: st.scope.Organization().ID(), HolderName: st.holder.Name})
+		return qerr
+	}); err != nil {
+		return Upload{}, Lease{}, err
+	}
+	if open >= int64(st.s.cfg.Grow.MaxOpenUploads) {
+		return Upload{}, Lease{}, fmt.Errorf("%w: %d are open and the most is %d", ErrTooManyUploads, open, st.s.cfg.Grow.MaxOpenUploads)
+	}
 	g, lease, err := st.s.CreateGrowing(ctx, st.scope, GrowParams{Kind: st.kind, Holder: st.holder})
 	if err != nil {
 		return Upload{}, Lease{}, err
 	}
-	return Upload{s: st.s, scope: st.scope, id: g.ID, State: g}, lease, nil
+	return Upload{s: st.s, scope: st.scope, id: g.ID, who: st.who, State: g}, lease, nil
 }
 
 // UploadIn decides, in the unit of work, to go on with an upload of the module's: it is there and of a kind of the module's, and it says how far
-// it has come. Another Organization's object, another module's and none are all ErrNotFound.
+// it has come. Another Organization's object, another module's and none are all ErrNotFound. The forms after the unit are in the name of
+// the unit's caller (a unit with none can look, and moves nothing).
 func (b *Units) UploadIn(ctx context.Context, u *work.Unit, id uuid.UUID) (Upload, error) {
 	r, err := b.ReadIn(ctx, u, id)
 	if err != nil {
 		return Upload{}, err
 	}
-	return Upload{s: r.s, scope: r.scope, id: id, State: r.State}, nil
+	return Upload{s: r.s, scope: r.scope, id: id, who: callerOf(ctx), State: r.State}, nil
 }
 
 // ID is the id of the object.
@@ -93,11 +168,19 @@ func (up Upload) ID() uuid.UUID { return up.id }
 
 // TakeLease gives the lease to a new writer once the last one's has run out, and says how many bytes are durable (see Service.TakeLease).
 func (up Upload) TakeLease(ctx context.Context) (Lease, Appended, error) {
+	ctx, err := up.who.as(ctx)
+	if err != nil {
+		return Lease{}, Appended{}, err
+	}
 	return up.s.TakeLease(ctx, up.scope, up.id)
 }
 
 // Abandon gives the upload up, for the holder of the lease: its parts are removed and its room given back.
 func (up Upload) Abandon(ctx context.Context, token int64) error {
+	ctx, err := up.who.as(ctx)
+	if err != nil {
+		return err
+	}
 	return up.s.AbandonGrowing(ctx, up.scope, up.id, token)
 }
 
@@ -107,20 +190,17 @@ type StreamParams struct {
 	Token int64
 	// Offset is where the body starts: how many bytes the writer believes are durable. A different place is an OffsetError that says where.
 	Offset int64
-	// Body is read until it ends. It is read in parts of at most Segment bytes, each held in memory while it is sent.
+	// Body is read until it ends. It is read in parts of at most Segment bytes, one buffer for the whole call.
 	Body io.Reader
 	// Max is the most bytes the whole upload may hold, from a setting of the module; more is ErrTooLarge, and nothing past it is kept.
 	Max int64
-	// Segment is the size of a part, at most the part's own limit; zero is the limit. A module with a budget of buffered bytes sets it.
+	// Segment is the size of a part, at most the part's own limit; zero is the limit.
 	Segment int64
-	// State is the state of the running digest at Offset (nil at 0), as the last Stream or DigestAt gave it.
-	State []byte
 }
 
-// Streamed is how far a Stream came, whether it ended well or not: what is durable, and the state of the running digest at that place.
+// Streamed is how far a Stream came, whether it ended well or not: how many bytes are durable.
 type Streamed struct {
 	Received int64
-	State    []byte
 }
 
 // segment is the size of the parts of a Stream, or the refusal of its parameters.
@@ -134,90 +214,147 @@ func (p StreamParams) segment(limit int64) (int64, error) {
 	return limit, nil
 }
 
+// growingRow reads the row of the upload as it stands, and the running digest it holds: the state sealed in the row (a fresh digest for
+// a row that holds nothing). A row whose state is not the state of exactly its bytes is ErrInvalid: no digest of it can be checked.
+func (up Upload) growingRow(ctx context.Context) (blobdb.KernelBlobGrowing, runningDigest, error) {
+	var row blobdb.KernelBlobGrowing
+	var state []byte
+	err := up.s.tx(ctx, up.scope, true, func(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx) (qerr error) {
+		if row, qerr = q.GetGrowing(ctx, blobdb.GetGrowingParams{OrgID: up.scope.Organization().ID(), ID: up.id}); qerr != nil {
+			return qerr
+		}
+		if !row.DigestStateSealed.IsZero() {
+			state, qerr = up.s.openDigestState(ctx, tx, up.scope, up.id, row.DigestStateSealed)
+		}
+		return qerr
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return row, nil, ErrNotFound
+	}
+	if err != nil {
+		return row, nil, err
+	}
+	h, err := resumeDigest(state, row.PlainSize)
+	return row, h, err
+}
+
 // Stream reads the body into parts, appends each at the offset it belongs and runs the SHA-256 of the whole upload over what was made
-// durable. A part that did not arrive whole (the body failed while it was read) is not kept; what came before it is, and the answer says
-// where the upload stands, with the error. A body that ends makes the last part short, and that is no error.
+// durable, keeping the digest's state in the upload's row. The offset must be where the upload stands (an OffsetError says where
+// otherwise). A part that did not arrive whole is not kept, and what came before it is: a body that fails (the client went away) is a
+// TruncatedError that names where the upload stands, and only a body that ends cleanly makes the last part short, which is no error.
+// The call holds one buffer, of the size of its parts, for as long as it runs, taken from the part's budget of upload memory
+// (Config.MaxUploadBufferBytes): a call that finds none after the wait is told ErrBusy and may try again. It records its entries in the
+// name of the caller of the unit that decided the upload.
 func (up Upload) Stream(ctx context.Context, p StreamParams) (Streamed, error) {
+	ctx, err := up.who.as(ctx)
+	if err != nil {
+		return Streamed{}, err
+	}
 	seg, err := p.segment(up.s.cfg.Grow.MaxSegmentSize)
 	if err != nil {
 		return Streamed{}, err
 	}
-	h, err := resumeDigest(p.State, p.Offset)
-	if err != nil {
+	row, h, err := up.growingRow(ctx)
+	switch {
+	case err != nil:
 		return Streamed{}, err
+	case row.State != GrowingOpen:
+		return Streamed{}, ErrNotGrowing
+	case row.PlainSize != p.Offset:
+		return Streamed{Received: row.PlainSize}, &OffsetError{Received: row.PlainSize}
 	}
+	if p.Offset > p.Max {
+		return Streamed{Received: p.Offset}, ErrTooLarge
+	}
+	buf, release, err := up.s.uploadBuffer(ctx, min(seg, p.Max-p.Offset+1))
+	if err != nil {
+		return Streamed{Received: p.Offset}, err
+	}
+	defer release()
 	at := p.Offset
-	done := func(err error) (Streamed, error) {
-		state, merr := marshalDigest(h)
-		return Streamed{Received: at, State: state}, errors.Join(err, merr)
-	}
 	for {
-		buf := make([]byte, min(seg, p.Max-at+1))
-		n, rerr := io.ReadFull(p.Body, buf)
-		last := errors.Is(rerr, io.EOF) || errors.Is(rerr, io.ErrUnexpectedEOF)
+		n, eof, rerr := fill(p.Body, buf[:min(int64(len(buf)), p.Max-at+1)])
 		switch {
-		case rerr != nil && !last:
-			return done(rerr)
+		case rerr != nil:
+			return Streamed{Received: at}, &TruncatedError{Received: at, Err: rerr}
 		case int64(n) > p.Max-at:
-			return done(ErrTooLarge)
+			return Streamed{Received: at}, ErrTooLarge
 		case n == 0:
-			return done(nil)
+			return Streamed{Received: at}, nil
 		}
 		part := buf[:n]
-		got, aerr := up.s.Append(ctx, up.scope, up.id, p.Token, at, bytes.NewReader(part), int64(n), store.SHA256Hex(part))
+		if _, err = h.Write(part); err != nil {
+			return Streamed{Received: at}, err
+		}
+		state, merr := h.MarshalBinary()
+		if merr != nil {
+			return Streamed{Received: at}, merr
+		}
+		got, aerr := up.s.appendPart(ctx, up.scope, up.id, p.Token, at, bytes.NewReader(part), int64(n), store.SHA256Hex(part), state)
 		switch {
 		case aerr != nil:
-			return done(aerr)
+			return Streamed{Received: at}, aerr
 		case got.Received != at+int64(n):
 			// The object already held a part at this place (an append sent again): the digest cannot say what it ran over.
-			return done(&OffsetError{Received: got.Received})
-		}
-		if _, werr := h.Write(part); werr != nil {
-			return done(werr)
+			return Streamed{Received: at}, &OffsetError{Received: got.Received}
 		}
 		at += int64(n)
-		if last {
-			return done(nil)
+		if eof {
+			return Streamed{Received: at}, nil
 		}
 	}
 }
 
-// DigestAt makes the state of the running digest again from the first upto bytes the upload holds, for a module whose row of the state is
-// behind what is durable (it stopped between the part and the row).
-func (up Upload) DigestAt(ctx context.Context, upto int64) (state []byte, err error) {
-	r, _, err := up.s.OpenGrowing(ctx, up.scope, up.id, 0, upto)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if cerr := r.Close(); cerr != nil && err == nil {
-			state, err = nil, cerr
+// uploadBuffer takes a buffer of n bytes from the budget of upload memory, waiting for room at most Config.UploadBufferWait, and gives it
+// back with release.
+func (s *Service) uploadBuffer(ctx context.Context, n int64) (buf []byte, release func(), err error) {
+	waited, cancel := context.WithTimeout(ctx, s.cfg.UploadBufferWait)
+	defer cancel()
+	if err = s.uploadBuffers.take(waited, n); err != nil {
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
 		}
-	}()
-	h, err := resumeDigest(nil, 0)
-	if err != nil {
-		return nil, err
+		return nil, nil, fmt.Errorf("%w: the memory for the parts of uploads is in use", ErrBusy)
 	}
-	n, err := io.Copy(h, r)
-	if err != nil {
-		return nil, err
-	}
-	if n != upto {
-		return nil, &OffsetError{Received: n}
-	}
-	return marshalDigest(h)
+	return make([]byte, n), func() { s.uploadBuffers.give(n) }, nil
 }
 
-// Commit ends the upload when the digest of what it holds is the one the client declared: size is what is durable and state the running
-// digest at that place. A digest that is not want abandons the upload, so nothing of it is kept, and is ErrIntegrity. The blob part then
-// makes the ordinary object and checks the digest again.
-func (up Upload) Commit(ctx context.Context, token, size int64, want, state []byte) (Growing, error) {
+// fill reads p until it is full or the body ends. A body ends with io.EOF and nothing else: any other error (an io.ErrUnexpectedEOF a
+// connection that went away gives, too) is a body that failed, and the bytes read are not a part.
+func fill(body io.Reader, p []byte) (n int, eof bool, err error) {
+	for n < len(p) {
+		m, rerr := body.Read(p[n:])
+		n += m
+		switch {
+		case errors.Is(rerr, io.EOF):
+			return n, true, nil
+		case rerr != nil:
+			return n, false, rerr
+		}
+	}
+	return n, false, nil
+}
+
+// Commit ends the upload when the digest of what it holds is the one the client declared: size is how many bytes the client says it sent,
+// which must be what is durable, and the digest is checked against the running digest the kernel kept in the upload's row. A digest that
+// is not want abandons the upload, so nothing of it is kept, and is ErrIntegrity. The blob part then makes the ordinary object and checks
+// the digest again.
+func (up Upload) Commit(ctx context.Context, token, size int64, want []byte) (Growing, error) {
+	ctx, err := up.who.as(ctx)
+	if err != nil {
+		return Growing{}, err
+	}
 	if len(want) != sha256.Size {
 		return Growing{}, fmt.Errorf("%w: the digest declared for an upload is %d bytes, not %d", ErrInvalid, len(want), sha256.Size)
 	}
-	h, err := resumeDigest(state, size)
-	if err != nil {
+	row, h, err := up.growingRow(ctx)
+	switch {
+	case err != nil:
 		return Growing{}, err
+	case row.State != GrowingOpen:
+		return Growing{}, ErrNotGrowing
+	case row.PlainSize != size:
+		return Growing{}, &OffsetError{Received: row.PlainSize}
 	}
 	got := h.Sum(nil)
 	if !sameDigest(got, want) {
@@ -240,7 +377,7 @@ type runningDigest interface {
 // digestStateLen is the size of the state of a SHA-256: the magic, eight words, a block and the count of bytes.
 const digestStateLen = 4 + 8*4 + 64 + 8
 
-// resumeDigest makes the running digest of a state that stands for exactly n bytes; no state is the digest of none.
+// resumeDigest makes the running digest of the state a row holds, which must stand for exactly n bytes; no state is the digest of none.
 func resumeDigest(state []byte, n int64) (runningDigest, error) {
 	m, ok := sha256.New().(runningDigest)
 	if !ok {
@@ -249,10 +386,8 @@ func resumeDigest(state []byte, n int64) (runningDigest, error) {
 	if len(state) == 0 && n == 0 {
 		return m, nil
 	}
-	if len(state) != digestStateLen || strconv.FormatUint(binary.BigEndian.Uint64(state[digestStateLen-8:]), 10) != strconv.FormatInt(n, 10) || m.UnmarshalBinary(state) != nil {
-		return nil, ErrDigestState
+	if len(state) != digestStateLen || binary.BigEndian.Uint64(state[digestStateLen-8:]) != uint64(n) || m.UnmarshalBinary(state) != nil {
+		return nil, fmt.Errorf("%w: the upload holds no digest state for its %d bytes", ErrInvalid, n)
 	}
 	return m, nil
 }
-
-func marshalDigest(h runningDigest) ([]byte, error) { return h.MarshalBinary() }

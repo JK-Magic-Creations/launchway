@@ -66,6 +66,8 @@ type KernelBlobGrowing struct {
 	ComposedAt *time.Time
 	// class=operational
 	QuarantinedAt *time.Time
+	// class=customer-content; enc=sealed; purpose=checking the digest a client declares for an object it uploads in parts, against the bytes the kernel received; retention=row-lifetime; note=the internal state of a running SHA-256 over the plaintext, which stands for exactly the bytes in plain_size
+	DigestStateSealed crypt.Sealed
 }
 
 // class=customer-content; about=the objects whose bytes are in a store: where they are, their sizes and checksums, and their life

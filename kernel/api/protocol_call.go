@@ -48,14 +48,6 @@ func (c *ProtocolCall) RequestID() string { return c.id }
 // Anonymous says the request carried no credential: the route allows it, and the handler must decide what an anonymous caller may do.
 func (c *ProtocolCall) Anonymous() bool { return c.who.IsZero() }
 
-// Caller is the id of the principal the credential stands for, empty for an anonymous call.
-func (c *ProtocolCall) Caller() string {
-	if c.who.IsZero() {
-		return ""
-	}
-	return c.who.ID.String()
-}
-
 // OrganizationID is the id of the Organization the address names, the zero id for a route that names none.
 func (c *ProtocolCall) OrganizationID() uuid.UUID {
 	if c.org.IsZero() {

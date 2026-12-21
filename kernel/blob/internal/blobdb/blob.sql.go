@@ -104,10 +104,10 @@ const appendSegment = `-- name: AppendSegment :execrows
 WITH g AS (
     UPDATE kernel.blob_growing o
     SET plain_size = o.plain_size + $3::bigint, size = o.size + $4::bigint, segments = o.segments + 1,
-        written_at = $7, lease_expires_at = $8
-    WHERE o.org_id = $9 AND o.id = $10 AND o.state = 'growing' AND o.lease_token = $11 AND o.plain_size = $2::bigint
-      AND o.size + $4::bigint <= o.reserved_bytes AND o.segments < $12::int4
-      AND o.plain_size + $3::bigint <= $13::bigint
+        written_at = $7, lease_expires_at = $8, digest_state_sealed = $9
+    WHERE o.org_id = $10 AND o.id = $11 AND o.state = 'growing' AND o.lease_token = $12 AND o.plain_size = $2::bigint
+      AND o.size + $4::bigint <= o.reserved_bytes AND o.segments < $13::int4
+      AND o.plain_size + $3::bigint <= $14::bigint
       AND EXISTS (SELECT 1 FROM kernel.blob_placements p WHERE p.org_id = o.org_id AND p.kind_name = o.kind_name AND p.generation = o.placement_generation)
       AND NOT EXISTS (SELECT 1 FROM kernel.blob_holds h WHERE h.org_id = o.org_id AND h.released_at IS NULL AND h.holder_kind = 'platform')
     RETURNING o.org_id, o.id
@@ -125,6 +125,7 @@ type AppendSegmentParams struct {
 	ContentDigestSealed crypt.Sealed
 	Now                 time.Time
 	LeaseUntil          time.Time
+	DigestStateSealed   crypt.Sealed
 	OrgID               uuid.UUID
 	ObjectID            uuid.UUID
 	Token               int64
@@ -145,6 +146,7 @@ func (q *Queries) AppendSegment(ctx context.Context, arg AppendSegmentParams) (i
 		arg.ContentDigestSealed,
 		arg.Now,
 		arg.LeaseUntil,
+		arg.DigestStateSealed,
 		arg.OrgID,
 		arg.ObjectID,
 		arg.Token,
@@ -341,6 +343,24 @@ func (q *Queries) CountActiveHolds(ctx context.Context, arg CountActiveHoldsPara
 	var holds int64
 	err := row.Scan(&holds)
 	return holds, err
+}
+
+const countOpenGrowing = `-- name: CountOpenGrowing :one
+SELECT count(*) FROM kernel.blob_growing WHERE org_id = $1 AND state = 'growing' AND holder_name = $2
+`
+
+type CountOpenGrowingParams struct {
+	OrgID      uuid.UUID
+	HolderName string
+}
+
+// How many growing objects of a holder's kind of record the Organization has open: the count an Organization's cap on open uploads is
+// held to.
+func (q *Queries) CountOpenGrowing(ctx context.Context, arg CountOpenGrowingParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countOpenGrowing, arg.OrgID, arg.HolderName)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const debitSlices = `-- name: DebitSlices :one
@@ -710,7 +730,7 @@ func (q *Queries) FinishSession(ctx context.Context, arg FinishSessionParams) (i
 }
 
 const getGrowing = `-- name: GetGrowing :one
-SELECT org_id, id, kind_name, state, store, seal_mode, key_version, placement_generation, holder_name, holder_id, lease_token, lease_expires_at, plain_size, size, segments, reserved_bytes, slices, slice_bytes, slice_objects, content_digest_sealed, content_check, created_at, written_at, committed_at, composed_at, quarantined_at FROM kernel.blob_growing WHERE org_id = $1 AND id = $2
+SELECT org_id, id, kind_name, state, store, seal_mode, key_version, placement_generation, holder_name, holder_id, lease_token, lease_expires_at, plain_size, size, segments, reserved_bytes, slices, slice_bytes, slice_objects, content_digest_sealed, content_check, created_at, written_at, committed_at, composed_at, quarantined_at, digest_state_sealed FROM kernel.blob_growing WHERE org_id = $1 AND id = $2
 `
 
 type GetGrowingParams struct {
@@ -748,6 +768,7 @@ func (q *Queries) GetGrowing(ctx context.Context, arg GetGrowingParams) (KernelB
 		&i.CommittedAt,
 		&i.ComposedAt,
 		&i.QuarantinedAt,
+		&i.DigestStateSealed,
 	)
 	return i, err
 }

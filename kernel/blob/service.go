@@ -22,6 +22,8 @@ type Service struct {
 	kinds  kinds
 	// buffered is how many bytes the buffers of parts being sealed hold now.
 	buffered atomic.Int64
+	// uploadBuffers is the budget of memory for the parts of uploads that clients send in parts (Config.MaxUploadBufferBytes).
+	uploadBuffers *budget
 	// uses is the book of reads whose last-use times are not yet written.
 	uses useBook
 	// grow keeps what this server knows of growing objects (growcache.go).
@@ -44,7 +46,7 @@ func New(cfg *Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{cfg: c, kinds: k, grow: newGrowCache(c.Grow.CacheTTL, c.Grow.CacheEntries, c.Grow.CacheEntriesPerOrg)}, nil
+	return &Service{cfg: c, kinds: k, uploadBuffers: newBudget(c.MaxUploadBufferBytes), grow: newGrowCache(c.Grow.CacheTTL, c.Grow.CacheEntries, c.Grow.CacheEntriesPerOrg)}, nil
 }
 
 // ErasureFence is how long after the erasure of an Organization begins a store write that began before it can still land under its

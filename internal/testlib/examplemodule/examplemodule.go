@@ -6,9 +6,11 @@ package examplemodule
 import (
 	"context"
 	_ "embed"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/google/uuid"
 
@@ -73,7 +75,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	}
 	return errors.Join(
 		api.HandleOrg(kit.API(), "exampleAddNote", addNote),
-		kit.Protocol(NotesProtocol()),
+		kit.Protocol(NotesProtocol(kit.Blobs())),
 		kit.Job(KindTidy, tidy, jobs.KindOptions{}),
 		kit.Health(HealthNotes, healthy),
 	)
@@ -89,54 +91,198 @@ const (
 const ProtocolPrefix = "/v2"
 
 // NotesProtocol is the module's protocol door: a raw protocol of notes under /v2/<organization>/notes, with a body that is read outside
-// any unit, an answer in the module's own format and a challenge for a caller who sent no credential.
-func NotesProtocol() api.ProtocolDecl {
-	return api.ProtocolDecl{Prefix: ProtocolPrefix, Handle: serveNotes, Refuse: refuseNotes, Routes: []api.ProtocolRoute{
+// any unit, an answer in the module's own format and a challenge for a caller who sent no credential. Its uploads are a client's bytes
+// sent in parts and read back in ranges through the kernel's forms (blobs), which a server without blob storage does not give (nil):
+// the upload routes then answer that they are not implemented.
+func NotesProtocol(blobs *module.Blobs) api.ProtocolDecl {
+	n := notes{blobs: blobs}
+	return api.ProtocolDecl{Prefix: ProtocolPrefix, Handle: n.serve, Refuse: refuseNotes, Routes: []api.ProtocolRoute{
 		{Name: "notes.version", Pattern: "", Methods: []string{http.MethodGet}, Anonymous: true},
 		{Name: "notes.add", Pattern: "{org}/notes", Methods: []string{http.MethodPost}, MaxBody: 4096, Permission: PermissionWrite},
 		{Name: "notes.get", Pattern: "{org}/notes/{id}", Methods: []string{http.MethodGet}, Permission: PermissionRead},
+		{Name: "uploads.start", Pattern: "{org}/uploads", Methods: []string{http.MethodPost}, Permission: PermissionWrite},
+		{Name: "uploads.write", Pattern: "{org}/uploads/{id}", Methods: []string{http.MethodPatch, http.MethodPut}, MaxBody: MaxUpload, Permission: PermissionWrite},
+		{Name: "uploads.read", Pattern: "{org}/uploads/{id}/content", Methods: []string{http.MethodGet}, Permission: PermissionRead},
 	}}
 }
 
-func serveNotes(w http.ResponseWriter, r *http.Request, call *api.ProtocolCall) {
+// MaxUpload is the most bytes of an upload, and of one request's body.
+const MaxUpload = 1 << 20
+
+type notes struct{ blobs *module.Blobs }
+
+func (n notes) serve(w http.ResponseWriter, r *http.Request, call *api.ProtocolCall) {
 	switch call.Route() {
 	case "notes.version":
 		w.WriteHeader(http.StatusOK)
 	case "notes.add":
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			call.Fail(w, r, err)
+		n.add(w, r, call)
+	case "notes.get":
+		n.get(w, r, call)
+	default:
+		if n.blobs == nil {
+			call.Refuse(w, r, api.RefusedInternal)
 			return
 		}
-		var n example.Note
-		if err = call.Write(r.Context(), PermissionWrite, func(ctx context.Context, u *work.Unit) (werr error) {
-			n, werr = example.Add(ctx, u, string(body))
-			return werr
-		}); err != nil {
-			call.Fail(w, r, err)
+		n.upload(w, r, call)
+	}
+}
+
+func (notes) add(w http.ResponseWriter, r *http.Request, call *api.ProtocolCall) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		call.Fail(w, r, err)
+		return
+	}
+	var n example.Note
+	if err = call.Write(r.Context(), PermissionWrite, func(ctx context.Context, u *work.Unit) (werr error) {
+		n, werr = example.Add(ctx, u, string(body))
+		return werr
+	}); err != nil {
+		call.Fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusCreated)
+	if _, err = io.WriteString(w, n.ID.String()); err != nil {
+		call.Fail(w, r, err)
+	}
+}
+
+func (notes) get(w http.ResponseWriter, r *http.Request, call *api.ProtocolCall) {
+	id, err := uuid.Parse(call.Param("id"))
+	if err != nil {
+		call.Refuse(w, r, api.RefusedNotFound)
+		return
+	}
+	var n example.Note
+	if err = call.Read(r.Context(), func(ctx context.Context, u *work.Unit) (rerr error) {
+		n, rerr = example.Get(ctx, u, id)
+		return rerr
+	}); err != nil {
+		call.Refuse(w, r, api.RefusedNotFound)
+		return
+	}
+	if _, err = io.WriteString(w, n.Body); err != nil {
+		call.Fail(w, r, err)
+	}
+}
+
+// Upload headers: the lease a writer holds, where it believes the upload stands, and what it declares at the commit.
+const (
+	HeaderLease  = "X-Upload-Lease"
+	HeaderOffset = "X-Upload-Offset"
+	HeaderDigest = "X-Upload-Digest"
+	HeaderSize   = "X-Upload-Size"
+	// HeaderReceived is how many bytes the upload holds, said in every answer about one.
+	HeaderReceived = "X-Upload-Received"
+)
+
+// upload serves the routes of an upload: a unit decides, the bytes move after it, and the forms of the kernel name the caller.
+func (n notes) upload(w http.ResponseWriter, r *http.Request, call *api.ProtocolCall) {
+	switch call.Route() {
+	case "uploads.start":
+		n.start(w, r, call)
+		return
+	}
+	id, err := uuid.Parse(call.Param("id"))
+	if err != nil {
+		call.Refuse(w, r, api.RefusedNotFound)
+		return
+	}
+	var up blob.Upload
+	var read blob.Read
+	if err = call.Read(r.Context(), func(ctx context.Context, u *work.Unit) (rerr error) {
+		if call.Route() == "uploads.read" {
+			read, rerr = n.blobs.Read(ctx, u, id)
+			return rerr
+		}
+		up, rerr = n.blobs.Upload(ctx, u, id)
+		return rerr
+	}); err != nil {
+		n.fail(w, r, call, err)
+		return
+	}
+	switch {
+	case r.Method == http.MethodPatch:
+		token, _ := strconv.ParseInt(r.Header.Get(HeaderLease), 10, 64)
+		offset, _ := strconv.ParseInt(r.Header.Get(HeaderOffset), 10, 64)
+		got, serr := up.Stream(r.Context(), blob.StreamParams{Token: token, Offset: offset, Body: r.Body, Max: MaxUpload, Segment: 300})
+		w.Header().Set(HeaderReceived, strconv.FormatInt(got.Received, 10))
+		if serr != nil {
+			n.fail(w, r, call, serr)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	case r.Method == http.MethodPut:
+		token, _ := strconv.ParseInt(r.Header.Get(HeaderLease), 10, 64)
+		size, _ := strconv.ParseInt(r.Header.Get(HeaderSize), 10, 64)
+		want, derr := hex.DecodeString(r.Header.Get(HeaderDigest))
+		if derr != nil {
+			call.Refuse(w, r, api.RefusedBadRequest)
+			return
+		}
+		if _, cerr := up.Commit(r.Context(), token, size, want); cerr != nil {
+			n.fail(w, r, call, cerr)
 			return
 		}
 		w.WriteHeader(http.StatusCreated)
-		if _, err = io.WriteString(w, n.ID.String()); err != nil {
-			call.Fail(w, r, err)
-		}
-	case "notes.get":
-		id, err := uuid.Parse(call.Param("id"))
-		if err != nil {
-			call.Refuse(w, r, api.RefusedNotFound)
-			return
-		}
-		var n example.Note
-		if err = call.Read(r.Context(), func(ctx context.Context, u *work.Unit) (rerr error) {
-			n, rerr = example.Get(ctx, u, id)
-			return rerr
-		}); err != nil {
-			call.Refuse(w, r, api.RefusedNotFound)
-			return
-		}
-		if _, err = io.WriteString(w, n.Body); err != nil {
-			call.Fail(w, r, err)
-		}
+	default:
+		n.serveRange(w, r, call, read)
+	}
+}
+
+func (notes) serveRange(w http.ResponseWriter, r *http.Request, call *api.ProtocolCall, read blob.Read) {
+	offset, _ := strconv.ParseInt(r.Header.Get(HeaderOffset), 10, 64)
+	length := int64(-1)
+	if v := r.Header.Get(HeaderSize); v != "" {
+		length, _ = strconv.ParseInt(v, 10, 64)
+	}
+	rc, _, err := read.Open(r.Context(), offset, length)
+	if err != nil {
+		call.Fail(w, r, err)
+		return
+	}
+	_, err = io.Copy(w, rc)
+	if cerr := errors.Join(err, rc.Close()); cerr != nil {
+		call.Fail(w, r, cerr)
+	}
+}
+
+func (n notes) start(w http.ResponseWriter, r *http.Request, call *api.ProtocolCall) {
+	var st blob.UploadStart
+	if err := call.Write(r.Context(), PermissionWrite, func(ctx context.Context, u *work.Unit) (werr error) {
+		st, werr = n.blobs.StartUpload(ctx, u, KindAttachment, uuid.New())
+		return werr
+	}); err != nil {
+		n.fail(w, r, call, err)
+		return
+	}
+	up, lease, err := st.Create(r.Context())
+	if err != nil {
+		n.fail(w, r, call, err)
+		return
+	}
+	w.Header().Set("Location", ProtocolPrefix+"/"+call.Param("org")+"/uploads/"+up.ID().String())
+	w.Header().Set(HeaderLease, strconv.FormatInt(lease.Token, 10))
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// fail answers what an upload form refused in the way the module speaks: where the upload stands for a part at the wrong place, a
+// refusal of the digest as bad, and the rest as the door's own answers.
+func (notes) fail(w http.ResponseWriter, r *http.Request, call *api.ProtocolCall, err error) {
+	var at *blob.OffsetError
+	switch {
+	case errors.As(err, &at):
+		w.Header().Set(HeaderReceived, strconv.FormatInt(at.Received, 10))
+		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+	case errors.Is(err, blob.ErrNotFound):
+		call.Refuse(w, r, api.RefusedNotFound)
+	case errors.Is(err, blob.ErrIntegrity):
+		call.Refuse(w, r, api.RefusedBadRequest)
+	case errors.Is(err, blob.ErrBusy):
+		call.Refuse(w, r, api.RefusedUnavailable)
+	default:
+		call.Fail(w, r, err)
 	}
 }
 

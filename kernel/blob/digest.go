@@ -99,3 +99,35 @@ func (s *Service) blindCandidates(ctx context.Context, tx tenancy.Tx, scope tena
 func sameDigest(a, b []byte) bool {
 	return len(a) == sha256.Size && subtle.ConstantTimeCompare(a, b) == 1
 }
+
+// digestState is the state of the running digest of an upload in parts: it is not a digest of anything but the bytes the row holds, and
+// it is sealed like one, in the row of the growing object it belongs to.
+const digestStateSealed = "digest_state_sealed"
+
+func sealedDigestStateColumn() (crypt.Column, error) {
+	return crypt.SealedColumn(tableGrowing, digestStateSealed)
+}
+
+// sealDigestState seals the state of the running digest of a growing object, bound to its table, column and row.
+func (s *Service) sealDigestState(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, row uuid.UUID, state []byte) (crypt.Sealed, error) {
+	if s.cfg.Keys == nil {
+		return crypt.Sealed{}, fmt.Errorf("%w: no digest of an upload is kept without a key service", ErrNoKeys)
+	}
+	col, err := sealedDigestStateColumn()
+	if err != nil {
+		return crypt.Sealed{}, err
+	}
+	return s.cfg.Keys.Seal(ctx, tx, scope, col, row, state)
+}
+
+// openDigestState opens the state sealed for the row of a growing object.
+func (s *Service) openDigestState(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, row uuid.UUID, sealed crypt.Sealed) ([]byte, error) {
+	if s.cfg.Keys == nil {
+		return nil, ErrNoKeys
+	}
+	col, err := sealedDigestStateColumn()
+	if err != nil {
+		return nil, err
+	}
+	return s.cfg.Keys.Open(ctx, tx, scope, col, row, sealed)
+}
