@@ -202,6 +202,13 @@
       "provides": "Tiers, environments with protection settings, windows, freezes and the admission check, through the API and the command line."
     },
     {
+      "name": "Feature toggles",
+      "page": "architecture/toggles/index.md",
+      "status": "building",
+      "sentence": "The evaluator is built; the toggles module keeps boolean toggles of a Project and their state in each environment by its id, and answers an evaluation through it; the state of a toggle is kept in the clear, not sealed (an exception, noted on the page); segments, other value types, SDKs and a web page are not built.",
+      "provides": "Toggles of a Project, their state per environment (kept in the clear, not sealed) checked by the evaluator, production-like changes as decisions, and an evaluate operation."
+    },
+    {
       "name": "Work tracking and dashboards",
       "page": "concepts/next/work-tracking.md",
       "status": "planned",
@@ -297,6 +304,10 @@
     {
       "date": "2026-12-21",
       "text": "A step's log is sent to the server as the step runs and read through the API, the command line and the tools endpoint, and a step's artifacts are stored, listed and downloaded; removing a pipeline releases what its Flights stored, a page at a time."
+    },
+    {
+      "date": "2026-12-21",
+      "text": "The toggles module keeps boolean toggles of a Project and their state in each environment by its id, and answers what a toggle serves for a context through the evaluator; a change in a production-like environment is a decision."
     },
     {
       "date": "2026-12-21",

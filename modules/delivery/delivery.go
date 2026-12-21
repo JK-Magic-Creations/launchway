@@ -44,7 +44,7 @@ func (Module) Manifest() module.Manifest {
 			Kind:    SignalEnvironmentChanged,
 			Explain: "An environment was made, changed, archived or removed, its tier changed meaning, or the order or the Organization's defaults were set: the payload carries the environment's id, name and tier, whether the tier was only guessed, and what happened.",
 		}},
-		Lookups: []module.LookupKind{{Kind: LookupEnvironment, Explain: "Whether an id names an environment of the Organization, with its name, tier, whether the tier is production-like or was only guessed, and whether it is archived."}},
+		Lookups: []module.LookupKind{{Kind: LookupEnvironment, Explain: "Whether an id names an environment of the Organization, with its id (the attribute id), name, tier, whether the tier is production-like or was only guessed, and whether it is archived."}},
 		Settings: []module.Setting{
 			{Name: SettingMaxEnvironments, Explain: "How many environments an Organization may hold, the archived ones included.", Class: blob.ClassOperational,
 				Type: module.SettingInt, Default: "500", Min: 1, Max: 5000, Organization: true},
@@ -123,7 +123,7 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 }
 
 // LookupEnvironment is the lookup of an environment by id, and by name (the key), for the modules that keep state per environment (the toggles). It answers
-// whether the id names an environment of the Organization of the unit, whether archived or not, and says in Attributes its tier, whether
+// whether the id names an environment of the Organization of the unit, whether archived or not, and says in Attributes its id, its tier, whether
 // the tier is production-like (true or false), whether the tier was only guessed from the name, and whether it is archived. The unit is the
 // asker's, so the answer is read in the asker's own transaction.
 const LookupEnvironment = "delivery.environment"
@@ -159,6 +159,6 @@ func (r *Records) foundOf(ctx context.Context, u *work.Unit, e Environment) (mod
 		return module.Found{}, false, err
 	}
 	return module.Found{Name: e.Name, Attributes: map[string]string{
-		"tier": e.Stage, "production_like": strconv.FormatBool(pl), "tier_guessed": strconv.FormatBool(e.StageGuessed), "archived": strconv.FormatBool(e.Archived),
+		"id": e.ID.String(), "tier": e.Stage, "production_like": strconv.FormatBool(pl), "tier_guessed": strconv.FormatBool(e.StageGuessed), "archived": strconv.FormatBool(e.Archived),
 	}}, true, nil
 }

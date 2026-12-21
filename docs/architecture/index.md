@@ -61,7 +61,8 @@ The status of each part is the status of its area page. A part that is Building 
 | `modules/git` | Building | `main` | [Git hosting](git/index.md): repository records, clone, fetch and push over HTTPS and SSH, deploy keys, push mirrors, reads of refs and files, and the Git role. Pull requests, protected branches and tag rules are not built. |
 | `modules/delivery` | Building | `main` | [Environments](delivery/index.md): tiers, environments in promotion order, protection, windows, freezes and the admission check. Launches, Clearances and rollback are not built. |
 | `modules/inventory` | Building | `main` | [Inventory](inventory/index.md): Products, the facts of Projects, stars, the searchable list of Projects, identifier schemes, custom fields and level names. Health, components and relationships are not built. |
-| `modules/toggles/eval` | Building | `main` | [Toggle evaluation](toggles/index.md): the model and the evaluator, a package with no database. The toggles module that stores and serves them is not built. |
+| `modules/toggles/eval` | Building | `main` | [Feature toggles](toggles/index.md): the model and the evaluator, a package with no database. |
+| `modules/toggles` | Building | `toggles1` | [Feature toggles](toggles/index.md): toggles of an Organization and their state in each environment, with an evaluate operation that answers through the evaluator. Boolean toggles only; segments, SDKs, a served ruleset and a web page are not built. |
 | `kernel/projects` | Built | `main` | The folders of each Organization: nesting, paths, moves with old paths, archive, deletion, settings, and the register of modules' resources. |
 | `kernel/blob` | Built | `main` | Objects in stores: uploads, sealing, references, holds, lifetimes, quota and the erasure of a deleted Organization's bytes. |
 | `kernel/records` | Built | `main` | The ledger of each Organization and the installation's trail, insert only, written in the transaction of the change. |
@@ -156,7 +157,7 @@ sequenceDiagram
 | Vault | [Vault](vault/index.md) |
 | Container registry | [Container registry](registry/index.md) |
 | Software graph | [Software graph](graph/index.md) |
-| Feature toggles | [Toggle evaluation](toggles/index.md) |
+| Feature toggles | [Feature toggles](toggles/index.md) |
 | Job queue | [Jobs](jobs/index.md), [Leases and fencing](jobs/leases-and-fencing.md), [Fairness](jobs/fairness.md) |
 | Blob storage | [Blob storage](blob/index.md), [Growing objects](blob/growing.md) |
 | API framework | [API](api/index.md), [Streams](api/streams.md) |
