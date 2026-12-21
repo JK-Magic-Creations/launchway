@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-115 tables and 1082 columns.
+116 tables and 1096 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 1041 |
+| operational | 1055 |
 | public | 6 |
 
 ## Tables
@@ -46,6 +46,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.push_counters` | operational | the number of the last push of each Organization, which numbers the next one |
 | `git.push_mirror_states` | operational | the state of the copying of each push mirror |
 | `git.push_mirrors` | operational | the places outside this server that every push to a repository is copied to |
+| `git.ref_rules` | operational | the rules of the refs of a repository and of the Organization, by pattern of full ref names |
 | `git.repositories` | operational | the repositories of an Organization that the platform hosts |
 | `git.servers` | operational | the Git servers that hold the data of the repositories of an Organization |
 | `inventory.field_definitions` | operational | the custom fields an Organization defines for the records of a level |
@@ -309,6 +310,20 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.push_mirrors` | `is_enabled` | operational | clear | - | - | - |
 | `git.push_mirrors` | `allow_internal` | operational | clear | - | - | whether the address may be a name or a private address inside a network, which a person chose on purpose with a fresh passkey, and the Station must allow the host too |
 | `git.push_mirrors` | `created_at` | operational | clear | - | - | - |
+| `git.ref_rules` | `org_id` | operational | clear | - | - | - |
+| `git.ref_rules` | `id` | operational | clear | - | - | - |
+| `git.ref_rules` | `repository_id` | operational | clear | - | - | the repository the rule is of, none for a rule of the Organization |
+| `git.ref_rules` | `pattern` | operational | clear | - | - | the full ref names the rule covers |
+| `git.ref_rules` | `allow_delete` | operational | clear | - | - | - |
+| `git.ref_rules` | `allow_force` | operational | clear | - | - | - |
+| `git.ref_rules` | `allow_direct` | operational | clear | - | - | - |
+| `git.ref_rules` | `allow_create` | operational | clear | - | - | - |
+| `git.ref_rules` | `creator_ids` | operational | clear | - | - | who may make a ref the rule covers although creation is not allowed, by id |
+| `git.ref_rules` | `bypass_ids` | operational | clear | - | - | who may do what the rule forbids, by id, and every use is recorded with the reason |
+| `git.ref_rules` | `bypass_reason` | operational | clear | - | - | why those may bypass the rule, shown with every use |
+| `git.ref_rules` | `is_default` | operational | clear | - | - | made with the repository for its default branch, not by a person |
+| `git.ref_rules` | `created_at` | operational | clear | - | - | - |
+| `git.ref_rules` | `made_by` | operational | clear | - | - | who made the rule, by id of the person, service account or token that acted |
 | `git.repositories` | `org_id` | operational | clear | - | - | - |
 | `git.repositories` | `id` | operational | clear | - | - | - |
 | `git.repositories` | `name` | operational | clear | - | - | an address, like the slug of an Organization: the last segment of the clone address, letters, digits, dot, dash and underscore |
