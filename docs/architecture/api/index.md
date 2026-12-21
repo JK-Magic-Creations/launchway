@@ -190,6 +190,10 @@ If the first request fails, its claim rolls back with its transaction, the secon
 
 A resource that can be updated carries an ETag, set with `call.SetETag(api.ETagOf(parts...))`: a quoted prefix of 32 hexadecimal digits of a SHA-256 over the parts. An operation declared `x-launchway-concurrency: etag` is answered `precondition_required` without `If-Match`, and its handler calls `call.CheckIfMatch(current)`, which answers `precondition_failed` for a stale version. `If-Match` compares strongly and accepts `*`. A `GET` that sets an ETag is answered `304` without a body when `If-None-Match` names it, with a weak comparison.
 
+### What the caller may do
+
+An answer that a page turns into an action (a button, a menu entry) may carry a read-only `can` object that says, for the caller who asked, whether the operation behind the action would be allowed. It is how a page hides or explains an action before a `403`, not a second place where the decision is made: the module asks the Authorizer the question the door asks of the operation (`Kit.Authorize` with the operation's permission), so the answer and the refusal cannot disagree about the role, and the operation still checks again when it is called. A field of `can` is true or false and never an error: a caller who may not do it is shown false. It describes the caller, so it is left out of an answer a caller cannot act on (the trash), it adds no read of its own to a list (one question is asked for the whole page, since the permission is the Organization's), and it says nothing of what a request would be refused for besides the permission, such as a pipeline that names no pool of Stations. The first field is `can.run` of a pipeline, for starting a Flight. A new field is added with its operation, its test that a caller without the permission is shown false, and a line here.
+
 ### Rate limiting and shedding
 
 The default `RateLimiter` is the generic cell rate algorithm with one table for each of five kinds of key, in 64 shards each. [Limits and cursors](../../internals/api/limits-and-cursors.md) describes the algorithm; the numbers are below.
