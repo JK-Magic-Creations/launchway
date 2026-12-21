@@ -780,3 +780,75 @@ func TestTheVersionOfAPullRequestMovesWhenItsMergeBaseChanges(t *testing.T) {
 		t.Errorf("a merge base that did not change moved the version: %d, was %d", got, moved)
 	}
 }
+
+// A read job that was lost for good (it never writes) does not strand its revisions: the run that took them queued another run for after the
+// lease, which takes them again, and they are settled.
+func TestARevisionWhoseReadJobWasLostIsTakenAgainAfterTheLeaseAndSettled(t *testing.T) {
+	w := newMirrorWorld(t)
+	w.h.SetBrowserForTest(&cmpBrowser{got: gitview.Compare{MergeBase: hex("9")}})
+	id := w.pull(t, 1, "topic", "main", "open")
+	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
+	before := countKind(w.jobs.kinds(), git.KindPullSettle)
+	if got := w.claimReads(t); got != 1 {
+		t.Fatalf("the first run queued %d reads", got)
+	}
+	// The read job it queued is lost: nothing runs it. The run itself queued the next one for after the lease.
+	if got := countKind(w.jobs.kinds(), git.KindPullSettle); got != before+1 {
+		t.Fatalf("the run that took the revision queued %d runs for later, want 1", got-before)
+	}
+	if got := w.claimReads(t); got != 0 {
+		t.Errorf("the revision was taken again before the lease was over: %d reads", got)
+	}
+	w.clk.Advance(10 * time.Minute)
+	w.settle(t)
+	if len(w.pending(t, id)) != 0 {
+		t.Errorf("the revision was not settled after its job was lost: pending %v", w.pending(t, id))
+	}
+	w.wants(t, "after the lost job", 1, hex("3"), hex("2"), hex("9"), 2)
+}
+
+// A read job that was thought lost but is only slow writes after another run took its revisions: it releases and settles nothing, since the
+// revisions are claimed by the other run, which does the work.
+func TestAReadJobThatLostItsClaimReleasesAndSettlesNothing(t *testing.T) {
+	w := newMirrorWorld(t)
+	fb := &cmpBrowser{err: gitview.ErrBusy}
+	w.h.SetBrowserForTest(fb)
+	id := w.pull(t, 1, "topic", "main", "open")
+	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
+	w.claimReads(t)
+	slow := w.jobs.payloads(t, git.KindPullRead)[0]
+	w.clk.Advance(10 * time.Minute)
+	w.claimReads(t)
+	second := w.jobs.payloads(t, git.KindPullRead)[1]
+	claimed := w.revisions(t, id)[1].SettleClaimedAt
+	if claimed == nil {
+		t.Fatal("the second run did not take the revision")
+	}
+	// The slow job ends, its read put off by a busy role: it must not free the revision the second run holds.
+	write, err := w.h.ReadPulls(t.Context(), w.scope.Organization().ID(), slow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.do(t, write)
+	if rev := w.revisions(t, id)[1]; rev.SettleClaimedAt == nil || !rev.SettleClaimedAt.Equal(*claimed) || rev.SettleDeferrals != 0 || rev.SettleAfter != nil {
+		t.Errorf("the revision the second run holds was touched by the job that lost it: %+v", rev)
+	}
+	// Nor does it settle it, when its read worked.
+	fb.err, fb.got = nil, gitview.Compare{MergeBase: hex("9")}
+	write, err = w.h.ReadPulls(t.Context(), w.scope.Organization().ID(), slow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.do(t, write)
+	if len(w.pending(t, id)) != 1 || w.entriesOf(git.KindPullRevised) != 0 {
+		t.Errorf("a job that lost its claim settled the revision: pending %v, %d settled", w.pending(t, id), w.entriesOf(git.KindPullRevised))
+	}
+	write, err = w.h.ReadPulls(t.Context(), w.scope.Organization().ID(), second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.do(t, write)
+	if len(w.pending(t, id)) != 0 || w.entriesOf(git.KindPullRevised) != 1 {
+		t.Errorf("the job that holds the claim did not settle it: pending %v, %d settled", w.pending(t, id), w.entriesOf(git.KindPullRevised))
+	}
+}
