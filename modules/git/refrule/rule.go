@@ -1,6 +1,8 @@
 package refrule
 
 import (
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -43,25 +45,25 @@ type Rule struct {
 	prepared bool
 }
 
+// ErrUnreadable is a stored rule whose pattern is not a pattern: a rule that cannot be read is never taken to cover nothing, since a ref it
+// was meant to hold would be free. What judges, or says what is protected, fails with it instead.
+var ErrUnreadable = errors.New("refrule: a rule's pattern is not a pattern")
+
 // Prepare compiles the pattern of each rule once, so that judging the many refs of a push neither checks nor splits a pattern again.
-// A rule whose pattern is not valid covers nothing, as before.
-func Prepare(rules []Rule) []Rule {
+// It fails, naming the rule, when any pattern does not compile: the rules are then not all there, and nothing is judged by them.
+func Prepare(rules []Rule) ([]Rule, error) {
 	out := make([]Rule, len(rules))
 	for i, r := range rules {
-		if c, err := Compile(r.Pattern); err == nil {
-			r.pat = c
+		if !r.prepared {
+			c, err := Compile(r.Pattern)
+			if err != nil {
+				return nil, fmt.Errorf("%w: rule %s: %w", ErrUnreadable, r.ID, err)
+			}
+			r.pat, r.prepared = c, true
 		}
-		r.prepared = true
 		out[i] = r
 	}
-	return out
-}
-
-func (r Rule) covers(ref string) bool {
-	if r.prepared {
-		return r.pat.Matches(ref)
-	}
-	return Match(r.Pattern, ref)
+	return out, nil
 }
 
 // Actor is who pushes: the id the credential acts as, and no other. A person's token acts as the person, a service account's as the
@@ -105,6 +107,8 @@ type Use struct {
 // Verdict is what the rules say of one change.
 type Verdict struct {
 	Ref string
+	// Err is set when a rule could not be read (ErrUnreadable): nothing else of the verdict is then to be taken.
+	Err error
 	// Refused are the rules that forbid the change and were not bypassed, each with what it forbade.
 	Refused []Use
 	// Bypassed are the rules that forbid the change and were bypassed; each is recorded.
@@ -118,22 +122,31 @@ type Verdict struct {
 // Allowed says nothing refuses the change before the objects are looked at.
 func (v Verdict) Allowed() bool { return len(v.Refused) == 0 }
 
-// Covering are the rules that cover the ref, in the order given.
-func Covering(rules []Rule, ref string) []Rule {
+// Covering are the rules that cover the ref, in the order given. A rule whose pattern is not a pattern is an error, not a rule that
+// covers nothing.
+func Covering(rules []Rule, ref string) ([]Rule, error) {
+	rules, err := Prepare(rules)
+	if err != nil {
+		return nil, err
+	}
 	var out []Rule
 	for _, r := range rules {
-		if r.covers(ref) {
+		if r.pat.Matches(ref) {
 			out = append(out, r)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // Judge holds one change to every rule that covers its ref. A ref is held to the strictest of them: each rule that forbids what the
 // change does refuses it, unless the actor is in that rule's bypass.
 func Judge(rules []Rule, who Actor, ch Change) Verdict {
 	v := Verdict{Ref: ch.Ref}
-	covering := Covering(rules, ch.Ref)
+	covering, err := Covering(rules, ch.Ref)
+	if err != nil {
+		v.Err = err
+		return v
+	}
 	if len(covering) == 0 {
 		v.addDefault(ch)
 	}
@@ -200,11 +213,15 @@ func forbidden(r Rule, who Actor, ch Change) []string {
 
 // Protected says whether any rule covers the ref and forbids a direct push, a deletion or a forced update of it: the answer other
 // modules ask to decide, for instance, which refs may be given secrets.
-func Protected(rules []Rule, ref string) bool {
-	for _, r := range Covering(rules, ref) {
+func Protected(rules []Rule, ref string) (bool, error) {
+	covering, err := Covering(rules, ref)
+	if err != nil {
+		return false, err
+	}
+	for _, r := range covering {
 		if !r.AllowDelete || !r.AllowForce || !r.AllowDirect {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }

@@ -291,12 +291,25 @@ func (h *Hosting) EffectiveRefRules(ctx context.Context, u *work.Unit, repo uuid
 	view := RefRuleView{Ref: ref, Rules: []RefRule{}}
 	judged := make([]refrule.Rule, 0, len(all))
 	for _, r := range all {
-		if refrule.Match(r.Pattern, ref) {
-			view.Rules = append(view.Rules, r)
-		}
 		judged = append(judged, r.judged())
 	}
-	view.Protected = refrule.Protected(judged, ref)
+	judged, err = refrule.Prepare(judged) // a rule that is not readable is an error here, never a rule that covers nothing
+	if err != nil {
+		return RefRuleView{}, err
+	}
+	for i, r := range all {
+		var covered []refrule.Rule
+		covered, err = refrule.Covering(judged[i:i+1], ref)
+		if err != nil {
+			return RefRuleView{}, err
+		}
+		if len(covered) == 1 {
+			view.Rules = append(view.Rules, r)
+		}
+	}
+	if view.Protected, err = refrule.Protected(judged, ref); err != nil {
+		return RefRuleView{}, err
+	}
 	return view, nil
 }
 

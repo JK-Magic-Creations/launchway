@@ -155,7 +155,7 @@ func TestAForcedUpdateOfARefWithABypassIsRecordedAndNeedsNoFastForward(t *testin
 func TestAnAnswerOfProtectedIsGivenForTheFullRefName(t *testing.T) {
 	rules := []refrule.Rule{with("refs/heads/main", func(r *refrule.Rule) { r.AllowDirect = false }), with("refs/tags/v*", func(r *refrule.Rule) { r.AllowCreate = false })}
 	for ref, want := range map[string]bool{"refs/heads/main": true, "refs/heads/feature": false, "refs/tags/v1": false, "refs/tags/main": false} {
-		if got := refrule.Protected(rules, ref); got != want {
+		if got, err := refrule.Protected(rules, ref); err != nil || got != want {
 			t.Errorf("%s protected: %v, want %v", ref, got, want)
 		}
 	}

@@ -26,13 +26,19 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 	for _, r := range all {
 		rules = append(rules, r.judged())
 	}
-	rules = refrule.Prepare(rules)
+	rules, err = refrule.Prepare(rules)
+	if err != nil {
+		return api.RefPlan{}, err // a rule that is not readable refuses the push, as rules that cannot be read do: it is never one that covers nothing
+	}
 	who := refrule.Actor{ID: u.Actor().Ref}
 	var plan api.RefPlan
 	var lines []string
 	var first *refusedRef
 	for _, c := range changes {
 		v := refrule.Judge(rules, who, refrule.Change{Ref: c.Ref, Deleted: isZeroObject(c.New), Created: !isZeroObject(c.New) && isZeroObject(c.Old)})
+		if v.Err != nil {
+			return api.RefPlan{}, v.Err
+		}
 		plan.DenyNonFastForward = plan.DenyNonFastForward || v.NeedsFastForward
 		for _, use := range v.Bypassed {
 			if plan.Bypassed == nil {
@@ -53,6 +59,9 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 	}
 	return plan, nil
 }
+
+// MaxRulesNamed is the most rules one line of a refusal names; the rest are counted.
+const MaxRulesNamed = 3
 
 // MaxRefusalLines is the most refs a refusal names; the rest are counted.
 const MaxRefusalLines = 50
@@ -83,7 +92,12 @@ func refusedWords(kind string) string {
 
 func refusalLine(ref string, uses []refrule.Use) string {
 	parts := make([]string, 0, len(uses))
-	for _, use := range uses {
+	more := 0
+	for i, use := range uses {
+		if i >= MaxRulesNamed {
+			more = len(uses) - MaxRulesNamed
+			break
+		}
 		if use.Scope == refrule.ScopeDefault {
 			parts = append(parts, fmt.Sprintf("%s (no rule covers this tag, and a tag is not moved or removed unless a rule says it may be)", refusedWords(use.Kind)))
 			continue
@@ -93,6 +107,9 @@ func refusalLine(ref string, uses []refrule.Use) string {
 			place = "the Organization"
 		}
 		parts = append(parts, fmt.Sprintf("%s (the rule %q of %s)", refusedWords(use.Kind), use.Pattern, place))
+	}
+	if more > 0 {
+		parts = append(parts, fmt.Sprintf("and %d more rules", more))
 	}
 	return fmt.Sprintf("  %s: %s", sanitize(ref), strings.Join(parts, "; "))
 }

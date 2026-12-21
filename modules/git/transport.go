@@ -18,6 +18,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/refrule"
 )
 
 // decideTransport resolves the name in the door's read-only unit. A refusal to read and a missing repository both return no id
@@ -233,6 +234,9 @@ func (h *Hosting) lookupRepository(ctx context.Context, u *work.Unit, id uuid.UU
 		return module.Found{}, false, err
 	}
 	for _, r := range rules {
+		if _, err = refrule.Compile(r.Pattern); err != nil { // a rule that is not readable fails the lookup: it never reports a ref as not protected
+			return module.Found{}, false, fmt.Errorf("%w: rule %s", refrule.ErrUnreadable, r.ID)
+		}
 		if !r.AllowDelete || !r.AllowForce || !r.AllowDirect {
 			found.ProtectedRefs = append(found.ProtectedRefs, r.Pattern)
 		}

@@ -370,3 +370,46 @@ func TestARefusalNamesFiftyRefsAndCountsTheRest(t *testing.T) {
 		t.Errorf("a refusal of seventy refs names %d, and says %q", n, m)
 	}
 }
+
+// A stored rule whose pattern is not a pattern (a row that passes the database's weaker check, or one the validator learned to refuse
+// later) is never one that covers nothing: a push to the repository is refused as rules that cannot be read are, and what says which
+// rules cover a ref, and the lookup that names the protected patterns, fail rather than say a ref is not protected.
+func TestARuleWhoseStoredPatternIsNotAPatternFailsClosedEverywhere(t *testing.T) {
+	w := newJudgeWorld(t)
+	w.do(t, uuid.New(), false, func(ctx context.Context, u *work.Unit) error {
+		id := uuid.New()
+		if err := u.Record(ctx, entry.Entry{Kind: git.KindRefRuleCreated, Target: entry.Ref{Kind: git.TargetRefRule, ID: id}, Facts: map[string]any{"pattern": "refs/heads/**/**/x",
+			"scope": "repository", "repository": w.repo, "allow_delete": false, "allow_force": false, "allow_direct": false, "allow_create": true, "creators": int64(0), "bypassers": int64(0), "default": false}}); err != nil {
+			return err
+		}
+		_, err := u.Tx().Exec(ctx, `INSERT INTO git.ref_rules (org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by)
+			VALUES ($1, $2, $3, 'refs/heads/**/**/x', false, false, false, true, '{}', '{}', '', false, now(), $4)`, u.Organization(), id, w.repo, uuid.New())
+		return err
+	})
+	_, err := w.judge(t, uuid.New(), update("refs/heads/dev"))
+	if err == nil || errors.As(err, new(*api.RefusedPush)) || !errors.Is(err, refrule.ErrUnreadable) {
+		t.Errorf("a push judged by a rule that is not readable: %v, want the unreadable-rules failure and no refusal in words", err)
+	}
+	w.do(t, uuid.New(), true, func(ctx context.Context, u *work.Unit) error {
+		if _, err := w.h.EffectiveRefRules(ctx, u, w.repo, "refs/heads/dev"); !errors.Is(err, refrule.ErrUnreadable) {
+			t.Errorf("what protects a ref, with an unreadable rule: %v", err)
+		}
+		if _, _, err := w.h.LookupRepo(ctx, u, w.repo); !errors.Is(err, refrule.ErrUnreadable) {
+			t.Errorf("the lookup with an unreadable rule: %v", err)
+		}
+		return nil
+	})
+}
+
+// One refusal line names the first three rules that forbid what a ref was asked of, and counts the others.
+func TestARefusalLineNamesThreeRulesAndCountsTheRest(t *testing.T) {
+	w := newJudgeWorld(t)
+	for _, p := range []string{"refs/heads/a/**", "refs/heads/a/b/**", "refs/heads/a/b/c", "refs/heads/*/b/c", "refs/heads/a/*/c"} {
+		w.rule(t, false, git.RefRuleSettings{Pattern: p, AllowDelete: false, AllowForce: true, AllowDirect: true, AllowCreate: true})
+	}
+	_, err := w.judge(t, uuid.New(), del("refs/heads/a/b/c"))
+	m := refused(t, err)
+	if strings.Count(m, "it may not be deleted") != 3 || !strings.Contains(m, "and 2 more rules") {
+		t.Errorf("a ref held by five rules: %q", m)
+	}
+}
