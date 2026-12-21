@@ -25,6 +25,8 @@ type Blobs struct {
 type BlobUnits interface {
 	ReadIn(ctx context.Context, u *work.Unit, id uuid.UUID) (blob.Read, error)
 	UnlinkIn(ctx context.Context, u *work.Unit, id uuid.UUID, h blob.Holder) error
+	StartUploadIn(ctx context.Context, u *work.Unit, kind string, h blob.Holder) (blob.UploadStart, error)
+	UploadIn(ctx context.Context, u *work.Unit, id uuid.UUID) (blob.Upload, error)
 }
 
 // WrittenUnits is the part of the objects Stations write that a module's Blobs uses: *stations.ObjectUnits is one.
@@ -70,4 +72,16 @@ func (b *Blobs) Release(ctx context.Context, u *work.Unit, id, holder uuid.UUID)
 		return fmt.Errorf("%w: %w", tenancy.ErrSuspended, err)
 	}
 	return err
+}
+
+// StartUpload decides, in the unit, to start an upload of a kind of the module's own, held by a record of the module (holder is its id),
+// that a client sends in parts over many requests (blob.Upload). The object is made by Create after the unit.
+func (b *Blobs) StartUpload(ctx context.Context, u *work.Unit, kind string, holder uuid.UUID) (blob.UploadStart, error) {
+	return b.units.StartUploadIn(ctx, u, kind, blob.Holder{Name: u.Module(), ID: holder})
+}
+
+// Upload decides, in the unit, to go on with an upload of the module's own: how far it has come, and the forms that stream into it after
+// the unit has ended. Another Organization's object and another module's are blob.ErrNotFound.
+func (b *Blobs) Upload(ctx context.Context, u *work.Unit, id uuid.UUID) (blob.Upload, error) {
+	return b.units.UploadIn(ctx, u, id)
 }

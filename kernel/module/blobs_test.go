@@ -19,13 +19,14 @@ import (
 
 // kernelParts stands for the parts of the kernel a module's way to blobs is made of, and keeps what it was asked.
 type kernelParts struct {
-	read       uuid.UUID
-	unlinkedID uuid.UUID
-	holder     blob.Holder
-	written    uuid.UUID
-	fence      int64
-	kept       int64
-	module     string
+	read        uuid.UUID
+	unlinkedID  uuid.UUID
+	holder      blob.Holder
+	written     uuid.UUID
+	fence       int64
+	kept        int64
+	module      string
+	startedKind string
 	// readErr and unlinkErr are what the stand-in answers instead of success.
 	readErr, unlinkErr error
 }
@@ -41,6 +42,16 @@ func (k *kernelParts) ReadIn(_ context.Context, u *work.Unit, id uuid.UUID) (blo
 func (k *kernelParts) UnlinkIn(_ context.Context, _ *work.Unit, id uuid.UUID, h blob.Holder) error {
 	k.unlinkedID, k.holder = id, h
 	return k.unlinkErr
+}
+
+func (k *kernelParts) StartUploadIn(_ context.Context, u *work.Unit, kind string, h blob.Holder) (blob.UploadStart, error) {
+	k.module, k.holder, k.startedKind = u.Module(), h, kind
+	return blob.UploadStart{}, k.readErr
+}
+
+func (k *kernelParts) UploadIn(_ context.Context, _ *work.Unit, id uuid.UUID) (blob.Upload, error) {
+	k.read = id
+	return blob.Upload{State: blob.Growing{Size: 9}}, k.readErr
 }
 
 func (k *kernelParts) WrittenIn(_ context.Context, _ *work.Unit, item uuid.UUID, fence int64) ([]stations.WrittenObject, error) {
@@ -123,4 +134,19 @@ func blobsRun(t *testing.T) (*kernelParts, func(fn func(ctx context.Context, u *
 			t.Fatal(err)
 		}
 	}
+}
+
+// A module starts and goes on with an upload as its own record: the holder is the unit's module and the record the module gave.
+func TestAModuleStartsAndContinuesAnUploadAsItsOwnRecord(t *testing.T) {
+	parts, run := blobsRun(t)
+	object, record := uuid.New(), uuid.New()
+	run(func(ctx context.Context, u *work.Unit, blobs *module.Blobs) error {
+		if _, err := blobs.StartUpload(ctx, u, "notes-layer", record); err != nil || parts.holder != (blob.Holder{Name: "notes", ID: record}) || parts.startedKind != "notes-layer" {
+			t.Errorf("start: %v, holder %+v kind %q", err, parts.holder, parts.startedKind)
+		}
+		if up, err := blobs.Upload(ctx, u, object); err != nil || up.State.Size != 9 || parts.read != object {
+			t.Errorf("continue: %+v %v", up, err)
+		}
+		return nil
+	})
 }
