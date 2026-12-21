@@ -14,7 +14,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/inventory"
@@ -51,7 +50,7 @@ func start(t *testing.T) (*module.Set, *module.Started, *projects.Service, *reco
 	}
 	deps := moduletest.Deps()
 	deps.Projects = svc.Units()
-	if deps.Graph, err = set.NewGraph(graph.Settings{}); err != nil {
+	if deps.Graph, err = moduletest.GraphFor(set); err != nil {
 		t.Fatal(err)
 	}
 	started, err := set.Start(t.Context(), deps)

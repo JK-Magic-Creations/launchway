@@ -10,6 +10,31 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 )
 
+// The declaration types a manifest names its kinds of the software graph with: a module reaches them here, never in the graph's own
+// package. They are the graph's types, not copies of them, so a manifest is checked and stored as the graph holds it.
+type (
+	// GraphDecl is what a module declares of the software graph: its kinds of node and of edge.
+	GraphDecl = graph.Decl
+	// GraphNodeKind is a kind of node: its name (the module's name, a dot and a word), what it is and its properties.
+	GraphNodeKind = graph.NodeKind
+	// GraphEdgeKind is a kind of directed edge: the kinds it may join, and its properties.
+	GraphEdgeKind = graph.EdgeKind
+	// GraphProp is a property of a kind.
+	GraphProp = graph.Prop
+	// GraphPropType is the type of a property.
+	GraphPropType = graph.PropType
+)
+
+// The types of a property of a kind of the graph, and the end of an edge that stands for every kind of resource.
+const (
+	GraphString GraphPropType = graph.PropString
+	GraphInt    GraphPropType = graph.PropInt
+	GraphBool   GraphPropType = graph.PropBool
+	GraphTime   GraphPropType = graph.PropTime
+	// GraphAnyResource as an end of an edge kind stands for every kind of resource of the module and the modules it needs.
+	GraphAnyResource = graph.AnyResource
+)
+
 // Graph is the module's door to the software graph: in its unit of work it upserts and retires nodes and edges of the kinds it
 // declared (Manifest.Graph), and reads those and the kinds of the modules it needs, walled to the unit's Organization. It is nil when the
 // server gave no graph.

@@ -6,7 +6,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -59,9 +58,9 @@ type Manifest struct {
 	Resources []projects.KindDecl
 	// Graph are the kinds of node and of edge the module owns in the software graph (Kit.Graph): each named with the module's name and
 	// a dot. Every kind of resource the module declares is also a kind of node of the same name. An edge kind may join the module's
-	// kinds and those of the modules it needs, and a kernel part's; graph.AnyResource as an end stands for every kind of resource of
+	// kinds and those of the modules it needs, and a kernel part's; GraphAnyResource as an end stands for every kind of resource of
 	// the module and its needs. The module writes and retires only these kinds, in its unit of work.
-	Graph graph.Decl
+	Graph GraphDecl
 	// GraphReads are the shared kinds of the kernel's parts the module reads besides its own and its needs' ("projects.project" and
 	// "projects.holds": which Project holds one of its resources, and the Project's name and path). A name that no kernel part shares
 	// stops the server at start. A module sees a shared kind's shared properties only, and a shared edge only when the node at its

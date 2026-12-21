@@ -10,7 +10,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/inventory/inventorydb"
@@ -52,7 +51,7 @@ func (Module) Manifest() module.Manifest {
 			Explain: "A component a person adds by hand to a Project: a service or a database the Project depends on that no module hosts."}},
 		// A kind of resource is also a kind of node of the software graph, with the same name: the register of Projects names a
 		// resource by what its module wrote there.
-		Graph: graph.Decl{Nodes: []graph.NodeKind{{Name: projects.FullKind(Name, ComponentKind),
+		Graph: module.GraphDecl{Nodes: []module.GraphNodeKind{{Name: projects.FullKind(Name, ComponentKind),
 			Explain: "A component a person adds by hand to a Project: a service or a database the Project depends on that no module hosts."}}},
 		Settings: []module.Setting{
 			limit(SettingMaxProducts, "How many Products an Organization may hold, archived ones included.", "1000", 100000),

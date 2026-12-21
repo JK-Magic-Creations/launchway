@@ -53,6 +53,10 @@ func Try(ctx context.Context, mods ...module.Module) (Started, error) {
 	return Started{Started: started, Set: set, Jobs: reg}, nil
 }
 
+// GraphFor makes the software graph of the kinds the set of modules declares, as the server composes it, for a test that starts a
+// module itself (a test of a module reaches the kernel's types through the helpers, not the graph's own package).
+func GraphFor(set *module.Set) (*graph.Graph, error) { return set.NewGraph(graph.Settings{}) }
+
 // Deps is what the server hands the modules it starts, for a test: a registry of kinds of job of its own, a fake clock that
 // stands at a fixed time, and a logger that writes nowhere.
 func Deps() module.Deps {
