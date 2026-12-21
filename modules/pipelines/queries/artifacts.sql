@@ -68,3 +68,11 @@ SELECT id, event_id FROM pipelines.push_skips WHERE org_id = @org_id AND pipelin
 -- name: DeletePushSkipsByID :execrows
 -- Removes pushes a purged pipeline skipped.
 DELETE FROM pipelines.push_skips WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: FlightsWithAttempts :many
+-- The Flights among some that still have an attempt, lowest number first: a purge never removes one of them, since its attempts and
+-- what they hold would go with it.
+SELECT f.id, f.number FROM pipelines.flights f
+WHERE f.org_id = @org_id AND f.id = ANY(@ids::uuid[])
+  AND EXISTS (SELECT 1 FROM pipelines.step_attempts a WHERE a.org_id = f.org_id AND a.flight_id = f.id)
+ORDER BY f.number;

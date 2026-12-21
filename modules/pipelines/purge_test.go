@@ -679,3 +679,134 @@ func TestAServerWithBytesAndNoQueueDoesNotStartTheModule(t *testing.T) {
 		t.Fatalf("a module started with bytes and no queue: %v", err)
 	}
 }
+
+// lowestRemaining is the Flight a removal works on next, and the log object of its first attempt.
+func (b *bytesWorld) lowestRemaining(t *testing.T, p uuid.UUID) (number int64, log uuid.UUID) {
+	t.Helper()
+	if err := b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) error {
+		q := pipelinesdb.New(u.Tx())
+		f, err := q.LowestFlightFrom(ctx, pipelinesdb.LowestFlightFromParams{OrgID: u.Organization(), PipelineID: p})
+		if err != nil {
+			return err
+		}
+		number = f.Number
+		page, err := q.AttemptsOfFlightAfter(ctx, pipelinesdb.AttemptsOfFlightAfterParams{OrgID: u.Organization(), FlightID: f.ID, PageSize: 1})
+		if err == nil && len(page) == 1 && page[0].LogObjectID != nil {
+			log = *page[0].LogObjectID
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return number, log
+}
+
+// A job from the first payload of a removal (a person purged again) goes past a Flight that another job stopped in the middle of; the
+// continuation of that other job, with its place in that Flight, then meets the next Flight. Its place is not the next Flight's: it starts the
+// Flight from its first attempt, and no object of any Flight is left unreleased or released twice.
+func TestAStaleContinuationNeverSkipsTheAttemptsOfAnotherFlight(t *testing.T) {
+	b, _, _, p := purgedWorld(t, "purgestale")
+	b.records.SetReleaseBatch(50)
+	objects := b.fill(t, p, 2, 40, 1, 0).objects
+	b.store.released = nil
+	if err := b.purge(t, p, "purgestale"); err != nil {
+		t.Fatal(err)
+	}
+	first := b.queued.jobs[0]
+	b.queued.jobs = nil
+	if err := b.runJob(t, first.payload); err != nil { // one page of the first chain: it stops inside a Flight of the fill
+		t.Fatal(err)
+	}
+	continuation := b.queued.jobs[len(b.queued.jobs)-1]
+	b.queued.jobs = nil
+	stoppedIn := b.cursorOf2(t, continuation.payload)
+	if stoppedIn == 0 {
+		t.Fatal("the page did not stop inside a Flight")
+	}
+	// The other chain, from the first payload, goes past the Flight.
+	for {
+		number, _ := b.lowestRemaining(t, p.ID)
+		if number > stoppedIn {
+			break
+		}
+		if err := b.runJob(t, first.payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, firstLog := b.lowestRemaining(t, p.ID)
+	before := len(b.store.released)
+	if err := b.runJob(t, continuation.payload); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(b.store.released[before:], firstLog) {
+		t.Error("the stale continuation skipped the first attempt of the next Flight: it kept its place from another Flight")
+	}
+	for b.pipelineRows(t, p.ID) != 0 {
+		if err := b.runJob(t, first.payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := map[uuid.UUID]int{}
+	for _, id := range b.store.released {
+		seen[id]++
+	}
+	for _, id := range objects {
+		if seen[id] != 1 {
+			t.Fatalf("object %v was let go of %d times", id, seen[id])
+		}
+	}
+}
+
+// cursorOf2 is the number of the Flight the place of a payload belongs to (zero when it has none).
+func (b *bytesWorld) cursorOf2(t *testing.T, payload []byte) (n int64) {
+	t.Helper()
+	var c struct {
+		FromNumber int64  `json:"from_number"`
+		AfterStep  string `json:"after_step"`
+	}
+	if err := json.Unmarshal(payload, &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.AfterStep == "" {
+		return 0
+	}
+	return c.FromNumber
+}
+
+// A Flight is never removed while an attempt of it is left, whatever the place in the payload says: a place that is past every attempt
+// of the Flight (a wrong one) finds none to take, and the Flight, its attempts and what they hold stay for a later page to let go of.
+func TestAFlightWithAttemptsLeftIsNeverRemovedWhateverThePlaceSays(t *testing.T) {
+	b, _, _, p := purgedWorld(t, "purgeguard")
+	b.records.SetReleaseBatch(50)
+	objects := b.fill(t, p, 2, 10, 1, 0).objects
+	b.store.released = nil
+	if err := b.purge(t, p, "purgeguard"); err != nil {
+		t.Fatal(err)
+	}
+	first := b.queued.jobs[0]
+	b.queued.jobs = nil
+	wrong, err := json.Marshal(map[string]any{"pipeline": p.ID, "name": "purgeguard", "from_number": 1000, "after_step": "step-99999", "after_attempt": 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = b.runJob(t, wrong); err != nil {
+		t.Fatal(err)
+	}
+	if left := b.rowsOf(t, p.ID); left < 20 {
+		t.Fatalf("a Flight was removed with its attempts: %d rows left", left)
+	}
+	for b.pipelineRows(t, p.ID) != 0 {
+		if err = b.runJob(t, first.payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := map[uuid.UUID]int{}
+	for _, id := range b.store.released {
+		seen[id]++
+	}
+	for _, id := range objects {
+		if seen[id] != 1 {
+			t.Fatalf("object %v was let go of %d times", id, seen[id])
+		}
+	}
+}

@@ -227,6 +227,45 @@ func (q *Queries) FlightBytes(ctx context.Context, arg FlightBytesParams) (Fligh
 	return i, err
 }
 
+const flightsWithAttempts = `-- name: FlightsWithAttempts :many
+SELECT f.id, f.number FROM pipelines.flights f
+WHERE f.org_id = $1 AND f.id = ANY($2::uuid[])
+  AND EXISTS (SELECT 1 FROM pipelines.step_attempts a WHERE a.org_id = f.org_id AND a.flight_id = f.id)
+ORDER BY f.number
+`
+
+type FlightsWithAttemptsParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+type FlightsWithAttemptsRow struct {
+	ID     uuid.UUID
+	Number int64
+}
+
+// The Flights among some that still have an attempt, lowest number first: a purge never removes one of them, since its attempts and
+// what they hold would go with it.
+func (q *Queries) FlightsWithAttempts(ctx context.Context, arg FlightsWithAttemptsParams) ([]FlightsWithAttemptsRow, error) {
+	rows, err := q.db.Query(ctx, flightsWithAttempts, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FlightsWithAttemptsRow{}
+	for rows.Next() {
+		var i FlightsWithAttemptsRow
+		if err := rows.Scan(&i.ID, &i.Number); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getFlightArtifact = `-- name: GetFlightArtifact :one
 SELECT org_id, id, flight_id, attempt_id, step, attempt, name, object_id, files, bytes, manifest, created_at FROM pipelines.artifacts WHERE org_id = $1 AND flight_id = $2 AND id = $3
 `

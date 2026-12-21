@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -156,6 +157,10 @@ func (r *Records) purgePageOf(ctx context.Context, u *work.Unit, q *pipelinesdb.
 		if ferr != nil {
 			return false, rows, released, ferr
 		}
+		// The place in the Flight belongs to the Flight it was made in: a job that comes from another chain's payload may find another one.
+		if flight.Number != job.FromNumber {
+			job.AfterStep, job.AfterAttempt = "", 0
+		}
 		budget--
 		taken, spent, n, finished, rerr := r.purgeAttempts(ctx, u, q, job, flight.ID, budget, budget == start-1)
 		released += n
@@ -165,13 +170,14 @@ func (r *Records) purgePageOf(ctx context.Context, u *work.Unit, q *pipelinesdb.
 			return false, rows, released, rerr
 		}
 		if !finished {
+			job.FromNumber = flight.Number
 			break
 		}
 		emptied = append(emptied, flight.ID)
 		job.FromNumber, job.AfterStep, job.AfterAttempt = flight.Number+1, "", 0
 	}
 	if len(emptied) > 0 {
-		n, derr := q.DeleteFlightsByID(ctx, pipelinesdb.DeleteFlightsByIDParams{OrgID: org, Ids: emptied})
+		n, derr := r.deleteEmptied(ctx, q, job, org, emptied)
 		if derr != nil {
 			return false, rows, released, derr
 		}
@@ -180,8 +186,38 @@ func (r *Records) purgePageOf(ctx context.Context, u *work.Unit, q *pipelinesdb.
 	if flightsLeft {
 		return false, rows, released, nil
 	}
+	// No Flight is left to the walk, and the removal of the pipeline takes whatever Flight is left with it: look from the start once more, so a
+	// Flight the walk went past (a wrong place) is not removed with objects that were never let go of.
+	if _, ferr := q.LowestFlightFrom(ctx, pipelinesdb.LowestFlightFromParams{OrgID: org, PipelineID: job.Pipeline}); ferr == nil {
+		job.FromNumber, job.AfterStep, job.AfterAttempt = 0, "", 0
+		return false, rows, released, nil
+	} else if !tenancy.IsNoRows(ferr) {
+		return false, rows, released, ferr
+	}
 	end, n, perr := r.purgeSkips(ctx, u, q, job, budget)
 	return end, rows + n, released, perr
+}
+
+// deleteEmptied removes Flights the page found empty, and never one that still has an attempt, whatever the place in the job says: the
+// removal of a Flight takes its attempts and their artifacts with it, and an object they hold would then never be let go of. A Flight that
+// still has one is left, and the walk goes back to it (the lowest of them) from its first attempt, so the next page lets its objects go.
+func (*Records) deleteEmptied(ctx context.Context, q *pipelinesdb.Queries, job *purgeJob, org uuid.UUID, emptied []uuid.UUID) (int64, error) {
+	held, err := q.FlightsWithAttempts(ctx, pipelinesdb.FlightsWithAttemptsParams{OrgID: org, Ids: emptied})
+	if err != nil {
+		return 0, err
+	}
+	if len(held) > 0 {
+		skip := make(map[uuid.UUID]bool, len(held))
+		for _, h := range held {
+			skip[h.ID] = true
+		}
+		job.FromNumber, job.AfterStep, job.AfterAttempt = held[0].Number, "", 0
+		emptied = slices.DeleteFunc(slices.Clone(emptied), func(id uuid.UUID) bool { return skip[id] })
+	}
+	if len(emptied) == 0 {
+		return 0, nil
+	}
+	return q.DeleteFlightsByID(ctx, pipelinesdb.DeleteFlightsByIDParams{OrgID: org, Ids: emptied})
 }
 
 // purgeAttempts works on the attempts of one Flight from the place in the job, within the budget: it lets go of the objects of the ones it
