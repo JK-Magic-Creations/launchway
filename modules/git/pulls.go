@@ -372,7 +372,7 @@ func errArchived() error {
 }
 
 func (h *Hosting) openPull(ctx context.Context, call *api.OrgCall, in NewPullBody) (PullBody, error) {
-	u, p := call.Unit, call.Principal
+	u := call.Unit
 	repo, err := h.pullRepository(ctx, call)
 	if err != nil {
 		return PullBody{}, err
@@ -380,32 +380,41 @@ func (h *Hosting) openPull(ctx context.Context, call *api.OrgCall, in NewPullBod
 	if repo.Archived {
 		return PullBody{}, errArchived()
 	}
-	// The branches are read before the lock is taken, so that no lock is held while Git works. If a branch moved while they were read, they are
-	// read once more, still with no lock; the lock is taken only to check the tips again (two cheap reads) and to write the pull request.
-	rd, err := h.readBranches(ctx, call, in)
+	rd, err := h.readStable(ctx, call, in)
 	if err != nil {
 		return PullBody{}, err
-	}
-	moved, err := rd.moved(ctx)
-	if err != nil {
-		return PullBody{}, err
-	}
-	if moved {
-		if rd, err = h.readBranches(ctx, call, in); err != nil {
-			return PullBody{}, err
-		}
 	}
 	// The lock lasts to the end of the unit: a push that moves a branch meanwhile waits for this pull request to exist (and so gives it its
 	// revision), or ran before and left the tips this checks.
-	q, org := gitdb.New(u.Tx()), u.Organization()
 	if err = lockPullRepository(ctx, u, repo.ID); err != nil {
 		return PullBody{}, err
 	}
-	if moved, err = rd.moved(ctx); err != nil {
-		return PullBody{}, err
+	if moved, merr := rd.moved(ctx); merr != nil {
+		return PullBody{}, merr
 	} else if moved {
 		return PullBody{}, errBranchesMoved()
 	}
+	return h.insertPull(ctx, call, repo, rd)
+}
+
+// readStable reads the branches of a new pull request before the lock is taken, so that no lock is held while Git works. If a branch moved
+// while they were read, they are read once more, still with no lock.
+func (h *Hosting) readStable(ctx context.Context, call *api.OrgCall, in NewPullBody) (branchRead, error) {
+	rd, err := h.readBranches(ctx, call, in)
+	if err != nil {
+		return rd, err
+	}
+	moved, err := rd.moved(ctx)
+	if err != nil || !moved {
+		return rd, err
+	}
+	return h.readBranches(ctx, call, in)
+}
+
+// insertPull writes a pull request, its first revision and its entry, for branches read and checked under the lock of the repository.
+func (h *Hosting) insertPull(ctx context.Context, call *api.OrgCall, repo Repository, rd branchRead) (PullBody, error) {
+	u, p := call.Unit, call.Principal
+	q, org := gitdb.New(u.Tx()), u.Organization()
 	n, cmp := rd.n, rd.cmp
 	if num, qerr := q.OpenPullBetween(ctx, gitdb.OpenPullBetweenParams{OrgID: org, RepositoryID: repo.ID, SourceBranch: n.SourceBranch, TargetBranch: n.TargetBranch}); qerr == nil {
 		return PullBody{}, pullProblem(pulls.Refuse("pull request #%d is already open between %s and %s", num, n.SourceBranch, n.TargetBranch))
@@ -668,28 +677,11 @@ func (h *Hosting) closePull(ctx context.Context, call *api.OrgCall, _ api.None) 
 // the facts of that revision (whether it rewrote history, the merge base) are read afterwards, as for a push. A source branch that is gone
 // is refused. Like opening, it reads before it takes the lock of the repository and checks the tips again under it.
 func (h *Hosting) reopenPull(ctx context.Context, call *api.OrgCall, _ api.None) (PullBody, error) {
-	repo, err := h.pullRepository(ctx, call)
-	if err != nil {
-		return PullBody{}, err
-	}
-	if repo.Archived {
-		return PullBody{}, errArchived()
-	}
-	number, err := pullNumber(call)
+	repo, number, seen, err := h.reopenable(ctx, call)
 	if err != nil {
 		return PullBody{}, err
 	}
 	u := call.Unit
-	seen, err := gitdb.New(u.Tx()).GetPullRequest(ctx, gitdb.GetPullRequestParams{OrgID: u.Organization(), RepositoryID: repo.ID, Number: number})
-	if tenancy.IsNoRows(err) {
-		return PullBody{}, pullProblem(pulls.ErrNotFound)
-	}
-	if err != nil {
-		return PullBody{}, err
-	}
-	if _, _, err = pulls.Next(pulls.State(seen.State), seen.IsDraft, pulls.EventReopen); err != nil {
-		return PullBody{}, pullProblem(err)
-	}
 	b, c, _, err := h.target(ctx, call)
 	if err != nil {
 		return PullBody{}, err
@@ -726,6 +718,34 @@ func (h *Hosting) reopenPull(ctx context.Context, call *api.OrgCall, _ api.None)
 	}
 	call.SetETag(pullETag(row))
 	return pullBodyOf(row, text), nil
+}
+
+// reopenable finds the pull request to reopen, and refuses what no lock is needed to refuse: a repository that is archived, a pull request
+// that is not there and one that is not closed.
+func (h *Hosting) reopenable(ctx context.Context, call *api.OrgCall) (Repository, int32, gitdb.GitPullRequest, error) {
+	repo, err := h.pullRepository(ctx, call)
+	if err != nil {
+		return repo, 0, gitdb.GitPullRequest{}, err
+	}
+	if repo.Archived {
+		return repo, 0, gitdb.GitPullRequest{}, errArchived()
+	}
+	number, err := pullNumber(call)
+	if err != nil {
+		return repo, 0, gitdb.GitPullRequest{}, err
+	}
+	u := call.Unit
+	seen, err := gitdb.New(u.Tx()).GetPullRequest(ctx, gitdb.GetPullRequestParams{OrgID: u.Organization(), RepositoryID: repo.ID, Number: number})
+	if tenancy.IsNoRows(err) {
+		return repo, number, seen, pullProblem(pulls.ErrNotFound)
+	}
+	if err != nil {
+		return repo, number, seen, err
+	}
+	if _, _, err = pulls.Next(pulls.State(seen.State), seen.IsDraft, pulls.EventReopen); err != nil {
+		return repo, number, seen, pullProblem(err)
+	}
+	return repo, number, seen, nil
 }
 
 // reopenTips reads the tips of the branches of a pull request that is to be reopened. A branch that is gone is a refusal that names it.

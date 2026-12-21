@@ -267,33 +267,9 @@ func (h *Hosting) writeRead(ctx context.Context, u *work.Unit, repository uuid.U
 		}
 		return int(a.item.Seq) - int(b.item.Seq)
 	})
-	var freed, returned []uuid.UUID
-	failed := false
-	for _, r := range results {
-		id, err := uuid.Parse(r.item.ID)
-		if err != nil {
-			return err
-		}
-		pull, err := uuid.Parse(r.item.PullRequest)
-		if err != nil {
-			return err
-		}
-		switch r.outcome {
-		case outcomeLeft:
-			returned = append(returned, id)
-		case outcomeUnread:
-			failed = true
-			freed = append(freed, id)
-			if err = u.Record(ctx, entry.Entry{Kind: KindPullUnread, Target: pullTarget(pull), Facts: map[string]any{
-				"number": int64(r.item.Number), "seq": int64(r.item.Seq), "attempts": int64(r.item.Attempts),
-			}}); err != nil {
-				return err
-			}
-		default:
-			if err = h.settleRevision(ctx, u, q, r, id, pull); err != nil {
-				return err
-			}
-		}
+	freed, returned, failed, err := writeResults(ctx, u, results)
+	if err != nil {
+		return err
 	}
 	if len(freed) > 0 {
 		if err := q.ReleasePullRevisions(ctx, gitdb.ReleasePullRevisionsParams{OrgID: org, Ids: freed}); err != nil {
@@ -319,8 +295,43 @@ func (h *Hosting) writeRead(ctx context.Context, u *work.Unit, repository uuid.U
 	return h.enqueueSettle(ctx, u, repository, wait)
 }
 
+// writeResults settles what was read, one revision at a time, and says which revisions are to be freed (could not be read) and which are to
+// be given back (not reached), and whether any could not be read.
+func writeResults(ctx context.Context, u *work.Unit, results []readResult) ([]uuid.UUID, []uuid.UUID, bool, error) {
+	q := gitdb.New(u.Tx())
+	var freed, returned []uuid.UUID
+	failed := false
+	for _, r := range results {
+		id, err := uuid.Parse(r.item.ID)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		pull, err := uuid.Parse(r.item.PullRequest)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		switch r.outcome {
+		case outcomeLeft:
+			returned = append(returned, id)
+		case outcomeUnread:
+			failed = true
+			freed = append(freed, id)
+			if err = u.Record(ctx, entry.Entry{Kind: KindPullUnread, Target: pullTarget(pull), Facts: map[string]any{
+				"number": int64(r.item.Number), "seq": int64(r.item.Seq), "attempts": int64(r.item.Attempts),
+			}}); err != nil {
+				return nil, nil, false, err
+			}
+		default:
+			if err = settleRevision(ctx, u, q, r, id, pull); err != nil {
+				return nil, nil, false, err
+			}
+		}
+	}
+	return freed, returned, failed, nil
+}
+
 // settleRevision writes the facts read of one revision, unless another run settled it first.
-func (h *Hosting) settleRevision(ctx context.Context, u *work.Unit, q *gitdb.Queries, r readResult, id, pull uuid.UUID) error {
+func settleRevision(ctx context.Context, u *work.Unit, q *gitdb.Queries, r readResult, id, pull uuid.UUID) error {
 	unknown := r.outcome == outcomeUnknown
 	n, err := q.SettlePullRevision(ctx, gitdb.SettlePullRevisionParams{OrgID: u.Organization(), ID: id, IsForced: r.forced, IsUnknown: unknown, Head: r.item.Head, Base: r.item.Base})
 	if err != nil || n == 0 {

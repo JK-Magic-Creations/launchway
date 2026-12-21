@@ -44,7 +44,7 @@ type fakeBrowser struct {
 	// blobErr is what a read of a file answers when it is set, whatever else can be read; absent are the full ref names that a read of a
 	// single commit does not find.
 	blobErr, compareErr error
-	absent  map[string]bool
+	absent              map[string]bool
 	// afterTips, when set, is called after each read of a tip with how many there were, so that a test moves a branch between two reads.
 	afterTips func(n int)
 	tipReads  int

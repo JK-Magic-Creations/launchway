@@ -318,6 +318,12 @@ func (w *writer) supported(t types.Type) bool {
 		}
 		return true
 	}
+	return supportedShape(t)
+}
+
+// supportedShape says whether a value of the type is a basic type, a pointer to a uuid, a time or a string, or a slice of uuids, texts, bytes or
+// integers.
+func supportedShape(t types.Type) bool {
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
 		switch u.Kind() {

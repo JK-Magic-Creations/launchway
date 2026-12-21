@@ -134,9 +134,9 @@ func TestAPushIsRecordedWhileAnOpenReadsGit(t *testing.T) {
 // A branch that keeps moving while a pull request is made is not waited for: the branches are read twice, and the answer is a conflict that
 // says to try again, with no pull request made.
 func TestAnOpenWhoseBranchKeepsMovingIsAskedToTryAgain(t *testing.T) {
-	w, fb := pullWorld(t)
+	_, fb := pullWorld(t)
 	moving := &movingBrowser{fakeBrowser: fb}
-	w = newServerWorldWith(t, git.WithBrowser(git.Module{}, moving))
+	w := newServerWorldWith(t, git.WithBrowser(git.Module{}, moving))
 	expect(t, "create", w.call(t, "POST", "/repositories", `{"name":"payments","default_branch":"trunk"}`, "Idempotency-Key", key()), 201)
 	expect(t, "moving", openPull(t, w, opening), 409, "detail~", "Try again")
 	if n := moving.reads.Load(); n != 2 {

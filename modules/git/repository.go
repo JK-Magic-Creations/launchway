@@ -504,23 +504,23 @@ func (h *Hosting) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version
 // requests it removed, so that the row of the repository never takes thousands of rows with it in one cascade (the erasure of an
 // Organization does the same, for all its repositories).
 func (h *Hosting) erasePulls(ctx context.Context, q *gitdb.Queries, org, repository uuid.UUID) (int64, error) {
-	batch := int64(h.cfg.EraseBatch)
+	batch := h.cfg.EraseBatch
 	for {
-		n, err := q.ErasePullRevisionsOfRepository(ctx, gitdb.ErasePullRevisionsOfRepositoryParams{OrgID: org, RepositoryID: repository, Batch: int32(batch)})
+		n, err := q.ErasePullRevisionsOfRepository(ctx, gitdb.ErasePullRevisionsOfRepositoryParams{OrgID: org, RepositoryID: repository, Batch: batch})
 		if err != nil {
 			return 0, err
 		}
-		if n < batch {
+		if n < int64(batch) {
 			break
 		}
 	}
 	var erased int64
 	for {
-		n, err := q.ErasePullRequestsOfRepository(ctx, gitdb.ErasePullRequestsOfRepositoryParams{OrgID: org, RepositoryID: repository, Batch: int32(batch)})
+		n, err := q.ErasePullRequestsOfRepository(ctx, gitdb.ErasePullRequestsOfRepositoryParams{OrgID: org, RepositoryID: repository, Batch: batch})
 		if err != nil {
 			return 0, err
 		}
-		if erased += n; n < batch {
+		if erased += n; n < int64(batch) {
 			return erased, nil
 		}
 	}

@@ -91,7 +91,7 @@ func TestTheRevisionsOfAPullRequestArePagedAndACursorOfAnotherListIsRefused(t *t
 	}
 	second := p.w.call(t, "GET", "/repositories/payments/pulls/1/revisions?limit=3&cursor="+fmt.Sprint(first.body["next_cursor"]), "")
 	expect(t, "second page", second, 200)
-	if got := items(t, second); len(got) != 1 || second.body["next_cursor"] != nil || object(t, got[0])["pending"] != true {
+	if got := items(t, second); len(got) != 1 || second.body["next_cursor"] != nil || !flag(object(t, got[0])["pending"]) {
 		t.Errorf("the second page: %+v", second)
 	}
 	// A cursor made by another list holds a name where a number is wanted.
@@ -227,7 +227,7 @@ func TestAReopenedPullRequestFollowsTheBranchesThatMovedWhileItWasClosed(t *test
 	p.fb.setTip("topic", hex("a"))
 	expect(t, "reopen with the source moved", p.reopen(t, 1), 200, "revisions", "2", "head", hex("a"), "base", tipTarget)
 	revs := items(t, p.w.call(t, "GET", "/repositories/payments/pulls/1/revisions", ""))
-	if len(revs) != 2 || object(t, revs[1])["pending"] != true || object(t, revs[1])["head"] != hex("a") {
+	if len(revs) != 2 || !flag(object(t, revs[1])["pending"]) || object(t, revs[1])["head"] != hex("a") {
 		t.Errorf("the revision of the reopening: %+v", revs)
 	}
 	p.close(t, 1)

@@ -129,6 +129,12 @@ func (c Config) check() error {
 	if err := checkAddresses(c); err != nil {
 		errs = append(errs, err)
 	}
+	return errors.Join(append(errs, checkBackgroundWork(c))...)
+}
+
+// checkBackgroundWork checks the settings of the work the module does after a request: the read of pull requests and the push mirrors.
+func checkBackgroundWork(c Config) error {
+	var errs []error
 	if c.PullSettleBudget < time.Millisecond || c.PullSettleBudget > time.Minute {
 		errs = append(errs, fmt.Errorf("git: PullSettleBudget is from a millisecond to a minute, not %v", c.PullSettleBudget))
 	}
