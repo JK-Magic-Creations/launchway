@@ -715,10 +715,7 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	if err != nil {
 		return err
 	}
-	ready := withSSHReadiness(&a, append([]api.ReadyCheck{{Name: "stopping", Check: stop.check}, filesReadyCheck(a.neededFiles())}, readyChecks(pool, erase, schema, p)...))
-	if c, ok := gitListenReadyCheck(a.more.git.listen); ok && a.more.git.listen != "" && !a.more.check {
-		ready = append(ready, c)
-	}
+	ready := withGitListenReadiness(a, withSSHReadiness(&a, append([]api.ReadyCheck{{Name: "stopping", Check: stop.check}, filesReadyCheck(a.neededFiles())}, readyChecks(pool, erase, schema, p)...)))
 	authn, authz := w.hooks(p.access)
 	if err = p.authz.Set(authz); err != nil { // the modules ask what the door would answer
 		return err

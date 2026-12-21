@@ -1871,43 +1871,13 @@ func TestChartTheGitRoleReplacesACrashLoopingPodWithoutAHand(t *testing.T) {
 func TestChartTheGitRoleAndTheServerEachHaveABudgetThatSelectsThem(t *testing.T) {
 	seen := 0
 	eachRender(t, func(r chartRender) []string {
-		var out []string
-		budgets := r.of("PodDisruptionBudget")
-		for _, comp := range []string{"server", "git"} {
-			var workload *chartObject
-			for _, o := range r.pods() {
-				if o.component() == comp {
-					workload = &o
+		out := budgetsSelectEachOnce(r)
+		for _, b := range r.of("PodDisruptionBudget") {
+			if budgetPicks(r, b)["git"] {
+				seen++
+				if b.Spec.MinAvailable == nil || *b.Spec.MinAvailable != 1 {
+					out = append(out, b.label()+": the Git role's budget is not minAvailable 1 by default")
 				}
-			}
-			if workload == nil {
-				continue
-			}
-			found := false
-			for _, b := range budgets {
-				if selects(chartObject{Spec: chartSpec{PodSelector: &chartSelector{MatchLabels: b.Spec.Selector.MatchLabels}}}, workload.podLabels) {
-					found = true
-					if comp == "git" {
-						seen++
-						if b.Spec.MinAvailable == nil || *b.Spec.MinAvailable != 1 {
-							out = append(out, b.label()+": the Git role's budget is not minAvailable 1 by default")
-						}
-					}
-				}
-			}
-			if !found {
-				out = append(out, r.name+": the "+comp+" has no PodDisruptionBudget")
-			}
-		}
-		for _, b := range budgets {
-			picks := map[string]bool{}
-			for _, o := range r.pods() {
-				if selects(chartObject{Spec: chartSpec{PodSelector: &chartSelector{MatchLabels: b.Spec.Selector.MatchLabels}}}, o.podLabels) {
-					picks[o.component()] = true
-				}
-			}
-			if picks["server"] && picks["git"] {
-				out = append(out, b.label()+" selects both the server and the Git role")
 			}
 		}
 		return out
@@ -1915,4 +1885,36 @@ func TestChartTheGitRoleAndTheServerEachHaveABudgetThatSelectsThem(t *testing.T)
 	if seen == 0 {
 		t.Fatal("no render has a Git role")
 	}
+}
+
+// budgetPicks are the components whose pods the budget's selector picks.
+func budgetPicks(r chartRender, b chartObject) map[string]bool {
+	picks := map[string]bool{}
+	for _, o := range r.pods() {
+		if selects(chartObject{Spec: chartSpec{PodSelector: &chartSelector{MatchLabels: b.Spec.Selector.MatchLabels}}}, o.podLabels) {
+			picks[o.component()] = true
+		}
+	}
+	return picks
+}
+
+// budgetsSelectEachOnce says which workload has no budget, and which budget picks the pods of both the server and the Git role.
+func budgetsSelectEachOnce(r chartRender) []string {
+	var out []string
+	has := map[string]bool{}
+	for _, b := range r.of("PodDisruptionBudget") {
+		picks := budgetPicks(r, b)
+		if picks["server"] && picks["git"] {
+			out = append(out, b.label()+" selects both the server and the Git role")
+		}
+		for c := range picks {
+			has[c] = true
+		}
+	}
+	for _, o := range r.pods() {
+		if (o.component() == "server" || o.component() == "git") && !has[o.component()] {
+			out = append(out, r.name+": the "+o.component()+" has no PodDisruptionBudget")
+		}
+	}
+	return out
 }

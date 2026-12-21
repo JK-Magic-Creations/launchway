@@ -72,7 +72,20 @@ func (a serveArgs) neededFiles() []neededFile {
 	return files
 }
 
-// check opens the path as the user the program runs as. It reads no content.
+// need is what the use asks of the path: whether it is a directory, and the access (R_OK 4, W_OK 2, X_OK 1) its user must have.
+func (f neededFile) need() (dir bool, access uint32) {
+	switch f.use {
+	case useProgram:
+		return false, 0x4 | 0x1
+	case useTree:
+		return true, 0x4 | 0x1
+	case useRoot:
+		return true, 0x4 | 0x2 | 0x1
+	}
+	return false, 0x4
+}
+
+// check opens the path as the user the program runs as. It reads no content of a file.
 func (f neededFile) check() error {
 	if f.path == "" {
 		return nil
@@ -82,39 +95,31 @@ func (f neededFile) check() error {
 	if err != nil {
 		return f.refused(path, nil, err)
 	}
-	want, access := "a plain file", uint32(0x4) // R_OK
-	switch f.use {
-	case useProgram:
-		access |= 0x1 // X_OK
-	case useTree:
-		want, access = "a directory", access|0x1
-	case useRoot:
-		want, access = "a directory", access|0x1|0x2 // W_OK
-	}
-	if (want == "a directory") != info.IsDir() || (want == "a plain file" && !info.Mode().IsRegular()) {
-		return f.refused(path, info, fmt.Errorf("it is not %s", want))
+	dir, access := f.need()
+	if dir != info.IsDir() || (!dir && !info.Mode().IsRegular()) {
+		return f.refused(path, info, errors.New("it is not what the program uses it as (a directory or a plain file)"))
 	}
 	if err = syscall.Access(path, access); err != nil {
 		return f.refused(path, info, err)
 	}
-	if f.use == useTree || f.use == useRoot {
-		d, oerr := os.Open(path)
-		if oerr != nil {
-			return f.refused(path, info, oerr)
-		}
-		_, rerr := d.Readdirnames(1)
-		if cerr := d.Close(); rerr != nil && !errors.Is(rerr, io.EOF) {
-			return f.refused(path, info, rerr)
-		} else if cerr != nil {
-			return f.refused(path, info, cerr)
-		}
-		return nil
-	}
-	file, err := os.Open(path)
-	if err != nil {
+	if err = openAndClose(path, dir); err != nil {
 		return f.refused(path, info, err)
 	}
-	return file.Close()
+	return nil
+}
+
+// openAndClose opens the path, and for a directory lists one name of it, so the check is of what the program does and not only of the mode.
+func openAndClose(path string, dir bool) error {
+	file, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return err
+	}
+	if dir {
+		if _, err = file.Readdirnames(1); errors.Is(err, io.EOF) {
+			err = nil
+		}
+	}
+	return errors.Join(err, file.Close())
 }
 
 // refused is the sentence for a path that cannot be used: which, by whom, why, and what to change.
@@ -169,4 +174,16 @@ func gitListenReadyCheck(listen string) (api.ReadyCheck, bool) {
 		}
 		return c.Close()
 	}}, true
+}
+
+// withGitListenReadiness adds the check of the Git transport's listener when the transport is on. A run that only checks (-check)
+// starts no listener, so it gets no check.
+func withGitListenReadiness(a serveArgs, ready []api.ReadyCheck) []api.ReadyCheck {
+	if a.more.git.listen == "" || a.more.check {
+		return ready
+	}
+	if c, ok := gitListenReadyCheck(a.more.git.listen); ok {
+		return append(ready, c)
+	}
+	return ready
 }
