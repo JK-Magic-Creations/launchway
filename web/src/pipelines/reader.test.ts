@@ -237,9 +237,9 @@ describe("the pieces of the reader", () => {
   });
 
   it("works out the name of a file that writes none from its path", () => {
-    expect(fallbackName(".launchway/pipeline.yaml", "payments")).toBe("default");
-    expect(fallbackName(".launchway/pipelines/nightly.yaml", "payments")).toBe("nightly");
-    expect(fallbackName("ci/build.yaml", "payments")).toBe("payments");
+    expect(fallbackName(".launchway/pipeline.yaml")).toBe("default");
+    expect(fallbackName(".launchway/pipelines/nightly.yaml")).toBe("nightly");
+    expect(fallbackName("ci/build.yaml")).toBe("default");
   });
 
   it("names a file that writes no name by its path, and draws what the server draws for a file", () => {

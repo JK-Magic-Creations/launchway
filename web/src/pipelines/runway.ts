@@ -74,12 +74,10 @@ export function tooLong(bytes: number): string | null {
     : null;
 }
 
-/** fallbackName is the name of a pipeline whose file writes none, as the server names it from the file's path: "default" for the default
- * file, the file's own name for one in the folder of further pipelines, else the name the pipeline has. */
-export function fallbackName(path: string, pipeline: string): string {
-  return path === ".launchway/pipeline.yaml"
-    ? "default"
-    : (/^\.launchway\/pipelines\/([^/]+)\.yaml$/.exec(path)?.[1] ?? pipeline);
+/** fallbackName is the name of a pipeline whose file writes none, as the server names it from the file's path: the file's own name for
+ * one in the folder of further pipelines, else the name of the default pipeline. */
+export function fallbackName(path: string): string {
+  return /^\.launchway\/pipelines\/([^/]+)\.yaml$/.exec(path)?.[1] ?? "default";
 }
 
 /** A pipeline's name as the server has it: lower-case letters, digits and hyphens. */

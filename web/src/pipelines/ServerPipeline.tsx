@@ -153,7 +153,7 @@ function Hosted({
       ? ({ ok: false, message: long } as const)
       : text === undefined
         ? null
-        : readRunway(text, fallbackName(pipeline.definition_path, pipeline.name));
+        : readRunway(text, fallbackName(pipeline.definition_path));
   return (
     <>
       {runway?.ok === true ? (
