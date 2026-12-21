@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -239,14 +240,22 @@ func TablesHolding(t testing.TB, appURL string, orgs []uuid.UUID, needle string)
 			if err := q.BindOrganization(ctx, org.String()); err != nil {
 				return err
 			}
-			tables, err := q.TablesHoldingText(ctx, needle)
+			tables, err := q.BaseTables(ctx)
+			if err != nil {
+				return err
+			}
 			for _, name := range tables {
-				if !seen[name] {
+				schema, table, _ := strings.Cut(name, ".")
+				text, terr := q.TableText(ctx, ledgerfixdb.TableTextParams{SchemaName: schema, TableName: table})
+				if terr != nil {
+					return fmt.Errorf("read %s: %w", name, terr)
+				}
+				if strings.Contains(text, needle) && !seen[name] {
 					seen[name] = true
 					out = append(out, name)
 				}
 			}
-			return err
+			return nil
 		})
 	}
 	return out
