@@ -434,6 +434,8 @@ type parts struct {
 	// work queued.
 	stations stationParts
 	places   *projects.Service
+	// graph is the software graph, whose records of refused writes are waited for at shutdown (Graph.Drain).
+	graph *graph.Graph
 }
 
 // ledger builds the registry of kinds and the ledger with the kinds of every part and module (refused when fewer than three months of it are left ahead,
@@ -534,7 +536,7 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 		return nil, err
 	}
 	return &parts{cell: cell, keys: keys, ring: ring, keyRef: crypt.KeyRef(a.keyRef), rec: rec, reg: reg, queue: queue, blob: svc, units: units, set: set,
-		started: started, access: ids, orgs: ops, stations: sp, places: places, authz: askable}, nil
+		started: started, access: ids, orgs: ops, stations: sp, places: places, authz: askable, graph: softwareGraph}, nil
 }
 
 // jobRegistry makes the registry of the jobs the queue runs: those of registerJobs and the more the wiring adds.
@@ -838,12 +840,22 @@ func serveUntilStopped(ctx, base context.Context, log *slog.Logger, srv *api.Ser
 	endLife()
 	idCtx, idCancel := context.WithTimeout(base, identityGrace)
 	defer idCancel()
-	idErr := errors.Join(stopIdentity(idCtx), stopStations(idCtx))
+	// The records of refused graph writes are made apart from the writes' own transactions, so they are waited for after the requests
+	// and the jobs that could cause one have stopped, and before the pools close.
+	idErr := errors.Join(stopIdentity(idCtx), stopStations(idCtx), drainGraph(idCtx, p.graph))
 	if werr := watching.Wait(idCtx); werr != nil && !errors.Is(werr, context.Canceled) {
 		idErr = errors.Join(idErr, werr)
 	}
 	log.LogAttrs(base, slog.LevelInfo, "stopping: the job queue has stopped; closing the database pools")
 	return errors.Join(serveErr, stopErr, idErr)
+}
+
+// drainGraph waits for the records of the graph's refused writes that are under way; a server composed without a graph has none.
+func drainGraph(ctx context.Context, g *graph.Graph) error {
+	if g == nil {
+		return nil
+	}
+	return g.Drain(ctx)
 }
 
 // canListen checks that the address can be listened on, and lets it go.

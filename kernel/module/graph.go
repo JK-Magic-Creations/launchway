@@ -10,8 +10,9 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 )
 
-// The declaration types a manifest names its kinds of the software graph with: a module reaches them here, never in the graph's own
-// package. They are the graph's types, not copies of them, so a manifest is checked and stored as the graph holds it.
+// The types a module names the software graph by: the kinds it declares in its manifest, and the values it writes and reads through
+// Kit.Graph. A module never imports the graph's package (the import rules keep it to the kernel's surface for modules): it reaches
+// these here. They are the graph's own types, not copies of them, so a manifest is checked and a write is made as the graph holds it.
 type (
 	// GraphDecl is what a module declares of the software graph: its kinds of node and of edge.
 	GraphDecl = graph.Decl
@@ -23,9 +24,50 @@ type (
 	GraphProp = graph.Prop
 	// GraphPropType is the type of a property.
 	GraphPropType = graph.PropType
+
+	// GraphRef names a node by its kind and key.
+	GraphRef = graph.Ref
+	// GraphNode is a node to record.
+	GraphNode = graph.Node
+	// GraphEdge is an edge to record.
+	GraphEdge = graph.Edge
+	// GraphEdgeEnd names an edge that no longer holds.
+	GraphEdgeEnd = graph.EdgeEnd
+	// GraphBatch is one write: nodes, then edges, then the ends of edges, then the removals of nodes.
+	GraphBatch = graph.Batch
+	// GraphResult counts what a write changed.
+	GraphResult = graph.Result
+	// GraphHow says how a fact came to be known.
+	GraphHow = graph.How
+
+	// GraphNodeSpan is a span of a node as a read shows it.
+	GraphNodeSpan = graph.NodeSpan
+	// GraphEdgeSpan is a span of an edge as a read shows it.
+	GraphEdgeSpan = graph.EdgeSpan
+	// GraphNeighbor is a node at the other end of an edge, with the edge.
+	GraphNeighbor = graph.Neighbor
+	// GraphNeighborQuery asks for the edges of a node.
+	GraphNeighborQuery = graph.NeighborQuery
+	// GraphNeighborPage is a page of neighbors.
+	GraphNeighborPage = graph.NeighborPage
+	// GraphDirection is the way an edge is followed.
+	GraphDirection = graph.Direction
+	// GraphWalkQuery asks for the nodes reached from a node.
+	GraphWalkQuery = graph.WalkQuery
+	// GraphWalk is the answer of a walk.
+	GraphWalk = graph.Walk
+	// GraphReached is a node a walk reached.
+	GraphReached = graph.Reached
+	// GraphBudget bounds a walk.
+	GraphBudget = graph.Budget
+	// GraphCut says why a walk stopped short.
+	GraphCut = graph.Cut
+	// GraphErr is the type of the graph's refusals.
+	GraphErr = graph.Err
 )
 
-// The types of a property of a kind of the graph, and the end of an edge that stands for every kind of resource.
+// The types of a property of a kind, the end of an edge that stands for every kind of resource, how a fact came to be known, the
+// ways an edge is followed, and why a walk stops short.
 const (
 	GraphString GraphPropType = graph.PropString
 	GraphInt    GraphPropType = graph.PropInt
@@ -33,6 +75,40 @@ const (
 	GraphTime   GraphPropType = graph.PropTime
 	// GraphAnyResource as an end of an edge kind stands for every kind of resource of the module and the modules it needs.
 	GraphAnyResource = graph.AnyResource
+
+	// GraphObserved means the platform saw it happen.
+	GraphObserved GraphHow = graph.Observed
+	// GraphDeclared means a person said so.
+	GraphDeclared GraphHow = graph.Declared
+	// GraphRule means a rule of the platform derived it.
+	GraphRule GraphHow = graph.Rule
+
+	// GraphOut follows an edge from its start to its end.
+	GraphOut GraphDirection = graph.Out
+	// GraphIn follows an edge from its end to its start.
+	GraphIn GraphDirection = graph.In
+
+	GraphCutNone  GraphCut = graph.CutNone
+	GraphCutDepth GraphCut = graph.CutDepth
+	GraphCutRows  GraphCut = graph.CutRows
+	GraphCutTime  GraphCut = graph.CutTime
+)
+
+// The refusals of the graph, for a module that tells them apart (errors.Is).
+const (
+	GraphErrUndeclared   GraphErr = graph.ErrUndeclared
+	GraphErrNotYourKind  GraphErr = graph.ErrNotYourKind
+	GraphErrBadWrite     GraphErr = graph.ErrBadWrite
+	GraphErrReserved     GraphErr = graph.ErrReserved
+	GraphErrTooLarge     GraphErr = graph.ErrTooLarge
+	GraphErrNoNode       GraphErr = graph.ErrNoNode
+	GraphErrTooManyEdges GraphErr = graph.ErrTooManyEdges
+	GraphErrTooManySpans GraphErr = graph.ErrTooManySpans
+	GraphErrReadOnly     GraphErr = graph.ErrReadOnly
+	GraphErrNotReady     GraphErr = graph.ErrNotReady
+	GraphErrNotReadable  GraphErr = graph.ErrNotReadable
+	GraphErrNotFound     GraphErr = graph.ErrNotFound
+	GraphErrBadCursor    GraphErr = graph.ErrBadCursor
 )
 
 // Graph is the module's door to the software graph: in its unit of work it upserts and retires nodes and edges of the kinds it

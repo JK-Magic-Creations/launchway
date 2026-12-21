@@ -25,6 +25,13 @@ const lendGrace = 5 * time.Second
 // the transaction fails: its work is not kept.
 const DetachGrace = 3 * time.Second
 
+// Cleanup is the context of a clean-up that must run when its caller's context has ended (the rollback of a savepoint, the release of
+// a read's hold): the caller's values, none of its cancellation, and DetachGrace as its deadline. The caller stops it when the
+// clean-up is done. This is the one place the data layer lets a context be detached from its caller; the parts above it call this.
+func Cleanup(ctx context.Context) (context.Context, context.CancelFunc) {
+	return detached(ctx, DetachGrace)
+}
+
 // detached is the context of a clean-up: the caller's values, none of its cancellation, and the grace as its deadline.
 func detached(ctx context.Context, grace time.Duration) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), grace)

@@ -327,6 +327,10 @@ func HoldToIndexesBriefly(ctx context.Context, tx Tx, timeout time.Duration) (ti
 	return core.HoldToIndexesBriefly(ctx, tx, timeout)
 }
 
+// Cleanup is the context of a clean-up that must run when the caller's context has ended (the release of a savepoint a read took):
+// the caller's values, none of its cancellation, and a short deadline of its own. The caller stops it when the clean-up is done.
+func Cleanup(ctx context.Context) (context.Context, context.CancelFunc) { return core.Cleanup(ctx) }
+
 // Lend runs a call with the transaction lent to it for that call alone, each statement and the call bounded by the timeout: see
 // data.Lend.
 func Lend(ctx context.Context, tx Tx, timeout time.Duration, call func(context.Context, Tx) error) error {

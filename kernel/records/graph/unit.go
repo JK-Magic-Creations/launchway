@@ -13,16 +13,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
-// releaseGrace is how long the release of a read's savepoint may take once the caller's context has ended: the release is detached
-// from the caller's context (a savepoint left open would keep the hold on the transaction) and bounded, so a statement that stalls
-// does not hold the transaction forever; past the grace the driver closes the connection, which the pool discards.
-const releaseGrace = 3 * time.Second
-
-// detach is the context of a release: the caller's values, none of its cancellation, and the grace as its deadline.
-func detach(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), releaseGrace)
-}
-
 // ErrNotReadable means a read names a kind of node or of edge that its module may not read: one that neither the module nor a
 // module it needs declared.
 const ErrNotReadable Err = "graph: kind outside the module and its needs"
@@ -163,7 +153,7 @@ func (*Units) open(ctx context.Context, unit *work.Unit, timeout time.Duration) 
 	done = func(ctx context.Context, err error) error {
 		// The release runs even when the caller's context has ended: a savepoint left open would keep the hold on the unit's
 		// transaction, and the rollback that undoes it is the transaction's own business, not the caller's.
-		rctx, stop := detach(ctx)
+		rctx, stop := tenancy.Cleanup(ctx)
 		defer stop()
 		if rerr := release(rctx); rerr != nil {
 			return errors.Join(err, rerr)

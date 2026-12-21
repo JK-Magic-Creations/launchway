@@ -222,7 +222,7 @@ func writeCases(org uuid.UUID, id func(string) uuid.UUID) []planCase {
 		nodesBegun = "graph_nodes_org_id_begun_at_id_idx"
 		edgesFrom  = "graph_edges_org_id_from_id_kind_name_ended_at_to_id_key"
 		edgesTo    = "graph_edges_org_id_to_id_kind_name_ended_at_from_id_idx"
-		edgesNew   = "graph_edges_org_id_from_id_kind_name_to_id_ended_at_idx"
+		edgesNew   = "graph_edges_org_id_from_id_to_id_ended_at_idx"
 		edgesPkey  = "graph_edges_pkey"
 		edgesBegun = "graph_edges_org_id_begun_at_id_idx"
 		nodesEnded = "graph_nodes_org_id_ended_at_id_idx"

@@ -1789,12 +1789,12 @@ type KernelProjectHookMark struct {
 	AfterID uuid.UUID
 	// class=operational
 	IsDone bool
-	// class=operational
-	UpdatedAt time.Time
 	// class=operational; note=when the catch-up of the module began: the second look reads the Projects made since
-	BeganAt *time.Time
+	BeganAt time.Time
 	// class=operational; note=when the second look at the Projects made since the catch-up began was done
 	SettledAt *time.Time
+	// class=operational
+	UpdatedAt time.Time
 }
 
 // class=operational; about=how deep the Organization lets its Projects nest, and whether its resources may be public

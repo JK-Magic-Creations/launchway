@@ -206,7 +206,7 @@ SELECT id, state FROM kernel.projects WHERE org_id = @org_id AND id = ANY (@ids:
 
 -- name: ListHookMarks :many
 -- How far each module's hooks have been told of the Organization's existing Projects: at most one row for each module.
-SELECT module, after_id, is_done, (settled_at IS NOT NULL)::boolean AS is_settled, coalesce(began_at, updated_at)::timestamptz AS began_at, updated_at FROM kernel.project_hook_marks WHERE org_id = @org_id ORDER BY module LIMIT @row_limit;
+SELECT module, after_id, is_done, (settled_at IS NOT NULL)::boolean AS is_settled, began_at, updated_at FROM kernel.project_hook_marks WHERE org_id = @org_id ORDER BY module LIMIT @row_limit;
 
 -- name: UpsertHookMark :exec
 -- Moves a module's mark: the last Project it was told of, whether it has been told of them all, and whether the second look is done.

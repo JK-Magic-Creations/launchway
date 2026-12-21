@@ -44,6 +44,9 @@ const (
 	// ErrTooManySpans means a write would begin a span of an edge that already has the most it may have (the setting MaxEdgeSpans): an
 	// edge that comes and goes too often is refused, never silently kept or dropped.
 	ErrTooManySpans Err = "graph: too many spans of one edge"
+	// ErrStillHeld means a removal of a node that an edge of a kernel part still holds in place: the register of Projects still places the
+	// resource the node stands for. Take the resource out of the register first.
+	ErrStillHeld Err = "graph: node still held"
 	// ErrNoCall means the write has no call (operation and request) to carry: every span names the call that recorded it.
 	ErrNoCall Err = "graph: no call"
 	// ErrNoTransaction means Write was given no transaction.
@@ -372,7 +375,18 @@ func (g *Graph) refuseTooManySpans(ctx context.Context, q *recordsdb.Queries, or
 	if err != nil {
 		return err
 	}
-	kinds, err := q.EdgeAtTheCap(ctx, recordsdb.EdgeAtTheCapParams{OrgID: org, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Most: most})
+	var from, to []uuid.UUID
+	var kinds []string
+	for i, k := range p.edges.kinds {
+		if d, ok := g.reg.edge(k); ok && d.kind.Uncapped {
+			continue
+		}
+		from, kinds, to = append(from, p.edges.from[i]), append(kinds, k), append(to, p.edges.to[i])
+	}
+	if len(kinds) == 0 {
+		return nil
+	}
+	kinds, err = q.EdgeAtTheCap(ctx, recordsdb.EdgeAtTheCapParams{OrgID: org, FromIds: from, Kinds: kinds, ToIds: to, Most: most})
 	if err != nil {
 		return err
 	}
@@ -485,6 +499,9 @@ func (g *Graph) liveEdges(ctx context.Context, q *recordsdb.Queries, org uuid.UU
 
 // remove ends the nodes of the batch and every edge of the writer that holds to or from them, within MaxEndedByRemove edges.
 func (g *Graph) remove(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, p *prepared, r *Result) error {
+	if err := g.refuseHeld(ctx, q, org, p.removes); err != nil {
+		return err
+	}
 	ids, err := g.liveEdges(ctx, q, org, p.outIDs, p.outK, p.inIDs, p.inK)
 	if err != nil {
 		return err
@@ -502,6 +519,30 @@ func (g *Graph) remove(ctx context.Context, q *recordsdb.Queries, org uuid.UUID,
 	}
 	r.NodesChanged += gone
 	r.NodesEnded += ended
+	return nil
+}
+
+// refuseHeld refuses the removal of a node that an edge of a kind that pins (a kernel part's) still holds: one probe of the key of the
+// edges into a node for each node and each such kind.
+func (g *Graph) refuseHeld(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, nodes []uuid.UUID) error {
+	kinds := g.reg.pinning()
+	if len(kinds) == 0 || len(nodes) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, 0, len(nodes)*len(kinds))
+	ks := make([]string, 0, cap(ids))
+	for _, n := range nodes {
+		for _, k := range kinds {
+			ids, ks = append(ids, n), append(ks, k)
+		}
+	}
+	held, err := q.LiveEdgesTo(ctx, recordsdb.LiveEdgesToParams{OrgID: org, NodeIds: ids, Kinds: ks, Most: 1})
+	if err != nil {
+		return err
+	}
+	if len(held) > 0 {
+		return fmt.Errorf("%w: a node of the batch is still placed in a Project", ErrStillHeld)
+	}
 	return nil
 }
 

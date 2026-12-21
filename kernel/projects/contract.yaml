@@ -550,7 +550,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-safety: change
       x-launchway-records: [projects.resource.moved]
-      x-launchway-error-codes: [unprocessable, not_found, project_archived, organization_suspended, idempotency_key_reuse]
+      x-launchway-error-codes: [unprocessable, not_found, project_archived, conflict, organization_suspended, idempotency_key_reuse]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"

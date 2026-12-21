@@ -587,7 +587,7 @@ func (q *Queries) ListChildProjects(ctx context.Context, arg ListChildProjectsPa
 }
 
 const listHookMarks = `-- name: ListHookMarks :many
-SELECT module, after_id, is_done, (settled_at IS NOT NULL)::boolean AS is_settled, coalesce(began_at, updated_at)::timestamptz AS began_at, updated_at FROM kernel.project_hook_marks WHERE org_id = $1 ORDER BY module LIMIT $2
+SELECT module, after_id, is_done, (settled_at IS NOT NULL)::boolean AS is_settled, began_at, updated_at FROM kernel.project_hook_marks WHERE org_id = $1 ORDER BY module LIMIT $2
 `
 
 type ListHookMarksParams struct {

@@ -141,3 +141,41 @@ func TestTheRunBeforeARolloutHoldsRemovingMigrationsBack(t *testing.T) {
 		t.Fatalf("a new database: done %v held %v, %v", names(res.Done), names(res.Held), err)
 	}
 }
+
+// The graph's release adds its spans column, its hook marks and its index of the last span of an edge (0066 to 0068). A server of
+// the release before it (everything up to 0065 applied, removing files included) is rolled out as the job before the rollout runs
+// with HoldRemoving: none of the three may be held back, or the new build would stop at its start (ErrBehind) until an operator
+// ran the removing job with the older builds stopped, which is downtime.
+func TestTheMigrationsOfTheGraphReleaseAreAllExpandingAndTheRunBeforeARolloutHoldsNoneBack(t *testing.T) {
+	files, err := data.Load(data.KernelSource())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before, release []data.Migration
+	for _, m := range files {
+		switch {
+		case m.Version <= 65:
+			before = append(before, m)
+		case m.Version <= 68:
+			release = append(release, m)
+		}
+	}
+	if len(release) != 3 {
+		t.Fatalf("the release is the three files 0066 to 0068, got %v", names(release))
+	}
+	for _, m := range release {
+		if m.Removing() {
+			t.Errorf("%s removes or tightens: it would stall a rollout", m.File())
+		}
+	}
+	url := testlib.EmptyDatabaseURL(t)
+	if _, err = data.ApplyFiles(t.Context(), ownerConfig(url), before); err != nil {
+		t.Fatal(err)
+	}
+	cfg := ownerConfig(url)
+	cfg.HoldRemoving = true
+	res, err := data.ApplyFiles(t.Context(), cfg, append(slices.Clone(before), release...))
+	if err != nil || len(res.Held) != 0 || !slices.Equal(names(res.Done), names(release)) {
+		t.Fatalf("the run before the rollout: done %v held %v, %v", names(res.Done), names(res.Held), err)
+	}
+}

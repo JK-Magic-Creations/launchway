@@ -814,9 +814,6 @@ func (s *Service) Delete(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 		if _, err = q.DeleteProject(ctx, projectsdb.DeleteProjectParams{OrgID: org, ID: p}); err != nil {
 			return 0, refusedDeletion(err)
 		}
-		if err = s.graphProjectsRemoved(ctx, tx, scope, []uuid.UUID{p}); err != nil {
-			return 0, err
-		}
 		facts := map[string]any{"is_recursive": recursive}
 		if recursive {
 			facts["root_id"] = r.ID
@@ -824,6 +821,9 @@ func (s *Service) Delete(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 		if err = s.record(ctx, tx, scope, KindProjectDeleted, projectRef(p), facts); err != nil {
 			return 0, err
 		}
+	}
+	if err = s.graphProjectsRemoved(ctx, tx, scope, ids); err != nil {
+		return 0, err
 	}
 	if err = s.deleted(ctx, tx, org, ids); err != nil {
 		return 0, err

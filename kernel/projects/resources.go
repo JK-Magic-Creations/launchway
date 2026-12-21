@@ -106,28 +106,31 @@ func (s *Service) visible(ctx context.Context, q *projectsdb.Queries, org uuid.U
 
 // home reads the Project a resource is placed in or moved to and locks it and those above it against an archive, a move or a
 // deletion until the transaction ends: the placement commits into a Project that is there and not frozen.
-func (*Service) home(ctx context.Context, q *projectsdb.Queries, scope tenancy.Scope, id uuid.UUID) error {
+//
+// It answers the Project as the graph's node holds it, so that a placement writes the node of the Project in the same batch as its
+// edge: a Project made before the graph existed can be placed into before the backfill has reached it.
+func (*Service) home(ctx context.Context, q *projectsdb.Queries, scope tenancy.Scope, id uuid.UUID) (graphProject, error) {
 	org := scope.Organization().ID()
 	r, err := q.GetProject(ctx, projectsdb.GetProjectParams{OrgID: org, ID: id})
 	if tenancy.IsNoRows(err) {
-		return ErrNotFound
+		return graphProject{}, ErrNotFound
 	}
 	if err != nil {
-		return err
+		return graphProject{}, err
 	}
 	locked, err := q.LockAncestors(ctx, projectsdb.LockAncestorsParams{OrgID: org, Ids: r.Ancestors})
 	if err != nil {
-		return err
+		return graphProject{}, err
 	}
 	if len(locked) != len(r.Ancestors) {
-		return ErrNotFound
+		return graphProject{}, ErrNotFound
 	}
 	for _, l := range locked {
 		if l.State == StateArchived {
-			return ErrArchived
+			return graphProject{}, ErrArchived
 		}
 	}
-	return nil
+	return graphProject{id: r.ID, name: r.Name, path: string(r.Path), archived: r.State == StateArchived}, nil
 }
 
 // owned reads a resource the module may change: one of its own kinds, placed. The row is locked for the rest of the transaction, so a
@@ -164,11 +167,12 @@ func (s *Service) Place(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 	if err := s.visible(ctx, q, org, visibility); err != nil {
 		return Resource{}, err
 	}
-	if err := s.homeIn(ctx, tx, q, scope, project); err != nil {
+	home, err := s.homeIn(ctx, tx, q, scope, project)
+	if err != nil {
 		return Resource{}, err
 	}
 	now := s.now()
-	err := q.InsertResource(ctx, projectsdb.InsertResourceParams{OrgID: org, ID: id, KindName: full, ProjectID: project, Visibility: visibility, Now: now})
+	err = q.InsertResource(ctx, projectsdb.InsertResourceParams{OrgID: org, ID: id, KindName: full, ProjectID: project, Visibility: visibility, Now: now})
 	switch {
 	case tenancy.IsDuplicate(err):
 		return Resource{}, ErrTaken
@@ -177,7 +181,7 @@ func (s *Service) Place(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 	case err != nil:
 		return Resource{}, err
 	}
-	if err = s.graphHold(ctx, tx, scope, project, full, id); err != nil {
+	if err = s.graphHold(ctx, tx, scope, home, full, id); err != nil {
 		return Resource{}, err
 	}
 	out := Resource{ID: id, Kind: full, Project: project, Visibility: visibility, CreatedAt: now, UpdatedAt: now}
@@ -185,10 +189,10 @@ func (s *Service) Place(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 }
 
 // homeIn is home, making the default Project first when it is the one named.
-func (s *Service) homeIn(ctx context.Context, tx tenancy.Tx, q *projectsdb.Queries, scope tenancy.Scope, project uuid.UUID) error {
+func (s *Service) homeIn(ctx context.Context, tx tenancy.Tx, q *projectsdb.Queries, scope tenancy.Scope, project uuid.UUID) (graphProject, error) {
 	if project == DefaultID(scope.Organization().ID()) {
 		if err := s.ensureDefault(ctx, tx, q, scope); err != nil {
-			return err
+			return graphProject{}, err
 		}
 	}
 	return s.home(ctx, q, scope, project)
@@ -230,10 +234,11 @@ func (s *Service) moveResource(ctx context.Context, tx tenancy.Tx, scope tenancy
 	if r.ProjectID == to {
 		return resource(r), nil
 	}
-	if err := s.home(ctx, q, scope, r.ProjectID); err != nil {
+	if _, err := s.home(ctx, q, scope, r.ProjectID); err != nil {
 		return Resource{}, err
 	}
-	if err := s.homeIn(ctx, tx, q, scope, to); err != nil {
+	dest, err := s.homeIn(ctx, tx, q, scope, to)
+	if err != nil {
 		return Resource{}, err
 	}
 	now := s.now()
@@ -245,7 +250,7 @@ func (s *Service) moveResource(ctx context.Context, tx tenancy.Tx, scope tenancy
 	if n == 0 {
 		return Resource{}, ErrVersion // the resource is no longer where it was read: another change got there first
 	}
-	if err = s.graphRehome(ctx, tx, scope, from, to, full, id); err != nil {
+	if err = s.graphRehome(ctx, tx, scope, from, dest, full, id); err != nil {
 		return Resource{}, err
 	}
 	r.ProjectID, r.UpdatedAt = to, now
@@ -266,7 +271,7 @@ func (s *Service) SetVisibility(ctx context.Context, tx tenancy.Tx, scope tenanc
 	if r.Visibility == visibility {
 		return resource(r), nil
 	}
-	if err = s.home(ctx, q, scope, r.ProjectID); err != nil {
+	if _, err = s.home(ctx, q, scope, r.ProjectID); err != nil {
 		return Resource{}, err
 	}
 	now := s.now()

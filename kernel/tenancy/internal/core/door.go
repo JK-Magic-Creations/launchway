@@ -264,6 +264,9 @@ func Lend(ctx context.Context, tx Tx, timeout time.Duration, call func(context.C
 	return data.Lend(ctx, tx, timeout, call)
 }
 
+// Cleanup is the context of a clean-up that runs when the caller's context has ended: see data.Cleanup.
+func Cleanup(ctx context.Context) (context.Context, context.CancelFunc) { return data.Cleanup(ctx) }
+
 // ErrLentClosed is data.ErrLentClosed.
 const ErrLentClosed = data.ErrLentClosed
 

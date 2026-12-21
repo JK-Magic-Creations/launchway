@@ -121,22 +121,25 @@ func holdEdge(project uuid.UUID, kind string, id uuid.UUID) graph.Edge {
 }
 
 // graphHold records that a Project is the home of a resource.
-func (s *Service) graphHold(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, project uuid.UUID, kind string, id uuid.UUID) error {
+// The node of the Project is written in the same batch: a Project made before the graph existed has none until the backfill reaches
+// it, and the edge of a placement is refused without it.
+func (s *Service) graphHold(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, project graphProject, kind string, id uuid.UUID) error {
 	if s.graph == nil {
 		return nil
 	}
-	return s.graphWrite(ctx, tx, scope, graph.Batch{Edges: []graph.Edge{holdEdge(project, kind, id)}})
+	return s.graphWrite(ctx, tx, scope, graph.Batch{Nodes: []graph.Node{project.node()}, Edges: []graph.Edge{holdEdge(project.id, kind, id)}})
 }
 
-// graphRehome ends the edge of the old home and begins the edge of the new one, together.
-func (s *Service) graphRehome(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, from, to uuid.UUID, kind string, id uuid.UUID) error {
+// graphRehome ends the edge of the old home and begins the edge of the new one, together, with the node of the new home.
+func (s *Service) graphRehome(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, from uuid.UUID, to graphProject, kind string, id uuid.UUID) error {
 	if s.graph == nil {
 		return nil
 	}
 	old := holdEdge(from, kind, id)
 	return s.graphWrite(ctx, tx, scope, graph.Batch{
+		Nodes: []graph.Node{to.node()},
 		Ends:  []graph.EdgeEnd{{Kind: old.Kind, From: old.From, To: old.To}},
-		Edges: []graph.Edge{holdEdge(to, kind, id)},
+		Edges: []graph.Edge{holdEdge(to.id, kind, id)},
 	})
 }
 

@@ -37,7 +37,8 @@ var (
 	ErrDefault = errors.New("projects: the default Project stays")
 	// ErrArchived: the Project, or one above it, is archived, which freezes it.
 	ErrArchived = errors.New("projects: archived")
-	// ErrVersion: the Project changed since the version the caller read.
+	// ErrVersion: the Project changed since the version the caller read, or a resource is no longer in the Project it was read in
+	// because another change moved it first.
 	ErrVersion = errors.New("projects: changed since it was read")
 	// ErrKind: the kind of resource is not declared, or not the caller's module's.
 	ErrKind = errors.New("projects: the kind of resource is not declared by the module")

@@ -36,11 +36,12 @@ type Subscriber interface {
 
 var _ Subscriber = (*jobs.Queue)(nil)
 
-// backfills remembers the Organizations this process has subscribed, so the part writes the subscription once for each.
+// backfills holds the queue the part starts the backfill on. The part does not remember which Organizations it has subscribed: the
+// subscription is one idempotent write in the transaction of the change that asks for it, and remembering it outside the
+// transaction would keep a subscription that rolled back, and grow by an entry for each Organization for the life of the process.
 type backfills struct {
-	mu   sync.Mutex
-	sub  Subscriber
-	done map[[16]byte]bool
+	mu  sync.Mutex
+	sub Subscriber
 }
 
 // UseQueue gives the part the queue it starts the backfill of an Organization's graph on. Until it is given, none starts.
@@ -48,27 +49,20 @@ func (s *Service) UseQueue(sub Subscriber) {
 	s.backfill.mu.Lock()
 	defer s.backfill.mu.Unlock()
 	s.backfill.sub = sub
-	s.backfill.done = map[[16]byte]bool{}
 }
 
-// subscribe starts the Organization's backfill the first time this process works on its Projects. It is one idempotent write, once
-// for each Organization each time the server starts; an Organization with Projects from before the graph is found this way, and a
-// new one finds nothing to write and ends its schedule at once.
+// subscribe starts the Organization's backfill with each change of the structure of its Projects. It is one idempotent write in the
+// change's own transaction: a change that rolls back leaves no subscription, and the next one writes it. An Organization with
+// Projects from before the graph is found this way, and a new one finds nothing to write and ends its schedule at once.
 func (s *Service) subscribe(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
 	b := &s.backfill
 	b.mu.Lock()
-	sub, seen := b.sub, b.done[scope.Organization().ID()]
+	sub := b.sub
 	b.mu.Unlock()
-	if sub == nil || seen || s.graph == nil {
+	if sub == nil || s.graph == nil {
 		return nil
 	}
-	if err := sub.Subscribe(ctx, tx, scope, BackfillKind); err != nil {
-		return err
-	}
-	b.mu.Lock()
-	b.done[scope.Organization().ID()] = true
-	b.mu.Unlock()
-	return nil
+	return sub.Subscribe(ctx, tx, scope, BackfillKind)
 }
 
 // RegisterJobs registers the job that writes the Projects of an Organization that were made before the graph into it, a schedule of

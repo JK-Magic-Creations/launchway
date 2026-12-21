@@ -23,6 +23,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
 // bearer authenticates a caller named by a uuid in the Authorization header, as a token would.
@@ -58,9 +59,10 @@ type apiWorld struct {
 	svc   *projects.Service
 	mem   *recordtest.MemoryRecorder
 	scope tenancy.Scope
+	cell  *admin.Cell
 }
 
-func newAPIWorld(t *testing.T) *apiWorld {
+func newAPIWorld(t *testing.T, change ...func(*projects.Config)) *apiWorld {
 	t.Helper()
 	cell := wall.NewCell(t)
 	keys := crypttest.New(t)
@@ -77,7 +79,11 @@ func newAPIWorld(t *testing.T) *apiWorld {
 	if err := projects.DeclareKinds(mem.Registry()); err != nil {
 		t.Fatal(err)
 	}
-	svc, err := projects.New(projects.Config{Recorder: mem, Clock: clk, Kinds: map[string][]projects.KindDecl{pingModule: {{Name: thing, Explain: "A thing the ping module keeps."}}}})
+	cfg := projects.Config{Recorder: mem, Clock: clk, Kinds: map[string][]projects.KindDecl{pingModule: {{Name: thing, Explain: "A thing the ping module keeps."}}}}
+	for _, c := range change {
+		c(&cfg)
+	}
+	svc, err := projects.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +96,7 @@ func newAPIWorld(t *testing.T) *apiWorld {
 	}
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	return &apiWorld{t: t, ts: ts, svc: svc, mem: mem, scope: acme}
+	return &apiWorld{t: t, ts: ts, svc: svc, mem: mem, scope: acme, cell: cell}
 }
 
 // reply is an answer of the server.

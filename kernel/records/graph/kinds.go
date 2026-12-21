@@ -57,6 +57,14 @@ type EdgeKind struct {
 	Explain  string
 	From, To []string
 	Props    []Prop
+	// Uncapped, for a kernel part's kind only, exempts the kind from the cap on the spans of one edge (Settings.MaxEdgeSpans): the
+	// edge is made and ended by the acts of people, each recorded in the ledger, so a writer cannot make it flap in a loop, and a
+	// cap that made it a permanent refusal would stop a person from moving a resource back where it was.
+	Uncapped bool
+	// Pins, for a kernel part's kind only, makes an edge of the kind hold its far end in place: while it holds, the node it points at
+	// cannot be removed by its owner (ErrStillHeld). The part that holds a resource in a Project says so, so a module cannot remove
+	// the node of a resource the register still places, and the graph and the register keep agreeing.
+	Pins bool
 }
 
 // Shared is a kind of node or of edge a kernel part lets modules read though they did not declare it and do not need its owner: a
@@ -261,6 +269,20 @@ func (r *Registry) node(kind string) (nodeDecl, bool) {
 	return d, ok
 }
 
+// pinning are the kinds of edge that hold their far end in place (EdgeKind.Pins).
+func (r *Registry) pinning() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []string
+	for k, d := range r.edges {
+		if d.kind.Pins {
+			out = append(out, k)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 func (r *Registry) edge(kind string) (edgeDecl, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -370,6 +392,9 @@ func CheckDecl(owner string, d Decl) error {
 		return fmt.Errorf("%w: only a kernel part shares kinds", ErrDeclaration)
 	}
 	for _, e := range d.Edges {
+		if e.Uncapped || e.Pins {
+			return fmt.Errorf("%w: only a kernel part exempts a kind of edge from the cap on spans or lets it hold a node in place", ErrDeclaration)
+		}
 		if err := checkEnds(e); err != nil {
 			return err
 		}

@@ -162,9 +162,9 @@ func TestAMoveFromWhereTheResourceNoLongerIsChangesNothing(t *testing.T) {
 	}
 }
 
-// Two moves of one resource at once, and a move against a removal, are made one after the other: the resource ends in one Project, and
-// the graph holds exactly one edge of it (or none, when it was removed), the trail naming the Project it really left.
-func TestConcurrentMovesAndRemovalsOfOneResourceLeaveTheGraphWhole(t *testing.T) {
+// Two moves of one resource at once are made one after the other: the resource ends in one Project, and
+// the graph holds exactly one edge of it.
+func TestTwoMovesOfOneResourceAtOnceLeaveTheGraphWithOneEdge(t *testing.T) {
 	w := newGraphWorld(t)
 	home := projects.DefaultID(w.a.Organization().ID())
 	one, two := w.create(w.a, uuid.Nil, "one"), w.create(w.a, uuid.Nil, "two")

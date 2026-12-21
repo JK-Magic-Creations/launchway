@@ -385,6 +385,8 @@ func (s *Service) moveProjectResource(ctx context.Context, call *api.PartCall, i
 	switch {
 	case errors.Is(err, graph.ErrNoNode):
 		return ResourceJSON{}, api.NewError("unprocessable", "The resource has no node in the software graph, so it cannot be moved: its module has not written it.").WithCause(err)
+	case errors.Is(err, graph.ErrTooManySpans):
+		return ResourceJSON{}, api.NewError("conflict", "The resource has been moved between these Projects too many times to move again. Nothing changed.").WithCause(err)
 	case err != nil:
 		return ResourceJSON{}, answer(err)
 	}

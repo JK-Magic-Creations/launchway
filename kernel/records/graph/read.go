@@ -259,7 +259,7 @@ func (g *Graph) NodesNow(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 		return nil, err
 	}
 	defer func() {
-		rctx, stop := detach(ctx)
+		rctx, stop := tenancy.Cleanup(ctx)
 		defer stop()
 		err = errors.Join(err, release(rctx))
 	}()
