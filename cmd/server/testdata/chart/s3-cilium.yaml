@@ -448,6 +448,13 @@ spec:
             - "--max-items=1"
             - "--grace=30s"
             - "--log-format=json"
+            - "--executor=kubernetes"
+            - "--namespace=launchway-steps"
+            - "--helper-image=registry.internal.example/launchway/helper:v0.1.0@sha256:5555555555555555555555555555555555555555555555555555555555555555"
+            - "--git=/usr/bin/git"
+            - "--work-dir=/work"
+            # Without stores the steps read no secret: the program requires that to be said.
+            - "--no-secrets"
           securityContext:
             privileged: false
             allowPrivilegeEscalation: false
@@ -467,10 +474,17 @@ spec:
               mountPath: /var/lib/station
             - name: tmp
               mountPath: /tmp
+            - name: work
+              mountPath: /work
       volumes:
         - name: tmp
           emptyDir:
             sizeLimit: 256Mi
+        # --work-dir: the workspaces of the steps, their logs and Git's scratch space. Lost with the pod, by design: the identity is in
+        # the state volume alone.
+        - name: work
+          emptyDir:
+            sizeLimit: "2Gi"
   volumeClaimTemplates:
     - metadata:
         name: state
@@ -793,6 +807,16 @@ spec:
               protocol: TCP
     - toCIDRSet:
         - cidr: "192.0.2.1/32"
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+            - port: "6443"
+              protocol: TCP
+    # Cilium gives the API server, the host and the nodes identities of their own, and a CIDR rule does not match them unless the
+    # cluster runs with policy-cidr-match-mode=nodes. The entity names the API server whatever the setting; the CIDR rule above stays.
+    - toEntities:
+        - kube-apiserver
       toPorts:
         - ports:
             - port: "443"

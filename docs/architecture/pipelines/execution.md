@@ -57,7 +57,7 @@ In scope: the Station protocol, enrollment and identity, claiming, step executio
 | Stations module | `modules/stations` | Steps on station items, warm lists, autoscaling decisions. |
 | Executors | `cmd/station/executor` | Kubernetes pod per step attempt; container engine; host (trusted only). |
 | Secret resolvers | `cmd/station/secrets` | Kubernetes Secret first; connected secret managers next. |
-| Git client | `cmd/station/git` | The only code that runs Git: no shell, no user configuration, no prompts, safe transports only. |
+| Git client | `cmd/station/git` | The only code that runs Git: no user configuration, no prompts, no hooks, safe transports only. The Station starts no shell of its own; git itself runs `sh` for `submodule`, whose commands are shell scripts, so the Station image holds a minimal shell. |
 
 ```mermaid
 %% alt: The Station holds a signed session to the server, reads secrets and Git from the customer's side, runs a pod per step, and writes log parts and files to object storage through the server.

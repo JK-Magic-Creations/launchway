@@ -14,10 +14,14 @@ tags:
     name: platform
   - description: The operators of the installation, their passkeys and their sessions. An operator signs in with a passkey only; the first one registers with a one-time code the host prints.
     name: access
+  - description: Delivery. The tiers an Organization names, its environments in promotion order with their change setting, approval policy and window, and the freezes on them.
+    name: delivery
   - description: Device management. The records of the devices an Organization manages or tracks, their facts, enrollment history, configuration profiles and versions, targets and assignments. Nothing here reaches a device.
     name: devices
   - description: Git hosting. The repositories an Organization keeps, their names, settings and trash, and the Git servers that hold their data.
     name: git
+  - description: Inventory. The Products of an Organization, the facts kept of its Projects, the stars of its members and the searchable list of Projects.
+    name: inventory
   - description: 'What an operator does to the Organizations of the installation: create, list, read, suspend, resume and delete them. An operator never sees an Organization''s name, members or content.'
     name: organizations
   - description: The example module, to see that the server and the contract work.
@@ -3316,6 +3320,1527 @@ paths:
       x-launchway-permission: audit.export
       x-launchway-recorded-read: each
       x-launchway-safety: read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/delivery/defaults:
+    get:
+      tags:
+        - delivery
+      operationId: deliveryGetDefaults
+      summary: Read what the Organization sets for all its environments
+      description: Returns the change setting that every production-like environment follows when it names none of its own. An Organization that set nothing has record.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+      responses:
+        "200":
+          description: The defaults.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryDefaults'
+              example:
+                change: record
+                emergency_rollback: allow
+                self_approval: deny
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: delivery.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    put:
+      tags:
+        - delivery
+      operationId: deliverySetDefaults
+      summary: Set what the Organization sets for all its environments
+      description: 'Sets what every production-like environment follows when it names none of its own: the change setting (record makes a change record and does not wait, required makes the change wait for the Clearance its risk asks for), whether the person who made a change may approve it (deny until the Organization says allow), and whether a rollback may go with no one''s approval (allow until it says require_approval). Raising a default is a plain change; lowering one (to record, to allow, to allow) loosens every environment that follows it, so a person decides it and the entry says weaker, one entry for each field changed. An environment''s own setting wins over it. A compliance scope that forces required (a payment-data scope on a Project, say) arrives with the completeness slice and raises the setting for what it covers; nothing lowers it.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryDefaults'
+            example:
+              change: required
+              emergency_rollback: require_approval
+              self_approval: deny
+      responses:
+        "200":
+          description: The defaults as they are now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryDefaults'
+              example:
+                change: required
+                emergency_rollback: require_approval
+                self_approval: deny
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: delivery.protect
+      x-launchway-records:
+        - delivery.defaults_changed
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/delivery/environments:
+    get:
+      tags:
+        - delivery
+      operationId: deliveryListEnvironments
+      summary: List the environments of an Organization
+      description: 'Returns a page of the environments in the order a change is promoted through them, with their effective settings, archived ones included, and a cursor for the next page. An Organization with none gets an empty list: the first launch or toggle that names an environment may make it.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most environments a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - order
+      responses:
+        "200":
+          description: A page of environments.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEnvironmentPage'
+              example:
+                items:
+                  - description: ""
+                    name: production
+                    archived: false
+                    change: tier
+                    created_at: "2026-01-02T03:04:05Z"
+                    effective:
+                      change: record
+                      change_inherited: true
+                      emergency_rollback: allow
+                      production_like: true
+                      protected: true
+                      protected_inherited: true
+                      self_approval: deny
+                    emergency_rollback: inherit
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                    min_approvals: 1
+                    order: 2
+                    protection: tier
+                    self_approval: inherit
+                    tier: production
+                    tier_guessed: false
+                    updated_at: "2026-01-02T03:04:05Z"
+                    window:
+                      days:
+                        - mon
+                        - tue
+                        - wed
+                        - thu
+                        - fri
+                      from: 09:00
+                      outside: wait
+                      to: 16:00
+                      zone: Europe/Berlin
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: order
+        max-limit: 100
+        sorts:
+          - order
+      x-launchway-permission: delivery.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    post:
+      tags:
+        - delivery
+      operationId: deliveryCreateEnvironment
+      summary: Make an environment
+      description: Makes an environment at the end of the promotion order. The name is unique in any case. The tier is read from the name when left out (dash, dot and underscore split it, digits at the end of a word are ignored, and a name that reads as nothing is taken to be production until a person sets its tier) and the environment is then marked tier_guessed. A tier less strict than the name reads as, or a setting looser than the tier's default (protection open, a change setting below the Organization's default, self-approval allow or an emergency rollback with allow in a production-like tier), is made only by a holder of delivery.protect, and the entry says weaker; without it the request is refused and names the setting. The entry records every setting that was given. The Organization may hold as many environments as its setting allows, archived ones included. Send an Idempotency-Key to make a retry safe.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryEnvironmentNew'
+            example:
+              name: production
+              tier: production
+              window:
+                days:
+                  - mon
+                  - tue
+                  - wed
+                  - thu
+                  - fri
+                from: 09:00
+                outside: wait
+                to: 16:00
+                zone: Europe/Berlin
+      responses:
+        "201":
+          description: The environment was made.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEnvironment'
+              example:
+                description: ""
+                name: production
+                archived: false
+                change: tier
+                created_at: "2026-01-02T03:04:05Z"
+                effective:
+                  change: record
+                  change_inherited: true
+                  emergency_rollback: allow
+                  production_like: true
+                  protected: true
+                  protected_inherited: true
+                  self_approval: deny
+                emergency_rollback: inherit
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                min_approvals: 1
+                order: 2
+                protection: tier
+                self_approval: inherit
+                tier: production
+                tier_guessed: false
+                updated_at: "2026-01-02T03:04:05Z"
+                window:
+                  days:
+                    - mon
+                    - tue
+                    - wed
+                    - thu
+                    - fri
+                  from: 09:00
+                  outside: wait
+                  to: 16:00
+                  zone: Europe/Berlin
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - already_exists
+        - forbidden
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: delivery.create
+      x-launchway-records:
+        - delivery.environment_created
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/delivery/environments/ensure:
+    post:
+      tags:
+        - delivery
+      operationId: deliveryEnsureEnvironment
+      summary: Find an environment, or make it if the caller may
+      description: 'Returns the environment of the name, or makes it in the tier given (read from the name when left out) when there is none. It never makes an environment weaker than its name reads as: the stricter of the tier given and the one read from the name is used (a name that reads as nothing is read as production), and the environment is marked tier_guessed until a person confirms its tier. When it applied a stricter tier than the one asked for, the answer and the entry carry tier_asked, the one asked for. Two requests for one name at the same moment both get the environment. It needs the permission to make an environment even when the environment exists, so a caller that may only read uses the read operation. This is what a first deployment or toggle that names an environment calls.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryEnvironmentEnsure'
+            example:
+              name: production
+      responses:
+        "200":
+          description: The environment existed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEnvironment'
+              example:
+                description: ""
+                name: production
+                archived: false
+                change: tier
+                created_at: "2026-01-02T03:04:05Z"
+                effective:
+                  change: record
+                  change_inherited: true
+                  emergency_rollback: allow
+                  production_like: true
+                  protected: true
+                  protected_inherited: true
+                  self_approval: deny
+                emergency_rollback: inherit
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                min_approvals: 1
+                order: 2
+                protection: tier
+                self_approval: inherit
+                tier: production
+                tier_guessed: false
+                updated_at: "2026-01-02T03:04:05Z"
+                window:
+                  days:
+                    - mon
+                    - tue
+                    - wed
+                    - thu
+                    - fri
+                  from: 09:00
+                  outside: wait
+                  to: 16:00
+                  zone: Europe/Berlin
+        "201":
+          description: The environment was made.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEnvironment'
+              example:
+                description: ""
+                name: production
+                archived: false
+                change: tier
+                created_at: "2026-01-02T03:04:05Z"
+                effective:
+                  change: record
+                  change_inherited: true
+                  emergency_rollback: allow
+                  production_like: true
+                  protected: true
+                  protected_inherited: true
+                  self_approval: deny
+                emergency_rollback: inherit
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                min_approvals: 1
+                order: 2
+                protection: tier
+                self_approval: inherit
+                tier: production
+                tier_guessed: false
+                updated_at: "2026-01-02T03:04:05Z"
+                window:
+                  days:
+                    - mon
+                    - tue
+                    - wed
+                    - thu
+                    - fri
+                  from: 09:00
+                  outside: wait
+                  to: 16:00
+                  zone: Europe/Berlin
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: delivery.create
+      x-launchway-records:
+        - delivery.environment_created
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/delivery/environments/order:
+    post:
+      tags:
+        - delivery
+      operationId: deliveryOrderEnvironments
+      summary: Set the promotion order of the environments
+      description: 'Sets the order a change is promoted through the environments. The body lists every environment of the Organization once, first to last; a list that leaves one out, repeats one or names one that does not exist is refused and nothing changes. Moving a production-like environment ahead of one that is not makes the promotion path weaker: it is made only by a holder of delivery.protect, and the entry holds the order before and after and says weaker.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryOrder'
+            example:
+              names:
+                - development
+                - staging
+                - production
+      responses:
+        "200":
+          description: The order as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryOrder'
+              example:
+                names:
+                  - development
+                  - staging
+                  - production
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - unprocessable
+        - forbidden
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: delivery.admin
+      x-launchway-records:
+        - delivery.environments_ordered
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/delivery/environments/{environment}:
+    get:
+      tags:
+        - delivery
+      operationId: deliveryGetEnvironment
+      summary: Read an environment
+      description: Returns an environment found by its name in any case, with its effective settings. The answer carries an ETag, the version to send in If-Match to change it.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/DeliveryEnvironmentName'
+      responses:
+        "200":
+          description: The environment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEnvironment'
+              example:
+                description: ""
+                name: production
+                archived: false
+                change: tier
+                created_at: "2026-01-02T03:04:05Z"
+                effective:
+                  change: record
+                  change_inherited: true
+                  emergency_rollback: allow
+                  production_like: true
+                  protected: true
+                  protected_inherited: true
+                  self_approval: deny
+                emergency_rollback: inherit
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                min_approvals: 1
+                order: 2
+                protection: tier
+                self_approval: inherit
+                tier: production
+                tier_guessed: false
+                updated_at: "2026-01-02T03:04:05Z"
+                window:
+                  days:
+                    - mon
+                    - tue
+                    - wed
+                    - thu
+                    - fri
+                  from: 09:00
+                  outside: wait
+                  to: 16:00
+                  zone: Europe/Berlin
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: delivery.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    patch:
+      tags:
+        - delivery
+      operationId: deliveryUpdateEnvironment
+      summary: Change the description of an environment
+      description: Changes the description of an environment, when If-Match holds the ETag of the version that was read. The protection is changed by its own operation.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/DeliveryEnvironmentName'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryEnvironmentChange'
+            example:
+              description: Where customers' traffic goes.
+      responses:
+        "200":
+          description: The environment as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEnvironment'
+              example:
+                description: ""
+                name: production
+                archived: false
+                change: tier
+                created_at: "2026-01-02T03:04:05Z"
+                effective:
+                  change: record
+                  change_inherited: true
+                  emergency_rollback: allow
+                  production_like: true
+                  protected: true
+                  protected_inherited: true
+                  self_approval: deny
+                emergency_rollback: inherit
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                min_approvals: 1
+                order: 2
+                protection: tier
+                self_approval: inherit
+                tier: production
+                tier_guessed: false
+                updated_at: "2026-01-02T03:04:05Z"
+                window:
+                  days:
+                    - mon
+                    - tue
+                    - wed
+                    - thu
+                    - fri
+                  from: 09:00
+                  outside: wait
+                  to: 16:00
+                  zone: Europe/Berlin
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - unprocessable
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: delivery.admin
+      x-launchway-records:
+        - delivery.environment_changed
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/delivery/environments/{environment}/admission:
+    get:
+      tags:
+        - delivery
+      operationId: deliveryCheckEnvironment
+      summary: Check whether a launch to an environment may go
+      description: 'Says whether a launch to the environment may go at a time (now when left out), for a purpose (launch when left out): open, waiting for its window, or refused because the environment is archived, in a freeze, or outside a window that refuses. A rollback is never held by a window or a freeze. It writes nothing, and it is advisory: a purpose given here is a preview, labeled so in the answer (basis is preview). When delivery launches something, the server sets the purpose from the run''s facts (a rollback is a target that is a release earlier deployed there), never from the caller. An emergency rollback that requires approval is held by the approval step, not by this check. A window inside the hour that a spring-forward day skips does not open that day.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/DeliveryEnvironmentName'
+        - description: The time to ask about, such as 2026-01-02T03:04:05Z; now when left out.
+          name: at
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+            maxLength: 40
+        - description: launch, the default, or rollback.
+          name: purpose
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - launch
+              - rollback
+      responses:
+        "200":
+          description: The answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryAdmission'
+              example:
+                at: "2026-01-02T03:04:05Z"
+                basis: preview
+                detail: the environment is open
+                environment:
+                  description: ""
+                  name: production
+                  archived: false
+                  change: tier
+                  created_at: "2026-01-02T03:04:05Z"
+                  effective:
+                    change: record
+                    change_inherited: true
+                    emergency_rollback: allow
+                    production_like: true
+                    protected: true
+                    protected_inherited: true
+                    self_approval: deny
+                  emergency_rollback: inherit
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                  min_approvals: 1
+                  order: 2
+                  protection: tier
+                  self_approval: inherit
+                  tier: production
+                  tier_guessed: false
+                  updated_at: "2026-01-02T03:04:05Z"
+                  window:
+                    days:
+                      - mon
+                      - tue
+                      - wed
+                      - thu
+                      - fri
+                    from: 09:00
+                    outside: wait
+                    to: 16:00
+                    zone: Europe/Berlin
+                exempt: false
+                purpose: launch
+                state: open
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - unprocessable
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: delivery.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/delivery/environments/{environment}/archive:
+    post:
+      tags:
+        - delivery
+      operationId: deliveryArchiveEnvironment
+      summary: Archive an environment
+      description: 'Marks an environment as archived: it keeps its record and its name and takes no launch (an environment with live deployments should not be archived: the deployment slice will refuse it), when If-Match holds the ETag of the version that was read.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/DeliveryEnvironmentName'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryEmpty'
+            example: {}
+      responses:
+        "200":
+          description: The environment as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEnvironment'
+              example:
+                description: ""
+                name: production
+                archived: false
+                change: tier
+                created_at: "2026-01-02T03:04:05Z"
+                effective:
+                  change: record
+                  change_inherited: true
+                  emergency_rollback: allow
+                  production_like: true
+                  protected: true
+                  protected_inherited: true
+                  self_approval: deny
+                emergency_rollback: inherit
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                min_approvals: 1
+                order: 2
+                protection: tier
+                self_approval: inherit
+                tier: production
+                tier_guessed: false
+                updated_at: "2026-01-02T03:04:05Z"
+                window:
+                  days:
+                    - mon
+                    - tue
+                    - wed
+                    - thu
+                    - fri
+                  from: 09:00
+                  outside: wait
+                  to: 16:00
+                  zone: Europe/Berlin
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - forbidden
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: delivery.admin
+      x-launchway-records:
+        - delivery.environment_archived
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/delivery/environments/{environment}/protection:
+    put:
+      tags:
+        - delivery
+      operationId: deliveryProtectEnvironment
+      summary: Change the protection of an environment
+      description: Changes the tier, change setting, protection, approvals, self-approval, emergency rollback or window of an environment, when If-Match holds the ETag of the version that was read. Each field changed is its own entry in the ledger with what it was and what it became, and says whether the change weakens a protection. A person decides this; an agent may propose it.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/DeliveryEnvironmentName'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryProtectionChange'
+            example:
+              min_approvals: 2
+              self_approval: deny
+      responses:
+        "200":
+          description: The environment as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEnvironment'
+              example:
+                description: ""
+                name: production
+                archived: false
+                change: tier
+                created_at: "2026-01-02T03:04:05Z"
+                effective:
+                  change: record
+                  change_inherited: true
+                  emergency_rollback: allow
+                  production_like: true
+                  protected: true
+                  protected_inherited: true
+                  self_approval: deny
+                emergency_rollback: inherit
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                min_approvals: 1
+                order: 2
+                protection: tier
+                self_approval: inherit
+                tier: production
+                tier_guessed: false
+                updated_at: "2026-01-02T03:04:05Z"
+                window:
+                  days:
+                    - mon
+                    - tue
+                    - wed
+                    - thu
+                    - fri
+                  from: 09:00
+                  outside: wait
+                  to: 16:00
+                  zone: Europe/Berlin
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - unprocessable
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: delivery.protect
+      x-launchway-records:
+        - delivery.protection_changed
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/delivery/environments/{environment}/remove:
+    post:
+      tags:
+        - delivery
+      operationId: deliveryDeleteEnvironment
+      summary: Remove an archived environment for good
+      description: Removes an archived environment and its freezes for good, when If-Match holds the ETag of the version that was read and the body names the environment, typed exactly as it is shown. An environment that is not archived is not removed. There is no undo; its name is free from then on.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/DeliveryEnvironmentName'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryRemove'
+            example:
+              confirm: production
+      responses:
+        "204":
+          description: The environment was removed for good.
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: delivery.protect
+      x-launchway-records:
+        - delivery.environment_deleted
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/delivery/environments/{environment}/tier:
+    put:
+      tags:
+        - delivery
+      operationId: deliverySetEnvironmentTier
+      summary: Set or confirm the tier of an environment
+      description: Sets the tier of an environment, when If-Match holds the ETag of the version that was read. Giving the tier it has confirms it and clears tier_guessed. A tier that is as strict or stricter is made by whoever may administer environments; a tier that is not production-like for an environment that is makes it weaker, and only a holder of delivery.protect may make it (the entry says weaker).
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/DeliveryEnvironmentName'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryTierSet'
+            example:
+              tier: production
+      responses:
+        "200":
+          description: The environment as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEnvironment'
+              example:
+                description: ""
+                name: production
+                archived: false
+                change: tier
+                created_at: "2026-01-02T03:04:05Z"
+                effective:
+                  change: record
+                  change_inherited: true
+                  emergency_rollback: allow
+                  production_like: true
+                  protected: true
+                  protected_inherited: true
+                  self_approval: deny
+                emergency_rollback: inherit
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                min_approvals: 1
+                order: 2
+                protection: tier
+                self_approval: inherit
+                tier: production
+                tier_guessed: false
+                updated_at: "2026-01-02T03:04:05Z"
+                window:
+                  days:
+                    - mon
+                    - tue
+                    - wed
+                    - thu
+                    - fri
+                  from: 09:00
+                  outside: wait
+                  to: 16:00
+                  zone: Europe/Berlin
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - unprocessable
+        - forbidden
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: delivery.admin
+      x-launchway-records:
+        - delivery.protection_changed
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/delivery/environments/{environment}/unarchive:
+    post:
+      tags:
+        - delivery
+      operationId: deliveryUnarchiveEnvironment
+      summary: Take out of the archive an environment
+      description: Marks an environment as taken out of the archive, when If-Match holds the ETag of the version that was read.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/DeliveryEnvironmentName'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryEmpty'
+            example: {}
+      responses:
+        "200":
+          description: The environment as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryEnvironment'
+              example:
+                description: ""
+                name: production
+                archived: false
+                change: tier
+                created_at: "2026-01-02T03:04:05Z"
+                effective:
+                  change: record
+                  change_inherited: true
+                  emergency_rollback: allow
+                  production_like: true
+                  protected: true
+                  protected_inherited: true
+                  self_approval: deny
+                emergency_rollback: inherit
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                min_approvals: 1
+                order: 2
+                protection: tier
+                self_approval: inherit
+                tier: production
+                tier_guessed: false
+                updated_at: "2026-01-02T03:04:05Z"
+                window:
+                  days:
+                    - mon
+                    - tue
+                    - wed
+                    - thu
+                    - fri
+                  from: 09:00
+                  outside: wait
+                  to: 16:00
+                  zone: Europe/Berlin
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: delivery.admin
+      x-launchway-records:
+        - delivery.environment_unarchived
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/delivery/freezes:
+    get:
+      tags:
+        - delivery
+      operationId: deliveryListFreezes
+      summary: List the freezes of an Organization
+      description: Returns a page of the freezes, newest end first. The environment filter lists the freezes of that environment and the Organization-wide ones; state=current lists only those that have not ended or been lifted.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most freezes a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - ends_at
+        - description: The name of an environment.
+          name: environment
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+        - description: current for freezes that have not ended or been lifted; all, the default, for every one.
+          name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - current
+              - all
+      responses:
+        "200":
+          description: A page of freezes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryFreezePage'
+              example:
+                items:
+                  - created_at: "2026-01-02T03:04:05Z"
+                    ends_at: "2026-01-09T03:04:05Z"
+                    environment: production
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                    reason: Year-end freeze
+                    starts_at: "2026-01-02T03:04:05Z"
+                    state: active
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - unprocessable
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: ends_at
+        max-limit: 100
+        sorts:
+          - ends_at
+      x-launchway-permission: delivery.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    post:
+      tags:
+        - delivery
+      operationId: deliveryCreateFreeze
+      summary: Set a freeze
+      description: 'Sets a freeze: no launch to the environment named, or to any environment when none is named, from its start to its end. It ends in the future, lasts at most a year and gives a reason. A freeze never holds a rollback. Send an Idempotency-Key to make a retry safe.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryFreezeNew'
+            example:
+              ends_at: "2026-01-09T03:04:05Z"
+              environment: production
+              reason: Year-end freeze
+              starts_at: "2026-01-02T03:04:05Z"
+      responses:
+        "201":
+          description: The freeze was set.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryFreeze'
+              example:
+                created_at: "2026-01-02T03:04:05Z"
+                ends_at: "2026-01-09T03:04:05Z"
+                environment: production
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                reason: Year-end freeze
+                starts_at: "2026-01-02T03:04:05Z"
+                state: active
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: delivery.admin
+      x-launchway-records:
+        - delivery.freeze_created
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/delivery/freezes/{freeze}/lift:
+    post:
+      tags:
+        - delivery
+      operationId: deliveryLiftFreeze
+      summary: Lift a freeze
+      description: Ends a freeze that has not ended, now. Lifting a freeze lets launches go, so a person decides it; an agent may propose it. A freeze that is over or was lifted already is a conflict.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/DeliveryFreezeID'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryEmpty'
+            example: {}
+      responses:
+        "200":
+          description: The freeze as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryFreeze'
+              example:
+                created_at: "2026-01-02T03:04:05Z"
+                ends_at: "2026-01-09T03:04:05Z"
+                environment: production
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                lifted_at: "2026-01-02T03:04:05Z"
+                reason: Year-end freeze
+                starts_at: "2026-01-02T03:04:05Z"
+                state: lifted
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - conflict
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: delivery.protect
+      x-launchway-records:
+        - delivery.freeze_lifted
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/delivery/tiers:
+    get:
+      tags:
+        - delivery
+      operationId: deliveryListTiers
+      summary: List the tiers of an Organization
+      description: Returns a page of the tiers the Organization defined, in key order, and with the first page the built-in tiers (dev, test, staging and production) that it has not replaced.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most tiers a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - key
+      responses:
+        "200":
+          description: A page of tiers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryTierPage'
+              example:
+                built_in:
+                  - built_in: true
+                    key: production
+                    label: Production
+                    production_like: true
+                items:
+                  - built_in: false
+                    created_at: "2026-01-02T03:04:05Z"
+                    key: uat
+                    label: User acceptance
+                    production_like: false
+                    updated_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: key
+        max-limit: 100
+        sorts:
+          - key
+      x-launchway-permission: delivery.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    post:
+      tags:
+        - delivery
+      operationId: deliveryCreateTier
+      summary: Define a tier
+      description: 'Defines a tier with a key, a label and whether it is production-like, which is the meaning rules key on. A key of a built-in tier replaces its meaning for the Organization, except production, which is production-like in every Organization: a tier of that key that is not production-like is refused. The environments that name the key get the delivery.environment_changed signal. Send an Idempotency-Key to make a retry safe.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryTierNew'
+            example:
+              key: uat
+              label: User acceptance
+              production_like: false
+      responses:
+        "201":
+          description: The tier was defined.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryTier'
+              example:
+                built_in: false
+                created_at: "2026-01-02T03:04:05Z"
+                key: uat
+                label: User acceptance
+                production_like: false
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - already_exists
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: delivery.admin
+      x-launchway-records:
+        - delivery.tier_created
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/delivery/tiers/{tier}:
+    delete:
+      tags:
+        - delivery
+      operationId: deliveryDeleteTier
+      summary: Remove a tier
+      description: Removes a tier the Organization defined, when If-Match holds the ETag of the version that was read and no environment is in it.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/DeliveryTierKey'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        "204":
+          description: The tier was removed.
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: delivery.protect
+      x-launchway-records:
+        - delivery.tier_deleted
+      x-launchway-safety: destructive
+      x-launchway-scope: organization
+    patch:
+      tags:
+        - delivery
+      operationId: deliveryUpdateTier
+      summary: Change a tier
+      description: Changes the label of a tier or whether it is production-like, when If-Match holds the ETag of the version that was read. Making a tier no longer production-like loosens every environment in it, so a person decides it; the entry says it weakens a protection, how many environments it touches and the first of their names, and each of them gets the delivery.environment_changed signal. The tier production cannot be made not production-like.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/DeliveryTierKey'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryTierChange'
+            example:
+              label: Acceptance
+      responses:
+        "200":
+          description: The tier as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryTier'
+              example:
+                built_in: false
+                created_at: "2026-01-02T03:04:05Z"
+                key: uat
+                label: User acceptance
+                production_like: false
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - unprocessable
+        - forbidden
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: delivery.protect
+      x-launchway-records:
+        - delivery.tier_changed
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/deploy-keys:
     get:
@@ -7996,6 +9521,1893 @@ paths:
         - git.repository_restored
       x-launchway-safety: decision
       x-launchway-scope: organization
+  /v1/organizations/{organization}/inventory/field-definitions:
+    get:
+      tags:
+        - inventory
+      operationId: inventoryListFieldDefinitions
+      summary: List the custom fields
+      description: Returns a page of the custom fields the Organization defined, in the order of their level and key.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most items a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - key
+        - description: Only the fields of this level.
+          name: level
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - product
+              - project
+        - description: Only the fields in this state; left out, every field.
+          name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - active
+              - retired
+      responses:
+        "200":
+          description: A page of custom fields.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryFieldPage'
+              example:
+                items:
+                  - required: false
+                    type: yes_no
+                    choices: []
+                    created_at: "2026-01-02T03:04:05Z"
+                    editable_by: owner
+                    etag: '"5c2b8a3e6f1d4a7b9c0e2f4a6b8d0c1e"'
+                    key: pci_scope
+                    label: In scope of card rules
+                    level: project
+                    retired: false
+                    updated_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+        - unprocessable
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: key
+        max-limit: 100
+        sorts:
+          - key
+      x-launchway-permission: inventory.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    post:
+      tags:
+        - inventory
+      operationId: inventoryDefineFieldDefinition
+      summary: Define a custom field
+      description: 'Defines a field the Organization adds to its Products or its Projects: a key, the label a screen shows, a type (text, choice, number, date, person, group, yes_no or link), its choices when it is a choice, whether a record must have a value and whether anyone who manages the inventory or only the owner of the record may set it. Values are checked against the type when they are written. Send an Idempotency-Key to make a retry safe.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryFieldNew'
+            example:
+              type: yes_no
+              editable_by: owner
+              key: pci_scope
+              label: In scope of card rules
+              level: project
+      responses:
+        "201":
+          description: The field was defined.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryField'
+              example:
+                required: false
+                type: yes_no
+                choices: []
+                created_at: "2026-01-02T03:04:05Z"
+                editable_by: owner
+                etag: '"5c2b8a3e6f1d4a7b9c0e2f4a6b8d0c1e"'
+                key: pci_scope
+                label: In scope of card rules
+                level: project
+                retired: false
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - already_exists
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: inventory.configure
+      x-launchway-records:
+        - inventory.field_defined
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/inventory/field-definitions/{level}/{key}/retire:
+    post:
+      tags:
+        - inventory
+      operationId: inventoryRetireFieldDefinition
+      summary: Retire a custom field
+      description: Retires a field when If-Match holds the ETag of the version that was read. The values it holds stay on their records, and no new value is given. A field that is retired already stays so.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - description: The level of the records the field is for.
+          name: level
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - product
+              - project
+        - description: The key of the custom field.
+          name: key
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 40
+            pattern: ^[a-z][a-z0-9_]{0,39}$
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryEmpty'
+            example: {}
+      responses:
+        "200":
+          description: The field as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryField'
+              example:
+                required: false
+                type: yes_no
+                choices: []
+                created_at: "2026-01-02T03:04:05Z"
+                editable_by: owner
+                etag: '"5c2b8a3e6f1d4a7b9c0e2f4a6b8d0c1e"'
+                key: pci_scope
+                label: In scope of card rules
+                level: project
+                retired: false
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: inventory.configure
+      x-launchway-records:
+        - inventory.field_retired
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/inventory/identifier-schemes:
+    get:
+      tags:
+        - inventory
+      operationId: inventoryListIdentifierSchemes
+      summary: List the identifier schemes
+      description: Returns a page of the identifier schemes the Organization defined, in the order of their keys. Each says which records may carry it, which must, what a value looks like and whether a value belongs to one record only.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most items a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - key
+        - description: Only the schemes in this state; left out, every scheme.
+          name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - active
+              - retired
+      responses:
+        "200":
+          description: A page of identifier schemes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventorySchemePage'
+              example:
+                items:
+                  - created_at: "2026-01-02T03:04:05Z"
+                    etag: '"5c2b8a3e6f1d4a7b9c0e2f4a6b8d0c1e"'
+                    key: asset_id
+                    label: Asset id
+                    levels:
+                      - product
+                      - project
+                    pattern: AS-[0-9]+
+                    required_levels:
+                      - project
+                    retired: false
+                    unique: true
+                    updated_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+        - unprocessable
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: key
+        max-limit: 100
+        sorts:
+          - key
+      x-launchway-permission: inventory.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    post:
+      tags:
+        - inventory
+      operationId: inventoryDefineIdentifierScheme
+      summary: Define an identifier scheme
+      description: 'Defines a kind of external identifier, such as the number another system gives a Project: its key, the label a screen shows, a pattern a whole value must match, whether a value belongs to one record only in the scheme (which the database holds), and the levels whose records may and must carry it. Send an Idempotency-Key to make a retry safe.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventorySchemeNew'
+            example:
+              key: asset_id
+              label: Asset id
+              levels:
+                - product
+                - project
+              pattern: AS-[0-9]+
+              required_levels:
+                - project
+              unique: true
+      responses:
+        "201":
+          description: The scheme was defined.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryScheme'
+              example:
+                created_at: "2026-01-02T03:04:05Z"
+                etag: '"5c2b8a3e6f1d4a7b9c0e2f4a6b8d0c1e"'
+                key: asset_id
+                label: Asset id
+                levels:
+                  - product
+                  - project
+                pattern: AS-[0-9]+
+                required_levels:
+                  - project
+                retired: false
+                unique: true
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - already_exists
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: inventory.configure
+      x-launchway-records:
+        - inventory.scheme_defined
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/inventory/identifier-schemes/{scheme}/retire:
+    post:
+      tags:
+        - inventory
+      operationId: inventoryRetireIdentifierScheme
+      summary: Retire an identifier scheme
+      description: Retires a scheme when If-Match holds the ETag of the version that was read. The identifiers it holds stay on their records, and no new value is given. A scheme that is retired already stays so.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - description: The key of the identifier scheme.
+          name: scheme
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 40
+            pattern: ^[a-z][a-z0-9_]{0,39}$
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryEmpty'
+            example: {}
+      responses:
+        "200":
+          description: The scheme as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryScheme'
+              example:
+                created_at: "2026-01-02T03:04:05Z"
+                etag: '"5c2b8a3e6f1d4a7b9c0e2f4a6b8d0c1e"'
+                key: asset_id
+                label: Asset id
+                levels:
+                  - product
+                  - project
+                pattern: AS-[0-9]+
+                required_levels:
+                  - project
+                retired: false
+                unique: true
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: inventory.configure
+      x-launchway-records:
+        - inventory.scheme_retired
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/inventory/level-names:
+    get:
+      tags:
+        - inventory
+      operationId: inventoryGetLevelNames
+      summary: Read the names of the levels
+      description: Returns what the Organization calls its three levels, a Product, a Project and a component, in the singular and the plural. A level it named nothing for has the default words. The field names of the API do not change; only the words a screen shows do.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+      responses:
+        "200":
+          description: The names of the three levels.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryLevelNames'
+              example:
+                levels:
+                  - default: false
+                    level: product
+                    plural: Business applications
+                    singular: Business application
+                  - default: true
+                    level: project
+                    plural: Projects
+                    singular: Project
+                  - default: true
+                    level: component
+                    plural: Components
+                    singular: Component
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: inventory.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    put:
+      tags:
+        - inventory
+      operationId: inventorySetLevelNames
+      summary: Name the levels
+      description: Gives levels the names the Organization uses for them. A level sent with both names empty goes back to its default words; a level not sent stays as it is. The ledger names the levels, never the words.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryLevelNamesChange'
+            example:
+              levels:
+                - level: product
+                  plural: Business applications
+                  singular: Business application
+      responses:
+        "200":
+          description: The names of the three levels as they are now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryLevelNames'
+              example:
+                levels:
+                  - default: false
+                    level: product
+                    plural: Business applications
+                    singular: Business application
+                  - default: true
+                    level: project
+                    plural: Projects
+                    singular: Project
+                  - default: true
+                    level: component
+                    plural: Components
+                    singular: Component
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - unprocessable
+        - organization_suspended
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: inventory.configure
+      x-launchway-records:
+        - inventory.level_names_changed
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/inventory/products:
+    get:
+      tags:
+        - inventory
+      operationId: inventoryListProducts
+      summary: List the Products of an Organization
+      description: Returns a page of the Products of the Organization in the order of their short names, with a cursor for the next page. Archived Products are listed unless a state is asked for.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most items a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - slug
+        - description: Only the Products in this state; left out, every Product.
+          name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - active
+              - archived
+      responses:
+        "200":
+          description: A page of Products.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProductPage'
+              example:
+                items:
+                  - description: Everything that takes a customer's money.
+                    name: Payments
+                    archived: false
+                    created_at: "2026-01-02T03:04:05Z"
+                    fields:
+                      - key: cost_center
+                        value: CC-42
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                    identifiers:
+                      - scheme: asset_id
+                        value: AS-1001
+                    importance: critical
+                    owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                    slug: payments
+                    source: manual
+                    updated_at: "2026-01-02T03:04:05Z"
+                    words_pending: false
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+        - unprocessable
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: slug
+        max-limit: 100
+        sorts:
+          - slug
+      x-launchway-permission: inventory.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    post:
+      tags:
+        - inventory
+      operationId: inventoryCreateProduct
+      summary: Make a Product
+      description: Makes a Product in the Organization. The short name is made from the name when none is given, and is unique in the Organization. The owner is empty unless the person who makes it names themself; no other person can be named yet. Send an Idempotency-Key to make a retry safe.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryProductNew'
+            example:
+              description: Everything that takes a customer's money.
+              name: Payments
+              importance: critical
+      responses:
+        "201":
+          description: The Product was made.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProduct'
+              example:
+                description: Everything that takes a customer's money.
+                name: Payments
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                fields:
+                  - key: cost_center
+                    value: CC-42
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                identifiers:
+                  - scheme: asset_id
+                    value: AS-1001
+                importance: critical
+                owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                slug: payments
+                source: manual
+                updated_at: "2026-01-02T03:04:05Z"
+                words_pending: false
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - already_exists
+        - unprocessable
+        - forbidden
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: inventory.manage
+      x-launchway-records:
+        - inventory.product_created
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/inventory/products/{product}:
+    get:
+      tags:
+        - inventory
+      operationId: inventoryGetProduct
+      summary: Read a Product
+      description: Returns a Product of the Organization found by its short name. The answer carries an ETag, the version to send in If-Match to change it.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - description: The short name of the Product.
+          name: product
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 60
+            pattern: ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$
+      responses:
+        "200":
+          description: The Product.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProduct'
+              example:
+                description: Everything that takes a customer's money.
+                name: Payments
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                fields:
+                  - key: cost_center
+                    value: CC-42
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                identifiers:
+                  - scheme: asset_id
+                    value: AS-1001
+                importance: critical
+                owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                slug: payments
+                source: manual
+                updated_at: "2026-01-02T03:04:05Z"
+                words_pending: false
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: inventory.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    patch:
+      tags:
+        - inventory
+      operationId: inventoryUpdateProduct
+      summary: Change a Product
+      description: Changes the name, description, owner or importance of a Product when If-Match holds the ETag of the version that was read. An empty owner or importance clears it. The ledger names the fields that changed, never their values; a change to the values a Product has changes nothing.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - description: The short name of the Product.
+          name: product
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 60
+            pattern: ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryProductChange'
+            example:
+              importance: high
+      responses:
+        "200":
+          description: The Product as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProduct'
+              example:
+                description: Everything that takes a customer's money.
+                name: Payments
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                fields:
+                  - key: cost_center
+                    value: CC-42
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                identifiers:
+                  - scheme: asset_id
+                    value: AS-1001
+                importance: critical
+                owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                slug: payments
+                source: manual
+                updated_at: "2026-01-02T03:04:05Z"
+                words_pending: false
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - forbidden
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: inventory.manage
+      x-launchway-records:
+        - inventory.product_changed
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/inventory/products/{product}/archive:
+    post:
+      tags:
+        - inventory
+      operationId: inventoryArchiveProduct
+      summary: Archive a Product
+      description: Archives a Product when If-Match holds the ETag of the version that was read. An archived Product keeps its record and its Projects and takes no more Projects.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - description: The short name of the Product.
+          name: product
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 60
+            pattern: ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryEmpty'
+            example: {}
+      responses:
+        "200":
+          description: The Product as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProduct'
+              example:
+                description: Everything that takes a customer's money.
+                name: Payments
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                fields:
+                  - key: cost_center
+                    value: CC-42
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                identifiers:
+                  - scheme: asset_id
+                    value: AS-1001
+                importance: critical
+                owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                slug: payments
+                source: manual
+                updated_at: "2026-01-02T03:04:05Z"
+                words_pending: false
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: inventory.manage
+      x-launchway-records:
+        - inventory.product_archived
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/inventory/products/{product}/owner/clear:
+    post:
+      tags:
+        - inventory
+      operationId: inventoryClearProductOwner
+      summary: Clear the owner of a Product
+      description: 'Empties the owner of a Product when If-Match holds the ETag of the version that was read, for a Product whose owner has left: only the owner changes an owner, and nobody else can be named one yet, so a holder of the permission to configure the inventory clears it. The reason is required and the ledger keeps it, with who did it and who the owner was. A Product with no owner is left as it is.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - description: The short name of the Product.
+          name: product
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 60
+            pattern: ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryOwnerReason'
+            example:
+              reason: The owner left the company.
+      responses:
+        "200":
+          description: The Product as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProduct'
+              example:
+                description: Everything that takes a customer's money.
+                name: Payments
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                fields:
+                  - key: cost_center
+                    value: CC-42
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                identifiers:
+                  - scheme: asset_id
+                    value: AS-1001
+                importance: critical
+                owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                slug: payments
+                source: manual
+                updated_at: "2026-01-02T03:04:05Z"
+                words_pending: false
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - forbidden
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: inventory.configure
+      x-launchway-records:
+        - inventory.owner_cleared
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/inventory/products/{product}/owner/take:
+    post:
+      tags:
+        - inventory
+      operationId: inventoryTakeProductOwnership
+      summary: Take the ownership of a Product
+      description: Makes the person who acts the owner of a Product, whoever its owner was, when If-Match holds the ETag of the version that was read. The caller must be a person. The reason is required and the ledger keeps it, with who did it and who the owner was. A person who owns the Product already changes nothing.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - description: The short name of the Product.
+          name: product
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 60
+            pattern: ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryOwnerReason'
+            example:
+              reason: The owner left the company.
+      responses:
+        "200":
+          description: The Product as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProduct'
+              example:
+                description: Everything that takes a customer's money.
+                name: Payments
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                fields:
+                  - key: cost_center
+                    value: CC-42
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                identifiers:
+                  - scheme: asset_id
+                    value: AS-1001
+                importance: critical
+                owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                slug: payments
+                source: manual
+                updated_at: "2026-01-02T03:04:05Z"
+                words_pending: false
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - forbidden
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: inventory.configure
+      x-launchway-records:
+        - inventory.owner_taken
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/inventory/products/{product}/unarchive:
+    post:
+      tags:
+        - inventory
+      operationId: inventoryUnarchiveProduct
+      summary: Take a Product out of the archive a Product
+      description: Takes out of the archive a Product when If-Match holds the ETag of the version that was read. An archived Product keeps its record and its Projects and takes no more Projects.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - description: The short name of the Product.
+          name: product
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 60
+            pattern: ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryEmpty'
+            example: {}
+      responses:
+        "200":
+          description: The Product as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProduct'
+              example:
+                description: Everything that takes a customer's money.
+                name: Payments
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                fields:
+                  - key: cost_center
+                    value: CC-42
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                identifiers:
+                  - scheme: asset_id
+                    value: AS-1001
+                importance: critical
+                owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                slug: payments
+                source: manual
+                updated_at: "2026-01-02T03:04:05Z"
+                words_pending: false
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: inventory.manage
+      x-launchway-records:
+        - inventory.product_unarchived
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/inventory/projects:
+    get:
+      tags:
+        - inventory
+      operationId: inventoryListProjects
+      summary: List the Projects of an Organization
+      description: 'Returns a page of the Projects of the Organization in the order of their paths, with the facts the inventory keeps of each: a Project with no Product shows none, and the default Project is listed as the place where nothing has a Project yet. Filters narrow the list and the search takes up to three words, each a whole word or the first two to twenty characters of one, which a Project must all have among the words of its path, the name of its Product, its tags, its support group and its description; one word also finds the Projects whose path starts with it. A word of one character, a word of more than forty, and a text with no letter or digit are refused, and only the ASCII letters and digits are words, so text in other scripts is not searchable yet. A call looks at no more than its budget of entries of the one index it walks (the larger of 2,000 and ten for each row asked for), whatever the Organization holds and however few Projects the filters select together, probing each against the other filters: a list whose filters share few Projects or none ends its page short, possibly empty, with partial true and a next_cursor to go on from, until next_cursor is absent. Paths sort by their bytes. Each Project shown is read again from the kernel, so its path and state are current and a Project that is gone is not shown; the order and the words come from copies kept beside the facts, which can lag a rename. A page may hold fewer items than the limit while more follow, whether because of the state asked for or because of the budget.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most items a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 200
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - path
+        - description: Up to three words to find, each a whole word or the first two to twenty characters of one, among the words of the path, the Product's name, tags, support group and description of a Project; one word also finds the paths that start with it.
+          name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+        - description: Only the Projects that are part of this Product, by its id.
+          name: product
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+            pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+        - description: Only the Projects this member owns, by the member's id.
+          name: owner
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+            pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+        - description: Only the Projects the caller owns.
+          name: mine
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - description: Only the Projects with this tag.
+          name: tag
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 40
+            pattern: ^[a-z0-9][a-z0-9._-]{0,39}$
+        - description: Only the Projects the caller starred.
+          name: starred
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - description: 'Which Projects: active (the default), archived or all.'
+          name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - active
+              - archived
+              - all
+        - description: 'Only the Projects that carry an identifier: the key of a scheme, a colon and the value.'
+          name: identifier
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 250
+        - description: 'Only the Projects whose custom field holds a value: the key of the field, a colon and the value.'
+          name: field
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 560
+      responses:
+        "200":
+          description: A page of Projects.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProjectPage'
+              example:
+                items:
+                  - tags:
+                      - pci
+                      - web
+                    description: The checkout service.
+                    name: checkout
+                    created_at: "2026-01-02T03:04:05Z"
+                    default: false
+                    display_name: checkout
+                    fields:
+                      - key: pci_scope
+                        value: "true"
+                    frozen: false
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                    identifiers:
+                      - scheme: asset_id
+                        value: AS-2001
+                    importance: high
+                    links:
+                      - label: Runbook
+                        url: https://docs.example.com/checkout
+                    owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                    path: payments/checkout
+                    product:
+                      name: Payments
+                      id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                      slug: payments
+                    source: manual
+                    starred: true
+                    state: active
+                    support_group: payments-support
+                    updated_at: "2026-01-02T03:04:05Z"
+                partial: false
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+        - unprocessable
+        - forbidden
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: path
+        max-limit: 200
+        sorts:
+          - path
+      x-launchway-permission: inventory.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/inventory/projects/{project}:
+    get:
+      tags:
+        - inventory
+      operationId: inventoryGetProject
+      summary: Read the facts of a Project
+      description: Returns a Project with the facts the inventory keeps of it. The answer carries an ETag, the version to send in If-Match to change the facts; a Project nobody described has empty facts and its own ETag.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - description: The id of the Project.
+          name: project
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+            pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+      responses:
+        "200":
+          description: The Project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProject'
+              example:
+                tags:
+                  - pci
+                  - web
+                description: The checkout service.
+                name: checkout
+                created_at: "2026-01-02T03:04:05Z"
+                default: false
+                display_name: checkout
+                fields:
+                  - key: pci_scope
+                    value: "true"
+                frozen: false
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                identifiers:
+                  - scheme: asset_id
+                    value: AS-2001
+                importance: high
+                links:
+                  - label: Runbook
+                    url: https://docs.example.com/checkout
+                owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                path: payments/checkout
+                product:
+                  name: Payments
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                  slug: payments
+                source: manual
+                starred: true
+                state: active
+                support_group: payments-support
+                updated_at: "2026-01-02T03:04:05Z"
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: inventory.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    patch:
+      tags:
+        - inventory
+      operationId: inventoryUpdateProject
+      summary: Change the facts of a Project
+      description: 'Changes the description, owner, support group, importance, Product, tags or links of a Project when If-Match holds the ETag of the version that was read. Tags and links replace the whole list. The owner is left empty until it is set: a person may name themself the owner of a record with no owner, the owner may let go, and no other person can be named yet. When an owner has left, a holder of the permission to configure the inventory clears the owner or takes the ownership (the owner operations). A field only the owner may set is changed by the owner as it stood before the change. Required fields and identifiers are held when a Product is made and not taken off, and are not enforced on records that were there before. The ledger names the fields that changed, never their values. An archived Project is not changed.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - description: The id of the Project.
+          name: project
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+            pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryProjectChange'
+            example:
+              tags:
+                - pci
+                - web
+              support_group: payments-support
+      responses:
+        "200":
+          description: The Project as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProject'
+              example:
+                tags:
+                  - pci
+                  - web
+                description: The checkout service.
+                name: checkout
+                created_at: "2026-01-02T03:04:05Z"
+                default: false
+                display_name: checkout
+                fields:
+                  - key: pci_scope
+                    value: "true"
+                frozen: false
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                identifiers:
+                  - scheme: asset_id
+                    value: AS-2001
+                importance: high
+                links:
+                  - label: Runbook
+                    url: https://docs.example.com/checkout
+                owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                path: payments/checkout
+                product:
+                  name: Payments
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                  slug: payments
+                source: manual
+                starred: true
+                state: active
+                support_group: payments-support
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - forbidden
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: inventory.manage
+      x-launchway-records:
+        - inventory.project_updated
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/inventory/projects/{project}/owner/clear:
+    post:
+      tags:
+        - inventory
+      operationId: inventoryClearProjectOwner
+      summary: Clear the owner of a Project
+      description: 'Empties the owner of a Project when If-Match holds the ETag of the version that was read, for a Project whose owner has left: only the owner changes an owner, and nobody else can be named one yet, so a holder of the permission to configure the inventory clears it. The reason is required and the ledger keeps it, with who did it and who the owner was. A Project with no owner is left as it is.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - description: The id of the Project.
+          name: project
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+            pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryOwnerReason'
+            example:
+              reason: The owner left the company.
+      responses:
+        "200":
+          description: The Project as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProject'
+              example:
+                tags:
+                  - pci
+                  - web
+                description: The checkout service.
+                name: checkout
+                created_at: "2026-01-02T03:04:05Z"
+                default: false
+                display_name: checkout
+                fields:
+                  - key: pci_scope
+                    value: "true"
+                frozen: false
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                identifiers:
+                  - scheme: asset_id
+                    value: AS-2001
+                importance: high
+                links:
+                  - label: Runbook
+                    url: https://docs.example.com/checkout
+                owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                path: payments/checkout
+                product:
+                  name: Payments
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                  slug: payments
+                source: manual
+                starred: true
+                state: active
+                support_group: payments-support
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - forbidden
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: inventory.configure
+      x-launchway-records:
+        - inventory.owner_cleared
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/inventory/projects/{project}/owner/take:
+    post:
+      tags:
+        - inventory
+      operationId: inventoryTakeProjectOwnership
+      summary: Take the ownership of a Project
+      description: Makes the person who acts the owner of a Project, whoever its owner was, when If-Match holds the ETag of the version that was read. The caller must be a person. The reason is required and the ledger keeps it, with who did it and who the owner was. A person who owns the Project already changes nothing.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - description: The id of the Project.
+          name: project
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+            pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryOwnerReason'
+            example:
+              reason: The owner left the company.
+      responses:
+        "200":
+          description: The Project as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProject'
+              example:
+                tags:
+                  - pci
+                  - web
+                description: The checkout service.
+                name: checkout
+                created_at: "2026-01-02T03:04:05Z"
+                default: false
+                display_name: checkout
+                fields:
+                  - key: pci_scope
+                    value: "true"
+                frozen: false
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                identifiers:
+                  - scheme: asset_id
+                    value: AS-2001
+                importance: high
+                links:
+                  - label: Runbook
+                    url: https://docs.example.com/checkout
+                owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                path: payments/checkout
+                product:
+                  name: Payments
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                  slug: payments
+                source: manual
+                starred: true
+                state: active
+                support_group: payments-support
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - forbidden
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: inventory.configure
+      x-launchway-records:
+        - inventory.owner_taken
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/inventory/projects/{project}/star:
+    delete:
+      tags:
+        - inventory
+      operationId: inventoryUnstarProject
+      summary: Take the star off a Project
+      description: Takes the caller's star off a Project. A Project that is not starred stays so.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - description: The id of the Project.
+          name: project
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+            pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+      responses:
+        "200":
+          description: The Project as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProject'
+              example:
+                tags:
+                  - pci
+                  - web
+                description: The checkout service.
+                name: checkout
+                created_at: "2026-01-02T03:04:05Z"
+                default: false
+                display_name: checkout
+                fields:
+                  - key: pci_scope
+                    value: "true"
+                frozen: false
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                identifiers:
+                  - scheme: asset_id
+                    value: AS-2001
+                importance: high
+                links:
+                  - label: Runbook
+                    url: https://docs.example.com/checkout
+                owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                path: payments/checkout
+                product:
+                  name: Payments
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                  slug: payments
+                source: manual
+                starred: true
+                state: active
+                support_group: payments-support
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - organization_suspended
+        - not_found
+        - forbidden
+      x-launchway-idempotency: none
+      x-launchway-permission: inventory.read
+      x-launchway-records: []
+      x-launchway-records-reason: a star is a person's own bookmark and leaves no entry, for the ledger would be a browsable list of who starred what
+      x-launchway-safety: destructive
+      x-launchway-scope: organization
+    put:
+      tags:
+        - inventory
+      operationId: inventoryStarProject
+      summary: Star a Project
+      description: Stars a Project for the caller, who must be a person; a star is the caller's own bookmark and leaves no entry in the ledger. A Project that is starred already stays so. A person may star as many Projects as the Organization's setting allows.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - description: The id of the Project.
+          name: project
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+            pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryEmpty'
+            example: {}
+      responses:
+        "200":
+          description: The Project as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryProject'
+              example:
+                tags:
+                  - pci
+                  - web
+                description: The checkout service.
+                name: checkout
+                created_at: "2026-01-02T03:04:05Z"
+                default: false
+                display_name: checkout
+                fields:
+                  - key: pci_scope
+                    value: "true"
+                frozen: false
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                identifiers:
+                  - scheme: asset_id
+                    value: AS-2001
+                importance: high
+                links:
+                  - label: Runbook
+                    url: https://docs.example.com/checkout
+                owner: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                path: payments/checkout
+                product:
+                  name: Payments
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                  slug: payments
+                source: manual
+                starred: true
+                state: active
+                support_group: payments-support
+                updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - unprocessable
+        - organization_suspended
+        - not_found
+        - forbidden
+      x-launchway-idempotency: none
+      x-launchway-permission: inventory.read
+      x-launchway-records: []
+      x-launchway-records-reason: a star is a person's own bookmark and leaves no entry, for the ledger would be a browsable list of who starred what
+      x-launchway-safety: change
+      x-launchway-scope: organization
   /v1/organizations/{organization}/members:
     get:
       tags:
@@ -12082,6 +15494,34 @@ components:
       schema:
         type: string
         maxLength: 1024
+    DeliveryEnvironmentName:
+      description: The name of the environment, in any case.
+      name: environment
+      in: path
+      required: true
+      schema:
+        type: string
+        maxLength: 64
+        pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$
+    DeliveryFreezeID:
+      description: The id of the freeze.
+      name: freeze
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+        pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+    DeliveryTierKey:
+      description: The key of the tier.
+      name: tier
+      in: path
+      required: true
+      schema:
+        type: string
+        maxLength: 40
+        pattern: ^[a-z0-9][a-z0-9_-]{0,39}$
     DeployKey:
       description: The id of a deploy key.
       name: key
@@ -13133,6 +16573,640 @@ components:
           type: boolean
         organization:
           $ref: '#/components/schemas/OrganizationInfo'
+    DeliveryAdmission:
+      description: Whether a launch to an environment may go at a time, and if not, why and until when. A rollback is never held by a window or a freeze.
+      required:
+        - environment
+        - at
+        - purpose
+        - basis
+        - state
+        - detail
+        - exempt
+      type: object
+      additionalProperties: false
+      properties:
+        at:
+          description: The time asked about.
+          type: string
+          format: date-time
+        basis:
+          description: preview, always here, because the purpose was given by the caller. When delivery launches something, the server sets the purpose from the facts of the run, never the caller.
+          type: string
+          enum:
+            - preview
+        detail:
+          description: The answer in a sentence.
+          type: string
+          maxLength: 600
+        environment:
+          $ref: '#/components/schemas/DeliveryEnvironment'
+        exempt:
+          description: 'Whether the purpose is not held by windows and freezes: a rollback.'
+          type: boolean
+        freeze:
+          $ref: '#/components/schemas/DeliveryFreeze'
+        next_open:
+          description: When a waiting launch may go.
+          type: string
+          format: date-time
+        purpose:
+          description: launch or rollback, as the caller gave it.
+          type: string
+          enum:
+            - launch
+            - rollback
+        reason:
+          description: 'Why it is not open: archived, frozen, window_closed or window_never_opens.'
+          type: string
+          enum:
+            - archived
+            - frozen
+            - window_closed
+            - window_never_opens
+        state:
+          description: 'open: it may go now. waiting: it goes when the window opens. refused: it does not go.'
+          type: string
+          enum:
+            - open
+            - waiting
+            - refused
+    DeliveryDefaults:
+      description: What the Organization sets for all its environments.
+      required:
+        - change
+        - self_approval
+        - emergency_rollback
+      type: object
+      additionalProperties: false
+      properties:
+        change:
+          description: 'The change setting production-like environments follow when they name none of their own: record or required.'
+          type: string
+          enum:
+            - record
+            - required
+        emergency_rollback:
+          description: 'Whether a rollback may go with no one''s approval in a production-like environment that follows the default: allow or require_approval. Allow until the Organization says require_approval.'
+          type: string
+          enum:
+            - allow
+            - require_approval
+        self_approval:
+          description: 'Whether the person who made a change may approve it in a production-like environment that follows the default (the setting inherit): deny or allow. Deny until the Organization says allow.'
+          type: string
+          enum:
+            - allow
+            - deny
+    DeliveryEffective:
+      description: What applies to an environment once the defaults of its tier are filled in.
+      required:
+        - production_like
+        - change
+        - change_inherited
+        - protected
+        - protected_inherited
+        - self_approval
+        - emergency_rollback
+      type: object
+      additionalProperties: false
+      properties:
+        change:
+          description: 'The change setting that applies: none makes no change record, record makes one and does not wait, required makes one and waits for its Clearance.'
+          type: string
+          enum:
+            - none
+            - record
+            - required
+        change_inherited:
+          description: Whether the change setting follows the tier.
+          type: boolean
+        emergency_rollback:
+          description: 'Whether a rollback may go with no one''s approval, once inherit is resolved: the environment''s own setting, else the Organization''s default in a production-like tier (allow until it says require_approval), and allow below it.'
+          type: string
+          enum:
+            - allow
+            - require_approval
+        production_like:
+          description: 'Whether the tier of the environment is production-like: the meaning that rules key on.'
+          type: boolean
+        protected:
+          description: Whether approvals apply to launches to the environment.
+          type: boolean
+        protected_inherited:
+          description: Whether protection follows the tier.
+          type: boolean
+        self_approval:
+          description: 'Whether the person who made a change may approve it, once inherit is resolved: the environment''s own setting, else the Organization''s default in a production-like tier (deny until it says allow), and allow below it.'
+          type: string
+          enum:
+            - allow
+            - deny
+    DeliveryEmpty:
+      description: 'An empty body: the operation takes no fields.'
+      type: object
+      additionalProperties: false
+      properties: {}
+    DeliveryEnvironment:
+      description: An environment of the Organization.
+      required:
+        - id
+        - name
+        - description
+        - tier
+        - tier_guessed
+        - order
+        - change
+        - protection
+        - min_approvals
+        - self_approval
+        - emergency_rollback
+        - effective
+        - archived
+        - created_at
+        - updated_at
+      type: object
+      additionalProperties: false
+      properties:
+        description:
+          description: What the environment is for.
+          type: string
+          maxLength: 500
+        name:
+          description: The name of the environment.
+          type: string
+          maxLength: 64
+        archived:
+          description: 'Whether the environment is archived: it keeps its record and name and takes no launch.'
+          type: boolean
+        change:
+          description: 'The change setting: none, record, required, or tier to follow the tier.'
+          type: string
+          enum:
+            - none
+            - record
+            - required
+            - tier
+        created_at:
+          description: When the environment was made.
+          type: string
+          format: date-time
+        effective:
+          $ref: '#/components/schemas/DeliveryEffective'
+        emergency_rollback:
+          description: 'Whether an emergency rollback waits for a reviewer: inherit, allow, or require_approval.'
+          type: string
+          enum:
+            - inherit
+            - allow
+            - require_approval
+        id:
+          description: The id of the environment; it never changes.
+          type: string
+          format: uuid
+        min_approvals:
+          description: The fewest different people who must approve a launch here when it is protected.
+          type: integer
+          maximum: 10
+          minimum: 1
+        order:
+          description: The place of the environment in the order a change is promoted through, first is 0.
+          type: integer
+          minimum: 0
+        protection:
+          description: 'Whether approvals apply: protected, open, or tier to follow the tier.'
+          type: string
+          enum:
+            - protected
+            - open
+            - tier
+        self_approval:
+          description: 'Whether the person who asked may approve their own launch: inherit from the Organization, allow or deny.'
+          type: string
+          enum:
+            - inherit
+            - allow
+            - deny
+        tier:
+          description: The key of the tier of the environment, one the Organization defined or a built-in one.
+          type: string
+          maxLength: 40
+        tier_asked:
+          description: The tier the caller of the ensure operation asked for, when it is not the one in force because the name reads as a stricter one; left out otherwise.
+          type: string
+          maxLength: 40
+        tier_guessed:
+          description: Whether the tier was only read from the name and no person has confirmed it; a page asks an owner to confirm it.
+          type: boolean
+        updated_at:
+          description: When the environment was last changed.
+          type: string
+          format: date-time
+        window:
+          $ref: '#/components/schemas/DeliveryWindow'
+        window_unreadable:
+          description: Whether the stored window cannot be read; launches are refused until a person sets it again.
+          type: boolean
+    DeliveryEnvironmentChange:
+      description: A change of the description of an environment.
+      type: object
+      additionalProperties: false
+      properties:
+        description:
+          description: What the environment is for.
+          type: string
+          maxLength: 500
+    DeliveryEnvironmentEnsure:
+      description: The name of an environment to find or make, and the tier to make it in.
+      required:
+        - name
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name of the environment.
+          type: string
+          maxLength: 64
+          minLength: 1
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
+        tier:
+          description: The key of the tier to make it in when it does not exist; read from the name when left out.
+          type: string
+          maxLength: 40
+    DeliveryEnvironmentNew:
+      description: What an environment is made with. The tier is read from the name when left out (production, prod and live are production; staging, stage, stg, preprod and uat are staging; test, qa and testing are test; the rest are dev). The change setting and protection follow the tier unless given.
+      required:
+        - name
+      type: object
+      additionalProperties: false
+      properties:
+        description:
+          description: What the environment is for.
+          type: string
+          maxLength: 500
+        name:
+          description: 'The name: letters, digits, dot, dash and underscore, starting with a letter or digit, unique in any case.'
+          type: string
+          maxLength: 64
+          minLength: 1
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
+        change:
+          description: 'The change setting: none, record, required, or tier to follow the tier.'
+          type: string
+          enum:
+            - none
+            - record
+            - required
+            - tier
+        emergency_rollback:
+          description: inherit, allow, or require_approval.
+          type: string
+          enum:
+            - inherit
+            - allow
+            - require_approval
+        min_approvals:
+          description: The fewest different people who must approve a launch here when it is protected.
+          type: integer
+          maximum: 10
+          minimum: 1
+        protection:
+          description: protected, open, or tier to follow the tier.
+          type: string
+          enum:
+            - protected
+            - open
+            - tier
+        self_approval:
+          description: inherit, allow or deny.
+          type: string
+          enum:
+            - inherit
+            - allow
+            - deny
+        tier:
+          description: The key of a tier.
+          type: string
+          maxLength: 40
+        window:
+          $ref: '#/components/schemas/DeliveryWindow'
+    DeliveryEnvironmentPage:
+      description: A page of environments in promotion order.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The environments of the page.
+          type: array
+          items:
+            $ref: '#/components/schemas/DeliveryEnvironment'
+        next_cursor:
+          description: The cursor of the next page, absent on the last one.
+          type: string
+    DeliveryFreeze:
+      description: A period when no launch is allowed.
+      required:
+        - id
+        - reason
+        - starts_at
+        - ends_at
+        - state
+        - created_at
+      type: object
+      additionalProperties: false
+      properties:
+        created_at:
+          description: When the freeze was set.
+          type: string
+          format: date-time
+        ends_at:
+          description: When the freeze ends.
+          type: string
+          format: date-time
+        environment:
+          description: The name of the environment frozen; absent when the freeze is of every environment.
+          type: string
+          maxLength: 64
+        id:
+          description: The id of the freeze.
+          type: string
+          format: uuid
+        lifted_at:
+          description: When the freeze was lifted before its end; absent if it was not.
+          type: string
+          format: date-time
+        reason:
+          description: Why launches are frozen.
+          type: string
+          maxLength: 300
+        starts_at:
+          description: When the freeze starts.
+          type: string
+          format: date-time
+        state:
+          description: scheduled before it starts, active while it holds, ended after its end, lifted when it was lifted early, environment_removed when the environment it was on was removed for good (the freeze stays as history and holds nothing).
+          type: string
+          enum:
+            - scheduled
+            - active
+            - ended
+            - lifted
+            - environment_removed
+    DeliveryFreezeNew:
+      description: What a freeze is made with.
+      required:
+        - reason
+        - starts_at
+        - ends_at
+      type: object
+      additionalProperties: false
+      properties:
+        ends_at:
+          description: 'When it ends: in the future, at most a year after it starts.'
+          type: string
+          format: date-time
+        environment:
+          description: The name of the environment to freeze; leave it out to freeze every environment.
+          type: string
+          maxLength: 64
+        reason:
+          description: Why, in a sentence.
+          type: string
+          maxLength: 300
+          minLength: 1
+        starts_at:
+          description: When it starts.
+          type: string
+          format: date-time
+    DeliveryFreezePage:
+      description: A page of freezes, newest end first.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The freezes of the page.
+          type: array
+          items:
+            $ref: '#/components/schemas/DeliveryFreeze'
+        next_cursor:
+          description: The cursor of the next page, absent on the last one.
+          type: string
+    DeliveryOrder:
+      description: 'The order environments are promoted through: every environment of the Organization once, first to last.'
+      required:
+        - names
+      type: object
+      additionalProperties: false
+      properties:
+        names:
+          description: The names, first to last.
+          type: array
+          items:
+            description: The name of an environment.
+            type: string
+            maxLength: 64
+          maxItems: 5000
+    DeliveryProtectionChange:
+      description: A change of the protection of an environment. A field that is left out is not changed; remove_window removes the window.
+      type: object
+      additionalProperties: false
+      properties:
+        change:
+          description: 'The change setting: none, record, required, or tier to follow the tier.'
+          type: string
+          enum:
+            - none
+            - record
+            - required
+            - tier
+        emergency_rollback:
+          description: inherit, allow, or require_approval.
+          type: string
+          enum:
+            - inherit
+            - allow
+            - require_approval
+        min_approvals:
+          description: The fewest different people who must approve.
+          type: integer
+          maximum: 10
+          minimum: 1
+        protection:
+          description: protected, open, or tier to follow the tier.
+          type: string
+          enum:
+            - protected
+            - open
+            - tier
+        remove_window:
+          description: 'Remove the window: launches go at any time. Not with window.'
+          type: boolean
+        self_approval:
+          description: inherit, allow or deny.
+          type: string
+          enum:
+            - inherit
+            - allow
+            - deny
+        tier:
+          description: The key of the new tier.
+          type: string
+          maxLength: 40
+        window:
+          $ref: '#/components/schemas/DeliveryWindow'
+    DeliveryRemove:
+      description: The confirmation of a removal for good.
+      required:
+        - confirm
+      type: object
+      additionalProperties: false
+      properties:
+        confirm:
+          description: The name of the environment, typed exactly as it is shown.
+          type: string
+          maxLength: 64
+    DeliveryTier:
+      description: A tier of environments.
+      required:
+        - key
+        - label
+        - production_like
+        - built_in
+      type: object
+      additionalProperties: false
+      properties:
+        built_in:
+          description: Whether the tier is a built-in one the Organization has not replaced.
+          type: boolean
+        created_at:
+          description: When the tier was defined; absent for a built-in tier.
+          type: string
+          format: date-time
+        key:
+          description: The key of the tier.
+          type: string
+          maxLength: 40
+        label:
+          description: The name shown to people.
+          type: string
+          maxLength: 80
+        production_like:
+          description: Whether the rules that guard production apply to environments of the tier.
+          type: boolean
+        updated_at:
+          description: When the tier was last changed; absent for a built-in tier.
+          type: string
+          format: date-time
+    DeliveryTierChange:
+      description: A change of a tier.
+      type: object
+      additionalProperties: false
+      properties:
+        label:
+          description: The name shown to people.
+          type: string
+          maxLength: 80
+          minLength: 1
+        production_like:
+          description: Whether the rules that guard production apply.
+          type: boolean
+    DeliveryTierNew:
+      description: What a tier is defined with. A key of a built-in tier replaces its meaning for the Organization.
+      required:
+        - key
+        - label
+        - production_like
+      type: object
+      additionalProperties: false
+      properties:
+        key:
+          description: Lower-case letters, digits, dash and underscore.
+          type: string
+          maxLength: 40
+          minLength: 1
+          pattern: ^[a-z0-9][a-z0-9_-]*$
+        label:
+          description: The name shown to people.
+          type: string
+          maxLength: 80
+          minLength: 1
+        production_like:
+          description: Whether the rules that guard production apply to environments of the tier.
+          type: boolean
+    DeliveryTierPage:
+      description: A page of the tiers the Organization defined, with the built-in tiers it has not replaced.
+      required:
+        - items
+        - built_in
+      type: object
+      additionalProperties: false
+      properties:
+        built_in:
+          description: The built-in tiers the Organization has not replaced, on the first page.
+          type: array
+          items:
+            $ref: '#/components/schemas/DeliveryTier'
+        items:
+          description: The tiers the Organization defined.
+          type: array
+          items:
+            $ref: '#/components/schemas/DeliveryTier'
+        next_cursor:
+          description: The cursor of the next page, absent on the last one.
+          type: string
+    DeliveryTierSet:
+      description: The tier to set or confirm.
+      required:
+        - tier
+      type: object
+      additionalProperties: false
+      properties:
+        tier:
+          description: The key of the tier; the one the environment has confirms it.
+          type: string
+          maxLength: 40
+    DeliveryWindow:
+      description: 'When launches to an environment are allowed: on the days, between from and to in the zone. Outside it a launch waits until the window opens, or is refused.'
+      type: object
+      additionalProperties: false
+      properties:
+        days:
+          description: 'The days the window is open: mon, tue, wed, thu, fri, sat or sun. None means every day.'
+          type: array
+          items:
+            description: A day of the week.
+            type: string
+            enum:
+              - mon
+              - tue
+              - wed
+              - thu
+              - fri
+              - sat
+              - sun
+          maxItems: 7
+        from:
+          description: The time of day it opens, 24-hour, such as 09:00. Empty is midnight.
+          type: string
+          maxLength: 5
+        outside:
+          description: 'What happens to a launch outside the window: wait until it opens, or refuse.'
+          type: string
+          enum:
+            - wait
+            - refuse
+        to:
+          description: The time of day it closes, such as 16:00. A time before from means over midnight. Empty is the end of the day.
+          type: string
+          maxLength: 5
+        zone:
+          description: An IANA time zone name such as Europe/Berlin. UTC when empty.
+          type: string
+          maxLength: 64
     DeployKeyAdd:
       description: A deploy key to register.
       required:
@@ -15739,6 +19813,797 @@ components:
           description: 'Entries recorded before this moment are final: no other entry will appear among them, and their order will not change. An entry recorded at or after it may still be joined by one recorded earlier, written by work still under way. It is the database''s time less the longest a write may take and a margin, 65 seconds. A copy or a follower of the trail keeps only what is before it, and reads the rest again later.'
           type: string
           format: date-time
+    InventoryEmpty:
+      description: An empty body; the operation takes no fields.
+      type: object
+      additionalProperties: false
+      properties: {}
+    InventoryField:
+      description: A custom field.
+      required:
+        - level
+        - key
+        - label
+        - type
+        - choices
+        - required
+        - editable_by
+        - retired
+        - etag
+        - created_at
+        - updated_at
+      type: object
+      additionalProperties: false
+      properties:
+        required:
+          description: Whether a record must have a value.
+          type: boolean
+        type:
+          description: The type of the field.
+          type: string
+          enum:
+            - text
+            - choice
+            - number
+            - date
+            - person
+            - group
+            - yes_no
+            - link
+        choices:
+          description: The values a choice field takes.
+          type: array
+          items:
+            description: A choice.
+            type: string
+        created_at:
+          description: When it was defined.
+          type: string
+          format: date-time
+        editable_by:
+          description: 'Who sets it: manager for anyone who manages the inventory, owner for the owner of the record only.'
+          type: string
+          enum:
+            - manager
+            - owner
+        etag:
+          description: The version, to send in If-Match to retire it.
+          type: string
+        key:
+          description: The key the API names the field by.
+          type: string
+        label:
+          description: The name a screen shows.
+          type: string
+        level:
+          description: A level.
+          type: string
+          enum:
+            - product
+            - project
+        retired:
+          description: Whether the field is retired.
+          type: boolean
+        updated_at:
+          description: When it was last changed.
+          type: string
+          format: date-time
+    InventoryFieldNew:
+      description: What a custom field is defined with.
+      required:
+        - level
+        - key
+        - label
+        - type
+      type: object
+      additionalProperties: false
+      properties:
+        required:
+          description: Whether a record must have a value.
+          type: boolean
+        type:
+          description: The type of the field.
+          type: string
+          enum:
+            - text
+            - choice
+            - number
+            - date
+            - person
+            - group
+            - yes_no
+            - link
+        choices:
+          description: The values a choice field takes; none for any other type.
+          type: array
+          items:
+            description: A choice.
+            type: string
+            maxLength: 60
+            minLength: 1
+          maxItems: 50
+        editable_by:
+          description: Who sets it; the manager when not given.
+          type: string
+          enum:
+            - manager
+            - owner
+        key:
+          description: The key, lower-case letters, digits and underscores, starting with a letter.
+          type: string
+          maxLength: 40
+          minLength: 1
+          pattern: ^[a-z][a-z0-9_]{0,39}$
+        label:
+          description: The name a screen shows.
+          type: string
+          maxLength: 80
+          minLength: 1
+        level:
+          description: A level.
+          type: string
+          enum:
+            - product
+            - project
+    InventoryFieldPage:
+      description: A page of custom fields.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The fields of the page.
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryField'
+        next_cursor:
+          description: The cursor of the next page; absent on the last page.
+          type: string
+    InventoryFieldValue:
+      description: The value of a custom field on a record.
+      required:
+        - key
+        - value
+      type: object
+      additionalProperties: false
+      properties:
+        key:
+          description: The key of the field.
+          type: string
+          maxLength: 40
+          minLength: 1
+          pattern: ^[a-z][a-z0-9_]{0,39}$
+        value:
+          description: 'The value as text: digits for a number, true or false for a yes or no, year-month-day for a date, the id of a member for a person. Empty when changing a record takes the value off.'
+          type: string
+          maxLength: 500
+    InventoryIdentifier:
+      description: 'An external identifier of a record: a value of a scheme the Organization defined.'
+      required:
+        - scheme
+        - value
+      type: object
+      additionalProperties: false
+      properties:
+        scheme:
+          description: The key of the scheme.
+          type: string
+          maxLength: 40
+          minLength: 1
+          pattern: ^[a-z][a-z0-9_]{0,39}$
+        value:
+          description: The identifier as the other system gives it.
+          type: string
+          maxLength: 200
+          minLength: 1
+    InventoryLevelName:
+      description: What an Organization calls one level.
+      required:
+        - level
+        - singular
+        - plural
+        - default
+      type: object
+      additionalProperties: false
+      properties:
+        default:
+          description: Whether these are the default words.
+          type: boolean
+        level:
+          description: The level.
+          type: string
+          enum:
+            - product
+            - project
+            - component
+        plural:
+          description: The name of many records of the level.
+          type: string
+        singular:
+          description: The name of one record of the level.
+          type: string
+    InventoryLevelNameChange:
+      description: The new names of one level.
+      required:
+        - level
+        - singular
+        - plural
+      type: object
+      additionalProperties: false
+      properties:
+        level:
+          description: The level.
+          type: string
+          enum:
+            - product
+            - project
+            - component
+        plural:
+          description: The name of many records.
+          type: string
+          maxLength: 40
+        singular:
+          description: The name of one record; empty with the plural empty returns the level to its defaults.
+          type: string
+          maxLength: 40
+    InventoryLevelNames:
+      description: The names of the three levels.
+      required:
+        - levels
+      type: object
+      additionalProperties: false
+      properties:
+        levels:
+          description: The levels in the order screens show them.
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryLevelName'
+    InventoryLevelNamesChange:
+      description: The levels to name.
+      required:
+        - levels
+      type: object
+      additionalProperties: false
+      properties:
+        levels:
+          description: The levels to change; the others stay.
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryLevelNameChange'
+          maxItems: 3
+          minItems: 1
+    InventoryLink:
+      description: A link of a Project.
+      required:
+        - label
+        - url
+      type: object
+      additionalProperties: false
+      properties:
+        label:
+          description: What the link is.
+          type: string
+          maxLength: 80
+          minLength: 1
+        url:
+          description: The http or https address.
+          type: string
+          maxLength: 500
+          minLength: 1
+    InventoryOwnerReason:
+      description: Why an owner is cleared or ownership is taken.
+      required:
+        - reason
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          description: The reason, kept in the ledger.
+          type: string
+          maxLength: 200
+          minLength: 1
+    InventoryProduct:
+      description: A Product of the Organization.
+      required:
+        - id
+        - name
+        - slug
+        - description
+        - source
+        - archived
+        - words_pending
+        - created_at
+        - updated_at
+        - identifiers
+        - fields
+      type: object
+      additionalProperties: false
+      properties:
+        description:
+          description: What the Product is for.
+          type: string
+        name:
+          description: The name of the Product.
+          type: string
+        archived:
+          description: Whether the Product is archived.
+          type: boolean
+        created_at:
+          description: When the Product was made.
+          type: string
+          format: date-time
+        fields:
+          description: The values of the custom fields of the Product, by the key of each field.
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryFieldValue'
+          maxItems: 100
+        id:
+          description: The id of the Product; it never changes.
+          type: string
+          format: uuid
+        identifiers:
+          description: The external identifiers of the Product.
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryIdentifier'
+          maxItems: 100
+        importance:
+          description: How important it is.
+          type: string
+          enum:
+            - critical
+            - high
+            - medium
+            - low
+        owner:
+          description: The id of the member accountable for the Product for the business; absent when none is named.
+          type: string
+          format: uuid
+        slug:
+          description: The short name the Product is found by.
+          type: string
+        source:
+          description: 'Who wrote it: manual for a person, default for the platform, external for a connected system.'
+          type: string
+          enum:
+            - manual
+            - default
+            - external
+        updated_at:
+          description: When the Product was last changed.
+          type: string
+          format: date-time
+        words_pending:
+          description: True while a background job still rewrites the words of the Product's name in its Projects after a rename, so a search by the new name may miss some of them.
+          type: boolean
+    InventoryProductChange:
+      description: The changes to make; a field left out is not changed.
+      type: object
+      additionalProperties: false
+      properties:
+        description:
+          description: The new description.
+          type: string
+          maxLength: 1000
+        name:
+          description: The new name.
+          type: string
+          maxLength: 100
+          minLength: 1
+        fields:
+          description: The custom fields to set, by key; a field given an empty value is cleared.
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryFieldValue'
+          maxItems: 100
+        identifiers:
+          description: The whole list of identifiers.
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryIdentifier'
+          maxItems: 100
+        importance:
+          description: The new importance; an empty text clears it.
+          type: string
+          enum:
+            - ""
+            - critical
+            - high
+            - medium
+            - low
+        owner:
+          description: The id of the new owner; an empty text clears it.
+          type: string
+          maxLength: 36
+    InventoryProductNew:
+      description: What a Product is made with.
+      required:
+        - name
+      type: object
+      additionalProperties: false
+      properties:
+        description:
+          description: What the Product is for.
+          type: string
+          maxLength: 1000
+        name:
+          description: The name.
+          type: string
+          maxLength: 100
+          minLength: 1
+        fields:
+          description: The values of the custom fields of the Product, by the key of each field; every required field is given one.
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryFieldValue'
+          maxItems: 100
+        identifiers:
+          description: The external identifiers the Product carries.
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryIdentifier'
+          maxItems: 100
+        importance:
+          description: How important it is.
+          type: string
+          enum:
+            - critical
+            - high
+            - medium
+            - low
+        owner:
+          description: The id of the member accountable for the Product; the person who makes it when not given.
+          type: string
+          format: uuid
+          maxLength: 36
+        slug:
+          description: The short name, lower-case letters, digits and dashes; made from the name when not given.
+          type: string
+          maxLength: 60
+          minLength: 1
+          pattern: ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$
+    InventoryProductPage:
+      description: A page of Products.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The Products of the page.
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryProduct'
+        next_cursor:
+          description: The cursor of the next page; absent on the last page.
+          type: string
+    InventoryProductRef:
+      description: The Product a Project is part of.
+      required:
+        - id
+        - name
+        - slug
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name of the Product.
+          type: string
+        id:
+          description: The id of the Product.
+          type: string
+          format: uuid
+        slug:
+          description: The short name of the Product.
+          type: string
+    InventoryProject:
+      description: A Project of the Organization with the facts the inventory keeps of it.
+      required:
+        - id
+        - name
+        - display_name
+        - path
+        - default
+        - state
+        - frozen
+        - description
+        - tags
+        - links
+        - starred
+        - source
+        - created_at
+        - updated_at
+        - identifiers
+        - fields
+      type: object
+      additionalProperties: false
+      properties:
+        tags:
+          description: The tags of the Project.
+          type: array
+          items:
+            description: A tag.
+            type: string
+        description:
+          description: What the Project is for.
+          type: string
+        name:
+          description: The name of the Project, the last part of its path.
+          type: string
+        created_at:
+          description: When the Project was made.
+          type: string
+          format: date-time
+        default:
+          description: Whether this is the Organization's default Project.
+          type: boolean
+        display_name:
+          description: The name to show; the default Project is shown as the place where nothing has a Project yet.
+          type: string
+        fields:
+          description: The values of the custom fields of the Project, by the key of each field.
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryFieldValue'
+          maxItems: 100
+        frozen:
+          description: Whether the Project, or one above it, is archived.
+          type: boolean
+        id:
+          description: The id of the Project.
+          type: string
+          format: uuid
+        identifiers:
+          description: The external identifiers of the Project.
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryIdentifier'
+          maxItems: 100
+        importance:
+          description: How important it is.
+          type: string
+          enum:
+            - critical
+            - high
+            - medium
+            - low
+        links:
+          description: The links of the Project.
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryLink'
+        owner:
+          description: The id of the member accountable for the Project; absent when none is named.
+          type: string
+          format: uuid
+        path:
+          description: The path of the Project.
+          type: string
+        product:
+          $ref: '#/components/schemas/InventoryProductRef'
+        source:
+          description: 'Who wrote the facts: manual for a person, default for the platform, external for a connected system, none when nobody described the Project.'
+          type: string
+          enum:
+            - manual
+            - default
+            - external
+            - none
+        starred:
+          description: Whether the caller starred the Project.
+          type: boolean
+        state:
+          description: The state of the Project of its own.
+          type: string
+          enum:
+            - active
+            - archived
+        support_group:
+          description: The group that supports the Project; absent when none is named.
+          type: string
+        updated_at:
+          description: When the Project was last changed.
+          type: string
+          format: date-time
+    InventoryProjectChange:
+      description: The changes to make; a field left out is not changed.
+      type: object
+      additionalProperties: false
+      properties:
+        tags:
+          description: The whole list of tags.
+          type: array
+          items:
+            description: A tag.
+            type: string
+            maxLength: 40
+          maxItems: 100
+        description:
+          description: The new description.
+          type: string
+          maxLength: 1000
+        fields:
+          description: The custom fields to set, by key; a field given an empty value is cleared.
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryFieldValue'
+          maxItems: 100
+        identifiers:
+          description: The whole list of identifiers.
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryIdentifier'
+          maxItems: 100
+        importance:
+          description: The new importance; an empty text clears it.
+          type: string
+          enum:
+            - ""
+            - critical
+            - high
+            - medium
+            - low
+        links:
+          description: The whole list of links.
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryLink'
+          maxItems: 100
+        owner:
+          description: The id of the new owner; an empty text clears it.
+          type: string
+          maxLength: 36
+        product:
+          description: The id of the Product the Project is part of; an empty text takes it out of its Product.
+          type: string
+          maxLength: 36
+        support_group:
+          description: The new support group; an empty text clears it.
+          type: string
+          maxLength: 100
+    InventoryProjectPage:
+      description: A page of Projects.
+      required:
+        - items
+        - partial
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The Projects of the page.
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryProject'
+        next_cursor:
+          description: The cursor of the next page; absent on the last page. It is also present on a page that is short or empty when partial is true.
+          type: string
+        partial:
+          description: True when the call looked at as many entries of the index it walks as its budget allows (the larger of 2,000 and ten for each row asked for) before the page was full, so the page is short and may be empty although the list is not over; next_cursor continues after the last entry looked at, and a client goes on until next_cursor is absent.
+          type: boolean
+    InventoryScheme:
+      description: An identifier scheme.
+      required:
+        - key
+        - label
+        - unique
+        - levels
+        - required_levels
+        - retired
+        - etag
+        - created_at
+        - updated_at
+      type: object
+      additionalProperties: false
+      properties:
+        created_at:
+          description: When it was defined.
+          type: string
+          format: date-time
+        etag:
+          description: The version, to send in If-Match to retire it.
+          type: string
+        key:
+          description: The key the API names the scheme by.
+          type: string
+        label:
+          description: The name a screen shows.
+          type: string
+        levels:
+          description: The levels whose records may carry the scheme.
+          type: array
+          items:
+            description: A level.
+            type: string
+            enum:
+              - product
+              - project
+        pattern:
+          description: The pattern a whole value must match; absent when any value fits.
+          type: string
+        required_levels:
+          description: The levels whose records must carry the scheme.
+          type: array
+          items:
+            description: A level.
+            type: string
+            enum:
+              - product
+              - project
+        retired:
+          description: Whether the scheme is retired.
+          type: boolean
+        unique:
+          description: Whether a value belongs to one record only in the scheme.
+          type: boolean
+        updated_at:
+          description: When it was last changed.
+          type: string
+          format: date-time
+    InventorySchemeNew:
+      description: What a scheme is defined with.
+      required:
+        - key
+        - label
+        - levels
+      type: object
+      additionalProperties: false
+      properties:
+        key:
+          description: The key, lower-case letters, digits and underscores, starting with a letter.
+          type: string
+          maxLength: 40
+          minLength: 1
+          pattern: ^[a-z][a-z0-9_]{0,39}$
+        label:
+          description: The name a screen shows.
+          type: string
+          maxLength: 80
+          minLength: 1
+        levels:
+          description: The levels whose records may carry the scheme.
+          type: array
+          items:
+            description: A level.
+            type: string
+            enum:
+              - product
+              - project
+          maxItems: 2
+          minItems: 1
+        pattern:
+          description: A regular expression a whole value must match.
+          type: string
+          maxLength: 200
+        required_levels:
+          description: The levels whose records must carry the scheme.
+          type: array
+          items:
+            description: A level.
+            type: string
+            enum:
+              - product
+              - project
+          maxItems: 2
+        unique:
+          description: Whether a value belongs to one record only in the scheme.
+          type: boolean
+    InventorySchemePage:
+      description: A page of identifier schemes.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The schemes of the page.
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryScheme'
+        next_cursor:
+          description: The cursor of the next page; absent on the last page.
+          type: string
     InvitationLink:
       description: 'A first Owner''s invitation: give the link to the person who will be the Owner, by a way only they read. The answer of a creation leaves it out on a retry once the Organization has a member.'
       required:
@@ -18632,6 +23497,31 @@ x-launchway-permissions:
   cell.read:
     description: 'Lets an operator read the installation''s own trail: what was done to the cell and its Organizations.'
     held: installation
+  delivery.admin:
+    description: Lets a member change, archive, order and set freezes on the Organization's environments and define its tiers.
+    held: organization
+    roles:
+      - maintainer
+      - owner
+  delivery.create:
+    description: Lets a member make an environment in the Organization, or have a launch or a toggle that names one make it.
+    held: organization
+    roles:
+      - maintainer
+      - owner
+  delivery.protect:
+    description: Lets a member change what protects an environment (its tier, approvals, window), lift a freeze, remove an environment and change or remove a tier.
+    held: organization
+    roles:
+      - owner
+  delivery.read:
+    description: Lets a member see the Organization's environments, tiers and freezes.
+    held: organization
+    roles:
+      - viewer
+      - developer
+      - maintainer
+      - owner
   deploy_keys.manage:
     description: 'Lets a member add, list and remove the deploy keys of the Organization: SSH keys of programs that reach the repositories they name over SSH, read-only unless write was asked for.'
     held: organization
@@ -18693,6 +23583,27 @@ x-launchway-permissions:
   installation.read:
     description: 'Lets an operator read the state of the installation: its cell and how many operators it has.'
     held: installation
+  inventory.configure:
+    description: Lets a member name the Organization's levels, define and retire its identifier schemes and custom fields, and clear or take the owner of a Product or a Project.
+    held: organization
+    roles:
+      - owner
+  inventory.manage:
+    description: Lets a member make, change and archive the Organization's Products and change the facts of its Projects.
+    held: organization
+    roles:
+      - maintainer
+      - owner
+  inventory.read:
+    description: Lets a member see the Organization's Products and the facts of its Projects, and star Projects for themselves.
+    held: organization
+    roles:
+      - viewer
+      - reporter
+      - developer
+      - maintainer
+      - owner
+      - auditor
   member.manage:
     description: Lets a member give the Organization's members other roles.
     held: organization

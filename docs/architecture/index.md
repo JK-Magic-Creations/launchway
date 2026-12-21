@@ -145,6 +145,7 @@ sequenceDiagram
 | Data layer | [Data layer](data/index.md), [Transactions](data/transactions.md), [Migrations](data/migrations.md) |
 | Tenancy | [Wall](tenancy/wall.md), [Organization lifecycle](tenancy/lifecycle.md) |
 | Expressions | [Expressions](expressions.md) |
+| Delivery | [Environments](delivery/index.md) |
 | Feature toggles | [Toggle evaluation](toggles/index.md) |
 | Job queue | [Jobs](jobs/index.md), [Leases and fencing](jobs/leases-and-fencing.md), [Fairness](jobs/fairness.md) |
 | Blob storage | [Blob storage](blob/index.md), [Growing objects](blob/growing.md) |
