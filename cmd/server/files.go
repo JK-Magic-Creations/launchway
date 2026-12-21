@@ -26,6 +26,9 @@ import (
 // errNeededFile is a file or directory the program needs and cannot use as its own user.
 var errNeededFile = errors.New("server: a file the program needs cannot be used by the user it runs as")
 
+// errRootIsLink is the reason a Git storage root that is a link is refused (the storage takes no link as its root).
+var errRootIsLink = errors.New("the root is a link, and the storage root must be a real directory")
+
 // fileUse is what the program does with a needed path.
 type fileUse int
 
@@ -102,7 +105,7 @@ func (f neededFile) check() error {
 	if f.use == useRootMade {
 		// The storage refuses a link of any kind at its root, so the start does too (the target is not named: it is not the operator's to learn here).
 		if li, err := os.Lstat(path); err == nil && li.Mode()&os.ModeSymlink != 0 {
-			return f.refused(path, nil, errors.New("the root is a link, and the storage root must be a real directory"))
+			return f.refused(path, nil, errRootIsLink)
 		}
 	}
 	info, err := os.Stat(path)

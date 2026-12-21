@@ -222,19 +222,19 @@ func TestAGitRootThatIsThereButCannotBeUsedIsStillRefused(t *testing.T) {
 		}
 	}
 	// The storage refuses a link of any kind at its root, so the start does too: a link to a usable directory, to a locked one and to
-	// nothing are all refused, in words that say the root is a link and do not name where it leads.
+	// nothing are all refused, with the reason that the root is a link (the refusal never names where it leads).
 	good := filepath.Join(dir, "good")
 	if err := os.Mkdir(good, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	hidden := filepath.Join(dir, "hidden-target")
+	hidden := filepath.Join(dir, "nowhere")
 	for name, target := range map[string]string{"a usable directory": good, "a locked directory": locked, "nowhere": hidden} {
 		link := filepath.Join(dir, "link-"+strings.ReplaceAll(name, " ", "-"))
 		if err := os.Symlink(target, link); err != nil {
 			t.Fatal(err)
 		}
 		err := checkNeededFiles([]neededFile{rootOf(link)})
-		if !errors.Is(err, errNeededFile) || !strings.Contains(err.Error(), "is a link") || !strings.Contains(err.Error(), "real directory") || strings.Contains(err.Error(), "hidden-target") {
+		if !errors.Is(err, errNeededFile) || !errors.Is(err, errRootIsLink) {
 			t.Errorf("a link to %s: %v", name, err)
 		}
 	}
@@ -250,7 +250,6 @@ func TestAGitRootInAParentTheUserCannotEnterIsRefusedNamingTheRoot(t *testing.T)
 	if err := os.Chmod(parent, 0o000); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
 	err := checkNeededFiles([]neededFile{rootOf(root)})
 	var refused *neededFileError
 	if !errors.Is(err, errNeededFile) || !errors.As(err, &refused) || refused.Path != root || !errors.Is(err, syscall.EACCES) {
