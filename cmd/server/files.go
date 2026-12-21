@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -37,6 +38,10 @@ const (
 	useTree
 	// useRoot is a directory the program reads, writes and enters.
 	useRoot
+	// useRootMade is a useRoot the program makes itself at its first start (the Git storage root, made 0700 by the storage). It is checked
+	// as a useRoot when it exists. When it does not exist, it is accepted if its parent is a directory its user can write and enter, which
+	// is all the making needs; nothing is made by the check.
+	useRootMade
 	// useSecret is a file of a secret: a plain file its user can read. A path that is not one is left to the reading of the secret
 	// (readSecret), which names the rule it breaks (a plain file, readable by its owner only).
 	useSecret
@@ -67,7 +72,7 @@ func (a serveArgs) neededFiles() []neededFile {
 		files = append(files, neededFile{"the object store credentials file (-blob-s3-credentials-file)", a.more.store.credentialsFile, useSecret})
 	}
 	if g := a.more.git; g.listen != "" {
-		files = append(files, neededFile{"the Git program (-git-binary)", g.binary, useProgram}, neededFile{"the Git storage root (-git-root)", g.root, useRoot})
+		files = append(files, neededFile{"the Git program (-git-binary)", g.binary, useProgram}, neededFile{"the Git storage root (-git-root)", g.root, useRootMade})
 		if g.ssh.hostKeyFile != "" && !g.ssh.generate { // a key made at the start (development) is not there yet
 			files = append(files, neededFile{"the SSH host key file (-git-ssh-host-key-file)", g.ssh.hostKeyFile, useRead})
 		}
@@ -82,7 +87,7 @@ func (f neededFile) need() (dir bool, access uint32) {
 		return false, 0x4 | 0x1
 	case useTree:
 		return true, 0x4 | 0x1
-	case useRoot:
+	case useRoot, useRootMade:
 		return true, 0x4 | 0x2 | 0x1
 	}
 	return false, 0x4
@@ -96,6 +101,9 @@ func (f neededFile) check() error {
 	path := filepath.Clean(f.path)
 	info, err := os.Stat(path)
 	if err != nil {
+		if f.use == useRootMade && errors.Is(err, fs.ErrNotExist) {
+			return f.checkParent(path)
+		}
 		return f.refused(path, nil, err)
 	}
 	if f.use == useSecret && !info.Mode().IsRegular() {
@@ -110,6 +118,28 @@ func (f neededFile) check() error {
 	}
 	if err = openAndClose(path, dir); err != nil {
 		return f.refused(path, info, err)
+	}
+	return nil
+}
+
+// checkParent is the check of a path the program makes, which is not there: nothing is wrong when its parent is a directory its user can
+// write and enter. A path that is there as a link that leads nowhere is refused (making it would fail), and a parent that cannot be used is
+// refused with the parent's own path, mode and owner. As with a path that exists, a link to a directory is followed.
+func (f neededFile) checkParent(path string) error {
+	if _, err := os.Lstat(path); err == nil {
+		return f.refused(path, nil, errors.New("it is a link that leads nowhere"))
+	}
+	parent := filepath.Dir(path)
+	made := neededFile{what: "the directory the program makes " + f.what + " in", path: parent, use: useRoot}
+	info, err := os.Stat(parent)
+	if err != nil {
+		return made.refused(parent, nil, err)
+	}
+	if !info.IsDir() {
+		return made.refused(parent, info, errors.New("it is not a directory"))
+	}
+	if err = syscall.Access(parent, 0x2|0x1); err != nil {
+		return made.refused(parent, info, err)
 	}
 	return nil
 }
