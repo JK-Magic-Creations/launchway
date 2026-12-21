@@ -63,7 +63,8 @@ func newMirrorWorld(t *testing.T) *mirrorWorld {
 func newMirrorWorldWith(t *testing.T, cfg git.Config) *mirrorWorld {
 	t.Helper()
 	man := git.Module{}.Manifest()
-	k, keyClk, keyHold := heldKeys(t)
+	keyHold := newHolds()
+	k, keyClk := crypttest.NewHeld(t, keyHold.holdFirst)
 	cell, appURL := wall.NewCellWith(t, wall.Pool{Participants: []tenancy.Participant{k.Participant()}},
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	scope := wall.NewOrganization(t, cell, "git-mirrors")

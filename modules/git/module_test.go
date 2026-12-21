@@ -27,7 +27,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -184,15 +183,6 @@ type everything struct{}
 
 func (everything) Authorize(context.Context, api.AuthzRequest) error { return nil }
 
-// heldKeys is a key service whose provider the test can hold (the first call after it is armed waits until the test lets it go) and whose
-// cache the test can empty by moving its clock, so that a call that needs the keys of the Organization reaches the provider.
-func heldKeys(t *testing.T) (keys *crypt.Service, keyClk *clock.Fake, hold *holds) {
-	t.Helper()
-	hold = newHolds()
-	keys, keyClk = crypttest.NewHeld(t, hold.holdFirst)
-	return keys, keyClk, hold
-}
-
 func newServerWorld(t *testing.T) *serverWorld { return newServerWorldTuned(t) }
 
 // newServerWorldTuned is newServerWorld with changes to the server's configuration.
@@ -204,7 +194,10 @@ func newServerWorldTuned(t *testing.T, tune ...func(*api.Config)) *serverWorld {
 // newServerWorldWith is newServerWorld with the module given, for the tests that start it another way.
 func newServerWorldWith(t *testing.T, mod module.Module, tune ...func(*api.Config)) *serverWorld {
 	t.Helper()
-	keys, keyClk, keyHold := heldKeys(t)
+	// The key service's provider can be held (the first call after the test arms it waits until the test lets it go) and its cache emptied by
+	// moving its clock, so that a call that needs the keys of the Organization reaches the provider.
+	keyHold := newHolds()
+	keys, keyClk := crypttest.NewHeld(t, keyHold.holdFirst)
 	started := moduletest.StartWith(t, keys, mod)
 	participants := append([]tenancy.Participant{keys.Participant()}, started.Set.Participants(clock.NewFake(time.Now()))...)
 	man := git.Module{}.Manifest()
