@@ -1,7 +1,7 @@
 ---
 title: "Delivery"
 level: concepts
-status: next
+status: in-development
 question: "How will a change that passed its checks reach an environment, be verified, and be undone if it fails?"
 ---
 
@@ -9,12 +9,12 @@ question: "How will a change that passed its checks reach an environment, be ver
 
 **In short.** A Flight will end in a Launch: a recorded change of an environment, by commit and image digest, with Clearances where the policy asks for them. A Launch will be verified, and a failed one will return the environment to the last good digest. Environments, locks, freezes, change records and toggles belong to the same records.
 
-::: warning Planned
-Nothing on this page is built. It states the design that the code is written against, including the Clearance policy.
+::: warning Building
+Built: tiers, environments in promotion order with their protection, windows and freezes, and the check of whether a launch may go, served by the API, the command line and the tools endpoint ([Delivery: environments](../../architecture/delivery/index.md)). Not built: Launches, Clearances, promotion, verification and rollback, change records and toggles. The rest of this page states the design that the code is written against.
 :::
 
 **Up:** [Product model](../product-model.md)  
-**Down:** [Delivery architecture](../../architecture/pipelines/delivery.md) · [Feature ledger: Delivery](../../reference/features/delivery.md)
+**Down:** [Delivery: environments](../../architecture/delivery/index.md) · [Delivery architecture](../../architecture/pipelines/delivery.md) · [Feature ledger: Delivery](../../reference/features/delivery.md)
 
 A **Clearance** is an approval a policy requires before a step or Launch goes on. An **environment** is a named place such as staging or production with its own protection. A **Launch** is the record of one change reaching an environment.
 

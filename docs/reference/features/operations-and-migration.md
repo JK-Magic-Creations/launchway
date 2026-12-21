@@ -15,7 +15,7 @@ question: "Which capabilities does the platform specify in install, operations a
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| A Helm chart installs the server, the Git listener and a Station, with one login for each database role and a migrate job | Chart at deploy/chart with a chart of its own for the Station; no secret as a value, every image by digest | [Server roles: Single-process mode](../../architecture/server-roles.md#single-process-mode) | Built |
+| A Helm chart installs the server, the Git listener and a Station, with one login for each database role and a migrate job | Chart at deploy/chart with a chart of its own for the Station, which runs on the Kubernetes executor from an image built in the repository; no secret as a value, every image by digest | [Server roles: Single-process mode](../../architecture/server-roles.md#single-process-mode) | Built |
 | Network policies are installed with the chart, with each part allowed only what it needs | - | [Server roles: Single-process mode](../../architecture/server-roles.md#single-process-mode) | Built |
 | Upgrade from the previous version without downtime, with the order of steps checked | - | [Server roles: Versions and compatibility](../../architecture/server-roles.md#versions-and-compatibility) | Planned |
 | A support bundle gathers logs and settings with secrets removed | - | [Server roles: Single-process mode](../../architecture/server-roles.md#single-process-mode) | Planned |

@@ -57,6 +57,7 @@ export const shippedTargets: readonly Target[] = [
   "/settings",
   "/account/ssh-keys",
   "/deploy-keys",
+  "/stations",
 ].map((p) => ({
   path: p,
   address: p,
@@ -86,6 +87,7 @@ export function targets(organization: string): readonly Target[] {
     same("/account"),
     same("/account/ssh-keys"),
     same("/deploy-keys"),
+    same("/stations"),
     same("/installation"),
     same("/api-explorer"),
     { path: "/api-explorer/:operation", address: "/api-explorer/getReadiness" },
