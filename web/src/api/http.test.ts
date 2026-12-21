@@ -41,6 +41,28 @@ async function failure(p: Promise<unknown>): Promise<ApiError> {
   return err;
 }
 
+describe("address", () => {
+  it.each(["", ".", ".."])("refuses the path value %j, which a browser would read as another address", (value) => {
+    expect(() =>
+      addressOf("gitGetCommit", { path: { organization: "acme", repository: "payments", commit: value } }),
+    ).toThrow(/cannot be empty/);
+  });
+
+  it("escapes a value that holds dots and slashes", () => {
+    expect(
+      addressOf("gitGetCommit", { path: { organization: "acme", repository: "payments", commit: "a/../b" } }),
+    ).toBe("/v1/organizations/acme/git/repositories/payments/commits/a%2F..%2Fb");
+  });
+
+  it("throws before any request is sent", async () => {
+    const sent = server(answer(200, {}));
+    await expect(
+      call("gitGetCommit", { path: { organization: "acme", repository: "payments", commit: ".." } }),
+    ).rejects.toThrow(/cannot be empty/);
+    expect(sent).toHaveLength(0);
+  });
+});
+
 describe("call", () => {
   it("sends a read to the page's own origin with its cookies, never cached, never redirected", async () => {
     const sent = server(answer(200, { status: "ok" }, { "X-Request-Id": "req-1" }));

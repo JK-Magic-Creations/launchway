@@ -10,7 +10,7 @@ import { Page } from "../kit/layout.tsx";
 import { Pill } from "../kit/Pill.tsx";
 import { Tabs } from "../kit/Tabs.tsx";
 import { repositoriesAddress, viewAddress, viewOf } from "./addresses.ts";
-import { cloneAddresses, serverCode } from "./code.ts";
+import { cloneAddresses, orEmpty, serverCode } from "./code.ts";
 import { Failed } from "./Failed.tsx";
 import { ServerBranches } from "./ServerBranches.tsx";
 import { ServerCode } from "./ServerCode.tsx";
@@ -108,7 +108,7 @@ function Loaded({
       {...(repo === null
         ? {}
         : {
-            lead: `Default branch ${repo.default_branch}.`,
+            ...(orEmpty(repo.default_branch) === "" ? {} : { lead: `Default branch ${repo.default_branch}.` }),
             badge: (
               <>
                 <Pill>{visibilityWords[repo.visibility]}</Pill>

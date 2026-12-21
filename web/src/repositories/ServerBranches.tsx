@@ -12,7 +12,8 @@ import { ShowMore } from "../kit/ShowMore.tsx";
 import { type Column, Table } from "../kit/Table.tsx";
 import { Time } from "../kit/Time.tsx";
 import { viewAddress } from "./addresses.ts";
-import { branchOf } from "./code.ts";
+import { branchOf, hasHidden } from "./code.ts";
+import { HiddenNote, Name } from "./Name.tsx";
 import type { BranchCore } from "./model.ts";
 import type { CodeSource } from "./source.ts";
 import { useDebounced, useRefs } from "./useRefs.ts";
@@ -36,10 +37,17 @@ function columns(kind: Kind, name: string): readonly Column<Schemas["GitRef"]>[]
     cell: (r) => (
       <>
         <Link to={viewAddress(name, { ref: r.name })}>
-          <code>{r.name}</code>
+          <code>
+            <Name>{r.name}</Name>
+          </code>
         </Link>{" "}
         {r.is_default ? <Pill>default</Pill> : null}
-        {r.tag_message === undefined ? null : <span className="muted"> {r.tag_message}</span>}
+        {r.tag_message === undefined ? null : (
+          <span className="muted">
+            {" "}
+            <Name>{r.tag_message}</Name>
+          </span>
+        )}
       </>
     ),
   };
@@ -52,7 +60,7 @@ function columns(kind: Kind, name: string): readonly Column<Schemas["GitRef"]>[]
           {b.commit.subject}
           <span className="muted">
             {" "}
-            · {b.commit.author} · <Time at={b.commit.at} relative={true} />
+            · <Name>{b.commit.author}</Name> · <Time at={b.commit.at} relative={true} />
           </span>
         </>
       );
@@ -87,10 +95,13 @@ function Body({
     return <Loading what={readingWords[kind]} />;
   }
   if (read.state === "failed") {
-    return <Failed error={read.error} what="The list" />;
+    return <Failed error={read.error} what={kind === "branch" ? "The list of branches" : "The list of tags"} />;
   }
   return (
     <>
+      {hasHidden(...read.items.flatMap((r) => [r.name, r.tag_message, r.tip.author])) ? (
+        <HiddenNote what="name" />
+      ) : null}
       {read.items.length === 0 ? (
         <EmptyState title={q === "" ? noneWords[kind] : "Nothing matches"}>
           {q === "" ? "Push one and it is listed." : "Clear the search to see them all."}

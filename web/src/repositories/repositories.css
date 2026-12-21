@@ -63,6 +63,10 @@
   padding-inline-start: calc(var(--sp-6) + var(--sp-5));
 }
 
+.code-lines.wide.huge {
+  padding-inline-start: calc(var(--sp-6) + var(--sp-6));
+}
+
 .repo-list,
 .pull-list {
   margin: 0;

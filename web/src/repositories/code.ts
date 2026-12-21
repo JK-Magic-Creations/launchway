@@ -99,3 +99,27 @@ export function sizeWords(bytes: number): string {
   }
   return unit === 0 ? `${bytes} bytes` : `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit]}`;
 }
+
+/** shellWord writes a value so that a shell reads it as one word and nothing else: as it is when it holds only letters, digits and
+ * . _ / -, else in single quotes with each single quote written '\'' . Every value put into a command shown on the page goes through it. */
+export function shellWord(value: string): string {
+  return /^[A-Za-z0-9._/-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+/** What the contract allows as the commit of gitGetCommit (the pattern of that parameter in api/openapi.yaml; a test keeps the two the
+ * same). A value that does not match is never sent: the browser would read a dot segment as part of the address. */
+export const commitIdPattern = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
+
+/** Characters that change how text is ordered or that cannot be seen: the embedded and isolating direction controls and the zero-width
+ * and mark characters. A name or a file that holds one can show text in a different order from the one it is stored in. */
+const hidden = /[\u202A-\u202E\u2066-\u2069\u200B-\u200F]/;
+
+/** hasHidden says whether any of the texts holds a hidden or direction-changing character. */
+export function hasHidden(...texts: readonly (string | undefined)[]): boolean {
+  return texts.some((t) => t !== undefined && hidden.test(t));
+}
+
+/** orEmpty is the text of a value the server may leave out: nothing, never the word "undefined". */
+export function orEmpty(value: string | undefined): string {
+  return value ?? "";
+}

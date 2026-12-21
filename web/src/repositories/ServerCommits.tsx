@@ -11,8 +11,11 @@ import { ShowMore } from "../kit/ShowMore.tsx";
 import { Stack, Toolbar } from "../kit/layout.tsx";
 import { Table } from "../kit/Table.tsx";
 import { Time } from "../kit/Time.tsx";
+import { ApiError } from "../api/http.ts";
 import { type RepositoryView, viewAddress } from "./addresses.ts";
+import { commitIdPattern, hasHidden } from "./code.ts";
 import { Failed } from "./Failed.tsx";
+import { HiddenNote, Name } from "./Name.tsx";
 import { RefPicker } from "./RefPicker.tsx";
 import type { CodeSource } from "./source.ts";
 
@@ -25,7 +28,7 @@ const statusWords: Readonly<Record<string, string>> = {
   T: "Type changed",
 };
 
-function Opened({
+function Read({
   source,
   name,
   view,
@@ -50,6 +53,7 @@ function Opened({
       <p>
         <Link to={back}>Back to the commits</Link>
       </p>
+      {hasHidden(c.author, c.committer, ...c.files.map((f) => f.path)) ? <HiddenNote what="name" /> : null}
       {c.message === c.subject ? null : <pre className="command">{c.message}</pre>}
       <Facts
         items={[
@@ -58,7 +62,7 @@ function Opened({
             name: "Author",
             value: (
               <>
-                {c.author}, <Time at={c.authored_at} relative={true} />
+                <Name>{c.author}</Name>, <Time at={c.authored_at} relative={true} />
               </>
             ),
           },
@@ -66,7 +70,7 @@ function Opened({
             name: "Committer",
             value: (
               <>
-                {c.committer}, <Time at={c.committed_at} relative={true} />
+                <Name>{c.committer}</Name>, <Time at={c.committed_at} relative={true} />
               </>
             ),
           },
@@ -77,7 +81,13 @@ function Opened({
                 ? "None: the first commit"
                 : c.parents.map((p) => (
                     <span key={p}>
-                      <Link to={viewAddress(name, { tab: "commits", commit: p })}>
+                      <Link
+                        to={viewAddress(name, {
+                          tab: "commits",
+                          ...(view.ref === undefined ? {} : { ref: view.ref }),
+                          commit: p,
+                        })}
+                      >
                         <code>{p.slice(0, 10)}</code>
                       </Link>{" "}
                     </span>
@@ -99,10 +109,14 @@ function Opened({
               heading: "File",
               cell: (f) =>
                 f.status === "D" ? (
-                  <code>{f.path}</code>
+                  <code>
+                    <Name>{f.path}</Name>
+                  </code>
                 ) : (
                   <Link to={viewAddress(name, { ref: c.id, file: f.path })}>
-                    <code>{f.path}</code>
+                    <code>
+                      <Name>{f.path}</Name>
+                    </code>
                   </Link>
                 ),
             },
@@ -121,6 +135,35 @@ function Opened({
       ) : null}
     </Card>
   );
+}
+
+/** A commit id that the contract does not allow is not sent: it is not found, as the server would say. */
+const notAllowed = new ApiError({
+  kind: "not_found",
+  status: 404,
+  code: "not_found",
+  detail: null,
+  requestId: null,
+  violations: [],
+  retryAfter: null,
+});
+
+function Opened({
+  source,
+  name,
+  view,
+  id,
+}: {
+  readonly source: CodeSource;
+  readonly name: string;
+  readonly view: RepositoryView;
+  readonly id: string;
+}) {
+  if (!commitIdPattern.test(id)) {
+    const back = viewAddress(name, { tab: "commits", ...(view.ref === undefined ? {} : { ref: view.ref }) });
+    return <Failed error={notAllowed} what="This commit" action={<Link to={back}>Back to the commits</Link>} />;
+  }
+  return <Read source={source} name={name} view={view} id={id} />;
 }
 
 function List({
@@ -154,13 +197,18 @@ function List({
   const rows: ListRow[] = read.items.map((c) => ({
     id: c.id,
     title: c.subject,
-    detail: `${c.author} · ${c.id.slice(0, 10)}`,
+    detail: (
+      <>
+        <Name>{c.author}</Name> · {c.id.slice(0, 10)}
+      </>
+    ),
     code: false,
     end: <Time at={c.authored_at} relative={true} />,
     to: viewAddress(name, { tab: "commits", ...(view.ref === undefined ? {} : { ref: view.ref }), commit: c.id }),
   }));
   return (
     <>
+      {hasHidden(...read.items.map((c) => c.author)) ? <HiddenNote what="name" /> : null}
       {view.path === undefined ? null : (
         <p>
           Only the commits that changed <code>{view.path}</code>.{" "}
