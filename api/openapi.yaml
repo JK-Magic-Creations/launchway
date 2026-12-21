@@ -7036,6 +7036,7 @@ paths:
                         path: dist/hello.txt
                         sha256: 5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03
                         size: 6
+                    quarantined: false
                     step: build
                 source: step output
                 untrusted: true
@@ -16060,6 +16061,7 @@ components:
         - bytes
         - manifest
         - expired
+        - quarantined
         - created_at
       type: object
       additionalProperties: false
@@ -16093,6 +16095,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ManifestEntry'
+        quarantined:
+          description: True when the stored tar file is not gone but cannot be read (the usual cause is that its content was not what was declared and it was set apart); the artifact is listed and cannot be downloaded.
+          type: boolean
         step:
           description: The name of the step that kept it.
           type: string
