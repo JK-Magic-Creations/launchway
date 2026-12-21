@@ -206,13 +206,27 @@ func TestAStreamThatBreaksAfterAnOOMKillIsOutOfMemory(t *testing.T) {
 	}
 }
 
-func TestAStepThatEndsOnTermIsTimedOutWithoutAKill(t *testing.T) {
-	// The step's timeout and the stop grace run on real time, which a starved machine can spend before the script starts. In a bubble
-	// time moves only when every goroutine waits, so the timeout comes after the script is running and waiting for a signal.
+// stoppedByItsTimeout runs a step whose script is the one given, which waits for the signals of the host, to its timeout, and returns
+// what Run returned and the signals the executor sent. The step's timeout and the stop grace run on real time, which a starved
+// machine can spend before the script starts, so the run is in a bubble: there time moves only when every goroutine waits, and the
+// timeout comes after the script is running and waiting for a signal.
+func stoppedByItsTimeout(t *testing.T, command string, script func(host *fakeHost) func(context.Context, io.Writer, io.Writer) (int, error)) (out agent.Outcome, signals []string, err error) {
+	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		host := newFakeHost(t)
 		e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, nil)
-		host.script = func(ctx context.Context, _ io.Writer, _ io.Writer) (int, error) {
+		host.script = script(host)
+		s := stepOf(t, command)
+		s.Timeout = 30 * time.Millisecond
+		out, err = e.Run(context.Background(), io.Discard, io.Discard, s)
+		signals = host.signalsSent()
+	})
+	return out, signals, err
+}
+
+func TestAStepThatEndsOnTermIsTimedOutWithoutAKill(t *testing.T) {
+	out, got, err := stoppedByItsTimeout(t, "sleep 100", func(host *fakeHost) func(context.Context, io.Writer, io.Writer) (int, error) {
+		return func(ctx context.Context, _ io.Writer, _ io.Writer) (int, error) {
 			select {
 			case <-host.signals:
 				return 143, nil
@@ -220,28 +234,21 @@ func TestAStepThatEndsOnTermIsTimedOutWithoutAKill(t *testing.T) {
 				return -1, ctx.Err()
 			}
 		}
-		s := stepOf(t, "sleep 100")
-		s.Timeout = 30 * time.Millisecond
-		out, err := e.Run(context.Background(), io.Discard, io.Discard, s)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !out.TimedOut || out.OOM {
-			t.Errorf("outcome %+v: want timed out, not out of memory", out)
-		}
-		if got := host.signalsSent(); len(got) != 1 || got[0] != "TERM" {
-			t.Errorf("signals %v: want TERM alone", got)
-		}
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.TimedOut || out.OOM {
+		t.Errorf("outcome %+v: want timed out, not out of memory", out)
+	}
+	if len(got) != 1 || got[0] != "TERM" {
+		t.Errorf("signals %v: want TERM alone", got)
+	}
 }
 
 func TestAStepThatIgnoresTermIsKilledAfterTheGrace(t *testing.T) {
-	// The step's timeout and the stop grace run on real time, which a starved machine can spend before the script starts. In a bubble
-	// time moves only when every goroutine waits, so the timeout comes after the script is running and waiting for a signal.
-	synctest.Test(t, func(t *testing.T) {
-		host := newFakeHost(t)
-		e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, nil)
-		host.script = func(ctx context.Context, _ io.Writer, _ io.Writer) (int, error) {
+	out, got, err := stoppedByItsTimeout(t, "trap '' TERM; sleep 100", func(host *fakeHost) func(context.Context, io.Writer, io.Writer) (int, error) {
+		return func(ctx context.Context, _ io.Writer, _ io.Writer) (int, error) {
 			for {
 				select {
 				case sig := <-host.signals:
@@ -253,19 +260,16 @@ func TestAStepThatIgnoresTermIsKilledAfterTheGrace(t *testing.T) {
 				}
 			}
 		}
-		s := stepOf(t, "trap '' TERM; sleep 100")
-		s.Timeout = 30 * time.Millisecond
-		out, err := e.Run(context.Background(), io.Discard, io.Discard, s)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !out.TimedOut || out.OOM {
-			t.Errorf("outcome %+v: want timed out, and not out of memory though the kill was 137", out)
-		}
-		if got := host.signalsSent(); len(got) != 2 || got[0] != "TERM" || got[1] != "KILL" {
-			t.Errorf("signals %v: want TERM then KILL", got)
-		}
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.TimedOut || out.OOM {
+		t.Errorf("outcome %+v: want timed out, and not out of memory though the kill was 137", out)
+	}
+	if len(got) != 2 || got[0] != "TERM" || got[1] != "KILL" {
+		t.Errorf("signals %v: want TERM then KILL", got)
+	}
 }
 
 func TestACancelledStepIsNotTimedOutNorOutOfMemory(t *testing.T) {
