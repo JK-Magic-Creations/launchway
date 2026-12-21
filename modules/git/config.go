@@ -193,14 +193,14 @@ const MaxGitAddress = 256
 
 // CheckGitAddress holds the address of an installation's Git (the form CloneBase and MirrorSourceURL take) to one rule: https, a host,
 // no user part, no query, no fragment, and an optional path prefix of clean segments ("https://example.com/git"), with no dot
-// segment, no empty segment, no escape and no slash at the end of a prefix, in lower case "https" and at most MaxGitAddress bytes. A bare "/" is the same as no prefix.
+// segment, no empty segment, no escape and no slash at the end of a prefix, in lower case "https", at most MaxGitAddress bytes, no IPv6 zone, no host of non-ASCII characters and no empty port. A bare "/" is the same as no prefix.
 func CheckGitAddress(raw string) error {
 	bad := fmt.Errorf("is an https address with a host and at most a clean path prefix, not %q", raw)
 	if len(raw) > MaxGitAddress || !strings.HasPrefix(raw, "https://") || strings.Contains(raw, "#") {
 		return bad
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+	if err != nil || !plainHost(u) || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return bad
 	}
 	if u.Path == "" || u.Path == "/" {
@@ -210,6 +210,24 @@ func CheckGitAddress(raw string) error {
 		return bad
 	}
 	return nil
+}
+
+// plainHost says the host is a name of ASCII letters, digits, dots and hyphens, or an IPv6 literal with no zone, and that a colon
+// that is there is followed by a port: a zone id ("fe80::1%eth0") names a link of the machine that reads it, a name of other characters is
+// one that may look like another, and an empty port ("host:") is a mistake that would otherwise be read as none.
+func plainHost(u *url.URL) bool {
+	if u.Hostname() == "" {
+		return false
+	}
+	if strings.HasSuffix(u.Host, ":") || strings.Contains(u.Host, "%") {
+		return false
+	}
+	for i := 0; i < len(u.Hostname()); i++ {
+		if u.Hostname()[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 // cleanPrefix says whether a path is "/" and segments with a name each, no dot segment, no control or space character, and no slash at

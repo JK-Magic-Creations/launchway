@@ -55,8 +55,8 @@
       "name": "Web application",
       "page": "concepts/web-app.md",
       "status": "built",
-      "sentence": "The frame, the generated client, a home page for each signed-in person, the lists of repositories and pipelines, the pages for Stations, SSH keys and deploy keys, in-product lessons, and the pages that show the server's state and contract; the pages of one repository, pipeline, run or Project show sample data in development builds only.",
-      "provides": "The frame, the generated client, the home page, the repository and pipeline lists, key pages, lessons, and design rules the build enforces; detail pages wait for server operations."
+      "sentence": "The frame, the generated client, a home page for each signed-in person, the lists of repositories and pipelines, a repository's page with its files, branches, tags and commits, the pages for Stations, SSH keys and deploy keys, in-product lessons, and the pages that show the server's state and contract; the pages of one pipeline, run or Project show sample data in development builds only.",
+      "provides": "The frame, the generated client, the home page, the repository and pipeline lists, a repository's code, branches and commits, key pages, lessons, and design rules the build enforces; the other detail pages wait for server operations."
     },
     {
       "name": "Entry ledger",
@@ -231,8 +231,8 @@
     },
     {
       "area": "2. Web pages on real data",
-      "scope": "A repository's code, branches and commits; a pipeline's page with its picture, file editor and runs; Projects with their inventory.",
-      "state": "The home page, the lists of repositories and pipelines, and the pages for SSH and deploy keys read the server. The server already answers what the other pages need for repositories (branches, tags, commits, files, comparisons and blame) and for Projects (Products and their facts), and a pipeline's runs and steps. The pages of one repository, one pipeline, one run and one Project still show sample data in development builds only, and a production build leaves them out. See [Web application](concepts/web-app.md) and [Inventory](concepts/next/inventory.md).",
+      "scope": "A pipeline's page with its picture, file editor and runs; Projects with their inventory.",
+      "state": "The home page, the lists of repositories and pipelines, a repository's page (files, file text, branches, tags and commits) and the pages for SSH and deploy keys read the server. The server already answers what the other pages need for Projects (Products and their facts) and a pipeline's runs and steps. The pages of one pipeline, one run and one Project still show sample data in development builds only, and a production build leaves them out. See [Web application](concepts/web-app.md) and [Inventory](concepts/next/inventory.md).",
       "status": "building"
     },
     {
@@ -290,6 +290,10 @@
     }
   ],
   "changes": [
+    {
+      "date": "2026-12-21",
+      "text": "The server checks at start-up that every file it was told to read is there and readable, and says which is not; readiness waits for those files and for the Git listener; the Git server has a disruption budget and its pods start in parallel. A push mirror is not enabled where the server has no address for the Station to read from,, and a malformed address of that kind is refused when the server starts."
+    },
     {
       "date": "2026-12-21",
       "text": "A step's log is sent to the server as the step runs and read through the API, the command line and the tools endpoint, and a step's artifacts are stored, listed and downloaded; removing a pipeline releases what its Flights stored, a page at a time."

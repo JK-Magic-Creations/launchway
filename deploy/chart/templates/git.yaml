@@ -14,7 +14,12 @@ spec:
   replicas: 1
   serviceName: {{ $name }}
   revisionHistoryLimit: 3
-  podManagementPolicy: OrderedReady
+  # Parallel, not OrderedReady: under OrderedReady the controller does not replace a pod that is not Running and Ready, even to move it to
+  # a fixed revision, so one pod that crash-loops on the old revision stays on it until someone deletes the pod by hand (Git was down 25
+  # minutes that way). Under Parallel the rolling update deletes a pod that is on the old revision whether it is healthy or not, so a fixed
+  # image replaces a crash-looping pod by itself. With one replica nothing else changes (there is no order to keep). The field cannot be
+  # changed on an existing StatefulSet: see "Rolling out safely" in the guide for the one-time step on an installation that has one.
+  podManagementPolicy: Parallel
   updateStrategy:
     type: RollingUpdate
   persistentVolumeClaimRetentionPolicy:
@@ -54,6 +59,20 @@ spec:
         {{- with $v.git.persistence.storageClass }}
         storageClassName: {{ . | quote }}
         {{- end }}
+{{- if $v.git.pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "launchway.labels" (dict "root" . "component" "git") | nindent 4 }}
+spec:
+  minAvailable: {{ $v.git.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "launchway.selectorLabels" (dict "root" . "component" "git") | nindent 6 }}
+{{- end }}
 ---
 apiVersion: v1
 kind: Service

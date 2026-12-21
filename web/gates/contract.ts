@@ -213,7 +213,10 @@ function body(op: Obj, where: string): string {
     // The bytes of an object (x-launchway-body: bytes): a Station's route, not one the application calls.
     return "Uint8Array";
   }
-  const json = obj(content["application/json"], `${where}.requestBody: only application/json and application/octet-stream are known`);
+  const json = obj(
+    content["application/json"],
+    `${where}.requestBody: only application/json and application/octet-stream are known`,
+  );
   return typeOf(obj(json.schema, `${where}.requestBody.schema`), `${where}.requestBody`, "    ");
 }
 

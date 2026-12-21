@@ -21,7 +21,15 @@ export async function tryIt(op: Operation, built: Built, signal: AbortSignal): P
     throw new Error(`the request for ${id} cannot be sent as it is filled in`);
   }
   const input = built.input;
-  if (built.method !== op.method || built.address !== addressOf(id, input) || !fitsTemplate(op.path, built.address)) {
+  // A value the address cannot be made from (an empty one, "." or "..") is not the address of the operation either.
+  const made = (() => {
+    try {
+      return addressOf(id, input);
+    } catch {
+      return null;
+    }
+  })();
+  if (built.method !== op.method || built.address !== made || !fitsTemplate(op.path, built.address)) {
     throw new Error(`${built.method} ${built.address} is not the address of ${id}`);
   }
   let last: Exchange | null = null;

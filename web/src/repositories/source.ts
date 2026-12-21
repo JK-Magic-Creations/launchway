@@ -1,3 +1,4 @@
+import type { Schemas } from "../api/contract.gen.ts";
 import type { RepositoriesSource } from "./model.ts";
 
 // Read where asked for, by a dynamic import behind the build's own flag: a production build holds none of the sample data.
@@ -10,3 +11,27 @@ const sample: RepositoriesSource = {
 export function repositoriesSource(): RepositoriesSource | null {
   return import.meta.env.VITE_SAMPLE_DATA === "1" ? sample : null;
 }
+
+/** A page of a list as the server gives it. */
+type Paged<T> = { readonly items: readonly T[]; readonly next: string | undefined };
+
+/** CodeSource is what the page of a repository reads on real data: the repository and its code, each read the server's own operation
+ * answers, for one Organization and one repository name. The sample data (which has no code to browse) does not implement it. */
+export type CodeSource = {
+  readonly repository: (signal: AbortSignal) => Promise<Schemas["GitRepository"]>;
+  /** Branches or tags by name, a page at a time, the ones whose name holds q when it is given. */
+  readonly refs: (
+    query: { readonly kind: "branch" | "tag"; readonly q?: string; readonly limit?: number },
+    cursor: string | undefined,
+    signal: AbortSignal,
+  ) => Promise<Paged<Schemas["GitRef"]>>;
+  /** A directory at a ref ("" is the root; an undefined ref is the default branch). */
+  readonly tree: (ref: string | undefined, path: string, signal: AbortSignal) => Promise<Schemas["GitTree"]>;
+  readonly blob: (ref: string | undefined, path: string, signal: AbortSignal) => Promise<Schemas["GitBlob"]>;
+  readonly commits: (
+    query: { readonly ref?: string; readonly path?: string },
+    cursor: string | undefined,
+    signal: AbortSignal,
+  ) => Promise<Paged<Schemas["GitCommitEntry"]>>;
+  readonly commit: (id: string, signal: AbortSignal) => Promise<Schemas["GitCommit"]>;
+};

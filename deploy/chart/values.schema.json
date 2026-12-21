@@ -434,6 +434,21 @@
           "type": "string",
           "pattern": "^/[^ ]+$"
         },
+        "pdb": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "minAvailable": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "with one Git pod, 1 refuses every voluntary eviction and 0 allows every one"
+            }
+          },
+          "additionalProperties": false
+        },
         "persistence": {
           "type": "object",
           "properties": {
@@ -455,6 +470,7 @@
         },
         "publicURL": {
           "type": "string",
+          "maxLength": 256,
           "pattern": "^(https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*)?$"
         },
         "resources": {

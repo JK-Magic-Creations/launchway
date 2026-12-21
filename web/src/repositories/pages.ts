@@ -1,4 +1,5 @@
 import type { Page } from "../app/define.ts";
+import { LazyRepository } from "../app/lazyPages.tsx";
 import { RepositoriesList } from "./RepositoriesList.tsx";
 import { RepositoryPage } from "./RepositoryPage.tsx";
 
@@ -17,4 +18,10 @@ export const repositoryListPages: readonly Page[] = [
  * sample data on. */
 export const repositorySamplePages: readonly Page[] = [
   { path: "/repositories/:repository", title: "Repository", component: RepositoryPage, access: "member" },
+];
+
+/** A repository's page on real data: its files, branches and tags, and commits, read from the server's own operations. It is there in
+ * every build that does not show sample data, and the sample page above stands in its place when it does. */
+export const repositoryServerPages: readonly Page[] = [
+  { path: "/repositories/:repository", title: "Repository", component: LazyRepository, access: "member" },
 ];

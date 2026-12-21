@@ -27,7 +27,7 @@ describe("readReference, on the contract the server serves", () => {
   });
 
   it("knows whose session sends each operation", () => {
-    // Only the operations of a Station, of a Role replica and of a mirror or a held plan need a credential that is neither: each signs its own requests
+    // Only the operations of a Station (its items and the objects it writes), of a Role replica and of a mirror or a held plan need a credential that is neither: each signs its own requests
     // with its own key, which a page cannot.
     expect(
       ref.operations
@@ -35,7 +35,9 @@ describe("readReference, on the contract the server serves", () => {
         .map((o) => o.id)
         .sort(),
     ).toEqual([
+      "appendStationObject",
       "claimStationItems",
+      "commitStationObject",
       "finishStationItem",
       "getRoleSelf",
       "gitFinishMirrorPush",
@@ -50,6 +52,8 @@ describe("readReference, on the contract the server serves", () => {
       "renewStationItem",
       "rotateRoleKey",
       "rotateStationKey",
+      "startStationObject",
+      "uploadStationObjectPart",
     ]);
     const by = (id: string) => ref.operations.find((o) => o.id === id);
     expect(by("getHealth")?.sender).toBe("none");
