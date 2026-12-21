@@ -2,6 +2,7 @@ package module_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/google/uuid"
@@ -12,6 +13,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -24,16 +26,21 @@ type kernelParts struct {
 	fence      int64
 	kept       int64
 	module     string
+	// readErr and unlinkErr are what the stand-in answers instead of success.
+	readErr, unlinkErr error
 }
 
 func (k *kernelParts) ReadIn(_ context.Context, u *work.Unit, id uuid.UUID) (blob.Read, error) {
 	k.read, k.module = id, u.Module()
+	if k.readErr != nil {
+		return blob.Read{}, k.readErr
+	}
 	return blob.Read{State: blob.Growing{Size: 7}}, nil
 }
 
 func (k *kernelParts) UnlinkIn(_ context.Context, _ *work.Unit, id uuid.UUID, h blob.Holder) error {
 	k.unlinkedID, k.holder = id, h
-	return nil
+	return k.unlinkErr
 }
 
 func (k *kernelParts) WrittenIn(_ context.Context, _ *work.Unit, item uuid.UUID, fence int64) ([]stations.WrittenObject, error) {
@@ -75,6 +82,28 @@ func TestAModuleLetsGoOfAnObjectAsItsOwnRecord(t *testing.T) {
 	if parts.unlinkedID != object || parts.holder != (blob.Holder{Name: "notes", ID: record}) {
 		t.Errorf("the object let go of: %v by %+v, want it let go of by the module's own record", parts.unlinkedID, parts.holder)
 	}
+}
+
+// An Organization with a platform hold refuses the release of an object with the blob part's error, which a job meets as the hold of its
+// Organization too (it is held, not failed); any other fault comes through as it is, and an object set apart is the module's own name.
+func TestAReleaseThatMeetsAPlatformHoldIsAlsoTheHoldOfTheOrganization(t *testing.T) {
+	parts, run := blobsRun(t)
+	parts.unlinkErr = blob.ErrSuspended
+	run(func(ctx context.Context, u *work.Unit, blobs *module.Blobs) error {
+		err := blobs.Release(ctx, u, uuid.New(), uuid.New())
+		if !errors.Is(err, tenancy.ErrSuspended) || !errors.Is(err, blob.ErrSuspended) {
+			t.Errorf("a release under a hold: %v, want both the hold of the Organization and the blob part's own", err)
+		}
+		parts.unlinkErr = blob.ErrNotFound
+		if err = blobs.Release(ctx, u, uuid.New(), uuid.New()); !errors.Is(err, blob.ErrNotFound) || errors.Is(err, tenancy.ErrSuspended) {
+			t.Errorf("another fault: %v", err)
+		}
+		parts.readErr = blob.ErrQuarantined
+		if _, err = blobs.Read(ctx, u, uuid.New()); !errors.Is(err, module.ErrQuarantined) {
+			t.Errorf("a read of an object set apart: %v", err)
+		}
+		return nil
+	})
 }
 
 // blobsRun is a module's way to blobs over a stand-in for the kernel, and a way to run code of the module "notes" in a unit with it.

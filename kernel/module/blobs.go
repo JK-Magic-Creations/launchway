@@ -2,11 +2,14 @@ package module
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -54,7 +57,16 @@ func (b *Blobs) Read(ctx context.Context, u *work.Unit, id uuid.UUID) (blob.Read
 	return b.units.ReadIn(ctx, u, id)
 }
 
-// Release lets go of an object the module held for a record of its own (holder is that record's id), in the unit.
+// ErrQuarantined is what Read answers for an object that was set apart: its content was not what was declared for it, or it could not be
+// made from the parts it was written in. The object is there and cannot be read.
+var ErrQuarantined = blob.ErrQuarantined
+
+// Release lets go of an object the module held for a record of its own (holder is that record's id), in the unit. An Organization that is
+// suspended (a platform hold) refuses it with an error that is also tenancy.ErrSuspended, so a job that meets it is held, not failed.
 func (b *Blobs) Release(ctx context.Context, u *work.Unit, id, holder uuid.UUID) error {
-	return b.units.UnlinkIn(ctx, u, id, blob.Holder{Name: u.Module(), ID: holder})
+	err := b.units.UnlinkIn(ctx, u, id, blob.Holder{Name: u.Module(), ID: holder})
+	if errors.Is(err, blob.ErrSuspended) && !errors.Is(err, tenancy.ErrSuspended) {
+		return fmt.Errorf("%w: %w", tenancy.ErrSuspended, err)
+	}
+	return err
 }

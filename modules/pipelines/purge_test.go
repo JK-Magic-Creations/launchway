@@ -58,9 +58,8 @@ type filled struct {
 	flight, attempt uuid.UUID
 }
 
-// fill gives a pipeline that has ended Flights: flights Flights of perFlight attempts each, every attempt with a log and every second one with
-// an artifact, and skipped pushes, with the module's own statements in one unit (that records one entry, as the unit's check asks).
-func (b *bytesWorld) fill(t *testing.T, p pipelines.Pipeline, flights, perFlight, skips int) filled {
+// fill gives a pipeline that has ended Flights: flights Flights of perFlight attempts each, every attempt with a log and arts artifacts, and skipped pushes, with the module's own statements in one unit (that records one entry, as the unit's check asks).
+func (b *bytesWorld) fill(t *testing.T, p pipelines.Pipeline, flights, perFlight, arts, skips int) filled {
 	t.Helper()
 	var out filled
 	if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error {
@@ -80,18 +79,18 @@ func (b *bytesWorld) fill(t *testing.T, p pipelines.Pipeline, flights, perFlight
 				}
 				keep := pipelinesdb.KeepAttemptLogParams{OrgID: org, ID: attempt, LogObjectID: &log}
 				keep.LogBytes.Int64, keep.LogBytes.Valid = 1, true
+				keep.ArtifactCount.Int32, keep.ArtifactCount.Valid = int32(arts), true
 				if _, err := q.KeepAttemptLog(ctx, keep); err != nil {
 					return err
 				}
 				out.objects = append(out.objects, log)
-				if a%2 != 0 {
-					continue
+				for n := 0; n < arts; n++ {
+					art := uuid.New()
+					if _, err := q.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{OrgID: org, ID: uuid.New(), FlightID: flight, AttemptID: attempt, Name: fmt.Sprintf("out-%d", n), ObjectID: art, Manifest: []byte("[]")}); err != nil {
+						return err
+					}
+					out.objects = append(out.objects, art)
 				}
-				art := uuid.New()
-				if _, err := q.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{OrgID: org, ID: uuid.New(), FlightID: flight, AttemptID: attempt, Name: "out", ObjectID: art, Manifest: []byte("[]")}); err != nil {
-					return err
-				}
-				out.objects = append(out.objects, art)
 				if f == 0 && a == 0 {
 					out.flight, out.attempt = flight, attempt
 				}
@@ -111,29 +110,30 @@ func (b *bytesWorld) fill(t *testing.T, p pipelines.Pipeline, flights, perFlight
 
 // drain runs the purge jobs the queue holds, the first and the ones each queues, until none is left; every unit is measured by the rows it
 // removed and the objects it let go of, and its answer is checked against bound. It answers the number of units.
-func (b *bytesWorld) drain(t *testing.T, pipeline uuid.UUID, bound int) (units int) {
+func (b *bytesWorld) drain(t *testing.T, pipeline uuid.UUID, bound int) (units, most int) {
 	t.Helper()
 	for len(b.queued.jobs) > 0 {
 		j := b.queued.jobs[0]
 		b.queued.jobs = b.queued.jobs[1:]
-		if j.kind != pipelines.JobPurge {
-			t.Fatalf("a job of kind %s", j.kind)
+		if j.kind != pipelines.JobPurge || j.options != 2 {
+			t.Fatalf("a job of kind %s queued with %d options, want a purge with a key and a number of tries", j.kind, j.options)
 		}
 		before, releasedBefore := b.rowsOf(t, pipeline), len(b.store.released)
 		if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error { return b.records.PurgeJob(ctx, u, j.payload) }); err != nil {
 			t.Fatal(err)
 		}
 		removed, released := before-b.rowsOf(t, pipeline), len(b.store.released)-releasedBefore
-		// A page is at most bound attempts, with their artifacts, then a Flight; or at most bound skipped pushes.
-		if removed > int64(2*bound+1) || released > 2*bound {
+		// A page costs at most bound: a Flight, an attempt and each object it holds one, a skipped push one.
+		if removed > int64(bound) || released > bound {
 			t.Fatalf("a unit removed %d rows and let go of %d objects, with a page of %d", removed, released, bound)
 		}
 		units++
+		most = max(most, released)
 		if units > 100000 {
 			t.Fatal("the purge does not end")
 		}
 	}
-	return units
+	return units, most
 }
 
 func (b *bytesWorld) entryCount(kind string) (n int) {
@@ -208,7 +208,7 @@ func (b *bytesWorld) checkPurgedEntry(t *testing.T, objects int) {
 func TestPurgingAPipelineOfThousandsOfAttemptsKeepsEveryUnitBounded(t *testing.T) {
 	b, _, _, p := purgedWorld(t, "purgebig")
 	b.records.SetReleaseBatch(100)
-	seeded := b.fill(t, p, 25, 120, 450)
+	seeded := b.fill(t, p, 25, 120, 1, 450)
 	objects := seeded.objects
 	b.store.released = nil
 	before := b.rowsOf(t, p.ID)
@@ -218,7 +218,7 @@ func TestPurgingAPipelineOfThousandsOfAttemptsKeepsEveryUnitBounded(t *testing.T
 	if len(b.queued.jobs) != 1 || b.rowsOf(t, p.ID) != before || len(b.store.released) != 0 {
 		t.Fatalf("the removal's own unit queued %d jobs, moved %d rows and let go of %d objects", len(b.queued.jobs), before-b.rowsOf(t, p.ID), len(b.store.released))
 	}
-	units := b.drain(t, p.ID, 100)
+	units, _ := b.drain(t, p.ID, 100)
 	if units < 30 {
 		t.Errorf("only %d units: the work was not paged", units)
 	}
@@ -244,7 +244,7 @@ func TestPurgingAPipelineOfThousandsOfAttemptsKeepsEveryUnitBounded(t *testing.T
 func TestThePurgeJobIsIdempotentAndResumable(t *testing.T) {
 	b, _, _, p := purgedWorld(t, "purgeagain")
 	b.records.SetReleaseBatch(10)
-	objects := b.fill(t, p, 3, 40, 25).objects
+	objects := b.fill(t, p, 3, 40, 1, 25).objects
 	b.store.released = nil
 	if err := b.purge(t, p, "purgeagain"); err != nil {
 		t.Fatal(err)
@@ -282,8 +282,7 @@ func TestThePurgeJobIsIdempotentAndResumable(t *testing.T) {
 	}
 }
 
-// A pipeline with a Flight that has not ended is not purged, so no step runs while its rows go; one that is being purged is out of the trash,
-// starts no Flight and is read as gone.
+// A pipeline with a Flight that has not ended is not purged, so no step runs while its rows go; one that is being purged starts no Flight.
 func TestAPurgeNeverRacesARunningStep(t *testing.T) {
 	b := newBytesWorld(t, "purgerace")
 	b.records.WithBytes(b.store, b.queued)
@@ -311,16 +310,10 @@ func TestAPurgeNeverRacesARunningStep(t *testing.T) {
 	}); err != nil {
 		t.Errorf("a pipeline whose purge was refused left the trash: %v", err)
 	}
-	// End the Flight, purge, and see the pipeline gone to every read and start while the job has not run.
+	// End the Flight, purge, and see the pipeline refuse a start while the job has not run.
 	b.endWithBytes(t)
 	if err := b.purge(t, p, "purgerace"); err != nil {
 		t.Fatal(err)
-	}
-	if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error {
-		_, err := b.records.FindTrashed(ctx, u, p.ID)
-		return err
-	}); !errors.Is(err, pipelines.ErrNotFound) {
-		t.Errorf("a pipeline being purged is still in the trash: %v", err)
 	}
 	if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error {
 		_, err := b.flights.Start(ctx, u, "purgerace", "main")
@@ -328,10 +321,24 @@ func TestAPurgeNeverRacesARunningStep(t *testing.T) {
 	}); err == nil {
 		t.Error("a Flight started on a pipeline being purged")
 	}
+	// A removal that was begun is in the trash as purging, cannot be restored, and a purge of it again queues the job again.
+	var trashed pipelines.Pipeline
+	if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) (err error) {
+		trashed, err = b.records.FindTrashed(ctx, u, p.ID)
+		return err
+	}); err != nil || !trashed.Purging {
+		t.Fatalf("a pipeline being purged: %+v %v", trashed, err)
+	}
 	if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error {
-		return b.records.Purge(ctx, u, p.ID, p.Version, "purgerace")
+		_, err := b.records.Restore(ctx, u, p.ID, trashed.Version)
+		return err
 	}); !errors.Is(err, pipelines.ErrNotFound) {
-		t.Errorf("a second purge of a pipeline being purged: %v", err)
+		t.Errorf("a restore of a pipeline being purged: %v", err)
+	}
+	if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error {
+		return b.records.Purge(ctx, u, p.ID, trashed.Version, "purgerace")
+	}); err != nil || len(b.queued.jobs) != 2 {
+		t.Errorf("a second purge of a pipeline being purged: %v, %d jobs queued", err, len(b.queued.jobs))
 	}
 	b.drain(t, p.ID, 200)
 	if b.rowsOf(t, p.ID) != 0 {
@@ -339,35 +346,311 @@ func TestAPurgeNeverRacesARunningStep(t *testing.T) {
 	}
 }
 
-// The statements of the walk of a purge are served by indexes, each reading a page and no more, however large the pipeline is.
+// planCase is one statement of the walk and the most rows it may read.
+type planCase struct {
+	query string
+	args  []string
+	most  int64
+}
+
+// checkPlans holds each statement to an index, a page of rows read and no sort.
+func (b *bytesWorld) checkPlans(t *testing.T, label string, cases []planCase) {
+	t.Helper()
+	org := b.a.Organization().ID().String()
+	for _, c := range cases {
+		plan := testlib.ExplainGenericBound(t, b.appURL, org, purgeQueries, c.query, c.args...)
+		t.Logf("%s %-28s indexes %v, rows read %d", label, c.query, plan.Indexes, plan.Read)
+		if len(plan.SeqScans) != 0 || len(plan.Indexes) == 0 || plan.Read > c.most || plan.Sorted != 0 {
+			t.Errorf("%s: %s reads %v from beginning to end, indexes %v, %d rows (at most %d), sorts %d", label, c.query, plan.SeqScans, plan.Indexes, plan.Read, c.most, plan.Sorted)
+		}
+	}
+}
+
+// cursorOf is the place the next job of a removal works from.
+func (b *bytesWorld) cursorOf(t *testing.T) (c struct {
+	FromNumber   int64     `json:"from_number"`
+	AfterStep    string    `json:"after_step"`
+	AfterAttempt int       `json:"after_attempt"`
+	AfterEvent   uuid.UUID `json:"after_event"`
+}) {
+	t.Helper()
+	if len(b.queued.jobs) == 0 {
+		t.Fatal("no job is queued")
+	}
+	if err := json.Unmarshal(b.queued.jobs[len(b.queued.jobs)-1].payload, &c); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// runUntil runs the jobs of a removal one at a time until few rows are left of the kind counted.
+func (b *bytesWorld) runUntil(t *testing.T, left func() int64, most int64) {
+	t.Helper()
+	for left() > most {
+		if len(b.queued.jobs) == 0 {
+			t.Fatal("the removal ended before the rows were gone")
+		}
+		j := b.queued.jobs[len(b.queued.jobs)-1]
+		b.queued.jobs = b.queued.jobs[:0]
+		if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error { return b.records.PurgeJob(ctx, u, j.payload) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// The statements of the walk of a purge are served by indexes, each reading a page and no more, however large the pipeline is, and still
+// when most of it has been removed: the walk carries its place, so the dead entries at the low end of an index are not read again.
 func TestThePurgeStatementsAreServedByIndexes(t *testing.T) {
 	b, _, _, p := purgedWorld(t, "purgeplan")
-	seeded := b.fill(t, p, 300, 10, 3000)
-	flight, attempt := seeded.flight, seeded.attempt
+	seeded := b.fill(t, p, 1500, 2, 1, 3000)
 	for _, table := range []string{"flights", "step_attempts", "artifacts", "push_skips"} {
 		testlib.Analyze(t, b.appURL, "pipelines."+table)
 	}
 	lit := func(id uuid.UUID) string { return "'" + id.String() + "'::uuid" }
 	list := func(id uuid.UUID) string { return "'{" + id.String() + "}'::uuid[]" }
 	orgID := b.a.Organization().ID()
-	org := orgID.String()
-	for _, c := range []struct {
-		query string
-		args  []string
-		most  int64
-	}{
-		{"lowestFlightOfPipeline", []string{lit(orgID), lit(p.ID)}, 3},
-		{"attemptsOfFlightPage", []string{lit(orgID), lit(flight), "100"}, 105},
-		{"artifactObjectsOfAttempts", []string{lit(orgID), list(attempt)}, 5},
-		{"pushSkipsPage", []string{lit(orgID), lit(p.ID), "100"}, 105},
-		{"deletePushSkipsByID", []string{lit(orgID), list(attempt)}, 5},
-		{"deleteAttemptsByID", []string{lit(orgID), list(attempt)}, 5},
-		{"deleteFlightByID", []string{lit(orgID), lit(flight)}, 150},
-	} {
-		plan := testlib.ExplainGenericBound(t, b.appURL, org, purgeQueries, c.query, c.args...)
-		t.Logf("%-28s indexes %v, rows read %d", c.query, plan.Indexes, plan.Read)
-		if len(plan.SeqScans) != 0 || len(plan.Indexes) == 0 || plan.Read > c.most || plan.Sorted != 0 {
-			t.Errorf("%s reads %v from beginning to end, indexes %v, %d rows (at most %d), sorts %d", c.query, plan.SeqScans, plan.Indexes, plan.Read, c.most, plan.Sorted)
+	b.checkPlans(t, "whole", []planCase{
+		{"lowestFlightFrom", []string{lit(orgID), lit(p.ID), "1000"}, 3},
+		{"attemptsOfFlightAfter", []string{lit(orgID), lit(seeded.flight), "''", "0", "100"}, 105},
+		{"artifactObjectsOfAttempts", []string{lit(orgID), list(seeded.attempt)}, 5},
+		{"pushSkipsAfter", []string{lit(orgID), lit(p.ID), lit(uuid.Nil), "100"}, 105},
+		{"deletePushSkipsByID", []string{lit(orgID), list(seeded.attempt)}, 5},
+		{"deleteAttemptsByID", []string{lit(orgID), list(seeded.attempt)}, 5},
+		{"deleteFlightsByID", []string{lit(orgID), list(seeded.flight)}, 150},
+	})
+	if err := b.purge(t, p, "purgeplan"); err != nil {
+		t.Fatal(err)
+	}
+	// Most of the Flights gone: the next Flight, and its attempts after the place the job carries.
+	b.runUntil(t, func() int64 { return b.rowsOf(t, p.ID) }, 600)
+	c := b.cursorOf(t)
+	var next uuid.UUID
+	if err := b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) error {
+		f, err := pipelinesdb.New(u.Tx()).LowestFlightFrom(ctx, pipelinesdb.LowestFlightFromParams{OrgID: u.Organization(), PipelineID: p.ID, FromNumber: c.FromNumber})
+		next = f.ID
+		return err
+	}); err != nil || c.FromNumber < 1100 {
+		t.Fatalf("the place of the job after most of the Flights: %+v, the next Flight %v: %v", c, next, err)
+	}
+	b.checkPlans(t, "after the Flights", []planCase{
+		{"lowestFlightFrom", []string{lit(orgID), lit(p.ID), fmt.Sprint(c.FromNumber)}, 3},
+		{"attemptsOfFlightAfter", []string{lit(orgID), lit(next), "'" + c.AfterStep + "'", fmt.Sprint(c.AfterAttempt), "100"}, 105},
+	})
+	// Most of the skipped pushes gone: the next ones after the event the job carries.
+	b.runUntil(t, func() int64 { return b.rowsOf(t, p.ID) }, 0)
+
+	pages := 0
+	b.runUntil(t, func() int64 { pages++; return int64(12 - pages) }, 0)
+	c = b.cursorOf(t)
+	if c.AfterEvent == uuid.Nil {
+		t.Fatal("the job carries no place in the skipped pushes")
+	}
+	b.checkPlans(t, "after the pushes", []planCase{{"pushSkipsAfter", []string{lit(orgID), lit(p.ID), lit(c.AfterEvent), "100"}, 105}})
+}
+
+// A page is bounded by what it holds, not by how many attempts it walks: attempts that keep ten artifacts each fill a page of two
+// hundred objects with sixteen of them, and an attempt's own objects stay together in one page.
+func TestAPurgePageIsBoundedByObjectsNotAttempts(t *testing.T) {
+	b, _, _, p := purgedWorld(t, "purgeobjects")
+	seeded := b.fill(t, p, 2, 60, 10, 0)
+	b.store.released = nil
+	if err := b.purge(t, p, "purgeobjects"); err != nil {
+		t.Fatal(err)
+	}
+	units, most := b.drain(t, p.ID, 200)
+	if most < 150 || most > 200 {
+		t.Errorf("the most objects one unit let go of is %d: a page must hold what the bound allows, and no more than 200", most)
+	}
+	if want := 2 * 60 * 11 / 200; units < want {
+		t.Errorf("%d units for %d objects", units, len(seeded.objects))
+	}
+	if b.pipelineRows(t, p.ID) != 0 || b.rowsOf(t, p.ID) != 0 {
+		t.Error("a pipeline or rows of it are left")
+	}
+}
+
+// A page goes on into the next Flights until its bound is reached: a pipeline of many small Flights is not a job for each, and each page
+// that does not end the removal records one entry.
+func TestAPageGoesOnIntoTheNextFlightsUntilItsBoundIsReached(t *testing.T) {
+	b, _, _, p := purgedWorld(t, "purgesmall")
+	b.fill(t, p, 300, 1, 0, 0)
+	if err := b.purge(t, p, "purgesmall"); err != nil {
+		t.Fatal(err)
+	}
+	units, _ := b.drain(t, p.ID, 200)
+	if units > 10 {
+		t.Errorf("%d units for 300 Flights of one attempt: a page must go on into the next Flights", units)
+	}
+	if got := b.entryCount(string(pipelines.KindPurgePage)); got != units-1 {
+		t.Errorf("%d entries of a page for %d units, want one for each but the last", got, units)
+	}
+	b.checkPurgedEntry(t, 300+3)
+}
+
+// A unit that fails midway (the tenth release of a page) changes nothing: the rows are all there, no entry of the page and no job were
+// made, and the unit run again does the page, so every object is let go of once.
+func TestAPageThatFailsMidwayChangesNothingAndTheRerunDoesItOnce(t *testing.T) {
+	b, _, _, p := purgedWorld(t, "purgefail")
+	b.records.SetReleaseBatch(50)
+	objects := b.fill(t, p, 3, 40, 1, 25).objects
+	b.store.released = nil
+	if err := b.purge(t, p, "purgefail"); err != nil {
+		t.Fatal(err)
+	}
+	first := b.queued.jobs[0]
+	b.queued.jobs = nil
+	before, entries, released := b.rowsOf(t, p.ID), len(b.rec.Entries()), len(b.store.released)
+	b.store.releaseFailAt, b.store.releaseErr = b.store.releases+10, errors.New("the store refused the release")
+	err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error { return b.records.PurgeJob(ctx, u, first.payload) })
+	if !errors.Is(err, b.store.releaseErr) {
+		t.Fatalf("a page whose tenth release failed: %v", err)
+	}
+	// What the store did in the unit that was rolled back is what the blob part undoes with the unit (the test of the blob part holds that).
+	b.store.released = b.store.released[:released]
+	if b.rowsOf(t, p.ID) != before || len(b.rec.Entries()) != entries || len(b.queued.jobs) != 0 {
+		t.Fatalf("the failed page changed %d rows, recorded %d entries and queued %d jobs", before-b.rowsOf(t, p.ID), len(b.rec.Entries())-entries, len(b.queued.jobs))
+	}
+	b.queued.jobs = []queuedJob{first}
+	b.drain(t, p.ID, 50)
+	seen := map[uuid.UUID]int{}
+	for _, id := range b.store.released {
+		seen[id]++
+	}
+	for _, id := range objects {
+		if seen[id] != 1 {
+			t.Fatalf("object %v was let go of %d times", id, seen[id])
+		}
+	}
+	if b.pipelineRows(t, p.ID) != 0 {
+		t.Error("the pipeline is left")
+	}
+}
+
+// A hold on the Organization is not a failure of the job: the error the store answers is the hold of the Organization, which the queue holds
+// the job for, and the page changed nothing.
+func TestAPageUnderAHoldChangesNothingAndAnswersTheHold(t *testing.T) {
+	b, _, _, p := purgedWorld(t, "purgehold")
+	b.fill(t, p, 2, 5, 1, 0)
+	if err := b.purge(t, p, "purgehold"); err != nil {
+		t.Fatal(err)
+	}
+	first := b.queued.jobs[0]
+	before := b.rowsOf(t, p.ID)
+	b.store.releaseFailAt, b.store.releaseErr = b.store.releases+1, fmt.Errorf("the Organization is held: %w", tenancy.ErrSuspended)
+	err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error { return b.records.PurgeJob(ctx, u, first.payload) })
+	if !errors.Is(err, tenancy.ErrSuspended) || b.rowsOf(t, p.ID) != before {
+		t.Fatalf("a page under a hold: %v, %d rows changed", err, before-b.rowsOf(t, p.ID))
+	}
+}
+
+// A removal whose job gave up (every try failed) is not lost: it is listed in the trash as purging, cannot be restored, and a purge of it
+// again queues the job again, which finishes it.
+func TestAPurgeThatGaveUpIsListedAsPurgingAndAPurgeAgainFinishesIt(t *testing.T) {
+	b, _, _, p := purgedWorld(t, "purgegaveup")
+	b.records.SetReleaseBatch(50)
+	b.fill(t, p, 3, 40, 1, 10)
+	if err := b.purge(t, p, "purgegaveup"); err != nil {
+		t.Fatal(err)
+	}
+	// The queue ran the job, it failed on every try, and the job is no more.
+	b.store.releaseFailAt, b.store.releaseErr = b.store.releases+1, errors.New("the store is down")
+	if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error { return b.records.PurgeJob(ctx, u, b.queued.jobs[0].payload) }); err == nil {
+		t.Fatal("the page did not fail")
+	}
+	b.queued.jobs = nil
+	var listed []pipelines.Pipeline
+	if err := b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) (err error) {
+		listed, err = b.records.ListTrash(ctx, u, uuid.Nil, 10)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 1 || listed[0].ID != p.ID || !listed[0].Purging {
+		t.Fatalf("the trash: %+v, want the pipeline marked as purging", listed)
+	}
+	if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error {
+		return b.records.Purge(ctx, u, p.ID, listed[0].Version, "not-the-name")
+	}); !errors.Is(err, pipelines.ErrConfirm) || len(b.queued.jobs) != 0 {
+		t.Fatalf("a purge again with a wrong name: %v, %d jobs queued", err, len(b.queued.jobs))
+	}
+	if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error {
+		return b.records.Purge(ctx, u, p.ID, listed[0].Version, "purgegaveup")
+	}); err != nil || len(b.queued.jobs) != 1 {
+		t.Fatalf("a purge again: %v, %d jobs queued", err, len(b.queued.jobs))
+	}
+	b.drain(t, p.ID, 50)
+	if b.pipelineRows(t, p.ID) != 0 || b.rowsOf(t, p.ID) != 0 || b.entryCount(string(pipelines.KindPurged)) != 1 {
+		t.Error("the removal did not finish")
+	}
+}
+
+// Two jobs of one removal that run at once (a job that was delivered twice) take turns on the pipeline's row: no error, and every object is
+// let go of once.
+func TestTwoPurgeJobsAtOnceTakeTurns(t *testing.T) {
+	b, _, _, p := purgedWorld(t, "purgetwice")
+	b.records.SetReleaseBatch(50)
+	objects := b.fill(t, p, 4, 40, 1, 30).objects
+	b.store.released = nil
+	if err := b.purge(t, p, "purgetwice"); err != nil {
+		t.Fatal(err)
+	}
+	first := b.queued.jobs[0]
+	for round := 0; b.pipelineRows(t, p.ID) != 0; round++ {
+		if round > 1000 {
+			t.Fatal("the removal does not end")
+		}
+		errs := make(chan error, 2)
+		for range 2 {
+			go func() {
+				errs <- b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error { return b.records.PurgeJob(ctx, u, first.payload) })
+			}()
+		}
+		for range 2 {
+			if err := <-errs; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	seen := map[uuid.UUID]int{}
+	for _, id := range b.store.released {
+		seen[id]++
+	}
+	for _, id := range objects {
+		if seen[id] != 1 {
+			t.Fatalf("object %v was let go of %d times", id, seen[id])
+		}
+	}
+	if b.entryCount(string(pipelines.KindPurged)) != 1 {
+		t.Errorf("%d entries of the end of the removal", b.entryCount(string(pipelines.KindPurged)))
+	}
+}
+
+// A pipeline that is being purged is read as gone: its Flights, their steps, logs and artifacts are not found.
+func TestThePartsOfAPipelineBeingPurgedAreReadAsGone(t *testing.T) {
+	b, _, _, p := purgedWorld(t, "purgegone")
+	flight := b.flight.ID
+	read := func() (errs []error) {
+		_ = b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) error {
+			_, e1 := b.flights.GetFlight(ctx, u, flight)
+			_, e2 := b.flights.FlightSteps(ctx, u, flight, "", 0, 10)
+			_, e3 := b.flights.ListArtifacts(ctx, u, flight, "", 0, "", 10)
+			_, e4 := b.flights.LogFile(ctx, u, flight, "build", pipelines.LogRead{})
+			errs = []error{e1, e2, e3, e4}
+			return nil
+		})
+		return errs
+	}
+	for i, err := range read() {
+		if err != nil {
+			t.Fatalf("read %d before the purge: %v", i, err)
+		}
+	}
+	if err := b.purge(t, p, "purgegone"); err != nil {
+		t.Fatal(err)
+	}
+	for i, err := range read() {
+		if !errors.Is(err, pipelines.ErrNoFlight) {
+			t.Errorf("read %d of a pipeline being purged: %v, want not found", i, err)
 		}
 	}
 }

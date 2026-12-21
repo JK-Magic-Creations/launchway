@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"fmt"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
@@ -78,6 +79,9 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	var queue jobEnqueuer // a nil interface, not a nil queue in one: a server without a queue removes a pipeline in one unit (see startPurge)
 	if q := kit.Jobs(); q != nil {
 		queue = q
+	}
+	if flights.blobs != nil && queue == nil {
+		return fmt.Errorf("pipelines: a server with bytes and no queue of jobs cannot remove a pipeline for good a page at a time")
 	}
 	records.WithBytes(flights.blobs, queue)
 	h := &handlers{Records: records, Flights: flights}

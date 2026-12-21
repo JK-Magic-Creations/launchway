@@ -92,35 +92,53 @@ func (q *Queries) AttemptOfStep(ctx context.Context, arg AttemptOfStepParams) (P
 	return i, err
 }
 
-const attemptsOfFlightPage = `-- name: AttemptsOfFlightPage :many
-SELECT id, log_object_id FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2
+const attemptsOfFlightAfter = `-- name: AttemptsOfFlightAfter :many
+SELECT id, step, attempt, log_object_id, artifact_count FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2
+  AND ($3::text = '' OR (step, attempt) > ($3::text, $4::int))
 ORDER BY step, attempt
-LIMIT $3::int
+LIMIT $5::int
 `
 
-type AttemptsOfFlightPageParams struct {
-	OrgID    uuid.UUID
-	FlightID uuid.UUID
-	PageSize int32
+type AttemptsOfFlightAfterParams struct {
+	OrgID        uuid.UUID
+	FlightID     uuid.UUID
+	AfterStep    string
+	AfterAttempt int32
+	PageSize     int32
 }
 
-type AttemptsOfFlightPageRow struct {
-	ID          uuid.UUID
-	LogObjectID *uuid.UUID
+type AttemptsOfFlightAfterRow struct {
+	ID            uuid.UUID
+	Step          string
+	Attempt       int32
+	LogObjectID   *uuid.UUID
+	ArtifactCount pgtype.Int4
 }
 
-// A page of the attempts of a Flight that a purge lets go of, the first ones by step and attempt, with the stored log each holds. A purge
-// removes the ones it has let go of, so the next page is the first page again.
-func (q *Queries) AttemptsOfFlightPage(ctx context.Context, arg AttemptsOfFlightPageParams) ([]AttemptsOfFlightPageRow, error) {
-	rows, err := q.db.Query(ctx, attemptsOfFlightPage, arg.OrgID, arg.FlightID, arg.PageSize)
+// A page of the attempts of a Flight that a purge lets go of, by step and attempt after the place given (no step for the first page), each
+// with what it holds: its stored log and how many artifacts it kept (empty when it was never noted).
+func (q *Queries) AttemptsOfFlightAfter(ctx context.Context, arg AttemptsOfFlightAfterParams) ([]AttemptsOfFlightAfterRow, error) {
+	rows, err := q.db.Query(ctx, attemptsOfFlightAfter,
+		arg.OrgID,
+		arg.FlightID,
+		arg.AfterStep,
+		arg.AfterAttempt,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []AttemptsOfFlightPageRow{}
+	items := []AttemptsOfFlightAfterRow{}
 	for rows.Next() {
-		var i AttemptsOfFlightPageRow
-		if err := rows.Scan(&i.ID, &i.LogObjectID); err != nil {
+		var i AttemptsOfFlightAfterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Step,
+			&i.Attempt,
+			&i.LogObjectID,
+			&i.ArtifactCount,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -149,18 +167,18 @@ func (q *Queries) DeleteAttemptsByID(ctx context.Context, arg DeleteAttemptsByID
 	return result.RowsAffected(), nil
 }
 
-const deleteFlightByID = `-- name: DeleteFlightByID :execrows
-DELETE FROM pipelines.flights WHERE org_id = $1 AND id = $2
+const deleteFlightsByID = `-- name: DeleteFlightsByID :execrows
+DELETE FROM pipelines.flights WHERE org_id = $1 AND id = ANY($2::uuid[])
 `
 
-type DeleteFlightByIDParams struct {
+type DeleteFlightsByIDParams struct {
 	OrgID uuid.UUID
-	ID    uuid.UUID
+	Ids   []uuid.UUID
 }
 
-// Removes a Flight that has no attempt left.
-func (q *Queries) DeleteFlightByID(ctx context.Context, arg DeleteFlightByIDParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteFlightByID, arg.OrgID, arg.ID)
+// Removes Flights that have no attempt left.
+func (q *Queries) DeleteFlightsByID(ctx context.Context, arg DeleteFlightsByIDParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteFlightsByID, arg.OrgID, arg.Ids)
 	if err != nil {
 		return 0, err
 	}
@@ -397,47 +415,66 @@ func (q *Queries) ListFlightArtifacts(ctx context.Context, arg ListFlightArtifac
 	return items, nil
 }
 
-const lowestFlightOfPipeline = `-- name: LowestFlightOfPipeline :one
-SELECT id FROM pipelines.flights WHERE org_id = $1 AND pipeline_id = $2 ORDER BY number LIMIT 1
+const lowestFlightFrom = `-- name: LowestFlightFrom :one
+SELECT id, number FROM pipelines.flights WHERE org_id = $1 AND pipeline_id = $2 AND number >= $3::bigint ORDER BY number LIMIT 1
 `
 
-type LowestFlightOfPipelineParams struct {
+type LowestFlightFromParams struct {
 	OrgID      uuid.UUID
 	PipelineID uuid.UUID
+	FromNumber int64
 }
 
-// The Flight of a pipeline with the lowest number, the next one a purge works on (there is none when none is left).
-func (q *Queries) LowestFlightOfPipeline(ctx context.Context, arg LowestFlightOfPipelineParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, lowestFlightOfPipeline, arg.OrgID, arg.PipelineID)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
+type LowestFlightFromRow struct {
+	ID     uuid.UUID
+	Number int64
 }
 
-const pushSkipsPage = `-- name: PushSkipsPage :many
-SELECT id FROM pipelines.push_skips WHERE org_id = $1 AND pipeline_id = $2 ORDER BY event_id LIMIT $3::int
+// The Flight of a pipeline with the lowest number from the one given on (a purge works through them in the order of their numbers, and
+// never looks at the ones it has gone past).
+func (q *Queries) LowestFlightFrom(ctx context.Context, arg LowestFlightFromParams) (LowestFlightFromRow, error) {
+	row := q.db.QueryRow(ctx, lowestFlightFrom, arg.OrgID, arg.PipelineID, arg.FromNumber)
+	var i LowestFlightFromRow
+	err := row.Scan(&i.ID, &i.Number)
+	return i, err
+}
+
+const pushSkipsAfter = `-- name: PushSkipsAfter :many
+SELECT id, event_id FROM pipelines.push_skips WHERE org_id = $1 AND pipeline_id = $2 AND event_id > $3::uuid ORDER BY event_id LIMIT $4::int
 `
 
-type PushSkipsPageParams struct {
+type PushSkipsAfterParams struct {
 	OrgID      uuid.UUID
 	PipelineID uuid.UUID
+	AfterEvent uuid.UUID
 	PageSize   int32
 }
 
-// A page of the pushes a purged pipeline skipped, which a purge removes: the first ones, in the order of the index of their events.
-func (q *Queries) PushSkipsPage(ctx context.Context, arg PushSkipsPageParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, pushSkipsPage, arg.OrgID, arg.PipelineID, arg.PageSize)
+type PushSkipsAfterRow struct {
+	ID      uuid.UUID
+	EventID uuid.UUID
+}
+
+// A page of the pushes a purged pipeline skipped, in the order of the index of their events, after the event given (the nil id for the
+// first page).
+func (q *Queries) PushSkipsAfter(ctx context.Context, arg PushSkipsAfterParams) ([]PushSkipsAfterRow, error) {
+	rows, err := q.db.Query(ctx, pushSkipsAfter,
+		arg.OrgID,
+		arg.PipelineID,
+		arg.AfterEvent,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []uuid.UUID{}
+	items := []PushSkipsAfterRow{}
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i PushSkipsAfterRow
+		if err := rows.Scan(&i.ID, &i.EventID); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

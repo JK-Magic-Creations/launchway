@@ -297,6 +297,7 @@ paths:
                 created_at: "2026-01-02T03:04:05Z"
                 updated_at: "2026-01-03T03:04:05Z"
                 trashed_at: "2026-01-03T03:04:05Z"
+                purging: false
                 etag: '"5c2b8a3e6f1d4a7b9c0e2f4a6b8d0c1e"'
         "403":
           $ref: "#/components/responses/Suspended"
@@ -489,6 +490,7 @@ paths:
                     created_at: "2026-01-02T03:04:05Z"
                     updated_at: "2026-01-03T03:04:05Z"
                     trashed_at: "2026-01-03T03:04:05Z"
+                    purging: false
                     etag: '"5c2b8a3e6f1d4a7b9c0e2f4a6b8d0c1e"'
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -1859,7 +1861,7 @@ components:
       type: object
       description: A pipeline in the trash of the Organization.
       additionalProperties: false
-      required: [id, name, repository_url, default_branch, definition_path, settings, archived, created_at, updated_at, trashed_at, etag]
+      required: [id, name, repository_url, default_branch, definition_path, settings, archived, created_at, updated_at, trashed_at, purging, etag]
       properties:
         id:
           type: string
@@ -1909,6 +1911,9 @@ components:
           type: string
           format: date-time
           description: When the pipeline was moved to the trash.
+        purging:
+          type: boolean
+          description: True while the pipeline is being removed for good, a page at a time by a job. It is not restored; a purge of it again (with its name) queues the job again, which a removal that gave up needs.
         etag:
           type: string
           description: The version read, for the If-Match of a restore or a purge.
@@ -2691,7 +2696,7 @@ components:
           description: True when the stored tar file is gone, its lifetime having ended; the list of files stays.
         quarantined:
           type: boolean
-          description: True when the stored tar file is not gone but cannot be read (the usual cause is that its content was not what was declared and it was set apart); the artifact is listed and cannot be downloaded.
+          description: True when the stored tar file was set apart (its content was not what was declared); the artifact is listed and cannot be downloaded.
         created_at:
           type: string
           format: date-time

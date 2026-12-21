@@ -191,7 +191,7 @@ type Artifact struct {
 	Manifest []ManifestEntry
 	// Expired says the stored tar file is gone, its lifetime having ended.
 	Expired bool
-	// Quarantined says the stored tar file cannot be read although it is not gone (the blob part set it apart: its content was not what was declared): the artifact is listed, and no download works.
+	// Quarantined says the stored tar file was set apart by the blob part (its content was not what was declared): the artifact is listed, and no download works.
 	Quarantined bool
 	CreatedAt   time.Time
 }
@@ -741,10 +741,7 @@ func (f *Flights) ListArtifacts(ctx context.Context, u *work.Unit, flightID uuid
 		if f.blobs != nil {
 			if _, rerr := f.blobs.Read(ctx, u, r.ObjectID); errors.Is(rerr, blob.ErrNotFound) {
 				a.Expired = true
-			} else if rerr != nil && ctx.Err() == nil {
-				// Not gone but not readable (the blob part set it apart, the usual cause): the artifact is listed as such and the
-				// page is not failed. The kernel's surface for modules names no error for it, so any other failure of the read is
-				// taken for it, except a unit that has itself ended.
+			} else if errors.Is(rerr, module.ErrQuarantined) {
 				a.Quarantined = true
 			} else if rerr != nil {
 				return nil, rerr

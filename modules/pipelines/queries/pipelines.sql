@@ -19,7 +19,7 @@ SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND name_key = @name_ke
 -- name: LockPipeline :one
 -- The pipeline of an id in a state ('live' or 'trashed'), locked for a change: changes of one pipeline run one after the other, and a
 -- restore and a purge of one in the trash do too.
-SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = @state::text AND purging_at IS NULL FOR UPDATE;
+SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = @state::text FOR UPDATE;
 
 -- name: LockPurging :one
 -- The pipeline of an id that is being purged, locked: a job that removes it and another one delivered again run one after the other.
@@ -43,7 +43,7 @@ RETURNING *;
 -- name: RestorePipeline :one
 -- A pipeline of the trash made live again. A name another live pipeline holds is refused by the unique index.
 UPDATE pipelines.pipelines SET state = 'live', trashed_at = NULL, version = version + 1, updated_at = now()
-WHERE org_id = @org_id AND id = @id AND state = 'trashed'
+WHERE org_id = @org_id AND id = @id AND state = 'trashed' AND purging_at IS NULL
 RETURNING *;
 
 -- name: PurgePipeline :execrows
@@ -80,9 +80,9 @@ ORDER BY name_key
 LIMIT @page_size::int;
 
 -- name: ListTrashed :many
--- A page of the trash, in the order of the pipelines' ids, after the id of the last one seen.
+-- A page of the trash, in the order of the pipelines' ids, after the id of the last one seen. A pipeline being purged is in it, marked by purging_at.
 SELECT * FROM pipelines.pipelines
-WHERE org_id = @org_id AND state = 'trashed' AND purging_at IS NULL AND id > @after::uuid
+WHERE org_id = @org_id AND state = 'trashed' AND id > @after::uuid
 ORDER BY id
 LIMIT @page_size::int;
 

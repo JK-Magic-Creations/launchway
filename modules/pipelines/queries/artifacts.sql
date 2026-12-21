@@ -35,14 +35,16 @@ LIMIT @page_size::int;
 -- One artifact of a Flight, by its id.
 SELECT * FROM pipelines.artifacts WHERE org_id = @org_id AND flight_id = @flight_id AND id = @id;
 
--- name: LowestFlightOfPipeline :one
--- The Flight of a pipeline with the lowest number, the next one a purge works on (there is none when none is left).
-SELECT id FROM pipelines.flights WHERE org_id = @org_id AND pipeline_id = @pipeline_id ORDER BY number LIMIT 1;
+-- name: LowestFlightFrom :one
+-- The Flight of a pipeline with the lowest number from the one given on (a purge works through them in the order of their numbers, and
+-- never looks at the ones it has gone past).
+SELECT id, number FROM pipelines.flights WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND number >= @from_number::bigint ORDER BY number LIMIT 1;
 
--- name: AttemptsOfFlightPage :many
--- A page of the attempts of a Flight that a purge lets go of, the first ones by step and attempt, with the stored log each holds. A purge
--- removes the ones it has let go of, so the next page is the first page again.
-SELECT id, log_object_id FROM pipelines.step_attempts WHERE org_id = @org_id AND flight_id = @flight_id
+-- name: AttemptsOfFlightAfter :many
+-- A page of the attempts of a Flight that a purge lets go of, by step and attempt after the place given (no step for the first page), each
+-- with what it holds: its stored log and how many artifacts it kept (empty when it was never noted).
+SELECT id, step, attempt, log_object_id, artifact_count FROM pipelines.step_attempts WHERE org_id = @org_id AND flight_id = @flight_id
+  AND (@after_step::text = '' OR (step, attempt) > (@after_step::text, @after_attempt::int))
 ORDER BY step, attempt
 LIMIT @page_size::int;
 
@@ -54,13 +56,14 @@ SELECT attempt_id, object_id FROM pipelines.artifacts WHERE org_id = @org_id AND
 -- Removes attempts, with the artifacts they kept (through the foreign key).
 DELETE FROM pipelines.step_attempts WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
 
--- name: DeleteFlightByID :execrows
--- Removes a Flight that has no attempt left.
-DELETE FROM pipelines.flights WHERE org_id = @org_id AND id = @id;
+-- name: DeleteFlightsByID :execrows
+-- Removes Flights that have no attempt left.
+DELETE FROM pipelines.flights WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
 
--- name: PushSkipsPage :many
--- A page of the pushes a purged pipeline skipped, which a purge removes: the first ones, in the order of the index of their events.
-SELECT id FROM pipelines.push_skips WHERE org_id = @org_id AND pipeline_id = @pipeline_id ORDER BY event_id LIMIT @page_size::int;
+-- name: PushSkipsAfter :many
+-- A page of the pushes a purged pipeline skipped, in the order of the index of their events, after the event given (the nil id for the
+-- first page).
+SELECT id, event_id FROM pipelines.push_skips WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND event_id > @after_event::uuid ORDER BY event_id LIMIT @page_size::int;
 
 -- name: DeletePushSkipsByID :execrows
 -- Removes pushes a purged pipeline skipped.

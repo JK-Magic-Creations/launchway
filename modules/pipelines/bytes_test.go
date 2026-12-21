@@ -62,6 +62,11 @@ type fakeStore struct {
 	failWrite error
 	// quarantined are the objects the store says are set apart.
 	quarantined map[uuid.UUID]bool
+	// faults are the errors a read of an object answers with, as a statement that timed out would.
+	faults map[uuid.UUID]error
+	// releaseFailAt makes the release with that number (counting from one, over all of them) fail with releaseErr, once.
+	releaseFailAt, releases int
+	releaseErr              error
 }
 
 func newStore() *fakeStore {
@@ -103,6 +108,10 @@ func (s *fakeStore) Discard(_ context.Context, _ *work.Unit, _ uuid.UUID, keep i
 func (s *fakeStore) Release(_ context.Context, _ *work.Unit, id, holder uuid.UUID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.releases++
+	if s.releaseFailAt == s.releases {
+		return s.releaseErr
+	}
 	s.released = append(s.released, id)
 	if s.holders == nil {
 		s.holders = map[uuid.UUID]uuid.UUID{}
@@ -115,7 +124,10 @@ func (s *fakeStore) Read(_ context.Context, _ *work.Unit, id uuid.UUID) (pipelin
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.quarantined[id] {
-		return nil, errors.New("the object is set apart")
+		return nil, module.ErrQuarantined
+	}
+	if err := s.faults[id]; err != nil {
+		return nil, err
 	}
 	o, ok := s.objects[id]
 	if !ok {
@@ -773,5 +785,24 @@ func TestAQuarantinedArtifactDoesNotFailTheListing(t *testing.T) {
 	got := b.artifacts(t)
 	if len(got) != 2 || got[0].Name != "dist" || got[0].Quarantined || got[0].Expired || got[1].Name != "reports" || !got[1].Quarantined || got[1].Expired {
 		t.Fatalf("the artifacts: %+v", got)
+	}
+}
+
+// A fault that is not an object set apart (a statement that timed out, a lost connection) fails the listing: it is not labelled as
+// quarantine, which a person would read as an object that was set apart.
+func TestAFaultOfTheStoreFailsTheListingAndIsNotLabelledAsQuarantine(t *testing.T) {
+	b := newBytesWorld(t, "quarantinefault")
+	n := b.endWithBytes(t)
+	timeout := errors.New("canceling statement due to statement timeout")
+	b.store.faults = map[uuid.UUID]error{n.reports: timeout}
+	err := b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) error {
+		got, lerr := b.flights.ListArtifacts(ctx, u, b.flight.ID, "", 0, "", 100)
+		if len(got) != 0 {
+			t.Errorf("a failed listing answered %+v", got)
+		}
+		return lerr
+	})
+	if !errors.Is(err, timeout) {
+		t.Fatalf("the listing with a fault of the store: %v, want the fault", err)
 	}
 }

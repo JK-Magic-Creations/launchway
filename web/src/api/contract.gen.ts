@@ -21,6 +21,8 @@ export interface Schemas {
     readonly id: string;
     /** The files it holds. */
     readonly manifest: readonly Schemas["ManifestEntry"][];
+    /** True when the stored tar file is not gone but cannot be read (the usual cause is that its content was not what was declared and it was set apart); the artifact is listed and cannot be downloaded. */
+    readonly quarantined: boolean;
     /** The name of the step that kept it. */
     readonly step: string;
   };

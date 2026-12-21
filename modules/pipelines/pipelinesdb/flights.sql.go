@@ -355,7 +355,8 @@ func (q *Queries) GetDefinition(ctx context.Context, arg GetDefinitionParams) (P
 }
 
 const getFlight = `-- name: GetFlight :one
-SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order FROM pipelines.flights WHERE org_id = $1 AND id = $2
+SELECT f.org_id, f.id, f.pipeline_id, f.number, f.status, f.wait_reason, f.ref, f.revision, f.definition_id, f.started_by_kind, f.started_by, f.is_cancel_requested, f.cancel_reason, f.deadline_at, f.version, f.created_at, f.started_at, f.finished_at, f.ref_kind, f.cause, f.problems, f.trigger_event, f.trigger_commit, f.trigger_ref_kind, f.trigger_changed, f.trigger_push, f.trigger_push_order FROM pipelines.flights f WHERE f.org_id = $1 AND f.id = $2
+  AND NOT EXISTS (SELECT 1 FROM pipelines.pipelines p WHERE p.org_id = f.org_id AND p.id = f.pipeline_id AND p.purging_at IS NOT NULL)
 `
 
 type GetFlightParams struct {
@@ -363,7 +364,7 @@ type GetFlightParams struct {
 	ID    uuid.UUID
 }
 
-// A Flight of an id.
+// A Flight of an id, unless its pipeline is being purged (it is read as gone then).
 func (q *Queries) GetFlight(ctx context.Context, arg GetFlightParams) (PipelinesFlight, error) {
 	row := q.db.QueryRow(ctx, getFlight, arg.OrgID, arg.ID)
 	var i PipelinesFlight

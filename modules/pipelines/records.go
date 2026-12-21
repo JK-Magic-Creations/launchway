@@ -61,6 +61,9 @@ type Pipeline struct {
 	UpdatedAt  time.Time
 	// TrashedAt is when the pipeline was moved to the trash; nil for a live one.
 	TrashedAt *time.Time
+	// Purging says the pipeline is being removed for good: its removal began and a job is finishing it. A person can ask for the removal
+	// again (Purge) when the job gave up.
+	Purging bool
 }
 
 // NewPipeline is what a pipeline is made with. An empty DefaultBranch is DefaultBranch, an empty DefinitionPath is DefaultPath and
@@ -273,7 +276,7 @@ func fromRow(r pipelinesdb.PipelinesPipeline) Pipeline {
 	return Pipeline{
 		ID: r.ID, Name: r.Name, RepositoryURL: r.RepositoryUrl, Credential: credentialOf(r.CredentialStore, r.CredentialKey, r.CredentialField),
 		DefaultBranch: r.DefaultBranch, DefinitionPath: r.DefinitionPath, Settings: json.RawMessage(r.Settings), PoolID: poolOf(r.PoolID), RepositoryID: poolOf(r.RepositoryID), SecretRefs: r.SecretRefs, Archived: r.IsArchived,
-		Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, TrashedAt: r.TrashedAt,
+		Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, TrashedAt: r.TrashedAt, Purging: r.PurgingAt != nil,
 	}
 }
 
@@ -661,6 +664,9 @@ func (*Records) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, version
 	if err != nil {
 		return Pipeline{}, err
 	}
+	if row.PurgingAt != nil {
+		return Pipeline{}, ErrNotFound // it is being removed for good
+	}
 	if _, err = q.LiveByKey(ctx, pipelinesdb.LiveByKeyParams{OrgID: org, NameKey: row.NameKey}); err == nil {
 		return Pipeline{}, refuse(ErrTaken, fmt.Sprintf("another pipeline is named %q: move that one first", row.Name))
 	} else if !tenancy.IsNoRows(err) {
@@ -683,6 +689,10 @@ func (r *Records) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version
 	}
 	if confirm != row.Name {
 		return ErrConfirm
+	}
+	// A removal that began and has not ended (its job gave up): it goes on, the job is queued again and does what is left.
+	if row.PurgingAt != nil {
+		return r.resumePurge(ctx, u, row)
 	}
 	// A Flight that has not ended keeps its pipeline; the final ones go with it, through the foreign key.
 	open, err := q.CountOpenFlights(ctx, pipelinesdb.CountOpenFlightsParams{OrgID: org, PipelineID: id, Most: 1})

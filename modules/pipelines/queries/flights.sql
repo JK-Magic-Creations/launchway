@@ -78,8 +78,9 @@ FROM pipelines.flights f WHERE f.org_id = @org_id AND f.id = @flight_id
 RETURNING *;
 
 -- name: GetFlight :one
--- A Flight of an id.
-SELECT * FROM pipelines.flights WHERE org_id = @org_id AND id = @id;
+-- A Flight of an id, unless its pipeline is being purged (it is read as gone then).
+SELECT f.* FROM pipelines.flights f WHERE f.org_id = @org_id AND f.id = @id
+  AND NOT EXISTS (SELECT 1 FROM pipelines.pipelines p WHERE p.org_id = f.org_id AND p.id = f.pipeline_id AND p.purging_at IS NOT NULL);
 
 -- name: ListFlights :many
 -- A page of the Flights of a pipeline, newest first, those with a number below the last one seen (the largest number for the first page).

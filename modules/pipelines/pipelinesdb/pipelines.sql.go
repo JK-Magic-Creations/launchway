@@ -499,7 +499,7 @@ func (q *Queries) ListLive(ctx context.Context, arg ListLiveParams) ([]Pipelines
 
 const listTrashed = `-- name: ListTrashed :many
 SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at FROM pipelines.pipelines
-WHERE org_id = $1 AND state = 'trashed' AND purging_at IS NULL AND id > $2::uuid
+WHERE org_id = $1 AND state = 'trashed' AND id > $2::uuid
 ORDER BY id
 LIMIT $3::int
 `
@@ -510,7 +510,7 @@ type ListTrashedParams struct {
 	PageSize int32
 }
 
-// A page of the trash, in the order of the pipelines' ids, after the id of the last one seen.
+// A page of the trash, in the order of the pipelines' ids, after the id of the last one seen. A pipeline being purged is in it, marked by purging_at.
 func (q *Queries) ListTrashed(ctx context.Context, arg ListTrashedParams) ([]PipelinesPipeline, error) {
 	rows, err := q.db.Query(ctx, listTrashed, arg.OrgID, arg.After, arg.PageSize)
 	if err != nil {
@@ -593,7 +593,7 @@ func (q *Queries) LiveByKey(ctx context.Context, arg LiveByKeyParams) (Pipelines
 }
 
 const lockPipeline = `-- name: LockPipeline :one
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = $3::text AND purging_at IS NULL FOR UPDATE
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = $3::text FOR UPDATE
 `
 
 type LockPipelineParams struct {
@@ -767,7 +767,7 @@ func (q *Queries) ReserveSlot(ctx context.Context, arg ReserveSlotParams) (int64
 
 const restorePipeline = `-- name: RestorePipeline :one
 UPDATE pipelines.pipelines SET state = 'live', trashed_at = NULL, version = version + 1, updated_at = now()
-WHERE org_id = $1 AND id = $2 AND state = 'trashed'
+WHERE org_id = $1 AND id = $2 AND state = 'trashed' AND purging_at IS NULL
 RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at
 `
 
