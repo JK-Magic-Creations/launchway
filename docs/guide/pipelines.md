@@ -46,9 +46,9 @@ sequenceDiagram
 
 ## Steps
 
-1. **Connect a Station.** On the Stations page, create a join code for the default pool. Run the one command the page shows, with that code, in a Kubernetes namespace or beside a local container engine. The Station creates its own key pair and joins the pool.
+1. **Connect a Station.** Open Settings, then Stations. Make a pool if the Organization has none, choose how many Stations may use the code and for how long, and press "Issue a join code". The page shows the code once, with the commands that use it: for one machine, `station join` and then `station run`; for Kubernetes, the `kubectl create secret` line and the chart values. The Station creates its own key pair and joins the pool.
 
-   You should see the Station listed as connected, with the image classes it accepts.
+   You should see the Station listed on the same page as Active, with its labels and when it was last seen. A Station revoked from that page shows as Revoked.
 
 2. **Add the pipeline file.** Commit this file as `.launchway/pipeline.yaml` (planned format):
 
