@@ -68,9 +68,19 @@ SET state = 'live', trashed_at = NULL, name = @name, name_key = @name_key, visib
 WHERE org_id = @org_id AND id = @id AND state = 'trashed'
 RETURNING *;
 
+-- name: BeginPurge :one
+-- A repository of the trash that is being purged: it leaves the trash (it cannot be restored) and stays until its pull requests are erased.
+UPDATE git.repositories SET state = 'purging', version = version + 1, updated_at = now()
+WHERE org_id = @org_id AND id = @id AND state = 'trashed'
+RETURNING *;
+
+-- name: LockPurging :one
+-- A repository that is being purged, locked, for the next step of its purge.
+SELECT * FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = 'purging' FOR UPDATE;
+
 -- name: PurgeRepository :execrows
--- A repository of the trash removed for good; its old names go with it.
-DELETE FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = 'trashed';
+-- A repository that is being purged, removed for good; its old names go with it.
+DELETE FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = 'purging';
 
 -- name: AddAlias :exec
 -- An old name of a repository of the Organization, made at a time: no row when there is no such repository. An old name of

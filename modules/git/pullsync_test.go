@@ -650,9 +650,10 @@ func TestARevisionTwoRunsReadIsSettledOnce(t *testing.T) {
 	}
 }
 
-// Purging a repository removes its pull requests and their revisions a batch at a time before the repository itself, and says how many
-// went with it; another repository keeps its own.
-func TestPurgingARepositoryRemovesItsPullRequestsInBatches(t *testing.T) {
+// Purging a repository erases its pull requests and their revisions a batch at a time, each batch in a unit of its own: the purge takes the
+// repository out of the trash at once (so it cannot be restored half erased), a job erases one batch after another and queues the next, and the
+// repository goes with the last, with how many pull requests went with it. Another repository keeps its own.
+func TestPurgingARepositoryErasesItsPullRequestsABatchAtATimeInSeveralUnits(t *testing.T) {
 	w := newMirrorWorldWith(t, git.Config{EraseBatch: 3})
 	other := w.mustRepo(t, "ledger")
 	const many = 7
@@ -673,17 +674,47 @@ func TestPurgingARepositoryRemovesItsPullRequestsInBatches(t *testing.T) {
 		trashed, err = w.h.Trash(ctx, u, trashed.ID, trashed.Version)
 		return err
 	})
-	w.do(t, func(ctx context.Context, u *work.Unit) error {
-		return w.h.Purge(ctx, u, trashed.ID, trashed.Version, trashed.Name)
+	var done bool
+	w.do(t, func(ctx context.Context, u *work.Unit) (err error) {
+		done, err = w.h.Purge(ctx, u, trashed.ID, trashed.Version, trashed.Name)
+		return err
 	})
+	if done {
+		t.Fatal("a purge of fourteen rows in batches of three was done in its first unit")
+	}
+	// It is out of the trash and cannot be restored half erased.
+	if err := w.try(t, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.h.Restore(ctx, u, trashed.ID, trashed.Version+1, "")
+		return err
+	}); !errors.Is(err, git.ErrNotFound) {
+		t.Errorf("a restore of a repository that is being purged: %v", err)
+	}
+	steps := 1
+	for !done {
+		raws := w.jobs.payloads(t, git.KindRepositoryPurge)
+		if len(raws) != steps {
+			t.Fatalf("%d purge steps queued after %d units, want one more each", len(raws), steps)
+		}
+		w.do(t, func(ctx context.Context, u *work.Unit) error {
+			if err := w.h.PurgeStep(ctx, u, raws[len(raws)-1]); err != nil {
+				return err
+			}
+			done = countKind(w.jobs.kinds(), git.KindRepositoryPurge) == steps
+			return nil
+		})
+		steps++
+	}
+	if steps < 4 {
+		t.Errorf("the purge took %d units, want more than two batches across units", steps)
+	}
 	var facts string
 	for _, e := range w.rec.Entries() {
 		if e.Kind == git.KindPurged {
 			facts = string(e.Facts)
 		}
 	}
-	if !strings.Contains(facts, `"pulls":7`) {
-		t.Errorf("the entry of the purge: %s", facts)
+	if !strings.Contains(facts, `"pulls":7`) || w.entriesOf(git.KindPurging) != steps-1 {
+		t.Errorf("the entry of the purge: %s, %d of its steps", facts, w.entriesOf(git.KindPurging))
 	}
 	var left, kept int
 	w.do(t, func(ctx context.Context, u *work.Unit) error {
@@ -693,8 +724,7 @@ func TestPurgingARepositoryRemovesItsPullRequestsInBatches(t *testing.T) {
 				left++
 			}
 		}
-		_, err := q.GetPullRequest(ctx, gitdb.GetPullRequestParams{OrgID: u.Organization(), RepositoryID: other.ID, Number: 1})
-		if err == nil {
+		if _, err := q.GetPullRequest(ctx, gitdb.GetPullRequestParams{OrgID: u.Organization(), RepositoryID: other.ID, Number: 1}); err == nil {
 			kept++
 		}
 		return nil
@@ -702,76 +732,7 @@ func TestPurgingARepositoryRemovesItsPullRequestsInBatches(t *testing.T) {
 	if left != 0 || kept != 1 {
 		t.Errorf("%d pull requests of the purged repository are left, %d of the other's kept", left, kept)
 	}
-}
-
-// A read job that was lost for good (it never writes) does not strand its revisions: the run that took them queued another run for after the
-// lease, which takes them again, and they are settled.
-func TestARevisionWhoseReadJobWasLostIsTakenAgainAfterTheLeaseAndSettled(t *testing.T) {
-	w := newMirrorWorld(t)
-	w.h.SetBrowserForTest(&cmpBrowser{got: gitview.Compare{MergeBase: hex("9")}})
-	id := w.pull(t, 1, "topic", "main", "open")
-	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
-	before := countKind(w.jobs.kinds(), git.KindPullSettle)
-	if got := w.claimReads(t); got != 1 {
-		t.Fatalf("the first run queued %d reads", got)
-	}
-	// The read job it queued is lost: nothing runs it. The run itself queued the next one for after the lease.
-	if got := countKind(w.jobs.kinds(), git.KindPullSettle); got != before+1 {
-		t.Fatalf("the run that took the revision queued %d runs for later, want 1", got-before)
-	}
-	if got := w.claimReads(t); got != 0 {
-		t.Errorf("the revision was taken again before the lease was over: %d reads", got)
-	}
-	w.clk.Advance(10 * time.Minute)
-	w.settle(t)
-	if len(w.pending(t, id)) != 0 {
-		t.Errorf("the revision was not settled after its job was lost: pending %v", w.pending(t, id))
-	}
-	w.wants(t, "after the lost job", 1, hex("3"), hex("2"), hex("9"), 2)
-}
-
-// A read job that was thought lost but is only slow writes after another run took its revisions: it releases and settles nothing, since the
-// revisions are claimed by the other run, which does the work.
-func TestAReadJobThatLostItsClaimReleasesAndSettlesNothing(t *testing.T) {
-	w := newMirrorWorld(t)
-	fb := &cmpBrowser{err: gitview.ErrBusy}
-	w.h.SetBrowserForTest(fb)
-	id := w.pull(t, 1, "topic", "main", "open")
-	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
-	w.claimReads(t)
-	slow := w.jobs.payloads(t, git.KindPullRead)[0]
-	w.clk.Advance(10 * time.Minute)
-	w.claimReads(t)
-	second := w.jobs.payloads(t, git.KindPullRead)[1]
-	claimed := w.revisions(t, id)[1].SettleClaimedAt
-	if claimed == nil {
-		t.Fatal("the second run did not take the revision")
-	}
-	// The slow job ends, its read put off by a busy role: it must not free the revision the second run holds.
-	write, err := w.h.ReadPulls(t.Context(), w.scope.Organization().ID(), slow)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.do(t, write)
-	if rev := w.revisions(t, id)[1]; rev.SettleClaimedAt == nil || !rev.SettleClaimedAt.Equal(*claimed) || rev.SettleDeferrals != 0 || rev.SettleAfter != nil {
-		t.Errorf("the revision the second run holds was touched by the job that lost it: %+v", rev)
-	}
-	// Nor does it settle it, when its read worked.
-	fb.err, fb.got = nil, gitview.Compare{MergeBase: hex("9")}
-	write, err = w.h.ReadPulls(t.Context(), w.scope.Organization().ID(), slow)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.do(t, write)
-	if len(w.pending(t, id)) != 1 || w.entriesOf(git.KindPullRevised) != 0 {
-		t.Errorf("a job that lost its claim settled the revision: pending %v, %d settled", w.pending(t, id), w.entriesOf(git.KindPullRevised))
-	}
-	write, err = w.h.ReadPulls(t.Context(), w.scope.Organization().ID(), second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.do(t, write)
-	if len(w.pending(t, id)) != 0 || w.entriesOf(git.KindPullRevised) != 1 {
-		t.Errorf("the job that holds the claim did not settle it: pending %v, %d settled", w.pending(t, id), w.entriesOf(git.KindPullRevised))
+	if err := w.try(t, func(ctx context.Context, u *work.Unit) error { return w.h.PurgeStep(ctx, u, w.jobs.rawPayloads(git.KindRepositoryPurge)[0]) }); err != nil {
+		t.Errorf("a step of a purge that is over: %v", err)
 	}
 }

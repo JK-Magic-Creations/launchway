@@ -219,3 +219,8 @@ type Sealer = sealerOf
 
 // WrapSealer replaces the module's sealer with one made of it, for the tests that hold or fail a call to the key service.
 func (h *Hosting) WrapSealer(f func(Sealer) Sealer) { h.sealer = f(h.sealer) }
+
+// PurgeStep is the job that erases the next batch of the pull requests of a repository that is being purged.
+func (h *Hosting) PurgeStep(ctx context.Context, u *work.Unit, payload []byte) error {
+	return h.purgeJob(ctx, u, payload)
+}

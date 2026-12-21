@@ -548,7 +548,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision
-      x-launchway-records: [git.repository_purged]
+      x-launchway-records: [git.repository_purged, git.repository_purging]
       x-launchway-error-codes: [precondition_failed, precondition_required, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -566,7 +566,7 @@ paths:
               confirm: payments-old
       responses:
         "204":
-          description: The repository is removed for good.
+          description: The repository left the trash and cannot be restored. It is removed for good in this call when its pull requests fit one batch of erasing, and otherwise by a job that erases them a batch at a time and removes it after the last.
         "403":
           $ref: "#/components/responses/Suspended"
         "404":

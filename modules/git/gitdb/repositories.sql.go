@@ -69,6 +69,39 @@ func (q *Queries) AliasByKey(ctx context.Context, arg AliasByKeyParams) (AliasBy
 	return i, err
 }
 
+const beginPurge = `-- name: BeginPurge :one
+UPDATE git.repositories SET state = 'purging', version = version + 1, updated_at = now()
+WHERE org_id = $1 AND id = $2 AND state = 'trashed'
+RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at
+`
+
+type BeginPurgeParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// A repository of the trash that is being purged: it leaves the trash (it cannot be restored) and stays until its pull requests are erased.
+func (q *Queries) BeginPurge(ctx context.Context, arg BeginPurgeParams) (GitRepository, error) {
+	row := q.db.QueryRow(ctx, beginPurge, arg.OrgID, arg.ID)
+	var i GitRepository
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.Name,
+		&i.NameKey,
+		&i.Visibility,
+		&i.DefaultBranch,
+		&i.IsArchived,
+		&i.GitServerID,
+		&i.State,
+		&i.Version,
+		&i.TrashedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const createRepository = `-- name: CreateRepository :one
 INSERT INTO git.repositories (org_id, id, name, name_key, visibility, default_branch, git_server_id, created_at, updated_at)
 SELECT s.org_id, $1, $2, $3, $4, $5, s.id, now(), now()
@@ -413,6 +446,37 @@ func (q *Queries) LockLive(ctx context.Context, arg LockLiveParams) (GitReposito
 	return i, err
 }
 
+const lockPurging = `-- name: LockPurging :one
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'purging' FOR UPDATE
+`
+
+type LockPurgingParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// A repository that is being purged, locked, for the next step of its purge.
+func (q *Queries) LockPurging(ctx context.Context, arg LockPurgingParams) (GitRepository, error) {
+	row := q.db.QueryRow(ctx, lockPurging, arg.OrgID, arg.ID)
+	var i GitRepository
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.Name,
+		&i.NameKey,
+		&i.Visibility,
+		&i.DefaultBranch,
+		&i.IsArchived,
+		&i.GitServerID,
+		&i.State,
+		&i.Version,
+		&i.TrashedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const lockTrashed = `-- name: LockTrashed :one
 SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'trashed' FOR UPDATE
 `
@@ -507,7 +571,7 @@ func (q *Queries) PlatformRepositoriesBefore(ctx context.Context, arg PlatformRe
 }
 
 const purgeRepository = `-- name: PurgeRepository :execrows
-DELETE FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'trashed'
+DELETE FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'purging'
 `
 
 type PurgeRepositoryParams struct {
@@ -515,7 +579,7 @@ type PurgeRepositoryParams struct {
 	ID    uuid.UUID
 }
 
-// A repository of the trash removed for good; its old names go with it.
+// A repository that is being purged, removed for good; its old names go with it.
 func (q *Queries) PurgeRepository(ctx context.Context, arg PurgeRepositoryParams) (int64, error) {
 	result, err := q.db.Exec(ctx, purgeRepository, arg.OrgID, arg.ID)
 	if err != nil {

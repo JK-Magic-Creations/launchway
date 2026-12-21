@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -474,56 +475,92 @@ func (h *Hosting) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, versi
 	return fromRow(restored), err
 }
 
-// Purge removes a repository of the trash for good, with its old names, when confirm is its name exactly as it is, and records it.
-func (h *Hosting) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, confirm string) error {
+// Purge starts the removal for good of a repository of the trash, when confirm is its name exactly as it is, and records it. The pull
+// requests of the repository are erased a batch at a time, each batch in a unit of its own (this one, then one job after another,
+// git.repository_purge), and the repository leaves the trash for the state purging at once, so it cannot be restored half erased. Done says
+// the repository is gone, which it is when its pull requests fit one batch; otherwise the job removes it after the last batch.
+func (h *Hosting) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, confirm string) (done bool, err error) {
 	q, org := gitdb.New(u.Tx()), u.Organization()
 	row, err := lockTrashed(ctx, q, org, id, version)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if confirm != row.Name {
-		return ErrConfirm
+		return false, ErrConfirm
 	}
-	erased, err := h.erasePulls(ctx, q, org, id)
+	if row, err = q.BeginPurge(ctx, gitdb.BeginPurgeParams{OrgID: org, ID: id}); err != nil {
+		return false, err
+	}
+	return h.purgeStep(ctx, u, row, 0)
+}
+
+// KindRepositoryPurge is the job that erases the next batch of the pull requests of a repository that is being purged, and removes the
+// repository after the last.
+const KindRepositoryPurge = "git.repository_purge"
+
+type purgeTask struct {
+	Repository string `json:"repository"`
+	Erased     int64  `json:"erased"`
+}
+
+// purgeJob is one step of a purge, in a unit of its own: one batch, and the next step queued when there is more.
+func (h *Hosting) purgeJob(ctx context.Context, u *work.Unit, raw []byte) error {
+	var t purgeTask
+	if err := json.Unmarshal(raw, &t); err != nil {
+		return fmt.Errorf("git: the payload of a purge step: %w", err)
+	}
+	id, err := parseRepository(t.Repository)
 	if err != nil {
 		return err
 	}
-	if _, err = q.PurgeRepository(ctx, gitdb.PurgeRepositoryParams{OrgID: org, ID: id}); err != nil {
+	row, err := gitdb.New(u.Tx()).LockPurging(ctx, gitdb.LockPurgingParams{OrgID: u.Organization(), ID: id})
+	if tenancy.IsNoRows(err) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	if err = h.purgeDisk(ctx, u, q, row); err != nil {
-		return err
-	}
-	if err = u.Record(ctx, entry.Entry{Kind: KindPurged, Target: target(id), Facts: map[string]any{"name": row.Name, "pulls": erased}}); err != nil {
-		return err
-	}
-	return h.sendRemoved(ctx, u, id)
+	_, err = h.purgeStep(ctx, u, row, t.Erased)
+	return err
 }
 
-// erasePulls removes the pull requests of a repository a batch at a time, the revisions before the pull requests, and says how many pull
-// requests it removed, so that the row of the repository never takes thousands of rows with it in one cascade (the erasure of an
-// Organization does the same, for all its repositories).
-func (h *Hosting) erasePulls(ctx context.Context, q *gitdb.Queries, org, repository uuid.UUID) (int64, error) {
-	batch := h.cfg.EraseBatch
-	for {
-		n, err := q.ErasePullRevisionsOfRepository(ctx, gitdb.ErasePullRevisionsOfRepositoryParams{OrgID: org, RepositoryID: repository, Batch: batch})
-		if err != nil {
-			return 0, err
-		}
-		if n < int64(batch) {
-			break
-		}
+// purgeStep erases one batch of the revisions, or when none are left one batch of the pull requests, of a repository being purged. When a
+// batch was full there may be more, and the next step is queued; otherwise the repository is removed, with its old names, and the removal
+// is recorded with how many pull requests went with it.
+func (h *Hosting) purgeStep(ctx context.Context, u *work.Unit, row gitdb.GitRepository, erased int64) (bool, error) {
+	q, org, batch := gitdb.New(u.Tx()), u.Organization(), h.cfg.EraseBatch
+	n, err := q.ErasePullRevisionsOfRepository(ctx, gitdb.ErasePullRevisionsOfRepositoryParams{OrgID: org, RepositoryID: row.ID, Batch: batch})
+	if err != nil {
+		return false, err
 	}
-	var erased int64
-	for {
-		n, err := q.ErasePullRequestsOfRepository(ctx, gitdb.ErasePullRequestsOfRepositoryParams{OrgID: org, RepositoryID: repository, Batch: batch})
-		if err != nil {
-			return 0, err
+	more := n == int64(batch)
+	if !more {
+		var prs int64
+		if prs, err = q.ErasePullRequestsOfRepository(ctx, gitdb.ErasePullRequestsOfRepositoryParams{OrgID: org, RepositoryID: row.ID, Batch: batch}); err != nil {
+			return false, err
 		}
-		if erased += n; n < int64(batch) {
-			return erased, nil
-		}
+		erased += prs
+		more = prs == int64(batch)
 	}
+	if more {
+		if h.jobs == nil {
+			return false, errors.New("git: the repository has more pull request rows than one batch and the module was given no job queue to erase them with")
+		}
+		if _, err = h.jobs.EnqueueFor(ctx, u, KindRepositoryPurge, purgeTask{Repository: row.ID.String(), Erased: erased}); err != nil {
+			return false, err
+		}
+		return false, u.Record(ctx, entry.Entry{Kind: KindPurging, Target: target(row.ID), Facts: map[string]any{"name": row.Name, "pulls": erased}})
+	}
+	if _, err = q.PurgeRepository(ctx, gitdb.PurgeRepositoryParams{OrgID: org, ID: row.ID}); err != nil {
+		return false, err
+	}
+	if err = h.purgeDisk(ctx, u, q, row); err != nil {
+		return false, err
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindPurged, Target: target(row.ID), Facts: map[string]any{"name": row.Name, "pulls": erased}}); err != nil {
+		return false, err
+	}
+	return true, h.sendRemoved(ctx, u, row.ID)
 }
 
 // List reads a page of the live repositories of the unit's Organization in the order of their names (in lower case, byte by

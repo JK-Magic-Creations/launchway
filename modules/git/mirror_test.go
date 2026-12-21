@@ -539,7 +539,8 @@ func TestMirrorsAreListedAndGoWithTheirRepository(t *testing.T) {
 		return err
 	})
 	w.do(t, func(ctx context.Context, u *work.Unit) error {
-		return w.h.Purge(ctx, u, trashed.ID, trashed.Version, trashed.Name)
+		_, err := w.h.Purge(ctx, u, trashed.ID, trashed.Version, trashed.Name)
+		return err
 	})
 	if err := w.try(t, func(ctx context.Context, u *work.Unit) error {
 		_, err := w.h.Mirror(ctx, u, w.repo.ID, a.ID)

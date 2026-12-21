@@ -42,6 +42,7 @@ const (
 	KindTrashed              entry.Kind = "git.repository_trashed"
 	KindRestored             entry.Kind = "git.repository_restored"
 	KindPurged               entry.Kind = "git.repository_purged"
+	KindPurging              entry.Kind = "git.repository_purging"
 	KindOldNameReleased      entry.Kind = "git.repository_old_name_released"
 	KindOldNameExpired       entry.Kind = "git.repository_old_name_expired"
 	KindServerRegistered     entry.Kind = "git.server_registered"
@@ -71,6 +72,7 @@ func kinds() []entry.Spec {
 		{Kind: KindTrashed, Explain: "A repository was moved to the trash.", Fields: []entry.Field{name}},
 		{Kind: KindRestored, Explain: "A repository was restored from the trash, under the name given.",
 			Fields: []entry.Field{name, from(nameBound)}},
+		{Kind: KindPurging, Explain: "A repository of the trash is being purged: one batch of its pull requests was erased, how many so far, and the next is queued.", Fields: []entry.Field{name, {Name: "pulls", Type: entry.FieldInt}}},
 		{Kind: KindPurged, Explain: "A repository of the trash was removed for good, with its pull requests: how many.", Fields: []entry.Field{name, {Name: "pulls", Type: entry.FieldInt}}},
 		{Kind: KindOldNameReleased, Explain: "An old name of a repository was released: it leads nowhere and is free to take.",
 			Fields: []entry.Field{name}},
@@ -148,6 +150,7 @@ func (m Module) Manifest() module.Manifest {
 			{Kind: KindPullSettle, Explain: "Takes a page of the revisions that pushes gave the pull requests of a repository and queues the read of their history; it reads no Git."},
 			{Kind: KindPullRead, Long: true,
 				Explain: "Reads, for a page of those revisions, whether each push rewrote history and the merge base, with no transaction open and under a time of its own, and writes what it found in one short unit; a revision it cannot read yet stays pending and is tried again."},
+			{Kind: KindRepositoryPurge, Explain: "Erases the next batch of the pull requests of a repository that is being purged and queues the next, and removes the repository after the last."},
 			{Kind: KindPullRetip, Long: true,
 				Explain: "Reads the two branches of a pull request that was just opened or reopened, with no transaction open, and gives it the revision of a push that landed between the read that made it and its commit; it writes nothing when the pull request is closed or has since been moved by a push."},
 			{Kind: KindMirrorRetry, Explain: "Queues the push of a mirror whose backoff after a failed push is over."},
@@ -200,6 +203,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 	return errors.Join(
 		kit.Job(KindPullSettle, h.settlePulls, jobs.KindOptions{}),
 		kit.JobLong(KindPullRead, h.readPulls, jobs.KindOptions{Timeout: settleReadTime}),
+		kit.Job(KindRepositoryPurge, h.purgeJob, jobs.KindOptions{}),
 		kit.JobLong(KindPullRetip, h.retipPull, jobs.KindOptions{Timeout: settleReadTime}),
 		kit.Job(KindMirrorRetry, h.retryMirror, jobs.KindOptions{}),
 		kit.Job(KindMirrorLost, h.lostMirror, jobs.KindOptions{}),

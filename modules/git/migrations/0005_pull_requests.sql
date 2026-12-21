@@ -110,6 +110,16 @@ CREATE TABLE git.pull_revisions (
     CONSTRAINT pull_revisions_actor_kind_check CHECK (actor_kind IN ('person', 'service', 'station', 'agent', 'system', 'operator', 'vendor', 'role', 'deploy_key', 'item'))
 );
 
+-- A repository's purge erases its pull requests a batch at a time, each batch in a unit of its own, and the repository stands in the state
+-- purging meanwhile: it is no longer in the trash, so it cannot be restored while it is half erased, and it holds no name.
+ALTER TABLE git.repositories DROP CONSTRAINT repositories_state_check;
+ALTER TABLE git.repositories ADD CONSTRAINT repositories_state_check CHECK (state IN ('live', 'trashed', 'purging'));
+ALTER TABLE git.repositories DROP CONSTRAINT repositories_trashed_at_check;
+ALTER TABLE git.repositories ADD CONSTRAINT repositories_trashed_at_check CHECK ((state IN ('trashed', 'purging')) = (trashed_at IS NOT NULL));
+
+-- The purge of a repository deletes its revisions a batch at a time by repository.
+CREATE INDEX pull_revisions_org_id_repository_id_idx ON git.pull_revisions (org_id, repository_id);
+
 -- A push records the revision cheaply and the job that settles it finds what is still waiting for it, a repository at a time.
 CREATE INDEX pull_revisions_pending_idx ON git.pull_revisions (org_id, repository_id, created_at, id) WHERE is_pending;
 
