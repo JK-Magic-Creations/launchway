@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
-	"strings"
+	"strconv"
+	"syscall"
 	"testing"
 )
 
@@ -13,7 +15,7 @@ import (
 func notRoot(t *testing.T) {
 	t.Helper()
 	if os.Getuid() == 0 {
-		t.Skip("root reads any file: the permission cannot be refused")
+		t.Fatal("this test needs an unprivileged user: root reads any file, so the permission cannot be refused")
 	}
 }
 
@@ -44,10 +46,10 @@ func TestAFileTheUserCannotReadRefusesTheStartInWordsAndFailsReadiness(t *testin
 	if err == nil {
 		t.Fatal("a file its user cannot read was accepted at the start")
 	}
-	for _, want := range []string{"the web headers file (-web-headers-file)", headers, "cannot be used by uid", "mode 0000", "make it usable by that user"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal %q lacks %q", err, want)
-		}
+	var refused *neededFileError
+	if !errors.Is(err, errNeededFile) || !errors.As(err, &refused) || refused.Path != headers || refused.What != "the web headers file (-web-headers-file)" ||
+		refused.UID != os.Getuid() || refused.GID != os.Getgid() || refused.Mode != 0 || refused.Owner != strconv.Itoa(os.Getuid()) || !errors.Is(err, syscall.EACCES) {
+		t.Errorf("the refusal does not say which file, whose user, its mode and owner, and why: %+v", refused)
 	}
 	if ready.Check(context.Background()) == nil {
 		t.Error("readiness passed with a file its user cannot read")
@@ -117,7 +119,8 @@ func TestTheStartRefusesAnUnreadableHeadersFileBeforeAnythingIsOpened(t *testing
 	var a serveArgs
 	a.more.headersFile, a.more.webDir = headers, dir
 	_, _, _, err := loadInputs(a, nil, nil)
-	if err == nil || !strings.Contains(err.Error(), "cannot be used by uid") || !strings.Contains(err.Error(), headers) {
+	var refused *neededFileError
+	if !errors.As(err, &refused) || refused.Path != headers {
 		t.Errorf("the start with an unreadable headers file: %v", err)
 	}
 }

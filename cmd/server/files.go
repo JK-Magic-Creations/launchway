@@ -37,6 +37,9 @@ const (
 	useTree
 	// useRoot is a directory the program reads, writes and enters.
 	useRoot
+	// useSecret is a file of a secret: a plain file its user can read. A path that is not one is left to the reading of the secret
+	// (readSecret), which names the rule it breaks (a plain file, readable by its owner only).
+	useSecret
 )
 
 // neededFile is one path the program needs: what it is for, where it is and how it is used.
@@ -52,20 +55,20 @@ func (a serveArgs) neededFiles() []neededFile {
 	files := []neededFile{
 		{"the web headers file (-web-headers-file)", a.more.headersFile, useRead},
 		{"the built web application (-web-dir)", a.more.webDir, useTree},
-		{"the database address file (-database-url-file)", a.dbFile, useRead},
-		{"the erase login's database address file (-erase-database-url-file)", a.eraseFile, useRead},
-		{"the cursor key file (-cursor-key-file)", a.keyFile, useRead},
-		{"the keyring file (-keyring-file)", a.keyringFile, useRead},
+		{"the database address file (-database-url-file)", a.dbFile, useSecret},
+		{"the erase login's database address file (-erase-database-url-file)", a.eraseFile, useSecret},
+		{"the cursor key file (-cursor-key-file)", a.keyFile, useSecret},
+		{"the keyring file (-keyring-file)", a.keyringFile, useSecret},
 	}
 	if a.more.store.dir != "" {
 		files = append(files, neededFile{"the blob store directory (-blob-dir)", a.more.store.dir, useRoot})
 	}
 	if a.more.store.credentialsFile != "" {
-		files = append(files, neededFile{"the object store credentials file (-blob-s3-credentials-file)", a.more.store.credentialsFile, useRead})
+		files = append(files, neededFile{"the object store credentials file (-blob-s3-credentials-file)", a.more.store.credentialsFile, useSecret})
 	}
 	if g := a.more.git; g.listen != "" {
 		files = append(files, neededFile{"the Git program (-git-binary)", g.binary, useProgram}, neededFile{"the Git storage root (-git-root)", g.root, useRoot})
-		if g.ssh.hostKeyFile != "" {
+		if g.ssh.hostKeyFile != "" && !g.ssh.generate { // a key made at the start (development) is not there yet
 			files = append(files, neededFile{"the SSH host key file (-git-ssh-host-key-file)", g.ssh.hostKeyFile, useRead})
 		}
 	}
@@ -95,6 +98,9 @@ func (f neededFile) check() error {
 	if err != nil {
 		return f.refused(path, nil, err)
 	}
+	if f.use == useSecret && !info.Mode().IsRegular() {
+		return nil
+	}
 	dir, access := f.need()
 	if dir != info.IsDir() || (!dir && !info.Mode().IsRegular()) {
 		return f.refused(path, info, errors.New("it is not what the program uses it as (a directory or a plain file)"))
@@ -122,14 +128,34 @@ func openAndClose(path string, dir bool) error {
 	return errors.Join(err, file.Close())
 }
 
-// refused is the sentence for a path that cannot be used: which, by whom, why, and what to change.
-func (f neededFile) refused(path string, info os.FileInfo, why error) error {
+// neededFileError is a needed path that cannot be used: which, by whom, why, and what is wrong with the path. It matches errNeededFile.
+type neededFileError struct {
+	What, Path string
+	UID, GID   int
+	// Mode and Owner are the path's, absent (Mode -1) when it could not be read at all.
+	Mode  int
+	Owner string
+	Why   error
+}
+
+func (e *neededFileError) Error() string {
 	owner := ""
-	if info != nil {
-		owner = fmt.Sprintf("; it has mode %04o and is owned by uid %s", info.Mode().Perm(), ownerOf(info))
+	if e.Mode >= 0 {
+		owner = fmt.Sprintf("; it has mode %04o and is owned by uid %s", e.Mode, e.Owner)
 	}
-	return fmt.Errorf("%w: %s, %s, cannot be used by uid %d gid %d, the user this program runs as: %w%s; make it usable by that user in the image or the volume",
-		errNeededFile, f.what, path, os.Getuid(), os.Getgid(), why, owner)
+	return fmt.Sprintf("%s: %s, %s, cannot be used by uid %d gid %d, the user this program runs as: %s%s; make it usable by that user in the image or the volume",
+		errNeededFile.Error(), e.What, e.Path, e.UID, e.GID, e.Why, owner)
+}
+
+func (e *neededFileError) Unwrap() []error { return []error{errNeededFile, e.Why} }
+
+// refused is the error for a path that cannot be used.
+func (f neededFile) refused(path string, info os.FileInfo, why error) error {
+	e := &neededFileError{What: f.what, Path: path, UID: os.Getuid(), GID: os.Getgid(), Mode: -1, Why: why}
+	if info != nil {
+		e.Mode, e.Owner = int(info.Mode().Perm()), ownerOf(info)
+	}
+	return e
 }
 
 // ownerOf is the uid of the file's owner, or "unknown".
