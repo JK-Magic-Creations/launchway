@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -254,7 +255,7 @@ func TestTheSubscriberTheWriteOfASettleAndAPurgeStepAllWaitForTheLockOfTheReposi
 		default:
 		}
 	}
-	close(release)
+	release()
 	if err := <-holder; err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +295,7 @@ func TestAPurgeStepWaitsForThePullLockOfTheRepositoryBeforeItErasesAnything(t *t
 		default:
 		}
 	}
-	close(release)
+	release()
 	if err := <-holder; err != nil {
 		t.Fatal(err)
 	}
@@ -591,8 +592,8 @@ func TestAHeldKeyServiceHoldsNoLockOfTheSubscriberOrOfAPurge(t *testing.T) {
 	}
 	holdThen("a purge", func(ctx context.Context, u *work.Unit) error {
 		done, err := s.h.Purge(ctx, u, s.repo, trashed.Version, trashed.Name)
-		if done {
-			t.Error("a purge of two pull requests in batches of one was done at once")
+		if done && err == nil {
+			err = errors.New("a purge of two pull requests in batches of one was done at once")
 		}
 		return err
 	})
@@ -635,16 +636,20 @@ func (w *mirrorWorld) besideIn(t *testing.T, fn func(ctx context.Context, u *wor
 
 // holdPullLock takes the pull lock of the repository in a unit of its own and holds it until release is closed; the second answer is how the
 // unit ended.
-func (w *mirrorWorld) holdPullLock(t *testing.T) (release chan struct{}, ended chan error) {
+func (w *mirrorWorld) holdPullLock(t *testing.T) (release func(), ended chan error) {
 	t.Helper()
-	held, release, ended := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	held, gate, ended := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	var once sync.Once
+	release = func() { once.Do(func() { close(gate) }) }
+	// A test that fails before it lets the lock go does not leave the unit open.
+	t.Cleanup(release)
 	go func() {
 		ended <- w.besideIn(t, func(ctx context.Context, u *work.Unit) error {
 			if err := w.h.HoldPullLock(ctx, u, w.repo.ID); err != nil {
 				return err
 			}
 			close(held)
-			<-release
+			<-gate
 			return nil
 		})
 	}()
