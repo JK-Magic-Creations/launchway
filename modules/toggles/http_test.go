@@ -33,7 +33,7 @@ func (s *server) make(t *testing.T, key, kind, valueType, safe string) answer {
 func TestATogglesLifeIsServedAndEachChangeIsInTheLedger(t *testing.T) {
 	s := newServer(t)
 	made := s.status(t, 201, "make", "POST", "/toggles", `{"key":"checkout-redesign","description":"The new checkout.","type":"boolean"}`)
-	if made.etag == "" || !strings.HasSuffix(made.location, "/toggles/toggles/checkout-redesign") || text(made.body, "kind") != "release" || text(made.body, "salt") == "" {
+	if made.etag == "" || !strings.HasSuffix(made.location, "/toggles/projects/"+s.defaultProject("acme").String()+"/toggles/checkout-redesign") || text(made.body, "kind") != "release" || text(made.body, "salt") == "" {
 		t.Errorf("make: %v %q %q", made.body, made.etag, made.location)
 	}
 	s.make(t, "dark-mode", "operational", "boolean", "")
@@ -137,7 +137,7 @@ func TestAnEvaluationAnswersAsTheEvaluatorDoes(t *testing.T) {
 	if !no(resting.body["stored"]) || !no(resting.body["on"]) || !no(resting.body["off_value"]) || text(resting.body, "environment") != "staging" {
 		t.Errorf("the resting state: %v", resting.body)
 	}
-	if got := s.status(t, 200, "evaluation of the resting state", "GET", "/toggles/checkout-redesign/environments/staging/evaluate?key=u1", ""); text(got.body, "reason") != "off" || !no(got.body["value"]) {
+	if got := s.ask(t, 200, "evaluation of the resting state", "staging", "checkout-redesign", `[{"name":"key","value":"u1"}]`); text(got.body, "reason") != "off" || !no(got.body["value"]) {
 		t.Errorf("a toggle nobody has set: %v", got.body)
 	}
 	set := s.status(t, 200, "set the state", "PUT", "/toggles/checkout-redesign/environments/staging", rolloutState, "If-Match", resting.etag)
@@ -150,12 +150,12 @@ func TestAnEvaluationAnswersAsTheEvaluatorDoes(t *testing.T) {
 		t.Fatalf("the state answered: %v %v", set.body, err)
 	}
 	s.expectEvaluations(t, rolloutRuleset(made, state))
-	if got := s.status(t, 200, "a rollout with no key", "GET", "/toggles/checkout-redesign/environments/staging/evaluate", ""); text(got.body, "reason") != eval.ReasonNoBucketKey {
+	if got := s.ask(t, 200, "a rollout with no key", "staging", "checkout-redesign", ""); text(got.body, "reason") != eval.ReasonNoBucketKey {
 		t.Errorf("a rollout with nothing to bucket by: %v", got.body)
 	}
-	s.status(t, 422, "a context that is not an object", "GET", "/toggles/checkout-redesign/environments/staging/evaluate?context="+url.QueryEscape(`[1]`), "")
-	s.status(t, 404, "an environment that is not one", "GET", "/toggles/checkout-redesign/environments/nowhere/evaluate?key=u", "")
-	if got := s.status(t, 200, "a toggle that is not there", "GET", "/toggles/nope/environments/staging/evaluate?key=u", ""); text(got.body, "reason") != eval.ReasonNotFound || got.body["value"] != nil {
+	s.ask(t, 422, "an attribute with neither a value nor values", "staging", "checkout-redesign", `[{"name":"email"}]`)
+	s.ask(t, 404, "an environment that is not one", "nowhere", "checkout-redesign", `[{"name":"key","value":"u"}]`)
+	if got := s.ask(t, 200, "a toggle that is not there", "staging", "nope", `[{"name":"key","value":"u"}]`); text(got.body, "reason") != eval.ReasonNotFound || got.body["value"] != nil {
 		t.Errorf("a toggle that is not there: %v", got.body)
 	}
 }
@@ -183,7 +183,7 @@ func TestAStateChangesAgainstTheVersionItWasReadAt(t *testing.T) {
 	if len(f) != 2 || f[0]["environment"] != "dev" || !yes(f[0]["on"]) || f[0]["rules"] != float64(1) || !no(f[0]["protected"]) || !no(f[1]["on"]) || f[1]["version"] != float64(2) {
 		t.Errorf("the entries of the ledger: %v", f)
 	}
-	if got := s.status(t, 200, "evaluation after", "GET", path+"/evaluate?key=u", ""); text(got.body, "reason") != eval.ReasonOff {
+	if got := s.ask(t, 200, "evaluation after", "dev", "checkout-redesign", `[{"name":"key","value":"u"}]`); text(got.body, "reason") != eval.ReasonOff {
 		t.Errorf("an evaluation of an off toggle: %v", got.body)
 	}
 }
@@ -219,7 +219,7 @@ func TestAStateTheEvaluatorsRulesRefuseIsNotKept(t *testing.T) {
 	if got := put("beta", `{"on":true,"off_value":false,"prerequisites":[{"toggle":"alpha","value":true}],"fallthrough":{"value":true}}`); got.status != 422 || !strings.Contains(text(got.body, "detail"), "loop") {
 		t.Errorf("a loop of prerequisites: %d %v", got.status, got.body)
 	}
-	if got := s.status(t, 200, "alpha is on and its prerequisite is off", "GET", "/toggles/alpha/environments/dev/evaluate?key=u", ""); text(got.body, "reason") != eval.ReasonPrerequisite || text(got.body, "prerequisite") != "beta" {
+	if got := s.ask(t, 200, "alpha is on and its prerequisite is off", "dev", "alpha", `[{"name":"key","value":"u"}]`); text(got.body, "reason") != eval.ReasonPrerequisite || text(got.body, "prerequisite") != "beta" {
 		t.Errorf("a prerequisite that does not serve its value: %v", got.body)
 	}
 }
@@ -248,7 +248,13 @@ func TestAProductionChangeIsADecisionAndAKillSwitchCanAlwaysBeThrown(t *testing.
 	if f := s.facts("toggles.state_changed"); len(f) != 1 || !yes(f[0]["protected"]) || !yes(f[0]["production_like"]) || f[0]["environment"] != "production" {
 		t.Errorf("the entry says it was protected: %v", f)
 	}
-	s.status(t, 200, "the protected route in a quiet environment", "PUT", "/toggles/checkout-redesign/environments/dev/protected", rolloutState, "If-Match", s.status(t, 200, "read dev", "GET", "/toggles/checkout-redesign/environments/dev", "").etag)
+	dev := s.status(t, 200, "read dev", "GET", "/toggles/checkout-redesign/environments/dev", "")
+	if got := s.status(t, 422, "the protected route in an environment that is not production-like", "PUT", "/toggles/checkout-redesign/environments/dev/protected", rolloutState, "If-Match", dev.etag); !strings.Contains(text(got.body, "detail"), "ordinary route") {
+		t.Errorf("the refusal points to the ordinary route: %v", got.body)
+	}
+	if f := s.facts("toggles.state_changed"); len(f) != 1 {
+		t.Errorf("a refused change is no entry: %v", f)
+	}
 
 	kill := "/toggles/payments-kill/environments/production"
 	resting := s.status(t, 200, "the kill switch at rest", "GET", kill, "")
@@ -261,7 +267,7 @@ func TestAProductionChangeIsADecisionAndAKillSwitchCanAlwaysBeThrown(t *testing.
 	if !no(thrown.body["on"]) {
 		t.Errorf("thrown: %v", thrown.body)
 	}
-	if got := s.status(t, 200, "evaluation of the kill switch", "GET", kill+"/evaluate?key=u", ""); !no(got.body["value"]) || text(got.body, "reason") != eval.ReasonOff {
+	if got := s.ask(t, 200, "evaluation of the kill switch", "production", "payments-kill", `[{"name":"key","value":"u"}]`); !no(got.body["value"]) || text(got.body, "reason") != eval.ReasonOff {
 		t.Errorf("the safe value is served: %v", got.body)
 	}
 	s.status(t, 422, "a kill switch whose off value is not its safe value", "PUT", kill+"/protected", `{"on":true,"off_value":true,"fallthrough":{"value":true}}`, "If-Match", thrown.etag)
@@ -278,12 +284,12 @@ func TestArchivedThingsTakeNoChangeAndAnArchivedToggleIsNotServed(t *testing.T) 
 	s.status(t, 409, "an archived environment takes no change", "PUT", "/toggles/checkout-redesign/environments/old", rolloutState, "If-Match", old.etag)
 	dev := s.status(t, 200, "read dev", "GET", "/toggles/checkout-redesign/environments/dev", "")
 	on := s.status(t, 200, "turn it on", "PUT", "/toggles/checkout-redesign/environments/dev", `{"on":true,"off_value":false,"fallthrough":{"value":true}}`, "If-Match", dev.etag)
-	if got := s.status(t, 200, "served", "GET", "/toggles/checkout-redesign/environments/dev/evaluate?key=u", ""); !yes(got.body["value"]) || text(got.body, "reason") != eval.ReasonFallthrough {
+	if got := s.ask(t, 200, "served", "dev", "checkout-redesign", `[{"name":"key","value":"u"}]`); !yes(got.body["value"]) || text(got.body, "reason") != eval.ReasonFallthrough {
 		t.Errorf("a toggle that is on: %v", got.body)
 	}
 	s.status(t, 200, "archive", "POST", "/toggles/checkout-redesign/archive", "{}", "If-Match", made.etag)
 	s.status(t, 409, "an archived toggle takes no change", "PUT", "/toggles/checkout-redesign/environments/dev", `{"on":false,"off_value":false,"fallthrough":{"value":true}}`, "If-Match", on.etag)
-	if got := s.status(t, 200, "an archived toggle is not served", "GET", "/toggles/checkout-redesign/environments/dev/evaluate?key=u", ""); text(got.body, "reason") != eval.ReasonNotFound {
+	if got := s.ask(t, 200, "an archived toggle is not served", "dev", "checkout-redesign", `[{"name":"key","value":"u"}]`); text(got.body, "reason") != eval.ReasonNotFound {
 		t.Errorf("an archived toggle: %v", got.body)
 	}
 }
@@ -319,6 +325,16 @@ func TestTheOrganizationHoldsTheMostTogglesItsSettingAllows(t *testing.T) {
 	}
 }
 
+// ask evaluates the toggle in the environment for the context (a list of attributes as JSON, or none) and holds the answer to the status.
+func (s *server) ask(t *testing.T, want int, what, env, key, context string) answer {
+	t.Helper()
+	body := fmt.Sprintf(`{"key":%q`, key)
+	if context != "" {
+		body += `,"context":` + context
+	}
+	return s.status(t, want, what, "POST", "/environments/"+env+"/evaluate", body+"}")
+}
+
 // rolloutRuleset is the ruleset the evaluator reads for the toggle that was made and the state that was answered.
 func rolloutRuleset(made answer, state eval.State) *eval.Ruleset {
 	return &eval.Ruleset{Schema: eval.SchemaVersion, Environment: "staging", Toggles: map[string]eval.Flag{"checkout-redesign": {Key: "checkout-redesign", Type: eval.Boolean,
@@ -331,17 +347,13 @@ func (s *server) expectEvaluations(t *testing.T, rs *eval.Ruleset) {
 	inRollout := 0
 	for i := range 60 {
 		key := fmt.Sprintf("user-%d", i)
-		ctx := `{"email":"` + key + `@acme.test"}`
+		email := key + "@acme.test"
 		if i%10 == 0 {
-			ctx = `{"email":"` + key + `@example.com"}`
+			email = key + "@example.com"
 		}
-		var c eval.Context
-		if err := json.Unmarshal([]byte(ctx), &c); err != nil {
-			t.Fatal(err)
-		}
-		c["key"] = key
+		c := eval.Context{"email": email, "key": key}
 		want := eval.Explain(rs, "checkout-redesign", c)
-		got := s.status(t, 200, "evaluate "+key, "GET", "/toggles/checkout-redesign/environments/staging/evaluate?key="+key+"&context="+url.QueryEscape(ctx), "")
+		got := s.ask(t, 200, "evaluate "+key, "staging", "checkout-redesign", fmt.Sprintf(`[{"name":"email","value":%q},{"name":"key","value":%q}]`, email, key))
 		if got.body["value"] != want.Value || text(got.body, "reason") != want.Reason || text(got.body, "rule_id") != want.RuleID {
 			t.Errorf("%s: the API says %v, the evaluator says %+v", key, got.body, want.Result)
 		}

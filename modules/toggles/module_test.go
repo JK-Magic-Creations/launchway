@@ -65,16 +65,23 @@ func TestTheWallSuitePassesTheTogglesModule(t *testing.T) {
 			case *togglesdb.LockToggleByKeyParams:
 				p.Key = "tuned"
 			case *togglesdb.InsertStateParams:
-				p.Environment, p.Body, p.ChangedByKind = "dev", []byte(`{}`), "person"
+				p.Environment, p.BodySealed, p.ChangedByKind, p.PrerequisiteKeys = "dev", envelope(), "person", []string{}
 			case *togglesdb.UpdateStateParams:
-				p.Environment, p.Body, p.ChangedByKind = "dev", []byte(`{}`), "person"
+				p.Environment, p.BodySealed, p.ChangedByKind, p.PrerequisiteKeys = "dev", envelope(), "person", []string{}
+			case *togglesdb.EnsureQuotaLockParams:
+				p.Kind = "toggles"
+			case *togglesdb.LockQuotaParams:
+				p.Kind = "toggles"
 			}
 		},
 		Seed: func(ctx context.Context, q *togglesdb.Queries, org uuid.UUID, _ string) error {
+			if _, err := q.EnsureQuotaLock(ctx, togglesdb.EnsureQuotaLockParams{OrgID: org, ID: uuid.New(), Kind: "toggles"}); err != nil {
+				return err
+			}
 			for _, key := range []string{"first", "second"} {
 				id, err := uuid.NewV7()
 				if err == nil {
-					_, err = q.InsertToggle(ctx, togglesdb.InsertToggleParams{OrgID: org, ID: id, Key: key, ValueType: "boolean", Kind: "release", Salt: "salt",
+					_, err = q.InsertToggle(ctx, togglesdb.InsertToggleParams{OrgID: org, ID: id, ProjectID: uuid.New(), Key: key, ValueType: "boolean", Kind: "release", Salt: "salt",
 						CreatedByKind: "person", CreatedBy: uuid.New(), Now: time.Now()})
 				}
 				stateID := uuid.Nil
@@ -82,8 +89,8 @@ func TestTheWallSuitePassesTheTogglesModule(t *testing.T) {
 					stateID, err = uuid.NewV7()
 				}
 				if err == nil {
-					_, err = q.InsertState(ctx, togglesdb.InsertStateParams{OrgID: org, ID: stateID, ToggleID: id, Environment: "dev", Body: []byte(`{}`), ChangedByKind: "person",
-						ChangedBy: uuid.New(), Now: time.Now()})
+					_, err = q.InsertState(ctx, togglesdb.InsertStateParams{OrgID: org, ID: stateID, ToggleID: id, EnvironmentID: uuid.New(), Environment: "dev", IsOn: false, PrerequisiteKeys: []string{}, BodySealed: envelope(),
+						ChangedByKind: "person", ChangedBy: uuid.New(), Now: time.Now()})
 				}
 				if err != nil {
 					return err
@@ -92,4 +99,12 @@ func TestTheWallSuitePassesTheTogglesModule(t *testing.T) {
 			return nil
 		},
 	})
+}
+
+// envelope is bytes in the shape of a sealed value (a version byte and enough bytes for the envelope), which the table's check holds a row
+// of the suite to; the suite does not open it.
+func envelope() []byte {
+	b := make([]byte, 80)
+	b[0] = 1
+	return b
 }

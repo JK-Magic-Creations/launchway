@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
@@ -23,6 +24,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -74,8 +76,31 @@ var contractRoles = roles{byCaller: map[uuid.UUID][]string{
 
 // deliveryStub stands for the delivery module in the tests of this module, which only needs its lookup of an environment: a module never
 // imports another, and the two are tested together where the server composes them (cmd/server). It knows dev, staging and production
-// (production-like) and old, which is archived; names are read in any case.
+// (production-like) and old, which is archived; names are read in any case, and each has the id that stubEnvironment gives it.
 type deliveryStub struct{}
+
+// stubEnvironments are the environments the stub knows.
+var stubEnvironments = map[string]map[string]string{
+	"dev":        {"production_like": "false", "archived": "false"},
+	"staging":    {"production_like": "false", "archived": "false"},
+	"production": {"production_like": "true", "archived": "false"},
+	"old":        {"production_like": "false", "archived": "true"},
+}
+
+// stubEnvironment is the id of an environment of the stub.
+func stubEnvironment(name string) uuid.UUID { return uuid.NewSHA1(uuid.NameSpaceDNS, []byte("environment."+name)) }
+
+func stubFound(name string) (module.Found, bool) {
+	a, ok := stubEnvironments[name]
+	if !ok {
+		return module.Found{}, false
+	}
+	attrs := map[string]string{"id": stubEnvironment(name).String()}
+	for k, v := range a {
+		attrs[k] = v
+	}
+	return module.Found{Name: name, Attributes: attrs}, true
+}
 
 func (deliveryStub) Manifest() module.Manifest {
 	return module.Manifest{
@@ -87,29 +112,36 @@ func (deliveryStub) Manifest() module.Manifest {
 
 func (deliveryStub) Start(_ context.Context, kit *module.Kit) error {
 	return errors.Join(
-		kit.Lookup(toggles.LookupEnvironment, func(context.Context, *work.Unit, uuid.UUID) (module.Found, bool, error) {
+		kit.Lookup(toggles.LookupEnvironment, func(_ context.Context, _ *work.Unit, id uuid.UUID) (module.Found, bool, error) {
+			for name := range stubEnvironments {
+				if stubEnvironment(name) == id {
+					f, ok := stubFound(name)
+					return f, ok, nil
+				}
+			}
 			return module.Found{}, false, nil
 		}),
 		kit.LookupByKey(toggles.LookupEnvironment, func(_ context.Context, _ *work.Unit, name string) (module.Found, bool, error) {
-			attrs := map[string]map[string]string{
-				"dev":        {"production_like": "false", "archived": "false"},
-				"staging":    {"production_like": "false", "archived": "false"},
-				"production": {"production_like": "true", "archived": "false"},
-				"old":        {"production_like": "false", "archived": "true"},
-			}
-			n := strings.ToLower(name)
-			a, ok := attrs[n]
-			return module.Found{Name: n, Attributes: a}, ok, nil
+			f, ok := stubFound(strings.ToLower(name))
+			return f, ok, nil
 		}),
 	)
 }
 
+// unlimited lets every request through: the tests make more requests in a minute than a caller is allowed, and the rate limit is the API
+// part's to test.
+type unlimited struct{}
+
+func (unlimited) Allow(context.Context, api.RateKey) api.RateDecision { return api.RateDecision{Allowed: true} }
+
 // server is the module loaded and started as the server does it, served over HTTP by the API part, with two Organizations.
 type server struct {
-	ts   *httptest.Server
-	rec  *recordtest.MemoryRecorder
-	cell *wall.Cell
-	acme tenancy.Scope
+	ts     *httptest.Server
+	rec    *recordtest.MemoryRecorder
+	cell   *wall.Cell
+	acme   tenancy.Scope
+	globex tenancy.Scope
+	places *projects.Service
 }
 
 func newServer(t *testing.T) *server {
@@ -120,26 +152,31 @@ func newServer(t *testing.T) *server {
 	}
 	keys := crypttest.New(t)
 	now := time.Date(2026, 1, 7, 12, 0, 0, 0, time.UTC)
+	rec := recordtest.Memory()
+	places, err := projects.New(projects.Config{Recorder: rec, Clock: clock.NewFake(now), Kinds: set.ResourceKinds()})
+	if err != nil {
+		t.Fatal(err)
+	}
 	participants := append([]tenancy.Participant{keys.Participant()}, set.Participants(clock.NewFake(now))...)
 	man := toggles.Module{}.Manifest()
 	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: participants, Settings: set},
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	deps := moduletest.Deps()
-	deps.Authorizer, deps.Organizations = contractRoles, api.CellOrganizations(cell)
+	deps.Authorizer, deps.Organizations, deps.Projects, deps.Crypt = contractRoles, api.CellOrganizations(cell), places.Units(), keys
 	started, err := set.Start(t.Context(), deps)
 	if err != nil {
 		t.Fatal(err)
 	}
 	acme := wall.NewOrganization(t, cell, "acme")
 	crypttest.Provision(t, keys, acme)
-	crypttest.Provision(t, keys, wall.NewOrganization(t, cell, "globex"))
-	rec := recordtest.Memory()
-	if err = errors.Join(api.DeclareKinds(rec.Registry()), set.DeclareKinds(rec.Registry())); err != nil {
+	globex := wall.NewOrganization(t, cell, "globex")
+	crypttest.Provision(t, keys, globex)
+	if err = errors.Join(api.DeclareKinds(rec.Registry()), set.DeclareKinds(rec.Registry()), projects.DeclareKinds(rec.Registry())); err != nil {
 		t.Fatal(err)
 	}
 	srv, err := api.NewServer(t.Context(), api.Config{
 		Modules: started.API(), Units: wall.Checker(t, cell), Organizations: api.CellOrganizations(cell), Authenticator: callers{now: now},
-		Authorizer: contractRoles, Clock: clock.NewFake(now),
+		Authorizer: contractRoles, Limiter: unlimited{}, Clock: clock.NewFake(now),
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
 		Recorder: rec, Crypt: keys, Ready: started.Ready(),
 	})
@@ -148,7 +185,7 @@ func newServer(t *testing.T) *server {
 	}
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	return &server{ts: ts, rec: rec, cell: cell, acme: acme}
+	return &server{ts: ts, rec: rec, cell: cell, acme: acme, globex: globex, places: places}
 }
 
 type answer struct {
@@ -158,7 +195,32 @@ type answer struct {
 	body     map[string]any
 }
 
-// call sends a request as the owner to the Organization's toggle routes and reads the answer.
+// defaultProject is the id of the default Project of the Organization with the slug.
+func (s *server) defaultProject(org string) uuid.UUID {
+	scope := s.acme
+	if org == "globex" {
+		scope = s.globex
+	}
+	return projects.DefaultID(scope.Organization().ID())
+}
+
+// project makes a Project of acme with the name, in the name of the owner, and answers its id.
+func (s *server) project(t *testing.T, name string) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	ctx := actortest.User(t.Context(), owner, uuid.New())
+	err := s.rec.InOrg(ctx, s.acme, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		p, err := s.places.Create(ctx, tx, s.acme, uuid.Nil, name)
+		id = p.ID
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// call sends a request as the owner to the toggle routes of the default Project of acme and reads the answer.
 func (s *server) call(t *testing.T, method, path, body string, header ...string) answer {
 	t.Helper()
 	return s.callAs(t, "owner", "acme", method, path, body, header...)
@@ -170,7 +232,16 @@ func (s *server) callAs(t *testing.T, token, org, method, path, body string, hea
 	if body != "" {
 		rd = strings.NewReader(body)
 	}
-	req, err := http.NewRequestWithContext(t.Context(), method, s.ts.URL+"/v1/organizations/"+org+"/toggles"+path, rd)
+	base := "/projects/" + s.defaultProject(org).String()
+	if project, rest, found := strings.Cut(path, "@"); found {
+		// A path that names another Project: "<id>@/toggles/...", or "all@/toggles" for the list across the Projects.
+		base = "/projects/" + project
+		if project == "all" {
+			base = ""
+		}
+		path = rest
+	}
+	req, err := http.NewRequestWithContext(t.Context(), method, s.ts.URL+"/v1/organizations/"+org+"/toggles"+base+path, rd)
 	if err != nil {
 		t.Fatal(err)
 	}
