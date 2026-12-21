@@ -19,6 +19,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -42,7 +43,16 @@ type mirrorWorld struct {
 	poolGone atomic.Bool
 }
 
-func newMirrorWorld(t *testing.T) *mirrorWorld { return newMirrorWorldWith(t, git.Config{}) }
+// newMirrorServerWorld is a server whose Git has an address of its own, as one that enables mirrors has.
+func newMirrorServerWorld(t *testing.T, tune ...func(*api.Config)) *serverWorld {
+	t.Helper()
+	return newServerWorldWith(t, git.RecordsOnly(git.Module{Config: git.Config{MirrorSourceURL: "https://git.example.com"}}), tune...)
+}
+
+// newMirrorWorld is a world whose server has an address of its own Git, as a server that enables mirrors has.
+func newMirrorWorld(t *testing.T) *mirrorWorld {
+	return newMirrorWorldWith(t, git.Config{MirrorSourceURL: "https://git.example.com"})
+}
 
 func newMirrorWorldWith(t *testing.T, cfg git.Config) *mirrorWorld {
 	t.Helper()
@@ -542,7 +552,7 @@ func TestMirrorsAreListedAndGoWithTheirRepository(t *testing.T) {
 // The operations of the contract: make, list, read, change, push now and remove a push mirror, with the answers the contract names.
 // The server of this test has no queue of Station items, so a mirror stays due.
 func TestTheMirrorOperationsAnswerAsTheContractSays(t *testing.T) {
-	w := newServerWorld(t)
+	w := newMirrorServerWorld(t)
 	expect(t, "create a repository", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
 	pool := uuid.NewString()
 	body := `{"url":"https://github.com/example/payments.git","credential_ref":{"store":"vault","key":"mirrors/github"},"pool":"` + pool + `"}`
@@ -691,26 +701,13 @@ func (w *mirrorWorld) resync(t *testing.T, id uuid.UUID) {
 	w.do(t, func(ctx context.Context, u *work.Unit) error { return w.h.ResyncMirror(ctx, u, raw) })
 }
 
-// With no source configured a Station is told nothing of one. With one, it is told where to read the repository and given the read credential
-// made for this push: the same text each time it reads under the same fence, never in an entry, and the Station that does not hold the item
+// A Station is told where to read the repository and given the read credential made for this push (a server with no source address does not
+// enable a mirror at all: TestAMirrorIsNotEnabledWhereTheServerHasNoSourceAddress): the same text each time it reads under the same fence, never in an entry, and the Station that does not hold the item
 // cannot read it (the credential's checks at the Git door are proved in kernel/access).
 func TestAStationIsToldWhereToReadTheRepository(t *testing.T) {
-	w := newMirrorWorld(t)
-	w.create(t, w.settings())
-	item, fence := w.claim(t)
-	var held git.MirrorPushHeld
-	if err := w.asStation(t, func(ctx context.Context, u *work.Unit) (err error) {
-		held, err = w.h.Held(ctx, u, item, fence)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if held.SourceURL != "" || held.SourceToken != "" {
-		t.Errorf("a source with none configured: %+v", held)
-	}
 	withSource := newMirrorWorldWith(t, git.Config{MirrorSourceURL: "https://git.example.com/"})
 	withSource.create(t, withSource.settings())
-	item, fence = withSource.claim(t)
+	item, fence := withSource.claim(t)
 	read := func() git.MirrorPushHeld {
 		var h git.MirrorPushHeld
 		if err := withSource.asStation(t, func(ctx context.Context, u *work.Unit) (err error) {
@@ -750,7 +747,7 @@ func TestTheGitAddressRuleAcceptsAHostWithACleanPrefixOnly(t *testing.T) {
 		"https://example.com/git?x=1", "https://example.com/git?", "https://example.com/git#f", "https://example.com/#f", "https://example.com/./git", "https://example.com/git/..",
 		"https://example.com/../git", "https://example.com//git", "https://example.com/git//x", "https://example.com/g%2fit", "https://example.com/a%20b", "https://example.com/a\\b",
 		"https://example.com/a b", "https:///git", "https://", "example.com/git", "ssh://example.com/git", "https://example.com/git/.", "HTTPS://example.com/git", "Https://example.com", "https://:443/git", "https://:443", "https://example.com/%2e%2e", "https://example.com/%2E",
-		"https://[::1/git", "https://[::1]:/x/", "https://" + strings.Repeat("a", 250) + ".example.com/git"} {
+		"https://[::1/git", "https://[::1]:/x/", "https://example.com:", "https://example.com:/git", "https://[::1]:", "https://[fe80::1%25eth0]/git", "https://[fe80::1%25eth0]:8443", "https://exämple.com/git", "https://例え.example/git", "https://" + strings.Repeat("a", 250) + ".example.com/git"} {
 		if err := git.CheckGitAddress(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
@@ -934,4 +931,43 @@ func TestAStationIsToldToPruneOnlyAfterTheFirstPushAndOnlyWhenAsked(t *testing.T
 			})
 		}
 	}
+}
+
+// A mirror that would push is refused on a server that has no address of its own Git for a Station to read from, in making and in
+// enabling, with a plain sentence (422); a mirror made disabled is not refused, and is enabled where there is a source.
+func TestAMirrorIsNotEnabledWhereTheServerHasNoSourceAddress(t *testing.T) {
+	none := newMirrorWorldWith(t, git.Config{})
+	var refusal error
+	none.do(t, func(ctx context.Context, u *work.Unit) error {
+		_, refusal = none.h.CreateMirror(ctx, u, none.repo.ID, none.settings())
+		return nil
+	})
+	if !errors.Is(refusal, git.ErrMirrorNoSource) {
+		t.Fatalf("an enabled mirror with no source: %v", refusal)
+	}
+	off := none.settings()
+	off.Enabled = false
+	m := none.create(t, off)
+	on := none.settings()
+	none.do(t, func(ctx context.Context, u *work.Unit) error {
+		_, refusal = none.h.UpdateMirror(ctx, u, none.repo.ID, m.ID, on)
+		return nil
+	})
+	if !errors.Is(refusal, git.ErrMirrorNoSource) {
+		t.Fatalf("enabling a mirror with no source: %v", refusal)
+	}
+}
+
+// Over the API the refusal is a plain 422 with a sentence that says what to set, in making and in enabling, and a mirror made disabled is made.
+func TestTheApiRefusesToEnableAMirrorWhereTheServerHasNoSourceAddress(t *testing.T) {
+	w := newServerWorld(t)
+	expect(t, "create a repository", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
+	pool := uuid.NewString()
+	body := func(enabled bool) string {
+		return fmt.Sprintf(`{"url":"https://github.com/example/payments.git","credential_ref":{"store":"vault","key":"k"},"pool":%q,"enabled":%v}`, pool, enabled)
+	}
+	expect(t, "an enabled mirror", w.call(t, "POST", "/repositories/payments/mirrors", body(true), "Idempotency-Key", key()), 422, "detail~", "-git-public-url")
+	made := w.call(t, "POST", "/repositories/payments/mirrors", body(false), "Idempotency-Key", key())
+	expect(t, "a disabled mirror", made, 201, "enabled", "false")
+	expect(t, "enabling it", w.call(t, "PATCH", "/repositories/payments/mirrors/"+fmt.Sprint(made.body["id"]), body(true), "Idempotency-Key", key()), 422, "detail~", "-git-public-url")
 }

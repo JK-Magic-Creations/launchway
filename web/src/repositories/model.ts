@@ -5,12 +5,21 @@ import type { BranchView, Check } from "../kit/branch.ts";
 
 type Commit = { readonly subject: string; readonly author: string; readonly sha: string; readonly at: string };
 
-export type Branch = {
+/** What the server knows of a branch (gitListRefs): its name, the commit it ends at and how far it is from the default branch. The
+ * sample page's Branch adds what has no operation yet; the page on real data shows only this. */
+export type BranchCore = {
   readonly name: string;
   readonly isDefault: boolean;
   readonly commit: Commit;
+  /** Commits the default branch has that this lacks; -1 when the server did not count them. */
   readonly behind: number;
+  /** Commits this has that the default branch lacks; -1 when the server did not count them. */
   readonly ahead: number;
+  /** The counts stopped at a bound, so they are at least these numbers. */
+  readonly bounded?: boolean;
+};
+
+export type Branch = BranchCore & {
   readonly view: BranchView;
   readonly mine: boolean;
   readonly stale: boolean;

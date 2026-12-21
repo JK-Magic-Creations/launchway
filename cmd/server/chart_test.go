@@ -65,8 +65,12 @@ type (
 	chartSpec struct {
 		Replicas    *int   `yaml:"replicas"`
 		ServiceName string `yaml:"serviceName"`
-		ClusterIP   string `yaml:"clusterIP"`
-		Type        string `yaml:"type"`
+		// PodManagement is the policy of a StatefulSet; MinAvailable and MaxUnavailable are those of a PodDisruptionBudget.
+		PodManagement  string `yaml:"podManagementPolicy"`
+		MinAvailable   *int   `yaml:"minAvailable"`
+		MaxUnavailable *int   `yaml:"maxUnavailable"`
+		ClusterIP      string `yaml:"clusterIP"`
+		Type           string `yaml:"type"`
 		// The settings of a LoadBalancer Service: what the cluster's address pool reads.
 		LoadBalancerClass             string   `yaml:"loadBalancerClass"`
 		LoadBalancerIP                string   `yaml:"loadBalancerIP"`
@@ -1830,4 +1834,87 @@ func TestChartOnlyARenderWithNeitherServerNorMigrationsIsExemptFromTheOwnerLogin
 			t.Errorf("%s: held %v, want %v", name, got, c.held)
 		}
 	}
+}
+
+// A pod that crash-loops on the old revision must be replaced by a fixed one without a hand: under OrderedReady the controller never
+// replaces a pod that is not Ready (the 25 minutes of outage), under Parallel it does. This reads the rendered manifest; the chart
+// has no cluster lane, so the controller's behaviour itself is not run here (the guide names the check to make on a real cluster).
+func TestChartTheGitRoleReplacesACrashLoopingPodWithoutAHand(t *testing.T) {
+	seen := 0
+	eachRender(t, func(r chartRender) []string {
+		var out []string
+		for _, o := range r.of("StatefulSet") {
+			if o.component() != "git" {
+				continue
+			}
+			seen++
+			if o.Spec.PodManagement != "Parallel" {
+				out = append(out, o.label()+" has podManagementPolicy "+o.Spec.PodManagement+": a pod that is not Ready on the old revision is never replaced")
+			}
+			if o.Spec.UpdateStrategy.Type != "RollingUpdate" {
+				out = append(out, o.label()+" does not roll its update")
+			}
+			c := o.pod.Containers[0]
+			if c.Readiness == nil || c.Liveness == nil || c.Readiness.HTTPGet.Path == c.Liveness.HTTPGet.Path {
+				out = append(out, o.label()+": readiness and liveness are not two different checks")
+			}
+		}
+		return out
+	})
+	if seen == 0 {
+		t.Fatal("no render has a Git role")
+	}
+}
+
+// The Git role has a budget that keeps a node drain from taking its one pod, and it selects the Git pods and no others; the server's
+// budget selects the server's.
+func TestChartTheGitRoleAndTheServerEachHaveABudgetThatSelectsThem(t *testing.T) {
+	seen := 0
+	eachRender(t, func(r chartRender) []string {
+		out := budgetsSelectEachOnce(r)
+		for _, b := range r.of("PodDisruptionBudget") {
+			if budgetPicks(r, b)["git"] {
+				seen++
+				if b.Spec.MinAvailable == nil || *b.Spec.MinAvailable != 1 {
+					out = append(out, b.label()+": the Git role's budget is not minAvailable 1 by default")
+				}
+			}
+		}
+		return out
+	})
+	if seen == 0 {
+		t.Fatal("no render has a Git role")
+	}
+}
+
+// budgetPicks are the components whose pods the budget's selector picks.
+func budgetPicks(r chartRender, b chartObject) map[string]bool {
+	picks := map[string]bool{}
+	for _, o := range r.pods() {
+		if selects(chartObject{Spec: chartSpec{PodSelector: &chartSelector{MatchLabels: b.Spec.Selector.MatchLabels}}}, o.podLabels) {
+			picks[o.component()] = true
+		}
+	}
+	return picks
+}
+
+// budgetsSelectEachOnce says which workload has no budget, and which budget picks the pods of both the server and the Git role.
+func budgetsSelectEachOnce(r chartRender) []string {
+	var out []string
+	has := map[string]bool{}
+	for _, b := range r.of("PodDisruptionBudget") {
+		picks := budgetPicks(r, b)
+		if picks["server"] && picks["git"] {
+			out = append(out, b.label()+" selects both the server and the Git role")
+		}
+		for c := range picks {
+			has[c] = true
+		}
+	}
+	for _, o := range r.pods() {
+		if (o.component() == "server" || o.component() == "git") && !has[o.component()] {
+			out = append(out, r.name+": the "+o.component()+" has no PodDisruptionBudget")
+		}
+	}
+	return out
 }

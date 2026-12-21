@@ -110,6 +110,7 @@ describe("the registry", () => {
     expect(pages.map((p) => p.path)).toEqual([
       "/",
       "/repositories",
+      "/repositories/:repository",
       "/pipelines",
       "/learn",
       "/api-explorer",

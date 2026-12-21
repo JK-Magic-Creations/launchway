@@ -131,7 +131,7 @@ func mirrorProblem(err error) error {
 	switch {
 	case errors.Is(err, ErrMirrorNotFound):
 		return api.NewError("not_found", "There is no such push mirror.")
-	case errors.Is(err, ErrMirrorBound):
+	case errors.Is(err, ErrMirrorBound), errors.Is(err, ErrMirrorNoSource):
 		return api.NewError("unprocessable", sentence(err))
 	}
 	return problem(err)

@@ -12,7 +12,7 @@ import {
 } from "../app/lazyPages.tsx";
 import { pipelineListPages, pipelineSamplePages } from "../pipelines/pages.ts";
 import { projectSamplePages } from "../projects/pages.ts";
-import { repositoryListPages, repositorySamplePages } from "../repositories/pages.ts";
+import { repositoryListPages, repositorySamplePages, repositoryServerPages } from "../repositories/pages.ts";
 import { Home } from "./Home.tsx";
 import { Join } from "./Join.tsx";
 import { DeployKeys } from "./keys/DeployKeys.tsx";
@@ -37,7 +37,7 @@ export const pages = definePages([
   // there and leaves them, and what only they use (the editor, the YAML reader), out of the bundle.
   ...(import.meta.env.VITE_SAMPLE_DATA === "1" ? projectSamplePages : []),
   ...repositoryListPages,
-  ...(import.meta.env.VITE_SAMPLE_DATA === "1" ? repositorySamplePages : []),
+  ...(import.meta.env.VITE_SAMPLE_DATA === "1" ? repositorySamplePages : repositoryServerPages),
   ...pipelineListPages,
   ...(import.meta.env.VITE_SAMPLE_DATA === "1" ? pipelineSamplePages : []),
   ...learnListPages,

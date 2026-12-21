@@ -37,7 +37,7 @@ async function signedIn(items: readonly object[]) {
 }
 
 describe("the flag and the pages", () => {
-  it("has the list always and a repository's page only with sample data", () => {
+  it("has the list always, and a repository's page on real data unless the build shows sample data", () => {
     expect(repositoryListPages.map((p) => p.path)).toEqual(["/repositories"]);
     expect([...repositoryListPages, ...repositorySamplePages].map((p) => p.path)).toEqual([
       "/repositories",
@@ -52,14 +52,14 @@ describe("the flag and the pages", () => {
 });
 
 describe("the repository list from the server's own operation", () => {
-  it("lists repositories with their visibility, filters them, and has no sample badge or links", async () => {
+  it("lists repositories with their visibility, filters them, opens each by its name, and has no sample badge", async () => {
     await signedIn([repo(1, "payments"), repo(2, "old-thing", { archived: true, visibility: "public" })]);
     render(<RepositoriesList />);
     const list = await screen.findByRole("list", { name: "Repositories" });
     expect(within(list).getByText("payments")).toBeTruthy();
     expect(within(list).queryByText("old-thing")).toBeNull();
     expect(screen.queryByText("Sample data")).toBeNull();
-    expect(within(list).queryByRole("link")).toBeNull();
+    expect(within(list).getByRole("link").getAttribute("href")).toBe("/repositories/payments");
     fireEvent.click(screen.getByRole("button", { name: "Archived" }));
     expect(screen.getByText("old-thing")).toBeTruthy();
     expect(screen.getByText("Public")).toBeTruthy();

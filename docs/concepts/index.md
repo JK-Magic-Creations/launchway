@@ -31,7 +31,7 @@ Of 33 parts of the platform, 17 are built, 12 are being built and 4 are planned.
 | [Encryption at rest](encryption-at-rest.md) | Built | Stored secrets and customer content are sealed under a key of each Organization. |
 | [Data classification](data-classification.md) | Built | Every table and column declares what it holds, and the build refuses a protected value in the clear. |
 | [API](api.md) | Built | One contract describes every operation, and every Organization route runs in one bound transaction. |
-| [Web application](web-app.md) | Built | The frame, the generated client, a home page for each signed-in person, the lists of repositories and pipelines, the pages for Stations, SSH keys and deploy keys, in-product lessons, and the pages that show the server's state and contract; the pages of one repository, pipeline, run or Project show sample data in development builds only. |
+| [Web application](web-app.md) | Built | The frame, the generated client, a home page for each signed-in person, the lists of repositories and pipelines, a repository's page with its files, branches, tags and commits, the pages for Stations, SSH keys and deploy keys, in-product lessons, and the pages that show the server's state and contract; the pages of one pipeline, run or Project show sample data in development builds only. |
 | [Entry ledger](ledger.md) | Built | One entry for each change, written with it and insert only. |
 | [Audit trail](audit-trail.md) | Built | An Organization reads its own entries, and the operator the installation's, and every read is itself recorded. |
 | [Trail pages](trail-pages.md) | Built | The browser pages that search a trail by one filter and a window, newest first, and say why a search was not answered. |
