@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -220,25 +221,22 @@ func TestAGitRootThatIsThereButCannotBeUsedIsStillRefused(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	// The policy of every path of this check: a link is followed, so a link to a usable directory is a usable root, and a link to an
-	// unusable one is refused.
+	// The storage refuses a link of any kind at its root, so the start does too: a link to a usable directory, to a locked one and to
+	// nothing are all refused, in words that say the root is a link and do not name where it leads.
 	good := filepath.Join(dir, "good")
 	if err := os.Mkdir(good, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(dir, "link")
-	if err := os.Symlink(good, link); err != nil {
-		t.Fatal(err)
-	}
-	if err := checkNeededFiles([]neededFile{rootOf(link)}); err != nil {
-		t.Errorf("a link to a usable directory: %v", err)
-	}
-	toLocked := filepath.Join(dir, "tolocked")
-	if err := os.Symlink(locked, toLocked); err != nil {
-		t.Fatal(err)
-	}
-	if checkNeededFiles([]neededFile{rootOf(toLocked)}) == nil {
-		t.Error("a link to a directory that cannot be used was accepted")
+	hidden := filepath.Join(dir, "hidden-target")
+	for name, target := range map[string]string{"a usable directory": good, "a locked directory": locked, "nowhere": hidden} {
+		link := filepath.Join(dir, "link-"+strings.ReplaceAll(name, " ", "-"))
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		err := checkNeededFiles([]neededFile{rootOf(link)})
+		if !errors.Is(err, errNeededFile) || !strings.Contains(err.Error(), "is a link") || !strings.Contains(err.Error(), "real directory") || strings.Contains(err.Error(), "hidden-target") {
+			t.Errorf("a link to %s: %v", name, err)
+		}
 	}
 }
 

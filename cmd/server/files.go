@@ -99,6 +99,12 @@ func (f neededFile) check() error {
 		return nil
 	}
 	path := filepath.Clean(f.path)
+	if f.use == useRootMade {
+		// The storage refuses a link of any kind at its root, so the start does too (the target is not named: it is not the operator's to learn here).
+		if li, err := os.Lstat(path); err == nil && li.Mode()&os.ModeSymlink != 0 {
+			return f.refused(path, nil, errors.New("the root is a link, and the storage root must be a real directory"))
+		}
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		if f.use == useRootMade && errors.Is(err, fs.ErrNotExist) {
