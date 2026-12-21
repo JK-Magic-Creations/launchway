@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/refrule"
 )
 
@@ -382,8 +384,10 @@ func TestARuleWhoseStoredPatternIsNotAPatternFailsClosedEverywhere(t *testing.T)
 			"scope": "repository", "repository": w.repo, "allow_delete": false, "allow_force": false, "allow_direct": false, "allow_create": true, "creators": int64(0), "bypassers": int64(0), "default": false}}); err != nil {
 			return err
 		}
-		_, err := u.Tx().Exec(ctx, `INSERT INTO git.ref_rules (org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by)
-			VALUES ($1, $2, $3, 'refs/heads/**/**/x', false, false, false, true, '{}', '{}', '', false, now(), $4)`, u.Organization(), id, w.repo, uuid.New())
+		// The module's own query writes the row, as the other tests seed what the API would refuse: the rule is not made through
+		// CreateRefRule of the module (its validator refuses the pattern), and the row has no check the database itself makes of it.
+		_, err := gitdb.New(u.Tx()).CreateRefRule(ctx, gitdb.CreateRefRuleParams{OrgID: u.Organization(), ID: id, RepositoryID: &w.repo,
+			Pattern: "refs/heads/**/**/x", AllowCreate: true, CreatorIds: []uuid.UUID{}, BypassIds: []uuid.UUID{}, Now: time.Now(), MadeBy: uuid.New()})
 		return err
 	})
 	_, err := w.judge(t, uuid.New(), update("refs/heads/dev"))
