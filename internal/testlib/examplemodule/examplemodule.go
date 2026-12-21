@@ -79,6 +79,12 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	)
 }
 
+// The permissions the module's routes ask of a caller.
+const (
+	PermissionRead  = "example.read"
+	PermissionWrite = "example.write"
+)
+
 // ProtocolPrefix is the prefix of the module's protocol door.
 const ProtocolPrefix = "/v2"
 
@@ -87,8 +93,8 @@ const ProtocolPrefix = "/v2"
 func NotesProtocol() api.ProtocolDecl {
 	return api.ProtocolDecl{Prefix: ProtocolPrefix, Handle: serveNotes, Refuse: refuseNotes, Routes: []api.ProtocolRoute{
 		{Name: "notes.version", Pattern: "", Methods: []string{http.MethodGet}, Anonymous: true},
-		{Name: "notes.add", Pattern: "{org}/notes", Methods: []string{http.MethodPost}, MaxBody: 4096},
-		{Name: "notes.get", Pattern: "{org}/notes/{id}", Methods: []string{http.MethodGet}},
+		{Name: "notes.add", Pattern: "{org}/notes", Methods: []string{http.MethodPost}, MaxBody: 4096, Permission: PermissionWrite},
+		{Name: "notes.get", Pattern: "{org}/notes/{id}", Methods: []string{http.MethodGet}, Permission: PermissionRead},
 	}}
 }
 
@@ -103,7 +109,7 @@ func serveNotes(w http.ResponseWriter, r *http.Request, call *api.ProtocolCall) 
 			return
 		}
 		var n example.Note
-		if err = call.Write(r.Context(), func(ctx context.Context, u *work.Unit) (werr error) {
+		if err = call.Write(r.Context(), PermissionWrite, func(ctx context.Context, u *work.Unit) (werr error) {
 			n, werr = example.Add(ctx, u, string(body))
 			return werr
 		}); err != nil {

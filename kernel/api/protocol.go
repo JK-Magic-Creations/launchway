@@ -107,13 +107,20 @@ type ProtocolRoute struct {
 	Pattern string
 	// Methods are the methods the route answers; another is a refusal with Allow.
 	Methods []string
-	// Anonymous says a request with no credential reaches the handler, with a call that says so. Without it such a request is refused as
-	// unauthenticated.
+	// Anonymous says a request with no credential reaches the handler, with a call that says so, and the route's units are reads. It is
+	// for a route that is public to read. Every route declares exactly one of Anonymous and Permission: a declaration with neither,
+	// or both, is refused when the module loads, so a route whose check was forgotten is never one that serves.
 	Anonymous bool
+	// Permission is the permission a caller must hold in the Organization of the address (an Anonymous route has none). The door asks the
+	// Authorizer before the handler runs and refuses the request, with no unit opened and no handler called, when the caller does not hold
+	// it. A route that names no Organization has no Permission: it is Anonymous (a route that takes its Organization from the credential
+	// is reserved, and not built).
+	Permission string
 	// MaxBody is the most bytes of body the route takes, at most: a request that announces more is refused at once and a body that runs
 	// past it fails to read. The handler may narrow it (ProtocolCall.LimitBody) but never widen it. Zero is no body.
 	MaxBody int64
-	// Permissions are the permissions the handler may ask (ProtocolCall.Allowed); one that is not listed is denied.
+	// Permissions are the further permissions the handler may ask (ProtocolCall.Allowed) and a write unit may be run for (ProtocolCall.Write);
+	// one that is not listed, nor the route's Permission, is denied.
 	Permissions []string
 }
 
@@ -138,6 +145,12 @@ var ErrBodyTooLarge = errors.New("api: the request body is larger than the route
 
 // ErrProtocolAnonymous says an anonymous call asked for a unit that changes something.
 var ErrProtocolAnonymous = errors.New("api: an anonymous call changes nothing")
+
+// ErrProtocolReadOnly says a route that is public to read (Anonymous) asked for a unit that changes something.
+var ErrProtocolReadOnly = errors.New("api: a route that is public to read changes nothing")
+
+// ErrProtocolPermission says a handler asked to change something for a permission its route does not list.
+var ErrProtocolPermission = errors.New("api: the permission is not one the route lists")
 
 // ErrProtocolNoOrganization says the route names no Organization, so there is none to open a unit in.
 var ErrProtocolNoOrganization = errors.New("api: the route names no Organization")
@@ -192,6 +205,12 @@ func compileRoutes(routes []ProtocolRoute) ([]protocolRoute, error) {
 			return nil, fmt.Errorf("%w: route %s answers GET, HEAD, PUT, PATCH, POST or DELETE", ErrProtocolRoute, r.Name)
 		case r.MaxBody < 0:
 			return nil, fmt.Errorf("%w: route %s has a negative body limit", ErrProtocolRoute, r.Name)
+		case r.Anonymous == (r.Permission != ""):
+			return nil, fmt.Errorf("%w: route %s declares exactly one of Anonymous and a Permission, and a route with neither or both is not served", ErrProtocolRoute, r.Name)
+		case r.Permission != "" && !p.org:
+			return nil, fmt.Errorf("%w: route %s needs a permission and names no Organization to hold it in; such a route is Anonymous", ErrProtocolRoute, r.Name)
+		case !permissionsClean(r):
+			return nil, fmt.Errorf("%w: route %s names a permission that is not a lower-case code, or twice", ErrProtocolRoute, r.Name)
 		case shapes[p.shape()]:
 			return nil, fmt.Errorf("%w: route %s answers the addresses another route does", ErrProtocolRoute, r.Name)
 		}
@@ -199,6 +218,29 @@ func compileRoutes(routes []ProtocolRoute) ([]protocolRoute, error) {
 		out = append(out, protocolRoute{ProtocolRoute: r, pattern: p})
 	}
 	return out, nil
+}
+
+// permissionsClean says the permissions of a route are codes, each once: the route's own (when it has one) and the further ones.
+func permissionsClean(r ProtocolRoute) bool {
+	seen := map[string]bool{}
+	if r.Permission != "" {
+		seen[r.Permission] = true
+		if !protocolName(r.Permission) {
+			return false
+		}
+	}
+	for _, name := range r.Permissions {
+		if !protocolName(name) || seen[name] {
+			return false
+		}
+		seen[name] = true
+	}
+	return true
+}
+
+// lists says the route names the permission: it is the route's own or one of its further ones.
+func (r *protocolRoute) lists(permission string) bool {
+	return permission != "" && (permission == r.Permission || slices.Contains(r.Permissions, permission))
 }
 
 func protocolName(s string) bool {
@@ -340,12 +382,22 @@ func (d *protocolDoor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rq.anon = who.IsZero()
-	if rq.anon && !rq.route.Anonymous {
+	switch {
+	case rq.anon && !rq.route.Anonymous:
 		d.refuse(w, r, rq, RefusedUnauthenticated, 0, nil)
+		return
+	case who.narrowed():
+		// A credential that reaches only some repositories is narrowed by the Git door's rule; this door has no such rule yet, and a
+		// narrowed credential must never reach a route as if it were a person's. A route that opts in to a declared narrowing is reserved
+		// (see the registry's design), and none does.
+		d.refuse(w, r, rq, RefusedForbidden, 0, nil)
 		return
 	}
 	call, ok := d.resolve(w, r, &rq, who)
 	if !ok {
+		return
+	}
+	if !d.permitted(w, r, &rq, call) {
 		return
 	}
 	d.run(w, r, rq, call)
@@ -477,7 +529,7 @@ func (d *protocolDoor) limited(ctx context.Context, key RateKey) (time.Duration,
 // resolve finds the Organization the address names, and answers a missing one, one being deleted and one the credential is bound
 // away from in the same way, which is the way a repository the caller may not know is answered.
 func (d *protocolDoor) resolve(w http.ResponseWriter, r *http.Request, rq *request, who Principal) (*ProtocolCall, bool) {
-	call := &ProtocolCall{door: d, route: rq.route, params: rq.params, id: rq.id, who: who, bodyLimit: rq.route.MaxBody}
+	call := &ProtocolCall{door: d, route: rq.route, params: rq.params, id: rq.id, who: who, bodyLimit: rq.route.MaxBody, method: r.Method, answers: map[string]bool{}}
 	if r.ContentLength > rq.route.MaxBody {
 		d.refuse(w, r, *rq, RefusedTooLarge, 0, nil)
 		return nil, false
@@ -509,10 +561,33 @@ func (d *protocolDoor) resolve(w http.ResponseWriter, r *http.Request, rq *reque
 	return call, true
 }
 
-// run gives the request to the module's handler, contains its panic and keeps its writer and body from outliving the request.
+// permitted asks the Authorizer for the permission the route requires, before the handler runs, and refuses a request whose caller does
+// not hold it in the way an Organization the caller may not use is refused: as not found, so no answer tells a caller who is no member
+// that the Organization is there. A route with no required permission asks nothing.
+func (d *protocolDoor) permitted(w http.ResponseWriter, r *http.Request, rq *request, call *ProtocolCall) bool {
+	if rq.route.Permission == "" {
+		return true
+	}
+	ok, err := call.holds(r.Context(), rq.route.Permission)
+	switch {
+	case err != nil:
+		d.cfg.Logger.LogAttrs(r.Context(), slog.LevelError, "the protocol door's authorizer failed", slog.String("request_id", rq.id), slog.Any("error", err))
+		d.refuse(w, r, *rq, RefusedUnavailable, time.Second, nil)
+		return false
+	case !ok:
+		d.refuse(w, r, *rq, RefusedNotFound, 0, nil)
+		return false
+	}
+	return true
+}
+
+// run gives the request to the module's handler, contains its panic and keeps its writer and body from outliving the request. The door
+// returns to net/http only after it has ended the guard (see protocol_guard.go): from then on no goroutine of the handler can touch the
+// connection's writer, header map or body, so a handler that does not stop when the request context ends is a goroutine that gets
+// errors, and nothing else. When the request context is done (the client is gone), the door writes nothing: there is nobody to tell,
+// and the handler may still be running.
 func (d *protocolDoor) run(w http.ResponseWriter, r *http.Request, rq request, call *ProtocolCall) {
 	g := newGuard(d, w, call, r.Method)
-	defer g.end()
 	inner := r.Clone(r.Context())
 	inner.Body = &guardBody{g: g, in: r.Body}
 	task := spawn.Go(r.Context(), "protocol-request", func(context.Context) error {
@@ -520,6 +595,7 @@ func (d *protocolDoor) run(w http.ResponseWriter, r *http.Request, rq request, c
 		return nil
 	})
 	err := task.Wait(r.Context())
+	g.end(err != nil)
 	var panicked *spawn.PanicError
 	switch {
 	case errors.As(err, &panicked):
@@ -527,7 +603,8 @@ func (d *protocolDoor) run(w http.ResponseWriter, r *http.Request, rq request, c
 		if !g.started() {
 			d.refuse(w, r, rq, RefusedInternal, 0, nil)
 		}
-	case err != nil && !g.started():
-		d.refuse(w, r, rq, RefusedTimeout, 0, nil)
+	case err != nil:
+		// The request is over and the handler may still run: nothing is written to the connection.
+		d.cfg.Logger.LogAttrs(r.Context(), slog.LevelDebug, "the protocol request ended before its handler did", slog.String("request_id", rq.id), slog.String("route", rq.route.Name))
 	}
 }

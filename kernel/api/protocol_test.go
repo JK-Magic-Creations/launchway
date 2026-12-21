@@ -89,10 +89,10 @@ func (w *protocolWorld) say(rw io.Writer, format string, args ...any) {
 func protocolRoutes() []api.ProtocolRoute {
 	return []api.ProtocolRoute{
 		{Name: "version", Pattern: "", Methods: []string{http.MethodGet}, Anonymous: true},
-		{Name: "blob.uploads", Pattern: "{org}/{name...}/blobs/uploads/", Methods: []string{http.MethodPost}, MaxBody: 1 << 10, Permissions: []string{"example.push"}},
-		{Name: "blob.upload", Pattern: "{org}/{name...}/blobs/uploads/{id}", Methods: []string{http.MethodPatch, http.MethodPut}, MaxBody: 1 << 10, Permissions: []string{"example.push"}},
+		{Name: "blob.uploads", Pattern: "{org}/{name...}/blobs/uploads/", Methods: []string{http.MethodPost}, MaxBody: 1 << 10, Permission: "example.push"},
+		{Name: "blob.upload", Pattern: "{org}/{name...}/blobs/uploads/{id}", Methods: []string{http.MethodPatch, http.MethodPut}, MaxBody: 1 << 10, Permission: "example.push"},
 		{Name: "blob", Pattern: "{org}/{name...}/blobs/{digest}", Methods: []string{http.MethodGet, http.MethodHead}, Anonymous: true, MaxBody: 0, Permissions: []string{"example.read"}},
-		{Name: "tags", Pattern: "{org}/{name...}/tags/list", Methods: []string{http.MethodGet}, MaxBody: 0},
+		{Name: "tags", Pattern: "{org}/{name...}/tags/list", Methods: []string{http.MethodGet}, MaxBody: 0, Permission: "example.read"},
 	}
 }
 
@@ -358,7 +358,7 @@ func TestNoBodyMovesWhileAUnitIsOpenAndNoUnitOpensInsideAnother(t *testing.T) {
 			_, outcomes["write"] = rw.Write([]byte("bytes of a response"))
 			_, outcomes["read"] = r.Body.Read(make([]byte, 8))
 			outcomes["nested read"] = call.Read(ctx, func(context.Context, *work.Unit) error { return nil })
-			outcomes["nested write"] = call.Write(ctx, func(context.Context, *work.Unit) error { return nil })
+			outcomes["nested write"] = call.Write(ctx, "example.push", func(context.Context, *work.Unit) error { return nil })
 			return nil
 		}); err != nil {
 			t.Error(err)
@@ -380,25 +380,28 @@ func TestNoBodyMovesWhileAUnitIsOpenAndNoUnitOpensInsideAnother(t *testing.T) {
 	}
 }
 
-func TestAWriteUnitRecordsInTheCallersNameAndAnAnonymousCallerHasNone(t *testing.T) {
+func TestAWriteUnitRecordsInTheCallersNameAndAnAnonymousCallerOrAPublicRouteHasNone(t *testing.T) {
 	w := newProtocolWorld(t)
-	var anonymousWrite error
+	var publicWrite error
 	w.handle = func(rw http.ResponseWriter, r *http.Request, call *api.ProtocolCall) {
-		err := call.Write(r.Context(), func(ctx context.Context, u *work.Unit) error {
-			return u.Record(ctx, entry.Entry{Kind: "example.blob_stored", Target: entry.Ref{Kind: "example.blob", ID: uuid.New()}, Facts: map[string]any{"digest": call.Param("digest")}})
+		err := call.Write(r.Context(), "example.push", func(ctx context.Context, u *work.Unit) error {
+			return u.Record(ctx, entry.Entry{Kind: "example.blob_stored", Target: entry.Ref{Kind: "example.blob", ID: uuid.New()}, Facts: map[string]any{"digest": call.Param("id")}})
 		})
-		if call.Anonymous() {
-			anonymousWrite = err
+		if call.Route() == "blob" {
+			publicWrite = err
 		} else if err != nil {
 			t.Errorf("a write unit: %v", err)
 		}
 		rw.WriteHeader(http.StatusNoContent)
 	}
 	door := w.door()
-	w.do(door, http.MethodGet, "/v2/acme/app/blobs/sha256:abc", "Bearer good", nil)
+	w.do(door, http.MethodPatch, "/v2/acme/app/blobs/uploads/abc", "Bearer good", nil)
 	w.do(door, http.MethodGet, "/v2/acme/app/blobs/sha256:def", "", nil)
-	if !errors.Is(anonymousWrite, api.ErrProtocolAnonymous) {
-		t.Errorf("a write unit of an anonymous call: %v, want ErrProtocolAnonymous", anonymousWrite)
+	if !errors.Is(publicWrite, api.ErrProtocolReadOnly) {
+		t.Errorf("a write unit of a route that is public to read: %v, want ErrProtocolReadOnly", publicWrite)
+	}
+	if res := w.do(door, http.MethodPatch, "/v2/acme/app/blobs/uploads/abc", "", nil); res.Code != http.StatusUnauthorized {
+		t.Errorf("an anonymous caller of a route that changes things: %d", res.Code)
 	}
 	var stored []entry.Row
 	for _, e := range w.rec.Entries() {
@@ -406,8 +409,116 @@ func TestAWriteUnitRecordsInTheCallersNameAndAnAnonymousCallerHasNone(t *testing
 			stored = append(stored, e)
 		}
 	}
-	if len(stored) != 1 || stored[0].Actor.Ref != w.person.ID || stored[0].Operation != "protocol/example/blob" || stored[0].Request == "" {
+	if len(stored) != 1 || stored[0].Actor.Ref != w.person.ID || stored[0].Operation != "protocol/example/blob.upload" || stored[0].Request == "" {
 		t.Errorf("the ledger holds %+v, want one entry in the caller's name with the route as the operation and the request id", stored)
+	}
+}
+
+func TestAMemberWithoutTheRoutePermissionGetsNoUnitAndNoHandlerCall(t *testing.T) {
+	w := newProtocolWorld(t)
+	var asked []string
+	w.authz = func(req api.AuthzRequest) error {
+		asked = append(asked, req.Permission+"@"+req.Organization.Slug())
+		if req.Permission == "example.push" {
+			return api.ErrDenied
+		}
+		return nil
+	}
+	units := 0
+	w.handle = func(rw http.ResponseWriter, r *http.Request, call *api.ProtocolCall) {
+		units++
+		rw.WriteHeader(http.StatusNoContent)
+	}
+	door := w.door()
+	denied := w.do(door, http.MethodPatch, "/v2/acme/app/blobs/uploads/abc", "Bearer good", strings.NewReader("x"))
+	missing := w.do(door, http.MethodPatch, "/v2/nowhere/app/blobs/uploads/abc", "Bearer good", strings.NewReader("x"))
+	if denied.Code != http.StatusNotFound || denied.Body.String() != missing.Body.String() || w.reached != 0 || units != 0 {
+		t.Errorf("a caller without the permission: %d %q, handler reached %d times; want the answer for an Organization that is not there (%d %q)", denied.Code, denied.Body.String(), w.reached, missing.Code, missing.Body.String())
+	}
+	if len(asked) != 1 || asked[0] != "example.push@acme" {
+		t.Errorf("the Authorizer was asked %v, want the route's permission for the Organization of the address, once", asked)
+	}
+	if res := w.do(door, http.MethodGet, "/v2/acme/app/tags/list", "Bearer good", nil); res.Code != http.StatusNoContent || w.reached != 1 {
+		t.Errorf("a caller who holds the permission of another route: %d, reached %d", res.Code, w.reached)
+	}
+	w.authz = func(api.AuthzRequest) error { return errors.New("the permission store is down") }
+	if res := w.do(door, http.MethodPatch, "/v2/acme/app/blobs/uploads/abc", "Bearer good", strings.NewReader("x")); res.Code != http.StatusServiceUnavailable || w.reached != 1 {
+		t.Errorf("an Authorizer that fails: %d, reached %d, want unavailable and no handler", res.Code, w.reached)
+	}
+}
+
+func TestAReadOnlyTokenCannotWriteAndAPermissionOfNoRouteIsNeverAsked(t *testing.T) {
+	w := newProtocolWorld(t)
+	w.authz = func(req api.AuthzRequest) error {
+		if req.Permission == "example.write" {
+			return api.ErrDenied
+		}
+		return nil
+	}
+	got := map[string]error{}
+	ran := false
+	w.handle = func(rw http.ResponseWriter, r *http.Request, call *api.ProtocolCall) {
+		run := func(context.Context, *work.Unit) error { ran = true; return nil }
+		got["listed but denied"] = call.Write(r.Context(), "example.write", run)
+		got["not listed"] = call.Write(r.Context(), "example.admin", run)
+		got["the route's own"] = call.Write(r.Context(), "example.read", run)
+		got["none named"] = call.Write(r.Context(), "", run)
+		rw.WriteHeader(http.StatusNoContent)
+	}
+	cfg := w.config()
+	cfg.Routes = []api.ProtocolRoute{{Name: "change", Pattern: "{org}/change", Methods: []string{http.MethodPost}, Permission: "example.read", Permissions: []string{"example.write"}}}
+	door, err := api.NewProtocol(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.do(door, http.MethodPost, "/v2/acme/change", "Bearer good", nil)
+	if !errors.Is(got["listed but denied"], api.ErrDenied) || !errors.Is(got["not listed"], api.ErrProtocolPermission) || !errors.Is(got["none named"], api.ErrProtocolPermission) || got["the route's own"] != nil {
+		t.Errorf("the write units: %v", got)
+	}
+	if !ran {
+		t.Error("the unit of the permission the caller holds did not run")
+	}
+}
+
+func TestACredentialNarrowedToRepositoriesIsRefusedAtTheDoorOnEveryRoute(t *testing.T) {
+	w := newProtocolWorld(t)
+	door := w.door()
+	for name, kind := range map[string]entry.ActorKind{"an item credential": entry.ActorItem, "a deploy key": entry.ActorDeployKey} {
+		w.person.Kind = kind
+		w.person.Repositories = &api.RepositoryScope{IDs: []uuid.UUID{uuid.New()}}
+		for _, target := range []string{"/v2/acme/app/blobs/sha256:abc", "/v2/acme/app/tags/list", "/v2/"} {
+			if res := w.do(door, http.MethodGet, target, "Bearer good", nil); res.Code != http.StatusForbidden {
+				t.Errorf("%s at %s: %d, want 403", name, target, res.Code)
+			}
+		}
+	}
+	if w.reached != 0 {
+		t.Errorf("a narrowed credential reached the handler %d times", w.reached)
+	}
+	w.person.Kind, w.person.Repositories = entry.ActorPerson, nil
+	if res := w.do(door, http.MethodGet, "/v2/acme/app/tags/list", "Bearer good", nil); res.Code != http.StatusNoContent {
+		t.Errorf("a person: %d", res.Code)
+	}
+}
+
+func TestARouteThatDeclaresNeitherAnonymousNorAPermissionOrBothIsRefusedWhenTheModuleLoads(t *testing.T) {
+	w := newProtocolWorld(t)
+	for name, route := range map[string]api.ProtocolRoute{
+		"neither":                     {Name: "a", Pattern: "{org}/a", Methods: []string{"GET"}},
+		"both":                        {Name: "a", Pattern: "{org}/a", Methods: []string{"GET"}, Anonymous: true, Permission: "example.read"},
+		"a permission and no org":     {Name: "a", Pattern: "a", Methods: []string{"GET"}, Permission: "example.read"},
+		"a permission not a code":     {Name: "a", Pattern: "{org}/a", Methods: []string{"GET"}, Permission: "Example Read"},
+		"a further one twice":         {Name: "a", Pattern: "{org}/a", Methods: []string{"GET"}, Permission: "example.read", Permissions: []string{"example.read"}},
+		"a further one that is empty": {Name: "a", Pattern: "{org}/a", Methods: []string{"GET"}, Permission: "example.read", Permissions: []string{""}},
+	} {
+		cfg := w.config()
+		cfg.Routes = []api.ProtocolRoute{route}
+		if _, err := api.NewProtocol(cfg); !errors.Is(err, api.ErrProtocolRoute) {
+			t.Errorf("%s: NewProtocol = %v, want ErrProtocolRoute", name, err)
+		}
+		if err := api.CheckProtocol(api.ProtocolDecl{Prefix: "/v2", Routes: []api.ProtocolRoute{route}, Handle: cfg.Handle, Refuse: cfg.Refuse}); !errors.Is(err, api.ErrProtocolRoute) {
+			t.Errorf("%s: CheckProtocol = %v, want ErrProtocolRoute", name, err)
+		}
 	}
 }
 

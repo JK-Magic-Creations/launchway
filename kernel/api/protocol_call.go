@@ -3,7 +3,7 @@ package api
 import (
 	"context"
 	"errors"
-	"io"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -30,6 +30,10 @@ type ProtocolCall struct {
 	open      atomic.Bool
 	bodyLimit int64
 	guard     *guard
+	method    string
+
+	mu      sync.Mutex
+	answers map[string]bool
 }
 
 // Route is the name of the route the request matched.
@@ -60,29 +64,43 @@ func (c *ProtocolCall) OrganizationID() uuid.UUID {
 	return c.org.ID()
 }
 
-// Allowed asks the Authorizer, outside any unit, whether the caller holds a permission the route may ask (ProtocolRoute.Permissions) in the
-// Organization of the address. An anonymous caller holds none, and a permission the route did not list is not held.
+// Allowed asks the Authorizer, outside any unit, whether the caller holds a permission the route lists (ProtocolRoute.Permission and
+// Permissions) in the Organization of the address. An anonymous caller holds none, and a permission the route did not list is not held.
 func (c *ProtocolCall) Allowed(ctx context.Context, permission string) (bool, error) {
-	if c.who.IsZero() || c.org.IsZero() || !contains(c.route.Permissions, permission) {
+	if !c.route.lists(permission) {
 		return false, nil
+	}
+	return c.holds(ctx, permission)
+}
+
+// holds is Allowed for a permission the route lists: the answer is asked once for a call, so a handler's questions and the door's own
+// are the one answer, and an Authorizer that fails is never taken for a denial.
+func (c *ProtocolCall) holds(ctx context.Context, permission string) (bool, error) {
+	if c.who.IsZero() || c.org.IsZero() {
+		return false, nil
+	}
+	c.mu.Lock()
+	held, asked := c.answers[permission]
+	c.mu.Unlock()
+	if asked {
+		return held, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.door.limits.UnitTimeout)
 	defer cancel()
 	err := c.door.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: c.who, OperationID: "protocol/" + c.door.cfg.Module + "/" + c.route.Name,
-		Method: c.guard.method, Permission: permission, Safety: transportSafety(c.guard.method), Organization: c.org})
-	if errors.Is(err, ErrDenied) {
-		return false, nil
+		Method: c.method, Permission: permission, Safety: transportSafety(c.method), Organization: c.org})
+	switch {
+	case errors.Is(err, ErrDenied):
+		held, err = false, nil
+	case err == nil:
+		held = true
+	default:
+		return false, err
 	}
-	return err == nil, err
-}
-
-func contains(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
+	c.mu.Lock()
+	c.answers[permission] = held
+	c.mu.Unlock()
+	return held, nil
 }
 
 // Read runs fn in a short read-only unit of the module, for the Organization of the address and in the caller's name. No body moves while
@@ -91,10 +109,27 @@ func (c *ProtocolCall) Read(ctx context.Context, fn func(ctx context.Context, u 
 	return c.unit(ctx, true, fn)
 }
 
-// Write runs fn in a short unit of the module that may change things: what it changed is recorded in the ledger with the caller named, in
-// the same transaction, or nothing commits. An anonymous call has none (ErrProtocolAnonymous). It may run again when the database asks
-// for it, so what it does is of the unit and nothing else.
-func (c *ProtocolCall) Write(ctx context.Context, fn func(ctx context.Context, u *work.Unit) error) error {
+// Write runs fn in a short unit of the module that may change things, for a permission the route lists: the door asks the Authorizer
+// for it first (once for a call), and the unit does not open for a caller who does not hold it (ErrDenied). What the unit changed is
+// recorded in the ledger with the caller named, in the same transaction, or nothing commits. An anonymous call has none
+// (ErrProtocolAnonymous), nor has a route that is public to read (ErrProtocolReadOnly); a permission the route does not list is
+// ErrProtocolPermission. It may run again when the database asks for it, so what it does is of the unit and nothing else.
+func (c *ProtocolCall) Write(ctx context.Context, permission string, fn func(ctx context.Context, u *work.Unit) error) error {
+	switch {
+	case c.route.Anonymous:
+		return ErrProtocolReadOnly
+	case !c.route.lists(permission):
+		return fmt.Errorf("%w: %q", ErrProtocolPermission, permission)
+	case c.who.IsZero():
+		return ErrProtocolAnonymous
+	}
+	held, err := c.holds(ctx, permission)
+	switch {
+	case err != nil:
+		return err
+	case !held:
+		return ErrDenied
+	}
 	return c.unit(ctx, false, fn)
 }
 
@@ -112,7 +147,7 @@ func (c *ProtocolCall) unit(ctx context.Context, readOnly bool, fn func(ctx cont
 	defer cancel()
 	var caller *door.Caller
 	if !c.who.IsZero() {
-		caller = &door.Caller{Actor: c.who.actor(), Call: entry.Call{Operation: "protocol/" + c.door.cfg.Module + "/" + c.route.Name, Method: c.guard.method, Request: c.id}}
+		caller = &door.Caller{Actor: c.who.actor(), Call: entry.Call{Operation: "protocol/" + c.door.cfg.Module + "/" + c.route.Name, Method: c.method, Request: c.id}}
 	}
 	return door.Org(ctx, c.door.cfg.Organizations.Scope(c.org), readOnly, c.door.cfg.Recorder, door.Unit{Module: c.door.cfg.Module, Checker: c.door.cfg.Units, Clock: c.door.cfg.Clock}, caller,
 		func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) { return false, fn(ctx, u) })
@@ -120,6 +155,8 @@ func (c *ProtocolCall) unit(ctx context.Context, readOnly bool, fn func(ctx cont
 
 // LimitBody narrows the most bytes of body the request may carry, below what the route allows. It never widens it.
 func (c *ProtocolCall) LimitBody(n int64) {
+	c.guard.mu.Lock()
+	defer c.guard.mu.Unlock()
 	if n >= 0 && n < c.bodyLimit {
 		c.bodyLimit = n
 	}
@@ -154,124 +191,3 @@ func (c *ProtocolCall) Fail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	c.door.cfg.Refuse(w, r, ProtocolRefusal{Kind: kind, Status: kind.status(), Anonymous: c.who.IsZero(), Route: c.route.Name, RequestID: c.id, RetryAfter: retry})
 }
-
-// guard is the writer a handler is given: it moves a byte only while no unit of the call is open and the request has not ended, renews the
-// connection's write deadline for each byte, and remembers whether an answer was started.
-type guard struct {
-	d      *protocolDoor
-	w      http.ResponseWriter
-	call   *ProtocolCall
-	method string
-	rc     *http.ResponseController
-
-	mu    sync.Mutex
-	ended bool
-	began bool
-}
-
-func newGuard(d *protocolDoor, w http.ResponseWriter, call *ProtocolCall, method string) *guard {
-	g := &guard{d: d, w: w, call: call, method: method, rc: http.NewResponseController(w)}
-	call.guard = g
-	return g
-}
-
-// end makes the writer and the body refuse everything: the request is over, whatever the handler's goroutine still does.
-func (g *guard) end() {
-	g.mu.Lock()
-	g.ended = true
-	g.mu.Unlock()
-}
-
-func (g *guard) started() bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.began
-}
-
-// errRequestEnded says the handler wrote or read after the request was over.
-var errRequestEnded = errors.New("api: the protocol request has ended")
-
-func (g *guard) Header() http.Header { return g.w.Header() }
-
-func (g *guard) WriteHeader(status int) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.ended || g.call.open.Load() || g.began {
-		return
-	}
-	g.began = true
-	g.w.WriteHeader(status)
-}
-
-func (g *guard) Write(p []byte) (int, error) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	switch {
-	case g.ended:
-		return 0, errRequestEnded
-	case g.call.open.Load():
-		return 0, ErrUnitOpen
-	}
-	g.began = true
-	g.idle(g.rc.SetWriteDeadline)
-	return g.w.Write(p)
-}
-
-// Flush sends what is written, when no unit is open.
-func (g *guard) Flush() {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if !g.ended && !g.call.open.Load() {
-		if err := g.rc.Flush(); err != nil {
-			g.d.cfg.Logger.Debug("the protocol response cannot be flushed", slog.Any("error", err))
-		}
-	}
-}
-
-// Unwrap lets the response controller reach the connection's own writer.
-func (g *guard) Unwrap() http.ResponseWriter { return g.w }
-
-// idle gives the connection another idle time to read or write in. A writer that cannot (a recorder) has none to give.
-func (g *guard) idle(set func(time.Time) error) {
-	if err := set(g.d.cfg.Clock.Now().Add(g.d.limits.IdleTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		g.d.cfg.Logger.Debug("the protocol deadline cannot be set", slog.Any("error", err))
-	}
-}
-
-// guardBody is the request body a handler reads: bounded, idle-timed, and shut while a unit is open.
-type guardBody struct {
-	g    *guard
-	in   io.ReadCloser
-	read int64
-}
-
-func (b *guardBody) Read(p []byte) (int, error) {
-	b.g.mu.Lock()
-	ended, open, limit := b.g.ended, b.g.call.open.Load(), b.g.call.bodyLimit
-	b.g.mu.Unlock()
-	switch {
-	case ended:
-		return 0, errRequestEnded
-	case open:
-		return 0, ErrUnitOpen
-	case b.read >= limit:
-		// At the limit, one more byte is one too many; no byte more is the end.
-		var one [1]byte
-		b.g.idle(b.g.rc.SetReadDeadline)
-		if n, err := b.in.Read(one[:]); n > 0 {
-			return 0, ErrBodyTooLarge
-		} else if err != nil {
-			return 0, err
-		}
-		return 0, nil
-	}
-	b.g.idle(b.g.rc.SetReadDeadline)
-	if room := limit - b.read; int64(len(p)) > room {
-		p = p[:room]
-	}
-	n, err := b.in.Read(p)
-	b.read += int64(n)
-	return n, err
-}
-
-func (b *guardBody) Close() error { return b.in.Close() }
