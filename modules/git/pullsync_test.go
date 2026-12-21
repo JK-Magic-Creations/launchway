@@ -661,7 +661,7 @@ func TestPurgingARepositoryRemovesItsPullRequestsInBatches(t *testing.T) {
 		w.moved(t, "refs/heads/topic"+strconv.Itoa(i), hex("1"), hex("3"))
 	}
 	w.do(t, func(ctx context.Context, u *work.Unit) error {
-		if err := seedPull(ctx, gitdb.New(u.Tx()), u.Organization(), other.ID); err != nil {
+		if err := seedPull(ctx, gitdb.New(u.Tx()), u.Organization(), other.ID, "other"); err != nil {
 			return err
 		}
 		return u.Record(ctx, entry.Entry{Kind: git.KindPullOpened, Target: entry.Ref{Kind: git.TargetPull, ID: uuid.New()}, Facts: map[string]any{

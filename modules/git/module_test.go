@@ -2,6 +2,8 @@ package git_test
 
 import (
 	"bytes"
+	"crypto/sha1"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -64,7 +66,7 @@ func TestTheWallSuitePassesTheGitModule(t *testing.T) {
 				if err = seedMirror(ctx, q, org, r.ID, strings.HasSuffix(name, "-one")); err != nil {
 					return err
 				}
-				if err = seedPull(ctx, q, org, r.ID); err != nil {
+				if err = seedPull(ctx, q, org, r.ID, tag); err != nil {
 					return err
 				}
 				if err = seedRefRule(ctx, q, org, &r.ID, "refs/heads/"+name); err != nil {
@@ -114,7 +116,10 @@ func tuneGitParams(params any) {
 	}
 }
 
-// tunePullParams tunes the arguments of the queries of pull requests, and says whether it did.
+// tunePullParams tunes the arguments of the queries of pull requests, and says whether it did. The attack names the values of the other
+// Organization (its branches, whose names sort first, and its anchor ids, which sort first among its ids), so a control run and an attack
+// run both reach the rows they are about: a claim finds the one pending revision the seed left, a settle finds the claimed one, an advance
+// finds the branch, and an insert has a pull request to belong to.
 func tunePullParams(params any) bool {
 	switch p := params.(type) {
 	case *gitdb.InsertPullRequestParams:
@@ -127,6 +132,18 @@ func tunePullParams(params any) bool {
 		p.Head, p.Base, p.ActorKind = sha, sha, "person"
 	case *gitdb.TakePullNumberParams:
 		p.RepositoryID = anchorRepo(p.OrgID)
+	case *gitdb.InsertPendingPullRevisionsParams:
+		p.RepositoryID, p.ActorKind, p.Actor = anchorRepo(p.OrgID), "person", uuid.New()
+		p.Ids, p.PullRequestIds, p.Seqs = []uuid.UUID{uuid.New()}, []uuid.UUID{anchorPull(p.OrgID)}, []int32{pendingSeq + 1}
+		p.Heads, p.Bases, p.Sides = []string{sha}, []string{sha}, []string{"source"}
+	case *gitdb.ClaimPendingPullRevisionsParams:
+		p.RepositoryID, p.PageSize, p.LeaseBefore, p.Now = anchorRepo(p.OrgID), 50, claimTime.Add(time.Hour), claimTime.Add(2*time.Hour)
+	case *gitdb.SettlePullRevisionParams:
+		p.ClaimedAt = claimTime
+	case *gitdb.AdvancePullsOnBranchParams:
+		p.NewID = "f" + sha[1:]
+	case *gitdb.SetPullRequestTipsParams:
+		p.Head, p.Base = "e"+sha[1:], "e"+sha[1:]
 	default:
 		return false
 	}
@@ -474,7 +491,7 @@ func TestTheModuleErasesWhatItKeepsOfADeletedOrganization(t *testing.T) {
 			if err == nil && i < 50 {
 				// A pull request with a revision on the first fifty: with steps of 20 their erasure takes several, a batch of revisions and a
 				// batch of pull requests at a time, and no repository takes them all with it in one cascade.
-				err = seedPull(ctx, gitdb.New(u.Tx()), u.Organization(), r.ID)
+				err = seedPull(ctx, gitdb.New(u.Tx()), u.Organization(), r.ID, "erase")
 			}
 			if err != nil {
 				return err
@@ -540,30 +557,71 @@ func stateless(org uuid.UUID) uuid.UUID { return uuid.NewSHA1(org, []byte("state
 // sha is a commit id the tables' checks accept.
 const sha = "0123456789abcdef0123456789abcdef01234567"
 
-// seedPull gives a repository a pull request with a revision.
-func seedPull(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID) error {
+// claimTime is when the seed's pending revision was claimed, and pendingSeq the number of that revision.
+var claimTime = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+const pendingSeq = 2
+
+// seedPull gives a repository a pull request with a revision of its own, and the anchor repository also a pending revision that a job has
+// claimed. Every Organization has different branches, titles and commits, so what the attack names of the other's is not the attacker's own;
+// the branches begin with "0-", which sorts before any other text, so the attack's arguments reach them.
+func seedPull(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID, tag string) error {
 	n, err := q.TakePullNumber(ctx, gitdb.TakePullNumberParams{OrgID: org, ID: uuid.New(), RepositoryID: repo})
 	if err != nil {
 		return err
 	}
 	id := uuid.New()
-	if repo == anchorRepo(org) {
+	anchor := repo == anchorRepo(org)
+	if anchor {
 		id = anchorPull(org)
 	}
+	head, base := orgSha(org, "head"), orgSha(org, "base")
 	if _, err = q.InsertPullRequest(ctx, gitdb.InsertPullRequestParams{
-		OrgID: org, ID: id, RepositoryID: repo, Number: n, Title: "seed", BodySealed: crypttest.Envelope(), SourceBranch: "topic", TargetBranch: "main",
-		Head: sha, Base: sha, MergeBase: sha, AuthorActorKind: "person", AuthorPrincipal: uuid.New(), Now: time.Now(),
+		OrgID: org, ID: id, RepositoryID: repo, Number: n, Title: "0-title-" + tag, BodySealed: crypttest.Envelope(),
+		SourceBranch: "0-source-" + tag, TargetBranch: "0-target-" + tag,
+		Head: head, Base: base, MergeBase: base, AuthorActorKind: "person", AuthorPrincipal: uuid.New(), Now: time.Now(),
 	}); err != nil {
 		return err
 	}
-	return q.InsertPullRevision(ctx, gitdb.InsertPullRevisionParams{
-		OrgID: org, ID: uuid.New(), RepositoryID: repo, PullRequestID: id, Seq: 1, Head: sha, Base: sha, ActorKind: "person", Actor: uuid.New(), Now: time.Now(),
-	})
+	if err = q.InsertPullRevision(ctx, gitdb.InsertPullRevisionParams{
+		OrgID: org, ID: uuid.New(), RepositoryID: repo, PullRequestID: id, Seq: 1, Head: head, Base: base, ActorKind: "person", Actor: uuid.New(), Now: time.Now(),
+	}); err != nil || !anchor {
+		return err
+	}
+	if err = q.InsertPendingPullRevisions(ctx, gitdb.InsertPendingPullRevisionsParams{
+		OrgID: org, RepositoryID: repo, ActorKind: "person", Actor: uuid.New(), Now: time.Now(),
+		Ids: []uuid.UUID{anchorRevision(org)}, PullRequestIds: []uuid.UUID{id}, Seqs: []int32{pendingSeq}, Heads: []string{head}, Bases: []string{base}, Sides: []string{"source"},
+	}); err != nil {
+		return err
+	}
+	claimed, err := q.ClaimPendingPullRevisions(ctx, gitdb.ClaimPendingPullRevisionsParams{OrgID: org, RepositoryID: repo, LeaseBefore: claimTime, PageSize: 10, Now: claimTime})
+	if err != nil {
+		return err
+	}
+	if len(claimed) != 1 {
+		return fmt.Errorf("the seed claimed %d pending revisions, want 1", len(claimed))
+	}
+	return nil
 }
 
-// anchorRepo and anchorPull are the ids of the repository and the pull request of an Organization that the wall suite's calls point at.
-func anchorRepo(org uuid.UUID) uuid.UUID { return uuid.NewSHA1(org, []byte("pull-repository")) }
-func anchorPull(org uuid.UUID) uuid.UUID { return uuid.NewSHA1(org, []byte("pull-request")) }
+// orgSha is a commit id that is the Organization's own, different for each Organization and each purpose.
+func orgSha(org uuid.UUID, purpose string) string {
+	sum := sha1.Sum([]byte(org.String() + "/" + purpose))
+	return fmt.Sprintf("%x", sum)
+}
+
+// The ids the wall suite's calls point at. They begin with zeros, so that among the ids of an Organization they sort first and the attack, which
+// takes the other Organization's ids in their order, names them.
+func anchorOf(org uuid.UUID, what string) uuid.UUID {
+	sum := sha1.Sum([]byte(org.String() + "/" + what))
+	var id uuid.UUID
+	copy(id[8:], sum[:8])
+	return id
+}
+
+func anchorRepo(org uuid.UUID) uuid.UUID     { return anchorOf(org, "pull-repository") }
+func anchorPull(org uuid.UUID) uuid.UUID     { return anchorOf(org, "pull-request") }
+func anchorRevision(org uuid.UUID) uuid.UUID { return anchorOf(org, "pull-revision") }
 
 // seedRefRule makes a rule of a repository (or of the Organization, for none) for the wall suite.
 func seedRefRule(ctx context.Context, q *gitdb.Queries, org uuid.UUID, repository *uuid.UUID, pattern string) error {
