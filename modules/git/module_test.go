@@ -2,7 +2,7 @@ package git_test
 
 import (
 	"bytes"
-	"crypto/sha1"
+	"crypto/sha256"
 
 	"context"
 	"encoding/json"
@@ -606,14 +606,14 @@ func seedPull(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID, tag st
 
 // orgSha is a commit id that is the Organization's own, different for each Organization and each purpose.
 func orgSha(org uuid.UUID, purpose string) string {
-	sum := sha1.Sum([]byte(org.String() + "/" + purpose))
-	return fmt.Sprintf("%x", sum)
+	sum := sha256.Sum256([]byte(org.String() + "/" + purpose))
+	return fmt.Sprintf("%x", sum[:20])
 }
 
 // The ids the wall suite's calls point at. They begin with zeros, so that among the ids of an Organization they sort first and the attack, which
 // takes the other Organization's ids in their order, names them.
 func anchorOf(org uuid.UUID, what string) uuid.UUID {
-	sum := sha1.Sum([]byte(org.String() + "/" + what))
+	sum := sha256.Sum256([]byte(org.String() + "/" + what))
 	var id uuid.UUID
 	copy(id[8:], sum[:8])
 	return id

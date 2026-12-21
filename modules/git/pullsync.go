@@ -387,8 +387,7 @@ func giveBack(ctx context.Context, u *work.Unit, repository uuid.UUID, claimed t
 			gaveUp[r.ID] = r.IsUnread
 		}
 		for _, it := range back.charged {
-			id, _ := uuid.Parse(it.ID)
-			pull, _ := uuid.Parse(it.PullRequest)
+			id, pull := parseOrNil(it.ID), parseOrNil(it.PullRequest)
 			if err = u.Record(ctx, entry.Entry{Kind: KindPullUnread, Target: pullTarget(pull), Facts: map[string]any{
 				"number": int64(it.Number), "seq": int64(it.Seq), "attempts": int64(it.Attempts + 1), "given_up": gaveUp[id],
 			}}); err != nil {
@@ -568,4 +567,13 @@ func (r readResult) failed(err error) readResult {
 		r.outcome = outcomeUnread
 	}
 	return r
+}
+
+// parseOrNil is the id a text names, or the zero id when it names none: the ids of a read task were written by the module itself.
+func parseOrNil(text string) uuid.UUID {
+	id, err := uuid.Parse(text)
+	if err != nil {
+		return uuid.Nil
+	}
+	return id
 }

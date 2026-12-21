@@ -518,29 +518,9 @@ func (h *Hosting) listPulls(ctx context.Context, call *api.OrgCall, _ api.None) 
 	if err != nil {
 		return PullPage{}, err
 	}
-	var after int32
-	if len(page.After) > 0 {
-		v, perr := strconv.ParseInt(page.After[0], 10, 32)
-		if perr != nil {
-			return PullPage{}, api.NewError("invalid_cursor", "The cursor is not one this list gave.")
-		}
-		after = int32(v)
-	}
-	state, _ := call.Query("state")
-	if state != "" && !pulls.State(state).Valid() {
-		return PullPage{}, pullProblem(fmt.Errorf("%w: a state is open, queued, merged or closed", pulls.ErrInvalid))
-	}
-	var author uuid.UUID
-	if v, ok := call.Query("author"); ok && v != "" {
-		if author, err = uuid.Parse(v); err != nil {
-			return PullPage{}, pullProblem(fmt.Errorf("%w: an author is named by the id of the principal", pulls.ErrInvalid))
-		}
-	}
-	source, _ := call.Query("source_branch")
-	targetBranch, _ := call.Query("target_branch")
-	filter := listFilter{org: call.Unit.Organization(), repo: repo.ID, state: state, author: author, source: source, target: targetBranch, after: after, size: pageSize(page.Limit)}
-	if filter.narrowed() > 1 {
-		return PullPage{}, pullProblem(pulls.Invalid("a list is narrowed by one of the author, the source branch and the target branch, and may also be narrowed by a state"))
+	filter, err := listFilterOf(call, repo.ID, page)
+	if err != nil {
+		return PullPage{}, err
 	}
 	rows, err := listPullRows(ctx, gitdb.New(call.Unit.Tx()), filter)
 	if err != nil {
@@ -560,6 +540,36 @@ func (h *Hosting) listPulls(ctx context.Context, call *api.OrgCall, _ api.None) 
 		}
 	}
 	return out, nil
+}
+
+// listFilterOf reads what a list is narrowed by from the call, and refuses what it cannot be narrowed by.
+func listFilterOf(call *api.OrgCall, repo uuid.UUID, page api.PageRequest) (listFilter, error) {
+	var after int32
+	if len(page.After) > 0 {
+		v, err := strconv.ParseInt(page.After[0], 10, 32)
+		if err != nil {
+			return listFilter{}, api.NewError("invalid_cursor", "The cursor is not one this list gave.")
+		}
+		after = int32(v)
+	}
+	state, _ := call.Query("state")
+	if state != "" && !pulls.State(state).Valid() {
+		return listFilter{}, pullProblem(fmt.Errorf("%w: a state is open, queued, merged or closed", pulls.ErrInvalid))
+	}
+	var author uuid.UUID
+	if v, ok := call.Query("author"); ok && v != "" {
+		var err error
+		if author, err = uuid.Parse(v); err != nil {
+			return listFilter{}, pullProblem(fmt.Errorf("%w: an author is named by the id of the principal", pulls.ErrInvalid))
+		}
+	}
+	source, _ := call.Query("source_branch")
+	targetBranch, _ := call.Query("target_branch")
+	filter := listFilter{org: call.Unit.Organization(), repo: repo, state: state, author: author, source: source, target: targetBranch, after: after, size: pageSize(page.Limit)}
+	if filter.narrowed() > 1 {
+		return listFilter{}, pullProblem(pulls.Invalid("a list is narrowed by one of the author, the source branch and the target branch, and may also be narrowed by a state"))
+	}
+	return filter, nil
 }
 
 // listFilter is what a list of pull requests is narrowed by.
@@ -869,17 +879,27 @@ func (h *Hosting) updatePull(ctx context.Context, call *api.OrgCall, in PullChan
 	if err != nil {
 		return PullBody{}, err
 	}
-	if in.Draft != nil && *in.Draft != row.IsDraft {
-		ev := pulls.EventReady
-		if *in.Draft {
-			ev = pulls.EventDraft
-		}
-		if row, err = moveState(ctx, u, call.Principal.ID, row, ev); err != nil {
-			return PullBody{}, pullProblem(err)
-		}
+	if row, err = markDraft(ctx, u, call.Principal.ID, row, in.Draft); err != nil {
+		return PullBody{}, err
 	}
 	call.SetETag(pullETag(row))
 	return pullBodyOf(row, edit.body), nil
+}
+
+// markDraft makes a pull request a draft or ready, when the change names the one it is not.
+func markDraft(ctx context.Context, u *work.Unit, actor uuid.UUID, row gitdb.GitPullRequest, draft *bool) (gitdb.GitPullRequest, error) {
+	if draft == nil || *draft == row.IsDraft {
+		return row, nil
+	}
+	ev := pulls.EventReady
+	if *draft {
+		ev = pulls.EventDraft
+	}
+	moved, err := moveState(ctx, u, actor, row, ev)
+	if err != nil {
+		return row, pullProblem(err)
+	}
+	return moved, nil
 }
 
 func (h *Hosting) listPullRevisions(ctx context.Context, call *api.OrgCall, _ api.None) (RevisionPage, error) {

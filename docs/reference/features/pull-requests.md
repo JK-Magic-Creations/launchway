@@ -21,7 +21,7 @@ question: "Which capabilities does the platform specify in pull requests and rev
 | A pull request shows its commits and whether it can be merged without conflict | - | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Planned |
 | Compare any two refs of a repository and see the files changed between them | - | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Planned |
 | A draft pull request cannot be merged until its author marks it ready | - | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Planned |
-| Close and reopen a pull request | A reopening reads both branches again, with no lock held, and records a revision if they moved; a push that lands in between is picked up by a retip job | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Built |
+| Close and reopen a pull request | A reopening reads both branches again, with no lock held, and records a revision if they moved; a push that lands in between is picked up by a re-tip job | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Built |
 | Record the reason a pull request was closed | - | [Pull requests and review: Pull requests](../../architecture/git/review.md#pull-requests) | Planned |
 | Revert a merged pull request as a new pull request | - | [Pull requests and review: Merging](../../architecture/git/review.md#merging) | Planned |
 

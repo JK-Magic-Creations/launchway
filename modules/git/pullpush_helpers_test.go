@@ -3,13 +3,10 @@ package git_test
 import (
 	"encoding/json"
 	"slices"
-	"sync/atomic"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/pulls"
 )
-
-type atomicInt = atomic.Int32
 
 // reverseRevisions turns the list of revisions in the payload of a read job around.
 func reverseRevisions(t *testing.T, raw []byte) []byte {

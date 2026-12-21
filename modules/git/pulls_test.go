@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -122,33 +123,10 @@ func TestAListIsNewestFirstPagedAndNarrowedWithoutShowingDescriptions(t *testing
 		t.Errorf("second page: %+v", second)
 	}
 	const ann0 = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"
-	for q, want := range map[string]int{
-		"?state=closed": 0, "?state=open": 3, "?source_branch=a": 1, "?target_branch=trunk": 3, "?author=" + ann0: 3,
-		"?author=0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aff": 0, "?author=" + ann0 + "&state=closed": 0, "?author=" + ann0 + "&state=open": 3, "?source_branch=b&state=closed": 0,
-		"?source_branch=a&state=open":     1,
-		"?target_branch=trunk&state=open": 3, "?target_branch=trunk&state=merged": 0, "?target_branch=elsewhere": 0,
-	} {
-		a := w.call(t, "GET", "/repositories/payments/pulls"+q, "")
-		if l := items(t, a); len(l) != want {
-			t.Errorf("%s: %d pull requests, want %d", q, len(l), want)
-		}
-	}
+	countNarrowings(t, w, ann0)
 	// Each narrowing with a state pages by the cursor through its own index: every pull request is seen once, newest first.
 	for _, q := range []string{"?state=open&limit=1", "?author=" + ann0 + "&state=open&limit=1", "?target_branch=trunk&state=open&limit=1"} {
-		var numbers []string
-		path := "/repositories/payments/pulls" + q
-		for range 5 {
-			a := w.call(t, "GET", path, "")
-			for _, it := range items(t, a) {
-				numbers = append(numbers, fmt.Sprint(object(t, it)["number"]))
-			}
-			next, more := a.body["next_cursor"]
-			if !more || next == nil {
-				break
-			}
-			path = "/repositories/payments/pulls" + q + "&cursor=" + fmt.Sprint(next)
-		}
-		if fmt.Sprint(numbers) != "[3 2 1]" {
+		if numbers := pagedNumbers(t, w, q); fmt.Sprint(numbers) != "[3 2 1]" {
 			t.Errorf("%s: paged through %v, want [3 2 1]", q, numbers)
 		}
 	}
@@ -402,19 +380,54 @@ func TestARequestThatNamesNothingTheServerHasIsRefusedWithTheAnswerThatSaysWhich
 	expect(t, "open", openPull(t, w, opening), 201)
 	for _, c := range []struct {
 		name, path string
-		status     int
+		want       []int
 	}{
-		{"a pull request that is not there", "/repositories/payments/pulls/9", 404},
-		{"the files of one that is not there", "/repositories/payments/pulls/9/files", 404},
-		{"a diff with no file named", "/repositories/payments/pulls/1/diff", 422},
-		{"a revision numbered nought", "/repositories/payments/pulls/1/compare?from=0&to=1", 422},
-		{"a cursor of the revisions that is none", "/repositories/payments/pulls/1/revisions?cursor=zzz", 400},
-		{"a state that is none", "/repositories/payments/pulls?state=weird", 422},
-		{"an author that is none", "/repositories/payments/pulls?author=nobody", 422},
-		{"a repository that is not there", "/repositories/nothing/pulls", 404},
+		{"a pull request that is not there", "/repositories/payments/pulls/9", []int{404}},
+		{"the files of one that is not there", "/repositories/payments/pulls/9/files", []int{404}},
+		{"a diff with no file named", "/repositories/payments/pulls/1/diff", []int{400, 422}},
+		{"a revision numbered nought", "/repositories/payments/pulls/1/compare?from=0&to=1", []int{400, 422}},
+		{"a cursor of the revisions that is none", "/repositories/payments/pulls/1/revisions?cursor=zzz", []int{400, 422}},
+		{"a state that is none", "/repositories/payments/pulls?state=weird", []int{400, 422}},
+		{"an author that is none", "/repositories/payments/pulls?author=nobody", []int{400, 422}},
+		{"a repository that is not there", "/repositories/nothing/pulls", []int{404}},
 	} {
-		if a := w.call(t, "GET", c.path, ""); a.status != c.status && !(c.status == 400 && a.status == 422) && !(c.status == 422 && a.status == 400) {
-			t.Errorf("%s: %d, want %d: %v", c.name, a.status, c.status, a.body)
+		if a := w.call(t, "GET", c.path, ""); !slices.Contains(c.want, a.status) {
+			t.Errorf("%s: %d, want one of %v: %v", c.name, a.status, c.want, a.body)
+		}
+	}
+}
+
+// pagedNumbers follows the cursor of a list of the pull requests of payments, at most five pages, and answers the numbers it saw in order.
+func pagedNumbers(t *testing.T, w *serverWorld, query string) []string {
+	t.Helper()
+	var numbers []string
+	path := "/repositories/payments/pulls" + query
+	for range 5 {
+		a := w.call(t, "GET", path, "")
+		for _, it := range items(t, a) {
+			numbers = append(numbers, fmt.Sprint(object(t, it)["number"]))
+		}
+		next, more := a.body["next_cursor"]
+		if !more || next == nil {
+			break
+		}
+		path = "/repositories/payments/pulls" + query + "&cursor=" + fmt.Sprint(next)
+	}
+	return numbers
+}
+
+// countNarrowings reads the list of payments narrowed in each way that is allowed, and checks how many pull requests each shows.
+func countNarrowings(t *testing.T, w *serverWorld, author string) {
+	t.Helper()
+	for q, want := range map[string]int{
+		"?state=closed": 0, "?state=open": 3, "?source_branch=a": 1, "?target_branch=trunk": 3, "?author=" + author: 3,
+		"?author=0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aff": 0, "?author=" + author + "&state=closed": 0, "?author=" + author + "&state=open": 3, "?source_branch=b&state=closed": 0,
+		"?source_branch=a&state=open":     1,
+		"?target_branch=trunk&state=open": 3, "?target_branch=trunk&state=merged": 0, "?target_branch=elsewhere": 0,
+	} {
+		a := w.call(t, "GET", "/repositories/payments/pulls"+q, "")
+		if l := items(t, a); len(l) != want {
+			t.Errorf("%s: %d pull requests, want %d", q, len(l), want)
 		}
 	}
 }

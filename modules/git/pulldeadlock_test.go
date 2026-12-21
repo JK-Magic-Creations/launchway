@@ -20,6 +20,37 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
 
+// bothRefs is a push of the two refs, each from one commit to another.
+func bothRefs(from, to int) map[string][2]string {
+	return map[string][2]string{
+		"refs/heads/r1": {fmt.Sprintf("%040x", from), fmt.Sprintf("%040x", to)},
+		"refs/heads/r2": {fmt.Sprintf("%040x", from), fmt.Sprintf("%040x", to)},
+	}
+}
+
+// spinWhileQueued gives the other goroutines time to run and queue on the locks they wait for.
+func spinWhileQueued() {
+	for range 300000 {
+		runtime.Gosched()
+	}
+}
+
+// crossPulls makes the pull requests of the first ref (in name order) the ones with the larger ids, and those of the second the smaller.
+func (w *mirrorWorld) crossPulls(t *testing.T, ids []uuid.UUID, each int32) {
+	t.Helper()
+	w.do(t, func(ctx context.Context, u *work.Unit) error {
+		for i := range each {
+			if err := w.insertPull(ctx, u, ids[each+i], i+1, "r1", "ta"+strconv.Itoa(int(i))); err != nil {
+				return err
+			}
+			if err := w.insertPull(ctx, u, ids[i], each+i+1, "r2", "tb"+strconv.Itoa(int(i))); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // A push that moves two refs advances the pull requests of the first and then those of the second, while the write of a read settles the
 // pull requests it read in the order of their ids. With the ids in the opposite order to the refs the two would wait for each other in a
 // circle if only the push took the pull lock of the repository: every writer of several pull requests takes it first, so one waits for the
@@ -33,36 +64,14 @@ func TestAPushOfTwoRefsAndTheWriteOfASettleOverPullRequestsInTheOppositeOrderDoN
 		ids[i] = uuid.New()
 	}
 	slices.SortFunc(ids, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
-	// The pull requests of the first ref (in name order) have the larger ids, those of the second the smaller.
-	w.do(t, func(ctx context.Context, u *work.Unit) error {
-		for i := range each {
-			if err := w.insertPull(ctx, u, ids[each+i], int32(i+1), "r1", "ta"+strconv.Itoa(i)); err != nil {
-				return err
-			}
-			if err := w.insertPull(ctx, u, ids[i], int32(each+i+1), "r2", "tb"+strconv.Itoa(i)); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	w.crossPulls(t, ids, each)
 	racer, _ := w.beside(t)
-	both := func(from, to int) map[string][2]string {
-		return map[string][2]string{
-			"refs/heads/r1": {fmt.Sprintf("%040x", from), fmt.Sprintf("%040x", to)},
-			"refs/heads/r2": {fmt.Sprintf("%040x", from), fmt.Sprintf("%040x", to)},
-		}
-	}
 	push := func(units worktest.Units, from, to int) error {
 		ctx, cancel := context.WithTimeout(actortest.User(context.Background(), uuid.New(), uuid.New()), recordBudget)
 		defer cancel()
 		return units.Do(ctx, w.scope, false, func(ctx context.Context, u *work.Unit) error {
-			return w.h.RecordTransport(ctx, u, w.repo.ID, both(from, to))
+			return w.h.RecordTransport(ctx, u, w.repo.ID, bothRefs(from, to))
 		})
-	}
-	spin := func() {
-		for range 300000 {
-			runtime.Gosched()
-		}
 	}
 	// The pull requests start at head 1 and the first push is from there.
 	for round := range 12 {
@@ -97,9 +106,9 @@ func TestAPushOfTwoRefsAndTheWriteOfASettleOverPullRequestsInTheOppositeOrderDoN
 		}()
 		<-held
 		go func() { errs <- w.tryIn(context.Background(), write) }()
-		spin()
+		spinWhileQueued()
 		go func() { errs <- push(racer, to, to+1) }()
-		spin()
+		spinWhileQueued()
 		close(release)
 		for range 3 {
 			if err = <-errs; err != nil {

@@ -96,10 +96,9 @@ func (s heldSealer) OpenIn(ctx context.Context, u *work.Unit, table, column stri
 // record a push beside the API's own requests.
 type heldServer struct {
 	pullServer
-	q     *fakeQueue
-	git   *holds
-	keys  *holds
-	moved atomic.Int32
+	q    *fakeQueue
+	git  *holds
+	keys *holds
 }
 
 func newHeldServer(t *testing.T) *heldServer {

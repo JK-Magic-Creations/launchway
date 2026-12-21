@@ -530,15 +530,10 @@ func TestARunThatRunsOutOfTimeLeavesTheRestPendingAndChargesNoAttempt(t *testing
 	}
 }
 
-// A revision whose own read is too large, or longer than a read may take, is charged an attempt each time, and at the cap it is given up on:
-// it is no longer pending, says unread and why, is not taken again, and a reopening or the next push to the pull request gives it a fresh
-// attempt.
-func TestARevisionWhoseOwnReadIsTooLargeIsGivenUpOnAtTheCapAndTriedAgainByAPush(t *testing.T) {
-	w := newMirrorWorld(t)
-	fb := &cmpBrowser{err: gitview.ErrTooLarge}
-	w.h.SetBrowserForTest(fb)
-	id := w.pull(t, 1, "topic", "main", "open")
-	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
+// readUntilGivenUp settles a revision whose reads are too large eight times, checks each costs an attempt, and that the eighth gives it up, with
+// an entry for each and no read job taken for it afterwards.
+func (w *mirrorWorld) readUntilGivenUp(t *testing.T, id uuid.UUID) {
+	t.Helper()
 	for i := range 8 {
 		w.settle(t)
 		if got := w.revisions(t, id)[1].SettleAttempts; got != int32(i+1) {
@@ -555,11 +550,23 @@ func TestARevisionWhoseOwnReadIsTooLargeIsGivenUpOnAtTheCapAndTriedAgainByAPush(
 	if w.entriesOf(git.KindPullUnread) != 8 || !strings.Contains(lastFacts(w, git.KindPullUnread), `"given_up":true`) {
 		t.Errorf("%d entries of a read that failed, the last: %s", w.entriesOf(git.KindPullUnread), lastFacts(w, git.KindPullUnread))
 	}
+}
+
+// A revision whose own read is too large, or longer than a read may take, is charged an attempt each time, and at the cap it is given up on:
+// it is no longer pending, says unread and why, is not taken again, and a reopening or the next push to the pull request gives it a fresh
+// attempt.
+func TestARevisionWhoseOwnReadIsTooLargeIsGivenUpOnAtTheCapAndTriedAgainByAPush(t *testing.T) {
+	w := newMirrorWorld(t)
+	fb := &cmpBrowser{err: gitview.ErrTooLarge}
+	w.h.SetBrowserForTest(fb)
+	id := w.pull(t, 1, "topic", "main", "open")
+	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
+	w.readUntilGivenUp(t, id)
 	// The next push to the pull request gives the revision a fresh attempt.
 	fb.err = nil
 	fb.got = gitview.Compare{MergeBase: hex("9")}
 	w.moved(t, "refs/heads/topic", hex("3"), hex("4"))
-	if rev = w.revisions(t, id)[1]; !rev.IsPending || rev.IsUnread || rev.SettleAttempts != 0 || rev.UnreadReason != "" {
+	if rev := w.revisions(t, id)[1]; !rev.IsPending || rev.IsUnread || rev.SettleAttempts != 0 || rev.UnreadReason != "" {
 		t.Fatalf("after a push: %+v", rev)
 	}
 	w.settle(t)
@@ -669,6 +676,35 @@ func TestPurgingARepositoryErasesItsPullRequestsABatchAtATimeInSeveralUnits(t *t
 			"number": int64(1), "source_branch": "topic", "target_branch": "main", "head": sha, "base": sha, "draft": false, "by_agent": false,
 		}})
 	})
+	trashed, steps := w.purgeInSteps(t)
+	if steps < 4 {
+		t.Errorf("the purge took %d units, want more than two batches across units", steps)
+	}
+	var facts string
+	for _, e := range w.rec.Entries() {
+		if e.Kind == git.KindPurged {
+			facts = string(e.Facts)
+		}
+	}
+	if !strings.Contains(facts, `"pulls":7`) || w.entriesOf(git.KindPurging) != steps-1 {
+		t.Errorf("the entry of the purge: %s, %d of its steps", facts, w.entriesOf(git.KindPurging))
+	}
+	left, kept := w.pullsOf(t, trashed.ID, many), w.pullsOf(t, other.ID, 1)
+	if left != 0 || kept != 1 {
+		t.Errorf("%d pull requests of the purged repository are left, %d of the other's kept", left, kept)
+	}
+	if err := w.try(t, func(ctx context.Context, u *work.Unit) error {
+		return w.h.PurgeStep(ctx, u, w.jobs.rawPayloads(git.KindRepositoryPurge)[0])
+	}); err != nil {
+		t.Errorf("a step of a purge that is over: %v", err)
+	}
+}
+
+// purgeInSteps trashes the repository of the world and purges it, then runs the steps of the purge one unit after another until the repository
+// is gone. It answers the repository as it was trashed and how many units the purge took, checking on the way that the first unit did not finish
+// it and that a repository being purged cannot be restored.
+func (w *mirrorWorld) purgeInSteps(t *testing.T) (git.Repository, int) {
+	t.Helper()
 	trashed := w.repo
 	w.do(t, func(ctx context.Context, u *work.Unit) (err error) {
 		trashed, err = w.h.Trash(ctx, u, trashed.ID, trashed.Version)
@@ -682,7 +718,6 @@ func TestPurgingARepositoryErasesItsPullRequestsABatchAtATimeInSeveralUnits(t *t
 	if done {
 		t.Fatal("a purge of fourteen rows in batches of three was done in its first unit")
 	}
-	// It is out of the trash and cannot be restored half erased.
 	if err := w.try(t, func(ctx context.Context, u *work.Unit) error {
 		_, err := w.h.Restore(ctx, u, trashed.ID, trashed.Version+1, "")
 		return err
@@ -704,39 +739,22 @@ func TestPurgingARepositoryErasesItsPullRequestsABatchAtATimeInSeveralUnits(t *t
 		})
 		steps++
 	}
-	if steps < 4 {
-		t.Errorf("the purge took %d units, want more than two batches across units", steps)
-	}
-	var facts string
-	for _, e := range w.rec.Entries() {
-		if e.Kind == git.KindPurged {
-			facts = string(e.Facts)
-		}
-	}
-	if !strings.Contains(facts, `"pulls":7`) || w.entriesOf(git.KindPurging) != steps-1 {
-		t.Errorf("the entry of the purge: %s, %d of its steps", facts, w.entriesOf(git.KindPurging))
-	}
-	var left, kept int
+	return trashed, steps
+}
+
+// pullsOf counts the pull requests numbered 1 to n a repository still has.
+func (w *mirrorWorld) pullsOf(t *testing.T, repo uuid.UUID, n int32) int {
+	t.Helper()
+	found := 0
 	w.do(t, func(ctx context.Context, u *work.Unit) error {
-		q := gitdb.New(u.Tx())
-		for n := int32(1); n <= many; n++ {
-			if _, err := q.GetPullRequest(ctx, gitdb.GetPullRequestParams{OrgID: u.Organization(), RepositoryID: trashed.ID, Number: n}); err == nil {
-				left++
+		for number := int32(1); number <= n; number++ {
+			if _, err := gitdb.New(u.Tx()).GetPullRequest(ctx, gitdb.GetPullRequestParams{OrgID: u.Organization(), RepositoryID: repo, Number: number}); err == nil {
+				found++
 			}
-		}
-		if _, err := q.GetPullRequest(ctx, gitdb.GetPullRequestParams{OrgID: u.Organization(), RepositoryID: other.ID, Number: 1}); err == nil {
-			kept++
 		}
 		return nil
 	})
-	if left != 0 || kept != 1 {
-		t.Errorf("%d pull requests of the purged repository are left, %d of the other's kept", left, kept)
-	}
-	if err := w.try(t, func(ctx context.Context, u *work.Unit) error {
-		return w.h.PurgeStep(ctx, u, w.jobs.rawPayloads(git.KindRepositoryPurge)[0])
-	}); err != nil {
-		t.Errorf("a step of a purge that is over: %v", err)
-	}
+	return found
 }
 
 // A repository that is not on the server (it is being purged, or the storage lags the records) says nothing of the commits of a revision: it

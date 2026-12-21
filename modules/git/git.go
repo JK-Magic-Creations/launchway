@@ -168,6 +168,16 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	return m.start(kit, false, nil)
 }
 
+// pullJobs binds the jobs of pull requests and of the purge of a repository.
+func (h *Hosting) pullJobs(kit *module.Kit) error {
+	return errors.Join(
+		kit.Job(KindPullSettle, h.settlePulls, jobs.KindOptions{}),
+		kit.JobLong(KindPullRead, h.readPulls, jobs.KindOptions{Timeout: settleReadTime}),
+		kit.JobLong(KindPullRetip, h.retipPull, jobs.KindOptions{Timeout: settleReadTime}),
+		kit.Job(KindRepositoryPurge, h.purgeJob, jobs.KindOptions{}),
+	)
+}
+
 // start is Start; recordsOnly lets a repository of the platform's Git server be made with no disk, which only the tests of the
 // module's records ask for (export_test.go): the server never does.
 func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) error {
@@ -201,10 +211,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 	}
 	r := kit.API()
 	return errors.Join(
-		kit.Job(KindPullSettle, h.settlePulls, jobs.KindOptions{}),
-		kit.JobLong(KindPullRead, h.readPulls, jobs.KindOptions{Timeout: settleReadTime}),
-		kit.Job(KindRepositoryPurge, h.purgeJob, jobs.KindOptions{}),
-		kit.JobLong(KindPullRetip, h.retipPull, jobs.KindOptions{Timeout: settleReadTime}),
+		h.pullJobs(kit),
 		kit.Job(KindMirrorRetry, h.retryMirror, jobs.KindOptions{}),
 		kit.Job(KindMirrorLost, h.lostMirror, jobs.KindOptions{}),
 		kit.Job(KindMirrorResync, h.resyncMirror, jobs.KindOptions{}),
