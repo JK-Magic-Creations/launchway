@@ -1,12 +1,10 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { rememberOrganization } from "../../access/memberSession.ts";
 import { memberSession } from "../../access/memberSession.ts";
 import { fakeServer, problem, type Reply } from "../../api/testing.server.ts";
 import { App } from "../../app/App.tsx";
 import { fakeAuthenticator } from "../../webauthn/testing.passkeys.ts";
 import { asMember, memberMe, memberStepUp } from "../testing.member.ts";
-import { DeployKeys } from "./DeployKeys.tsx";
 import { SshKeys } from "./SshKeys.tsx";
 
 afterEach(cleanup);
@@ -37,7 +35,6 @@ async function open(path: string, routes: Readonly<Record<string, Reply | readon
   fakeAuthenticator();
   const sent = fakeServer({ ...asMember, ...memberStepUp, ...routes });
   await memberSession.read();
-  rememberOrganization("acme");
   render(<App />);
   return sent;
 }
@@ -185,10 +182,6 @@ describe("deploy keys", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Remove key d1" }));
     fireEvent.click(screen.getByRole("button", { name: "Remove key d1" }));
     expect(await screen.findByText("key d1 was removed.")).toBeTruthy();
-    cleanup();
-    rememberOrganization(null);
-    render(<DeployKeys />);
-    expect(screen.getByRole("heading", { name: "Name your Organization first" })).toBeTruthy();
   });
 
   it("finds a repository by the start of its name, keeps what was picked, and hides the form from a viewer", async () => {
@@ -210,7 +203,6 @@ describe("deploy keys", () => {
       ...routes([]),
     });
     await memberSession.read();
-    rememberOrganization("acme");
     window.history.replaceState(null, "", "/deploy-keys");
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Only an Owner adds deploy keys" })).toBeTruthy();
@@ -224,7 +216,6 @@ describe("deploy keys", () => {
       ...routes([key("d1", { repositories: [repoId], trashed_repositories: [] })]),
     });
     await memberSession.read();
-    rememberOrganization("acme");
     window.history.replaceState(null, "", "/deploy-keys");
     render(<App />);
     expect(await screen.findByText("SHA256:d1")).toBeTruthy();

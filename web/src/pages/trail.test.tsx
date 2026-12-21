@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { memberSession, rememberOrganization } from "../access/memberSession.ts";
+import { memberSession } from "../access/memberSession.ts";
 import { fakeServer, problem, type Reply } from "../api/testing.server.ts";
 import { App } from "../app/App.tsx";
 import { navigate } from "../kit/Link.tsx";
@@ -265,28 +265,23 @@ describe("the audit trail of an Organization", () => {
     expect(screen.getByRole("button", { name: "Search" })).toBeTruthy();
   });
 
-  it("says a slug not confirmed may be the wrong one, and opens the trail of the one named", async () => {
-    asPerson("/o/beta/trail", { "GET /v1/organizations/beta/audit-trail?limit=50": problem(404, "not_found") });
-    await screen.findByRole("heading", { level: 2, name: "The trail of this Organization is not open to you" });
-    fireEvent.click(screen.getByRole("link", { name: "Name your Organization" }));
-    expect(window.location.search).toBe("?open=trail");
-    fireEvent.change(await screen.findByRole("textbox", { name: "Organization" }), { target: { value: "acme" } });
-    fireEvent.click(screen.getByRole("button", { name: "Open" }));
-    await waitFor(() => expect(window.location.pathname).toBe("/o/acme/trail"));
+  it("says an address of another Organization is not the person's, and asks nothing of it", async () => {
+    const sent = asPerson("/o/beta/trail", {});
+    await screen.findByRole("heading", { level: 2, name: "This is not your Organization" });
+    expect(screen.getByRole("link", { name: "Open its audit trail" }).getAttribute("href")).toBe("/o/acme/trail");
+    expect(sent.some((s) => s.route.includes("/organizations/beta"))).toBe(false);
   });
 
   it("tells a Viewer that the role does not read the trail", async () => {
     const viewer = { ...memberMe, role: "viewer" };
     fakeServer({ "GET /v1/access/member/me": { status: 200, body: viewer } });
     await memberSession.read();
-    rememberOrganization("acme");
     asPerson(
       "/o/acme/trail",
       { [`${trail}?limit=50`]: problem(404, "not_found"), [kindsRoute]: problem(404, "not_found") },
       viewer,
     );
     expect(await screen.findByRole("heading", { level: 2, name: "Your role does not read the trail" })).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Name your Organization" })).toBeNull();
     const kind = screen.getByRole("combobox", { name: "Kind" }) as HTMLSelectElement;
     expect(kind.disabled).toBe(true);
     expect(document.getElementById(kind.getAttribute("aria-describedby") ?? "")?.textContent).toContain(
@@ -294,19 +289,16 @@ describe("the audit trail of an Organization", () => {
     );
   });
 
-  it("names the trail in the frame by the slug it learned, and asks for it when it has not", async () => {
-    rememberOrganization(null);
-    asPerson("/o/beta/members", { "GET /v1/organizations/beta/members?limit=50": problem(404, "not_found") });
-    await screen.findByRole("heading", { level: 2, name: "No Organization with this slug is open to you" });
-    const nav = screen.getByRole("navigation", { name: "Main" });
-    fireEvent.click(within(nav).getByRole("link", { name: "Settings" }));
+  it("names the trail in Settings by the session's slug", async () => {
+    asPerson("/settings", {});
     const link = await screen.findByRole("link", { name: /^Audit trail/ });
-    expect(link.getAttribute("href")).toBe("/organization?open=trail");
+    expect(link.getAttribute("href")).toBe("/o/acme/trail");
   });
 
-  it("says no Organization has a slug that cannot be one", async () => {
-    const sent = asPerson("/o/Not_A_Slug/trail", {});
-    expect(await screen.findByText("No Organization has this slug")).toBeTruthy();
+  it("says an address with no slug in it is not the person's, and prints none of it", async () => {
+    const sent = asPerson("/o/Call%20555-0100%20now/trail", {});
+    expect(await screen.findByText("This is not your Organization")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("555-0100");
     expect(trailCalls(sent)).toEqual([]);
   });
 });
@@ -531,12 +523,10 @@ describe("a kind the catalog does not list", () => {
 });
 
 describe("a Viewer who opens the trail's address", () => {
-  it("is told the role does not read it, with no detour to name the Organization", async () => {
+  it("is told the role does not read it", async () => {
     const viewer = { ...memberMe, role: "viewer" };
-    rememberOrganization(null);
     asPerson("/o/acme/trail", { [`${trail}?limit=50`]: problem(404, "not_found") }, viewer);
     expect(await screen.findByRole("heading", { level: 2, name: "Your role does not read the trail" })).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Name your Organization" })).toBeNull();
   });
 });
 

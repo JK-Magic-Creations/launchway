@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { acceptInvitation } from "../access/ceremony.ts";
 import { Failure } from "../access/Failure.tsx";
-import { memberSession, rememberOrganization } from "../access/memberSession.ts";
+import { memberSession } from "../access/memberSession.ts";
 import { CeremonyProgress } from "../access/progress.tsx";
 import { useCeremony } from "../access/useCeremony.ts";
 import { Button } from "../kit/Button.tsx";
@@ -46,7 +46,6 @@ export function Join() {
       setNotKept(false);
       await acceptInvitation(text, step, signal);
       held.current = null;
-      rememberOrganization(null);
       const s = await memberSession.read(signal);
       if (s.state === "signed-in") {
         navigate("/account", true);

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { memberSession, rememberOrganization, useOrganizationSlug } from "../access/memberSession.ts";
+import { memberSession } from "../access/memberSession.ts";
 import { csrf } from "../access/operatorCall.ts";
 import { operatorSession } from "../access/session.ts";
 import type { SessionStore } from "../access/sessionStore.ts";
@@ -55,9 +55,6 @@ function SignOut({ who, label }: { readonly who: readonly Who[]; readonly label:
         setBusy(false);
         return;
       }
-      if (one === "member") {
-        rememberOrganization(null);
-      }
     }
     navigate(after[who[0] ?? "operator"]);
     for (const one of who) {
@@ -97,7 +94,6 @@ function SignOut({ who, label }: { readonly who: readonly Who[]; readonly label:
 export function SessionMenu({ path }: { readonly path: string }) {
   const operator = operatorSession.useSession();
   const member = memberSession.useSession();
-  const slug = useOrganizationSlug();
   const asOperator = operator.state === "signed-in";
   const asMember = member.state === "signed-in";
 
@@ -122,13 +118,13 @@ export function SessionMenu({ path }: { readonly path: string }) {
           <p className="side-who">
             <Icon name="building" />
             <span>
-              {roleWords[member.me.role]} of {slug === null ? "an Organization" : slug}
+              {roleWords[member.me.role]} of {member.me.organization.slug}
             </span>
           </p>
-          <SignOut who={["member"]} label={asOperator ? `Sign out of ${slug ?? "the Organization"}` : "Sign out"} />
+          <SignOut who={["member"]} label={asOperator ? `Sign out of ${member.me.organization.slug}` : "Sign out"} />
         </div>
       ) : null}
-      {asOperator ? null : (
+      {asOperator || asMember ? null : (
         <Link to="/sign-in" current={path === "/sign-in"}>
           <Icon name="user" />
           <span>Sign in</span>

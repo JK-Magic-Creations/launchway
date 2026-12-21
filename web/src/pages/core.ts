@@ -23,7 +23,6 @@ import { CreateOrganization } from "./operator/NewOrganization.tsx";
 import { Organizations } from "./operator/Organizations.tsx";
 import { Account as MemberAccount } from "./organization/Account.tsx";
 import { Members } from "./organization/Members.tsx";
-import { Open } from "./organization/Open.tsx";
 import { Recover } from "./Recover.tsx";
 import { Settings } from "./Settings.tsx";
 import { Setup } from "./Setup.tsx";
@@ -127,7 +126,6 @@ export const pages = definePages([
       order: 40,
     },
   },
-  { path: "/organization", title: "Open your Organization", component: Open, access: "member" },
   {
     path: "/o/:slug/members",
     title: "Members",

@@ -104,7 +104,6 @@ export function targets(organization: string): readonly Target[] {
     same("/installation"),
     same("/api-explorer"),
     { path: "/api-explorer/:operation", address: "/api-explorer/getReadiness" },
-    same("/organization"),
     { path: "/o/:slug/members", address: "/o/acme/members" },
     { path: "/o/:slug/trail", address: "/o/acme/trail" },
     same("/operator/organizations"),

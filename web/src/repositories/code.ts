@@ -1,7 +1,7 @@
 import { memberCall } from "../access/operatorCall.ts";
+import type { Schemas } from "../api/contract.gen.ts";
 import type { BranchCore } from "./model.ts";
 import type { CodeSource } from "./source.ts";
-import type { Schemas } from "../api/contract.gen.ts";
 
 /** serverCode reads one repository of an Organization through the server's own operations. */
 export function serverCode(organization: string, repository: string): CodeSource {

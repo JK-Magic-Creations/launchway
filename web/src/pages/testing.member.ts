@@ -4,7 +4,7 @@ import { creation, passkeys, requestOptions, sessions } from "./testing.operator
 
 export const memberMe = {
   member: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64",
-  organization: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+  organization: { id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", slug: "acme" },
   role: "owner",
   session: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61",
   authenticated_at: "2026-01-02T03:04:05Z",

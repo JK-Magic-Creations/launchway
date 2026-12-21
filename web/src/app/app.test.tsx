@@ -127,7 +127,6 @@ describe("the registry", () => {
       "/operator/organizations/:id",
       "/operator/trail",
       "/operator/account",
-      "/organization",
       "/o/:slug/members",
       "/o/:slug/trail",
       "/stations",

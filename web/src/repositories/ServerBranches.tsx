@@ -1,11 +1,10 @@
 import { useState } from "react";
 import type { Schemas } from "../api/contract.gen.ts";
-import { Failed } from "./Failed.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
 import { FilterTabs } from "../kit/FilterTabs.tsx";
-import { Focal, Toolbar } from "../kit/layout.tsx";
 import { Link } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
+import { Focal, Toolbar } from "../kit/layout.tsx";
 import { Pill } from "../kit/Pill.tsx";
 import { SearchField } from "../kit/SearchField.tsx";
 import { ShowMore } from "../kit/ShowMore.tsx";
@@ -13,8 +12,9 @@ import { type Column, Table } from "../kit/Table.tsx";
 import { Time } from "../kit/Time.tsx";
 import { viewAddress } from "./addresses.ts";
 import { branchOf, hasHidden } from "./code.ts";
-import { HiddenNote, Name } from "./Name.tsx";
+import { Failed } from "./Failed.tsx";
 import type { BranchCore } from "./model.ts";
+import { HiddenNote, Name } from "./Name.tsx";
 import type { CodeSource } from "./source.ts";
 import { useDebounced, useRefs } from "./useRefs.ts";
 
