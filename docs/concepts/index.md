@@ -16,7 +16,7 @@ Each part of the platform has one Concepts page: what the part is for, its model
 The Status column says **Built** (on the main branch and covered by the checks), **Building** (partly built or being written) or **Planned** (specified, not built). The same word is shown at the top of each page.
 
 <!-- status:counts -->
-Of 32 parts of the platform, 17 are built, 10 are being built and 5 are planned. Updated 2026-12-19.
+Of 33 parts of the platform, 17 are built, 12 are being built and 4 are planned. Updated 2026-12-20.
 <!-- /status:counts -->
 
 <!-- status:areas -->
@@ -31,7 +31,7 @@ Of 32 parts of the platform, 17 are built, 10 are being built and 5 are planned.
 | [Encryption at rest](encryption-at-rest.md) | Built | Stored secrets and customer content are sealed under a key of each Organization. |
 | [Data classification](data-classification.md) | Built | Every table and column declares what it holds, and the build refuses a protected value in the clear. |
 | [API](api.md) | Built | One contract describes every operation, and every Organization route runs in one bound transaction. |
-| [Web application](web-app.md) | Built | The frame, the generated client and the pages that show the server's state and contract. |
+| [Web application](web-app.md) | Built | The frame, the generated client, a home page for each signed-in person, the lists of repositories and pipelines, the pages for SSH and deploy keys, in-product lessons, and the pages that show the server's state and contract; the pages of one repository, pipeline, run or Project show sample data in development builds only. |
 | [Entry ledger](ledger.md) | Built | One entry for each change, written with it and insert only. |
 | [Audit trail](audit-trail.md) | Built | An Organization reads its own entries, and the operator the installation's, and every read is itself recorded. |
 | [Trail pages](trail-pages.md) | Built | The browser pages that search a trail by one filter and a window, newest first, and say why a search was not answered. |
@@ -46,15 +46,17 @@ Of 32 parts of the platform, 17 are built, 10 are being built and 5 are planned.
 
 | Area | Status | In one sentence |
 |---|---|---|
-| [Stations](next/stations.md) | Building | The program on the customer's side, which connects outbound only. |
-| [Storage placement](next/storage-placement.md) | Building | One interface for stored bytes, with a placement chosen per Organization. |
-| [Records](next/records.md) | Building | One record store seen as a dependency graph, an inventory and a change ledger. |
-| [Identity and access](next/identity-and-access.md) | Building | People, Stations and automated agents under one permission system. |
-| [Pipelines](next/pipelines.md) | Building | Pipelines are records of a Project; a person can start a Flight by hand and read it; running steps end to end, Clearances and Launches are not yet built. |
-| [Git hosting](next/git-hosting.md) | Building | Built-in repositories with clone and fetch over HTTPS; push, pull requests, SSH and outside-host connections are not yet built. |
-| [Device management](next/devices.md) | Building | Phones, tablets, laptops and desktops enrolled as assets, configured by profiles, checked for compliance, with setup profiles that teach. |
-| [Vault and secrets](next/vault.md) | Building | A Station resolves a secret reference at the moment of use and hides the value, in several encodings, from everything it writes; entries, bindings and connectors are planned. |
-| [Install and operations](next/operations.md) | Building | A Helm chart installs the server, the Git role and a Station; backups proven by a restore drill, upgrades and support bundles are planned. |
+| [Inventory](next/inventory.md) | Building | Products that group Projects, the facts each Project carries, identifiers and custom fields an Organization defines, and one searchable list of Projects; health, components and security results are not in it yet. |
+| [Stations](next/stations.md) | Building | The program on the customer's side, which connects outbound only: it joins with a code, claims work, runs a Flight's steps in a container or a Kubernetes pod, pushes mirrors, and ships as an image with a Helm chart; a page to connect and watch Stations is not built. |
+| [Storage placement](next/storage-placement.md) | Building | The bytes of each Organization are stored through one interface; choosing where each kind of content is held, per Organization, is not built. |
+| [Records](next/records.md) | Building | A change ledger written with every change, and the software graph's write path; reading what depends on what, and the inventory of what runs, are not built. |
+| [Identity and access](next/identity-and-access.md) | Building | People with passkeys, SSH keys and deploy keys, API tokens, service accounts and Stations are principals under one permission check; sign-in through an outside identity provider and groups are planned. |
+| [Pipelines](next/pipelines.md) | Building | A pipeline is a record of a Project; a push or a person starts a Flight, a Station plans it from the pipeline file and runs its steps, and grants decide which pipelines may use a secret; step logs, artifacts, Clearances and Launches are not built. |
+| [Git hosting](next/git-hosting.md) | Building | Built-in repositories with clone, fetch and push over HTTPS and SSH, deploy keys, push mirrors to outside hosts, and reading branches, commits and files through the API; pull requests, protected branches and tag rules are not built. |
+| [Device management](next/devices.md) | Building | Phones, tablets, laptops and desktops will be enrolled as assets, configured by profiles and checked for compliance; the device records and the role-server records are built, the rest is planned. |
+| [Vault and secrets](next/vault.md) | Building | A Station resolves a secret reference at the moment of use from its own files or Kubernetes Secrets and hides the value, in several encodings, from everything it writes; entries, bindings and connectors are planned. |
+| [Delivery](next/delivery.md) | Building | Tiers, environments in promotion order with their protection, windows and freezes, and the check of whether a launch may go are built; Launches, Clearances, promotion and rollback are not. |
+| [Install and operations](next/operations.md) | Building | A Helm chart installs the server, the Git role and a Station that runs steps on the Kubernetes executor, from images built in the repository, and checks the server's public Git address; backups proven by a restore drill, upgrades and support bundles are planned. |
 | [Command line, MCP server and skills](next/interfaces.md) | Building | One command for each operation of the contract, a tools endpoint for agents, and a safety mark that keeps decisions with people; skills and streams are planned. |
 
 ### Planned
@@ -63,8 +65,7 @@ Of 32 parts of the platform, 17 are built, 10 are being built and 5 are planned.
 |---|---|---|
 | [Shared library and extensions](next/library.md) | Planned | Steps and templates published by Git tag and pinned exactly; three ways to extend the platform. |
 | [Machines and images](next/machines.md) | Planned | Delivery to virtual machines and servers in fleets, and images of every kind built once and rolled out by digest. |
-| [Registry and packages](next/registry.md) | Planned | The platform will serve its own container registry, Helm charts and packages, and take in outside images only after a scan and an approval. |
-| [Delivery](next/delivery.md) | Planned | A Flight will end in a recorded Launch of an environment, verified, with Clearances, and undone by the same record when it fails. |
+| [Registry and packages](next/registry.md) | Planned | The platform will serve its own container registry, Helm charts and packages, and take in outside images only after a scan and an approval; the registry's design and invariants are written and nothing of it is built. |
 | [Work tracking and dashboards](next/work-tracking.md) | Planned | Work items, boards and milestones will be records linked to commits, Flights and Launches, shown on cards of the home page. |
 <!-- /status:areas -->
 

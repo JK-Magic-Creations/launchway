@@ -10,7 +10,7 @@ question: "How will an installation be installed, backed up, upgraded and watche
 **In short.** A small installation will run every role in one process with nothing to configure, and a large one will place roles on their own servers. A chart installs it, backups will cover the database and the blob store together and be proven by a restore drill, and upgrades will run from the previous version without downtime.
 
 ::: warning Building
-The Helm chart is built: it installs the server, the Git role, a Station and the migrations, with network policies, and takes no secret as a value ([Install on Kubernetes](../../guide/install-on-kubernetes.md)). Backup and restore, metrics, upgrades from the previous version, support bundles and offline bundles are planned.
+The Helm chart is built: it installs the server, the Git role, a Station that runs steps on the Kubernetes executor and the migrations, with network policies, and takes no secret as a value; the Station has an image built in the repository, and the server refuses to start on a public Git address that is not a lower-case https address ([Install on Kubernetes](../../guide/install-on-kubernetes.md)). Backup and restore, metrics, upgrades from the previous version, support bundles and offline bundles are planned.
 :::
 
 **Up:** [Product model](../product-model.md)  
