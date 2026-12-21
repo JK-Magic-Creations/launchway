@@ -152,7 +152,7 @@ func facts(row vaultdb.VaultEntry, changed string) map[string]any {
 }
 
 // Get reads the entry with the name.
-func (r *Records) Get(ctx context.Context, u *work.Unit, name string) (Entry, error) {
+func (*Records) Get(ctx context.Context, u *work.Unit, name string) (Entry, error) {
 	row, err := vaultdb.New(u.Tx()).GetEntryByName(ctx, vaultdb.GetEntryByNameParams{OrgID: u.Organization(), Name: name})
 	if tenancy.IsNoRows(err) {
 		return Entry{}, ErrNotFound
@@ -164,7 +164,7 @@ func (r *Records) Get(ctx context.Context, u *work.Unit, name string) (Entry, er
 }
 
 // List reads a page of the entries in the order of their ids, after the id after.
-func (r *Records) List(ctx context.Context, u *work.Unit, after uuid.UUID, size int32) ([]Entry, error) {
+func (*Records) List(ctx context.Context, u *work.Unit, after uuid.UUID, size int32) ([]Entry, error) {
 	rows, err := vaultdb.New(u.Tx()).ListEntries(ctx, vaultdb.ListEntriesParams{OrgID: u.Organization(), After: after, PageSize: size})
 	if err != nil {
 		return nil, err
@@ -177,7 +177,7 @@ func (r *Records) List(ctx context.Context, u *work.Unit, after uuid.UUID, size 
 }
 
 // Change changes the entry with the name and records which fields changed. A change that changes nothing writes nothing.
-func (r *Records) Change(ctx context.Context, u *work.Unit, name string, c Change) (Entry, error) {
+func (*Records) Change(ctx context.Context, u *work.Unit, name string, c Change) (Entry, error) {
 	q := vaultdb.New(u.Tx())
 	cur, err := q.GetEntryByName(ctx, vaultdb.GetEntryByNameParams{OrgID: u.Organization(), Name: name})
 	if tenancy.IsNoRows(err) {
@@ -226,7 +226,7 @@ func (r *Records) Change(ctx context.Context, u *work.Unit, name string, c Chang
 }
 
 // Remove takes the entry with the name away and records it.
-func (r *Records) Remove(ctx context.Context, u *work.Unit, name string) error {
+func (*Records) Remove(ctx context.Context, u *work.Unit, name string) error {
 	q := vaultdb.New(u.Tx())
 	cur, err := q.GetEntryByName(ctx, vaultdb.GetEntryByNameParams{OrgID: u.Organization(), Name: name})
 	if tenancy.IsNoRows(err) {

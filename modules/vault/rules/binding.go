@@ -25,13 +25,13 @@ type Why string
 const (
 	// Allowed is the empty answer: the binding allows the request.
 	Allowed Why = ""
-	// WhyProject: the Project is not one the binding names.
+	// WhyProject means the Project is not one the binding names.
 	WhyProject Why = "project"
-	// WhyRef: the ref is not one the binding names, or is a commit, or is not known.
+	// WhyRef means the ref is not one the binding names, or is a commit, or is not known.
 	WhyRef Why = "ref"
-	// WhyEvent: the event is not one the binding names, or is not known.
+	// WhyEvent means the event is not one the binding names, or is not known.
 	WhyEvent Why = "event"
-	// WhyHost: the address is not one the binding lists, or the entry is a credential and none was given.
+	// WhyHost means the address is not one the binding lists, or the entry is a credential and none was given.
 	WhyHost Why = "host"
 )
 
@@ -71,21 +71,7 @@ func (b Binding) Validate(use Use) error {
 	if !use.Valid() {
 		return ErrInvalidUse
 	}
-	for _, l := range [][]string{b.Projects, b.Refs, b.Events, b.Hosts} {
-		if len(l) > MaxListLen || slices.ContainsFunc(l, func(s string) bool { return s == "" || len(s) > MaxPatternLen }) {
-			return ErrBinding
-		}
-	}
-	if len(b.Projects) == 0 || len(b.Refs) == 0 || len(b.Events) == 0 {
-		return ErrBinding
-	}
-	if slices.ContainsFunc(b.Projects, func(p string) bool { return p != Any && !validProjectID(p) }) {
-		return ErrBinding
-	}
-	if slices.ContainsFunc(b.Refs, func(r string) bool { return !validRefPattern(r) }) {
-		return ErrBinding
-	}
-	if slices.ContainsFunc(b.Events, func(e string) bool { return e != Any && !eventPattern.MatchString(e) }) {
+	if !b.listsAreBounded() || !b.valuesParse() {
 		return ErrBinding
 	}
 	if use.Sent() != (len(b.Hosts) > 0) {
@@ -97,6 +83,23 @@ func (b Binding) Validate(use Use) error {
 		}
 	}
 	return nil
+}
+
+// listsAreBounded says whether every list is short, holds no empty or long entry, and the lists of Projects, refs and events are not empty.
+func (b Binding) listsAreBounded() bool {
+	for _, l := range [][]string{b.Projects, b.Refs, b.Events, b.Hosts} {
+		if len(l) > MaxListLen || slices.ContainsFunc(l, func(s string) bool { return s == "" || len(s) > MaxPatternLen }) {
+			return false
+		}
+	}
+	return len(b.Projects) > 0 && len(b.Refs) > 0 && len(b.Events) > 0
+}
+
+// valuesParse says whether each Project is Any or an id, each ref pattern parses and each event is Any or a word.
+func (b Binding) valuesParse() bool {
+	return !slices.ContainsFunc(b.Projects, func(p string) bool { return p != Any && !validProjectID(p) }) &&
+		!slices.ContainsFunc(b.Refs, func(r string) bool { return !validRefPattern(r) }) &&
+		!slices.ContainsFunc(b.Events, func(e string) bool { return e != Any && !eventPattern.MatchString(e) })
 }
 
 // Allows decides whether the binding lets the request use the entry. It returns Allowed, or the first part that refused, checked in the

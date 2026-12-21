@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -47,7 +48,7 @@ func TestEntryValidate(t *testing.T) {
 	} {
 		e := ok
 		tc.edit(&e)
-		if err := e.Validate(); err != tc.want {
+		if err := e.Validate(); !errors.Is(err, tc.want) {
 			t.Errorf("%s: got %v, want %v", name, err, tc.want)
 		}
 	}
@@ -136,7 +137,7 @@ func TestBindingValidate(t *testing.T) {
 		"too many":            {Binding{Projects: make([]string, MaxListLen+1), Refs: []string{Any}, Events: []string{Any}}, UseEnv, ErrBinding},
 	}
 	for name, tc := range bad {
-		if err := tc.b.Validate(tc.use); err != tc.err {
+		if err := tc.b.Validate(tc.use); !errors.Is(err, tc.err) {
 			t.Errorf("%s: got %v, want %v", name, err, tc.err)
 		}
 	}

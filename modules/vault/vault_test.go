@@ -90,20 +90,8 @@ func TestAnEntryIsMadeReadChangedAndRemovedAndEachIsRecorded(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	err := w.do(t, true, func(ctx context.Context, u *work.Unit) error {
-		got, err := w.records.Get(ctx, u, "deploy-token")
-		if err != nil || got.ID != made.ID || got.Key != "apps/payments/deploy" || got.Use != rules.UseEnv {
-			t.Errorf("get: %+v %v", got, err)
-		}
-		list, err := w.records.List(ctx, u, uuid.Nil, 10)
-		if err != nil || len(list) != 1 {
-			t.Errorf("list: %v %v", list, err)
-		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	w.expectReadable(t, made)
+	var err error
 	key, same := "apps/payments/deploy-v2", "Deploy token"
 	if err = w.do(t, true, func(ctx context.Context, u *work.Unit) error {
 		got, cerr := w.records.Change(ctx, u, "deploy-token", Change{Key: &key, Description: &same})
@@ -119,16 +107,7 @@ func TestAnEntryIsMadeReadChangedAndRemovedAndEachIsRecorded(t *testing.T) {
 	if err = w.do(t, true, func(ctx context.Context, u *work.Unit) error { return w.records.Remove(ctx, u, "deploy-token") }); err != nil {
 		t.Fatal(err)
 	}
-	kinds := map[string]int{}
-	for _, e := range w.rec.Entries() {
-		kinds[string(e.Kind)]++
-		if strings.Contains(string(e.Facts), "planted") {
-			t.Errorf("a fact holds text it should not: %s", e.Facts)
-		}
-	}
-	if kinds[string(KindEntryCreated)] != 1 || kinds[string(KindEntryChanged)] != 1 || kinds[string(KindEntryRemoved)] != 1 {
-		t.Errorf("the entries of the ledger: %v", kinds)
-	}
+	w.expectKinds(t)
 	err = w.do(t, false, func(ctx context.Context, u *work.Unit) error {
 		_, gerr := w.records.Get(ctx, u, "deploy-token")
 		if !errors.Is(gerr, ErrNotFound) {
@@ -138,6 +117,40 @@ func TestAnEntryIsMadeReadChangedAndRemovedAndEachIsRecorded(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// expectReadable holds the entry to be read by its name and to be the only one of the list.
+func (w *world) expectReadable(t *testing.T, made Entry) {
+	t.Helper()
+	err := w.do(t, true, func(ctx context.Context, u *work.Unit) error {
+		got, err := w.records.Get(ctx, u, "deploy-token")
+		if err != nil || got.ID != made.ID || got.Key != "apps/payments/deploy" || got.Use != rules.UseEnv {
+			t.Errorf("get: %+v %v", got, err)
+		}
+		list, err := w.records.List(ctx, u, uuid.Nil, 10)
+		if err != nil || len(list) != 1 {
+			t.Errorf("list: %v %v", list, err)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// expectKinds holds the ledger to one entry of each kind of the life of an entry, none with text it should not have.
+func (w *world) expectKinds(t *testing.T) {
+	t.Helper()
+	kinds := map[string]int{}
+	for _, e := range w.rec.Entries() {
+		kinds[string(e.Kind)]++
+		if strings.Contains(string(e.Facts), "planted") {
+			t.Errorf("a fact holds text it should not: %s", e.Facts)
+		}
+	}
+	if kinds[string(KindEntryCreated)] != 1 || kinds[string(KindEntryChanged)] != 1 || kinds[string(KindEntryRemoved)] != 1 {
+		t.Errorf("the entries of the ledger: %v", kinds)
 	}
 }
 
