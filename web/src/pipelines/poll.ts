@@ -13,10 +13,11 @@ const longest = 60_000;
 export type Next = number | "stop";
 
 /** waitAfter is how long to wait after a round the server answered with a refusal: what it asks for (Retry-After), else twice the last
- * wait, and never more than a minute. */
+ * wait; never less than the first interval (a Retry-After of 0, or one that is not a number of seconds, must not make a tight loop)
+ * and never more than a minute. */
 function waitAfter(err: ApiError, last: number, first: number): number {
   const asked = err.retryAfter === null ? Math.max(last, first) * 2 : err.retryAfter * 1000;
-  return Math.min(asked, longest);
+  return Math.min(Math.max(asked, first), longest);
 }
 
 type Loop = {
