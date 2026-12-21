@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-125 tables and 1214 columns.
+125 tables and 1217 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 13 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 1172 |
+| operational | 1175 |
 | public | 6 |
 
 ## Tables
@@ -319,6 +319,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.pull_requests` | `author_on_behalf_of` | operational | clear | - | - | the id of the person an agent acted for, whose approval then does not count |
 | `git.pull_requests` | `reverts_number` | operational | clear | - | - | the number of the pull request this one reverts, 0 for none |
 | `git.pull_requests` | `revision_count` | operational | clear | - | - | - |
+| `git.pull_requests` | `source_push_order` | operational | clear | - | - | the number of the last push that named the source branch and that the pull request has followed, or the last number issued when it was made or reopened, so a push with a smaller or equal number is ignored |
+| `git.pull_requests` | `target_push_order` | operational | clear | - | - | the same for the target branch |
 | `git.pull_requests` | `version` | operational | clear | - | - | counts the changes, for the etag |
 | `git.pull_requests` | `created_at` | operational | clear | - | - | - |
 | `git.pull_requests` | `updated_at` | operational | clear | - | - | - |
@@ -335,12 +337,13 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.pull_revisions` | `is_pending` | operational | clear | - | - | the push is recorded, whether it rewrote history and the merge base are not yet read from the repository, a job does that |
 | `git.pull_revisions` | `is_unknown` | operational | clear | - | - | the job found that the commits of the revision are no longer in the repository (a later push replaced them), so whether it rewrote history can never be read, and it is not marked as rewritten |
 | `git.pull_revisions` | `is_unread` | operational | clear | - | - | the revision was tried as many times as a revision is and its own read could not be made (too large, or longer than a read may take): it is no longer pending, and a reopening or the next push to the pull request gives it a fresh attempt |
-| `git.pull_revisions` | `unread_reason` | operational | clear | - | - | why an unread revision could not be read, a short word (too_large), empty while it is not unread |
+| `git.pull_revisions` | `unread_reason` | operational | clear | - | - | why an unread revision could not be read, a short word (too_large, too_slow, git_failed or unavailable), empty while it is not unread |
 | `git.pull_revisions` | `pushed_side` | operational | clear | - | - | which branch of the pull request the push moved, source or target, while the facts are pending |
 | `git.pull_revisions` | `settle_attempts` | operational | clear | - | - | how many times the read of the revision failed for a cause that is the revision own (an answer too large, a read that took longer than a read may): the only cause that counts toward the cap, never a role that was not ready or busy, a transport error or a run that ran out of its time |
 | `git.pull_revisions` | `settle_deferrals` | operational | clear | - | - | how many times the read was put off for a cause that is not the revision own, which makes the wait before the next try grow |
 | `git.pull_revisions` | `settle_retry_at` | operational | clear | - | - | no job takes the revision before this time (the wait after a read that was put off) |
 | `git.pull_revisions` | `settle_claimed_at` | operational | clear | - | - | when a job took the revision to read its facts, which is also the name of that claim: only the job that holds it releases or settles the revision, and another job leaves it alone until a lease has passed |
+| `git.pull_revisions` | `settle_deferred_since` | operational | clear | - | - | when the read of the revision was first put off for a cause that is not its own, which a day later ends the waiting: the revision is then unread, with the reason unavailable |
 | `git.pull_revisions` | `actor_kind` | operational | clear | - | - | - |
 | `git.pull_revisions` | `actor` | operational | clear | - | - | the id of the principal that pushed, never a name |
 | `git.pull_revisions` | `created_at` | operational | clear | - | - | - |

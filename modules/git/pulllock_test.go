@@ -14,8 +14,10 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
 
@@ -28,12 +30,21 @@ const pushBudget = 5 * time.Second
 // the work the test does in between, never by waiting a time. Nothing is held until armed.
 type holds struct {
 	armed   atomic.Bool
+	taken   atomic.Bool
 	reading chan struct{}
 	release chan struct{}
 	calls   atomic.Int32
 }
 
 func newHolds() *holds { return &holds{reading: make(chan struct{}), release: make(chan struct{})} }
+
+// holdFirst holds the first call after the holds were armed, and no other: the calls that follow, of the work the test does while the first is
+// held, are not held, as a key service that answers one call slowly answers the others.
+func (h *holds) holdFirst(ctx context.Context) {
+	if h.armed.Load() && h.taken.CompareAndSwap(false, true) {
+		h.hold(ctx)
+	}
+}
 
 func (h *holds) hold(ctx context.Context) {
 	if !h.armed.Load() {
@@ -76,20 +87,22 @@ func (b *heldBrowser) Commits(ctx context.Context, c gitview.Caller, q gitview.C
 	return got, err
 }
 
-// heldSealer holds every call to the key service, as the sealer of the module makes it.
-type heldSealer struct {
-	git.Sealer
+// heldProvider is the key provider of the key service, whose first call after the test armed it waits until the test lets it go: the call is
+// the one a unit makes when the keys of the Organization are not cached, which is what an operation that seals or opens a description does
+// first, and what no lock may be held across.
+type heldProvider struct {
+	crypt.KeyProvider
 	holds *holds
 }
 
-func (s heldSealer) SealIn(ctx context.Context, u *work.Unit, table, column string, row uuid.UUID, plaintext []byte) ([]byte, error) {
-	s.holds.hold(ctx)
-	return s.Sealer.SealIn(ctx, u, table, column, row, plaintext)
+func (p heldProvider) Wrap(ctx context.Context, ref crypt.KeyRef, dataKey, bound []byte) ([]byte, error) {
+	p.holds.holdFirst(ctx)
+	return p.KeyProvider.Wrap(ctx, ref, dataKey, bound)
 }
 
-func (s heldSealer) OpenIn(ctx context.Context, u *work.Unit, table, column string, row uuid.UUID, stored []byte) ([]byte, error) {
-	s.holds.hold(ctx)
-	return s.Sealer.OpenIn(ctx, u, table, column, row, stored)
+func (p heldProvider) Unwrap(ctx context.Context, ref crypt.KeyRef, wrapped, bound []byte) ([]byte, error) {
+	p.holds.holdFirst(ctx)
+	return p.KeyProvider.Unwrap(ctx, ref, wrapped, bound)
 }
 
 // heldServer is a server with a repository named payments whose Git and key service can be held, the queue of its jobs, and the way to
@@ -101,13 +114,21 @@ type heldServer struct {
 	keys *holds
 }
 
-func newHeldServer(t *testing.T) *heldServer {
+func newHeldServer(t *testing.T) *heldServer { return newHeldServerWith(t, git.Config{}) }
+
+// newHeldServerWith is newHeldServer for a module with the configuration given. Its queue seals the payloads of the jobs in the unit that
+// queues them, as the kernel's does, so a job queued under a lock is a call to the key service under it unless the keys were warmed before.
+func newHeldServerWith(t *testing.T, cfg git.Config) *heldServer {
 	t.Helper()
 	var h *git.Hosting
 	q := &fakeQueue{}
 	gate := newHolds()
 	fb := &heldBrowser{fakeBrowser: &fakeBrowser{compare: gitview.Compare{MergeBase: tipTarget, Ahead: 1}, tips: tipsOf("topic", "fresh", "other")}, holds: gate}
-	w := newServerWorldWith(t, git.WithQueue(git.Module{}, fb, &h, q))
+	w := newServerWorldWith(t, git.WithQueue(git.Module{Config: cfg}, fb, &h, q))
+	q.sealing = func(ctx context.Context, u *work.Unit) error {
+		_, err := h.SealerForTest().SealIn(ctx, u, "git.pull_requests", "body_sealed", uuid.New(), []byte("the payload of a job"))
+		return err
+	}
 	made := w.call(t, "POST", "/repositories", `{"name":"payments","default_branch":"trunk"}`, "Idempotency-Key", key())
 	expect(t, "create", made, 201)
 	repo, err := uuid.Parse(fmt.Sprint(made.body["id"]))
@@ -118,10 +139,10 @@ func newHeldServer(t *testing.T) *heldServer {
 	if err = rec.Registry().Declare(git.Name, git.Module{}.Manifest().Records...); err != nil {
 		t.Fatal(err)
 	}
-	keys := newHolds()
-	h.WrapSealer(func(inner git.Sealer) git.Sealer { return heldSealer{Sealer: inner, holds: keys} })
-	s := &heldServer{q: q, git: gate, keys: keys}
-	s.pullServer = pullServer{w: w, fb: fb.fakeBrowser, h: h, repo: repo, units: worktest.Units{Module: git.Name, Recorder: rec, Checker: w.units}, rec: rec}
+	events := &eventLog{}
+	h.SetSignalsForTest(events)
+	s := &heldServer{q: q, git: gate, keys: w.keyHold}
+	s.pullServer = pullServer{w: w, fb: fb.fakeBrowser, h: h, repo: repo, units: worktest.Units{Module: git.Name, Recorder: rec, Checker: w.units, Clock: w.clk}, rec: rec, events: events}
 	return s
 }
 
@@ -131,17 +152,36 @@ func (s *heldServer) pushTo(branch, from, to string) error {
 	s.fb.setTip(branch, to)
 	ctx, cancel := context.WithTimeout(actortest.User(context.Background(), ann, uuid.New()), pushBudget)
 	defer cancel()
-	return s.units.Do(ctx, s.w.scope, false, func(ctx context.Context, u *work.Unit) error {
+	if err := s.units.Do(ctx, s.w.scope, false, func(ctx context.Context, u *work.Unit) error {
 		return s.h.RecordTransport(ctx, u, s.repo, map[string][2]string{"refs/heads/" + branch: {from, to}})
-	})
+	}); err != nil {
+		return err
+	}
+	return s.deliver(ctx)
+}
+
+// deliver runs the subscriber of the pull requests for the signals sent since the last delivery, each in a unit of its own that has the
+// budget of a job.
+func (s *heldServer) deliver(ctx context.Context) error {
+	for _, raw := range s.events.take() {
+		if err := s.units.Do(ctx, s.w.scope, false, func(ctx context.Context, u *work.Unit) error { return s.h.FollowPush(ctx, u, raw) }); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // recordedWhileHeld runs a call of the API on its own goroutine with the holds armed, and every time it is held in a call (a read of Git, or
 // a call to the key service) records a push to the branch topic, which a live pull request names, so the push takes the pull lock of the
 // repository; each push must be recorded within the budget of a push record. It lets the call go after each push and answers what the call
 // answered and how many times it was held.
-func (s *heldServer) recordedWhileHeld(t *testing.T, h *holds, call func() answer) (answer, int) {
+func (s *heldServer) recordedWhileHeld(t *testing.T, h *holds, branch string, call func() answer) (answer, int) {
 	t.Helper()
+	if h == s.keys {
+		// The cache of keys is emptied, so that the call reaches the key provider, which holds it.
+		s.w.keyClk.Advance(time.Hour)
+	}
+	h.taken.Store(false)
 	h.armed.Store(true)
 	done := make(chan answer, 1)
 	go func() { done <- call() }()
@@ -151,7 +191,15 @@ func (s *heldServer) recordedWhileHeld(t *testing.T, h *holds, call func() answe
 		select {
 		case <-h.reading:
 			next := fmt.Sprintf("%040x", 0xabc0+pushes)
-			if err := s.pushTo("topic", tip, next); err != nil {
+			if h == s.keys {
+				// The key service holds the keys of the Organization for every call that needs them, so the follow of the push (which seals the
+				// job it queues) waits behind it, and is run after: what is shown is that the push is recorded and that the locks the follow takes
+				// are free, which a lock held across the call to the key service would not be.
+				if err := s.recordedBeside(branch, tip, next); err != nil {
+					t.Fatalf("a push could not be recorded while a call was held: %v", err)
+				}
+				s.lockFree(t)
+			} else if err := s.pushTo(branch, tip, next); err != nil {
 				t.Fatalf("a push could not be recorded while a call was held: %v", err)
 			}
 			tip = next
@@ -159,6 +207,9 @@ func (s *heldServer) recordedWhileHeld(t *testing.T, h *holds, call func() answe
 			h.release <- struct{}{}
 		case a := <-done:
 			h.armed.Store(false)
+			if err := s.deliver(actortest.User(context.Background(), ann, uuid.New())); err != nil {
+				t.Errorf("the pull requests could not follow the pushes after the call: %v", err)
+			}
 			if got := countOf(s.rec, git.KindPushRefUpdated) - before; got != pushes {
 				t.Errorf("%d entries of the pushes, want %d", got, pushes)
 			}
@@ -202,7 +253,7 @@ const openFresh = `{"title":"Fresh work","body":"Secret plans: acme-launch-code"
 func TestAPushIsRecordedWithinItsBudgetWhileEveryGitReadOfAnOpenIsHeld(t *testing.T) {
 	s := newHeldServer(t)
 	s.withEarlierPull(t)
-	a, held := s.recordedWhileHeld(t, s.git, func() answer { return openPull(t, s.w, opening) })
+	a, held := s.recordedWhileHeld(t, s.git, "topic", func() answer { return openPull(t, s.w, opening) })
 	expect(t, "the pull request is opened", a, 201, "number", "2")
 	if held < 1 {
 		t.Errorf("%d reads of Git were held, want at least the comparison", held)
@@ -215,41 +266,43 @@ func TestAPushIsRecordedWithinItsBudgetWhileEveryGitReadOfAReopenIsHeld(t *testi
 	s.withEarlierPull(t)
 	expect(t, "a pull request", openPull(t, s.w, `{"title":"Second","source_branch":"fresh","target_branch":"trunk"}`), 201, "number", "2")
 	s.close(t, 2)
-	a, held := s.recordedWhileHeld(t, s.git, func() answer { return s.reopen(t, 2) })
+	a, held := s.recordedWhileHeld(t, s.git, "topic", func() answer { return s.reopen(t, 2) })
 	expect(t, "the pull request is reopened", a, 200, "state", "open")
 	if held != 2 {
 		t.Errorf("%d reads of Git were held, want the two tips", held)
 	}
 }
 
-// The same while the key service is held: an opening seals the description, an edit opens the old one and seals the new, a close and a
-// reopening open it, and none of them holds a lock while it calls the key service.
+// The same while the key service is held, with the cache of keys empty so that the call reaches the provider (the first call is held until the
+// test lets it go): an opening seals the description, an edit opens the old one and seals the new, a close and a reopening open it. Every
+// push is to a branch the pull request being changed names (the source of the second pull request), so the push follows into that very
+// pull request: it is recorded, and followed, within its budget, so no lock of the repository or of the row is held across the call.
 func TestAPushIsRecordedWithinItsBudgetWhileTheKeyServiceIsHeldForAnOpenAnEditACloseAndAReopen(t *testing.T) {
 	s := newHeldServer(t)
 	s.withEarlierPull(t)
-	a, held := s.recordedWhileHeld(t, s.keys, func() answer { return openPull(t, s.w, openFresh) })
+	a, held := s.recordedWhileHeld(t, s.keys, "topic", func() answer { return openPull(t, s.w, openFresh) })
 	expect(t, "the opening", a, 201, "number", "2")
 	if held != 1 {
-		t.Errorf("an opening called the key service %d times, want 1", held)
+		t.Errorf("an opening was held %d times at the key service, want 1", held)
 	}
-	a, held = s.recordedWhileHeld(t, s.keys, func() answer {
+	a, held = s.recordedWhileHeld(t, s.keys, "fresh", func() answer {
 		return s.w.call(t, "PATCH", "/repositories/payments/pulls/2", `{"body":"New words"}`, "If-Match", "*", "Idempotency-Key", key())
 	})
 	expect(t, "the edit", a, 200, "body", "New words")
-	if held != 2 {
-		t.Errorf("an edit called the key service %d times, want to open the old description and seal the new", held)
+	if held != 1 {
+		t.Errorf("an edit was held %d times at the key service, want 1", held)
 	}
-	a, held = s.recordedWhileHeld(t, s.keys, func() answer {
+	a, held = s.recordedWhileHeld(t, s.keys, "fresh", func() answer {
 		return s.w.call(t, "POST", "/repositories/payments/pulls/2/close", "", "If-Match", "*", "Idempotency-Key", key())
 	})
 	expect(t, "the close", a, 200, "state", "closed")
 	if held != 1 {
-		t.Errorf("a close called the key service %d times, want 1", held)
+		t.Errorf("a close was held %d times at the key service, want 1", held)
 	}
-	a, held = s.recordedWhileHeld(t, s.keys, func() answer { return s.reopen(t, 2) })
+	a, held = s.recordedWhileHeld(t, s.keys, "fresh", func() answer { return s.reopen(t, 2) })
 	expect(t, "the reopening", a, 200, "state", "open")
 	if held != 1 {
-		t.Errorf("a reopening called the key service %d times, want 1", held)
+		t.Errorf("a reopening was held %d times at the key service, want 1", held)
 	}
 }
 
@@ -425,4 +478,40 @@ func (s *heldServer) retriesOf(t *testing.T) []int {
 		out = append(out, p.Retries)
 	}
 	return out
+}
+
+// recordedBeside records a push that moves a branch in a unit that has the budget of a push record, and delivers nothing.
+func (s *heldServer) recordedBeside(branch, from, to string) error {
+	s.fb.setTip(branch, to)
+	ctx, cancel := context.WithTimeout(actortest.User(context.Background(), ann, uuid.New()), pushBudget)
+	defer cancel()
+	return s.units.Do(ctx, s.w.scope, false, func(ctx context.Context, u *work.Unit) error {
+		return s.h.RecordTransport(ctx, u, s.repo, map[string][2]string{"refs/heads/" + branch: {from, to}})
+	})
+}
+
+// lockFree takes, in a unit that has the budget of a push record, what the follow of a push takes: the pull lock of the repository and the
+// rows of its pull requests. It fails if the unit waits for them, as it would when a call that holds them is waiting for the key service.
+func (s *heldServer) lockFree(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(actortest.User(context.Background(), ann, uuid.New()), pushBudget)
+	defer cancel()
+	if err := s.units.Do(ctx, s.w.scope, false, func(ctx context.Context, u *work.Unit) error {
+		if err := s.h.HoldPullLock(ctx, u, s.repo); err != nil {
+			return err
+		}
+		q := gitdb.New(u.Tx())
+		for _, number := range []int32{1, 2} {
+			row, err := q.GetPullRequest(ctx, gitdb.GetPullRequestParams{OrgID: u.Organization(), RepositoryID: s.repo, Number: number})
+			if err != nil {
+				continue
+			}
+			if _, err = q.LockPullRequestByID(ctx, gitdb.LockPullRequestByIDParams{OrgID: u.Organization(), ID: row.ID}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("the locks of the pull requests were not free while a call waited for the key service: %v", err)
+	}
 }

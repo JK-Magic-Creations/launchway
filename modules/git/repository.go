@@ -481,6 +481,9 @@ func (h *Hosting) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, versi
 // the repository is gone, which it is when its pull requests fit one batch; otherwise the job removes it after the last batch.
 func (h *Hosting) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, confirm string) (done bool, err error) {
 	q, org := gitdb.New(u.Tx()), u.Organization()
+	if err = h.warmKeys(ctx, u); err != nil {
+		return false, err
+	}
 	row, err := lockTrashed(ctx, q, org, id, version)
 	if err != nil {
 		return false, err
@@ -492,6 +495,28 @@ func (h *Hosting) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version
 		return false, err
 	}
 	return h.purgeStep(ctx, u, row, 0)
+}
+
+// Repurge drives again the purge of a repository that was begun and is not finished, which is what makes the purge survive a job that was
+// lost: the step it takes is the one the lost job would have taken, and it queues the next. It says whether the repository is being purged
+// (found); when it is not, nothing was done, and the caller purges it as a repository of the trash. The count of the pull requests erased so
+// far, which only the entries say, starts again from the ones erased by this step.
+func (h *Hosting) Repurge(ctx context.Context, u *work.Unit, id uuid.UUID, confirm string) (found bool, err error) {
+	if err = h.warmKeys(ctx, u); err != nil {
+		return false, err
+	}
+	row, err := gitdb.New(u.Tx()).LockPurging(ctx, gitdb.LockPurgingParams{OrgID: u.Organization(), ID: id})
+	if tenancy.IsNoRows(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if confirm != row.Name {
+		return true, ErrConfirm
+	}
+	_, err = h.purgeStep(ctx, u, row, 0)
+	return true, err
 }
 
 // KindRepositoryPurge is the job that erases the next batch of the pull requests of a repository that is being purged, and removes the
@@ -513,6 +538,9 @@ func (h *Hosting) purgeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 	if err != nil {
 		return err
 	}
+	if err = h.warmKeys(ctx, u); err != nil {
+		return err
+	}
 	row, err := gitdb.New(u.Tx()).LockPurging(ctx, gitdb.LockPurgingParams{OrgID: u.Organization(), ID: id})
 	if tenancy.IsNoRows(err) {
 		return nil
@@ -527,8 +555,15 @@ func (h *Hosting) purgeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 // purgeStep erases one batch of the revisions, or when none are left one batch of the pull requests, of a repository being purged. When a
 // batch was full there may be more, and the next step is queued; otherwise the repository is removed, with its old names, and the removal
 // is recorded with how many pull requests went with it.
+//
+// It deletes the rows of several pull requests, so it takes the repository's pull lock first, as every unit that does (the invariant at the
+// top of pullsync.go): a write of a read of the history, the follow of a push or a retip that is running waits for it, or it for them, and none
+// holds a row meanwhile. The caller has warmed the keys, so the payload of the job and the signals it queues are sealed with no call to the key service.
 func (h *Hosting) purgeStep(ctx context.Context, u *work.Unit, row gitdb.GitRepository, erased int64) (bool, error) {
 	q, org, batch := gitdb.New(u.Tx()), u.Organization(), h.cfg.EraseBatch
+	if err := lockPullRepository(ctx, u, row.ID); err != nil {
+		return false, err
+	}
 	n, err := q.ErasePullRevisionsOfRepository(ctx, gitdb.ErasePullRevisionsOfRepositoryParams{OrgID: org, RepositoryID: row.ID, Batch: batch})
 	if err != nil {
 		return false, err

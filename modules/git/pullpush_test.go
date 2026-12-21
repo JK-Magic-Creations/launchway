@@ -3,7 +3,6 @@ package git_test
 import (
 	"context"
 	"fmt"
-	"runtime"
 	"slices"
 	"strconv"
 	"sync"
@@ -36,12 +35,22 @@ func (w *mirrorWorld) beside(t *testing.T) (worktest.Units, *recordtest.MemoryRe
 	return units, rec
 }
 
+// pushBeside records a push in a unit that runs beside the world's own, and then runs the job that follows it in the pull requests, in a unit of
+// its own beside it too.
 func (w *mirrorWorld) pushBeside(units worktest.Units, ref, from, to string) error {
 	ctx, cancel := context.WithTimeout(actortest.User(context.Background(), uuid.New(), uuid.New()), recordBudget)
 	defer cancel()
-	return units.Do(ctx, w.scope, false, func(ctx context.Context, u *work.Unit) error {
+	if err := units.Do(ctx, w.scope, false, func(ctx context.Context, u *work.Unit) error {
 		return w.h.RecordTransport(ctx, u, w.repo.ID, map[string][2]string{ref: {from, to}})
-	})
+	}); err != nil {
+		return err
+	}
+	for _, raw := range w.events.take() {
+		if err := units.Do(ctx, w.scope, false, func(ctx context.Context, u *work.Unit) error { return w.h.FollowPush(ctx, u, raw) }); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func countOf(rec *recordtest.MemoryRecorder, kind entry.Kind) int {
@@ -85,58 +94,6 @@ func TestAPushIsRecordedWhileTheSettleJobReadsGit(t *testing.T) {
 	}
 	w.settle(t)
 	w.wants(t, "after the revision the push gave was read", 1, hex("4"), hex("2"), hex("9"), 3)
-}
-
-// A push to a branch no live pull request names asks one indexed question and takes no lock of any pull request: it is recorded while the
-// lock of the repository is held by another unit. A push to a branch a pull request names does take it, and waits for that unit.
-func TestAPushToABranchNoPullRequestNamesTakesNoPullLock(t *testing.T) {
-	w := newMirrorWorld(t)
-	w.h.SetBrowserForTest(&cmpBrowser{got: gitview.Compare{MergeBase: hex("9")}})
-	w.pull(t, 1, "topic", "main", "open")
-	w.pull(t, 2, "old", "main", "closed")
-	held, release, ended := make(chan struct{}), make(chan struct{}), make(chan error, 1)
-	var letGo sync.Once
-	let := func() { letGo.Do(func() { close(release) }) }
-	defer let()
-	holding := func(ctx context.Context, u *work.Unit) error {
-		if err := w.h.LockPullRepository(ctx, u, w.repo.ID); err != nil {
-			return err
-		}
-		close(held)
-		<-release
-		return nil
-	}
-	go func() { ended <- w.tryIn(context.Background(), holding) }()
-	<-held
-	units, rec := w.beside(t)
-	for _, ref := range []string{"refs/heads/unrelated", "refs/heads/old", "refs/tags/topic"} {
-		if err := w.pushBeside(units, ref, hex("1"), hex("5")); err != nil {
-			t.Fatalf("a push to %s waited for a lock it has no use for: %v", ref, err)
-		}
-	}
-	if n := countOf(rec, git.KindPushRefUpdated); n != 3 {
-		t.Errorf("%d entries of the pushes, want 3", n)
-	}
-	// A branch a pull request names takes the lock: it does not finish while the unit that holds it is open.
-	pushed := make(chan error, 1)
-	go func() { pushed <- w.pushBeside(units, "refs/heads/topic", hex("1"), hex("6")) }()
-	for range 200000 {
-		if len(pushed) > 0 {
-			break
-		}
-		runtime.Gosched()
-	}
-	if len(pushed) > 0 {
-		t.Error("a push to a branch a pull request names did not wait for the lock of the repository")
-	}
-	let()
-	if err := <-ended; err != nil {
-		t.Fatal(err)
-	}
-	if err := <-pushed; err != nil {
-		t.Fatal(err)
-	}
-	w.wants(t, "the pull request the push moved", 1, hex("6"), hex("2"), hex("2"), 2)
 }
 
 // Two settle runs and a push over the same pull requests, each writing them in the order its own work gave, do not wait for one another in

@@ -353,3 +353,30 @@ func ScopeOf(ctx context.Context, cell *admin.Cell, id uuid.UUID) (tenancy.Scope
 func InOrg(ctx context.Context, scope tenancy.Scope, opts tenancy.Options, fn func(ctx context.Context, tx tenancy.Tx) error) error {
 	return tenancy.InOrg(ctx, scope, opts, fn)
 }
+
+// LocksHeld lists what the transaction's own session holds so far, to ask after what a unit of work touched: the relations of the schema
+// whose names begin with the prefix (a statement that names a table, a read as much as a write, holds a lock on it, and its indexes, to the
+// end of the transaction) as "relation <name>", and the advisory locks as "advisory". A table that is not listed was named by no statement.
+func LocksHeld(ctx context.Context, t testing.TB, tx tenancy.Tx, schema, prefix string) []string {
+	t.Helper()
+	doc, err := walldb.New(tx).LocksOfThisSession(ctx, walldb.LocksOfThisSessionParams{SchemaName: schema, Prefix: prefix})
+	if err != nil {
+		t.Fatalf("wall: read the locks of the session: %v", err)
+	}
+	var out []string
+	for _, row := range strings.Split(doc, "</row>") {
+		_, rest, found := strings.Cut(row, "<locktype>")
+		if !found {
+			continue
+		}
+		locktype, rest, _ := strings.Cut(rest, "</locktype>")
+		if locktype == "advisory" {
+			out = append(out, "advisory")
+			continue
+		}
+		_, rest, _ = strings.Cut(rest, "<relation>")
+		name, _, _ := strings.Cut(rest, "</relation>")
+		out = append(out, "relation "+name)
+	}
+	return out
+}

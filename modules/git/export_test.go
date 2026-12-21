@@ -183,8 +183,33 @@ func PullAuthoredBy(by entry.Actor, kind string, principal uuid.UUID) bool {
 }
 
 // ReviseOnReopen is what a reopening does when the branches of the pull request moved while it was closed.
-func (h *Hosting) ReviseOnReopen(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, head, base string) (gitdb.GitPullRequest, error) {
-	return h.reviseOnReopen(ctx, u, row, head, base)
+func (h *Hosting) ReviseOnReopen(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, head, base string, floor int64) (gitdb.GitPullRequest, error) {
+	return h.reviseOnReopen(ctx, u, row, head, base, floor)
+}
+
+// SignalSender is what the module sends its signals with, which a test replaces by one that keeps them (SetSignalsForTest).
+type SignalSender = signalSender
+
+// SetSignalsForTest gives the module the sender of its signals: the tests keep what it is given and run the subscribers by hand.
+func (h *Hosting) SetSignalsForTest(s SignalSender) { h.signals = s }
+
+// FollowPush is the job that follows a push in the pull requests, the subscriber of git.ref_updated, with the payload of the signal.
+func (h *Hosting) FollowPush(ctx context.Context, u *work.Unit, payload []byte) error {
+	return h.followPush(ctx, u, payload)
+}
+
+// FollowPushWithoutKeys is FollowPush that does not ask for the keys before it takes its locks, for the tests that hold the key service and look at
+// the locks the unit takes without waiting for the call that is held.
+func (h *Hosting) FollowPushWithoutKeys(ctx context.Context, u *work.Unit, payload []byte) error {
+	return h.followPushWith(ctx, u, payload, false)
+}
+
+// PushFloor is the number of the last push recorded, as a pull request that is made takes it.
+func PushFloor(ctx context.Context, u *work.Unit) (int64, error) { return pushFloor(ctx, u) }
+
+// RepurgeForTest drives a purge that was begun on again, as the API does for a repository that is being purged.
+func (h *Hosting) RepurgeForTest(ctx context.Context, u *work.Unit, id uuid.UUID, confirm string) (bool, error) {
+	return h.Repurge(ctx, u, id, confirm)
 }
 
 // MovePull is the move of a locked pull request through the state machine.
@@ -217,8 +242,13 @@ func (h *Hosting) RetipPull(ctx context.Context, org uuid.UUID, payload []byte) 
 // Sealer is what the module seals and opens the descriptions of pull requests with.
 type Sealer = sealerOf
 
-// WrapSealer replaces the module's sealer with one made of it, for the tests that hold or fail a call to the key service.
-func (h *Hosting) WrapSealer(f func(Sealer) Sealer) { h.sealer = f(h.sealer) }
+// SealerForTest is the sealer the module seals and opens with, for a test that makes its queue seal as the real one does.
+func (h *Hosting) SealerForTest() Sealer { return h.sealer }
+
+// HoldPullLock takes the pull lock of a repository, as every writer of its pull requests does first, for a test that holds it.
+func (h *Hosting) HoldPullLock(ctx context.Context, u *work.Unit, repository uuid.UUID) error {
+	return lockPullRepository(ctx, u, repository)
+}
 
 // PurgeStep is the job that erases the next batch of the pull requests of a repository that is being purged.
 func (h *Hosting) PurgeStep(ctx context.Context, u *work.Unit, payload []byte) error {

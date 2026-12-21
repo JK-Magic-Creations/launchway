@@ -25,18 +25,27 @@ import (
 // makes the pull request live queues this job instead, and the job reads the tips again, with no transaction open (it is a long job, as
 // git.pull_read is), then takes the lock of the repository for the short unit that writes what it found.
 //
-// It writes only while the pull request is still live and is still at the revision and the commits the job was queued for; a push that came
-// after has given the pull request a revision of its own, and the job then has nothing to add. A source or target branch that is gone when it
+// It writes only while the pull request is still live and is still at the revision, the commits and the push numbers the job was queued for:
+// a push that came after has been followed by the pull request (a revision of its own, or, when the commits it names are the ones the pull
+// request holds, only the push's number, which the job sees), and the job then has nothing to add. That is the case of a branch that goes
+// from A to B and back to A: the pull request made from a read at A is at A again after the second push, the job read B in between, and
+// writing B would leave it behind the branch. A source or target branch that is gone when it
 // reads is left as it is: a pull request names no branch that is gone any more than a push to one would have changed it, and the next push
 // or reopening sees what the branch is then. A read that cannot be made now (the role is not ready or busy, a transport error, the time the
 // run may spend over) is no failure of the pull request: the job is queued again after a wait that grows to a few minutes, and it costs no
 // attempt of the queue, as a read of the revisions settled by git.pull_read does not either.
 const KindPullRetip = "git.pull_retip"
 
+// The tries have an end: a job that has been queued again for retipGiveUpAfter, counted from the first, is not queued again, and says so in
+// the entries; the pull request is as it was, and the next push or reopening brings it to the tips.
 const (
-	retipBackoff    = 15 * time.Second
-	retipBackoffMax = 5 * time.Minute
+	retipBackoff     = 15 * time.Second
+	retipBackoffMax  = 5 * time.Minute
+	retipGiveUpAfter = 24 * time.Hour
 )
+
+// KindPullRetipEnded is the entry of a retip that could not read the branches for retipGiveUpAfter and is not tried again.
+const KindPullRetipEnded entry.Kind = "git.pull_retip_ended"
 
 // retipTask names the pull request a retip is for and what the unit that queued it stored: the revision count and the commits.
 type retipTask struct {
@@ -47,7 +56,12 @@ type retipTask struct {
 	Revision    int32  `json:"revision_count"`
 	Head        string `json:"head"`
 	Base        string `json:"base"`
-	Retries     int32  `json:"retries"`
+	// SourceOrder and TargetOrder are the push numbers the pull request had followed when the job was queued, and FirstAt is when the first job of the
+	// series was queued: the tries end retipGiveUpAfter after it.
+	SourceOrder int64     `json:"source_push_order"`
+	TargetOrder int64     `json:"target_push_order"`
+	Retries     int32     `json:"retries"`
+	FirstAt     time.Time `json:"first_at"`
 }
 
 // backoffAfter is how long a read waits to be tried again after it has been tried n times without being made: doubling from base, up to max.
@@ -63,7 +77,7 @@ func backoffAfter(n int32, base, limit time.Duration) time.Duration {
 }
 
 // enqueueRetip queues the read of the tips of a pull request that was made live, in the unit that made it live.
-func (h *Hosting) enqueueRetip(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, retries int32) error {
+func (h *Hosting) enqueueRetip(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, first time.Time, retries int32) error {
 	if h.jobs == nil {
 		return nil
 	}
@@ -71,9 +85,11 @@ func (h *Hosting) enqueueRetip(ctx context.Context, u *work.Unit, row gitdb.GitP
 	if retries > 0 {
 		opts = append(opts, jobs.Delay(backoffAfter(retries, retipBackoff, retipBackoffMax)))
 	}
+	// One job waits for a pull request at a revision and a pair of push numbers: queued twice for the same, it is read once.
+	opts = append(opts, jobs.DedupKey(fmt.Sprintf("pull-retip/%s/%d/%d/%d/%d", row.ID, row.RevisionCount, row.SourcePushOrder, row.TargetPushOrder, retries)))
 	_, err := h.jobs.EnqueueFor(ctx, u, KindPullRetip, retipTask{
 		Repository: row.RepositoryID.String(), PullRequest: row.ID.String(), Source: row.SourceBranch, Target: row.TargetBranch,
-		Revision: row.RevisionCount, Head: row.Head, Base: row.Base, Retries: retries,
+		Revision: row.RevisionCount, Head: row.Head, Base: row.Base, SourceOrder: row.SourcePushOrder, TargetOrder: row.TargetPushOrder, Retries: retries, FirstAt: first,
 	}, opts...)
 	return err
 }
@@ -125,18 +141,22 @@ func (h *Hosting) retipLater(t retipTask) jobs.Record {
 		if err != nil || !retipCurrent(row, t) {
 			return ignoreNoRows(err)
 		}
-		return h.enqueueRetip(ctx, u, row, t.Retries+1)
+		if !t.FirstAt.IsZero() && u.Now().Sub(t.FirstAt) >= retipGiveUpAfter {
+			return u.Record(ctx, entry.Entry{Kind: KindPullRetipEnded, Target: pullTarget(row.ID), Facts: map[string]any{"number": int64(row.Number), "retries": int64(t.Retries)}})
+		}
+		return h.enqueueRetip(ctx, u, row, t.FirstAt, t.Retries+1)
 	}
 }
 
 // retipCurrent says whether a pull request is still live and still at the revision and commits a retip was queued for.
 func retipCurrent(row gitdb.GitPullRequest, t retipTask) bool {
 	live := pulls.State(row.State) == pulls.Open || pulls.State(row.State) == pulls.Queued
-	return live && row.RevisionCount == t.Revision && row.Head == t.Head && row.Base == t.Base
+	return live && row.RevisionCount == t.Revision && row.Head == t.Head && row.Base == t.Base &&
+		row.SourcePushOrder == t.SourceOrder && row.TargetPushOrder == t.TargetOrder
 }
 
 // writeRetip gives the pull request the revision of the tips the job read, in one short unit that takes the repository's pull lock first and
-// does database work only: exactly what a push to the branch would have done for it (advancePulls), if the pull request is still live and
+// does database work only: exactly what a push to the branch would have done for it (followPush), if the pull request is still live and
 // still at what the job was queued for and the tips read are not what it holds.
 func (h *Hosting) writeRetip(ctx context.Context, u *work.Unit, repository uuid.UUID, t retipTask, tips tipsRead) error {
 	id, err := uuid.Parse(t.PullRequest)
@@ -151,7 +171,7 @@ func (h *Hosting) writeRetip(ctx context.Context, u *work.Unit, repository uuid.
 	if err != nil || !retipCurrent(row, t) || (tips.head == row.Head && tips.base == row.Base) {
 		return ignoreNoRows(err)
 	}
-	next, err := q.SetPullRequestTips(ctx, gitdb.SetPullRequestTipsParams{OrgID: u.Organization(), ID: row.ID, Version: row.Version, Head: tips.head, Base: tips.base, Now: u.Now()})
+	next, err := q.SetPullRequestTips(ctx, gitdb.SetPullRequestTipsParams{OrgID: u.Organization(), ID: row.ID, Version: row.Version, Head: tips.head, Base: tips.base, PushFloor: 0, Now: u.Now()})
 	if err != nil {
 		return err
 	}

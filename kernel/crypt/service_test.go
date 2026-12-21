@@ -1006,6 +1006,26 @@ func TestACellWithTheKeyParticipantAnywhereButFirstIsRefused(t *testing.T) {
 	}
 }
 
+// WarmIn reads the keys of the Organization inside a transaction that is already open (Warm opens one of its own, which a unit of work cannot
+// nest), so that what is sealed or opened afterwards, in any transaction, finds them in the cache and calls no key provider.
+func TestWarmInCachesTheKeysFromInsideAnOpenTransaction(t *testing.T) {
+	w := newWorld(t, nil)
+	w.provision(w.a)
+	w.clock.Advance(time.Hour)
+	if err := tenancy.InOrg(t.Context(), w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		return w.svc.WarmIn(ctx, tx, w.a)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	col := w.column("token_sealed")
+	if err := tenancy.InOrg(t.Context(), w.a, tenancy.Options{Isolation: tenancy.RepeatableRead}, func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := w.svc.Seal(ctx, tx, w.a, col, uuid.New(), []byte("x"))
+		return err
+	}); err != nil {
+		t.Fatalf("a seal after the keys were warmed from inside a transaction: %v", err)
+	}
+}
+
 // Warm leaves the keys at least half a TTL to live, so that a snapshot transaction begun just after it can seal and open for that
 // long; an entry with less left is read again.
 func TestWarmLeavesAtLeastHalfATTL(t *testing.T) {

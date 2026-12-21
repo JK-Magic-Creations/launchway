@@ -90,12 +90,8 @@ func (h *Hosting) recordTransport(ctx context.Context, u *work.Unit, repository 
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	// A push that moves a branch a pull request names takes the repository's pull lock once, before its first ref, and not once for each ref
-	// after another unit took a pull request row: see the invariant at the top of pullsync.go.
-	held, err := lockPullPushed(ctx, u, repository, updates)
-	if err != nil {
-		return err
-	}
+	// The record touches no pull request and takes no pull lock (the invariant at the top of pullsync.go): the live pull requests that name a
+	// branch follow the push in the job that subscribes to the signal sent below (followPush), after this unit committed.
 	for _, name := range names {
 		ids := updates[name]
 		facts := map[string]any{"old": ids.Old, "new": ids.New, "ref_encoding": transportRefEncoding}
@@ -110,9 +106,6 @@ func (h *Hosting) recordTransport(ctx context.Context, u *work.Unit, repository 
 			return err
 		}
 		if err := h.sendRefUpdated(ctx, u, repository, name, ids); err != nil {
-			return err
-		}
-		if err := h.advancePulls(ctx, u, repository, name, ids, &held); err != nil {
 			return err
 		}
 	}

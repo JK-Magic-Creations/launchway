@@ -84,6 +84,10 @@ type GitPullRequest struct {
 	RevertsNumber int32
 	// class=operational
 	RevisionCount int32
+	// class=operational; note=the number of the last push that named the source branch and that the pull request has followed, or the last number issued when it was made or reopened, so a push with a smaller or equal number is ignored
+	SourcePushOrder int64
+	// class=operational; note=the same for the target branch
+	TargetPushOrder int64
 	// class=operational; note=counts the changes, for the etag
 	Version int64
 	// class=operational
@@ -120,7 +124,7 @@ type GitPullRevision struct {
 	IsUnknown bool
 	// class=operational; note=the revision was tried as many times as a revision is and its own read could not be made (too large, or longer than a read may take): it is no longer pending, and a reopening or the next push to the pull request gives it a fresh attempt
 	IsUnread bool
-	// class=operational; note=why an unread revision could not be read, a short word (too_large), empty while it is not unread
+	// class=operational; note=why an unread revision could not be read, a short word (too_large, too_slow, git_failed or unavailable), empty while it is not unread
 	UnreadReason string
 	// class=operational; note=which branch of the pull request the push moved, source or target, while the facts are pending
 	PushedSide string
@@ -132,6 +136,8 @@ type GitPullRevision struct {
 	SettleRetryAt *time.Time
 	// class=operational; note=when a job took the revision to read its facts, which is also the name of that claim: only the job that holds it releases or settles the revision, and another job leaves it alone until a lease has passed
 	SettleClaimedAt *time.Time
+	// class=operational; note=when the read of the revision was first put off for a cause that is not its own, which a day later ends the waiting: the revision is then unread, with the reason unavailable
+	SettleDeferredSince *time.Time
 	// class=operational
 	ActorKind string
 	// class=operational; note=the id of the principal that pushed, never a name

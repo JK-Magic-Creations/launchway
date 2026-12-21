@@ -41,6 +41,12 @@ type mirrorWorld struct {
 	repo  git.Repository
 	// poolGone makes the pool check say that no pool exists.
 	poolGone atomic.Bool
+	// events are the signals the module sent.
+	events *eventLog
+	// appURL is the address of the database, to watch the other sessions of it; keyClk and keyHold are as in serverWorld.
+	appURL  string
+	keyClk  *clock.Fake
+	keyHold *holds
 }
 
 // newMirrorServerWorld is a server whose Git has an address of its own, as one that enables mirrors has.
@@ -57,12 +63,14 @@ func newMirrorWorld(t *testing.T) *mirrorWorld {
 func newMirrorWorldWith(t *testing.T, cfg git.Config) *mirrorWorld {
 	t.Helper()
 	man := git.Module{}.Manifest()
-	k := crypttest.New(t)
-	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: []tenancy.Participant{k.Participant()}},
+	k, keyClk, keyHold := heldKeys(t)
+	cell, appURL := wall.NewCellWith(t, wall.Pool{Participants: []tenancy.Participant{k.Participant()}},
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	scope := wall.NewOrganization(t, cell, "git-mirrors")
 	crypttest.Provision(t, k, scope)
 	h, q := onDisk(t, cfg)
+	events := &eventLog{}
+	h.SetSignalsForTest(events)
 	rec := recordtest.Memory()
 	if err := rec.Registry().Declare(man.Name, man.Records...); err != nil {
 		t.Fatal(err)
@@ -70,7 +78,7 @@ func newMirrorWorldWith(t *testing.T, cfg git.Config) *mirrorWorld {
 	clk := clock.NewFake(time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC))
 	fx := stationsfix.New(t, cell, k, scope, map[string]string{git.KindMirrorPush: man.Name})
 	pool, st := fx.Provision(t)
-	w := &mirrorWorld{h: h, jobs: q, scope: scope, rec: rec, clk: clk, fx: fx, pool: pool, st: st,
+	w := &mirrorWorld{h: h, jobs: q, events: events, appURL: appURL, keyClk: keyClk, keyHold: keyHold, scope: scope, rec: rec, clk: clk, fx: fx, pool: pool, st: st,
 		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell, man.Bookkeeping...), Clock: clk}}
 	// A test can make the pool go away: a pool is never deleted through the API, so the test says it is gone.
 	// (The kernel's check is proved in kernel/access/stations; a module does not import it, so the pool the world made is the one that exists.)

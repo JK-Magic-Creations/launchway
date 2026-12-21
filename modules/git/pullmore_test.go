@@ -28,6 +28,8 @@ type pullServer struct {
 	repo  uuid.UUID
 	units worktest.Units
 	rec   *recordtest.MemoryRecorder
+	// events are the signals the module sent.
+	events *eventLog
 }
 
 func newPullServer(t *testing.T) pullServer {
@@ -45,10 +47,13 @@ func newPullServer(t *testing.T) pullServer {
 	if err = rec.Registry().Declare(git.Name, git.Module{}.Manifest().Records...); err != nil {
 		t.Fatal(err)
 	}
-	return pullServer{w: w, fb: fb, h: h, repo: repo, units: worktest.Units{Module: git.Name, Recorder: rec, Checker: w.units}, rec: rec}
+	events := &eventLog{}
+	h.SetSignalsForTest(events)
+	return pullServer{w: w, fb: fb, h: h, repo: repo, units: worktest.Units{Module: git.Name, Recorder: rec, Checker: w.units, Clock: w.clk}, rec: rec, events: events}
 }
 
-// push records that a push moved a branch of the repository from one commit to another.
+// push records that a push moved a branch of the repository from one commit to another, and runs what follows it: the pull requests follow the
+// push in the job that subscribes to its signal.
 func (p pullServer) push(t *testing.T, branch, from, to string) {
 	t.Helper()
 	by := actortest.User(t.Context(), ann, uuid.New())
@@ -57,6 +62,15 @@ func (p pullServer) push(t *testing.T, branch, from, to string) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	p.follow(t)
+}
+
+// follow delivers the signals sent since the last delivery.
+func (p pullServer) follow(t *testing.T) {
+	t.Helper()
+	follow(t, p.h, func(fn func(ctx context.Context, u *work.Unit) error) error {
+		return p.units.Do(actortest.User(t.Context(), ann, uuid.New()), p.w.scope, false, fn)
+	}, p.events.take())
 }
 
 // open opens the pull request of the opening in the tests, topic into trunk.

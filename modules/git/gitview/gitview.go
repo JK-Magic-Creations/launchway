@@ -29,6 +29,12 @@ var (
 	ErrBusy = errors.New("gitview: the server is busy with other reads; try again in a moment")
 	// ErrTooLarge is a read that cannot be answered inside its bounds (a history too deep to page into, a file too large to blame).
 	ErrTooLarge = errors.New("gitview: the answer is larger than a read may give")
+	// ErrTooSlow is a read that took longer than one read of Git may: the role ended it. It is also an ErrTooLarge, as it always was, for the
+	// reader that only knows the read could not be answered inside its bounds.
+	ErrTooSlow = errors.New("gitview: the read took longer than a read may")
+	// ErrCommandFailed is a read whose Git command ended with an error that is not a missing commit or ref: the same read fails the same way
+	// again, so a reader that works on a revision counts it against the revision.
+	ErrCommandFailed = errors.New("gitview: a Git command of the read failed")
 	// ErrNotReady is a server whose Git storage is not there yet.
 	ErrNotReady = errors.New("gitview: the Git storage is not ready")
 )

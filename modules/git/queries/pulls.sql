@@ -5,11 +5,12 @@ ON CONFLICT (org_id, repository_id) DO UPDATE SET next_number = git.pull_counter
 RETURNING next_number - 1 AS number;
 
 -- name: InsertPullRequest :one
--- A new pull request, open or a draft.
+-- A new pull request, open or a draft. Both sides start at the push number that was the last issued before its branches were read: a push
+-- numbered at or below it is already in what was read and is ignored when it is followed.
 INSERT INTO git.pull_requests (org_id, id, repository_id, number, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base,
-    author_actor_kind, author_principal, author_on_behalf_of, reverts_number, created_at, updated_at)
+    author_actor_kind, author_principal, author_on_behalf_of, reverts_number, source_push_order, target_push_order, created_at, updated_at)
 VALUES (@org_id, @id, @repository_id, @number, @is_draft, @title, @body_sealed, @source_branch, @target_branch, @head, @base, @merge_base,
-    @author_actor_kind, @author_principal, @author_on_behalf_of, @reverts_number, @now, @now)
+    @author_actor_kind, @author_principal, @author_on_behalf_of, @reverts_number, @push_floor::bigint, @push_floor::bigint, @now, @now)
 RETURNING *;
 
 -- name: GetPullRequest :one
@@ -20,10 +21,6 @@ SELECT * FROM git.pull_requests WHERE org_id = @org_id AND repository_id = @repo
 -- A revision of a pull request.
 INSERT INTO git.pull_revisions (org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, actor_kind, actor, created_at)
 VALUES (@org_id, @id, @repository_id, @pull_request_id, @seq, @head, @base, @is_forced, @actor_kind, @actor, @now);
-
--- name: LockPullRequest :one
--- A pull request of a repository by its number, locked for a change: changes of one pull request run one after the other.
-SELECT * FROM git.pull_requests WHERE org_id = @org_id AND repository_id = @repository_id AND number = @number FOR UPDATE;
 
 -- name: GetPullRequestByID :one
 -- A pull request by its id, read and not locked.
@@ -125,47 +122,60 @@ SELECT * FROM git.pull_revisions WHERE org_id = @org_id AND pull_request_id = @p
 -- One revision of a pull request by its sequence number.
 SELECT * FROM git.pull_revisions WHERE org_id = @org_id AND pull_request_id = @pull_request_id AND seq = @seq;
 
--- name: PullNamesBranch :one
--- Whether a live pull request of the repository has the branch as its source or its target, read through the two indexes of live pull
--- requests: a push to a branch that none names takes no lock and moves nothing.
+-- name: PullsToFollow :one
+-- Whether a live pull request of the repository has the branch as its source or its target and has not followed a push as new as this one:
+-- the one indexed question the follow of a push asks before it takes the pull lock, so a push to a branch that no live pull request names
+-- takes no lock of any pull request.
 SELECT (
-    EXISTS (SELECT 1 FROM git.pull_requests s WHERE s.org_id = @org_id AND s.repository_id = @repository_id AND s.source_branch = @branch::text AND s.state IN ('open', 'queued'))
-    OR EXISTS (SELECT 1 FROM git.pull_requests t WHERE t.org_id = @org_id AND t.repository_id = @repository_id AND t.target_branch = @branch::text AND t.state IN ('open', 'queued'))
-)::boolean AS named;
+    EXISTS (SELECT 1 FROM git.pull_requests s WHERE s.org_id = @org_id AND s.repository_id = @repository_id AND s.source_branch = @branch::text AND s.state IN ('open', 'queued') AND s.source_push_order < @push_order::bigint)
+    OR EXISTS (SELECT 1 FROM git.pull_requests t WHERE t.org_id = @org_id AND t.repository_id = @repository_id AND t.target_branch = @branch::text AND t.state IN ('open', 'queued') AND t.target_push_order < @push_order::bigint)
+)::boolean AS follows;
 
--- name: PullsNameAnyBranch :one
--- Whether a live pull request of the repository has any of the branches as its source or its target: the one question a push that moves
--- several refs asks before it takes the pull lock of the repository once, for all of them.
-SELECT (
-    EXISTS (SELECT 1 FROM git.pull_requests s WHERE s.org_id = @org_id AND s.repository_id = @repository_id AND s.source_branch = ANY(@branches::text[]) AND s.state IN ('open', 'queued'))
-    OR EXISTS (SELECT 1 FROM git.pull_requests t WHERE t.org_id = @org_id AND t.repository_id = @repository_id AND t.target_branch = ANY(@branches::text[]) AND t.state IN ('open', 'queued'))
-)::boolean AS named;
-
--- name: AdvancePullsOnBranch :many
+-- name: FollowPushOnPulls :many
 -- What a push to a branch does to every live pull request of the repository that has it as source or target, in one statement and with no
--- Git process: each is moved to the new tip, and the statement answers the pull requests it moved with the number of their new revision,
--- for InsertPendingPullRevisions. A pull request already at the tip is left alone. The rows are locked in the order of their ids, as every
--- other writer of several pull requests takes them, so two writers of the same pull requests never wait for each other in a circle.
+-- Git process. A pull request keeps the number of the last push it followed on each side, and follows a push only when the push's number is
+-- larger: the pushes of a branch reach this statement in any order and more than once, and each pull request ends at the tip of the push with the
+-- largest number it was given (a smaller or equal number changes nothing). A pull request whose tip is already the new one is moved by
+-- nothing but its number; so is one when the branch was deleted (new_id empty), which leaves the pull request as it is. The rows are locked in the
+-- order of their ids, as every other writer of several pull requests takes them, and the caller holds the repository's pull lock. It answers every
+-- pull request that follows the push, with whether its tip moved, for InsertPendingPullRevisions.
 WITH locked AS (
-    SELECT l.id FROM git.pull_requests l
+    SELECT l.id,
+           (l.source_branch = @branch AND l.source_push_order < @push_order::bigint) AS on_source,
+           (l.target_branch = @branch AND l.target_push_order < @push_order::bigint) AS on_target,
+           @new_id::text <> '' AND ((l.source_branch = @branch AND l.source_push_order < @push_order::bigint AND l.head <> @new_id::text)
+               OR (l.target_branch = @branch AND l.target_push_order < @push_order::bigint AND l.base <> @new_id::text)) AS moves
+    FROM git.pull_requests l
     WHERE l.org_id = @org_id AND l.repository_id = @repository_id AND l.state IN ('open', 'queued')
-      AND ((l.source_branch = @branch AND l.head <> @new_id::text) OR (l.target_branch = @branch AND l.base <> @new_id::text))
+      AND ((l.source_branch = @branch AND l.source_push_order < @push_order::bigint) OR (l.target_branch = @branch AND l.target_push_order < @push_order::bigint))
     ORDER BY l.id
     FOR UPDATE
 )
 UPDATE git.pull_requests AS p SET
-    head = CASE WHEN p.source_branch = @branch THEN @new_id::text ELSE p.head END,
-    base = CASE WHEN p.target_branch = @branch THEN @new_id::text ELSE p.base END,
-    revision_count = p.revision_count + 1, version = p.version + 1, updated_at = @now
+    head = CASE WHEN locked.moves AND locked.on_source THEN @new_id::text ELSE p.head END,
+    base = CASE WHEN locked.moves AND locked.on_target THEN @new_id::text ELSE p.base END,
+    source_push_order = CASE WHEN locked.on_source THEN @push_order::bigint ELSE p.source_push_order END,
+    target_push_order = CASE WHEN locked.on_target THEN @push_order::bigint ELSE p.target_push_order END,
+    revision_count = p.revision_count + CASE WHEN locked.moves THEN 1 ELSE 0 END,
+    version = p.version + CASE WHEN locked.moves THEN 1 ELSE 0 END,
+    updated_at = CASE WHEN locked.moves THEN @now ELSE p.updated_at END
 FROM locked
 WHERE p.org_id = @org_id AND p.id = locked.id
-RETURNING p.id, p.revision_count, p.head, p.base, p.source_branch;
+RETURNING p.id, p.revision_count, p.head, p.base, p.source_branch, locked.moves::boolean AS moved;
 
 -- name: SetPullRequestTips :one
--- The head and base of a pull request that was reopened after its branches moved, as its next revision, at the version that was read; no
--- row when the version moved.
-UPDATE git.pull_requests SET head = @head, base = @base, revision_count = revision_count + 1, version = version + 1, updated_at = @now
+-- The head and base of a pull request that was reopened after its branches moved (or that a read of the tips found moved), as its next
+-- revision, at the version that was read; no row when the version moved. A reopening gives the push numbers the floor it read before it read Git.
+UPDATE git.pull_requests SET head = @head, base = @base, revision_count = revision_count + 1, version = version + 1, updated_at = @now,
+    source_push_order = GREATEST(source_push_order, @push_floor::bigint), target_push_order = GREATEST(target_push_order, @push_floor::bigint)
 WHERE org_id = @org_id AND id = @id AND version = @version
+RETURNING *;
+
+-- name: StampPullPushFloor :one
+-- The push numbers of a pull request raised to the floor read before its branches were read again, when that found them where the pull
+-- request had them: no revision, no change of the version.
+UPDATE git.pull_requests SET source_push_order = GREATEST(source_push_order, @push_floor::bigint), target_push_order = GREATEST(target_push_order, @push_floor::bigint)
+WHERE org_id = @org_id AND id = @id
 RETURNING *;
 
 -- name: InsertPendingPullRevisions :exec
@@ -179,6 +189,12 @@ JOIN unnest(@seqs::int[]) WITH ORDINALITY AS c(seq, n) ON c.n = a.n
 JOIN unnest(@heads::text[]) WITH ORDINALITY AS d(head, n) ON d.n = a.n
 JOIN unnest(@bases::text[]) WITH ORDINALITY AS e(base, n) ON e.n = a.n
 JOIN unnest(@sides::text[]) WITH ORDINALITY AS f(side, n) ON f.n = a.n;
+
+-- name: PushFloor :one
+-- The number of the last push of the Organization that was recorded, as far as this statement can see: what a pull request holds as the
+-- floor of its push numbers when it is made or reopened from a read of Git that began after this one, since every push numbered at or
+-- below it had moved its ref in Git before it was numbered.
+SELECT COALESCE(max(last_order), 0)::bigint AS floor FROM git.push_counters WHERE org_id = @org_id;
 
 -- name: ClaimPendingPullRevisions :many
 -- The next revisions of a repository whose facts are still to be read, the ones tried least first, in one short statement: each is marked as
@@ -225,25 +241,35 @@ WHERE org_id = @org_id AND is_pending AND settle_claimed_at = @claimed_at::times
 RETURNING id, is_unread;
 
 -- name: ReleasePullRevisions :exec
--- Revisions a job took and did not reach before its time was over: they are free for the next job at once, and cost nothing.
-UPDATE git.pull_revisions SET settle_claimed_at = NULL
+-- Revisions a job took and did not finish before its time was over: they cost nothing. The one the time ran out on waits a short while
+-- (after) before any job takes it, so it is not the first taken again by the run that follows at once; the ones the run did not reach are
+-- free at once (no time given).
+UPDATE git.pull_revisions SET settle_claimed_at = NULL, settle_retry_at = COALESCE(sqlc.narg('after')::timestamptz, settle_retry_at)
 WHERE org_id = @org_id AND is_pending AND settle_claimed_at = @claimed_at::timestamptz AND id = ANY(@ids::uuid[]);
 
--- name: DeferPullRevisions :exec
+-- name: DeferPullRevisions :many
 -- Revisions whose read could not be made for a cause that is not theirs (the role not ready or busy, a transport error): they cost no attempt;
--- each waits for the time given before any job takes it again, and the number of times it was put off grows, so the wait does.
-UPDATE git.pull_revisions SET settle_claimed_at = NULL, settle_deferrals = settle_deferrals + 1, settle_retry_at = @after::timestamptz
-WHERE org_id = @org_id AND is_pending AND settle_claimed_at = @claimed_at::timestamptz AND id = ANY(@ids::uuid[]);
+-- each waits for the time given before any job takes it again, and the number of times it was put off grows, so the wait does. The waiting
+-- has an end: a revision first put off give_up_after_seconds ago or more is given up on, unread with the reason unavailable, and it is
+-- answered so the caller can say so.
+UPDATE git.pull_revisions SET settle_claimed_at = NULL, settle_deferrals = settle_deferrals + 1, settle_retry_at = @after::timestamptz,
+    settle_deferred_since = COALESCE(settle_deferred_since, @now::timestamptz),
+    is_unread = COALESCE(settle_deferred_since, @now::timestamptz) + make_interval(secs => @give_up_after_seconds::float8) <= @now::timestamptz,
+    is_pending = COALESCE(settle_deferred_since, @now::timestamptz) + make_interval(secs => @give_up_after_seconds::float8) > @now::timestamptz,
+    unread_reason = CASE WHEN COALESCE(settle_deferred_since, @now::timestamptz) + make_interval(secs => @give_up_after_seconds::float8) <= @now::timestamptz THEN @reason::text ELSE '' END
+WHERE org_id = @org_id AND is_pending AND settle_claimed_at = @claimed_at::timestamptz AND id = ANY(@ids::uuid[])
+RETURNING id, is_unread;
 
 -- name: RenewUnreadPullRevisions :execrows
 -- A fresh attempt for the revisions of the pull requests that were given up on: a reopening, a push or a retip of a pull request is a
 -- reason to try again.
-UPDATE git.pull_revisions SET is_unread = false, unread_reason = '', is_pending = true, settle_attempts = 0, settle_deferrals = 0, settle_retry_at = NULL, settle_claimed_at = NULL
+UPDATE git.pull_revisions SET is_unread = false, unread_reason = '', is_pending = true, settle_attempts = 0, settle_deferrals = 0, settle_retry_at = NULL, settle_claimed_at = NULL, settle_deferred_since = NULL
 WHERE org_id = @org_id AND is_unread AND pull_request_id = ANY(@pull_request_ids::uuid[]);
 
 -- name: NextPullRevisionDue :one
 -- When the first pending revision of the repository may be taken (after the wait of a read that was put off, and after the lease of a job
--- that took it), with how many are pending.
+-- that took it), with how many are pending. It reads the one index of the pending revisions of a repository (the same as the claim, which
+-- holds both times), and no row of the table.
 SELECT count(*)::int AS pending, COALESCE(MIN(COALESCE(GREATEST(settle_retry_at, settle_claimed_at + make_interval(secs => @lease_seconds::float8)), @now::timestamptz)), @now::timestamptz)::timestamptz AS due
 FROM git.pull_revisions WHERE org_id = @org_id AND repository_id = @repository_id AND is_pending;
 

@@ -107,11 +107,25 @@ func (w *mirrorWorld) insertPull(ctx context.Context, u *work.Unit, id uuid.UUID
 	}})
 }
 
+// moved records a push that moved a ref and runs what follows it: the pull requests follow the push in the job that subscribes to its signal.
 func (w *mirrorWorld) moved(t *testing.T, ref, old, now string) {
 	t.Helper()
+	w.recorded(t, map[string][2]string{ref: {old, now}})
+	w.follow(t)
+}
+
+// recorded records a push of several refs, and delivers nothing.
+func (w *mirrorWorld) recorded(t *testing.T, refs map[string][2]string) {
+	t.Helper()
 	w.do(t, func(ctx context.Context, u *work.Unit) error {
-		return w.h.RecordTransport(ctx, u, w.repo.ID, map[string][2]string{ref: {old, now}})
+		return w.h.RecordTransport(ctx, u, w.repo.ID, refs)
 	})
+}
+
+// follow delivers the signals the pushes sent since the last delivery, in the order they were sent.
+func (w *mirrorWorld) follow(t *testing.T) {
+	t.Helper()
+	follow(t, w.h, func(fn func(ctx context.Context, u *work.Unit) error) error { return w.tryIn(t.Context(), fn) }, w.events.take())
 }
 
 func (w *mirrorWorld) revisions(t *testing.T, id uuid.UUID) []gitdb.GitPullRevision {
@@ -242,8 +256,9 @@ func TestAPushGivesTheOpenPullRequestsItTouchesARevision(t *testing.T) {
 	if n := w.entriesOf(git.KindPullRevised); n != 3 {
 		t.Errorf("%d entries of a settled revision, want 3", n)
 	}
-	if n := w.entriesOf(git.KindPullsMoved); n != 3 {
-		t.Errorf("%d entries of a push that moved pull requests, want 3", n)
+	// The three pushes that moved the pull request, and the three that only moved its number of the push (the branch made, deleted, and left at its tip).
+	if n := w.entriesOf(git.KindPullsMoved); n != 6 {
+		t.Errorf("%d entries of a push that was followed by pull requests, want 6", n)
 	}
 }
 
@@ -364,7 +379,7 @@ func (w *mirrorWorld) reopened(t *testing.T, number int32, head, base string) {
 	t.Helper()
 	row := w.row(t, number)
 	w.do(t, func(ctx context.Context, u *work.Unit) error {
-		if _, err := w.h.ReviseOnReopen(ctx, u, row, head, base); err != nil {
+		if _, err := w.h.ReviseOnReopen(ctx, u, row, head, base, 0); err != nil {
 			return err
 		}
 		return u.Record(ctx, entry.Entry{Kind: git.KindPullReopened, Target: entry.Ref{Kind: git.TargetPull, ID: row.ID}, Facts: map[string]any{"number": int64(number)}})
@@ -506,7 +521,7 @@ func TestACauseThatIsNotTheRevisionsOwnNeverCostsAnAttemptAndTheWaitGrowsToACap(
 // One run spends at most its time on Git, however many revisions it took: the one it was reading when the time was over and the ones it did
 // not reach cost no attempt (a Compare cut off by the time of the run says nothing of the revision), and are read by the next run at once.
 func TestARunThatRunsOutOfTimeLeavesTheRestPendingAndChargesNoAttempt(t *testing.T) {
-	w := newMirrorWorldWith(t, git.Config{PullSettleBudget: time.Millisecond})
+	w := newMirrorWorldWith(t, git.Config{PullSettleBudget: time.Millisecond, PullReadLimit: time.Microsecond})
 	fb := &cmpBrowser{got: gitview.Compare{MergeBase: hex("9")}, slow: true}
 	w.h.SetBrowserForTest(fb)
 	first := w.pull(t, 1, "topic", "main", "open")
@@ -515,7 +530,9 @@ func TestARunThatRunsOutOfTimeLeavesTheRestPendingAndChargesNoAttempt(t *testing
 	w.settle(t)
 	for _, id := range []uuid.UUID{first, second} {
 		revs := w.revisions(t, id)
-		if !revs[1].IsPending || revs[1].SettleAttempts != 0 || revs[1].SettleDeferrals != 0 || revs[1].SettleRetryAt != nil || revs[1].SettleClaimedAt != nil {
+		// The one that was cut off waits a few seconds (it was given back, not asked for again at once).
+		if !revs[1].IsPending || revs[1].SettleAttempts != 0 || revs[1].SettleDeferrals != 0 || revs[1].SettleClaimedAt != nil ||
+			(revs[1].SettleRetryAt != nil && revs[1].SettleRetryAt.Sub(w.clk.Now()) > 5*time.Second) {
 			t.Errorf("a revision that was not read: %+v", revs[1])
 		}
 	}
@@ -525,24 +542,30 @@ func TestARunThatRunsOutOfTimeLeavesTheRestPendingAndChargesNoAttempt(t *testing
 	if fb.calls.Load() != 1 {
 		t.Errorf("%d reads, want the one that used the time", fb.calls.Load())
 	}
+	w.clk.Advance(5 * time.Second)
 	if got := w.claimReads(t); got != 1 {
-		t.Errorf("the revisions given back were not taken at once: %d reads", got)
+		t.Errorf("the revisions given back were not taken after their short wait: %d reads", got)
 	}
 }
 
 // readUntilGivenUp settles a revision whose reads are too large eight times, checks each costs an attempt, and that the eighth gives it up, with
 // an entry for each and no read job taken for it afterwards.
 func (w *mirrorWorld) readUntilGivenUp(t *testing.T, id uuid.UUID) {
+	w.readUntilGivenUpFor(t, id, "too_large")
+}
+
+// readUntilGivenUpFor is readUntilGivenUp for reads that fail for the reason given.
+func (w *mirrorWorld) readUntilGivenUpFor(t *testing.T, id uuid.UUID, reason string) {
 	t.Helper()
 	for i := range 8 {
 		w.settle(t)
 		if got := w.revisions(t, id)[1].SettleAttempts; got != int32(i+1) {
-			t.Fatalf("after %d reads that were too large: %d attempts", i+1, got)
+			t.Fatalf("after %d reads that failed (%s): %d attempts", i+1, reason, got)
 		}
 	}
 	rev := w.revisions(t, id)[1]
-	if rev.IsPending || !rev.IsUnread || rev.UnreadReason != "too_large" || rev.IsForced || rev.IsUnknown {
-		t.Fatalf("after eight reads that were too large: %+v", rev)
+	if rev.IsPending || !rev.IsUnread || rev.UnreadReason != reason || rev.IsForced || rev.IsUnknown {
+		t.Fatalf("after eight reads that failed (%s): %+v", reason, rev)
 	}
 	if got := w.claimReads(t); got != 0 {
 		t.Errorf("a revision that was given up on was taken again: %d read jobs", got)
@@ -873,7 +896,7 @@ func TestAReadJobThatLostItsClaimReleasesAndSettlesNothing(t *testing.T) {
 
 // A read job that ran out of its time after another run took its revisions gives back nothing of them: the claim is the other run's.
 func TestAReadJobThatRanOutOfTimeAfterLosingItsClaimFreesNothingTheOtherRunHolds(t *testing.T) {
-	w := newMirrorWorldWith(t, git.Config{PullSettleBudget: time.Millisecond})
+	w := newMirrorWorldWith(t, git.Config{PullSettleBudget: time.Millisecond, PullReadLimit: time.Microsecond})
 	w.h.SetBrowserForTest(&cmpBrowser{got: gitview.Compare{MergeBase: hex("9")}, slow: true})
 	id := w.pull(t, 1, "topic", "main", "open")
 	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))

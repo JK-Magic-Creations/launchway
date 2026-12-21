@@ -152,7 +152,7 @@ func (r reader) runCut(ctx context.Context, maxBytes int64, stdin string, args .
 	case w.cut:
 		return stdout.Bytes(), true, nil
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return nil, false, fmt.Errorf("%w: the read took longer than %s", gitview.ErrTooLarge, r.lim.Timeout)
+		return nil, false, fmt.Errorf("%w: %w: the read took longer than %s", gitview.ErrTooSlow, gitview.ErrTooLarge, r.lim.Timeout)
 	case err != nil:
 		return stdout.Bytes(), false, &gitFailure{Args: args[0], Stderr: strings.TrimSpace(stderr.String()), Cause: err}
 	}
@@ -167,6 +167,9 @@ type gitFailure struct {
 
 func (e *gitFailure) Error() string { return "git " + e.Args + " failed: " + e.Stderr }
 func (e *gitFailure) Unwrap() error { return e.Cause }
+
+// Is says a failed command is a gitview.ErrCommandFailed, which a reader outside the role tests for.
+func (e *gitFailure) Is(target error) bool { return target == gitview.ErrCommandFailed }
 
 // commit resolves a branch, a tag or a commit id to the id of a commit. A name is looked up only as a branch or a tag by its full
 // ref name, never as an abbreviated object id; a commit id must be a whole one and a commit that a branch or a tag reaches, so a commit

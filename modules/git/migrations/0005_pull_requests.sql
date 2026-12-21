@@ -38,6 +38,8 @@ CREATE TABLE git.pull_requests (
     author_on_behalf_of uuid,
     reverts_number integer NOT NULL DEFAULT 0,
     revision_count integer NOT NULL DEFAULT 1,
+    source_push_order bigint NOT NULL DEFAULT 0,
+    target_push_order bigint NOT NULL DEFAULT 0,
     version bigint NOT NULL DEFAULT 1,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
@@ -57,6 +59,7 @@ CREATE TABLE git.pull_requests (
     CONSTRAINT pull_requests_author_actor_kind_check CHECK (author_actor_kind IN ('person', 'service', 'station', 'agent', 'operator', 'vendor', 'role', 'deploy_key', 'item')),
     CONSTRAINT pull_requests_reverts_check CHECK (reverts_number >= 0),
     CONSTRAINT pull_requests_revision_count_check CHECK (revision_count >= 1),
+    CONSTRAINT pull_requests_push_order_check CHECK (source_push_order >= 0 AND target_push_order >= 0),
     CONSTRAINT pull_requests_merged_check CHECK ((state = 'merged') = (merged_at IS NOT NULL))
 );
 
@@ -97,6 +100,7 @@ CREATE TABLE git.pull_revisions (
     settle_deferrals integer NOT NULL DEFAULT 0,
     settle_retry_at timestamptz,
     settle_claimed_at timestamptz,
+    settle_deferred_since timestamptz,
     actor_kind text NOT NULL,
     actor uuid NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -121,8 +125,9 @@ ALTER TABLE git.repositories ADD COLUMN purging_at timestamptz;
 -- The purge of a repository deletes its revisions a batch at a time by repository.
 CREATE INDEX pull_revisions_org_id_repository_id_idx ON git.pull_revisions (org_id, repository_id);
 
--- A push records the revision cheaply and the job that settles it finds what is still waiting for it, a repository at a time.
-CREATE INDEX pull_revisions_pending_idx ON git.pull_revisions (org_id, repository_id, created_at, id) WHERE is_pending;
+-- The job that settles revisions takes the ones tried least first, oldest first, a repository at a time: the index is in that order, so a page
+-- is the first rows of the index and not a sort of everything pending, and it holds the two times the claim and the next-run question look at.
+CREATE INDEX pull_revisions_pending_idx ON git.pull_revisions (org_id, repository_id, settle_attempts, created_at, id) INCLUDE (settle_retry_at, settle_claimed_at) WHERE is_pending;
 
 SELECT kernel.wall('git.pull_counters');
 SELECT kernel.wall('git.pull_requests');
@@ -157,6 +162,8 @@ COMMENT ON COLUMN git.pull_requests.author_principal IS 'class=operational; note
 COMMENT ON COLUMN git.pull_requests.author_on_behalf_of IS 'class=operational; note=the id of the person an agent acted for, whose approval then does not count';
 COMMENT ON COLUMN git.pull_requests.reverts_number IS 'class=operational; note=the number of the pull request this one reverts, 0 for none';
 COMMENT ON COLUMN git.pull_requests.revision_count IS 'class=operational';
+COMMENT ON COLUMN git.pull_requests.source_push_order IS 'class=operational; note=the number of the last push that named the source branch and that the pull request has followed, or the last number issued when it was made or reopened, so a push with a smaller or equal number is ignored';
+COMMENT ON COLUMN git.pull_requests.target_push_order IS 'class=operational; note=the same for the target branch';
 COMMENT ON COLUMN git.pull_requests.version IS 'class=operational; note=counts the changes, for the etag';
 COMMENT ON COLUMN git.pull_requests.created_at IS 'class=operational';
 COMMENT ON COLUMN git.pull_requests.updated_at IS 'class=operational';
@@ -176,11 +183,12 @@ COMMENT ON COLUMN git.pull_revisions.is_pending IS 'class=operational; note=the 
 COMMENT ON COLUMN git.pull_revisions.pushed_side IS 'class=operational; note=which branch of the pull request the push moved, source or target, while the facts are pending';
 COMMENT ON COLUMN git.pull_revisions.is_unknown IS 'class=operational; note=the job found that the commits of the revision are no longer in the repository (a later push replaced them), so whether it rewrote history can never be read, and it is not marked as rewritten';
 COMMENT ON COLUMN git.pull_revisions.is_unread IS 'class=operational; note=the revision was tried as many times as a revision is and its own read could not be made (too large, or longer than a read may take): it is no longer pending, and a reopening or the next push to the pull request gives it a fresh attempt';
-COMMENT ON COLUMN git.pull_revisions.unread_reason IS 'class=operational; note=why an unread revision could not be read, a short word (too_large), empty while it is not unread';
+COMMENT ON COLUMN git.pull_revisions.unread_reason IS 'class=operational; note=why an unread revision could not be read, a short word (too_large, too_slow, git_failed or unavailable), empty while it is not unread';
 COMMENT ON COLUMN git.pull_revisions.settle_attempts IS 'class=operational; note=how many times the read of the revision failed for a cause that is the revision own (an answer too large, a read that took longer than a read may): the only cause that counts toward the cap, never a role that was not ready or busy, a transport error or a run that ran out of its time';
 COMMENT ON COLUMN git.pull_revisions.settle_deferrals IS 'class=operational; note=how many times the read was put off for a cause that is not the revision own, which makes the wait before the next try grow';
 COMMENT ON COLUMN git.pull_revisions.settle_retry_at IS 'class=operational; note=no job takes the revision before this time (the wait after a read that was put off)';
 COMMENT ON COLUMN git.pull_revisions.settle_claimed_at IS 'class=operational; note=when a job took the revision to read its facts, which is also the name of that claim: only the job that holds it releases or settles the revision, and another job leaves it alone until a lease has passed';
+COMMENT ON COLUMN git.pull_revisions.settle_deferred_since IS 'class=operational; note=when the read of the revision was first put off for a cause that is not its own, which a day later ends the waiting: the revision is then unread, with the reason unavailable';
 COMMENT ON COLUMN git.pull_revisions.actor_kind IS 'class=operational';
 COMMENT ON COLUMN git.pull_revisions.actor IS 'class=operational; note=the id of the principal that pushed, never a name';
 COMMENT ON COLUMN git.pull_revisions.created_at IS 'class=operational';

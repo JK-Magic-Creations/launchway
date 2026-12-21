@@ -27,6 +27,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -140,8 +141,10 @@ func tunePullParams(params any) bool {
 		p.RepositoryID, p.PageSize, p.LeaseBefore, p.Now = anchorRepo(p.OrgID), 50, claimTime.Add(time.Hour), claimTime.Add(2*time.Hour)
 	case *gitdb.SettlePullRevisionParams:
 		p.ClaimedAt = claimTime
-	case *gitdb.AdvancePullsOnBranchParams:
-		p.NewID = "f" + sha[1:]
+	case *gitdb.FollowPushOnPullsParams:
+		p.NewID, p.PushOrder = "f"+sha[1:], 1<<40
+	case *gitdb.PullsToFollowParams:
+		p.PushOrder = 1 << 40
 	case *gitdb.SetPullRequestTipsParams:
 		p.Head, p.Base = "e"+sha[1:], "e"+sha[1:]
 	default:
@@ -158,6 +161,14 @@ type serverWorld struct {
 	rec   *recordtest.MemoryRecorder
 	units *work.Checker
 	ts    *httptest.Server
+	// clk is the server's clock, which a test moves.
+	clk *clock.Fake
+	// appURL is the address of the database the world runs on, to watch what the other sessions of it do.
+	appURL string
+	// keyClk is the clock of the key service, which a test moves to empty the cache of keys (a cold cache calls the key service); keyHold stops
+	// the first call to the key service after it is armed, as a key service that answers slowly does.
+	keyClk  *clock.Fake
+	keyHold *holds
 }
 
 type anyone struct{}
@@ -173,6 +184,15 @@ type everything struct{}
 
 func (everything) Authorize(context.Context, api.AuthzRequest) error { return nil }
 
+// heldKeys is a key service whose provider the test can hold (the first call after it is armed waits until the test lets it go) and whose
+// cache the test can empty by moving its clock, so that a call that needs the keys of the Organization reaches the provider.
+func heldKeys(t *testing.T) (*crypt.Service, *clock.Fake, *holds) {
+	t.Helper()
+	keyClk := clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	hold := newHolds()
+	return crypttest.NewWith(t, heldProvider{KeyProvider: crypttest.Ring(t), holds: hold}, keyClk), keyClk, hold
+}
+
 func newServerWorld(t *testing.T) *serverWorld { return newServerWorldTuned(t) }
 
 // newServerWorldTuned is newServerWorld with changes to the server's configuration.
@@ -184,11 +204,11 @@ func newServerWorldTuned(t *testing.T, tune ...func(*api.Config)) *serverWorld {
 // newServerWorldWith is newServerWorld with the module given, for the tests that start it another way.
 func newServerWorldWith(t *testing.T, mod module.Module, tune ...func(*api.Config)) *serverWorld {
 	t.Helper()
-	keys := crypttest.New(t)
+	keys, keyClk, keyHold := heldKeys(t)
 	started := moduletest.StartWith(t, keys, mod)
 	participants := append([]tenancy.Participant{keys.Participant()}, started.Set.Participants(clock.NewFake(time.Now()))...)
 	man := git.Module{}.Manifest()
-	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: participants},
+	cell, appURL := wall.NewCellWith(t, wall.Pool{Participants: participants},
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	scope := wall.NewOrganization(t, cell, "acme")
 	crypttest.Provision(t, keys, scope)
@@ -197,9 +217,10 @@ func newServerWorldWith(t *testing.T, mod module.Module, tune ...func(*api.Confi
 		t.Fatal(err)
 	}
 	units := wall.Checker(t, cell)
+	clk := clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	cfg := api.Config{
 		Modules: started.API(), Units: units, Organizations: api.CellOrganizations(cell), Authenticator: anyone{}, Authorizer: everything{},
-		Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Clock: clk, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)}, Recorder: rec, Crypt: keys, Ready: started.Ready(),
 	}
 	withStationPermission(&cfg)
@@ -212,7 +233,7 @@ func newServerWorldWith(t *testing.T, mod module.Module, tune ...func(*api.Confi
 	}
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	return &serverWorld{cell: cell, scope: scope, rec: rec, units: units, ts: ts}
+	return &serverWorld{cell: cell, scope: scope, rec: rec, units: units, ts: ts, clk: clk, appURL: appURL, keyClk: keyClk, keyHold: keyHold}
 }
 
 type answer struct {

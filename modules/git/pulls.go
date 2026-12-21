@@ -63,14 +63,18 @@ func pullKinds() []entry.Spec {
 		{Kind: KindPullDrafted, Explain: "A pull request was put back to draft.", Fields: []entry.Field{number}},
 		{Kind: KindPullClosed, Explain: "A pull request was closed without merging.", Fields: []entry.Field{number}},
 		{Kind: KindPullReopened, Explain: "A closed pull request was reopened.", Fields: []entry.Field{number}},
-		{Kind: KindPullsMoved, Explain: "A push moved a branch that live pull requests of the repository name as source or target: how many gained a revision, which the facts of are read afterwards.", Fields: []entry.Field{
+		{Kind: KindPullsMoved, Explain: "A push to a branch live pull requests name was followed by them: how many gained a revision (none if it left them at the tip they hold).", Fields: []entry.Field{
 			{Name: "branch", Type: entry.FieldString, Max: branchBound}, {Name: "pulls", Type: entry.FieldInt},
 		}},
 		{Kind: KindPullRetipped, Explain: "A pull request that was opened or reopened was found at other commits than it was made at, because a branch moved while it was being made: it gained the revision of the move, which the facts of are read afterwards.", Fields: []entry.Field{
 			number, {Name: "seq", Type: entry.FieldInt}, {Name: "head", Type: entry.FieldString, Max: 64}, {Name: "base", Type: entry.FieldString, Max: 64},
 		}},
-		{Kind: KindPullUnread, Explain: "The read of a revision of a pull request failed for a cause of its own, an attempt was counted, and on the last the revision is given up on and shown as unread.", Fields: []entry.Field{
+		{Kind: KindPullUnread, Explain: "The read of a revision of a pull request failed for a cause of its own and an attempt was counted; the last attempt, or a read that could not be made for a day, gives the revision up as unread, with a reason.", Fields: []entry.Field{
 			number, {Name: "seq", Type: entry.FieldInt}, {Name: "attempts", Type: entry.FieldInt}, {Name: "given_up", Type: entry.FieldBool},
+			{Name: "reason", Type: entry.FieldString, Max: 32},
+		}},
+		{Kind: KindPullRetipEnded, Explain: "The read of the two branches of a pull request that was opened or reopened could not be made for a day, and is not tried again: the pull request is as it was, and the next push or reopening brings it to the tips.", Fields: []entry.Field{
+			number, {Name: "retries", Type: entry.FieldInt},
 		}},
 		{Kind: KindPullTaken, Explain: "A job took revisions that pushes gave the pull requests of a repository, to read their history: how many.", Fields: []entry.Field{
 			{Name: "revisions", Type: entry.FieldInt},
@@ -389,10 +393,11 @@ func errArchived() error {
 	return api.NewError("conflict", "This repository is archived, so a pull request cannot be opened, edited or reopened in it. Take the repository out of the archive first.")
 }
 
-// openPull opens a pull request. Everything slow comes before the lock of the repository: the read of the two branches by Git and the
-// sealing of the description by the key service. The unit then takes the lock and does database work only (the number, the row, the first
-// revision, the entry) at the commits that were read, and queues the job that reads the two tips again (git.pull_retip), which brings the
-// pull request to a tip a push moved meanwhile, as that push, finding no pull request that named the branch, left it.
+// openPull opens a pull request. Everything slow comes before the lock of the repository: the read of the two branches by Git, the
+// sealing of the description by the key service, and the reading of the keys into memory. The unit then takes the lock and does database
+// work only (the number, the row, the first revision, the entry) at the commits that were read, and queues the job that reads the two tips
+// again (git.pull_retip), which brings the pull request to a tip a push moved meanwhile, as the follow of that push, finding no pull request
+// that named the branch, left it.
 func (h *Hosting) openPull(ctx context.Context, call *api.OrgCall, in NewPullBody) (PullBody, error) {
 	u := call.Unit
 	repo, err := h.pullRepository(ctx, call)
@@ -401,6 +406,11 @@ func (h *Hosting) openPull(ctx context.Context, call *api.OrgCall, in NewPullBod
 	}
 	if repo.Archived {
 		return PullBody{}, errArchived()
+	}
+	// The number of the last push recorded before Git is read: a push numbered at or below it is in what is read.
+	floor, err := pushFloor(ctx, u)
+	if err != nil {
+		return PullBody{}, err
 	}
 	rd, err := h.readBranches(ctx, call, in)
 	if err != nil {
@@ -414,15 +424,25 @@ func (h *Hosting) openPull(ctx context.Context, call *api.OrgCall, in NewPullBod
 	if err != nil {
 		return PullBody{}, err
 	}
+	// The unit seals more under the lock (the payload of the retip job, the answer kept for a retry): the keys are in memory before it.
+	if err = h.warmKeys(ctx, u); err != nil {
+		return PullBody{}, err
+	}
 	if err = lockPullRepository(ctx, u, repo.ID); err != nil {
 		return PullBody{}, err
 	}
-	return h.insertPull(ctx, call, repo, rd, id, sealed)
+	return h.insertPull(ctx, call, repo, rd, id, sealed, floor)
+}
+
+// pushFloor is the number of the last push of the Organization that was recorded: what a pull request that is made or reopened from a read
+// of Git, begun after this, holds as the push numbers it has followed.
+func pushFloor(ctx context.Context, u *work.Unit) (int64, error) {
+	return gitdb.New(u.Tx()).PushFloor(ctx, u.Organization())
 }
 
 // insertPull writes a pull request, its first revision and its entry at the commits that were read, and queues the read of the tips again. It
 // does database work only, under the lock of the repository.
-func (h *Hosting) insertPull(ctx context.Context, call *api.OrgCall, repo Repository, rd branchRead, id uuid.UUID, sealed module.Sealed) (PullBody, error) {
+func (h *Hosting) insertPull(ctx context.Context, call *api.OrgCall, repo Repository, rd branchRead, id uuid.UUID, sealed module.Sealed, floor int64) (PullBody, error) {
 	u, p := call.Unit, call.Principal
 	q, org := gitdb.New(u.Tx()), u.Organization()
 	n, cmp := rd.n, rd.cmp
@@ -444,7 +464,7 @@ func (h *Hosting) insertPull(ctx context.Context, call *api.OrgCall, repo Reposi
 	row, err := q.InsertPullRequest(ctx, gitdb.InsertPullRequestParams{
 		OrgID: org, ID: id, RepositoryID: repo.ID, Number: number, IsDraft: n.Draft, Title: n.Title, BodySealed: sealed,
 		SourceBranch: n.SourceBranch, TargetBranch: n.TargetBranch, Head: cmp.Head, Base: cmp.Base, MergeBase: cmp.MergeBase,
-		AuthorActorKind: string(p.Kind), AuthorPrincipal: p.ID, AuthorOnBehalfOf: behalf, Now: now,
+		AuthorActorKind: string(p.Kind), AuthorPrincipal: p.ID, AuthorOnBehalfOf: behalf, PushFloor: floor, Now: now,
 	})
 	if tenancy.IsDuplicate(err) {
 		// Two opens at once: the index of live pull requests between two branches let one in.
@@ -468,7 +488,7 @@ func (h *Hosting) insertPull(ctx context.Context, call *api.OrgCall, repo Reposi
 	}}); err != nil {
 		return PullBody{}, err
 	}
-	if err = h.enqueueRetip(ctx, u, row, 0); err != nil {
+	if err = h.enqueueRetip(ctx, u, row, u.Now(), 0); err != nil {
 		return PullBody{}, err
 	}
 	call.SetStatus(201)
@@ -641,6 +661,10 @@ func (h *Hosting) changePull(ctx context.Context, call *api.OrgCall, ev pulls.Ev
 	if err != nil {
 		return PullBody{}, err
 	}
+	// The answer is sealed for a retry while the row is locked: the keys are in memory before it is.
+	if err = h.warmKeys(ctx, call.Unit); err != nil {
+		return PullBody{}, err
+	}
 	row, err := lockPullAt(ctx, call, seen)
 	if err != nil {
 		return PullBody{}, err
@@ -724,6 +748,10 @@ func (h *Hosting) reopenPull(ctx context.Context, call *api.OrgCall, _ api.None)
 		return PullBody{}, err
 	}
 	u := call.Unit
+	floor, err := pushFloor(ctx, u)
+	if err != nil {
+		return PullBody{}, err
+	}
 	b, c, _, err := h.target(ctx, call)
 	if err != nil {
 		return PullBody{}, err
@@ -739,6 +767,9 @@ func (h *Hosting) reopenPull(ctx context.Context, call *api.OrgCall, _ api.None)
 	if err != nil {
 		return PullBody{}, err
 	}
+	if err = h.warmKeys(ctx, u); err != nil {
+		return PullBody{}, err
+	}
 	if err = lockPullRepository(ctx, u, repo.ID); err != nil {
 		return PullBody{}, err
 	}
@@ -750,7 +781,7 @@ func (h *Hosting) reopenPull(ctx context.Context, call *api.OrgCall, _ api.None)
 	if err != nil {
 		return PullBody{}, pullProblem(err)
 	}
-	if row, err = h.reviseOnReopen(ctx, u, row, head, base); err != nil {
+	if row, err = h.reviseOnReopen(ctx, u, row, head, base, floor); err != nil {
 		return PullBody{}, err
 	}
 	call.SetETag(pullETag(row))
@@ -799,7 +830,7 @@ func reopenTips(ctx context.Context, b Browser, c gitview.Caller, row gitdb.GitP
 }
 
 // reviseOnReopen gives a pull request that was reopened with its branches somewhere else the revision of the move, pending as a push's.
-func (h *Hosting) reviseOnReopen(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, head, base string) (gitdb.GitPullRequest, error) {
+func (h *Hosting) reviseOnReopen(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, head, base string, floor int64) (gitdb.GitPullRequest, error) {
 	q := gitdb.New(u.Tx())
 	// A reopening is a reason to try again the revisions of the pull request that were given up on.
 	renewed, err := q.RenewUnreadPullRevisions(ctx, gitdb.RenewUnreadPullRevisionsParams{OrgID: u.Organization(), PullRequestIds: []uuid.UUID{row.ID}})
@@ -812,9 +843,13 @@ func (h *Hosting) reviseOnReopen(ctx context.Context, u *work.Unit, row gitdb.Gi
 				return row, err
 			}
 		}
-		return row, h.enqueueRetip(ctx, u, row, 0)
+		stamped, serr := q.StampPullPushFloor(ctx, gitdb.StampPullPushFloorParams{OrgID: u.Organization(), ID: row.ID, PushFloor: floor})
+		if serr != nil {
+			return row, serr
+		}
+		return row, h.enqueueRetip(ctx, u, stamped, u.Now(), 0)
 	}
-	next, err := q.SetPullRequestTips(ctx, gitdb.SetPullRequestTipsParams{OrgID: u.Organization(), ID: row.ID, Version: row.Version, Head: head, Base: base, Now: u.Now()})
+	next, err := q.SetPullRequestTips(ctx, gitdb.SetPullRequestTipsParams{OrgID: u.Organization(), ID: row.ID, Version: row.Version, Head: head, Base: base, PushFloor: floor, Now: u.Now()})
 	if tenancy.IsNoRows(err) {
 		return row, pullProblem(pulls.Refuse("the pull request changed while it was being reopened; read it again"))
 	}
@@ -832,7 +867,7 @@ func (h *Hosting) reviseOnReopen(ctx context.Context, u *work.Unit, row gitdb.Gi
 	if err = q.InsertPendingPullRevisions(ctx, p); err != nil {
 		return row, err
 	}
-	if err = h.enqueueRetip(ctx, u, next, 0); err != nil {
+	if err = h.enqueueRetip(ctx, u, next, u.Now(), 0); err != nil {
 		return row, err
 	}
 	return next, h.enqueueSettle(ctx, u, row.RepositoryID, 0)
@@ -869,6 +904,9 @@ func (h *Hosting) updatePull(ctx context.Context, call *api.OrgCall, in PullChan
 	}
 	edit, err := h.prepareText(ctx, u, seen, text, in)
 	if err != nil {
+		return PullBody{}, err
+	}
+	if err = h.warmKeys(ctx, u); err != nil {
 		return PullBody{}, err
 	}
 	row, err := lockPullAt(ctx, call, seen)
