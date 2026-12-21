@@ -177,7 +177,7 @@ func patchAndRefusals(t *testing.T, w *diskWorld) {
 		t.Errorf("the files of a pull request that is not there: %+v", a)
 	}
 	// With one revision there is no earlier one to compare.
-	if a := w.call(t, "acme", "GET", "/repositories/payments/pulls/1/compare", ""); a.status != 404 {
+	if a := w.call(t, "acme", "GET", "/repositories/payments/pulls/1/compare", ""); a.status != 422 {
 		t.Errorf("a comparison of the only revision with the one before it: %+v", a)
 	}
 	// Another Organization's repository of the same name holds no such pull request.
