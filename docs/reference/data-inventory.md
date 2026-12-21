@@ -343,7 +343,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.pull_revisions` | `settle_deferrals` | operational | clear | - | - | how many times the read was put off for a cause that is not the revision own, which makes the wait before the next try grow |
 | `git.pull_revisions` | `settle_retry_at` | operational | clear | - | - | no job takes the revision before this time (the wait after a read that was put off) |
 | `git.pull_revisions` | `settle_claimed_at` | operational | clear | - | - | when a job took the revision to read its facts, which is also the name of that claim: only the job that holds it releases or settles the revision, and another job leaves it alone until a lease has passed |
-| `git.pull_revisions` | `settle_deferred_since` | operational | clear | - | - | when the read of the revision was first put off for a cause that is not its own, which a day later ends the waiting: the revision is then unread, with the reason unavailable |
+| `git.pull_revisions` | `settle_deferred_at` | operational | clear | - | - | when the read of the revision was first put off for a cause that is not its own, which a day later ends the waiting: the revision is then unread, with the reason unavailable |
 | `git.pull_revisions` | `actor_kind` | operational | clear | - | - | - |
 | `git.pull_revisions` | `actor` | operational | clear | - | - | the id of the principal that pushed, never a name |
 | `git.pull_revisions` | `created_at` | operational | clear | - | - | - |

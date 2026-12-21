@@ -253,17 +253,17 @@ WHERE org_id = @org_id AND is_pending AND settle_claimed_at = @claimed_at::times
 -- has an end: a revision first put off give_up_after_seconds ago or more is given up on, unread with the reason unavailable, and it is
 -- answered so the caller can say so.
 UPDATE git.pull_revisions SET settle_claimed_at = NULL, settle_deferrals = settle_deferrals + 1, settle_retry_at = @after::timestamptz,
-    settle_deferred_since = COALESCE(settle_deferred_since, @now::timestamptz),
-    is_unread = COALESCE(settle_deferred_since, @now::timestamptz) + make_interval(secs => @give_up_after_seconds::float8) <= @now::timestamptz,
-    is_pending = COALESCE(settle_deferred_since, @now::timestamptz) + make_interval(secs => @give_up_after_seconds::float8) > @now::timestamptz,
-    unread_reason = CASE WHEN COALESCE(settle_deferred_since, @now::timestamptz) + make_interval(secs => @give_up_after_seconds::float8) <= @now::timestamptz THEN @reason::text ELSE '' END
+    settle_deferred_at = COALESCE(settle_deferred_at, @now::timestamptz),
+    is_unread = COALESCE(settle_deferred_at, @now::timestamptz) + make_interval(secs => @give_up_after_seconds::float8) <= @now::timestamptz,
+    is_pending = COALESCE(settle_deferred_at, @now::timestamptz) + make_interval(secs => @give_up_after_seconds::float8) > @now::timestamptz,
+    unread_reason = CASE WHEN COALESCE(settle_deferred_at, @now::timestamptz) + make_interval(secs => @give_up_after_seconds::float8) <= @now::timestamptz THEN @reason::text ELSE '' END
 WHERE org_id = @org_id AND is_pending AND settle_claimed_at = @claimed_at::timestamptz AND id = ANY(@ids::uuid[])
 RETURNING id, is_unread;
 
 -- name: RenewUnreadPullRevisions :execrows
 -- A fresh attempt for the revisions of the pull requests that were given up on: a reopening, a push or a retip of a pull request is a
 -- reason to try again.
-UPDATE git.pull_revisions SET is_unread = false, unread_reason = '', is_pending = true, settle_attempts = 0, settle_deferrals = 0, settle_retry_at = NULL, settle_claimed_at = NULL, settle_deferred_since = NULL
+UPDATE git.pull_revisions SET is_unread = false, unread_reason = '', is_pending = true, settle_attempts = 0, settle_deferrals = 0, settle_retry_at = NULL, settle_claimed_at = NULL, settle_deferred_at = NULL
 WHERE org_id = @org_id AND is_unread AND pull_request_id = ANY(@pull_request_ids::uuid[]);
 
 -- name: NextPullRevisionDue :one

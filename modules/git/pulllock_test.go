@@ -12,9 +12,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
@@ -85,24 +85,6 @@ func (b *heldBrowser) Commits(ctx context.Context, c gitview.Caller, q gitview.C
 	got, err := b.fakeBrowser.Commits(ctx, c, q)
 	b.holds.hold(ctx)
 	return got, err
-}
-
-// heldProvider is the key provider of the key service, whose first call after the test armed it waits until the test lets it go: the call is
-// the one a unit makes when the keys of the Organization are not cached, which is what an operation that seals or opens a description does
-// first, and what no lock may be held across.
-type heldProvider struct {
-	crypt.KeyProvider
-	holds *holds
-}
-
-func (p heldProvider) Wrap(ctx context.Context, ref crypt.KeyRef, dataKey, bound []byte) ([]byte, error) {
-	p.holds.holdFirst(ctx)
-	return p.KeyProvider.Wrap(ctx, ref, dataKey, bound)
-}
-
-func (p heldProvider) Unwrap(ctx context.Context, ref crypt.KeyRef, wrapped, bound []byte) ([]byte, error) {
-	p.holds.holdFirst(ctx)
-	return p.KeyProvider.Unwrap(ctx, ref, wrapped, bound)
 }
 
 // heldServer is a server with a repository named payments whose Git and key service can be held, the queue of its jobs, and the way to
@@ -181,7 +163,7 @@ func (s *heldServer) recordedWhileHeld(t *testing.T, h *holds, branch string, ca
 		// The keys in the cache have less than half of their time to live: a call that seals or opens a value first goes on with them, and the
 		// call that warms the keys before the lock reads them again from the provider, which holds it. (A cache that was emptied would let the
 		// seal that comes before the lock make the held call, and show nothing of the warming.)
-		s.w.keyClk.Advance(crypt.DefaultCacheTTL * 4 / 5)
+		s.w.keyClk.Advance(crypttest.CacheTTL * 4 / 5)
 	}
 	h.taken.Store(false)
 	h.armed.Store(true)

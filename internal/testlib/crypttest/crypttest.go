@@ -3,6 +3,7 @@
 package crypttest
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -48,6 +49,33 @@ func NewWith(t testing.TB, provider crypt.KeyProvider, c clock.Clock, tune ...fu
 		t.Fatal(err)
 	}
 	return svc
+}
+
+// CacheTTL is how long the keys of an Organization are trusted before the store is read again.
+const CacheTTL = crypt.DefaultCacheTTL
+
+// NewHeld is a key service whose provider calls hold, first, with the context of the call: a test makes the provider wait there, as a key
+// service that answers slowly does. The clock it answers is the key service's own, which the test moves to make the keys in memory old.
+func NewHeld(t testing.TB, hold func(ctx context.Context)) (*crypt.Service, *clock.Fake) {
+	t.Helper()
+	c := clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	return NewWith(t, heldProvider{KeyProvider: Ring(t), hold: hold}, c), c
+}
+
+// heldProvider calls the hook before each call to the keyring.
+type heldProvider struct {
+	crypt.KeyProvider
+	hold func(ctx context.Context)
+}
+
+func (p heldProvider) Wrap(ctx context.Context, ref crypt.KeyRef, dataKey, bound []byte) ([]byte, error) {
+	p.hold(ctx)
+	return p.KeyProvider.Wrap(ctx, ref, dataKey, bound)
+}
+
+func (p heldProvider) Unwrap(ctx context.Context, ref crypt.KeyRef, wrapped, bound []byte) ([]byte, error) {
+	p.hold(ctx)
+	return p.KeyProvider.Unwrap(ctx, ref, wrapped, bound)
 }
 
 // Provision gives the Organization its keys.

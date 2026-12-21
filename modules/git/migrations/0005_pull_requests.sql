@@ -100,7 +100,7 @@ CREATE TABLE git.pull_revisions (
     settle_deferrals integer NOT NULL DEFAULT 0,
     settle_retry_at timestamptz,
     settle_claimed_at timestamptz,
-    settle_deferred_since timestamptz,
+    settle_deferred_at timestamptz,
     actor_kind text NOT NULL,
     actor uuid NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -188,7 +188,7 @@ COMMENT ON COLUMN git.pull_revisions.settle_attempts IS 'class=operational; note
 COMMENT ON COLUMN git.pull_revisions.settle_deferrals IS 'class=operational; note=how many times the read was put off for a cause that is not the revision own, which makes the wait before the next try grow';
 COMMENT ON COLUMN git.pull_revisions.settle_retry_at IS 'class=operational; note=no job takes the revision before this time (the wait after a read that was put off)';
 COMMENT ON COLUMN git.pull_revisions.settle_claimed_at IS 'class=operational; note=when a job took the revision to read its facts, which is also the name of that claim: only the job that holds it releases or settles the revision, and another job leaves it alone until a lease has passed';
-COMMENT ON COLUMN git.pull_revisions.settle_deferred_since IS 'class=operational; note=when the read of the revision was first put off for a cause that is not its own, which a day later ends the waiting: the revision is then unread, with the reason unavailable';
+COMMENT ON COLUMN git.pull_revisions.settle_deferred_at IS 'class=operational; note=when the read of the revision was first put off for a cause that is not its own, which a day later ends the waiting: the revision is then unread, with the reason unavailable';
 COMMENT ON COLUMN git.pull_revisions.actor_kind IS 'class=operational';
 COMMENT ON COLUMN git.pull_revisions.actor IS 'class=operational; note=the id of the principal that pushed, never a name';
 COMMENT ON COLUMN git.pull_revisions.created_at IS 'class=operational';

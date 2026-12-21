@@ -137,7 +137,7 @@ type GitPullRevision struct {
 	// class=operational; note=when a job took the revision to read its facts, which is also the name of that claim: only the job that holds it releases or settles the revision, and another job leaves it alone until a lease has passed
 	SettleClaimedAt *time.Time
 	// class=operational; note=when the read of the revision was first put off for a cause that is not its own, which a day later ends the waiting: the revision is then unread, with the reason unavailable
-	SettleDeferredSince *time.Time
+	SettleDeferredAt *time.Time
 	// class=operational
 	ActorKind string
 	// class=operational; note=the id of the principal that pushed, never a name

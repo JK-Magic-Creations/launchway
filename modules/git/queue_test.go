@@ -3,10 +3,10 @@ package git_test
 import (
 	"context"
 	"encoding/json"
-	"reflect"
 	"sync"
 	"testing"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/jobtest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
@@ -38,22 +38,8 @@ func (q *fakeQueue) EnqueueFor(ctx context.Context, u *work.Unit, kind string, p
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.jobs = append(q.jobs, queuedJob{Kind: kind, Payload: payload, Dedup: dedupKeyOf(opts)})
+	q.jobs = append(q.jobs, queuedJob{Kind: kind, Payload: payload, Dedup: jobtest.DedupKeyOf(opts)})
 	return jobs.JobID{}, nil
-}
-
-// dedupKeyOf reads the deduplication key out of the options of a job, as the queue reads it: the option is a function of the queue's own
-// settings, so the test applies it to a settings value of its own and reads the field the key is kept in.
-func dedupKeyOf(opts []jobs.Option) string {
-	for _, opt := range opts {
-		fn := reflect.ValueOf(opt)
-		settings := reflect.New(fn.Type().In(0).Elem())
-		fn.Call([]reflect.Value{settings})
-		if key := settings.Elem().FieldByName("dedup"); !key.IsNil() {
-			return key.Elem().String()
-		}
-	}
-	return ""
 }
 
 // dedups lists the deduplication keys of the jobs of a kind that were queued, in order.

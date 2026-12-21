@@ -186,11 +186,11 @@ func (everything) Authorize(context.Context, api.AuthzRequest) error { return ni
 
 // heldKeys is a key service whose provider the test can hold (the first call after it is armed waits until the test lets it go) and whose
 // cache the test can empty by moving its clock, so that a call that needs the keys of the Organization reaches the provider.
-func heldKeys(t *testing.T) (*crypt.Service, *clock.Fake, *holds) {
+func heldKeys(t *testing.T) (keys *crypt.Service, keyClk *clock.Fake, hold *holds) {
 	t.Helper()
-	keyClk := clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	hold := newHolds()
-	return crypttest.NewWith(t, heldProvider{KeyProvider: crypttest.Ring(t), holds: hold}, keyClk), keyClk, hold
+	hold = newHolds()
+	keys, keyClk = crypttest.NewHeld(t, hold.holdFirst)
+	return keys, keyClk, hold
 }
 
 func newServerWorld(t *testing.T) *serverWorld { return newServerWorldTuned(t) }

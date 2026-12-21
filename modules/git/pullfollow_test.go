@@ -239,13 +239,9 @@ func TestTheSubscriberTheWriteOfASettleAndAPurgeStepAllWaitForTheLockOfTheReposi
 	release, holder := w.holdPullLock(t)
 	const waiting = 3
 	ended := make(chan error, waiting)
-	go func() {
-		ended <- w.besideIn(t, func(ctx context.Context, u *work.Unit) error { return w.h.FollowPush(ctx, u, one[0]) })
-	}()
-	go func() {
-		ended <- w.besideIn(t, func(ctx context.Context, u *work.Unit) error { return w.h.FollowPush(ctx, u, two[0]) })
-	}()
-	go func() { ended <- w.besideIn(t, write) }()
+	w.besideAsync(t, ended, func(ctx context.Context, u *work.Unit) error { return w.h.FollowPush(ctx, u, one[0]) })
+	w.besideAsync(t, ended, func(ctx context.Context, u *work.Unit) error { return w.h.FollowPush(ctx, u, two[0]) })
+	w.besideAsync(t, ended, write)
 	for watch.LockWaiters(t.Context()) < waiting {
 		select {
 		case err := <-ended:
@@ -283,9 +279,7 @@ func TestAPurgeStepWaitsForThePullLockOfTheRepositoryBeforeItErasesAnything(t *t
 	watch := testlib.Watch(t, w.appURL)
 	release, holder := w.holdPullLock(t)
 	ended := make(chan error, 1)
-	go func() {
-		ended <- w.besideIn(t, func(ctx context.Context, u *work.Unit) error { return w.h.PurgeStep(ctx, u, step) })
-	}()
+	w.besideAsync(t, ended, func(ctx context.Context, u *work.Unit) error { return w.h.PurgeStep(ctx, u, step) })
 	for watch.LockWaiters(t.Context()) < 1 {
 		select {
 		case err := <-ended:
@@ -364,8 +358,12 @@ func TestAPurgeWhoseJobWasLostIsDrivenOnByAskingAgain(t *testing.T) {
 // A revision a cause outside the revision keeps from being read (the storage is not ready, or busy) is put off with a wait that doubles, and
 // when it has been put off for a day it is given up on as unread with the reason unavailable, and an entry says so; a push gives it a fresh try.
 func TestARevisionThatCannotBeReadForADayIsGivenUpOnAsUnavailable(t *testing.T) {
-	for _, cause := range []error{gitview.ErrNotReady, gitview.ErrBusy} {
-		t.Run(cause.Error(), func(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		cause error
+	}{{"the storage is not ready", gitview.ErrNotReady}, {"the storage is busy", gitview.ErrBusy}} {
+		cause := c.cause
+		t.Run(c.name, func(t *testing.T) {
 			w := newMirrorWorld(t)
 			fb := &cmpBrowser{err: cause}
 			w.h.SetBrowserForTest(fb)
@@ -391,7 +389,7 @@ func TestARevisionThatCannotBeReadForADayIsGivenUpOnAsUnavailable(t *testing.T) 
 			fb.err = nil
 			fb.got = gitview.Compare{MergeBase: hex("9")}
 			w.moved(t, "refs/heads/topic", hex("3"), hex("4"))
-			if rev = w.revisions(t, id)[1]; !rev.IsPending || rev.IsUnread || rev.SettleDeferredSince != nil {
+			if rev = w.revisions(t, id)[1]; !rev.IsPending || rev.IsUnread || rev.SettleDeferredAt != nil {
 				t.Errorf("after a push the revision is not tried again: %+v", rev)
 			}
 		})
@@ -636,6 +634,12 @@ func (w *mirrorWorld) besideIn(t *testing.T, fn func(ctx context.Context, u *wor
 	return units.Do(actortest.User(context.Background(), uuid.New(), uuid.New()), w.scope, false, fn)
 }
 
+// besideAsync runs a unit that can run while others of the world do, on a goroutine of its own, and sends how it ended.
+func (w *mirrorWorld) besideAsync(t *testing.T, ended chan<- error, fn func(ctx context.Context, u *work.Unit) error) {
+	t.Helper()
+	go func() { ended <- w.besideIn(t, fn) }()
+}
+
 // holdPullLock takes the pull lock of the repository in a unit of its own and holds it until release is closed; the second answer is how the
 // unit ended.
 func (w *mirrorWorld) holdPullLock(t *testing.T) (release func(), ended chan error) {
@@ -645,16 +649,14 @@ func (w *mirrorWorld) holdPullLock(t *testing.T) (release func(), ended chan err
 	release = func() { once.Do(func() { close(gate) }) }
 	// A test that fails before it lets the lock go does not leave the unit open.
 	t.Cleanup(release)
-	go func() {
-		ended <- w.besideIn(t, func(ctx context.Context, u *work.Unit) error {
-			if err := w.h.HoldPullLock(ctx, u, w.repo.ID); err != nil {
-				return err
-			}
-			close(held)
-			<-gate
-			return nil
-		})
-	}()
+	w.besideAsync(t, ended, func(ctx context.Context, u *work.Unit) error {
+		if err := w.h.HoldPullLock(ctx, u, w.repo.ID); err != nil {
+			return err
+		}
+		close(held)
+		<-gate
+		return nil
+	})
 	select {
 	case <-held:
 	case err := <-ended:

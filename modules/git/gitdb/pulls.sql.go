@@ -152,10 +152,10 @@ func (q *Queries) ClaimPendingPullRevisions(ctx context.Context, arg ClaimPendin
 
 const deferPullRevisions = `-- name: DeferPullRevisions :many
 UPDATE git.pull_revisions SET settle_claimed_at = NULL, settle_deferrals = settle_deferrals + 1, settle_retry_at = $1::timestamptz,
-    settle_deferred_since = COALESCE(settle_deferred_since, $2::timestamptz),
-    is_unread = COALESCE(settle_deferred_since, $2::timestamptz) + make_interval(secs => $3::float8) <= $2::timestamptz,
-    is_pending = COALESCE(settle_deferred_since, $2::timestamptz) + make_interval(secs => $3::float8) > $2::timestamptz,
-    unread_reason = CASE WHEN COALESCE(settle_deferred_since, $2::timestamptz) + make_interval(secs => $3::float8) <= $2::timestamptz THEN $4::text ELSE '' END
+    settle_deferred_at = COALESCE(settle_deferred_at, $2::timestamptz),
+    is_unread = COALESCE(settle_deferred_at, $2::timestamptz) + make_interval(secs => $3::float8) <= $2::timestamptz,
+    is_pending = COALESCE(settle_deferred_at, $2::timestamptz) + make_interval(secs => $3::float8) > $2::timestamptz,
+    unread_reason = CASE WHEN COALESCE(settle_deferred_at, $2::timestamptz) + make_interval(secs => $3::float8) <= $2::timestamptz THEN $4::text ELSE '' END
 WHERE org_id = $5 AND is_pending AND settle_claimed_at = $6::timestamptz AND id = ANY($7::uuid[])
 RETURNING id, is_unread
 `
@@ -475,7 +475,7 @@ func (q *Queries) GetPullRequestByID(ctx context.Context, arg GetPullRequestByID
 }
 
 const getPullRevision = `-- name: GetPullRevision :one
-SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, is_unread, unread_reason, pushed_side, settle_attempts, settle_deferrals, settle_retry_at, settle_claimed_at, settle_deferred_since, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq = $3
+SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, is_unread, unread_reason, pushed_side, settle_attempts, settle_deferrals, settle_retry_at, settle_claimed_at, settle_deferred_at, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq = $3
 `
 
 type GetPullRevisionParams struct {
@@ -506,7 +506,7 @@ func (q *Queries) GetPullRevision(ctx context.Context, arg GetPullRevisionParams
 		&i.SettleDeferrals,
 		&i.SettleRetryAt,
 		&i.SettleClaimedAt,
-		&i.SettleDeferredSince,
+		&i.SettleDeferredAt,
 		&i.ActorKind,
 		&i.Actor,
 		&i.CreatedAt,
@@ -1271,7 +1271,7 @@ func (q *Queries) ListPullRequestsInState(ctx context.Context, arg ListPullReque
 }
 
 const listPullRevisions = `-- name: ListPullRevisions :many
-SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, is_unread, unread_reason, pushed_side, settle_attempts, settle_deferrals, settle_retry_at, settle_claimed_at, settle_deferred_since, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq > $3::int ORDER BY seq LIMIT $4::int
+SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, is_unread, unread_reason, pushed_side, settle_attempts, settle_deferrals, settle_retry_at, settle_claimed_at, settle_deferred_at, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq > $3::int ORDER BY seq LIMIT $4::int
 `
 
 type ListPullRevisionsParams struct {
@@ -1314,7 +1314,7 @@ func (q *Queries) ListPullRevisions(ctx context.Context, arg ListPullRevisionsPa
 			&i.SettleDeferrals,
 			&i.SettleRetryAt,
 			&i.SettleClaimedAt,
-			&i.SettleDeferredSince,
+			&i.SettleDeferredAt,
 			&i.ActorKind,
 			&i.Actor,
 			&i.CreatedAt,
@@ -1520,7 +1520,7 @@ func (q *Queries) ReleasePullRevisions(ctx context.Context, arg ReleasePullRevis
 }
 
 const renewUnreadPullRevisions = `-- name: RenewUnreadPullRevisions :execrows
-UPDATE git.pull_revisions SET is_unread = false, unread_reason = '', is_pending = true, settle_attempts = 0, settle_deferrals = 0, settle_retry_at = NULL, settle_claimed_at = NULL, settle_deferred_since = NULL
+UPDATE git.pull_revisions SET is_unread = false, unread_reason = '', is_pending = true, settle_attempts = 0, settle_deferrals = 0, settle_retry_at = NULL, settle_claimed_at = NULL, settle_deferred_at = NULL
 WHERE org_id = $1 AND is_unread AND pull_request_id = ANY($2::uuid[])
 `
 
