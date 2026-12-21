@@ -118,7 +118,7 @@ function labelOf(step: Step, fresh: boolean, result: StepResult | undefined): st
   if (result !== undefined) {
     return result.state === "skipped" || result.state === "waiting"
       ? result.note
-      : `${stateWords[result.state]} · ${result.note}`;
+      : [stateWords[result.state], result.note].filter((w) => w !== "").join(" · ");
   }
   return [step.when, step.fromProject ? "From the project" : null, fresh ? "New" : null]
     .filter((l): l is string => l !== null)
@@ -254,8 +254,11 @@ export function Picture({
   onSelect,
   editing,
   focal = true,
+  start,
 }: {
   readonly focal?: boolean;
+  /** What the first line says in place of what starts the pipeline: a run says what it ran at. */
+  readonly start?: string;
   readonly definition: Definition;
   readonly selected?: StepRef | null;
   readonly isNew?: (s: Step) => boolean;
@@ -275,9 +278,10 @@ export function Picture({
     >
       <div className="rw-threshold" aria-hidden="true" />
       <p className="rw-start">
-        {definition.starts.length === 0
-          ? "Starts when asked"
-          : `Starts on ${definition.starts.join(", ").replaceAll("_", " ")}`}
+        {start ??
+          (definition.starts.length === 0
+            ? "Starts when asked"
+            : `Starts on ${definition.starts.join(", ").replaceAll("_", " ")}`)}
       </p>
       {definition.blocks.map((b, i) => (
         <Fragment key={ids[i]}>

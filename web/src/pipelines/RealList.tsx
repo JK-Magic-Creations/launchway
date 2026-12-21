@@ -11,6 +11,7 @@ import { Loading } from "../kit/Loading.tsx";
 import { SearchField } from "../kit/SearchField.tsx";
 import { ShowMore } from "../kit/ShowMore.tsx";
 import type { PipelineRow, Result } from "./model.ts";
+import { repositoryNameOf } from "./reads.ts";
 import { PipelineLine } from "./Row.tsx";
 import { useInView } from "./useInView.ts";
 
@@ -28,16 +29,6 @@ const known: Readonly<Record<string, Result>> = {
 
 function resultOf(status: string): Result {
   return known[status] ?? "canceled";
-}
-
-function nameOf(address: string): string {
-  return (
-    address
-      .replace(/\/+$/, "")
-      .split("/")
-      .pop()
-      ?.replace(/\.git$/, "") ?? address
-  );
 }
 
 /** The rows that read their runs when the page opens, whatever the screen: the page makes a bounded number of requests when it opens
@@ -67,7 +58,7 @@ function useScrolled(): boolean {
 function baseOf(pipeline: Pipeline): PipelineRow {
   return {
     name: pipeline.name,
-    repository: nameOf(pipeline.repository_url),
+    repository: repositoryNameOf(pipeline.repository_url),
     file: pipeline.definition_path,
     project: null,
     starts: null,
@@ -140,7 +131,7 @@ function Line({
   return (
     <PipelineLine
       row={row ?? baseOf(pipeline)}
-      linked={false}
+      linked={row !== null || !failed}
       reading={row === null && !failed}
       failed={failed && row === null}
       onRetry={() => setRound(round + 1)}
@@ -202,7 +193,7 @@ function Loaded({ slug, me, onRetry }: { readonly slug: string; readonly me: str
   }
   const q = query.toLowerCase();
   const shown = list.items.filter(
-    (p) => `${p.name} ${nameOf(p.repository_url)}`.toLowerCase().includes(q) && inTab(rows[p.name], tab),
+    (p) => `${p.name} ${repositoryNameOf(p.repository_url)}`.toLowerCase().includes(q) && inTab(rows[p.name], tab),
   );
   const read = Object.keys(rows).length;
   const count = (t: Tab) => list.items.filter((p) => inTab(rows[p.name], t)).length;

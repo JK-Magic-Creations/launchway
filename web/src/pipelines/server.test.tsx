@@ -1,0 +1,1125 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { memberSession, rememberOrganization } from "../access/memberSession.ts";
+import { fakeServer, problem, type Reply } from "../api/testing.server.ts";
+import { ErrorBoundary } from "../app/ErrorBoundary.tsx";
+import { LazyPipeline, LazyRun, LazySamplePipeline, LazySampleRun } from "../app/lazyPages.tsx";
+import { Params } from "../app/router.ts";
+import { asMember } from "../pages/testing.member.ts";
+import { pipelineAddress, runAddress } from "./addresses.ts";
+import { type Chunk, joined, linesOf, plain, trimmed } from "./log.ts";
+import { pipelineListPages, pipelineSamplePages, pipelineServerPages } from "./pages.ts";
+import { PipelinesList } from "./PipelinesList.tsx";
+import { usePoller } from "./poll.ts";
+import { artifactAddress, idPattern, latestAttempts, namePattern, numberPattern, refPattern } from "./reads.ts";
+import { layersOf, readRunway } from "./runway.ts";
+import { ServerPipeline } from "./ServerPipeline.tsx";
+import { ServerRun } from "./ServerRun.tsx";
+
+// The page asks again every few seconds while something runs; the tests ask in tens of milliseconds, and one of them keeps the real
+// numbers to the contract's calm.
+vi.mock("./poll.ts", async (original) => ({
+  ...(await original<typeof import("./poll.ts")>()),
+  stepsEvery: 20,
+  logEvery: 20,
+  catchUp: 5,
+}));
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, "", "/");
+});
+
+const org = "/v1/organizations/acme";
+const pid = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80";
+const fid = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90";
+const aid = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab0";
+const sha = "3f2a1b4c".repeat(5);
+const file = `pipeline: build
+on:
+  push: {}
+steps:
+  test:
+    description: Run the unit tests
+    run: go test ./...
+  scan:
+    needs: test
+    run: ./scan
+  publish:
+    needs: [test, scan]
+    run: ./push
+`;
+
+const pipeline = (extra: object = {}) => ({
+  id: pid,
+  name: "payments",
+  repository_url: "https://git.example.com/acme/payments.git",
+  repository_id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70",
+  default_branch: "main",
+  definition_path: ".launchway/pipeline.yaml",
+  settings: {},
+  archived: false,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-02T00:00:00Z",
+  ...extra,
+});
+const flight = (n: number, extra: object = {}) => ({
+  id: n === 7 ? fid : `0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a${String(10 + n)}`,
+  pipeline_id: pid,
+  number: n,
+  status: "succeeded",
+  ref: "main",
+  commit: sha,
+  started_by: { kind: "person", id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60" },
+  cancel_requested: false,
+  deadline: "2027-01-01T00:00:00Z",
+  created_at: "2026-03-01T10:00:00Z",
+  started_at: "2026-03-01T10:00:05Z",
+  finished_at: "2026-03-01T10:02:10Z",
+  ...extra,
+});
+const step = (name: string, status: string, extra: object = {}) => ({
+  id: `0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa${name.length}`,
+  step: name,
+  attempt: 1,
+  status,
+  needs: [],
+  has_log: true,
+  log_bytes: 10,
+  log_complete: true,
+  artifacts: 0,
+  started_at: "2026-03-01T10:00:05Z",
+  finished_at: "2026-03-01T10:00:35Z",
+  ...extra,
+});
+const logText = (text: string, extra: object = {}) => ({
+  attempt: 1,
+  offset: 0,
+  next_offset: new TextEncoder().encode(text).length,
+  size: new TextEncoder().encode(text).length,
+  complete: true,
+  untrusted: true,
+  source: "step output",
+  text,
+  ...extra,
+});
+const artifact = (name: string, extra: object = {}) => ({
+  id: aid,
+  step: "publish",
+  attempt: 1,
+  name,
+  files: 2,
+  bytes: 10240,
+  created_at: "2026-03-01T10:02:00Z",
+  expired: false,
+  quarantined: false,
+  manifest: [],
+  ...extra,
+});
+
+const repoBlob = `${org}/git/repositories/payments/blob?ref=main&path=.launchway%2Fpipeline.yaml`;
+const blob = (content: string, extra: object = {}) => ({
+  commit: sha,
+  path: ".launchway/pipeline.yaml",
+  id: sha,
+  mode: "100644",
+  kind: "file",
+  size: content.length,
+  binary: false,
+  truncated: false,
+  encoding: "utf8",
+  content,
+  ...extra,
+});
+
+const pipelineRoutes: Readonly<Record<string, Reply | readonly Reply[]>> = {
+  [`GET ${org}/pipelines/payments`]: { status: 200, body: pipeline() },
+  [`GET ${repoBlob}`]: { status: 200, body: blob(file) },
+  [`GET ${org}/pipelines/payments/flights?limit=25`]: {
+    status: 200,
+    body: {
+      items: [flight(8, { status: "failed", ref: "release/1", started_by: { kind: "system", id: pid } }), flight(7)],
+    },
+  },
+};
+
+async function openPipeline(
+  address: string,
+  routes: Readonly<Record<string, Reply | readonly Reply[]>> = {},
+  name = "payments",
+) {
+  window.history.replaceState(null, "", address);
+  const sent = fakeServer({ ...asMember, ...pipelineRoutes, ...routes });
+  await memberSession.read();
+  rememberOrganization("acme");
+  render(
+    <Params value={{ pipeline: name }}>
+      <ServerPipeline />
+    </Params>,
+  );
+  return sent;
+}
+
+const runRoutes = (extra: Readonly<Record<string, Reply | readonly Reply[]>> = {}) => ({
+  [`GET ${org}/pipelines/payments`]: { status: 200, body: pipeline() },
+  [`GET ${org}/flights/${fid}`]: { status: 200, body: flight(7) },
+  [`GET ${org}/flights/${fid}/steps?limit=200`]: {
+    status: 200,
+    body: {
+      items: [
+        step("publish", "succeeded", { needs: ["scan", "test"] }),
+        step("scan", "failed", { needs: ["test"], exit_code: 2 }),
+        step("test", "succeeded"),
+      ],
+    },
+  },
+  [`GET ${org}/flights/${fid}/artifacts?limit=50`]: {
+    status: 200,
+    body: { items: [artifact("dist")], source: "step output", untrusted: true },
+  },
+  [`GET ${org}/flights/${fid}/steps/scan/log-text?attempt=1&tail=65536`]: {
+    status: 200,
+    body: logText("scan failed\n"),
+  },
+  [`GET ${org}/flights/${fid}/steps/test/log-text?attempt=1&tail=65536`]: { status: 200, body: logText("all ok\n") },
+  [`GET ${org}/flights/${fid}/steps/publish/log-text?attempt=1&tail=65536`]: { status: 200, body: logText("pushed\n") },
+  ...extra,
+});
+
+async function openRun(
+  address = `/pipelines/payments/runs/7?flight=${fid}`,
+  routes: Readonly<Record<string, Reply | readonly Reply[]>> = {},
+  params: Readonly<Record<string, string>> = { pipeline: "payments", number: "7" },
+) {
+  window.history.replaceState(null, "", address);
+  const sent = fakeServer({ ...asMember, ...runRoutes(), ...routes });
+  await memberSession.read();
+  rememberOrganization("acme");
+  render(
+    <Params value={params}>
+      <ServerRun />
+    </Params>,
+  );
+  return sent;
+}
+
+const requests = (sent: { route: string }[], part: string) => sent.filter((s) => s.route.includes(part));
+
+describe("the registration and the contract", () => {
+  it("serves a pipeline's page and a run's page on real data, the sample pages beside them", () => {
+    expect(pipelineServerPages.map((p) => p.path)).toEqual([
+      "/pipelines/:pipeline",
+      "/pipelines/:pipeline/runs/:number",
+    ]);
+    expect(pipelineSamplePages.map((p) => p.path)).toEqual([
+      "/pipelines/:pipeline",
+      "/pipelines/:pipeline/runs/:number",
+    ]);
+    expect(pipelineListPages.map((p) => p.path)).toEqual(["/pipelines"]);
+  });
+
+  it("holds the patterns the contract has for a name and an id", () => {
+    const yaml = readFileSync(path.join(process.cwd(), "..", "api", "openapi.yaml"), "utf8");
+    const pattern = (param: string) => new RegExp(`\\n    ${param}:\\n[\\s\\S]*?pattern: (\\S+)`).exec(yaml)?.[1];
+    expect(pattern("PipelineName")).toBe(namePattern.source);
+    expect(pattern("StepName")).toBe(namePattern.source);
+    expect(pattern("FlightID")).toBe(idPattern.source);
+    expect(pattern("ArtifactID")).toBe(idPattern.source);
+    expect(/FlightStart:[\s\S]*?maxLength: 256/.test(yaml)).toBe(true);
+    expect(refPattern.test("release/1.2+rc@x")).toBe(true);
+    expect(numberPattern.test("7")).toBe(true);
+    expect(numberPattern.test("0")).toBe(false);
+  });
+
+  it("writes the addresses of a pipeline, a run and an artifact", () => {
+    expect(pipelineAddress("a b", "x/y")).toBe("/pipelines/a%20b?ref=x%2Fy");
+    expect(runAddress("a", 3, fid)).toBe(`/pipelines/a/runs/3?flight=${fid}`);
+    expect(artifactAddress("acme", fid, aid)).toBe(`/v1/organizations/acme/flights/${fid}/artifacts/${aid}`);
+  });
+
+  it("makes each row of the list open its pipeline", async () => {
+    fakeServer({
+      ...asMember,
+      [`GET ${org}/pipelines?limit=25`]: { status: 200, body: { items: [pipeline()] } },
+      [`GET ${org}/pipelines/payments/flights?limit=10`]: { status: 200, body: { items: [flight(7)] } },
+    });
+    await memberSession.read();
+    rememberOrganization("acme");
+    render(<PipelinesList />);
+    const link = await screen.findByRole("link", { name: /payments/ });
+    expect(link.getAttribute("href")).toBe("/pipelines/payments");
+  });
+});
+
+describe("reading the pipeline file", () => {
+  it("lays steps out by what they wait for", () => {
+    const rows = layersOf([
+      { name: "join", needs: ["right", "left"] },
+      { name: "left", needs: ["prepare"] },
+      { name: "right", needs: ["prepare"] },
+      { name: "prepare", needs: [] },
+    ]);
+    expect(rows.map((r) => r.map((s) => s.name))).toEqual([["prepare"], ["left", "right"], ["join"]]);
+    const ring = layersOf([
+      { name: "a", needs: ["b"] },
+      { name: "b", needs: ["a"] },
+    ]);
+    expect(ring.flat()).toHaveLength(2);
+  });
+
+  it.each([
+    ["a: [", /./],
+    ["steps: {}", /no steps/],
+    ["- a", /not a key of a mapping/],
+    ["steps:\n\ta: { run: x }", /tab/],
+    ["steps:\n  a: { run: x }\n---\nsteps: {}", /more than one YAML document/],
+    ["steps:\n  a: { run: x, needs: [b }", /./],
+    ["steps:\n  a: { needs: nope }", /waits for nope/],
+    ["steps:\n  a: 3", /step a is not a mapping/],
+    ["x: &r [1]\nsteps:\n  a: *r", /./],
+  ])("says why %j cannot be drawn", (text, why) => {
+    const read = readRunway(text);
+    expect(read.ok).toBe(false);
+    expect(read.ok ? "" : read.message).toMatch(why);
+  });
+
+  it("reads the format of the server's own file", () => {
+    const read = readRunway(file);
+    expect(read.ok && read.definition.blocks.map((b) => b.steps.map((s) => s.name))).toEqual([
+      ["test"],
+      ["scan"],
+      ["publish"],
+    ]);
+    expect(read.ok && read.definition.starts).toEqual(["push"]);
+    expect(read.ok && read.definition.name).toBe("build");
+    expect(read.ok && read.definition.blocks[0]?.steps[0]?.when).toBe("Run the unit tests");
+  });
+
+  const fixtures = path.join(process.cwd(), "..", "modules", "pipelines", "definition", "testdata", "valid");
+  const names = readdirSync(fixtures).filter((f) => f.endsWith(".yaml"));
+
+  it("has the server's own valid files to read", () => {
+    expect(names.length).toBeGreaterThan(5);
+  });
+
+  it.each(names)("draws the same steps in the same rows as the server reads from %s", (name) => {
+    const text = readFileSync(path.join(fixtures, name), "utf8");
+    const normal = JSON.parse(readFileSync(path.join(fixtures, name.replace(/\.yaml$/, ".json")), "utf8")) as {
+      steps: { name: string; needs: string[] }[];
+    };
+    const want = layersOf(normal.steps).map((row) => row.map((s) => s.name).sort());
+    const read = readRunway(text);
+    expect(read.ok ? read.definition.blocks.map((b) => b.steps.map((s) => s.name).sort()) : read.message).toEqual(want);
+  });
+
+  it("reads comments, quotes, lists with dashes and text blocks the way the format writes them", () => {
+    const read = readRunway(
+      [
+        "# a comment",
+        'pipeline: "quoted"  # another',
+        "on:",
+        "  push: { branches: [main] }",
+        "  pull_request:",
+        "steps:",
+        "  one:",
+        "    description: 'Say: hello # not a comment'",
+        "    run: |",
+        "      needs: nothing",
+        "      - not a list",
+        "  two:",
+        "    needs:",
+        "      - one",
+        "    when:",
+        "      if: a == 'b'",
+        "    run: x",
+        '  three: { needs: [one, "two"], run: y }',
+        "",
+      ].join("\n"),
+    );
+    expect(read.ok && read.definition.blocks.map((b) => b.steps.map((s) => s.name))).toEqual([
+      ["one"],
+      ["two"],
+      ["three"],
+    ]);
+    expect(read.ok && read.definition.starts).toEqual(["push", "pull request"]);
+    expect(read.ok && read.definition.name).toBe("quoted");
+    expect(read.ok && read.definition.blocks[0]?.steps[0]?.when).toBe("Say: hello # not a comment");
+    expect(read.ok && read.definition.blocks[1]?.steps[0]?.when).toBe("only on a condition");
+  });
+
+  it("refuses a step written twice and a needs that is not a name", () => {
+    const twice = readRunway("steps:\n  a: { run: x }\n  a: { run: y }\n");
+    expect(twice.ok ? "" : twice.message).toMatch(/written twice/);
+    const odd = readRunway("steps:\n  a: { run: x, needs: { b: c } }\n");
+    expect(odd.ok ? "" : odd.message).toMatch(/needs of the step a are not/);
+  });
+});
+
+describe("the page of a pipeline", () => {
+  it("shows its name, the runway drawn from its file, the file's text, and a link to edit it in the repository", async () => {
+    await openPipeline("/pipelines/payments");
+    expect(await screen.findByRole("heading", { level: 1, name: "payments" })).toBeTruthy();
+    const runway = await screen.findByRole("region", { name: "Runway of build" });
+    expect(
+      within(runway)
+        .getAllByText(/^(test|scan|publish)$/)
+        .map((n) => n.textContent),
+    ).toEqual(["test", "scan", "publish"]);
+    expect(within(runway).getByText("Starts on push")).toBeTruthy();
+    const text = await screen.findByRole("region", { name: "Contents of .launchway/pipeline.yaml" });
+    expect(text.textContent).toContain("go test ./...");
+    const edit = screen.getByRole("link", { name: /open \.launchway\/pipeline\.yaml in payments/ });
+    expect(edit.getAttribute("href")).toBe("/repositories/payments?ref=main&file=.launchway%2Fpipeline.yaml");
+    expect(screen.getByText(/shows the file as it is on/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /save/i })).toBeNull();
+  });
+
+  it("lists the runs newest first, each a link with its state in words and no icon", async () => {
+    await openPipeline("/pipelines/payments");
+    const list = await screen.findByRole("list", { name: "Runs of payments, newest first" });
+    const rows = within(list).getAllByRole("link");
+    expect(rows.map((r) => r.textContent?.slice(0, 5))).toEqual(["Run 8", "Run 7"]);
+    expect(rows[0]?.getAttribute("href")).toBe(runAddress("payments", 8, flight(8).id));
+    expect(rows[0]?.textContent).toContain("Failed · Started by the system · release/1 · 3f2a1b4c");
+    expect(rows[1]?.textContent).toContain("Passed · Started by a person · main · 3f2a1b4c · 2 min 5 s");
+    expect(list.querySelector("svg, img, .pill")).toBeNull();
+  });
+
+  it("reads older runs by the cursor the server gave", async () => {
+    const sent = await openPipeline("/pipelines/payments", {
+      [`GET ${org}/pipelines/payments/flights?limit=25`]: {
+        status: 200,
+        body: { items: [flight(8)], next_cursor: "c2" },
+      },
+      [`GET ${org}/pipelines/payments/flights?limit=25&cursor=c2`]: { status: 200, body: { items: [flight(7)] } },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Show older runs" }));
+    await screen.findByRole("link", { name: /Run 7/ });
+    expect(requests(sent, "cursor=c2")).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: /^Run \d/ })).toHaveLength(2);
+  });
+
+  it("says there is no run yet", async () => {
+    await openPipeline("/pipelines/payments", {
+      [`GET ${org}/pipelines/payments/flights?limit=25`]: { status: 200, body: { items: [] } },
+    });
+    expect(await screen.findByText("No run yet")).toBeTruthy();
+  });
+
+  it("says so, with the reason, when the file is not a pipeline the page can read, and still shows the file", async () => {
+    await openPipeline("/pipelines/payments", {
+      [`GET ${repoBlob}`]: { status: 200, body: blob("steps:\n  a: { needs: nope }\n") },
+    });
+    expect(await screen.findByText(/The file could not be read as a pipeline: the step a waits for nope/)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: /Runway of/ })).toBeNull();
+    expect((await screen.findByRole("region", { name: "Contents of .launchway/pipeline.yaml" })).textContent).toContain(
+      "nope",
+    );
+  });
+
+  it("names the permission when the file may not be read, and says it is not found when it is not there", async () => {
+    await openPipeline("/pipelines/payments", { [`GET ${repoBlob}`]: problem(403, "forbidden") });
+    expect(await screen.findByText(/needs the git\.read permission/)).toBeTruthy();
+    cleanup();
+    await openPipeline("/pipelines/payments", { [`GET ${repoBlob}`]: problem(404, "not_found") });
+    expect(await screen.findByRole("heading", { name: "The pipeline file was not found" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /open \.launchway\/pipeline\.yaml in payments/ })).toBeTruthy();
+  });
+
+  it("does not draw a runway of more steps than a person can read, and shows the file", async () => {
+    const many = `steps:\n${Array.from({ length: 201 }, (_, i) => `  s${i}: { run: x }`).join("\n")}\n`;
+    await openPipeline("/pipelines/payments", { [`GET ${repoBlob}`]: { status: 200, body: blob(many) } });
+    expect(await screen.findByText(/more than 200 steps, more than the picture draws/)).toBeTruthy();
+  });
+
+  it("says a file the server shows only the start of, or a binary one, is not drawn", async () => {
+    await openPipeline("/pipelines/payments", {
+      [`GET ${repoBlob}`]: { status: 200, body: blob(file, { truncated: true }) },
+    });
+    expect(await screen.findByText(/The runway is not drawn/)).toBeTruthy();
+  });
+
+  it("says a pipeline is not found, or may not be read", async () => {
+    await openPipeline("/pipelines/payments", { [`GET ${org}/pipelines/payments`]: problem(404, "not_found") });
+    expect(await screen.findByRole("heading", { name: "This pipeline was not found" })).toBeTruthy();
+    cleanup();
+    await openPipeline("/pipelines/payments", { [`GET ${org}/pipelines/payments`]: problem(403, "forbidden") });
+    expect(await screen.findByText(/needs the pipelines\.read permission/)).toBeTruthy();
+  });
+
+  it("does not read a file of a repository this server does not host", async () => {
+    const sent = await openPipeline("/pipelines/payments", {
+      [`GET ${org}/pipelines/payments`]: { status: 200, body: pipeline({ repository_id: undefined }) },
+    });
+    expect(await screen.findByText(/not one this server hosts/)).toBeTruthy();
+    expect(requests(sent, "/blob")).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "Show earlier" })).toBeNull();
+  });
+
+  it("is quiet about an archived pipeline: it says so and offers no run", async () => {
+    await openPipeline("/pipelines/payments", {
+      [`GET ${org}/pipelines/payments`]: { status: 200, body: pipeline({ archived: true }) },
+    });
+    expect(await screen.findByText("Archived")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Start a run" })).toBeNull();
+  });
+
+  it.each(["..", ".", "a b", "%2e%2e", "-x", "a/b"])(
+    "shows %j as not found without asking the server",
+    async (name) => {
+      const sent = await openPipeline("/pipelines/x", {}, name);
+      expect(await screen.findByRole("heading", { name: "Pipeline not found" })).toBeTruthy();
+      expect(sent.some((s) => s.route.includes("/pipelines/") || s.route.includes("/blob"))).toBe(false);
+    },
+  );
+});
+
+describe("starting a run", () => {
+  it("starts at the default branch and opens the run", async () => {
+    const sent = await openPipeline("/pipelines/payments", {
+      [`POST ${org}/pipelines/payments/flights`]: { status: 201, body: flight(9, { status: "queued" }) },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Start a run" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/pipelines/payments/runs/9"));
+    const post = sent.find((s) => s.route.startsWith("POST"));
+    expect(post?.body).toEqual({});
+    expect(post?.headers.get("X-Launchway-CSRF")).toBe("1");
+    expect(post?.headers.get("Idempotency-Key")).toBeTruthy();
+    expect(window.location.search).toBe(`?flight=${flight(9).id}`);
+  });
+
+  it("starts at the ref chosen from the repository's own branches and tags", async () => {
+    const sent = await openPipeline("/pipelines/payments?ref=release%2F1", {
+      [`POST ${org}/pipelines/payments/flights`]: { status: 201, body: flight(9, { ref: "release/1" }) },
+    });
+    expect((await screen.findByRole("button", { name: "Branch or tag: release/1" })).textContent).toBe("release/1");
+    fireEvent.click(screen.getByRole("button", { name: "Start a run" }));
+    await waitFor(() => expect(sent.some((s) => s.route.startsWith("POST"))).toBe(true));
+    expect(sent.find((s) => s.route.startsWith("POST"))?.body).toEqual({ ref: "release/1" });
+  });
+
+  it("ignores a ref in the address that the contract would refuse", async () => {
+    await openPipeline("/pipelines/payments?ref=..%2F..%20x");
+    expect(await screen.findByRole("button", { name: "Branch or tag: main" })).toBeTruthy();
+  });
+
+  it("names the permission when a person may not start a run", async () => {
+    await openPipeline("/pipelines/payments", {
+      [`POST ${org}/pipelines/payments/flights`]: problem(403, "forbidden"),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Start a run" }));
+    expect(await screen.findByText(/needs the pipelines\.run permission/)).toBeTruthy();
+    expect(window.location.pathname).toBe("/pipelines/payments");
+  });
+});
+
+describe("the page of a run", () => {
+  it("shows its state in words, who started it, the commit, the steps in order with their state and time, and artifacts", async () => {
+    await openRun();
+    expect(await screen.findByRole("heading", { level: 1, name: "Run 7" })).toBeTruthy();
+    expect(await screen.findByText("Passed. Started by a person.")).toBeTruthy();
+    const runway = await screen.findByRole("region", { name: "Runway of payments" });
+    const names = within(runway)
+      .getAllByText(/^(test|scan|publish)$/)
+      .map((n) => n.textContent);
+    expect(names).toEqual(["test", "scan", "publish"]);
+    expect(within(runway).getByText("Failed · exit code 2 · 30 s")).toBeTruthy();
+    expect(within(runway).getAllByText("Passed · 30 s")).toHaveLength(2);
+    expect(within(runway).getByText("Run 7 at main")).toBeTruthy();
+    const about = screen.getByRole("heading", { name: "This run" }).closest("section") as HTMLElement;
+    expect(within(about).getByText("3f2a1b4c")).toBeTruthy();
+    expect(within(about).getByText("2 min 5 s")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "payments" }).getAttribute("href")).toBe("/pipelines/payments");
+  });
+
+  it("opens the log of the step that failed, and another step's log when it is chosen", async () => {
+    const sent = await openRun();
+    expect(await screen.findByRole("heading", { name: "Log of scan" })).toBeTruthy();
+    expect((await screen.findByRole("region", { name: "Output of scan" })).textContent).toBe("scan failed");
+    expect(requests(sent, "/steps/test/log-text")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: /^test/ }));
+    expect((await screen.findByRole("region", { name: "Output of test" })).textContent).toBe("all ok");
+    expect(screen.getByRole("button", { name: /^test/ }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("finds a run by its number when the address carries no id, and refuses an id that is another run's", async () => {
+    const sent = await openRun("/pipelines/payments/runs/7", {
+      [`GET ${org}/pipelines/payments/flights?limit=100`]: { status: 200, body: { items: [flight(8), flight(7)] } },
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: "Run 7" })).toBeTruthy();
+    expect(requests(sent, "/flights?limit=100")).toHaveLength(1);
+    cleanup();
+    await openRun(`/pipelines/payments/runs/6?flight=${fid}`, {}, { pipeline: "payments", number: "6" });
+    expect(await screen.findByRole("heading", { name: "This run was not found" })).toBeTruthy();
+  });
+
+  it("says a run is not found when the pipeline has no such number", async () => {
+    await openRun(
+      "/pipelines/payments/runs/3",
+      {
+        [`GET ${org}/pipelines/payments/flights?limit=100`]: { status: 200, body: { items: [flight(8), flight(7)] } },
+      },
+      { pipeline: "payments", number: "3" },
+    );
+    expect(await screen.findByRole("heading", { name: "This run was not found" })).toBeTruthy();
+  });
+
+  it("names the permission when a run may not be read, and offers to try again", async () => {
+    await openRun(undefined, { [`GET ${org}/flights/${fid}`]: problem(403, "forbidden") });
+    expect(await screen.findByText(/needs the pipelines\.read permission/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("says when a run has no steps yet, and why", async () => {
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}`]: {
+        status: 200,
+        body: flight(7, {
+          status: "queued",
+          wait: "Waiting for a Station of the pool to read the definition at the ref.",
+          started_at: undefined,
+          finished_at: undefined,
+          commit: undefined,
+        }),
+      },
+      [`GET ${org}/flights/${fid}/steps?limit=200`]: { status: 200, body: { items: [] } },
+    });
+    expect(await screen.findByText(/This run has no steps yet/)).toBeTruthy();
+    expect(screen.getByText(/Waiting for a Station of the pool/)).toBeTruthy();
+    expect(screen.getByText("Not read yet")).toBeTruthy();
+  });
+
+  it("shows the problems of a file that could not be planned", async () => {
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}`]: {
+        status: 200,
+        body: flight(7, {
+          status: "failed",
+          cause: "definition_invalid",
+          problems: [{ severity: "error", code: "x", message: "needs a step", line: 4 }],
+        }),
+      },
+      [`GET ${org}/flights/${fid}/steps?limit=200`]: { status: 200, body: { items: [] } },
+    });
+    expect(await screen.findByText("Error at line 4: needs a step")).toBeTruthy();
+    expect(screen.getByText("definition_invalid")).toBeTruthy();
+  });
+
+  it("does not read the log of a step that has not started, and says a skipped or log-less step has none", async () => {
+    const sent = await openRun(undefined, {
+      [`GET ${org}/flights/${fid}/steps?limit=200`]: {
+        status: 200,
+        body: { items: [step("test", "queued", { has_log: false, started_at: undefined, finished_at: undefined })] },
+      },
+    });
+    expect(await screen.findByText(/has not started, so it has no log yet/)).toBeTruthy();
+    expect(requests(sent, "log-text")).toHaveLength(0);
+    cleanup();
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}/steps?limit=200`]: {
+        status: 200,
+        body: { items: [step("test", "succeeded", { has_log: false })] },
+      },
+    });
+    expect(await screen.findByText("This step kept no log.")).toBeTruthy();
+  });
+
+  it("links an artifact to the contract's download address and never offers one that is gone", async () => {
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}/artifacts?limit=50`]: {
+        status: 200,
+        body: {
+          items: [
+            artifact("dist"),
+            artifact("old", { id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab1", expired: true }),
+            artifact("odd", { id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab2", quarantined: true }),
+          ],
+          source: "step output",
+          untrusted: true,
+        },
+      },
+    });
+    const list = await screen.findByRole("list", { name: "Artifacts of this run" });
+    const links = within(list).getAllByRole("link");
+    expect(links).toHaveLength(1);
+    expect(links[0]?.getAttribute("href")).toBe(`${org}/flights/${fid}/artifacts/${aid}`);
+    expect(links[0]?.getAttribute("href")).not.toMatch(/token|key|\?/);
+    expect(within(list).getByText("Expired")).toBeTruthy();
+    expect(within(list).getByText("Set apart")).toBeTruthy();
+    expect(within(list).getAllByText(/2 files · 10 KiB/)).toHaveLength(3);
+  });
+
+  it("says there are no artifacts", async () => {
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}/artifacts?limit=50`]: {
+        status: 200,
+        body: { items: [], source: "step output", untrusted: true },
+      },
+    });
+    expect(await screen.findByText("No artifacts")).toBeTruthy();
+  });
+
+  it.each([
+    ["..", "7"],
+    ["payments", "0"],
+    ["payments", "abc"],
+    ["payments", "1e3"],
+    ["payments", "07"],
+    ["payments", "../7"],
+    ["a b", "7"],
+  ])("shows %j run %j as not found without asking the server", async (name, number) => {
+    const sent = await openRun("/pipelines/x/runs/1", {}, { pipeline: name, number });
+    expect(await screen.findByRole("heading", { name: "Run not found" })).toBeTruthy();
+    expect(sent.some((s) => s.route.includes("/v1/organizations"))).toBe(false);
+  });
+
+  it("does not use a flight id in the address that is not an id", async () => {
+    const sent = await openRun("/pipelines/payments/runs/7?flight=..%2F..%2Fx", {
+      [`GET ${org}/pipelines/payments/flights?limit=100`]: { status: 200, body: { items: [flight(7)] } },
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: "Run 7" })).toBeTruthy();
+    expect(sent.some((s) => s.route.includes("flights/.."))).toBe(false);
+    expect(requests(sent, "/flights?limit=100")).toHaveLength(1);
+  });
+});
+
+describe("the log of a step", () => {
+  const scan = `${org}/flights/${fid}/steps/scan/log-text?attempt=1`;
+  const tail = `GET ${scan}&tail=65536`;
+
+  it("draws what the code printed as text, never markup, with escapes removed and hidden characters named", async () => {
+    const hostile = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
+    const text = `\u001b[31mred\u001b[0m ok\n\uFFFD[1mbold\n${hostile}\n\u001b]0;title\u0007after\nback\r\u202Eevil\n`;
+    await openRun(undefined, { [tail]: { status: 200, body: logText(text) } });
+    const out = await screen.findByRole("region", { name: "Output of scan" });
+    await waitFor(() => expect(out.textContent).toContain("red ok"));
+    expect(out.textContent).toContain(hostile);
+    expect(out.textContent).not.toMatch(/\[31m|\[1m|\]0;|title/);
+    expect(out.textContent).toContain("bold");
+    expect(out.querySelector("img, script")).toBeNull();
+    expect(screen.getByText(/hidden or direction-changing/)).toBeTruthy();
+  });
+
+  it("removes escapes and carriage returns the way a terminal would show the line", () => {
+    expect(plain("\u001b[2K\u001b[1;31mA\u001b[0m")).toBe("A");
+    expect(linesOf("10%\r50%\r100%\ndone\n")).toEqual(["100%", "done"]);
+    expect(linesOf("a\r\nb\r\n")).toEqual(["a", "b"]);
+  });
+
+  it("draws at most a bounded number of lines of a log of six hundred thousand, and says how many are held", async () => {
+    const big = "line\n".repeat(600_000);
+    await openRun(undefined, { [tail]: { status: 200, body: logText(big, { size: 5_000_000, complete: false }) } });
+    const out = await screen.findByRole("region", { name: "Output of scan" });
+    await waitFor(() => expect(out.querySelectorAll("li").length).toBeGreaterThan(0));
+    expect(out.querySelectorAll("li")).toHaveLength(2000);
+    expect(screen.getByText(/The last 2,000 of 600,000 lines held are shown/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show more lines" }));
+    await waitFor(() => expect(out.querySelectorAll("li")).toHaveLength(4000));
+  });
+
+  it("reads the last piece first and the piece before it when asked, and says so", async () => {
+    const sent = await openRun(undefined, {
+      [tail]: { status: 200, body: logText("later\n", { offset: 100000, next_offset: 100006, size: 100006 }) },
+      [`GET ${scan}&offset=34464&length=65536`]: {
+        status: 200,
+        body: logText("earlier\n", { offset: 34464, next_offset: 34472, size: 100006 }),
+      },
+    });
+    const out = await screen.findByRole("region", { name: "Output of scan" });
+    expect(await screen.findByText(/before its byte 100,000 is not shown/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show earlier" }));
+    await waitFor(() => expect(out.textContent).toBe("later"));
+    await waitFor(() => expect(requests(sent, "offset=34464&length=65536")).toHaveLength(1));
+    expect(await screen.findByText(/before its byte 34,464 is not shown/)).toBeTruthy();
+  });
+
+  it("says a log is partial when the Station did not close it, and complete when it did", async () => {
+    await openRun(undefined, { [tail]: { status: 200, body: logText("x\n", { complete: false }) } });
+    expect(await screen.findByText(/did not close this log, so it may be partial/)).toBeTruthy();
+    cleanup();
+    await openRun();
+    expect(await screen.findByText(/The log is complete/)).toBeTruthy();
+  });
+
+  it("names the permission when a log may not be read, and says an empty log is empty", async () => {
+    await openRun(undefined, { [tail]: problem(403, "forbidden") });
+    expect(await screen.findByText(/needs the pipelines\.read permission/)).toBeTruthy();
+    cleanup();
+    await openRun(undefined, { [tail]: { status: 200, body: logText("") } });
+    expect(await screen.findByText("This log is empty.")).toBeTruthy();
+  });
+});
+
+describe("following a log while a step runs", () => {
+  const scan = `${org}/flights/${fid}/steps/scan/log-text?attempt=1`;
+  const running = {
+    [`GET ${org}/flights/${fid}`]: { status: 200, body: flight(7, { status: "running", finished_at: undefined }) },
+    [`GET ${org}/flights/${fid}/steps?limit=200`]: {
+      status: 200,
+      body: {
+        items: [
+          step("test", "succeeded"),
+          step("scan", "running", { needs: ["test"], finished_at: undefined, log_complete: false }),
+        ],
+      },
+    },
+  };
+  const first = (text: string, extra: object = {}) => ({
+    [`GET ${scan}&tail=65536`]: { status: 200, body: logText(text, { complete: false, ...extra }) },
+  });
+  const more = (from: number, text: string, extra: object = {}) => ({
+    [`GET ${scan}&offset=${from}&length=65536`]: {
+      status: 200,
+      body: logText(text, { offset: from, next_offset: from + text.length, size: from + text.length, ...extra }),
+    },
+  });
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const hide = (hidden: boolean) => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+  afterEach(() => {
+    Reflect.deleteProperty(document, "hidden");
+  });
+
+  it("asks as calmly as the contract's logs allow: seconds apart, not a stream", async () => {
+    const real = await vi.importActual<typeof import("./poll.ts")>("./poll.ts");
+    expect(real.logEvery).toBeGreaterThanOrEqual(2000);
+    expect(real.stepsEvery).toBeGreaterThanOrEqual(3000);
+    expect(real.catchUp).toBeGreaterThanOrEqual(200);
+  });
+
+  it("appends new output as it comes, then stops asking when the log ends", async () => {
+    const sent = await openRun(undefined, {
+      ...running,
+      ...first("one\n"),
+      ...more(4, "two\n", { complete: false }),
+      ...more(8, "three\n", { complete: true }),
+    });
+    const out = await screen.findByRole("region", { name: "Output of scan" });
+    expect(screen.getByText(/This step is running/)).toBeTruthy();
+    await waitFor(() => expect(out.textContent).toBe("onetwothree"));
+    await waitFor(() => expect(screen.getByText(/The log is complete/)).toBeTruthy());
+    const asked = requests(sent, "offset=").length;
+    expect(asked).toBe(2);
+    await pause(300);
+    expect(requests(sent, "offset=")).toHaveLength(asked);
+  });
+
+  it("pauses while the tab is hidden and goes on when it is shown", async () => {
+    hide(true);
+    const sent = await openRun(undefined, { ...running, ...first("one\n"), ...more(4, "two\n", { complete: false }) });
+    await screen.findByRole("region", { name: "Output of scan" });
+    await pause(300);
+    expect(requests(sent, "offset=")).toHaveLength(0);
+    expect(requests(sent, "/steps?limit=200")).toHaveLength(1);
+    act(() => hide(false));
+    await waitFor(() => expect(requests(sent, "offset=")).toHaveLength(1));
+  });
+
+  it("stops when the page is left", async () => {
+    const sent = await openRun(undefined, { ...running, ...first("one\n"), ...more(4, "two\n", { complete: false }) });
+    await screen.findByRole("region", { name: "Output of scan" });
+    cleanup();
+    const before = sent.length;
+    await pause(300);
+    expect(sent).toHaveLength(before);
+  });
+
+  it("waits as long as the server asks when it says to slow down, and says it is trying again", async () => {
+    const sent = await openRun(undefined, {
+      ...running,
+      ...first("one\n"),
+      [`GET ${scan}&offset=4&length=65536`]: [
+        problem(429, "rate_limited", 1),
+        { status: 200, body: logText("two\n", { offset: 4, next_offset: 8, size: 8, complete: true }) },
+      ],
+    });
+    const out = await screen.findByRole("region", { name: "Output of scan" });
+    expect(await screen.findByText(/could not be read.*Trying again/)).toBeTruthy();
+    expect(requests(sent, "offset=")).toHaveLength(1);
+    await pause(600);
+    expect(requests(sent, "offset=")).toHaveLength(1);
+    await waitFor(() => expect(out.textContent).toBe("onetwo"), { timeout: 3000 });
+    expect(screen.queryByText(/Trying again/)).toBeNull();
+  });
+
+  it("tries again after a failed read when the server named no wait", async () => {
+    const sent = await openRun(undefined, {
+      ...running,
+      ...first("one\n"),
+      [`GET ${scan}&offset=4&length=65536`]: [
+        problem(503, "unavailable"),
+        { status: 200, body: logText("two\n", { offset: 4, next_offset: 8, size: 8, complete: true }) },
+      ],
+    });
+    const out = await screen.findByRole("region", { name: "Output of scan" });
+    await waitFor(() => expect(out.textContent).toBe("onetwo"));
+    expect(requests(sent, "offset=")).toHaveLength(2);
+  });
+
+  it("reads the run again while it runs, follows a step that has not started once it has, and stops when the run ends", async () => {
+    const steps = `GET ${org}/flights/${fid}/steps?limit=200`;
+    const sent = await openRun(undefined, {
+      [`GET ${org}/flights/${fid}`]: [
+        { status: 200, body: flight(7, { status: "running", finished_at: undefined }) },
+        { status: 200, body: flight(7) },
+      ],
+      [steps]: [
+        {
+          status: 200,
+          body: { items: [step("scan", "queued", { has_log: false, started_at: undefined, finished_at: undefined })] },
+        },
+        { status: 200, body: { items: [step("scan", "succeeded")] } },
+      ],
+      ...first("done\n", { complete: true }),
+    });
+    expect(await screen.findByText(/has not started, so it has no log yet/)).toBeTruthy();
+    expect((await screen.findByRole("region", { name: "Output of scan" })).textContent).toBe("done");
+    await pause(300);
+    expect(requests(sent, `/flights/${fid}/steps?limit=200`)).toHaveLength(2);
+  });
+});
+
+describe("the pages as they are loaded", () => {
+  it("opens the pipeline and the run when first wanted", async () => {
+    window.history.replaceState(null, "", "/pipelines/payments");
+    fakeServer({ ...asMember, ...pipelineRoutes, ...runRoutes() });
+    await memberSession.read();
+    rememberOrganization("acme");
+    render(
+      <Params value={{ pipeline: "payments", number: "7" }}>
+        <LazyPipeline />
+      </Params>,
+    );
+    expect(await screen.findByRole("heading", { level: 1, name: "payments" })).toBeTruthy();
+    cleanup();
+    window.history.replaceState(null, "", `/pipelines/payments/runs/7?flight=${fid}`);
+    render(
+      <Params value={{ pipeline: "payments", number: "7" }}>
+        <LazyRun />
+      </Params>,
+    );
+    expect(await screen.findByRole("heading", { level: 1, name: "Run 7" })).toBeTruthy();
+  });
+
+  it("opens the sample pages when first wanted, which have nothing to show when sample data is off", async () => {
+    fakeServer({ ...asMember });
+    await memberSession.read();
+    rememberOrganization("acme");
+    render(
+      <Params value={{ pipeline: "payments", number: "7" }}>
+        <LazySamplePipeline />
+      </Params>,
+    );
+    expect(await screen.findByRole("heading", { name: "Pipeline not found" })).toBeTruthy();
+    cleanup();
+    render(
+      <Params value={{ pipeline: "payments", number: "7" }}>
+        <LazySampleRun />
+      </Params>,
+    );
+    expect(await screen.findByRole("heading", { name: /Run not found|Pipeline not found/ })).toBeTruthy();
+  });
+
+  it("asks for the Organization first when none is named", async () => {
+    window.history.replaceState(null, "", "/pipelines/payments");
+    fakeServer({ ...asMember });
+    await memberSession.read();
+    rememberOrganization(null);
+    render(
+      <Params value={{ pipeline: "payments", number: "7" }}>
+        <ServerPipeline />
+        <ServerRun />
+      </Params>,
+    );
+    expect(await screen.findAllByText("Name your Organization first")).toHaveLength(2);
+  });
+});
+
+function Probe() {
+  usePoller(
+    () => Promise.reject(new TypeError("a bug")),
+    true,
+    5,
+    () => undefined,
+  );
+  return <p>probe</p>;
+}
+
+describe("the help of the small parts", () => {
+  it("throws on to the error boundary what is not the server's answer", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    render(
+      <ErrorBoundary fallback={(e) => <p>broken: {String(e)}</p>}>
+        <Probe />
+      </ErrorBoundary>,
+    );
+    expect(await screen.findByText(/broken: TypeError: a bug/)).toBeTruthy();
+    quiet.mockRestore();
+  });
+
+  it("lets go of the oldest pieces of a log held past the bound, and keeps the newest", () => {
+    const piece = (n: number): Chunk => ({ from: n, to: n + 1, text: "x".repeat(1_000_001) });
+    const held = [piece(0), piece(1), piece(2)];
+    expect(trimmed(held).map((c) => c.from)).toEqual([2]);
+    expect(trimmed(held.slice(0, 1))).toHaveLength(1);
+    expect(trimmed([{ from: 0, to: 1, text: "a" }])).toHaveLength(1);
+    expect(
+      joined([
+        { from: 0, to: 1, text: "a" },
+        { from: 1, to: 2, text: "b" },
+      ]),
+    ).toBe("ab");
+    expect(linesOf("")).toEqual([]);
+    expect(linesOf("one")).toEqual(["one"]);
+    expect(plain("a\u0000b\u007f\tc\u001b")).toBe("ab\tc");
+  });
+
+  it("takes the newest attempt of each step", () => {
+    const steps = [step("a", "failed"), { ...step("a", "running"), attempt: 2 }, step("b", "succeeded")];
+    expect(latestAttempts(steps as Parameters<typeof latestAttempts>[0]).map((s) => `${s.step}${s.attempt}`)).toEqual([
+      "a2",
+      "b1",
+    ]);
+  });
+});
+
+describe("more of what the server answers", () => {
+  it("reads every page of the steps and says when it stopped reading", async () => {
+    const list = `GET ${org}/flights/${fid}/steps?limit=200`;
+    const pages: Record<string, Reply> = {
+      [list]: { status: 200, body: { items: [step("a", "succeeded")], next_cursor: "p2" } },
+    };
+    for (let n = 2; n <= 5; n += 1) {
+      pages[`${list}&cursor=p${n}`] = {
+        status: 200,
+        body: { items: [step(`s${n}`, "succeeded")], next_cursor: `p${n + 1}` },
+      };
+    }
+    pages[`${list}&cursor=p2`] = { status: 200, body: { items: [step("b", "succeeded")], next_cursor: "p3" } };
+    await openRun(undefined, pages);
+    expect(await screen.findByText(/more step attempts than the page reads; the first 5 are shown/)).toBeTruthy();
+  });
+
+  it("shows the try of a step that was tried again", async () => {
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}/steps?limit=200`]: {
+        status: 200,
+        body: { items: [step("scan", "failed"), { ...step("scan", "failed", { exit_code: 1 }), attempt: 2 }] },
+      },
+      [`GET ${org}/flights/${fid}/steps/scan/log-text?attempt=2&tail=65536`]: { status: 200, body: logText("again\n") },
+    });
+    expect(await screen.findByRole("heading", { name: "Log of scan, try 2" })).toBeTruthy();
+  });
+
+  it("reads more artifacts by the cursor", async () => {
+    const sent = await openRun(undefined, {
+      [`GET ${org}/flights/${fid}/artifacts?limit=50`]: {
+        status: 200,
+        body: { items: [artifact("one")], next_cursor: "n2", source: "step output", untrusted: true },
+      },
+      [`GET ${org}/flights/${fid}/artifacts?limit=50&cursor=n2`]: {
+        status: 200,
+        body: {
+          items: [artifact("two", { id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab3" })],
+          source: "step output",
+          untrusted: true,
+        },
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Show more" }));
+    await screen.findAllByText("two");
+    expect(requests(sent, "cursor=n2")).toHaveLength(1);
+  });
+
+  it("says the server's own words for a failure it has no better words for, and a log that is not found", async () => {
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}/artifacts?limit=50`]: problem(500, "internal"),
+      [`GET ${org}/flights/${fid}/steps/scan/log-text?attempt=1&tail=65536`]: problem(404, "not_found"),
+    });
+    expect(await screen.findByRole("heading", { name: "This log was not found" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Something went wrong on the server" })).toBeTruthy();
+  });
+
+  it("offers to check again when a running step has sent no output yet", async () => {
+    const scan = `GET ${org}/flights/${fid}/steps/scan/log-text?attempt=1&tail=65536`;
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}`]: { status: 200, body: flight(7, { status: "running", finished_at: undefined }) },
+      [`GET ${org}/flights/${fid}/steps?limit=200`]: {
+        status: 200,
+        body: { items: [step("scan", "running", { finished_at: undefined, log_complete: false })] },
+      },
+      [scan]: [problem(404, "not_found"), { status: 200, body: logText("hello\n", { complete: false }) }],
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Check again" }));
+    expect((await screen.findByRole("region", { name: "Output of scan" })).textContent).toBe("hello");
+  });
+
+  it("says a skipped step has no log, and shows why it was skipped", async () => {
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}/steps?limit=200`]: {
+        status: 200,
+        body: {
+          items: [
+            step("test", "succeeded"),
+            step("scan", "skipped", { needs: ["test"], skip_kind: "upstream", has_log: false }),
+            step("publish", "canceled", { needs: ["scan"], has_log: false }),
+          ],
+        },
+      },
+    });
+    expect(await screen.findByText("Skipped: a step before it did not pass")).toBeTruthy();
+    expect(screen.getAllByText("Canceled").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: /^scan/ }));
+    expect(await screen.findByText("This step was skipped, so it has no log.")).toBeTruthy();
+  });
+
+  it("names a cancel and the reason, and says how a step that was skipped for its condition stands", async () => {
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}`]: {
+        status: 200,
+        body: flight(7, { status: "canceled", cancel_requested: true, cancel_reason: "no longer needed" }),
+      },
+      [`GET ${org}/flights/${fid}/steps?limit=200`]: {
+        status: 200,
+        body: { items: [step("a", "skipped", { skip_kind: "condition", has_log: false })] },
+      },
+    });
+    expect(await screen.findByText(/A cancel was asked for/)).toBeTruthy();
+    expect(screen.getByText("no longer needed")).toBeTruthy();
+    expect(screen.getByText("Skipped: its condition was not met")).toBeTruthy();
+  });
+
+  it("reads the log of the run's only step when nothing failed or runs: the last one", async () => {
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}/steps?limit=200`]: { status: 200, body: { items: [step("test", "succeeded")] } },
+    });
+    expect(await screen.findByRole("heading", { name: "Log of test" })).toBeTruthy();
+    expect(await screen.findByText("all ok")).toBeTruthy();
+  });
+
+  it("draws a step that waits and one that has only one in a row", async () => {
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}`]: { status: 200, body: flight(7, { status: "running", finished_at: undefined }) },
+      [`GET ${org}/flights/${fid}/steps?limit=200`]: {
+        status: 200,
+        body: {
+          items: [
+            step("a", "succeeded"),
+            step("b", "queued", { needs: ["a"], has_log: false, started_at: undefined, finished_at: undefined }),
+            step("c", "pending", { needs: ["a"], has_log: false, started_at: undefined, finished_at: undefined }),
+          ],
+        },
+      },
+    });
+    const runway = await screen.findByRole("region", { name: "Runway of payments" });
+    expect(within(runway).getAllByText("Waiting for a Station").length).toBeGreaterThan(0);
+    expect(within(runway).getByText("Together")).toBeTruthy();
+  });
+});

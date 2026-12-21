@@ -58,7 +58,7 @@ const flight = (n: number, status: string, by: string) => ({
 });
 
 describe("the pipeline list from the server's own operations", () => {
-  it("lists pipelines with their latest result and last runs, no sample badge and no links", async () => {
+  it("lists pipelines with their latest result and last runs, no sample badge, and each row opening its pipeline", async () => {
     await signedIn({
       [`GET ${org}/pipelines?limit=25`]: {
         status: 200,
@@ -89,7 +89,11 @@ describe("the pipeline list from the server's own operations", () => {
     expect(within(list).getByText("checkout · launchway.yml")).toBeTruthy();
     expect((await within(list).findAllByText("Failed")).length).toBeGreaterThan(0);
     expect(within(list).getByRole("list", { name: "Last runs, newest last" }).querySelectorAll("li")).toHaveLength(2);
-    expect(within(list).queryByRole("link")).toBeNull();
+    expect(
+      within(list)
+        .getAllByRole("link")
+        .map((l) => l.getAttribute("href")),
+    ).toContain("/pipelines/build");
     expect(screen.queryByText("Sample data")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^Failing/ }));
     expect(within(screen.getByRole("list", { name: "Pipelines" })).getByText("build")).toBeTruthy();

@@ -231,7 +231,7 @@ function runRow(run: Run, detail: string): ListRow {
     detail,
     code: true,
     end: <Time at={run.createdAt} relative={true} />,
-    ...(sampleDataOn() ? { to: runAddress(run.pipeline, run.number) } : {}),
+    to: runAddress(run.pipeline, run.number, run.id),
   };
 }
 
@@ -298,7 +298,7 @@ function NeedsAttention({
             title: `${r.repository} · ${r.pipeline} failed`,
             detail: `Run ${r.number} on ${r.ref}`,
             end: <Time at={r.createdAt} relative={true} />,
-            ...(sampleDataOn() ? { to: runAddress(r.pipeline, r.number) } : {}),
+            to: runAddress(r.pipeline, r.number, r.id),
           }))}
         />
       )}
