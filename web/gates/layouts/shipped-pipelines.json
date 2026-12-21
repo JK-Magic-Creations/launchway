@@ -60,7 +60,7 @@
       {
         "id": "focal:Pipelines",
         "kind": "focal",
-        "box": [284, 252, 1120, 72],
+        "box": [284, 252, 1120, 68],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
