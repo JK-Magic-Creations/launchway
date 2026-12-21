@@ -568,9 +568,14 @@ func TestAHeldKeyServiceHoldsNoLockOfTheSubscriberOrOfAPurge(t *testing.T) {
 		}); err != nil {
 			t.Errorf("%s: the row of a pull request could not be locked while the key service was held: %v", name, err)
 		}
-		s.keys.release <- struct{}{}
-		if err := <-ended; err != nil {
-			t.Errorf("%s: %v", name, err)
+		// A call that ended on its own budget while it was held (it waited for a lock) is no longer there to let go.
+		select {
+		case s.keys.release <- struct{}{}:
+			if err := <-ended; err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		case err := <-ended:
+			t.Errorf("%s: the call ended while it was held: %v", name, err)
 		}
 	}
 	s.fb.setTip("topic", hex("c"))

@@ -178,8 +178,10 @@ func (s *heldServer) deliver(ctx context.Context) error {
 func (s *heldServer) recordedWhileHeld(t *testing.T, h *holds, branch string, call func() answer) (answer, int) {
 	t.Helper()
 	if h == s.keys {
-		// The cache of keys is emptied, so that the call reaches the key provider, which holds it.
-		s.w.keyClk.Advance(time.Hour)
+		// The keys in the cache have less than half of their time to live: a call that seals or opens a value first goes on with them, and the
+		// call that warms the keys before the lock reads them again from the provider, which holds it. (A cache that was emptied would let the
+		// seal that comes before the lock make the held call, and show nothing of the warming.)
+		s.w.keyClk.Advance(crypt.DefaultCacheTTL * 4 / 5)
 	}
 	h.taken.Store(false)
 	h.armed.Store(true)
@@ -204,7 +206,14 @@ func (s *heldServer) recordedWhileHeld(t *testing.T, h *holds, branch string, ca
 			}
 			tip = next
 			pushes++
-			h.release <- struct{}{}
+			select {
+			case h.release <- struct{}{}:
+			case a := <-done:
+				// The call ended on its own while it was held: it gave up waiting for something the push held.
+				h.armed.Store(false)
+				t.Errorf("the call ended while it was held: %d %v", a.status, a.body)
+				return a, pushes
+			}
 		case a := <-done:
 			h.armed.Store(false)
 			if err := s.deliver(actortest.User(context.Background(), ann, uuid.New())); err != nil {
