@@ -376,11 +376,11 @@ func TestAPullRequestOpenedWhileAPushMovesItsBranchIsMovedByThePush(t *testing.T
 	// The pull request has read the tips. The branch moves and the push is recorded.
 	pushed := make(chan error, 1)
 	newTip := strings.Repeat("a", 40)
-	go func() {
-		pushed <- units.Do(actortest.User(t.Context(), ann, uuid.New()), w.scope, false, func(ctx context.Context, u *work.Unit) error {
-			return h.RecordTransport(ctx, u, repo, map[string][2]string{"refs/heads/topic": {tipSource, newTip}})
-		})
-	}()
+	push := func(ctx context.Context, u *work.Unit) error {
+		return h.RecordTransport(ctx, u, repo, map[string][2]string{"refs/heads/topic": {tipSource, newTip}})
+	}
+	by := actortest.User(t.Context(), ann, uuid.New())
+	go func() { pushed <- units.Do(by, w.scope, false, push) }()
 	// Give the push every chance to be recorded before the opening is made: with the lock it cannot, without it it is.
 	for range 200000 {
 		if len(pushed) > 0 {
