@@ -61,6 +61,16 @@ describe("a log as the server sends it", () => {
     expect(drawn(`${ESC}]0;a\n${ESC}]0;b${BEL}x\ny\n`).slice(-2)).toEqual(["x", "y"]);
   });
 
+  it("never lets a title that is not ended on its line reach a mark on a later line and eat what lies between", () => {
+    const sent = "one\n\uFFFD]0;oops\nsecret line\nprogress\uFFFD50%\nlast\n";
+    expect(linesOf(plain(sent))).toEqual(["one", "\uFFFD]0;oops", "secret line", "progress\uFFFD50%", "last"]);
+    expect(linesOf(plain("\uFFFD]8;;https://example.com\nmore text\n\uFFFD]8;;\uFFFD\n"))).toEqual([
+      "\uFFFD]8;;https://example.com",
+      "more text",
+      "",
+    ]);
+  });
+
   it("keeps the text of a compiler's link to a place in a file", () => {
     const link = `${ESC}]8;;file:///src/main.c${ST}src/main.c:3:1${ESC}]8;;${ST}: error: expected ';'`;
     const [line] = drawn(`${link}\nnext\n`);

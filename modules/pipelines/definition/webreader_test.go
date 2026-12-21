@@ -182,4 +182,3 @@ func TestTheWebReaderAgreesWithTheParserOnTheTable(t *testing.T) {
 	}
 	golden(t, "testdata/web-reader.json", append(out, '\n'))
 }
-

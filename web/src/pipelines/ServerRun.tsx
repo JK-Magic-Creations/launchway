@@ -63,24 +63,40 @@ function notFound(): ApiError {
   });
 }
 
-/** findRun reads the runs of a pipeline, newest first and with the ones that were skipped or replaced, until it has the one with this
- * number, or sees it is not there ("older": it read as far as it goes and the run may be further back). The server has no operation
- * that reads a run by its number (one is coming, and this scan is then only what a link without an id falls back to), so a link that
- * has the id goes straight to the run. */
-async function findRun(source: PipelineSource, number: number, signal: AbortSignal): Promise<Flight | "older"> {
+/** scanFor reads the runs of a pipeline, newest first, until it has the one with this number; "older" is that it read as far as the scan
+ * goes and the run may be further back, and nothing is that the number is not among the runs the list holds. all reads the list that
+ * has the skipped and replaced runs too. */
+async function scanFor(
+  source: PipelineSource,
+  number: number,
+  signal: AbortSignal,
+  all: boolean,
+): Promise<Flight | "older" | null> {
   let cursor: string | undefined;
   for (let page = 0; page < findPages; page += 1) {
-    const { items, next } = await source.flights(cursor, findPage, signal, true);
+    const { items, next } = await source.flights(cursor, findPage, signal, all);
     const found = items.find((f) => f.number === number);
     if (found !== undefined) {
       return found;
     }
     if (next === undefined || items.some((f) => f.number < number)) {
-      throw notFound();
+      return null;
     }
     cursor = next;
   }
   return "older";
+}
+
+/** findRun finds a run by its number: in the list of runs, which is the common case and the cheapest, and when the number is not there
+ * (a push that the definition did not want, or one a newer push replaced, has a number and is left out of the list) in the list that
+ * has those too. The server has no operation that reads a run by its number (one is coming, and this scan is then only what a link
+ * without an id falls back to), so a link that has the id goes straight to the run. */
+async function findRun(source: PipelineSource, number: number, signal: AbortSignal): Promise<Flight | "older"> {
+  const found = (await scanFor(source, number, signal, false)) ?? (await scanFor(source, number, signal, true));
+  if (found === null) {
+    throw notFound();
+  }
+  return found;
 }
 
 /** hintedRun reads the run a link names by its id, or nothing when there is no such run (the link is only a shortcut: a stale or wrong
