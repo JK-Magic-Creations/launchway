@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-125 tables and 1213 columns.
+125 tables and 1214 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 13 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 1171 |
+| operational | 1172 |
 | public | 6 |
 
 ## Tables
@@ -339,7 +339,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.pull_revisions` | `pushed_side` | operational | clear | - | - | which branch of the pull request the push moved, source or target, while the facts are pending |
 | `git.pull_revisions` | `settle_attempts` | operational | clear | - | - | how many times the read of the revision failed for a cause that is the revision own (an answer too large, a read that took longer than a read may): the only cause that counts toward the cap, never a role that was not ready or busy, a transport error or a run that ran out of its time |
 | `git.pull_revisions` | `settle_deferrals` | operational | clear | - | - | how many times the read was put off for a cause that is not the revision own, which makes the wait before the next try grow |
-| `git.pull_revisions` | `settle_after` | operational | clear | - | - | no job takes the revision before this time (the wait after a read that was put off) |
+| `git.pull_revisions` | `settle_retry_at` | operational | clear | - | - | no job takes the revision before this time (the wait after a read that was put off) |
 | `git.pull_revisions` | `settle_claimed_at` | operational | clear | - | - | when a job took the revision to read its facts, which is also the name of that claim: only the job that holds it releases or settles the revision, and another job leaves it alone until a lease has passed |
 | `git.pull_revisions` | `actor_kind` | operational | clear | - | - | - |
 | `git.pull_revisions` | `actor` | operational | clear | - | - | the id of the principal that pushed, never a name |
@@ -397,6 +397,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.repositories` | `trashed_at` | operational | clear | - | - | - |
 | `git.repositories` | `created_at` | operational | clear | - | - | - |
 | `git.repositories` | `updated_at` | operational | clear | - | - | - |
+| `git.repositories` | `purging_at` | operational | clear | - | - | when the purge of a repository of the trash began, which is erased a batch at a time and removed after the last |
 | `git.servers` | `org_id` | operational | clear | - | - | - |
 | `git.servers` | `id` | operational | clear | - | - | - |
 | `git.servers` | `name` | operational | clear | - | - | a name an administrator gives, letters, digits, dot, dash and underscore |

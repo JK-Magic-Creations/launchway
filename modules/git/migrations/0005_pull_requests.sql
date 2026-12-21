@@ -95,7 +95,7 @@ CREATE TABLE git.pull_revisions (
     pushed_side text NOT NULL DEFAULT '',
     settle_attempts integer NOT NULL DEFAULT 0,
     settle_deferrals integer NOT NULL DEFAULT 0,
-    settle_after timestamptz,
+    settle_retry_at timestamptz,
     settle_claimed_at timestamptz,
     actor_kind text NOT NULL,
     actor uuid NOT NULL,
@@ -114,12 +114,9 @@ CREATE TABLE git.pull_revisions (
     CONSTRAINT pull_revisions_actor_kind_check CHECK (actor_kind IN ('person', 'service', 'station', 'agent', 'system', 'operator', 'vendor', 'role', 'deploy_key', 'item'))
 );
 
--- A repository's purge erases its pull requests a batch at a time, each batch in a unit of its own, and the repository stands in the state
--- purging meanwhile: it is no longer in the trash, so it cannot be restored while it is half erased, and it holds no name.
-ALTER TABLE git.repositories DROP CONSTRAINT repositories_state_check;
-ALTER TABLE git.repositories ADD CONSTRAINT repositories_state_check CHECK (state IN ('live', 'trashed', 'purging'));
-ALTER TABLE git.repositories DROP CONSTRAINT repositories_trashed_at_check;
-ALTER TABLE git.repositories ADD CONSTRAINT repositories_trashed_at_check CHECK ((state IN ('trashed', 'purging')) = (trashed_at IS NOT NULL));
+-- A repository's purge erases its pull requests a batch at a time, each batch in a unit of its own, and the repository stands in the trash with
+-- the time its purge began meanwhile: it cannot be restored, purged again or listed while it is half erased.
+ALTER TABLE git.repositories ADD COLUMN purging_at timestamptz;
 
 -- The purge of a repository deletes its revisions a batch at a time by repository.
 CREATE INDEX pull_revisions_org_id_repository_id_idx ON git.pull_revisions (org_id, repository_id);
@@ -182,8 +179,9 @@ COMMENT ON COLUMN git.pull_revisions.is_unread IS 'class=operational; note=the r
 COMMENT ON COLUMN git.pull_revisions.unread_reason IS 'class=operational; note=why an unread revision could not be read, a short word (too_large), empty while it is not unread';
 COMMENT ON COLUMN git.pull_revisions.settle_attempts IS 'class=operational; note=how many times the read of the revision failed for a cause that is the revision own (an answer too large, a read that took longer than a read may): the only cause that counts toward the cap, never a role that was not ready or busy, a transport error or a run that ran out of its time';
 COMMENT ON COLUMN git.pull_revisions.settle_deferrals IS 'class=operational; note=how many times the read was put off for a cause that is not the revision own, which makes the wait before the next try grow';
-COMMENT ON COLUMN git.pull_revisions.settle_after IS 'class=operational; note=no job takes the revision before this time (the wait after a read that was put off)';
+COMMENT ON COLUMN git.pull_revisions.settle_retry_at IS 'class=operational; note=no job takes the revision before this time (the wait after a read that was put off)';
 COMMENT ON COLUMN git.pull_revisions.settle_claimed_at IS 'class=operational; note=when a job took the revision to read its facts, which is also the name of that claim: only the job that holds it releases or settles the revision, and another job leaves it alone until a lease has passed';
 COMMENT ON COLUMN git.pull_revisions.actor_kind IS 'class=operational';
 COMMENT ON COLUMN git.pull_revisions.actor IS 'class=operational; note=the id of the principal that pushed, never a name';
 COMMENT ON COLUMN git.pull_revisions.created_at IS 'class=operational';
+COMMENT ON COLUMN git.repositories.purging_at IS 'class=operational; note=when the purge of a repository of the trash began, which is erased a batch at a time and removed after the last';

@@ -190,7 +190,7 @@ WITH picked AS (
     SELECT revs.id FROM git.pull_revisions AS revs
     WHERE revs.org_id = @org_id AND revs.repository_id = @repository_id AND revs.is_pending
       AND (revs.settle_claimed_at IS NULL OR revs.settle_claimed_at < @lease_before::timestamptz)
-      AND (revs.settle_after IS NULL OR revs.settle_after <= @now::timestamptz)
+      AND (revs.settle_retry_at IS NULL OR revs.settle_retry_at <= @now::timestamptz)
     ORDER BY revs.settle_attempts, revs.created_at, revs.id
     LIMIT @page_size::int
     FOR UPDATE SKIP LOCKED
@@ -232,19 +232,19 @@ WHERE org_id = @org_id AND is_pending AND settle_claimed_at = @claimed_at::times
 -- name: DeferPullRevisions :exec
 -- Revisions whose read could not be made for a cause that is not theirs (the role not ready or busy, a transport error): they cost no attempt;
 -- each waits for the time given before any job takes it again, and the number of times it was put off grows, so the wait does.
-UPDATE git.pull_revisions SET settle_claimed_at = NULL, settle_deferrals = settle_deferrals + 1, settle_after = @after::timestamptz
+UPDATE git.pull_revisions SET settle_claimed_at = NULL, settle_deferrals = settle_deferrals + 1, settle_retry_at = @after::timestamptz
 WHERE org_id = @org_id AND is_pending AND settle_claimed_at = @claimed_at::timestamptz AND id = ANY(@ids::uuid[]);
 
 -- name: RenewUnreadPullRevisions :execrows
 -- A fresh attempt for the revisions of the pull requests that were given up on: a reopening, a push or a retip of a pull request is a
 -- reason to try again.
-UPDATE git.pull_revisions SET is_unread = false, unread_reason = '', is_pending = true, settle_attempts = 0, settle_deferrals = 0, settle_after = NULL, settle_claimed_at = NULL
+UPDATE git.pull_revisions SET is_unread = false, unread_reason = '', is_pending = true, settle_attempts = 0, settle_deferrals = 0, settle_retry_at = NULL, settle_claimed_at = NULL
 WHERE org_id = @org_id AND is_unread AND pull_request_id = ANY(@pull_request_ids::uuid[]);
 
 -- name: NextPullRevisionDue :one
 -- When the first pending revision of the repository may be taken (after the wait of a read that was put off, and after the lease of a job
 -- that took it), with how many are pending.
-SELECT count(*)::int AS pending, COALESCE(MIN(COALESCE(GREATEST(settle_after, settle_claimed_at + make_interval(secs => @lease_seconds::float8)), @now::timestamptz)), @now::timestamptz)::timestamptz AS due
+SELECT count(*)::int AS pending, COALESCE(MIN(COALESCE(GREATEST(settle_retry_at, settle_claimed_at + make_interval(secs => @lease_seconds::float8)), @now::timestamptz)), @now::timestamptz)::timestamptz AS due
 FROM git.pull_revisions WHERE org_id = @org_id AND repository_id = @repository_id AND is_pending;
 
 -- name: SetPullMergeBase :exec

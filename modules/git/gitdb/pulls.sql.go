@@ -138,7 +138,7 @@ WITH picked AS (
     SELECT revs.id FROM git.pull_revisions AS revs
     WHERE revs.org_id = $1 AND revs.repository_id = $2 AND revs.is_pending
       AND (revs.settle_claimed_at IS NULL OR revs.settle_claimed_at < $3::timestamptz)
-      AND (revs.settle_after IS NULL OR revs.settle_after <= $4::timestamptz)
+      AND (revs.settle_retry_at IS NULL OR revs.settle_retry_at <= $4::timestamptz)
     ORDER BY revs.settle_attempts, revs.created_at, revs.id
     LIMIT $5::int
     FOR UPDATE SKIP LOCKED
@@ -220,7 +220,7 @@ func (q *Queries) ClaimPendingPullRevisions(ctx context.Context, arg ClaimPendin
 }
 
 const deferPullRevisions = `-- name: DeferPullRevisions :exec
-UPDATE git.pull_revisions SET settle_claimed_at = NULL, settle_deferrals = settle_deferrals + 1, settle_after = $1::timestamptz
+UPDATE git.pull_revisions SET settle_claimed_at = NULL, settle_deferrals = settle_deferrals + 1, settle_retry_at = $1::timestamptz
 WHERE org_id = $2 AND is_pending AND settle_claimed_at = $3::timestamptz AND id = ANY($4::uuid[])
 `
 
@@ -422,7 +422,7 @@ func (q *Queries) GetPullRequestByID(ctx context.Context, arg GetPullRequestByID
 }
 
 const getPullRevision = `-- name: GetPullRevision :one
-SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, is_unread, unread_reason, pushed_side, settle_attempts, settle_deferrals, settle_after, settle_claimed_at, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq = $3
+SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, is_unread, unread_reason, pushed_side, settle_attempts, settle_deferrals, settle_retry_at, settle_claimed_at, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq = $3
 `
 
 type GetPullRevisionParams struct {
@@ -451,7 +451,7 @@ func (q *Queries) GetPullRevision(ctx context.Context, arg GetPullRevisionParams
 		&i.PushedSide,
 		&i.SettleAttempts,
 		&i.SettleDeferrals,
-		&i.SettleAfter,
+		&i.SettleRetryAt,
 		&i.SettleClaimedAt,
 		&i.ActorKind,
 		&i.Actor,
@@ -1196,7 +1196,7 @@ func (q *Queries) ListPullRequestsInState(ctx context.Context, arg ListPullReque
 }
 
 const listPullRevisions = `-- name: ListPullRevisions :many
-SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, is_unread, unread_reason, pushed_side, settle_attempts, settle_deferrals, settle_after, settle_claimed_at, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq > $3::int ORDER BY seq LIMIT $4::int
+SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, is_unread, unread_reason, pushed_side, settle_attempts, settle_deferrals, settle_retry_at, settle_claimed_at, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq > $3::int ORDER BY seq LIMIT $4::int
 `
 
 type ListPullRevisionsParams struct {
@@ -1237,7 +1237,7 @@ func (q *Queries) ListPullRevisions(ctx context.Context, arg ListPullRevisionsPa
 			&i.PushedSide,
 			&i.SettleAttempts,
 			&i.SettleDeferrals,
-			&i.SettleAfter,
+			&i.SettleRetryAt,
 			&i.SettleClaimedAt,
 			&i.ActorKind,
 			&i.Actor,
@@ -1362,7 +1362,7 @@ func (q *Queries) LockPullRequestByID(ctx context.Context, arg LockPullRequestBy
 }
 
 const nextPullRevisionDue = `-- name: NextPullRevisionDue :one
-SELECT count(*)::int AS pending, COALESCE(MIN(COALESCE(GREATEST(settle_after, settle_claimed_at + make_interval(secs => $1::float8)), $2::timestamptz)), $2::timestamptz)::timestamptz AS due
+SELECT count(*)::int AS pending, COALESCE(MIN(COALESCE(GREATEST(settle_retry_at, settle_claimed_at + make_interval(secs => $1::float8)), $2::timestamptz)), $2::timestamptz)::timestamptz AS due
 FROM git.pull_revisions WHERE org_id = $3 AND repository_id = $4 AND is_pending
 `
 
@@ -1480,7 +1480,7 @@ func (q *Queries) ReleasePullRevisions(ctx context.Context, arg ReleasePullRevis
 }
 
 const renewUnreadPullRevisions = `-- name: RenewUnreadPullRevisions :execrows
-UPDATE git.pull_revisions SET is_unread = false, unread_reason = '', is_pending = true, settle_attempts = 0, settle_deferrals = 0, settle_after = NULL, settle_claimed_at = NULL
+UPDATE git.pull_revisions SET is_unread = false, unread_reason = '', is_pending = true, settle_attempts = 0, settle_deferrals = 0, settle_retry_at = NULL, settle_claimed_at = NULL
 WHERE org_id = $1 AND is_unread AND pull_request_id = ANY($2::uuid[])
 `
 

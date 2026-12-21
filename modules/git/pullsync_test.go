@@ -462,7 +462,7 @@ func TestWithNoGitToReadARevisionStaysPendingAtNoCostAndWaits(t *testing.T) {
 	queued := countKind(w.jobs.kinds(), git.KindPullSettle)
 	w.settle(t)
 	revs := w.revisions(t, id)
-	if !revs[1].IsPending || revs[1].IsForced || revs[1].IsUnknown || revs[1].IsUnread || revs[1].SettleAttempts != 0 || revs[1].SettleDeferrals != 1 || revs[1].SettleAfter == nil {
+	if !revs[1].IsPending || revs[1].IsForced || revs[1].IsUnknown || revs[1].IsUnread || revs[1].SettleAttempts != 0 || revs[1].SettleDeferrals != 1 || revs[1].SettleRetryAt == nil {
 		t.Errorf("a revision that could not be read: %+v", revs[1])
 	}
 	if got := countKind(w.jobs.kinds(), git.KindPullSettle); got <= queued {
@@ -491,7 +491,7 @@ func TestACauseThatIsNotTheRevisionsOwnNeverCostsAnAttemptAndTheWaitGrowsToACap(
 			for range 14 {
 				w.settleLater(t)
 				rev := w.revisions(t, id)[1]
-				waits = append(waits, rev.SettleAfter.Sub(w.clk.Now()))
+				waits = append(waits, rev.SettleRetryAt.Sub(w.clk.Now()))
 				if !rev.IsPending || rev.IsUnread || rev.SettleAttempts != 0 {
 					t.Fatalf("after %d tries: %+v", len(waits), rev)
 				}
@@ -515,7 +515,7 @@ func TestARunThatRunsOutOfTimeLeavesTheRestPendingAndChargesNoAttempt(t *testing
 	w.settle(t)
 	for _, id := range []uuid.UUID{first, second} {
 		revs := w.revisions(t, id)
-		if !revs[1].IsPending || revs[1].SettleAttempts != 0 || revs[1].SettleDeferrals != 0 || revs[1].SettleAfter != nil || revs[1].SettleClaimedAt != nil {
+		if !revs[1].IsPending || revs[1].SettleAttempts != 0 || revs[1].SettleDeferrals != 0 || revs[1].SettleRetryAt != nil || revs[1].SettleClaimedAt != nil {
 			t.Errorf("a revision that was not read: %+v", revs[1])
 		}
 	}
@@ -848,7 +848,7 @@ func TestAReadJobThatLostItsClaimReleasesAndSettlesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.do(t, write)
-	if rev := w.revisions(t, id)[1]; rev.SettleClaimedAt == nil || !rev.SettleClaimedAt.Equal(*claimed) || rev.SettleDeferrals != 0 || rev.SettleAfter != nil {
+	if rev := w.revisions(t, id)[1]; rev.SettleClaimedAt == nil || !rev.SettleClaimedAt.Equal(*claimed) || rev.SettleDeferrals != 0 || rev.SettleRetryAt != nil {
 		t.Errorf("the revision the second run holds was touched by the job that lost it: %+v", rev)
 	}
 	// Nor does it settle it, when its read worked.

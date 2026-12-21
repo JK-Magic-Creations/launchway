@@ -129,7 +129,7 @@ type GitPullRevision struct {
 	// class=operational; note=how many times the read was put off for a cause that is not the revision own, which makes the wait before the next try grow
 	SettleDeferrals int32
 	// class=operational; note=no job takes the revision before this time (the wait after a read that was put off)
-	SettleAfter *time.Time
+	SettleRetryAt *time.Time
 	// class=operational; note=when a job took the revision to read its facts, which is also the name of that claim: only the job that holds it releases or settles the revision, and another job leaves it alone until a lease has passed
 	SettleClaimedAt *time.Time
 	// class=operational
@@ -264,6 +264,8 @@ type GitRepository struct {
 	CreatedAt time.Time
 	// class=operational
 	UpdatedAt time.Time
+	// class=operational; note=when the purge of a repository of the trash began; the repository is erased a batch at a time and removed after the last
+	PurgingAt *time.Time
 }
 
 // class=operational; about=the Git servers that hold the data of the repositories of an Organization

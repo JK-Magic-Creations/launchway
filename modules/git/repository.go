@@ -477,7 +477,7 @@ func (h *Hosting) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, versi
 
 // Purge starts the removal for good of a repository of the trash, when confirm is its name exactly as it is, and records it. The pull
 // requests of the repository are erased a batch at a time, each batch in a unit of its own (this one, then one job after another,
-// git.repository_purge), and the repository leaves the trash for the state purging at once, so it cannot be restored half erased. Done says
+// git.repository_purge), and the repository is marked as being purged at once (purging_at), so it cannot be restored or listed half erased. Done says
 // the repository is gone, which it is when its pull requests fit one batch; otherwise the job removes it after the last batch.
 func (h *Hosting) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, confirm string) (done bool, err error) {
 	q, org := gitdb.New(u.Tx()), u.Organization()
