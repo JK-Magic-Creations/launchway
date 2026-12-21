@@ -65,6 +65,10 @@ type (
 	chartSpec struct {
 		Replicas    *int   `yaml:"replicas"`
 		ServiceName string `yaml:"serviceName"`
+		// PodManagement is the policy of a StatefulSet; MinAvailable and MaxUnavailable are those of a PodDisruptionBudget.
+		PodManagement  string `yaml:"podManagementPolicy"`
+		MinAvailable   *int   `yaml:"minAvailable"`
+		MaxUnavailable *int   `yaml:"maxUnavailable"`
 		ClusterIP   string `yaml:"clusterIP"`
 		Type        string `yaml:"type"`
 		// The settings of a LoadBalancer Service: what the cluster's address pool reads.
@@ -1829,5 +1833,86 @@ func TestChartOnlyARenderWithNeitherServerNorMigrationsIsExemptFromTheOwnerLogin
 		if got := (chartRender{name: "station-" + name, objects: c.objects}).holdsTheServerOrItsMigrations(); got != c.held {
 			t.Errorf("%s: held %v, want %v", name, got, c.held)
 		}
+	}
+}
+
+// A pod that crash-loops on the old revision must be replaced by a fixed one without a hand: under OrderedReady the controller never
+// replaces a pod that is not Ready (the 25 minutes of outage), under Parallel it does. This reads the rendered manifest; the chart
+// has no cluster lane, so the controller's behaviour itself is not run here (the guide names the check to make on a real cluster).
+func TestChartTheGitRoleReplacesACrashLoopingPodWithoutAHand(t *testing.T) {
+	seen := 0
+	eachRender(t, func(r chartRender) []string {
+		var out []string
+		for _, o := range r.of("StatefulSet") {
+			if o.component() != "git" {
+				continue
+			}
+			seen++
+			if o.Spec.PodManagement != "Parallel" {
+				out = append(out, o.label()+" has podManagementPolicy "+o.Spec.PodManagement+": a pod that is not Ready on the old revision is never replaced")
+			}
+			if o.Spec.UpdateStrategy.Type != "RollingUpdate" {
+				out = append(out, o.label()+" does not roll its update")
+			}
+			c := o.pod.Containers[0]
+			if c.Readiness == nil || c.Liveness == nil || c.Readiness.HTTPGet.Path == c.Liveness.HTTPGet.Path {
+				out = append(out, o.label()+": readiness and liveness are not two different checks")
+			}
+		}
+		return out
+	})
+	if seen == 0 {
+		t.Fatal("no render has a Git role")
+	}
+}
+
+// The Git role has a budget that keeps a node drain from taking its one pod, and it selects the Git pods and no others; the server's
+// budget selects the server's.
+func TestChartTheGitRoleAndTheServerEachHaveABudgetThatSelectsThem(t *testing.T) {
+	seen := 0
+	eachRender(t, func(r chartRender) []string {
+		var out []string
+		budgets := r.of("PodDisruptionBudget")
+		for _, comp := range []string{"server", "git"} {
+			var workload *chartObject
+			for _, o := range r.pods() {
+				if o.component() == comp {
+					workload = &o
+				}
+			}
+			if workload == nil {
+				continue
+			}
+			found := false
+			for _, b := range budgets {
+				if selects(chartObject{Spec: chartSpec{PodSelector: &chartSelector{MatchLabels: b.Spec.Selector.MatchLabels}}}, workload.podLabels) {
+					found = true
+					if comp == "git" {
+						seen++
+						if b.Spec.MinAvailable == nil || *b.Spec.MinAvailable != 1 {
+							out = append(out, b.label()+": the Git role's budget is not minAvailable 1 by default")
+						}
+					}
+				}
+			}
+			if !found {
+				out = append(out, r.name+": the "+comp+" has no PodDisruptionBudget")
+			}
+		}
+		for _, b := range budgets {
+			picks := map[string]bool{}
+			for _, o := range r.pods() {
+				if selects(chartObject{Spec: chartSpec{PodSelector: &chartSelector{MatchLabels: b.Spec.Selector.MatchLabels}}}, o.podLabels) {
+					picks[o.component()] = true
+				}
+			}
+			if picks["server"] && picks["git"] {
+				out = append(out, b.label()+" selects both the server and the Git role")
+			}
+		}
+		return out
+	})
+	if seen == 0 {
+		t.Fatal("no render has a Git role")
 	}
 }
