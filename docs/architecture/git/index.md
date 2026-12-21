@@ -77,10 +77,10 @@ Six defects that Git hosts have shown are designed out. Each becomes an invarian
 | Id | Property | Will be held by | Test that must fail it | Status |
 |---|---|---|---|---|
 | GIT-1 | A push is acknowledged only after every ref update in it commits in one database transaction; either all of its refs move or none does, whether or not the client asked for an atomic push. | The ref ledger commits all updates of a push together. | A two-ref push where the second update loses a race moves neither ref. | Planned |
-| GIT-2 | A non-fast-forward update of a branch is refused unless a rule for that branch pattern allows it; the allowance and every use of it are recorded. | Ancestry check in the policy stage. | A force push to any unprotected branch is refused. | Planned |
+| GIT-2 | A non-fast-forward update of a branch is refused unless a rule for that branch pattern allows it; the allowance and every use of it are recorded. | Ancestry check in the policy stage. | A force push to any unprotected branch is refused. | Building |
 | GIT-3 | No push deletes the repository's default branch. | Policy compares each deleted ref with the default branch. | Delete the default branch by push. | Planned |
 | GIT-4 | Only `refs/heads/` and `refs/tags/` are writable by a push. `refs/pull/` and `refs/imported/` are written by the server only. Any other namespace is refused. | A closed list in the policy stage. | Push `refs/notes/x` and `refs/foo`. | Planned |
-| GIT-5 | A tag cannot be moved or deleted unless a tag rule allows it. | Policy for tags. | Move an existing tag by push. | Planned |
+| GIT-5 | A tag cannot be moved or deleted unless a tag rule allows it. | Policy for tags. | Move an existing tag by push. | Building |
 | GIT-6 | Every writer is judged by the same policy: people, tokens of every kind, deploy keys, pipelines, agents, and moves the server makes (merge, auto-merge, merge queue, web edits, suggestion apply, branch update). No credential kind skips a rule. | One `judge` function called by the push path and by every server-made move. | A pipeline credential pushes to a protected branch; a web edit lands an unsigned commit on a verified-only branch. | Planned |
 | GIT-7 | There is no configuration in which Git requests are served without authentication as a privileged actor. A request with no credential is anonymous and reads only public repositories. | The authenticator has no "off" branch. | Start the server with every sign-in setting off; a push is refused. | Planned |
 | GIT-8 | A ref update compares and swaps against the pusher's old value. A push that lost a race changes nothing and says so. | Ledger statement with the expected old value. | Two concurrent pushes to one branch: one wins, one is told. | Planned |
@@ -89,7 +89,7 @@ Six defects that Git hosts have shown are designed out. Each becomes an invarian
 | GIT-11 | After a rename or transfer, the old address keeps working for clone, fetch, push, the web and the API, with a notice, and no other repository may take it, until someone who may rename the repository releases it or it ends after the days the installation sets. | Alias rows. | Clone the old address after a rename. | Building |
 | GIT-12 | A push that adds a detected secret is refused, naming the file and line, unless a person with the right bypasses it with a recorded reason. | Secret scan of new objects in quarantine. | Push a known token pattern. | Planned |
 | GIT-13 | An archived repository and a pull mirror refuse every push. | Policy stage. | Push to each. | Planned |
-| GIT-14 | When rules cannot be read, the push is refused. | Fail closed. | Make the rule read fail. | Planned |
+| GIT-14 | When rules cannot be read, the push is refused. | Fail closed. | Make the rule read fail. | Building |
 
 ## Components
 

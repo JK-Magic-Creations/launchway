@@ -195,13 +195,13 @@ func TestARepositoryIsCreatedWithSafeDefaultsAndFoundByItsNameInAnyCase(t *testi
 			t.Errorf("find %s: %+v moved=%v %v", name, got, moved, err)
 		}
 	}
-	if !slices.Equal(w.kinds(), []entry.Kind{git.KindServerRegistered, git.KindCreated}) {
+	if !slices.Equal(w.kinds(), []entry.Kind{git.KindServerRegistered, git.KindRefRuleCreated, git.KindCreated}) {
 		t.Errorf("entries %v", w.kinds())
 	}
 	if f := w.facts(t); f["name"] != "Payments" || f["visibility"] != "private" || f["default_branch"] != "main" {
 		t.Errorf("facts %v", f)
 	}
-	if rows := w.rec.Entries(); rows[1].Target != (entry.Ref{Kind: git.TargetRepository, ID: r.ID}) {
+	if rows := w.rec.Entries(); rows[2].Target != (entry.Ref{Kind: git.TargetRepository, ID: r.ID}) {
 		t.Errorf("target %+v", rows[1].Target)
 	}
 }
@@ -216,7 +216,7 @@ func TestANameIsHeldByOneLiveRepositoryOfAnOrganizationWhateverItsCase(t *testin
 		t.Errorf("another Organization may use the name: %v", err)
 	}
 	// Each Organization's first repository makes its default Git server.
-	if len(w.rec.Entries()) != 4 {
+	if len(w.rec.Entries()) != 6 {
 		t.Errorf("entries %v", w.kinds())
 	}
 }
@@ -335,11 +335,11 @@ func TestAnOldNameEndsAfterTheDaysSetAndItsEndIsRecorded(t *testing.T) {
 	}
 	w.mustCreate(t, w.a, "shop")
 	k := w.kinds()
-	if len(k) < 2 || k[len(k)-2] != git.KindOldNameExpired || k[len(k)-1] != git.KindCreated {
+	if len(k) < 3 || k[len(k)-3] != git.KindOldNameExpired || k[len(k)-1] != git.KindCreated {
 		t.Errorf("entries %v", k)
 	}
-	if rows := w.rec.Entries(); rows[len(rows)-2].Target != (entry.Ref{Kind: git.TargetRepository, ID: store.ID}) {
-		t.Errorf("target %+v", rows[len(rows)-2].Target)
+	if rows := w.rec.Entries(); rows[len(rows)-3].Target != (entry.Ref{Kind: git.TargetRepository, ID: store.ID}) {
+		t.Errorf("target %+v", rows[len(rows)-3].Target)
 	}
 }
 
@@ -410,7 +410,7 @@ func TestEachChangeOfARepositoryIsItsOwnEntry(t *testing.T) {
 	if r.Visibility != git.Private || r.DefaultBranch != "trunk" || !r.Archived || r.Version != 2 {
 		t.Errorf("changed: %+v", r)
 	}
-	want := []entry.Kind{git.KindServerRegistered, git.KindCreated, git.KindDefaultBranchChanged, git.KindArchived}
+	want := []entry.Kind{git.KindServerRegistered, git.KindRefRuleCreated, git.KindCreated, git.KindDefaultBranchChanged, git.KindArchived}
 	if !slices.Equal(w.kinds(), want) {
 		t.Errorf("entries %v, want %v", w.kinds(), want)
 	}
@@ -542,7 +542,7 @@ func TestARepositoryThatNamesNoGitServerIsHeldByTheDefaultOne(t *testing.T) {
 	if f := w.facts(t); f["git_server"] != shop.GitServer.String() {
 		t.Errorf("facts %v", f)
 	}
-	if k := w.kinds(); fmt.Sprint(k) != fmt.Sprint([]entry.Kind{git.KindServerRegistered, git.KindCreated}) {
+	if k := w.kinds(); fmt.Sprint(k) != fmt.Sprint([]entry.Kind{git.KindServerRegistered, git.KindRefRuleCreated, git.KindCreated}) {
 		t.Errorf("entries %v", k)
 	}
 	if other := w.mustCreate(t, w.a, "other"); other.GitServer != shop.GitServer {

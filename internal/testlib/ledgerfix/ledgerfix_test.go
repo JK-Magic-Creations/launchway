@@ -2,6 +2,8 @@ package ledgerfix_test
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -92,5 +94,60 @@ func TestTheEntriesWrittenInBulkAreEachTheirOwnAndStepThroughTime(t *testing.T) 
 			t.Errorf("entry %d: %+v, want it at %v", i, r, want)
 		}
 		seen[r.ID] = true
+	}
+}
+
+func TestTheFactsOfATopicAreReadInTheOrderTheyHappenedAndOnlyOfTheOrganizationsAsked(t *testing.T) {
+	cell, url := wall.NewCellAt(t)
+	a := wall.NewOrganization(t, cell, "facts-a").Organization().ID()
+	b := wall.NewOrganization(t, cell, "facts-b").Organization().ID()
+	at := time.Date(2027, 5, 6, 0, 0, 0, 0, time.UTC)
+	// Written out of order: the read orders by when each happened, not by when it was written.
+	ledgerfix.Write(t, url, a, []ledgerfix.Entry{
+		{N: 1, TxnAt: at, HappenedAt: at.Add(2 * time.Minute), Kind: "vault.entry_created", Facts: []byte(`{"name":"late"}`)},
+		{N: 2, TxnAt: at, HappenedAt: at.Add(time.Minute), Kind: "vault.entry_created", Facts: []byte(`{"name":"early"}`)},
+		{N: 3, TxnAt: at, Kind: "vault.entry_removed", Facts: []byte(`{"name":"other-topic"}`)},
+	})
+	ledgerfix.Write(t, url, b, []ledgerfix.Entry{{N: 1, TxnAt: at, Kind: "vault.entry_created", Facts: []byte(`{"name":"theirs"}`)}})
+
+	got := ledgerfix.FactsOf(t, url, []uuid.UUID{a}, "vault.entry_created")
+	if len(got) != 2 || !strings.Contains(got[0], `"early"`) || !strings.Contains(got[1], `"late"`) {
+		t.Errorf("the facts of one Organization: %v", got)
+	}
+	both := ledgerfix.FactsOf(t, url, []uuid.UUID{a, b}, "vault.entry_created")
+	if len(both) != 3 || !strings.Contains(both[2], `"theirs"`) {
+		t.Errorf("the facts of both: %v", both)
+	}
+	if none := ledgerfix.FactsOf(t, url, []uuid.UUID{a}, "vault.no_such_topic"); len(none) != 0 {
+		t.Errorf("a topic with no entries: %v", none)
+	}
+	if none := ledgerfix.FactsOf(t, url, nil, "vault.entry_created"); len(none) != 0 {
+		t.Errorf("no Organizations: %v", none)
+	}
+}
+
+func TestTheTablesHoldingATextAreFoundOnlyThroughTheOrganizationsAskedAndOnceEach(t *testing.T) {
+	cell, url := wall.NewCellAt(t)
+	a := wall.NewOrganization(t, cell, "hold-a").Organization().ID()
+	b := wall.NewOrganization(t, cell, "hold-b").Organization().ID()
+	at := time.Date(2027, 5, 6, 0, 0, 0, 0, time.UTC)
+	const needle = "needle-4c0e91d7-planted"
+	ledgerfix.Write(t, url, a, []ledgerfix.Entry{{N: 1, TxnAt: at, Kind: "vault.entry_created", Facts: []byte(`{"name":"` + needle + `"}`)}})
+
+	if got := ledgerfix.TablesHolding(t, url, []uuid.UUID{a}, needle); !slices.Contains(got, "kernel.record_entries") {
+		t.Errorf("the table that holds the text: %v", got)
+	}
+	// Seen through each Organization in turn, a table is named once; another Organization's rows are behind the wall.
+	twice := ledgerfix.TablesHolding(t, url, []uuid.UUID{a, a}, needle)
+	for _, name := range twice {
+		if n := strings.Count(strings.Join(twice, ",")+",", name+","); n != 1 {
+			t.Errorf("%s named %d times in %v", name, n, twice)
+		}
+	}
+	if got := ledgerfix.TablesHolding(t, url, []uuid.UUID{b}, needle); slices.Contains(got, "kernel.record_entries") {
+		t.Errorf("a text of another Organization was found: %v", got)
+	}
+	if got := ledgerfix.TablesHolding(t, url, []uuid.UUID{a}, "absent-9b2d-never-written"); len(got) != 0 {
+		t.Errorf("a text that is nowhere: %v", got)
 	}
 }

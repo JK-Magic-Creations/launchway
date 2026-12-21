@@ -159,7 +159,7 @@
       "name": "Git hosting",
       "page": "concepts/next/git-hosting.md",
       "status": "building",
-      "sentence": "Built-in repositories with clone, fetch and push over HTTPS and SSH, deploy keys, push mirrors to outside hosts, and reading branches, commits and files through the API; pull requests, protected branches and tag rules are not built.",
+      "sentence": "Built-in repositories with clone, fetch and push over HTTPS and SSH, deploy keys, push mirrors to outside hosts, rules that protect branches and tags at every push, and reading branches, commits and files through the API; pull requests are not built.",
       "provides": "Repository records, visibility, trash and restore, clone, fetch and push over HTTPS and SSH, deploy keys, push mirrors and reads of refs, commits, files, comparisons and blame."
     },
     {
@@ -245,7 +245,7 @@
     {
       "area": "3. Git hosting",
       "scope": "Pull requests with reviews and merge, protected branches and tags, and push mirrors to outside hosts.",
-      "state": "Clone, fetch and push work over HTTPS and SSH, with person keys, deploy keys and tokens. Push mirrors are built: a Station copies a repository to an outside host over HTTPS after every push, with retries, and the server never holds the credential. Not built: pull requests and reviews, protected branches, rules for tags (until they exist, a push may move any ref its credential may write), pull mirrors and mirrors over SSH. See [Git hosting](concepts/next/git-hosting.md) and [Git hosting design](architecture/git/index.md).",
+      "state": "Clone, fetch and push work over HTTPS and SSH, with person keys, deploy keys and tokens. Push mirrors are built: a Station copies a repository to an outside host over HTTPS after every push, with retries, and the server never holds the credential. Rules for branches and tags are built: a rule of a repository or of the Organization forbids deleting, forcing, pushing directly to or creating the refs its pattern covers, with a list of who may bypass it and why, and every push over HTTPS and SSH is judged before it is applied. Not built: pull requests and reviews, a merge the server makes, pull mirrors and mirrors over SSH. See [Git hosting](concepts/next/git-hosting.md) and [Git hosting design](architecture/git/index.md).",
       "status": "building",
       "openRows": [
         "Smart push over HTTPS and SSH",
@@ -300,6 +300,10 @@
     {
       "date": "2026-12-21",
       "text": "The toggles module keeps boolean toggles and their state in each environment, and answers what a toggle serves for a context through the evaluator; a change in a production-like environment is a decision."
+    },
+    {
+      "date": "2026-12-21",
+      "text": "A repository and an Organization have rules for branches and tags: a rule forbids deleting, forcing, pushing directly to or creating the refs its pattern covers, names who may bypass it, and is enforced on every push over HTTPS and SSH; where no rule covers a ref, a branch is not forced and a tag is not moved or deleted."
     },
     {
       "date": "2026-12-20",

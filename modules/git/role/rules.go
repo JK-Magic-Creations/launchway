@@ -74,3 +74,22 @@ func (g nameGate) BeforePush(_ context.Context, p Push) error {
 	}
 	return nil
 }
+
+// judgePush is every judgement of a push before Git runs: the Gate's, which is the server's, and then the request's own, which holds
+// the rules of the repository. The plan of the second is kept on the call for the command that runs Git. No judgement at all allows.
+func (s *Server) judgePush(ctx context.Context, c *call, p Push) error {
+	if s.gate != nil {
+		if err := s.gate.BeforePush(ctx, p); err != nil {
+			return err
+		}
+	}
+	if c.judge == nil {
+		return nil
+	}
+	plan, err := c.judge(ctx, p)
+	if err != nil {
+		return err
+	}
+	c.denyForce = plan.DenyNonFastForward
+	return nil
+}
