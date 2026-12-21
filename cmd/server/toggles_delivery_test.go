@@ -279,7 +279,7 @@ func TestRealTogglesAToggleIsHeldByAnEnvironmentStrengthenedLaterAndFreedByItsAr
 	set := func(key, state string) {
 		t.Helper()
 		path := w.base + "/toggles/" + key + "/environments/qa"
-		w.call(t, 200, "set "+key, "PUT", path, togglesPerson, state, "If-Match", str(w.call(t, 200, "read "+key, "GET", path, togglesPerson, ""), "etag"))
+		w.call(t, 200, "change the state of "+key, "PUT", path, togglesPerson, state, "If-Match", str(w.call(t, 200, "read "+key, "GET", path, togglesPerson, ""), "etag"))
 	}
 	set("alpha", `{"on":true,"off_value":false,"fallthrough":{"value":true}}`)
 	set("beta", `{"on":false,"off_value":false,"prerequisites":[{"toggle":"gamma","value":true}],"fallthrough":{"value":true}}`)
