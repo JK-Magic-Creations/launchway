@@ -33,7 +33,7 @@ import {
   type Pipeline,
   type PipelineSource,
   refPattern,
-  repositoryNameOf,
+  repositoryToRead,
   serverPipeline,
 } from "./reads.ts";
 import { Refused } from "./Refused.tsx";
@@ -184,7 +184,15 @@ function Hosted({
 
 /** Definition is the pipeline's runway and its file. The file is read from the repository the pipeline names when that repository is
  * hosted here (the pipeline says so by naming its id); a pipeline kept elsewhere has no file this server can read. */
-function Definition({ source, pipeline }: { readonly source: PipelineSource; readonly pipeline: Pipeline }) {
+function Definition({
+  source,
+  pipeline,
+  repository,
+}: {
+  readonly source: PipelineSource;
+  readonly pipeline: Pipeline;
+  readonly repository: string | null;
+}) {
   if (pipeline.repository_id === undefined) {
     return (
       <Card title="The runway" focal={true}>
@@ -197,7 +205,20 @@ function Definition({ source, pipeline }: { readonly source: PipelineSource; rea
       </Card>
     );
   }
-  return <Hosted source={source} pipeline={pipeline} repository={repositoryNameOf(pipeline.repository_url)} />;
+  if (repository === null) {
+    return (
+      <Card title="The runway" focal={true}>
+        <p>
+          The runway is drawn from the pipeline file, and the file cannot be read: the address of the pipeline's
+          repository does not end in a repository name this server can look up.
+        </p>
+        <p className="muted">
+          Its file is <code>{pipeline.definition_path}</code> in <Name>{pipeline.repository_url}</Name>.
+        </p>
+      </Card>
+    );
+  }
+  return <Hosted source={source} pipeline={pipeline} repository={repository} />;
 }
 
 /** hasRef says whether the repository has a branch or a tag of exactly this name: the lists of refs are searched by the name, a few
@@ -334,7 +355,7 @@ function Opened({
   readonly pipeline: Pipeline;
 }) {
   const action = useAction();
-  const repository = pipeline.repository_id === undefined ? null : repositoryNameOf(pipeline.repository_url);
+  const repository = pipeline.repository_id === undefined ? null : repositoryToRead(pipeline.repository_url);
   const code = useMemo(() => (repository === null ? null : serverCode(slug, repository)), [slug, repository]);
   const at = useStartAt(code, pipeline);
   return (
@@ -353,7 +374,7 @@ function Opened({
       )}
       <Split ratio="2:1">
         <Stack>
-          <Definition source={source} pipeline={pipeline} />
+          <Definition source={source} pipeline={pipeline} repository={repository} />
         </Stack>
         <Runs source={source} name={pipeline.name} />
       </Split>

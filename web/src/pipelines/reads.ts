@@ -28,6 +28,14 @@ export function repositoryNameOf(address: string): string {
   );
 }
 
+/** repositoryToRead is the name to look a pipeline's repository up by, or nothing when the address gives no name the contract allows (it
+ * ends in "..", or holds a space): such a name is never sent, since the call would refuse it before it left. The pipeline names its
+ * repository by id as well, but the server has no operation that reads a repository by id, so the name is what is looked up. */
+export function repositoryToRead(address: string): string | null {
+  const name = repositoryNameOf(address);
+  return namePattern.test(name) ? name : null;
+}
+
 /** A page of a list as the server gives it. */
 type Paged<T> = { readonly items: readonly T[]; readonly next: string | undefined };
 

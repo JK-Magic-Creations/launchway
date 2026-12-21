@@ -13,7 +13,15 @@ import { type Chunk, joined, trimmed } from "./log.ts";
 import { pipelineListPages, pipelineSamplePages, pipelineServerPages } from "./pages.ts";
 import { PipelinesList } from "./PipelinesList.tsx";
 import { usePoller } from "./poll.ts";
-import { artifactAddress, idPattern, latestAttempts, namePattern, numberPattern, refPattern } from "./reads.ts";
+import {
+  artifactAddress,
+  idPattern,
+  latestAttempts,
+  namePattern,
+  numberPattern,
+  refPattern,
+  repositoryToRead,
+} from "./reads.ts";
 import { layersOf, readRunway } from "./runway.ts";
 import { ServerPipeline } from "./ServerPipeline.tsx";
 import { ServerRun } from "./ServerRun.tsx";
@@ -228,12 +236,20 @@ describe("the registration and the contract", () => {
     const pattern = (param: string) => new RegExp(`\\n    ${param}:\\n[\\s\\S]*?pattern: (\\S+)`).exec(yaml)?.[1];
     expect(pattern("PipelineName")).toBe(namePattern.source);
     expect(pattern("StepName")).toBe(namePattern.source);
+    expect(pattern("GitRepositoryName")).toBe(namePattern.source);
     expect(pattern("FlightID")).toBe(idPattern.source);
     expect(pattern("ArtifactID")).toBe(idPattern.source);
     expect(/FlightStart:[\s\S]*?maxLength: 256/.test(yaml)).toBe(true);
     expect(refPattern.test("release/1.2+rc@x")).toBe(true);
     expect(numberPattern.test("7")).toBe(true);
     expect(numberPattern.test("0")).toBe(false);
+  });
+
+  it("takes the name of a repository from the address of a pipeline, when it is one the contract allows", () => {
+    expect(repositoryToRead("https://git.example.com/acme/payments.git")).toBe("payments");
+    expect(repositoryToRead("git@host:acme/payments.v2/")).toBe("payments.v2");
+    expect(repositoryToRead("https://git.example.com/acme/..")).toBeNull();
+    expect(repositoryToRead("")).toBeNull();
   });
 
   it("writes the addresses of a pipeline, a run and an artifact", () => {
@@ -485,6 +501,24 @@ describe("the page of a pipeline", () => {
     expect(requests(sent, "/blob")).toHaveLength(0);
     expect(screen.queryByRole("button", { name: "Show earlier" })).toBeNull();
   });
+
+  it.each([
+    "https://git.example.com/acme/..",
+    "https://git.example.com/acme/.",
+    "https://git.example.com/acme/a b.git",
+    "",
+  ])(
+    "does not look up a repository whose address gives no name the contract allows (%j), and says the file cannot be read",
+    async (url) => {
+      const sent = await openPipeline("/pipelines/payments?ref=main2", {
+        [`GET ${org}/pipelines/payments`]: { status: 200, body: pipeline({ repository_url: url }) },
+      });
+      expect(await screen.findByText(/the file cannot be read: the address of the pipeline's repository/)).toBeTruthy();
+      expect(screen.queryByText(/broken|RangeError/)).toBeNull();
+      expect(sent.some((s) => s.route.includes("/git/"))).toBe(false);
+      expect(screen.queryByRole("region", { name: /Runway of/ })).toBeNull();
+    },
+  );
 
   it("is quiet about an archived pipeline: it says so and offers no run", async () => {
     await openPipeline("/pipelines/payments", {
