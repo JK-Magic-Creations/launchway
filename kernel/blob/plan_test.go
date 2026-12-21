@@ -21,6 +21,7 @@ import (
 
 const (
 	planRows  = 3000 // per busy Organization, per table: more than an Organization has of anything that is read in a page
+	quotaOrgs = 3000 // Organizations' worth of quota, placement and totals rows: the tables a cell has, not the few pages of the test's own Organizations
 	noiseOrgs = 40   // other Organizations with a few rows each, so the table has the spread of Organizations a cell has
 	queryDir  = "kernel/blob/internal/blobdb"
 	planBatch = 100
@@ -75,7 +76,13 @@ func seedForPlans(t *testing.T, w *testWorld) (object, session, growing uuid.UUI
 			t.Fatal(err)
 		}
 	}
-	for _, table := range []string{"blob_objects", "blob_refs", "blob_candidates", "blob_quota_changes", "blob_holds", "blob_sessions", "blob_parts", "blob_growing", "blob_growing_parts"} {
+	// The tables that hold a few rows for each Organization (the slices and totals of its quota, its placements) get the rows of
+	// quotaOrgs other Organizations, so they are planned at the size a cell has them. A table of three pages is read in full by the
+	// planner's own choice once it is analyzed, and by index while it is not: the plan then depended on whether autovacuum had
+	// analyzed the table by the time it was planned.
+	testlib.FillQuotaTables(t, w.AppURL, quotaOrgs, blob.SliceCount)
+	for _, table := range []string{"blob_objects", "blob_refs", "blob_candidates", "blob_quota_changes", "blob_holds", "blob_sessions", "blob_parts", "blob_growing", "blob_growing_parts",
+		"blob_quota_slices", "blob_quota_totals", "blob_placements"} {
 		testlib.Analyze(t, w.AppURL, "kernel."+table)
 	}
 	return object, session, growing
