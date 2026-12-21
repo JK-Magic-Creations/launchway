@@ -719,26 +719,100 @@ describe("the page of a run", () => {
     expect(screen.getByRole("button", { name: /^test/ }).getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("finds a run by its number when the address carries no id, and refuses an id that is another run's", async () => {
-    const sent = await openRun("/pipelines/payments/runs/7", {
-      [`GET ${org}/pipelines/payments/flights?limit=100`]: { status: 200, body: { items: [flight(8), flight(7)] } },
-    });
-    expect(await screen.findByRole("heading", { level: 1, name: "Run 7" })).toBeTruthy();
-    expect(requests(sent, "/flights?limit=100")).toHaveLength(1);
-    cleanup();
-    await openRun(`/pipelines/payments/runs/6?flight=${fid}`, {}, { pipeline: "payments", number: "6" });
-    expect(await screen.findByRole("heading", { name: "This run was not found" })).toBeTruthy();
-  });
+  describe("finding a run by its number", () => {
+    const scan = `GET ${org}/pipelines/payments/flights?limit=100&include_skipped=true`;
+    const other = { ...flight(6), pipeline_id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81" };
+    // The steps and artifacts of run 6, which the scan finds.
+    const six = {
+      [`GET ${org}/flights/${flight(6).id}/steps?limit=200`]: { status: 200, body: { items: [] } },
+      [`GET ${org}/flights/${flight(6).id}/artifacts?limit=50`]: { status: 200, body: { items: [] } },
+    };
+    const open = (address: string, number: string, routes: Record<string, Reply | readonly Reply[]> = {}) =>
+      openRun(address, routes, { pipeline: "payments", number });
 
-  it("says a run is not found when the pipeline has no such number", async () => {
-    await openRun(
-      "/pipelines/payments/runs/3",
-      {
-        [`GET ${org}/pipelines/payments/flights?limit=100`]: { status: 200, body: { items: [flight(8), flight(7)] } },
-      },
-      { pipeline: "payments", number: "3" },
-    );
-    expect(await screen.findByRole("heading", { name: "This run was not found" })).toBeTruthy();
+    it("scans the runs, with the skipped and replaced ones, when the address carries no id", async () => {
+      const sent = await open("/pipelines/payments/runs/7", "7", {
+        [scan]: { status: 200, body: { items: [flight(8), flight(7)] } },
+      });
+      expect(await screen.findByRole("heading", { level: 1, name: "Run 7" })).toBeTruthy();
+      expect(requests(sent, "/flights?limit=100")).toHaveLength(1);
+      expect(requests(sent, "include_skipped=true")).toHaveLength(1);
+    });
+
+    it("finds a run that a newer push replaced, which the list of runs leaves out", async () => {
+      const replaced = flight(7, { status: "canceled", cause: "superseded" });
+      await open("/pipelines/payments/runs/7", "7", {
+        [scan]: { status: 200, body: { items: [flight(8), replaced] } },
+      });
+      expect(await screen.findByRole("heading", { level: 1, name: "Run 7" })).toBeTruthy();
+      expect(screen.getByText(/It ended because:/)).toBeTruthy();
+    });
+
+    it("reads the next page of the scan until it passes the number", async () => {
+      const sent = await open("/pipelines/payments/runs/7", "7", {
+        [scan]: { status: 200, body: { items: [flight(9), flight(8)], next_cursor: "p2" } },
+        [`${scan.replace("&include", "&cursor=p2&include")}`]: { status: 200, body: { items: [flight(7), flight(6)] } },
+      });
+      expect(await screen.findByRole("heading", { level: 1, name: "Run 7" })).toBeTruthy();
+      expect(requests(sent, "cursor=p2")).toHaveLength(1);
+    });
+
+    it("falls back to the scan when the id in the address is a run that is not there", async () => {
+      const sent = await open(`/pipelines/payments/runs/7?flight=${fid}`, "7", {
+        [`GET ${org}/flights/${fid}`]: problem(404, "not_found"),
+        [scan]: { status: 200, body: { items: [flight(7)] } },
+      });
+      expect(await screen.findByRole("heading", { level: 1, name: "Run 7" })).toBeTruthy();
+      expect(requests(sent, "include_skipped=true")).toHaveLength(1);
+    });
+
+    it("falls back to the scan when the id in the address is another run's, or another pipeline's", async () => {
+      await open(`/pipelines/payments/runs/6?flight=${fid}`, "6", {
+        ...six,
+        [scan]: { status: 200, body: { items: [flight(7), flight(6, { status: "failed" })] } },
+      });
+      expect(await screen.findByText("Failed. Started by a person.")).toBeTruthy();
+      cleanup();
+      await open(`/pipelines/payments/runs/6?flight=${fid}`, "6", {
+        ...six,
+        [`GET ${org}/flights/${fid}`]: { status: 200, body: other },
+        [scan]: { status: 200, body: { items: [flight(6, { status: "failed" })] } },
+      });
+      expect(await screen.findByText("Failed. Started by a person.")).toBeTruthy();
+    });
+
+    it("says a run is not found when the pipeline has no such number", async () => {
+      await open("/pipelines/payments/runs/3", "3", {
+        [scan]: { status: 200, body: { items: [flight(8), flight(7)] } },
+      });
+      expect(await screen.findByRole("heading", { name: "This run was not found" })).toBeTruthy();
+      cleanup();
+      await open(`/pipelines/payments/runs/3?flight=${fid}`, "3", {
+        [scan]: { status: 200, body: { items: [flight(8), flight(7)] } },
+      });
+      expect(await screen.findByRole("heading", { name: "This run was not found" })).toBeTruthy();
+    });
+
+    it("says a run older than the scan reaches may exist, and links to the runs, never 'not found'", async () => {
+      const pages: Record<string, Reply> = {
+        [scan]: { status: 200, body: { items: [flight(900)], next_cursor: "p2" } },
+      };
+      for (let n = 2; n <= 5; n += 1) {
+        pages[scan.replace("&include", `&cursor=p${n}&include`)] = {
+          status: 200,
+          body: { items: [flight(900 - n)], ...(n < 5 ? { next_cursor: `p${n + 1}` } : { next_cursor: "p6" }) },
+        };
+      }
+      const sent = await open("/pipelines/payments/runs/7", "7", pages);
+      expect(await screen.findByText("This run is older than the page can look back")).toBeTruthy();
+      expect(screen.queryByRole("heading", { name: "This run was not found" })).toBeNull();
+      expect(screen.getByText(/run 7 is not among them/)).toBeTruthy();
+      expect(screen.getByRole("link", { name: "the runs of payments" }).getAttribute("href")).toBe(
+        "/pipelines/payments",
+      );
+      expect(requests(sent, "include_skipped=true")).toHaveLength(5);
+      expect(requests(sent, "cursor=p6")).toHaveLength(0);
+    });
   });
 
   it("names the permission when a run may not be read, and offers to try again", async () => {
@@ -852,7 +926,10 @@ describe("the page of a run", () => {
 
   it("does not use a flight id in the address that is not an id", async () => {
     const sent = await openRun("/pipelines/payments/runs/7?flight=..%2F..%2Fx", {
-      [`GET ${org}/pipelines/payments/flights?limit=100`]: { status: 200, body: { items: [flight(7)] } },
+      [`GET ${org}/pipelines/payments/flights?limit=100&include_skipped=true`]: {
+        status: 200,
+        body: { items: [flight(7)] },
+      },
     });
     expect(await screen.findByRole("heading", { level: 1, name: "Run 7" })).toBeTruthy();
     expect(sent.some((s) => s.route.includes("flights/.."))).toBe(false);
