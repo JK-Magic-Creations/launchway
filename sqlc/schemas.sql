@@ -8,4 +8,6 @@ CREATE SCHEMA git;
 CREATE SCHEMA ping;
 CREATE SCHEMA devices;
 CREATE SCHEMA pipelines;
+CREATE SCHEMA delivery;
+CREATE SCHEMA inventory;
 CREATE SCHEMA vault;

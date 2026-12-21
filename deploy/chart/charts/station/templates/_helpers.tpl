@@ -120,10 +120,6 @@ executor.kubernetes.namespace is required with executor.kubernetes.enabled: the 
 {{- $v := .Values -}}
 {{- $_ := include "station.image" $v.image -}}
 {{- $_ = include "station.image" $v.helperImage -}}
-{{- if $v.executor.kubernetes.enabled -}}
-{{- $_ = include "station.executorNamespace" . -}}
-{{- $_ = include "station.stepEgress" . -}}
-{{- end -}}
 {{- if not (regexMatch "^https://[A-Za-z0-9.-]+(:[0-9]+)?$" ($v.server.url | default "")) -}}
 {{- fail "server.url must be https://host[:port]: a Station refuses a server that is not https" -}}
 {{- end -}}
@@ -142,4 +138,10 @@ executor.kubernetes.namespace is required with executor.kubernetes.enabled: the 
 {{- $_ = include "station.refuseEveryAddress" (dict "peers" $v.networkPolicy.apiPeers "what" "networkPolicy.apiPeers") -}}
 {{- if and $v.executor.kubernetes.enabled (not $v.networkPolicy.apiPeers) -}}{{- fail "networkPolicy.apiPeers is required with executor.kubernetes.enabled: the Kubernetes API's address" -}}{{- end -}}
 {{- end -}}
+{{- if not $v.executor.kubernetes.enabled -}}
+{{- fail "executor.kubernetes.enabled must be true: `station run` takes work only with an executor, and the container executor needs a container runtime socket that a pod does not have. Set executor.kubernetes.enabled and executor.kubernetes.namespace" -}}
+{{- end -}}
+{{- $_ = include "station.executorNamespace" . -}}
+{{- $_ = include "station.stepEgress" . -}}
+{{- if not (regexMatch "^/[A-Za-z0-9_./-]+$" ($v.gitProgram | default "")) -}}{{- fail "gitProgram must be the absolute path of the git program in the Station's image (the image of this repository has /usr/bin/git)" -}}{{- end -}}
 {{- end -}}

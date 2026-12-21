@@ -108,3 +108,13 @@ func (p *Units) ResolveIn(ctx context.Context, u *work.Unit, path string) (Proje
 	}
 	return p.s.Resolve(ctx, k.Tx, k.Scope, path)
 }
+
+// ListIn returns the Projects of the unit's Organization that the filter selects, in the order of their paths, at most the
+// filter's limit (see Service.List). The default Project is among them before it is made, when it fits.
+func (p *Units) ListIn(ctx context.Context, u *work.Unit, f Filter) ([]Project, error) {
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	return p.s.List(ctx, k.Tx, k.Scope, f)
+}

@@ -30,11 +30,31 @@ type Found struct {
 	// DefaultBranch is the thing's default branch, for a repository; Address is the address a client reads it from, without a trailing
 	// ".git", as the server itself writes it; both are empty for a kind of thing that has none.
 	DefaultBranch, Address string
+	// Attributes are the other facts a kind of thing has that the asker may need, by name, as text (the Delivery module says an
+	// environment's tier and whether it is production-like); nil for a kind that has none.
+	Attributes map[string]string
 }
 
 // LookupFunc finds the thing of an id in the Organization of the unit, in the unit of the module that asks. It answers false when there is
 // none; a thing of another Organization is none.
 type LookupFunc func(ctx context.Context, u *work.Unit, id uuid.UUID) (Found, bool, error)
+
+// LookupByKeyFunc finds the thing of a key (a name, say) in the Organization of the unit, in the unit of the module that asks, for a kind
+// of thing that also has a key besides its id. It answers false when there is none. The Organization is the unit's by construction: a
+// key names nothing in another's.
+type LookupByKeyFunc func(ctx context.Context, u *work.Unit, key string) (Found, bool, error)
+
+// The bounds of what a lookup answers and is asked, which hold whatever module binds it.
+const (
+	// MaxLookupKey is the most bytes of a key a lookup is asked.
+	MaxLookupKey = 128
+	// MaxFoundAttributes is the most attributes a Found has.
+	MaxFoundAttributes = 16
+	// MaxFoundValue is the most bytes of the value of an attribute.
+	MaxFoundValue = 256
+)
+
+var attributeName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 
 // ErrLookup means a lookup was not made: its kind is not one of a module the asker needs, or it was not bound.
 var ErrLookup = errors.New("module: the lookup is not made")
@@ -50,6 +70,19 @@ func (k *Kit) Lookup(kind string, fn LookupFunc) error {
 		return fmt.Errorf("%w: module %s binds lookup %s, which its manifest does not declare, or binds no function", ErrStart, k.name, kind)
 	}
 	k.set.lookups[kind] = fn
+	return nil
+}
+
+// LookupByKey binds the function that finds the thing of a key, for a lookup the module declared (Manifest.Lookups), beside the one by id
+// that Lookup binds. A kind with no such function is not found by key.
+func (k *Kit) LookupByKey(kind string, fn LookupByKeyFunc) error {
+	switch {
+	case k.closed:
+		return fmt.Errorf("%w: module %s bound lookup %s by key after it started", ErrStart, k.name, kind)
+	case fn == nil || !slices.ContainsFunc(k.declare.Lookups, func(l LookupKind) bool { return l.Kind == kind }):
+		return fmt.Errorf("%w: module %s binds lookup %s by key, which its manifest does not declare, or binds no function", ErrStart, k.name, kind)
+	}
+	k.set.byKey[kind] = fn
 	return nil
 }
 
@@ -69,7 +102,43 @@ func (l *Lookups) Find(ctx context.Context, u *work.Unit, kind string, id uuid.U
 	if fn == nil {
 		return Found{}, false, fmt.Errorf("%w: %q is not bound", ErrLookup, kind)
 	}
-	return fn(ctx, u, id)
+	found, ok, err := fn(ctx, u, id)
+	return checkedFound(kind, found, ok, err)
+}
+
+// FindByKey asks the module that declared kind whether the key names a thing in the Organization of the unit (by its name, say). The kind
+// must be one of a module the asker lists in Needs, and its module must have bound the lookup by key. A key is 1 to MaxLookupKey bytes.
+func (l *Lookups) FindByKey(ctx context.Context, u *work.Unit, kind, key string) (Found, bool, error) {
+	if l == nil || !l.allowed[kind] {
+		return Found{}, false, fmt.Errorf("%w: %q is not a lookup of a module this one needs", ErrLookup, kind)
+	}
+	if key == "" || len(key) > MaxLookupKey {
+		return Found{}, false, fmt.Errorf("%w: a key is 1 to %d bytes", ErrLookup, MaxLookupKey)
+	}
+	fn := l.set.byKey[kind]
+	if fn == nil {
+		return Found{}, false, fmt.Errorf("%w: %q is not found by key", ErrLookup, kind)
+	}
+	found, ok, err := fn(ctx, u, key)
+	return checkedFound(kind, found, ok, err)
+}
+
+// checkedFound holds what a lookup answers to the bounds of a Found: at most MaxFoundAttributes attributes, each named in lower case and
+// underscores and of a value of at most MaxFoundValue bytes. An answer outside them is refused whole, so that a module cannot hand
+// another an unbounded body.
+func checkedFound(kind string, found Found, ok bool, err error) (Found, bool, error) {
+	if err != nil || !ok {
+		return found, ok, err
+	}
+	if len(found.Attributes) > MaxFoundAttributes {
+		return Found{}, false, fmt.Errorf("%w: %s answered %d attributes, and %d is the most", ErrLookup, kind, len(found.Attributes), MaxFoundAttributes)
+	}
+	for name, value := range found.Attributes {
+		if !attributeName.MatchString(name) || len(value) > MaxFoundValue {
+			return Found{}, false, fmt.Errorf("%w: %s answered an attribute that is not a lower-case name or whose value is over %d bytes", ErrLookup, kind, MaxFoundValue)
+		}
+	}
+	return found, true, nil
 }
 
 // Lookups is how the module finds things of the modules it needs.

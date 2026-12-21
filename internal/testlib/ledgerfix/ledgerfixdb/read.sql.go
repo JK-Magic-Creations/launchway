@@ -9,6 +9,34 @@ import (
 	"context"
 )
 
+const baseTables = `-- name: BaseTables :many
+SELECT (t.table_schema || '.' || t.table_name)::text AS table_name
+FROM information_schema.tables t
+WHERE t.table_type = 'BASE TABLE' AND t.table_schema NOT IN ('pg_catalog', 'information_schema')
+ORDER BY 1
+`
+
+// The tables of the database, as schema.table, that the login can read.
+func (q *Queries) BaseTables(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, baseTables)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var table_name string
+		if err := rows.Scan(&table_name); err != nil {
+			return nil, err
+		}
+		items = append(items, table_name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const entryFacts = `-- name: EntryFacts :many
 SELECT facts::text AS facts FROM kernel.record_entries WHERE topic = $1::text ORDER BY happened_at, id
 `
@@ -34,32 +62,22 @@ func (q *Queries) EntryFacts(ctx context.Context, topic string) ([]string, error
 	return items, nil
 }
 
-const tablesHoldingText = `-- name: TablesHoldingText :many
-SELECT (t.table_schema || '.' || t.table_name)::text AS table_name
-FROM information_schema.tables t
-WHERE t.table_type = 'BASE TABLE' AND t.table_schema NOT IN ('pg_catalog', 'information_schema')
-  AND (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.%I x WHERE x::text LIKE %L', t.table_schema, t.table_name, '%' || $1::text || '%'), false, true, '')))[1]::text::bigint > 0
-ORDER BY 1
+const tableText = `-- name: TableText :one
+SELECT query_to_xml(
+    format('SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY t::text), ''[]''::jsonb)::text AS dump FROM %I.%I AS t', $1::text, $2::text),
+    false, true, '')::text AS document
 `
 
-// The tables of the database, as schema.table, that hold the text in some row, seen as the bound Organization (a table behind the
-// wall shows that Organization's rows only): a search of the whole database for a value that must be in none of it.
-func (q *Queries) TablesHoldingText(ctx context.Context, needle string) ([]string, error) {
-	rows, err := q.db.Query(ctx, tablesHoldingText, needle)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var table_name string
-		if err := rows.Scan(&table_name); err != nil {
-			return nil, err
-		}
-		items = append(items, table_name)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+type TableTextParams struct {
+	SchemaName string
+	TableName  string
+}
+
+// Every row of a table the transaction can see, as one text. The table is a name found in the catalogue, quoted by format(%I), so
+// the statement is one fixed text and the name can only be an identifier.
+func (q *Queries) TableText(ctx context.Context, arg TableTextParams) (string, error) {
+	row := q.db.QueryRow(ctx, tableText, arg.SchemaName, arg.TableName)
+	var document string
+	err := row.Scan(&document)
+	return document, err
 }

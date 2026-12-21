@@ -6,8 +6,8 @@
 # Read by the launchway chart, which installs this chart only when it is true. Ignored when this chart is installed alone.
 enabled: true
 
-# The Station image: its ENTRYPOINT is the station program (cmd/station). Named by digest; no default, no latest. The repository holds
-# no definition of this image yet.
+# The Station image: its ENTRYPOINT is the station program (cmd/station). Named by digest; no default, no latest. The image is defined
+# by deploy/images/station/Containerfile (make station-image): the program, git at /usr/bin/git, a user of id 10001.
 image: ""
 # The step that copies the secret files owner-only into memory: an image of your own registry with sh and install, named by digest. No
 # default: the chart pulls from no public registry unless you name one.
@@ -23,8 +23,8 @@ ca:
   configMap: {name: "", key: ca.pem}
 
 # The join code is a Secret you made. The program joins once and keeps its identity and key in the state volume: the code is used up
-# by the first start. Set join.enabled to false for every later release, or the join step refuses the volume that already holds an
-# identity. (A join that does nothing when the Station has joined is planned in the station program.)
+# by the first start. `station join` is safe to repeat: a Station that has joined does nothing and succeeds, without reading the code, so
+# this can stay true (the Secret must exist while it is). Set it to false once every replica has joined to be rid of the Secret.
 join:
   enabled: true
   codeSecret: {name: "", key: join-code}
@@ -42,8 +42,17 @@ maxItems: 1
 graceSeconds: 30
 logFormat: json
 
-# Secret stores and the ceiling that limits them (--secret-stores and --ceiling of the station program). PLANNED: these flags are on a
-# branch of the repository, not in the program the chart can start today; on, a Station of today refuses them.
+# The absolute path of the git program in the image (--git). The Station refuses to start without one, and refuses a git older than 2.55.1.
+gitProgram: /usr/bin/git
+# The directory the Station makes workspaces, step logs and Git's scratch space in (--work-dir=/work): an emptyDir with this size limit,
+# not the state volume. Every step's workspace is made there and copied into the step's pod, so it must hold the largest checkout and
+# the files the steps leave in it. It is lost when the pod is replaced.
+work:
+  size: 2Gi
+
+# Secret stores and the ceiling that limits them (--secret-stores and --ceiling of the station program). Off, the chart passes
+# --no-secrets: the Station says that the steps it runs read no secret, and it does not resolve the Git credential of a repository
+# either, so a private repository cannot be cloned. Turn this on to clone one (with a ceiling rule whose uses holds git).
 # The store file is a Secret you made (JSON; it may hold the secrets themselves, kind inline, or name directories, kind file). The chart
 # copies it owner-only (mode 0600, the Station's user, in a directory of mode 0700), as the Station requires, and renders the ceiling.
 secretStores:
@@ -53,11 +62,12 @@ secretStores:
   ceiling:
     rules: []
 
-# Where steps run. PLANNED: no executor is wired into `station run` yet; these settings name the rights the Kubernetes executor needs, so
-# the chart is ready when it is. Off, the Station holds no right in any cluster and its pod has no service account token.
+# Where steps run. The Station runs steps in pods of a namespace of its own (--executor=kubernetes), and the chart refuses to render with
+# this off: `station run` takes no work without an executor, and the container executor needs a runtime socket that a pod does not have.
+# These settings name the rights the executor needs: a Role in the step namespace alone, and the pod's service account token.
 executor:
   kubernetes:
-    enabled: false
+    enabled: true
     # The namespace the step pods are made in: required, a namespace for steps alone. The chart refuses an empty name, a namespace of the
     # cluster (kube-system, kube-public, kube-node-lease, default, anything starting kube-), this release's own namespace (a Station
     # that may create pods where the platform runs could mount any Secret there) and any in forbiddenNamespaces. The Role and its

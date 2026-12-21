@@ -80,8 +80,8 @@ func TestARegistryThatNeedsALoginAndGivesNoAnonymousTokenIsRefused(t *testing.T)
 	}))
 	t.Cleanup(srv.Close)
 	_, err := pullFrom(t, srv).Pull(t.Context(), "registry.test/team/app:1.0")
-	if !errors.Is(err, ErrPull) {
-		t.Errorf("err %v: want a refusal that names the login", err)
+	if !errors.Is(err, ErrPull) || !errors.Is(err, ErrRegistryLogin) || errors.Is(err, ErrRegistryUnreachable) {
+		t.Errorf("err %v: want a refusal that names the login and does not say the registry was unreachable", err)
 	}
 }
 
@@ -161,4 +161,64 @@ func challengeServer(t *testing.T, challenge string) *httptest.Server {
 	}))
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+func TestPullTellsWhatToDoWhenTheRegistryCannotBeReached(t *testing.T) {
+	srv := registryServer(t, []byte(`{}`), false)
+	e := pullFrom(t, srv)
+	srv.Close()
+	_, err := e.Pull(t.Context(), "registry.test/team/app:1.0")
+	if !errors.Is(err, ErrPull) {
+		t.Fatalf("error %v: want ErrPull", err)
+	}
+	if !errors.Is(err, ErrRegistryUnreachable) {
+		t.Errorf("error %v: want ErrRegistryUnreachable, which tells what to do", err)
+	}
+}
+
+// statusRegistry is a registry over https that asks for a token, whose token service answers tokenStatus, and whose manifest endpoint
+// answers manifestStatus to a request that carries the token.
+func statusRegistry(t *testing.T, tokenStatus, manifestStatus int) *httptest.Server {
+	t.Helper()
+	var srv *httptest.Server
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v2/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v2/" {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="`+srv.URL+`/token",service="registry.test"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.WriteHeader(manifestStatus)
+	})
+	mux.HandleFunc("/token", func(w http.ResponseWriter, _ *http.Request) {
+		if tokenStatus != http.StatusOK {
+			w.WriteHeader(tokenStatus)
+			return
+		}
+		respond(t, w, []byte(`{"token":"t"}`))
+	})
+	srv = httptest.NewTLSServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// Only a 401 or 403 means the registry wants a login. A token service that is overloaded or broken (429, 5xx) is a registry that could
+// not be asked, which the operator may retry or allow, and not one that refuses the Station.
+func TestOnlyAnAnswerOf401Or403FromTheTokenServiceIsALoginRefusal(t *testing.T) {
+	for status, login := range map[int]bool{401: true, 403: true, 429: false, 500: false, 502: false, 503: false} {
+		_, err := pullFrom(t, statusRegistry(t, status, 200)).Pull(t.Context(), "registry.test/team/app:1.0")
+		if !errors.Is(err, ErrPull) || errors.Is(err, ErrRegistryLogin) != login || errors.Is(err, ErrRegistryUnreachable) == login {
+			t.Errorf("token service %d: error %v: login %v, want %v and the other fault otherwise", status, err, errors.Is(err, ErrRegistryLogin), login)
+		}
+	}
+}
+
+// A registry that gives a token and then refuses the manifest with 401 or 403 wants a login too; any other status is a plain refusal.
+func TestAManifestRefusedWith401Or403AfterATokenIsALoginRefusal(t *testing.T) {
+	for status, login := range map[int]bool{401: true, 403: true, 404: false, 500: false} {
+		_, err := pullFrom(t, statusRegistry(t, 200, status)).Pull(t.Context(), "registry.test/team/app:1.0")
+		if !errors.Is(err, ErrPull) || errors.Is(err, ErrRegistryLogin) != login {
+			t.Errorf("manifest %d: error %v: login %v, want %v", status, err, errors.Is(err, ErrRegistryLogin), login)
+		}
+	}
 }
