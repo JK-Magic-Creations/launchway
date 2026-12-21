@@ -9,7 +9,9 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/sealer"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -22,6 +24,10 @@ var (
 	ErrNotFound = errors.New("toggles: no such toggle")
 	// ErrNoEnvironment means the name is not an environment of the Organization.
 	ErrNoEnvironment = errors.New("toggles: no such environment")
+	// ErrNoProject means the id is not a Project of the Organization.
+	ErrNoProject = errors.New("toggles: no such Project")
+	// ErrProjectFrozen means the Project, or one above it, is archived and takes no new toggle.
+	ErrProjectFrozen = errors.New("toggles: the Project is archived")
 	// ErrTaken means a toggle has the key already.
 	ErrTaken = errors.New("toggles: a toggle has that key already")
 	// ErrLimit means the Organization holds its limit of toggles.
@@ -38,6 +44,11 @@ var (
 	ErrEnvironmentArchived = errors.New("toggles: the environment is archived")
 	// ErrProtected means the change is in a production-like environment and was not made by the protected route.
 	ErrProtected = errors.New("toggles: a production-like environment is changed by the protected route")
+	// ErrNotProtected means the protected route was asked for an environment that is not production-like: the ordinary route changes it.
+	ErrNotProtected = errors.New("toggles: the environment is not production-like")
+	// ErrArchiveOn means the toggle is on in a production-like environment, or is named as a prerequisite there by a live toggle, and is
+	// not archived until a decision turns it off.
+	ErrArchiveOn = errors.New("toggles: the toggle is on, or is a prerequisite, in a production-like environment")
 	// ErrSegments means a rule names a segment, which this version of the module does not keep.
 	ErrSegments = errors.New("toggles: segments are not kept yet")
 	// ErrNoLookup means the module was given no way to ask the delivery module.
@@ -47,6 +58,7 @@ var (
 // Toggle is a toggle as the module shows it.
 type Toggle struct {
 	ID            uuid.UUID
+	Project       uuid.UUID
 	Key           string
 	Description   string
 	Type          eval.ValueType
@@ -72,28 +84,35 @@ type NewToggle struct {
 
 // State is the state of a toggle in an environment. A toggle with no stored state in an environment is off, with Stored false and Version 0.
 type State struct {
-	Toggle      Toggle
-	Environment string
+	Toggle        Toggle
+	EnvironmentID uuid.UUID
+	Environment   string
 	eval.State
 	Version        int64
 	Stored         bool
 	UpdatedAt      time.Time
 	ProductionLike bool
+	rowID          uuid.UUID // the id of the stored row, which the sealed body is bound to; zero for a state that is not stored
 }
 
-// finder is how the module asks the delivery module about an environment (module.Lookups).
+// finder is how the module asks the delivery module about an environment (module.Lookups), by name and by id.
 type finder interface {
 	FindByKey(ctx context.Context, u *work.Unit, kind, key string) (module.Found, bool, error)
+	Find(ctx context.Context, u *work.Unit, kind string, id uuid.UUID) (module.Found, bool, error)
 }
 
 // Records are the module's reads and writes.
 type Records struct {
 	settings *module.Settings
+	places   *projects.Units
+	sealer   *sealer.Units
 	envs     finder
 }
 
-// NewRecords makes the records over the module's settings.
-func NewRecords(settings *module.Settings) *Records { return &Records{settings: settings} }
+// NewRecords makes the records over the module's settings, the register of Projects and the key service for the sealed state.
+func NewRecords(settings *module.Settings, places *projects.Units, seal *sealer.Units) *Records {
+	return &Records{settings: settings, places: places, sealer: seal}
+}
 
 // WithEnvironments gives the records the way to ask the delivery module about an environment.
 func (r *Records) WithEnvironments(f finder) *Records {
@@ -119,7 +138,7 @@ func toggleOf(row togglesdb.TogglesToggle) (Toggle, error) {
 	if err != nil {
 		return Toggle{}, err
 	}
-	return Toggle{ID: row.ID, Key: row.Key, Description: row.Description, Type: eval.ValueType(row.ValueType), Kind: eval.Kind(row.Kind), Salt: row.Salt,
+	return Toggle{ID: row.ID, Project: row.ProjectID, Key: row.Key, Description: row.Description, Type: eval.ValueType(row.ValueType), Kind: eval.Kind(row.Kind), Salt: row.Salt,
 		SafeValue: safe, Archived: row.IsArchived, Version: row.Version, CreatedByKind: entry.ActorKind(row.CreatedByKind), CreatedBy: row.CreatedBy,
 		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}, nil
 }
@@ -140,14 +159,52 @@ func (t Toggle) flag(s eval.State) eval.Flag {
 
 func target(id uuid.UUID) entry.Ref { return entry.Ref{Kind: TargetToggle, ID: id} }
 
-// Create makes a toggle in the unit's Organization and records it. The Organization holds a limited number of toggles.
-func (r *Records) Create(ctx context.Context, u *work.Unit, in NewToggle) (Toggle, error) {
+// quotaKind is the kind of the lock row the creations of toggles take.
+const quotaKind = "toggles"
+
+// lockQuota makes the lock row of the limit of toggles when it is missing and locks it until the transaction ends, so that creations
+// that race count one after the other.
+func lockQuota(ctx context.Context, q *togglesdb.Queries, org uuid.UUID) error {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return err
+	}
+	if _, err = q.EnsureQuotaLock(ctx, togglesdb.EnsureQuotaLockParams{OrgID: org, ID: id, Kind: quotaKind}); err != nil {
+		return err
+	}
+	_, err = q.LockQuota(ctx, togglesdb.LockQuotaParams{OrgID: org, Kind: quotaKind})
+	return err
+}
+
+// project holds the Project to be one of the Organization that takes a new toggle.
+func (r *Records) project(ctx context.Context, u *work.Unit, id uuid.UUID) error {
+	p, err := r.places.ProjectIn(ctx, u, id)
+	switch {
+	case errors.Is(err, projects.ErrNotFound):
+		return ErrNoProject
+	case err != nil:
+		return err
+	case p.Frozen:
+		return ErrProjectFrozen
+	}
+	return nil
+}
+
+// Create makes a toggle in a Project of the unit's Organization and records it. The Organization holds a limited number of toggles, in
+// all its Projects together, counted under a lock so that creations that race cannot pass it.
+func (r *Records) Create(ctx context.Context, u *work.Unit, project uuid.UUID, in NewToggle) (Toggle, error) {
 	if err := checkNew(in); err != nil {
 		return Toggle{}, invalid(err)
+	}
+	if err := r.project(ctx, u, project); err != nil {
+		return Toggle{}, err
 	}
 	q := togglesdb.New(u.Tx())
 	most, err := r.settings.Int(ctx, u, SettingMaxToggles)
 	if err != nil {
+		return Toggle{}, err
+	}
+	if err = lockQuota(ctx, q, u.Organization()); err != nil {
 		return Toggle{}, err
 	}
 	n, err := q.CountToggles(ctx, u.Organization())
@@ -172,7 +229,7 @@ func (r *Records) Create(ctx context.Context, u *work.Unit, in NewToggle) (Toggl
 		}
 	}
 	by := u.Actor()
-	row, err := q.InsertToggle(ctx, togglesdb.InsertToggleParams{OrgID: u.Organization(), ID: id, Key: in.Key, Description: in.Description, ValueType: string(in.Type),
+	row, err := q.InsertToggle(ctx, togglesdb.InsertToggleParams{OrgID: u.Organization(), ID: id, ProjectID: project, Key: in.Key, Description: in.Description, ValueType: string(in.Type),
 		Kind: string(in.Kind), Salt: salt.String(), SafeValue: safe, CreatedByKind: string(by.Kind), CreatedBy: by.Ref, Now: u.Now()})
 	if tenancy.IsDuplicate(err) {
 		return Toggle{}, ErrTaken
@@ -184,7 +241,7 @@ func (r *Records) Create(ctx context.Context, u *work.Unit, in NewToggle) (Toggl
 	if err != nil {
 		return Toggle{}, err
 	}
-	return t, u.Record(ctx, entry.Entry{Kind: KindToggleCreated, Target: target(id), Facts: map[string]any{"key": t.Key, "type": string(t.Type), "toggle_kind": string(t.Kind)}})
+	return t, u.Record(ctx, entry.Entry{Kind: KindToggleCreated, Target: target(id), Facts: map[string]any{"key": t.Key, "project": t.Project.String(), "type": string(t.Type), "toggle_kind": string(t.Kind)}})
 }
 
 // checkNew holds a new toggle to the evaluator's rules: its key, its type and kind, its description and, for a kill switch, its safe value.
@@ -209,9 +266,9 @@ func checkNew(in NewToggle) error {
 	return eval.CheckFlag(&f)
 }
 
-// Get reads the toggle with the key.
-func (*Records) Get(ctx context.Context, u *work.Unit, key string) (Toggle, error) {
-	row, err := togglesdb.New(u.Tx()).GetToggleByKey(ctx, togglesdb.GetToggleByKeyParams{OrgID: u.Organization(), Key: key})
+// Get reads the toggle of the Project with the key.
+func (*Records) Get(ctx context.Context, u *work.Unit, project uuid.UUID, key string) (Toggle, error) {
+	row, err := togglesdb.New(u.Tx()).GetToggleByKey(ctx, togglesdb.GetToggleByKeyParams{OrgID: u.Organization(), ProjectID: project, Key: key})
 	if tenancy.IsNoRows(err) {
 		return Toggle{}, ErrNotFound
 	}
@@ -221,12 +278,28 @@ func (*Records) Get(ctx context.Context, u *work.Unit, key string) (Toggle, erro
 	return toggleOf(row)
 }
 
-// List reads a page of the toggles in the order of their keys, after the key after, with the archived ones when asked.
-func (*Records) List(ctx context.Context, u *work.Unit, after string, withArchived bool, size int32) ([]Toggle, error) {
-	rows, err := togglesdb.New(u.Tx()).ListToggles(ctx, togglesdb.ListTogglesParams{OrgID: u.Organization(), After: after, WithArchived: withArchived, PageSize: size})
+// List reads a page of the toggles of one Project in the order of their keys, after the key after, with the archived ones when asked.
+func (*Records) List(ctx context.Context, u *work.Unit, project uuid.UUID, after string, withArchived bool, size int32) ([]Toggle, error) {
+	rows, err := togglesdb.New(u.Tx()).ListProjectToggles(ctx, togglesdb.ListProjectTogglesParams{OrgID: u.Organization(), ProjectID: project, After: after,
+		WithArchived: withArchived, PageSize: size})
 	if err != nil {
 		return nil, err
 	}
+	return togglesOf(rows)
+}
+
+// ListAll reads a page of the toggles of the Organization across its Projects, in the order of their keys and then of their Projects,
+// after the place given, with the archived ones when asked.
+func (*Records) ListAll(ctx context.Context, u *work.Unit, afterKey string, afterProject uuid.UUID, withArchived bool, size int32) ([]Toggle, error) {
+	rows, err := togglesdb.New(u.Tx()).ListToggles(ctx, togglesdb.ListTogglesParams{OrgID: u.Organization(), AfterKey: afterKey, AfterProject: afterProject,
+		WithArchived: withArchived, PageSize: size})
+	if err != nil {
+		return nil, err
+	}
+	return togglesOf(rows)
+}
+
+func togglesOf(rows []togglesdb.TogglesToggle) ([]Toggle, error) {
 	out := make([]Toggle, 0, len(rows))
 	for _, row := range rows {
 		t, err := toggleOf(row)
@@ -238,9 +311,10 @@ func (*Records) List(ctx context.Context, u *work.Unit, after string, withArchiv
 	return out, nil
 }
 
-// lock reads the toggle with the key and holds it for the rest of the unit; check says whether the version the caller read is current.
-func lock(ctx context.Context, u *work.Unit, key string, check func(Toggle) error) (Toggle, error) {
-	row, err := togglesdb.New(u.Tx()).LockToggleByKey(ctx, togglesdb.LockToggleByKeyParams{OrgID: u.Organization(), Key: key})
+// lock reads the toggle of the Project with the key and holds it for the rest of the unit; check says whether the version the caller read
+// is current.
+func lock(ctx context.Context, u *work.Unit, project uuid.UUID, key string, check func(Toggle) error) (Toggle, error) {
+	row, err := togglesdb.New(u.Tx()).LockToggleByKey(ctx, togglesdb.LockToggleByKeyParams{OrgID: u.Organization(), ProjectID: project, Key: key})
 	if tenancy.IsNoRows(err) {
 		return Toggle{}, ErrNotFound
 	}
@@ -255,8 +329,8 @@ func lock(ctx context.Context, u *work.Unit, key string, check func(Toggle) erro
 }
 
 // Describe changes the description of the toggle with the key and records it. A change that changes nothing writes nothing.
-func (*Records) Describe(ctx context.Context, u *work.Unit, key, description string, check func(Toggle) error) (Toggle, error) {
-	cur, err := lock(ctx, u, key, check)
+func (*Records) Describe(ctx context.Context, u *work.Unit, project uuid.UUID, key, description string, check func(Toggle) error) (Toggle, error) {
+	cur, err := lock(ctx, u, project, key, check)
 	if err != nil {
 		return Toggle{}, err
 	}
@@ -269,15 +343,20 @@ func (*Records) Describe(ctx context.Context, u *work.Unit, key, description str
 	return write(ctx, u, cur, description, cur.Archived, KindToggleChanged)
 }
 
-// Archive archives the toggle with the key: it is no longer served and takes no change of state. Archiving an archived toggle is not an
-// error and writes nothing.
-func (*Records) Archive(ctx context.Context, u *work.Unit, key string, check func(Toggle) error) (Toggle, error) {
-	cur, err := lock(ctx, u, key, check)
+// Archive archives the toggle with the key: it is no longer served (a kill switch answers its safe value) and takes no change of state.
+// Archiving an archived toggle is not an error and writes nothing. A toggle that is on in a production-like environment, or that a live
+// toggle names as a prerequisite in one, is not archived: archiving would change what production serves with no decision, so the
+// person turns it off by the protected route first (a kill switch is turned off by the ordinary one).
+func (r *Records) Archive(ctx context.Context, u *work.Unit, project uuid.UUID, key string, check func(Toggle) error) (Toggle, error) {
+	cur, err := lock(ctx, u, project, key, check)
 	if err != nil {
 		return Toggle{}, err
 	}
 	if cur.Archived {
 		return cur, nil
+	}
+	if err = r.archivable(ctx, u, cur); err != nil {
+		return Toggle{}, err
 	}
 	return write(ctx, u, cur, cur.Description, true, KindToggleArchived)
 }
@@ -295,12 +374,12 @@ func write(ctx context.Context, u *work.Unit, cur Toggle, description string, ar
 	if err != nil {
 		return Toggle{}, err
 	}
-	return t, u.Record(ctx, entry.Entry{Kind: kind, Target: target(t.ID), Facts: map[string]any{"key": t.Key}})
+	return t, u.Record(ctx, entry.Entry{Kind: kind, Target: target(t.ID), Facts: map[string]any{"key": t.Key, "project": t.Project.String()}})
 }
 
 // Remove takes an archived toggle away for good, with its states, and records it.
-func (*Records) Remove(ctx context.Context, u *work.Unit, key string, check func(Toggle) error) error {
-	cur, err := lock(ctx, u, key, check)
+func (*Records) Remove(ctx context.Context, u *work.Unit, project uuid.UUID, key string, check func(Toggle) error) error {
+	cur, err := lock(ctx, u, project, key, check)
 	if err != nil {
 		return err
 	}
@@ -314,5 +393,5 @@ func (*Records) Remove(ctx context.Context, u *work.Unit, key string, check func
 	if _, err = q.DeleteToggle(ctx, togglesdb.DeleteToggleParams{OrgID: u.Organization(), ID: cur.ID}); err != nil {
 		return err
 	}
-	return u.Record(ctx, entry.Entry{Kind: KindToggleRemoved, Target: target(cur.ID), Facts: map[string]any{"key": cur.Key}})
+	return u.Record(ctx, entry.Entry{Kind: KindToggleRemoved, Target: target(cur.ID), Facts: map[string]any{"key": cur.Key, "project": cur.Project.String()}})
 }

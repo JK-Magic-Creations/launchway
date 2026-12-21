@@ -2,17 +2,15 @@ package toggles
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/modules/toggles/eval"
 )
-
-// maxContextText is the longest context a request carries in its address.
-const maxContextText = 4096
 
 // NewToggleBody is the body of togglesCreateToggle.
 type NewToggleBody struct {
@@ -37,6 +35,7 @@ type PrincipalBody struct {
 // ToggleBody is a toggle as the API shows it.
 type ToggleBody struct {
 	ID          string        `json:"id"`
+	ProjectID   string        `json:"project_id"`
 	Key         string        `json:"key"`
 	Description string        `json:"description"`
 	Type        string        `json:"type"`
@@ -57,8 +56,9 @@ type TogglePage struct {
 
 // StateBody is the state of a toggle in an environment as the API shows it.
 type StateBody struct {
-	Toggle      string `json:"toggle"`
-	Environment string `json:"environment"`
+	Toggle        string `json:"toggle"`
+	Environment   string `json:"environment"`
+	EnvironmentID string `json:"environment_id"`
 	eval.State
 	Stored         bool       `json:"stored"`
 	ProductionLike bool       `json:"production_like"`
@@ -76,13 +76,46 @@ type EvaluationBody struct {
 	Why          string `json:"why,omitempty"`
 }
 
+// AttributeBody is one attribute of the context of an evaluation: a name and a text, or a list of texts.
+type AttributeBody struct {
+	Name   string   `json:"name"`
+	Value  *string  `json:"value,omitempty"`
+	Values []string `json:"values,omitempty"`
+}
+
+// EvaluateAsk is the body of togglesEvaluate: the key of the toggle and the context, as a list of attributes.
+type EvaluateAsk struct {
+	Key     string          `json:"key"`
+	Context []AttributeBody `json:"context,omitempty"`
+}
+
+// contextOf makes the evaluator's context of the attributes of a request: a name appears once, with a text or a list of texts.
+func contextOf(attrs []AttributeBody) (eval.Context, error) {
+	c := make(eval.Context, len(attrs))
+	for _, a := range attrs {
+		if _, dup := c[a.Name]; dup || a.Name == "" || (a.Value == nil) == (a.Values == nil) {
+			return nil, api.NewError("unprocessable", "Each attribute of the context has a name, once, and either a value or values.")
+		}
+		if a.Value != nil {
+			c[a.Name] = *a.Value
+			continue
+		}
+		list := make([]any, 0, len(a.Values))
+		for _, v := range a.Values {
+			list = append(list, v)
+		}
+		c[a.Name] = list
+	}
+	return c, nil
+}
+
 func bodyOf(t Toggle) ToggleBody {
-	return ToggleBody{ID: t.ID.String(), Key: t.Key, Description: t.Description, Type: string(t.Type), Kind: string(t.Kind), Salt: t.Salt, SafeValue: t.SafeValue, Archived: t.Archived,
+	return ToggleBody{ID: t.ID.String(), ProjectID: t.Project.String(), Key: t.Key, Description: t.Description, Type: string(t.Type), Kind: string(t.Kind), Salt: t.Salt, SafeValue: t.SafeValue, Archived: t.Archived,
 		CreatedBy: PrincipalBody{Kind: string(t.CreatedByKind), ID: t.CreatedBy.String()}, CreatedAt: t.CreatedAt.UTC(), UpdatedAt: t.UpdatedAt.UTC()}
 }
 
 func stateBody(s State) StateBody {
-	out := StateBody{Toggle: s.Toggle.Key, Environment: s.Environment, State: s.State, Stored: s.Stored, ProductionLike: s.ProductionLike}
+	out := StateBody{Toggle: s.Toggle.Key, Environment: s.Environment, EnvironmentID: s.EnvironmentID.String(), State: s.State, Stored: s.Stored, ProductionLike: s.ProductionLike}
 	if s.Stored {
 		at := s.UpdatedAt.UTC()
 		out.UpdatedAt = &at
@@ -104,6 +137,10 @@ func problem(err error) error {
 		return nil
 	case errors.Is(err, ErrNotFound):
 		return api.NewError("not_found", "There is no such toggle.")
+	case errors.Is(err, ErrNoProject):
+		return api.NewError("not_found", "There is no such Project.")
+	case errors.Is(err, ErrProjectFrozen):
+		return api.NewError("conflict", "The Project is archived and takes no new toggle.")
 	case errors.Is(err, ErrNoEnvironment):
 		return api.NewError("not_found", "There is no such environment. Make it with the delivery operations first.")
 	case errors.Is(err, ErrTaken):
@@ -120,6 +157,10 @@ func problem(err error) error {
 		return api.NewError("conflict", "The environment is archived and takes no change of state.")
 	case errors.Is(err, ErrProtected):
 		return api.NewError("unprocessable", "This environment is production-like: change the state through the protected route, which asks for a passkey of the last five minutes and for toggles.protect.")
+	case errors.Is(err, ErrNotProtected):
+		return api.NewError("unprocessable", "This environment is not production-like: change the state through the ordinary route, which does not ask for toggles.protect.")
+	case errors.Is(err, ErrArchiveOn):
+		return api.NewError("unprocessable", "The toggle is on, or is a prerequisite, in a production-like environment: turn it off through the protected route first, which asks for a passkey of the last five minutes and for toggles.protect. "+after(err, ErrArchiveOn)).WithCause(err)
 	case errors.Is(err, ErrSegments):
 		return api.NewError("unprocessable", "Segments are not kept yet: a rule cannot test membership of one.")
 	case errors.Is(err, ErrInvalid):
@@ -129,33 +170,53 @@ func problem(err error) error {
 }
 
 // describe is the text of a refusal without its class: the evaluator's messages say what to change.
-func describe(err error) string {
+func describe(err error) string { return after(err, ErrInvalid) }
+
+// after is the text of the error without the text of its class and the colon that follows it.
+func after(err, class error) string {
 	text := err.Error()
-	if prefix := ErrInvalid.Error() + ": "; len(text) > len(prefix) && text[:len(prefix)] == prefix {
+	if prefix := class.Error() + ": "; len(text) > len(prefix) && text[:len(prefix)] == prefix {
 		return text[len(prefix):]
 	}
-	return text
+	return ""
 }
 
 type handlers struct{ *Records }
 
+// projectOf is the id of the Project of the route; the contract holds it to the form of a uuid.
+func projectOf(call *api.OrgCall) (uuid.UUID, error) {
+	id, err := uuid.Parse(call.Path("project"))
+	if err != nil {
+		return uuid.Nil, problem(ErrNoProject)
+	}
+	return id, nil
+}
+
 func (h *handlers) createToggle(ctx context.Context, call *api.OrgCall, in NewToggleBody) (ToggleBody, error) {
+	project, err := projectOf(call)
+	if err != nil {
+		return ToggleBody{}, err
+	}
 	kind := eval.Kind(in.Kind)
 	if in.Kind == "" {
 		kind = eval.KindRelease
 	}
-	t, err := h.Create(ctx, call.Unit, NewToggle{Key: in.Key, Description: in.Description, Type: eval.ValueType(in.Type), Kind: kind, SafeValue: eval.Normalize(in.SafeValue)})
+	t, err := h.Create(ctx, call.Unit, project, NewToggle{Key: in.Key, Description: in.Description, Type: eval.ValueType(in.Type), Kind: kind, SafeValue: eval.Normalize(in.SafeValue)})
 	if err != nil {
 		return ToggleBody{}, problem(err)
 	}
 	call.SetStatus(201)
 	call.SetETag(toggleETag(t))
-	call.SetLocation("/v1/organizations/" + call.Unit.Slug() + "/toggles/toggles/" + t.Key)
+	call.SetLocation("/v1/organizations/" + call.Unit.Slug() + "/toggles/projects/" + project.String() + "/toggles/" + t.Key)
 	return bodyOf(t), nil
 }
 
 func (h *handlers) getToggle(ctx context.Context, call *api.OrgCall, _ api.None) (ToggleBody, error) {
-	t, err := h.Get(ctx, call.Unit, call.Path("toggle"))
+	project, err := projectOf(call)
+	if err != nil {
+		return ToggleBody{}, err
+	}
+	t, err := h.Get(ctx, call.Unit, project, call.Path("toggle"))
 	if err != nil {
 		return ToggleBody{}, problem(err)
 	}
@@ -163,7 +224,25 @@ func (h *handlers) getToggle(ctx context.Context, call *api.OrgCall, _ api.None)
 	return bodyOf(t), nil
 }
 
-func (h *handlers) listToggles(ctx context.Context, call *api.OrgCall, _ api.None) (TogglePage, error) {
+func pageOf(rows []Toggle, next *string, err error) (TogglePage, error) {
+	out := make([]ToggleBody, 0, len(rows))
+	for _, t := range rows {
+		out = append(out, bodyOf(t))
+	}
+	return TogglePage{Items: out, NextCursor: next}, err
+}
+
+// archivedAsked reads the archived filter of a list.
+func archivedAsked(call *api.OrgCall) bool {
+	text, _ := call.Query("archived")
+	return text == "true"
+}
+
+func (h *handlers) listProjectToggles(ctx context.Context, call *api.OrgCall, _ api.None) (TogglePage, error) {
+	project, err := projectOf(call)
+	if err != nil {
+		return TogglePage{}, err
+	}
 	page, err := call.Page()
 	if err != nil {
 		return TogglePage{}, err
@@ -172,18 +251,32 @@ func (h *handlers) listToggles(ctx context.Context, call *api.OrgCall, _ api.Non
 	if len(page.After) > 0 {
 		after = page.After[0]
 	}
-	text, _ := call.Query("archived")
-	withArchived := text == "true"
-	rows, err := h.List(ctx, call.Unit, after, withArchived, page.Fetch())
+	rows, err := h.List(ctx, call.Unit, project, after, archivedAsked(call), page.Fetch())
 	if err != nil {
 		return TogglePage{}, problem(err)
 	}
 	rows, next, err := api.Paginate(page, rows, func(t Toggle) []string { return []string{t.Key} })
-	out := make([]ToggleBody, 0, len(rows))
-	for _, t := range rows {
-		out = append(out, bodyOf(t))
+	return pageOf(rows, next, err)
+}
+
+func (h *handlers) listToggles(ctx context.Context, call *api.OrgCall, _ api.None) (TogglePage, error) {
+	page, err := call.Page()
+	if err != nil {
+		return TogglePage{}, err
 	}
-	return TogglePage{Items: out, NextCursor: next}, err
+	afterKey, afterProject := "", uuid.Nil
+	if len(page.After) > 1 {
+		afterKey = page.After[0]
+		if afterProject, err = uuid.Parse(page.After[1]); err != nil {
+			return TogglePage{}, api.NewError("invalid_cursor", "The cursor is not one this list gave.")
+		}
+	}
+	rows, err := h.ListAll(ctx, call.Unit, afterKey, afterProject, archivedAsked(call), page.Fetch())
+	if err != nil {
+		return TogglePage{}, problem(err)
+	}
+	rows, next, err := api.Paginate(page, rows, func(t Toggle) []string { return []string{t.Key, t.Project.String()} })
+	return pageOf(rows, next, err)
 }
 
 // versionCheck is the check of If-Match against a toggle's ETag.
@@ -192,7 +285,11 @@ func versionCheck(call *api.OrgCall) func(Toggle) error {
 }
 
 func (h *handlers) updateToggle(ctx context.Context, call *api.OrgCall, in ChangeBody) (ToggleBody, error) {
-	t, err := h.Describe(ctx, call.Unit, call.Path("toggle"), in.Description, versionCheck(call))
+	project, err := projectOf(call)
+	if err != nil {
+		return ToggleBody{}, err
+	}
+	t, err := h.Describe(ctx, call.Unit, project, call.Path("toggle"), in.Description, versionCheck(call))
 	if err != nil {
 		return ToggleBody{}, problem(err)
 	}
@@ -201,7 +298,11 @@ func (h *handlers) updateToggle(ctx context.Context, call *api.OrgCall, in Chang
 }
 
 func (h *handlers) archiveToggle(ctx context.Context, call *api.OrgCall, _ api.None) (ToggleBody, error) {
-	t, err := h.Archive(ctx, call.Unit, call.Path("toggle"), versionCheck(call))
+	project, err := projectOf(call)
+	if err != nil {
+		return ToggleBody{}, err
+	}
+	t, err := h.Archive(ctx, call.Unit, project, call.Path("toggle"), versionCheck(call))
 	if err != nil {
 		return ToggleBody{}, problem(err)
 	}
@@ -210,7 +311,11 @@ func (h *handlers) archiveToggle(ctx context.Context, call *api.OrgCall, _ api.N
 }
 
 func (h *handlers) removeToggle(ctx context.Context, call *api.OrgCall, _ api.None) (api.None, error) {
-	if err := h.Remove(ctx, call.Unit, call.Path("toggle"), versionCheck(call)); err != nil {
+	project, err := projectOf(call)
+	if err != nil {
+		return api.None{}, err
+	}
+	if err = h.Remove(ctx, call.Unit, project, call.Path("toggle"), versionCheck(call)); err != nil {
 		return api.None{}, problem(err)
 	}
 	call.SetStatus(204)
@@ -218,7 +323,11 @@ func (h *handlers) removeToggle(ctx context.Context, call *api.OrgCall, _ api.No
 }
 
 func (h *handlers) getState(ctx context.Context, call *api.OrgCall, _ api.None) (StateBody, error) {
-	s, err := h.GetState(ctx, call.Unit, call.Path("toggle"), call.Path("environment"))
+	project, err := projectOf(call)
+	if err != nil {
+		return StateBody{}, err
+	}
+	s, err := h.GetState(ctx, call.Unit, project, call.Path("toggle"), call.Path("environment"))
 	if err != nil {
 		return StateBody{}, problem(err)
 	}
@@ -227,7 +336,11 @@ func (h *handlers) getState(ctx context.Context, call *api.OrgCall, _ api.None) 
 }
 
 func (h *handlers) change(ctx context.Context, call *api.OrgCall, in eval.State, protected bool) (StateBody, error) {
-	s, err := h.SetState(ctx, call.Unit, call.Path("toggle"), call.Path("environment"), in, protected, func(cur State) error { return call.CheckIfMatch(stateETag(cur)) })
+	project, err := projectOf(call)
+	if err != nil {
+		return StateBody{}, err
+	}
+	s, err := h.SetState(ctx, call.Unit, project, call.Path("toggle"), call.Path("environment"), in, protected, func(cur State) error { return call.CheckIfMatch(stateETag(cur)) })
 	if err != nil {
 		return StateBody{}, problem(err)
 	}
@@ -243,20 +356,16 @@ func (h *handlers) setProtectedState(ctx context.Context, call *api.OrgCall, in 
 	return h.change(ctx, call, in, true)
 }
 
-func (h *handlers) evaluate(ctx context.Context, call *api.OrgCall, _ api.None) (EvaluationBody, error) {
-	c := eval.Context{}
-	if text, ok := call.Query("context"); ok {
-		if len(text) > maxContextText {
-			return EvaluationBody{}, api.NewError("unprocessable", "The context is at most 4096 bytes.")
-		}
-		if err := json.Unmarshal([]byte(text), &c); err != nil {
-			return EvaluationBody{}, api.NewError("unprocessable", "The context is a JSON object of attributes: text, numbers, booleans and lists of them.")
-		}
+func (h *handlers) evaluate(ctx context.Context, call *api.OrgCall, in EvaluateAsk) (EvaluationBody, error) {
+	project, err := projectOf(call)
+	if err != nil {
+		return EvaluationBody{}, err
 	}
-	if key, ok := call.Query("key"); ok {
-		c["key"] = key
+	c, err := contextOf(in.Context)
+	if err != nil {
+		return EvaluationBody{}, err
 	}
-	d, err := h.Evaluate(ctx, call.Unit, call.Path("toggle"), call.Path("environment"), c)
+	d, err := h.Evaluate(ctx, call.Unit, project, call.Path("environment"), in.Key, c)
 	if err != nil {
 		return EvaluationBody{}, problem(err)
 	}

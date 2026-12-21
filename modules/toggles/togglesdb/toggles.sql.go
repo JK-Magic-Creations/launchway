@@ -42,7 +42,7 @@ func (q *Queries) DeleteStatesOfToggle(ctx context.Context, arg DeleteStatesOfTo
 }
 
 const deleteToggle = `-- name: DeleteToggle :one
-DELETE FROM toggles.toggles WHERE org_id = $1 AND id = $2 RETURNING org_id, id, key, description, value_type, kind, salt, safe_value, is_archived, version, created_by_kind, created_by, created_at, updated_at
+DELETE FROM toggles.toggles WHERE org_id = $1 AND id = $2 RETURNING org_id, id, project_id, key, description, value_type, kind, salt, safe_value, is_archived, version, created_by_kind, created_by, created_at, updated_at
 `
 
 type DeleteToggleParams struct {
@@ -57,6 +57,7 @@ func (q *Queries) DeleteToggle(ctx context.Context, arg DeleteToggleParams) (Tog
 	err := row.Scan(
 		&i.OrgID,
 		&i.ID,
+		&i.ProjectID,
 		&i.Key,
 		&i.Description,
 		&i.ValueType,
@@ -71,6 +72,116 @@ func (q *Queries) DeleteToggle(ctx context.Context, arg DeleteToggleParams) (Tog
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const ensureQuotaLock = `-- name: EnsureQuotaLock :execrows
+INSERT INTO toggles.quota_locks (org_id, id, kind) VALUES ($1, $2, $3)
+ON CONFLICT (org_id, kind) DO NOTHING
+`
+
+type EnsureQuotaLockParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+	Kind  string
+}
+
+// The lock row of the limit of toggles of the Organization, made when it is missing. A row that is there is left as it is, so that a request
+// that only waited for the lock changes nothing.
+func (q *Queries) EnsureQuotaLock(ctx context.Context, arg EnsureQuotaLockParams) (int64, error) {
+	result, err := q.db.Exec(ctx, ensureQuotaLock, arg.OrgID, arg.ID, arg.Kind)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const environmentsNamingPrerequisite = `-- name: EnvironmentsNamingPrerequisite :many
+SELECT DISTINCT s.environment_id, s.environment, t.key
+FROM toggles.states s
+JOIN toggles.toggles t ON t.org_id = s.org_id AND t.id = s.toggle_id
+WHERE s.org_id = $1 AND t.project_id = $2 AND NOT t.is_archived AND $3::text = ANY(s.prerequisite_keys)
+`
+
+type EnvironmentsNamingPrerequisiteParams struct {
+	OrgID     uuid.UUID
+	ProjectID uuid.UUID
+	Key       string
+}
+
+type EnvironmentsNamingPrerequisiteRow struct {
+	EnvironmentID uuid.UUID
+	Environment   string
+	Key           string
+}
+
+// The environments, by id, in which a live toggle of the Project has a state that names the key as a prerequisite, with the key of that
+// toggle. It reads the states of the Organization that name any prerequisite, at most as many as its toggles and environments hold.
+func (q *Queries) EnvironmentsNamingPrerequisite(ctx context.Context, arg EnvironmentsNamingPrerequisiteParams) ([]EnvironmentsNamingPrerequisiteRow, error) {
+	rows, err := q.db.Query(ctx, environmentsNamingPrerequisite, arg.OrgID, arg.ProjectID, arg.Key)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []EnvironmentsNamingPrerequisiteRow{}
+	for rows.Next() {
+		var i EnvironmentsNamingPrerequisiteRow
+		if err := rows.Scan(&i.EnvironmentID, &i.Environment, &i.Key); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const environmentsWhereToggleIsOn = `-- name: EnvironmentsWhereToggleIsOn :many
+SELECT environment_id, environment FROM toggles.states WHERE org_id = $1 AND toggle_id = $2 AND is_on
+`
+
+type EnvironmentsWhereToggleIsOnParams struct {
+	OrgID    uuid.UUID
+	ToggleID uuid.UUID
+}
+
+type EnvironmentsWhereToggleIsOnRow struct {
+	EnvironmentID uuid.UUID
+	Environment   string
+}
+
+// The environments, by id, in which the toggle has a state that is on.
+func (q *Queries) EnvironmentsWhereToggleIsOn(ctx context.Context, arg EnvironmentsWhereToggleIsOnParams) ([]EnvironmentsWhereToggleIsOnRow, error) {
+	rows, err := q.db.Query(ctx, environmentsWhereToggleIsOn, arg.OrgID, arg.ToggleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []EnvironmentsWhereToggleIsOnRow{}
+	for rows.Next() {
+		var i EnvironmentsWhereToggleIsOnRow
+		if err := rows.Scan(&i.EnvironmentID, &i.Environment); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const eraseQuotaLocks = `-- name: EraseQuotaLocks :execrows
+DELETE FROM toggles.quota_locks WHERE org_id = $1::uuid
+`
+
+// The lock rows of an Organization, for its deletion, once its toggles are gone.
+func (q *Queries) EraseQuotaLocks(ctx context.Context, orgID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, eraseQuotaLocks, orgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const eraseStates = `-- name: EraseStates :execrows
@@ -116,25 +227,28 @@ func (q *Queries) EraseToggles(ctx context.Context, arg EraseTogglesParams) (int
 }
 
 const getState = `-- name: GetState :one
-SELECT org_id, id, toggle_id, environment, body, version, changed_by_kind, changed_by, updated_at FROM toggles.states WHERE org_id = $1 AND toggle_id = $2 AND environment = $3::text
+SELECT org_id, id, toggle_id, environment_id, environment, is_on, prerequisite_keys, body_sealed, version, changed_by_kind, changed_by, updated_at FROM toggles.states WHERE org_id = $1 AND toggle_id = $2 AND environment_id = $3
 `
 
 type GetStateParams struct {
-	OrgID       uuid.UUID
-	ToggleID    uuid.UUID
-	Environment string
+	OrgID         uuid.UUID
+	ToggleID      uuid.UUID
+	EnvironmentID uuid.UUID
 }
 
-// The state of a toggle in an environment; no row when it has none.
+// The state of a toggle in an environment, by the environment's id; no row when it has none.
 func (q *Queries) GetState(ctx context.Context, arg GetStateParams) (TogglesState, error) {
-	row := q.db.QueryRow(ctx, getState, arg.OrgID, arg.ToggleID, arg.Environment)
+	row := q.db.QueryRow(ctx, getState, arg.OrgID, arg.ToggleID, arg.EnvironmentID)
 	var i TogglesState
 	err := row.Scan(
 		&i.OrgID,
 		&i.ID,
 		&i.ToggleID,
+		&i.EnvironmentID,
 		&i.Environment,
-		&i.Body,
+		&i.IsOn,
+		&i.PrerequisiteKeys,
+		&i.BodySealed,
 		&i.Version,
 		&i.ChangedByKind,
 		&i.ChangedBy,
@@ -144,21 +258,23 @@ func (q *Queries) GetState(ctx context.Context, arg GetStateParams) (TogglesStat
 }
 
 const getToggleByKey = `-- name: GetToggleByKey :one
-SELECT org_id, id, key, description, value_type, kind, salt, safe_value, is_archived, version, created_by_kind, created_by, created_at, updated_at FROM toggles.toggles WHERE org_id = $1 AND key = $2::text
+SELECT org_id, id, project_id, key, description, value_type, kind, salt, safe_value, is_archived, version, created_by_kind, created_by, created_at, updated_at FROM toggles.toggles WHERE org_id = $1 AND project_id = $2 AND key = $3::text
 `
 
 type GetToggleByKeyParams struct {
-	OrgID uuid.UUID
-	Key   string
+	OrgID     uuid.UUID
+	ProjectID uuid.UUID
+	Key       string
 }
 
-// The toggle of the Organization with the key; no row when there is none.
+// The toggle of the Project with the key; no row when there is none.
 func (q *Queries) GetToggleByKey(ctx context.Context, arg GetToggleByKeyParams) (TogglesToggle, error) {
-	row := q.db.QueryRow(ctx, getToggleByKey, arg.OrgID, arg.Key)
+	row := q.db.QueryRow(ctx, getToggleByKey, arg.OrgID, arg.ProjectID, arg.Key)
 	var i TogglesToggle
 	err := row.Scan(
 		&i.OrgID,
 		&i.ID,
+		&i.ProjectID,
 		&i.Key,
 		&i.Description,
 		&i.ValueType,
@@ -176,20 +292,23 @@ func (q *Queries) GetToggleByKey(ctx context.Context, arg GetToggleByKeyParams) 
 }
 
 const insertState = `-- name: InsertState :one
-INSERT INTO toggles.states (org_id, id, toggle_id, environment, body, changed_by_kind, changed_by, updated_at)
-VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8::timestamptz)
-RETURNING org_id, id, toggle_id, environment, body, version, changed_by_kind, changed_by, updated_at
+INSERT INTO toggles.states (org_id, id, toggle_id, environment_id, environment, is_on, prerequisite_keys, body_sealed, changed_by_kind, changed_by, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8, $9, $10, $11::timestamptz)
+RETURNING org_id, id, toggle_id, environment_id, environment, is_on, prerequisite_keys, body_sealed, version, changed_by_kind, changed_by, updated_at
 `
 
 type InsertStateParams struct {
-	OrgID         uuid.UUID
-	ID            uuid.UUID
-	ToggleID      uuid.UUID
-	Environment   string
-	Body          []byte
-	ChangedByKind string
-	ChangedBy     uuid.UUID
-	Now           time.Time
+	OrgID            uuid.UUID
+	ID               uuid.UUID
+	ToggleID         uuid.UUID
+	EnvironmentID    uuid.UUID
+	Environment      string
+	IsOn             bool
+	PrerequisiteKeys []string
+	BodySealed       []byte
+	ChangedByKind    string
+	ChangedBy        uuid.UUID
+	Now              time.Time
 }
 
 // The first state of a toggle in an environment.
@@ -198,8 +317,11 @@ func (q *Queries) InsertState(ctx context.Context, arg InsertStateParams) (Toggl
 		arg.OrgID,
 		arg.ID,
 		arg.ToggleID,
+		arg.EnvironmentID,
 		arg.Environment,
-		arg.Body,
+		arg.IsOn,
+		arg.PrerequisiteKeys,
+		arg.BodySealed,
 		arg.ChangedByKind,
 		arg.ChangedBy,
 		arg.Now,
@@ -209,8 +331,11 @@ func (q *Queries) InsertState(ctx context.Context, arg InsertStateParams) (Toggl
 		&i.OrgID,
 		&i.ID,
 		&i.ToggleID,
+		&i.EnvironmentID,
 		&i.Environment,
-		&i.Body,
+		&i.IsOn,
+		&i.PrerequisiteKeys,
+		&i.BodySealed,
 		&i.Version,
 		&i.ChangedByKind,
 		&i.ChangedBy,
@@ -220,14 +345,15 @@ func (q *Queries) InsertState(ctx context.Context, arg InsertStateParams) (Toggl
 }
 
 const insertToggle = `-- name: InsertToggle :one
-INSERT INTO toggles.toggles (org_id, id, key, description, value_type, kind, salt, safe_value, created_by_kind, created_by, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11::timestamptz, $11::timestamptz)
-RETURNING org_id, id, key, description, value_type, kind, salt, safe_value, is_archived, version, created_by_kind, created_by, created_at, updated_at
+INSERT INTO toggles.toggles (org_id, id, project_id, key, description, value_type, kind, salt, safe_value, created_by_kind, created_by, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12::timestamptz, $12::timestamptz)
+RETURNING org_id, id, project_id, key, description, value_type, kind, salt, safe_value, is_archived, version, created_by_kind, created_by, created_at, updated_at
 `
 
 type InsertToggleParams struct {
 	OrgID         uuid.UUID
 	ID            uuid.UUID
+	ProjectID     uuid.UUID
 	Key           string
 	Description   string
 	ValueType     string
@@ -239,11 +365,12 @@ type InsertToggleParams struct {
 	Now           time.Time
 }
 
-// One toggle of the Organization.
+// One toggle of a Project of the Organization.
 func (q *Queries) InsertToggle(ctx context.Context, arg InsertToggleParams) (TogglesToggle, error) {
 	row := q.db.QueryRow(ctx, insertToggle,
 		arg.OrgID,
 		arg.ID,
+		arg.ProjectID,
 		arg.Key,
 		arg.Description,
 		arg.ValueType,
@@ -258,6 +385,7 @@ func (q *Queries) InsertToggle(ctx context.Context, arg InsertToggleParams) (Tog
 	err := row.Scan(
 		&i.OrgID,
 		&i.ID,
+		&i.ProjectID,
 		&i.Key,
 		&i.Description,
 		&i.ValueType,
@@ -274,24 +402,26 @@ func (q *Queries) InsertToggle(ctx context.Context, arg InsertToggleParams) (Tog
 	return i, err
 }
 
-const listToggles = `-- name: ListToggles :many
-SELECT org_id, id, key, description, value_type, kind, salt, safe_value, is_archived, version, created_by_kind, created_by, created_at, updated_at FROM toggles.toggles
-WHERE org_id = $1 AND key > $2::text AND ($3::boolean OR NOT is_archived)
-ORDER BY key LIMIT $4::int
+const listProjectToggles = `-- name: ListProjectToggles :many
+SELECT org_id, id, project_id, key, description, value_type, kind, salt, safe_value, is_archived, version, created_by_kind, created_by, created_at, updated_at FROM toggles.toggles
+WHERE org_id = $1 AND project_id = $2 AND key > $3::text AND ($4::boolean OR NOT is_archived)
+ORDER BY key LIMIT $5::int
 `
 
-type ListTogglesParams struct {
+type ListProjectTogglesParams struct {
 	OrgID        uuid.UUID
+	ProjectID    uuid.UUID
 	After        string
 	WithArchived bool
 	PageSize     int32
 }
 
-// A page of the toggles of the Organization in the order of their keys, after the key given (empty for the first page), the archived ones
-// only when asked for.
-func (q *Queries) ListToggles(ctx context.Context, arg ListTogglesParams) ([]TogglesToggle, error) {
-	rows, err := q.db.Query(ctx, listToggles,
+// A page of the toggles of one Project in the order of their keys, after the key given (empty for the first page), the archived ones only
+// when asked for.
+func (q *Queries) ListProjectToggles(ctx context.Context, arg ListProjectTogglesParams) ([]TogglesToggle, error) {
+	rows, err := q.db.Query(ctx, listProjectToggles,
 		arg.OrgID,
+		arg.ProjectID,
 		arg.After,
 		arg.WithArchived,
 		arg.PageSize,
@@ -306,6 +436,7 @@ func (q *Queries) ListToggles(ctx context.Context, arg ListTogglesParams) ([]Tog
 		if err := rows.Scan(
 			&i.OrgID,
 			&i.ID,
+			&i.ProjectID,
 			&i.Key,
 			&i.Description,
 			&i.ValueType,
@@ -329,22 +460,112 @@ func (q *Queries) ListToggles(ctx context.Context, arg ListTogglesParams) ([]Tog
 	return items, nil
 }
 
+const listToggles = `-- name: ListToggles :many
+SELECT org_id, id, project_id, key, description, value_type, kind, salt, safe_value, is_archived, version, created_by_kind, created_by, created_at, updated_at FROM toggles.toggles
+WHERE org_id = $1 AND (key, project_id) > ($2::text, $3::uuid) AND ($4::boolean OR NOT is_archived)
+ORDER BY key, project_id LIMIT $5::int
+`
+
+type ListTogglesParams struct {
+	OrgID        uuid.UUID
+	AfterKey     string
+	AfterProject uuid.UUID
+	WithArchived bool
+	PageSize     int32
+}
+
+// A page of the toggles of the Organization, across its Projects, in the order of their keys and then of their Projects, after the
+// place given (an empty key for the first page), the archived ones only when asked for.
+func (q *Queries) ListToggles(ctx context.Context, arg ListTogglesParams) ([]TogglesToggle, error) {
+	rows, err := q.db.Query(ctx, listToggles,
+		arg.OrgID,
+		arg.AfterKey,
+		arg.AfterProject,
+		arg.WithArchived,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TogglesToggle{}
+	for rows.Next() {
+		var i TogglesToggle
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.ProjectID,
+			&i.Key,
+			&i.Description,
+			&i.ValueType,
+			&i.Kind,
+			&i.Salt,
+			&i.SafeValue,
+			&i.IsArchived,
+			&i.Version,
+			&i.CreatedByKind,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockEnvironmentStates = `-- name: LockEnvironmentStates :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
+`
+
+// The lock the changes of states in one environment of the Organization take for the rest of their transaction, so that two changes of
+// different toggles in the same environment do not both pass the check of prerequisites on a state the other has not yet kept. The key is
+// made of the Organization and the environment's id.
+func (q *Queries) LockEnvironmentStates(ctx context.Context, key string) error {
+	_, err := q.db.Exec(ctx, lockEnvironmentStates, key)
+	return err
+}
+
+const lockQuota = `-- name: LockQuota :one
+SELECT kind FROM toggles.quota_locks WHERE org_id = $1 AND kind = $2 FOR UPDATE
+`
+
+type LockQuotaParams struct {
+	OrgID uuid.UUID
+	Kind  string
+}
+
+// The lock row of the limit of toggles of the Organization, locked until the transaction ends: the creations that count against the
+// limit run one after the other.
+func (q *Queries) LockQuota(ctx context.Context, arg LockQuotaParams) (string, error) {
+	row := q.db.QueryRow(ctx, lockQuota, arg.OrgID, arg.Kind)
+	var kind string
+	err := row.Scan(&kind)
+	return kind, err
+}
+
 const lockToggleByKey = `-- name: LockToggleByKey :one
-SELECT org_id, id, key, description, value_type, kind, salt, safe_value, is_archived, version, created_by_kind, created_by, created_at, updated_at FROM toggles.toggles WHERE org_id = $1 AND key = $2::text FOR UPDATE
+SELECT org_id, id, project_id, key, description, value_type, kind, salt, safe_value, is_archived, version, created_by_kind, created_by, created_at, updated_at FROM toggles.toggles WHERE org_id = $1 AND project_id = $2 AND key = $3::text FOR UPDATE
 `
 
 type LockToggleByKeyParams struct {
-	OrgID uuid.UUID
-	Key   string
+	OrgID     uuid.UUID
+	ProjectID uuid.UUID
+	Key       string
 }
 
-// The toggle with the key, locked for a change so that two changes of it wait for each other.
+// The toggle of the Project with the key, locked for a change so that two changes of it wait for each other.
 func (q *Queries) LockToggleByKey(ctx context.Context, arg LockToggleByKeyParams) (TogglesToggle, error) {
-	row := q.db.QueryRow(ctx, lockToggleByKey, arg.OrgID, arg.Key)
+	row := q.db.QueryRow(ctx, lockToggleByKey, arg.OrgID, arg.ProjectID, arg.Key)
 	var i TogglesToggle
 	err := row.Scan(
 		&i.OrgID,
 		&i.ID,
+		&i.ProjectID,
 		&i.Key,
 		&i.Description,
 		&i.ValueType,
@@ -362,18 +583,18 @@ func (q *Queries) LockToggleByKey(ctx context.Context, arg LockToggleByKeyParams
 }
 
 const statesOfToggles = `-- name: StatesOfToggles :many
-SELECT org_id, id, toggle_id, environment, body, version, changed_by_kind, changed_by, updated_at FROM toggles.states WHERE org_id = $1 AND environment = $2::text AND toggle_id = ANY($3::uuid[])
+SELECT org_id, id, toggle_id, environment_id, environment, is_on, prerequisite_keys, body_sealed, version, changed_by_kind, changed_by, updated_at FROM toggles.states WHERE org_id = $1 AND environment_id = $2 AND toggle_id = ANY($3::uuid[])
 `
 
 type StatesOfTogglesParams struct {
-	OrgID       uuid.UUID
-	Environment string
-	ToggleIds   []uuid.UUID
+	OrgID         uuid.UUID
+	EnvironmentID uuid.UUID
+	ToggleIds     []uuid.UUID
 }
 
-// The states in one environment of the toggles with the ids.
+// The states in one environment, by its id, of the toggles with the ids.
 func (q *Queries) StatesOfToggles(ctx context.Context, arg StatesOfTogglesParams) ([]TogglesState, error) {
-	rows, err := q.db.Query(ctx, statesOfToggles, arg.OrgID, arg.Environment, arg.ToggleIds)
+	rows, err := q.db.Query(ctx, statesOfToggles, arg.OrgID, arg.EnvironmentID, arg.ToggleIds)
 	if err != nil {
 		return nil, err
 	}
@@ -385,8 +606,11 @@ func (q *Queries) StatesOfToggles(ctx context.Context, arg StatesOfTogglesParams
 			&i.OrgID,
 			&i.ID,
 			&i.ToggleID,
+			&i.EnvironmentID,
 			&i.Environment,
-			&i.Body,
+			&i.IsOn,
+			&i.PrerequisiteKeys,
+			&i.BodySealed,
 			&i.Version,
 			&i.ChangedByKind,
 			&i.ChangedBy,
@@ -403,17 +627,18 @@ func (q *Queries) StatesOfToggles(ctx context.Context, arg StatesOfTogglesParams
 }
 
 const togglesByKeys = `-- name: TogglesByKeys :many
-SELECT org_id, id, key, description, value_type, kind, salt, safe_value, is_archived, version, created_by_kind, created_by, created_at, updated_at FROM toggles.toggles WHERE org_id = $1 AND key = ANY($2::text[]) AND NOT is_archived
+SELECT org_id, id, project_id, key, description, value_type, kind, salt, safe_value, is_archived, version, created_by_kind, created_by, created_at, updated_at FROM toggles.toggles WHERE org_id = $1 AND project_id = $2 AND key = ANY($3::text[]) AND NOT is_archived
 `
 
 type TogglesByKeysParams struct {
-	OrgID uuid.UUID
-	Keys  []string
+	OrgID     uuid.UUID
+	ProjectID uuid.UUID
+	Keys      []string
 }
 
-// The toggles of the Organization with the keys, archived ones left out: what an evaluation reads.
+// The toggles of the Project with the keys, archived ones left out: what an evaluation reads.
 func (q *Queries) TogglesByKeys(ctx context.Context, arg TogglesByKeysParams) ([]TogglesToggle, error) {
-	rows, err := q.db.Query(ctx, togglesByKeys, arg.OrgID, arg.Keys)
+	rows, err := q.db.Query(ctx, togglesByKeys, arg.OrgID, arg.ProjectID, arg.Keys)
 	if err != nil {
 		return nil, err
 	}
@@ -424,6 +649,7 @@ func (q *Queries) TogglesByKeys(ctx context.Context, arg TogglesByKeysParams) ([
 		if err := rows.Scan(
 			&i.OrgID,
 			&i.ID,
+			&i.ProjectID,
 			&i.Key,
 			&i.Description,
 			&i.ValueType,
@@ -449,32 +675,39 @@ func (q *Queries) TogglesByKeys(ctx context.Context, arg TogglesByKeysParams) ([
 
 const updateState = `-- name: UpdateState :one
 UPDATE toggles.states
-SET body = $1::jsonb, version = version + 1, changed_by_kind = $2, changed_by = $3, updated_at = $4::timestamptz
-WHERE org_id = $5 AND toggle_id = $6 AND environment = $7::text AND version = $8
-RETURNING org_id, id, toggle_id, environment, body, version, changed_by_kind, changed_by, updated_at
+SET body_sealed = $1, is_on = $2, prerequisite_keys = $3::text[], environment = $4::text, version = version + 1,
+    changed_by_kind = $5, changed_by = $6, updated_at = $7::timestamptz
+WHERE org_id = $8 AND toggle_id = $9 AND environment_id = $10 AND version = $11
+RETURNING org_id, id, toggle_id, environment_id, environment, is_on, prerequisite_keys, body_sealed, version, changed_by_kind, changed_by, updated_at
 `
 
 type UpdateStateParams struct {
-	Body          []byte
-	ChangedByKind string
-	ChangedBy     uuid.UUID
-	Now           time.Time
-	OrgID         uuid.UUID
-	ToggleID      uuid.UUID
-	Environment   string
-	Version       int64
+	BodySealed       []byte
+	IsOn             bool
+	PrerequisiteKeys []string
+	Environment      string
+	ChangedByKind    string
+	ChangedBy        uuid.UUID
+	Now              time.Time
+	OrgID            uuid.UUID
+	ToggleID         uuid.UUID
+	EnvironmentID    uuid.UUID
+	Version          int64
 }
 
 // Changes a state and counts the change; no row when the state is not at the version.
 func (q *Queries) UpdateState(ctx context.Context, arg UpdateStateParams) (TogglesState, error) {
 	row := q.db.QueryRow(ctx, updateState,
-		arg.Body,
+		arg.BodySealed,
+		arg.IsOn,
+		arg.PrerequisiteKeys,
+		arg.Environment,
 		arg.ChangedByKind,
 		arg.ChangedBy,
 		arg.Now,
 		arg.OrgID,
 		arg.ToggleID,
-		arg.Environment,
+		arg.EnvironmentID,
 		arg.Version,
 	)
 	var i TogglesState
@@ -482,8 +715,11 @@ func (q *Queries) UpdateState(ctx context.Context, arg UpdateStateParams) (Toggl
 		&i.OrgID,
 		&i.ID,
 		&i.ToggleID,
+		&i.EnvironmentID,
 		&i.Environment,
-		&i.Body,
+		&i.IsOn,
+		&i.PrerequisiteKeys,
+		&i.BodySealed,
 		&i.Version,
 		&i.ChangedByKind,
 		&i.ChangedBy,
@@ -496,7 +732,7 @@ const updateToggle = `-- name: UpdateToggle :one
 UPDATE toggles.toggles
 SET description = $1, is_archived = $2, version = version + 1, updated_at = $3::timestamptz
 WHERE org_id = $4 AND id = $5 AND version = $6
-RETURNING org_id, id, key, description, value_type, kind, salt, safe_value, is_archived, version, created_by_kind, created_by, created_at, updated_at
+RETURNING org_id, id, project_id, key, description, value_type, kind, salt, safe_value, is_archived, version, created_by_kind, created_by, created_at, updated_at
 `
 
 type UpdateToggleParams struct {
@@ -522,6 +758,7 @@ func (q *Queries) UpdateToggle(ctx context.Context, arg UpdateToggleParams) (Tog
 	err := row.Scan(
 		&i.OrgID,
 		&i.ID,
+		&i.ProjectID,
 		&i.Key,
 		&i.Description,
 		&i.ValueType,

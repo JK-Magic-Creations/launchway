@@ -10,7 +10,17 @@ import (
 	"github.com/google/uuid"
 )
 
-// class=operational; about=the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise
+// class=operational; about=the row a creation locks before it counts against the limit of an Organization
+type TogglesQuotaLock struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Kind string
+}
+
+// class=customer-content; about=the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise
 type TogglesState struct {
 	// class=operational
 	OrgID uuid.UUID
@@ -18,10 +28,16 @@ type TogglesState struct {
 	ID uuid.UUID
 	// class=operational
 	ToggleID uuid.UUID
-	// class=operational; note=the name of the environment as the delivery module gives it
+	// class=operational; note=the id of the environment, which the delivery module owns: the state belongs to this environment and to no other that may take its name
+	EnvironmentID uuid.UUID
+	// class=operational; note=the name the environment had when the state was last changed, kept to be shown in the ledger and the answers
 	Environment string
-	// class=operational; note=the state the evaluator reads, checked against its bounds before it is kept, and the values in it name no person
-	Body []byte
+	// class=operational; note=whether the state is on, a copy of what the body says
+	IsOn bool
+	// class=operational; note=the keys of the toggles the state names as prerequisites, a copy of what the body says, at most ten
+	PrerequisiteKeys []string
+	// class=customer-content; enc=sealed; purpose=serving what the toggle answers in the environment; retention=row-lifetime; note=the state the evaluator reads, checked against its bounds before it is sealed, sealed under the Organization key with the row id as the row because the values of its clauses may hold an email or a user id
+	BodySealed []byte
 	// class=operational; note=counts the changes of the state, for the ETag
 	Version int64
 	// class=operational; note=the kind of the principal that last changed the state
@@ -38,7 +54,9 @@ type TogglesToggle struct {
 	OrgID uuid.UUID
 	// class=operational
 	ID uuid.UUID
-	// class=operational; note=the key an application asks for, unique in the Organization
+	// class=operational; note=the Project of the Organization the toggle belongs to, which the kernel keeps, and in which the key is unique
+	ProjectID uuid.UUID
+	// class=operational; note=the key an application asks for, unique in the Project
 	Key string
 	// class=operational; note=what the toggle is for, in words a person wrote
 	Description string

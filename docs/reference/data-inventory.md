@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-119 tables and 1132 columns.
+120 tables and 1139 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
-| customer-content | 9 |
-| operational | 1091 |
+| customer-content | 10 |
+| operational | 1097 |
 | public | 6 |
 
 ## Tables
@@ -145,7 +145,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.push_skips` | operational | the pushes that started no Flight of a pipeline, one row for each, so that the skip is recorded once however often the job is delivered |
 | `pipelines.secret_grants` | operational | the secret references a pipeline may use, as an administrator granted them, each to a repository or a pipeline |
 | `pipelines.step_attempts` | operational | the tries of the steps of a Flight, each with its status and how it ended |
-| `toggles.states` | operational | the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise |
+| `toggles.quota_locks` | operational | the row a creation locks before it counts against the limit of an Organization |
+| `toggles.states` | customer-content | the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise |
 | `toggles.toggles` | operational | the feature toggles of an Organization: key, type, kind, salt and the safe value of a kill switch |
 | `vault.entries` | operational | the named secrets of an Organization: where each value is kept and what it is for, never the value |
 
@@ -1249,18 +1250,25 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_attempts` | `created_at` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `started_at` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `finished_at` | operational | clear | - | - | - |
+| `toggles.quota_locks` | `org_id` | operational | clear | - | - | - |
+| `toggles.quota_locks` | `id` | operational | clear | - | - | - |
+| `toggles.quota_locks` | `kind` | operational | clear | - | - | - |
 | `toggles.states` | `org_id` | operational | clear | - | - | - |
 | `toggles.states` | `id` | operational | clear | - | - | - |
 | `toggles.states` | `toggle_id` | operational | clear | - | - | - |
-| `toggles.states` | `environment` | operational | clear | - | - | the name of the environment as the delivery module gives it |
-| `toggles.states` | `body` | operational | clear | - | - | the state the evaluator reads, checked against its bounds before it is kept, and the values in it name no person |
+| `toggles.states` | `environment_id` | operational | clear | - | - | the id of the environment, which the delivery module owns: the state belongs to this environment and to no other that may take its name |
+| `toggles.states` | `environment` | operational | clear | - | - | the name the environment had when the state was last changed, kept to be shown in the ledger and the answers |
+| `toggles.states` | `is_on` | operational | clear | - | - | whether the state is on, a copy of what the body says |
+| `toggles.states` | `prerequisite_keys` | operational | clear | - | - | the keys of the toggles the state names as prerequisites, a copy of what the body says, at most ten |
+| `toggles.states` | `body_sealed` | customer-content | sealed | serving what the toggle answers in the environment | `row-lifetime` | the state the evaluator reads, checked against its bounds before it is sealed, sealed under the Organization key with the row id as the row because the values of its clauses may hold an email or a user id |
 | `toggles.states` | `version` | operational | clear | - | - | counts the changes of the state, for the ETag |
 | `toggles.states` | `changed_by_kind` | operational | clear | - | - | the kind of the principal that last changed the state |
 | `toggles.states` | `changed_by` | operational | clear | - | - | the id of the principal that last changed the state |
 | `toggles.states` | `updated_at` | operational | clear | - | - | - |
 | `toggles.toggles` | `org_id` | operational | clear | - | - | - |
 | `toggles.toggles` | `id` | operational | clear | - | - | - |
-| `toggles.toggles` | `key` | operational | clear | - | - | the key an application asks for, unique in the Organization |
+| `toggles.toggles` | `project_id` | operational | clear | - | - | the Project of the Organization the toggle belongs to, which the kernel keeps, and in which the key is unique |
+| `toggles.toggles` | `key` | operational | clear | - | - | the key an application asks for, unique in the Project |
 | `toggles.toggles` | `description` | operational | clear | - | - | what the toggle is for, in words a person wrote |
 | `toggles.toggles` | `value_type` | operational | clear | - | - | boolean, string, number or json |
 | `toggles.toggles` | `kind` | operational | clear | - | - | release, kill, experiment, operational or permission |

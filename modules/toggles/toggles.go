@@ -8,6 +8,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -27,8 +28,8 @@ const Name = "toggles"
 // DeliveryName is the module that owns environments, which this one needs.
 const DeliveryName = "delivery"
 
-// LookupEnvironment is the lookup of the delivery module that says whether a name is an environment of the Organization, and what its tier
-// means.
+// LookupEnvironment is the lookup of the delivery module that says whether a name or an id is an environment of the Organization, and
+// what its id and its tier mean.
 const LookupEnvironment = "delivery.environment"
 
 // Permissions of the module's operations.
@@ -42,7 +43,16 @@ const (
 	PermissionProtect = "toggles.protect"
 )
 
-// SettingMaxToggles is the setting of how many toggles an Organization may hold.
+// ResourceToggle is the kind of resource a toggle is in the register of Projects.
+const ResourceToggle = "toggle"
+
+// TableStates is the table whose body is sealed, and ColumnBody the sealed column.
+const (
+	TableStates = "toggles.states"
+	ColumnBody  = "body_sealed"
+)
+
+// SettingMaxToggles is the setting of how many toggles an Organization may hold, counted across all its Projects.
 const SettingMaxToggles = "max_toggles"
 
 // The kinds of entry the module records.
@@ -73,8 +83,10 @@ func (Module) Manifest() module.Manifest {
 		Migrations: &module.Migrations{FS: migrations},
 		Contract:   contractYAML,
 		Records:    kinds(),
+		Resources:  []projects.KindDecl{{Name: ResourceToggle, Explain: "A feature toggle of a Project: its key, its kind and its salt; its state in each environment is the module's own."}},
+		Sealed:     []module.SealedColumn{{Table: TableStates, Column: ColumnBody}},
 		Settings: []module.Setting{{
-			Name: SettingMaxToggles, Explain: "How many toggles an Organization may hold, archived ones included.",
+			Name: SettingMaxToggles, Explain: "How many toggles an Organization may hold across all its Projects, archived ones included.",
 			Class: blob.ClassOperational, Type: module.SettingInt, Default: "1000", Min: 1, Max: eval.MaxToggles, Organization: true,
 		}},
 		Participant: participant{},
@@ -83,14 +95,15 @@ func (Module) Manifest() module.Manifest {
 
 func kinds() []entry.Spec {
 	key := entry.Field{Name: "key", Type: entry.FieldString, Max: eval.MaxKeyBytes}
+	project := entry.Field{Name: "project", Type: entry.FieldString, Max: 36}
 	return []entry.Spec{
-		{Kind: KindToggleCreated, Explain: "A toggle was made: its key, type and kind.", Fields: []entry.Field{key,
+		{Kind: KindToggleCreated, Explain: "A toggle was made in a Project: its key, type and kind.", Fields: []entry.Field{key, project,
 			{Name: "type", Type: entry.FieldString, Max: 16}, {Name: "toggle_kind", Type: entry.FieldString, Max: 16}}},
-		{Kind: KindToggleChanged, Explain: "A toggle's description was changed.", Fields: []entry.Field{key}},
-		{Kind: KindToggleArchived, Explain: "A toggle was archived: it is no longer served.", Fields: []entry.Field{key}},
-		{Kind: KindToggleRemoved, Explain: "An archived toggle was removed for good with its states.", Fields: []entry.Field{key}},
-		{Kind: KindStateChanged, Explain: "A toggle's state in an environment was changed: whether it is on, how many rules and prerequisites it has, whether the change was made by the protected route, and the version it has now.", Fields: []entry.Field{key,
-			{Name: "environment", Type: entry.FieldString, Max: 64}, {Name: "on", Type: entry.FieldBool},
+		{Kind: KindToggleChanged, Explain: "A toggle's description was changed.", Fields: []entry.Field{key, project}},
+		{Kind: KindToggleArchived, Explain: "A toggle was archived: it is no longer served.", Fields: []entry.Field{key, project}},
+		{Kind: KindToggleRemoved, Explain: "An archived toggle was removed for good with its states.", Fields: []entry.Field{key, project}},
+		{Kind: KindStateChanged, Explain: "A toggle's state in an environment was changed: whether it is on, how many rules and prerequisites it has, whether the change was made by the protected route, and the version it has now.", Fields: []entry.Field{key, project,
+			{Name: "environment", Type: entry.FieldString, Max: 64}, {Name: "environment_id", Type: entry.FieldString, Max: 36}, {Name: "on", Type: entry.FieldBool},
 			{Name: "rules", Type: entry.FieldInt}, {Name: "prerequisites", Type: entry.FieldInt},
 			{Name: "protected", Type: entry.FieldBool}, {Name: "production_like", Type: entry.FieldBool}, {Name: "version", Type: entry.FieldInt}}},
 	}
@@ -98,10 +111,14 @@ func kinds() []entry.Spec {
 
 // Start binds a handler to every operation of the contract.
 func (Module) Start(_ context.Context, kit *module.Kit) error {
-	h := &handlers{Records: NewRecords(kit.Settings()).WithEnvironments(kit.Lookups())}
+	if kit.Projects() == nil || kit.Sealer() == nil {
+		return errors.New("toggles: the kernel gave no register of Projects or no key service")
+	}
+	h := &handlers{Records: NewRecords(kit.Settings(), kit.Projects(), kit.Sealer()).WithEnvironments(kit.Lookups())}
 	r := kit.API()
 	return errors.Join(
 		api.HandleOrg(r, "togglesListToggles", h.listToggles),
+		api.HandleOrg(r, "togglesListProjectToggles", h.listProjectToggles),
 		api.HandleOrg(r, "togglesCreateToggle", h.createToggle),
 		api.HandleOrg(r, "togglesGetToggle", h.getToggle),
 		api.HandleOrg(r, "togglesUpdateToggle", h.updateToggle),
@@ -128,7 +145,11 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 			return eraseErr
 		}
 		n, eraseErr := q.EraseToggles(ctx, togglesdb.EraseTogglesParams{OrgID: e.Organization(), Batch: eraseBatch})
-		done = n < eraseBatch
+		if eraseErr != nil || n > 0 {
+			return eraseErr
+		}
+		_, eraseErr = q.EraseQuotaLocks(ctx, e.Organization())
+		done = eraseErr == nil
 		return eraseErr
 	})
 	return done, err

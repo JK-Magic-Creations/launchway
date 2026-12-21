@@ -228,10 +228,12 @@ The `launchway` program makes one command of each operation a bearer token can r
 
 | Command | Operation | What it does | Permission |
 |---|---|---|---|
-| `toggles evaluate <toggle> <environment>` | `togglesEvaluate` | Evaluate a toggle in an environment for a context | `toggles.read` |
-| `toggles get-state <toggle> <environment>` | `togglesGetState` | Read the state of a toggle in an environment | `toggles.read` |
-| `toggles get-toggle <toggle>` | `togglesGetToggle` | Read a toggle | `toggles.read` |
-| `toggles list-toggles` | `togglesListToggles` | List the toggles of an Organization | `toggles.read` |
+| `toggles evaluate <project> <environment>` | `togglesEvaluate` | Evaluate a toggle in an environment for a context | `toggles.read` |
+| `toggles get-state <project> <toggle> <environment>` | `togglesGetState` | Read the state of a toggle in an environment | `toggles.read` |
+| `toggles get-toggle <project> <toggle>` | `togglesGetToggle` | Read a toggle | `toggles.read` |
+| `toggles list-project-toggles <project>` | `togglesListProjectToggles` | List the toggles of a Project | `toggles.read` |
+| `toggles list-toggles` | `togglesListToggles` | List the toggles of an Organization across its Projects | `toggles.read` |
+| `toggles set-state <project> <toggle> <environment>` | `togglesSetState` | Set the state of a toggle in an environment | `toggles.manage` |
 
 ### vault
 
@@ -370,7 +372,6 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `togglesCreateToggle` | the route does not take a bearer token |
 | `togglesRemoveToggle` | the route does not take a bearer token |
 | `togglesSetProtectedState` | the route does not take a bearer token |
-| `togglesSetState` | the route does not take a bearer token |
 | `togglesUpdateToggle` | the route does not take a bearer token |
 | `updateProjectSettings` | the route does not take a bearer token |
 | `vaultChangeEntry` | the route does not take a bearer token |

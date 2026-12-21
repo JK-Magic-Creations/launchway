@@ -1,11 +1,15 @@
--- The toggles of an Organization and their state in each environment. A toggle is a definition (a key, a type, a kind, a salt that fixes
--- its percentage buckets and, for a kill switch, its safe value); its state in an environment (on or off, rules, prerequisites and what
--- it serves otherwise) is the document the evaluator package reads, kept as it was checked. An environment is named by the text that the
--- delivery module answers for it, in its own case; the module keeps no copy of the environment. Both tables follow the conventions of a
--- module's table: org_id first, the key starts with it, and the wall is put on each in the file that makes it.
+-- The toggles of an Organization and their state in each environment. A toggle belongs to a Project of the Organization and is a definition
+-- (a key that is unique in the Project, a type, a kind, a salt that fixes its percentage buckets and, for a kill switch, its safe value);
+-- its state in an environment (on or off, rules, prerequisites and what it serves otherwise) is the document the evaluator package reads,
+-- kept sealed as it was checked, because its rules hold the values of clauses that may name people (an email, a user id). A state belongs
+-- to an environment by the environment's id, which the delivery module answers: a name can be given again to another environment, an id
+-- never is, so a state is never inherited by an environment that only has the name of the one it was set for. The name is kept beside the
+-- id only to be shown. The Organization's limit on toggles is counted under a lock row, so creations that race cannot pass it. Every table
+-- follows the conventions of a module's table: org_id first, the key starts with it, and the wall is put on each in the file that makes it.
 CREATE TABLE toggles.toggles (
     org_id uuid NOT NULL,
     id uuid NOT NULL,
+    project_id uuid NOT NULL,
     key text NOT NULL,
     description text NOT NULL DEFAULT '',
     value_type text NOT NULL,
@@ -19,7 +23,7 @@ CREATE TABLE toggles.toggles (
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT toggles_pkey PRIMARY KEY (org_id, id),
-    CONSTRAINT toggles_key_key UNIQUE (org_id, key),
+    CONSTRAINT toggles_project_id_key_key UNIQUE (org_id, project_id, key),
     CONSTRAINT toggles_key_check CHECK (key ~ '^[a-z][a-z0-9._-]{0,63}$'),
     CONSTRAINT toggles_description_check CHECK (length(description) <= 1024),
     CONSTRAINT toggles_value_type_check CHECK (value_type IN ('boolean', 'string', 'number', 'json')),
@@ -29,12 +33,16 @@ CREATE TABLE toggles.toggles (
     CONSTRAINT toggles_created_by_kind_check CHECK (created_by_kind IN ('person', 'service', 'agent', 'operator'))
 );
 
+-- The Organization-wide list pages in the order of the key, then the Project.
+CREATE INDEX toggles_org_id_key_project_id_idx ON toggles.toggles (org_id, key, project_id);
+
 SELECT kernel.wall('toggles.toggles');
 
 COMMENT ON TABLE toggles.toggles IS 'class=operational; about=the feature toggles of an Organization: key, type, kind, salt and the safe value of a kill switch';
 COMMENT ON COLUMN toggles.toggles.org_id IS 'class=operational';
 COMMENT ON COLUMN toggles.toggles.id IS 'class=operational';
-COMMENT ON COLUMN toggles.toggles.key IS 'class=operational; note=the key an application asks for, unique in the Organization';
+COMMENT ON COLUMN toggles.toggles.project_id IS 'class=operational; note=the Project of the Organization the toggle belongs to, which the kernel keeps, and in which the key is unique';
+COMMENT ON COLUMN toggles.toggles.key IS 'class=operational; note=the key an application asks for, unique in the Project';
 COMMENT ON COLUMN toggles.toggles.description IS 'class=operational; note=what the toggle is for, in words a person wrote';
 COMMENT ON COLUMN toggles.toggles.value_type IS 'class=operational; note=boolean, string, number or json';
 COMMENT ON COLUMN toggles.toggles.kind IS 'class=operational; note=release, kill, experiment, operational or permission';
@@ -48,34 +56,61 @@ COMMENT ON COLUMN toggles.toggles.created_at IS 'class=operational';
 COMMENT ON COLUMN toggles.toggles.updated_at IS 'class=operational';
 
 -- A state belongs to a toggle of the same Organization; the module removes the states of a toggle with it, in the same transaction, so the
--- table holds no foreign key.
+-- table holds no foreign key. is_on and prerequisite_keys are copies, in the clear, of two facts the sealed body holds, kept so that the
+-- module can ask which toggles are on and which are named as a prerequisite without opening every state.
 CREATE TABLE toggles.states (
     org_id uuid NOT NULL,
     id uuid NOT NULL,
     toggle_id uuid NOT NULL,
+    environment_id uuid NOT NULL,
     environment text NOT NULL,
-    body jsonb NOT NULL,
+    is_on boolean NOT NULL,
+    prerequisite_keys text[] NOT NULL DEFAULT '{}',
+    body_sealed bytea NOT NULL,
     version bigint NOT NULL DEFAULT 1,
     changed_by_kind text NOT NULL,
     changed_by uuid NOT NULL,
     updated_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT states_pkey PRIMARY KEY (org_id, id),
-    CONSTRAINT states_toggle_id_environment_key UNIQUE (org_id, toggle_id, environment),
+    CONSTRAINT states_toggle_id_environment_id_key UNIQUE (org_id, toggle_id, environment_id),
     CONSTRAINT states_environment_check CHECK (length(environment) BETWEEN 1 AND 64),
-    CONSTRAINT states_body_check CHECK (jsonb_typeof(body) = 'object'),
+    CONSTRAINT states_prerequisite_keys_check CHECK (cardinality(prerequisite_keys) <= 10),
+    CONSTRAINT states_body_sealed_check CHECK (octet_length(body_sealed) >= 62 AND get_byte(body_sealed, 0) = 1),
     CONSTRAINT states_version_check CHECK (version > 0),
     CONSTRAINT states_changed_by_kind_check CHECK (changed_by_kind IN ('person', 'service', 'agent', 'operator'))
 );
 
 SELECT kernel.wall('toggles.states');
 
-COMMENT ON TABLE toggles.states IS 'class=operational; about=the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise';
+COMMENT ON TABLE toggles.states IS 'class=customer-content; about=the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise';
 COMMENT ON COLUMN toggles.states.org_id IS 'class=operational';
 COMMENT ON COLUMN toggles.states.id IS 'class=operational';
 COMMENT ON COLUMN toggles.states.toggle_id IS 'class=operational';
-COMMENT ON COLUMN toggles.states.environment IS 'class=operational; note=the name of the environment as the delivery module gives it';
-COMMENT ON COLUMN toggles.states.body IS 'class=operational; note=the state the evaluator reads, checked against its bounds before it is kept, and the values in it name no person';
+COMMENT ON COLUMN toggles.states.environment_id IS 'class=operational; note=the id of the environment, which the delivery module owns: the state belongs to this environment and to no other that may take its name';
+COMMENT ON COLUMN toggles.states.environment IS 'class=operational; note=the name the environment had when the state was last changed, kept to be shown in the ledger and the answers';
+COMMENT ON COLUMN toggles.states.is_on IS 'class=operational; note=whether the state is on, a copy of what the body says';
+COMMENT ON COLUMN toggles.states.prerequisite_keys IS 'class=operational; note=the keys of the toggles the state names as prerequisites, a copy of what the body says, at most ten';
+COMMENT ON COLUMN toggles.states.body_sealed IS 'class=customer-content; enc=sealed; purpose=serving what the toggle answers in the environment; retention=row-lifetime; note=the state the evaluator reads, checked against its bounds before it is sealed, sealed under the Organization key with the row id as the row because the values of its clauses may hold an email or a user id';
 COMMENT ON COLUMN toggles.states.version IS 'class=operational; note=counts the changes of the state, for the ETag';
 COMMENT ON COLUMN toggles.states.changed_by_kind IS 'class=operational; note=the kind of the principal that last changed the state';
 COMMENT ON COLUMN toggles.states.changed_by IS 'class=operational; note=the id of the principal that last changed the state';
 COMMENT ON COLUMN toggles.states.updated_at IS 'class=operational';
+
+-- One row for the one kind of thing an Organization holds a limit on (toggles). A creation locks its row before it counts, so two creations
+-- at once cannot both take the last place.
+CREATE TABLE toggles.quota_locks (
+    org_id uuid NOT NULL,
+    id uuid NOT NULL,
+    kind text NOT NULL,
+    CONSTRAINT quota_locks_pkey PRIMARY KEY (org_id, id),
+    CONSTRAINT quota_locks_kind_check CHECK (kind IN ('toggles'))
+);
+
+CREATE UNIQUE INDEX quota_locks_org_id_kind_key ON toggles.quota_locks (org_id, kind);
+
+SELECT kernel.wall('toggles.quota_locks');
+
+COMMENT ON TABLE toggles.quota_locks IS 'class=operational; about=the row a creation locks before it counts against the limit of an Organization';
+COMMENT ON COLUMN toggles.quota_locks.org_id IS 'class=operational';
+COMMENT ON COLUMN toggles.quota_locks.id IS 'class=operational';
+COMMENT ON COLUMN toggles.quota_locks.kind IS 'class=operational';

@@ -12,18 +12,25 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/toggles/togglesdb.
 func Calls() call.Table[togglesdb.Queries] {
 	return call.Table[togglesdb.Queries]{
-		Names: []string{"CountToggles", "DeleteStatesOfToggle", "DeleteToggle", "EraseStates", "EraseToggles", "GetState", "GetToggleByKey", "InsertState", "InsertToggle", "ListToggles", "LockToggleByKey", "StatesOfToggles", "TogglesByKeys", "UpdateState", "UpdateToggle"},
+		Names: []string{"CountToggles", "DeleteStatesOfToggle", "DeleteToggle", "EnsureQuotaLock", "EnvironmentsNamingPrerequisite", "EnvironmentsWhereToggleIsOn", "EraseQuotaLocks", "EraseStates", "EraseToggles", "GetState", "GetToggleByKey", "InsertState", "InsertToggle", "ListProjectToggles", "ListToggles", "LockEnvironmentStates", "LockQuota", "LockToggleByKey", "StatesOfToggles", "TogglesByKeys", "UpdateState", "UpdateToggle"},
 		Calls: []call.Call[togglesdb.Queries]{
 			{Name: "CountToggles", Run: runCountToggles},
 			{Name: "DeleteStatesOfToggle", Run: runDeleteStatesOfToggle},
 			{Name: "DeleteToggle", Run: runDeleteToggle},
+			{Name: "EnsureQuotaLock", Run: runEnsureQuotaLock},
+			{Name: "EnvironmentsNamingPrerequisite", Run: runEnvironmentsNamingPrerequisite},
+			{Name: "EnvironmentsWhereToggleIsOn", Run: runEnvironmentsWhereToggleIsOn},
+			{Name: "EraseQuotaLocks", Run: runEraseQuotaLocks},
 			{Name: "EraseStates", Run: runEraseStates},
 			{Name: "EraseToggles", Run: runEraseToggles},
 			{Name: "GetState", Run: runGetState},
 			{Name: "GetToggleByKey", Run: runGetToggleByKey},
 			{Name: "InsertState", Run: runInsertState},
 			{Name: "InsertToggle", Run: runInsertToggle},
+			{Name: "ListProjectToggles", Run: runListProjectToggles},
 			{Name: "ListToggles", Run: runListToggles},
+			{Name: "LockEnvironmentStates", Run: runLockEnvironmentStates},
+			{Name: "LockQuota", Run: runLockQuota},
 			{Name: "LockToggleByKey", Run: runLockToggleByKey},
 			{Name: "StatesOfToggles", Run: runStatesOfToggles},
 			{Name: "TogglesByKeys", Run: runTogglesByKeys},
@@ -63,6 +70,50 @@ func runDeleteToggle(ctx context.Context, qr *togglesdb.Queries, v call.Values, 
 	r0, err := qr.DeleteToggle(ctx, a1)
 	out.Err = err
 	collecttogglesdbTogglesToggle(&out.Returned, r0)
+	return out
+}
+
+func runEnsureQuotaLock(ctx context.Context, qr *togglesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := maketogglesdbEnsureQuotaLockParams(v)
+	call.Tune(tune, "EnsureQuotaLock", &a1)
+	collecttogglesdbEnsureQuotaLockParams(&out.Given, a1)
+	r0, err := qr.EnsureQuotaLock(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runEnvironmentsNamingPrerequisite(ctx context.Context, qr *togglesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := maketogglesdbEnvironmentsNamingPrerequisiteParams(v)
+	call.Tune(tune, "EnvironmentsNamingPrerequisite", &a1)
+	collecttogglesdbEnvironmentsNamingPrerequisiteParams(&out.Given, a1)
+	r0, err := qr.EnvironmentsNamingPrerequisite(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collecttogglesdbEnvironmentsNamingPrerequisiteRow)
+	return out
+}
+
+func runEnvironmentsWhereToggleIsOn(ctx context.Context, qr *togglesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := maketogglesdbEnvironmentsWhereToggleIsOnParams(v)
+	call.Tune(tune, "EnvironmentsWhereToggleIsOn", &a1)
+	collecttogglesdbEnvironmentsWhereToggleIsOnParams(&out.Given, a1)
+	r0, err := qr.EnvironmentsWhereToggleIsOn(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collecttogglesdbEnvironmentsWhereToggleIsOnRow)
+	return out
+}
+
+func runEraseQuotaLocks(ctx context.Context, qr *togglesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.ID()
+	call.Tune(tune, "EraseQuotaLocks", &a1)
+	call.ID(&out.Given, a1)
+	r0, err := qr.EraseQuotaLocks(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
 	return out
 }
 
@@ -132,6 +183,17 @@ func runInsertToggle(ctx context.Context, qr *togglesdb.Queries, v call.Values, 
 	return out
 }
 
+func runListProjectToggles(ctx context.Context, qr *togglesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := maketogglesdbListProjectTogglesParams(v)
+	call.Tune(tune, "ListProjectToggles", &a1)
+	collecttogglesdbListProjectTogglesParams(&out.Given, a1)
+	r0, err := qr.ListProjectToggles(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collecttogglesdbTogglesToggle)
+	return out
+}
+
 func runListToggles(ctx context.Context, qr *togglesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := maketogglesdbListTogglesParams(v)
@@ -140,6 +202,26 @@ func runListToggles(ctx context.Context, qr *togglesdb.Queries, v call.Values, t
 	r0, err := qr.ListToggles(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collecttogglesdbTogglesToggle)
+	return out
+}
+
+func runLockEnvironmentStates(ctx context.Context, qr *togglesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.Text()
+	call.Tune(tune, "LockEnvironmentStates", &a1)
+	call.Text(&out.Given, a1)
+	out.Err = qr.LockEnvironmentStates(ctx, a1)
+	return out
+}
+
+func runLockQuota(ctx context.Context, qr *togglesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := maketogglesdbLockQuotaParams(v)
+	call.Tune(tune, "LockQuota", &a1)
+	collecttogglesdbLockQuotaParams(&out.Given, a1)
+	r0, err := qr.LockQuota(ctx, a1)
+	out.Err = err
+	call.Text(&out.Returned, r0)
 	return out
 }
 
@@ -225,6 +307,7 @@ func collecttogglesdbDeleteToggleParams(dst *[]string, v togglesdb.DeleteToggleP
 func collecttogglesdbTogglesToggle(dst *[]string, v togglesdb.TogglesToggle) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+	call.ID(dst, v.ProjectID)
 	call.Text(dst, v.Key)
 	call.Text(dst, v.Description)
 	call.Text(dst, v.ValueType)
@@ -233,6 +316,57 @@ func collecttogglesdbTogglesToggle(dst *[]string, v togglesdb.TogglesToggle) {
 	call.Bytes(dst, v.SafeValue)
 	call.Text(dst, v.CreatedByKind)
 	call.ID(dst, v.CreatedBy)
+}
+
+func maketogglesdbEnsureQuotaLockParams(v call.Values) togglesdb.EnsureQuotaLockParams {
+	var out togglesdb.EnsureQuotaLockParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Kind = v.Text()
+	return out
+}
+
+func collecttogglesdbEnsureQuotaLockParams(dst *[]string, v togglesdb.EnsureQuotaLockParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Kind)
+}
+
+func maketogglesdbEnvironmentsNamingPrerequisiteParams(v call.Values) togglesdb.EnvironmentsNamingPrerequisiteParams {
+	var out togglesdb.EnvironmentsNamingPrerequisiteParams
+	out.OrgID = v.OrgID()
+	out.ProjectID = v.ID()
+	out.Key = v.Text()
+	return out
+}
+
+func collecttogglesdbEnvironmentsNamingPrerequisiteParams(dst *[]string, v togglesdb.EnvironmentsNamingPrerequisiteParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ProjectID)
+	call.Text(dst, v.Key)
+}
+
+func collecttogglesdbEnvironmentsNamingPrerequisiteRow(dst *[]string, v togglesdb.EnvironmentsNamingPrerequisiteRow) {
+	call.ID(dst, v.EnvironmentID)
+	call.Text(dst, v.Environment)
+	call.Text(dst, v.Key)
+}
+
+func maketogglesdbEnvironmentsWhereToggleIsOnParams(v call.Values) togglesdb.EnvironmentsWhereToggleIsOnParams {
+	var out togglesdb.EnvironmentsWhereToggleIsOnParams
+	out.OrgID = v.OrgID()
+	out.ToggleID = v.ID()
+	return out
+}
+
+func collecttogglesdbEnvironmentsWhereToggleIsOnParams(dst *[]string, v togglesdb.EnvironmentsWhereToggleIsOnParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ToggleID)
+}
+
+func collecttogglesdbEnvironmentsWhereToggleIsOnRow(dst *[]string, v togglesdb.EnvironmentsWhereToggleIsOnRow) {
+	call.ID(dst, v.EnvironmentID)
+	call.Text(dst, v.Environment)
 }
 
 func maketogglesdbEraseStatesParams(v call.Values) togglesdb.EraseStatesParams {
@@ -261,22 +395,24 @@ func maketogglesdbGetStateParams(v call.Values) togglesdb.GetStateParams {
 	var out togglesdb.GetStateParams
 	out.OrgID = v.OrgID()
 	out.ToggleID = v.ID()
-	out.Environment = v.Text()
+	out.EnvironmentID = v.ID()
 	return out
 }
 
 func collecttogglesdbGetStateParams(dst *[]string, v togglesdb.GetStateParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ToggleID)
-	call.Text(dst, v.Environment)
+	call.ID(dst, v.EnvironmentID)
 }
 
 func collecttogglesdbTogglesState(dst *[]string, v togglesdb.TogglesState) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 	call.ID(dst, v.ToggleID)
+	call.ID(dst, v.EnvironmentID)
 	call.Text(dst, v.Environment)
-	call.Bytes(dst, v.Body)
+	call.Texts(dst, v.PrerequisiteKeys)
+	call.Bytes(dst, v.BodySealed)
 	call.Text(dst, v.ChangedByKind)
 	call.ID(dst, v.ChangedBy)
 }
@@ -284,12 +420,14 @@ func collecttogglesdbTogglesState(dst *[]string, v togglesdb.TogglesState) {
 func maketogglesdbGetToggleByKeyParams(v call.Values) togglesdb.GetToggleByKeyParams {
 	var out togglesdb.GetToggleByKeyParams
 	out.OrgID = v.OrgID()
+	out.ProjectID = v.ID()
 	out.Key = v.Text()
 	return out
 }
 
 func collecttogglesdbGetToggleByKeyParams(dst *[]string, v togglesdb.GetToggleByKeyParams) {
 	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ProjectID)
 	call.Text(dst, v.Key)
 }
 
@@ -298,8 +436,10 @@ func maketogglesdbInsertStateParams(v call.Values) togglesdb.InsertStateParams {
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	out.ToggleID = v.ID()
+	out.EnvironmentID = v.ID()
 	out.Environment = v.Text()
-	out.Body = []byte(nil)
+	out.PrerequisiteKeys = v.Texts()
+	out.BodySealed = []byte(nil)
 	out.ChangedByKind = v.Text()
 	out.ChangedBy = v.ID()
 	return out
@@ -309,8 +449,10 @@ func collecttogglesdbInsertStateParams(dst *[]string, v togglesdb.InsertStatePar
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 	call.ID(dst, v.ToggleID)
+	call.ID(dst, v.EnvironmentID)
 	call.Text(dst, v.Environment)
-	call.Bytes(dst, v.Body)
+	call.Texts(dst, v.PrerequisiteKeys)
+	call.Bytes(dst, v.BodySealed)
 	call.Text(dst, v.ChangedByKind)
 	call.ID(dst, v.ChangedBy)
 }
@@ -319,6 +461,7 @@ func maketogglesdbInsertToggleParams(v call.Values) togglesdb.InsertToggleParams
 	var out togglesdb.InsertToggleParams
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
+	out.ProjectID = v.ID()
 	out.Key = v.Text()
 	out.Description = v.Text()
 	out.ValueType = v.Text()
@@ -333,6 +476,7 @@ func maketogglesdbInsertToggleParams(v call.Values) togglesdb.InsertToggleParams
 func collecttogglesdbInsertToggleParams(dst *[]string, v togglesdb.InsertToggleParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+	call.ID(dst, v.ProjectID)
 	call.Text(dst, v.Key)
 	call.Text(dst, v.Description)
 	call.Text(dst, v.ValueType)
@@ -343,76 +487,113 @@ func collecttogglesdbInsertToggleParams(dst *[]string, v togglesdb.InsertToggleP
 	call.ID(dst, v.CreatedBy)
 }
 
+func maketogglesdbListProjectTogglesParams(v call.Values) togglesdb.ListProjectTogglesParams {
+	var out togglesdb.ListProjectTogglesParams
+	out.OrgID = v.OrgID()
+	out.ProjectID = v.ID()
+	out.After = v.Text()
+	out.PageSize = int32(100)
+	return out
+}
+
+func collecttogglesdbListProjectTogglesParams(dst *[]string, v togglesdb.ListProjectTogglesParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ProjectID)
+	call.Text(dst, v.After)
+}
+
 func maketogglesdbListTogglesParams(v call.Values) togglesdb.ListTogglesParams {
 	var out togglesdb.ListTogglesParams
 	out.OrgID = v.OrgID()
-	out.After = v.Text()
+	out.AfterKey = v.Text()
+	out.AfterProject = v.ID()
 	out.PageSize = int32(100)
 	return out
 }
 
 func collecttogglesdbListTogglesParams(dst *[]string, v togglesdb.ListTogglesParams) {
 	call.ID(dst, v.OrgID)
-	call.Text(dst, v.After)
+	call.Text(dst, v.AfterKey)
+	call.ID(dst, v.AfterProject)
+}
+
+func maketogglesdbLockQuotaParams(v call.Values) togglesdb.LockQuotaParams {
+	var out togglesdb.LockQuotaParams
+	out.OrgID = v.OrgID()
+	out.Kind = v.Text()
+	return out
+}
+
+func collecttogglesdbLockQuotaParams(dst *[]string, v togglesdb.LockQuotaParams) {
+	call.ID(dst, v.OrgID)
+	call.Text(dst, v.Kind)
 }
 
 func maketogglesdbLockToggleByKeyParams(v call.Values) togglesdb.LockToggleByKeyParams {
 	var out togglesdb.LockToggleByKeyParams
 	out.OrgID = v.OrgID()
+	out.ProjectID = v.ID()
 	out.Key = v.Text()
 	return out
 }
 
 func collecttogglesdbLockToggleByKeyParams(dst *[]string, v togglesdb.LockToggleByKeyParams) {
 	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ProjectID)
 	call.Text(dst, v.Key)
 }
 
 func maketogglesdbStatesOfTogglesParams(v call.Values) togglesdb.StatesOfTogglesParams {
 	var out togglesdb.StatesOfTogglesParams
 	out.OrgID = v.OrgID()
-	out.Environment = v.Text()
+	out.EnvironmentID = v.ID()
 	out.ToggleIds = v.IDs()
 	return out
 }
 
 func collecttogglesdbStatesOfTogglesParams(dst *[]string, v togglesdb.StatesOfTogglesParams) {
 	call.ID(dst, v.OrgID)
-	call.Text(dst, v.Environment)
+	call.ID(dst, v.EnvironmentID)
 	call.IDs(dst, v.ToggleIds)
 }
 
 func maketogglesdbTogglesByKeysParams(v call.Values) togglesdb.TogglesByKeysParams {
 	var out togglesdb.TogglesByKeysParams
 	out.OrgID = v.OrgID()
+	out.ProjectID = v.ID()
 	out.Keys = v.Texts()
 	return out
 }
 
 func collecttogglesdbTogglesByKeysParams(dst *[]string, v togglesdb.TogglesByKeysParams) {
 	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ProjectID)
 	call.Texts(dst, v.Keys)
 }
 
 func maketogglesdbUpdateStateParams(v call.Values) togglesdb.UpdateStateParams {
 	var out togglesdb.UpdateStateParams
-	out.Body = []byte(nil)
+	out.BodySealed = []byte(nil)
+	out.PrerequisiteKeys = v.Texts()
+	out.Environment = v.Text()
 	out.ChangedByKind = v.Text()
 	out.ChangedBy = v.ID()
 	out.OrgID = v.OrgID()
 	out.ToggleID = v.ID()
-	out.Environment = v.Text()
+	out.EnvironmentID = v.ID()
 	out.Version = int64(100)
 	return out
 }
 
 func collecttogglesdbUpdateStateParams(dst *[]string, v togglesdb.UpdateStateParams) {
-	call.Bytes(dst, v.Body)
+	call.Bytes(dst, v.BodySealed)
+	call.Texts(dst, v.PrerequisiteKeys)
+	call.Text(dst, v.Environment)
 	call.Text(dst, v.ChangedByKind)
 	call.ID(dst, v.ChangedBy)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ToggleID)
-	call.Text(dst, v.Environment)
+	call.ID(dst, v.EnvironmentID)
 }
 
 func maketogglesdbUpdateToggleParams(v call.Values) togglesdb.UpdateToggleParams {
