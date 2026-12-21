@@ -1996,7 +1996,12 @@ export interface Schemas {
     /** The member. */
     readonly member: string;
     /** The Organization the session is bound to. */
-    readonly organization: string;
+    readonly organization: {
+      /** The Organization's id. */
+      readonly id: string;
+      /** The slug its routes take: a signed-in person never types it. */
+      readonly slug: string;
+    };
     /** How many passkeys the person holds. With one, losing it locks the person out: a client asks for a second before it calls the setup finished. */
     readonly passkeys: number;
     /** The member's role. */

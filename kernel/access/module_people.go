@@ -20,13 +20,20 @@ type MemberSignIn struct {
 	Organization string `json:"organization"`
 }
 
+// MemberOrganization names the Organization a member's session is for.
+type MemberOrganization struct {
+	ID   uuid.UUID `json:"id"`
+	Slug string    `json:"slug"`
+}
+
 // MemberMe is the answer of who-am-I for a member.
 type MemberMe struct {
-	Member          uuid.UUID `json:"member"`
-	Organization    uuid.UUID `json:"organization"`
-	Role            string    `json:"role"`
-	Session         uuid.UUID `json:"session"`
-	AuthenticatedAt time.Time `json:"authenticated_at"`
+	Member uuid.UUID `json:"member"`
+	// Organization is the one the session is for, so a client never asks the person to type its slug.
+	Organization    MemberOrganization `json:"organization"`
+	Role            string             `json:"role"`
+	Session         uuid.UUID          `json:"session"`
+	AuthenticatedAt time.Time          `json:"authenticated_at"`
 	// Passkeys is how many passkeys the person holds. With one, its loss locks the person out: a client asks for a second.
 	Passkeys int `json:"passkeys"`
 }
@@ -183,7 +190,14 @@ func (s *Service) memberMe(ctx context.Context, call *api.Call, _ api.None) (Mem
 	if err != nil {
 		return MemberMe{}, answer(err)
 	}
-	return MemberMe{Member: m.Member, Organization: m.Org, Role: info.Role, Session: m.Session, AuthenticatedAt: m.AuthTime.UTC(), Passkeys: len(keys)}, nil
+	if s.orgByID == nil {
+		return MemberMe{}, answer(ErrConfig)
+	}
+	org, err := s.orgByID(ctx, m.Org)
+	if err != nil {
+		return MemberMe{}, answer(err)
+	}
+	return MemberMe{Member: m.Member, Organization: MemberOrganization{ID: m.Org, Slug: org.Slug()}, Role: info.Role, Session: m.Session, AuthenticatedAt: m.AuthTime.UTC(), Passkeys: len(keys)}, nil
 }
 
 func (s *Service) listMemberSessions(ctx context.Context, call *api.Call, _ api.None) (SessionList, error) {
