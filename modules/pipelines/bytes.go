@@ -741,7 +741,7 @@ func (f *Flights) ListArtifacts(ctx context.Context, u *work.Unit, flightID uuid
 		if f.blobs != nil {
 			if _, rerr := f.blobs.Read(ctx, u, r.ObjectID); errors.Is(rerr, blob.ErrNotFound) {
 				a.Expired = true
-			} else if errors.Is(rerr, module.ErrQuarantined) {
+			} else if module.IsQuarantined(rerr) {
 				a.Quarantined = true
 			} else if rerr != nil {
 				return nil, rerr

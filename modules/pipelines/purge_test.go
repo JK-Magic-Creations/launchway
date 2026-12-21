@@ -586,6 +586,12 @@ func TestAPurgeThatGaveUpIsListedAsPurgingAndAPurgeAgainFinishesIt(t *testing.T)
 	}
 }
 
+// runJob runs the job of a removal in a unit of its own.
+func (b *bytesWorld) runJob(t *testing.T, payload []byte) error {
+	t.Helper()
+	return b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error { return b.records.PurgeJob(ctx, u, payload) })
+}
+
 // Two jobs of one removal that run at once (a job that was delivered twice) take turns on the pipeline's row: no error, and every object is
 // let go of once.
 func TestTwoPurgeJobsAtOnceTakeTurns(t *testing.T) {
@@ -604,7 +610,7 @@ func TestTwoPurgeJobsAtOnceTakeTurns(t *testing.T) {
 		errs := make(chan error, 2)
 		for range 2 {
 			go func() {
-				errs <- b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) error { return b.records.PurgeJob(ctx, u, first.payload) })
+				errs <- b.runJob(t, first.payload)
 			}()
 		}
 		for range 2 {

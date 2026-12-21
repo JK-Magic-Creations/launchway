@@ -57,9 +57,10 @@ func (b *Blobs) Read(ctx context.Context, u *work.Unit, id uuid.UUID) (blob.Read
 	return b.units.ReadIn(ctx, u, id)
 }
 
-// ErrQuarantined is what Read answers for an object that was set apart: its content was not what was declared for it, or it could not be
-// made from the parts it was written in. The object is there and cannot be read.
-var ErrQuarantined = blob.ErrQuarantined
+// IsQuarantined says whether err is what Read answers for an object that was set apart: its content was not what was declared for it, or it
+// could not be made from the parts it was written in. The object is there and cannot be read. Any other error of a read is a fault, and is
+// never to be taken for this.
+func IsQuarantined(err error) bool { return errors.Is(err, blob.ErrQuarantined) }
 
 // Release lets go of an object the module held for a record of its own (holder is that record's id), in the unit. An Organization that is
 // suspended (a platform hold) refuses it with an error that is also tenancy.ErrSuspended, so a job that meets it is held, not failed.

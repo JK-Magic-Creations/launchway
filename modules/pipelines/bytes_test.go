@@ -124,7 +124,7 @@ func (s *fakeStore) Read(_ context.Context, _ *work.Unit, id uuid.UUID) (pipelin
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.quarantined[id] {
-		return nil, module.ErrQuarantined
+		return nil, blob.ErrQuarantined
 	}
 	if err := s.faults[id]; err != nil {
 		return nil, err

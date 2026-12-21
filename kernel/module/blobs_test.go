@@ -98,8 +98,11 @@ func TestAReleaseThatMeetsAPlatformHoldIsAlsoTheHoldOfTheOrganization(t *testing
 		if err = blobs.Release(ctx, u, uuid.New(), uuid.New()); !errors.Is(err, blob.ErrNotFound) || errors.Is(err, tenancy.ErrSuspended) {
 			t.Errorf("another fault: %v", err)
 		}
+		if module.IsQuarantined(blob.ErrNotFound) || module.IsQuarantined(errors.New("statement timeout")) {
+			t.Error("a fault is taken for an object set apart")
+		}
 		parts.readErr = blob.ErrQuarantined
-		if _, err = blobs.Read(ctx, u, uuid.New()); !errors.Is(err, module.ErrQuarantined) {
+		if _, err = blobs.Read(ctx, u, uuid.New()); !module.IsQuarantined(err) {
 			t.Errorf("a read of an object set apart: %v", err)
 		}
 		return nil
