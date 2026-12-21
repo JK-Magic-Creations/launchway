@@ -1,6 +1,8 @@
 // The pipeline file as the server reads it (modules/pipelines/definition), drawn as a runway. The file lives in Git and wins: this
-// is only a reading of its text, never a second copy. A key the server would refuse is not judged here; only what the picture
-// needs is read: the name, what starts a run, and each step with the steps it waits for.
+// is only a reading of its text, never a second copy. Only what the picture needs is read: the name, what starts a run, and each step
+// with the steps it waits for and the line it says it is for. A file the page does not fully understand is refused, never guessed at: the
+// picture is the graph the server reads from the file, or none. A server operation that checks a file and answers its steps is coming;
+// this reader is then what draws a file the server cannot be asked about.
 import { flowItems, flowPairs, type Node, shapeOf, unquoted } from "./fileshape.ts";
 import type { Definition } from "./definition.ts";
 
@@ -62,15 +64,45 @@ const refused = (message: string): Read => ({ ok: false, message });
 /** The most steps the picture draws: a file of more says so instead of drawing a runway no one can read. */
 const drawnSteps = 200;
 
+/** The longest pipeline file the server reads (the file_bytes limit of the definition). */
+export const maxFileBytes = 256 * 1024;
+
+/** tooLong says why a file of this many bytes is not read, or nothing when it is short enough. */
+export function tooLong(bytes: number): string | null {
+  return bytes > maxFileBytes
+    ? `the file is ${bytes.toLocaleString("en-US")} bytes long and the longest the server reads is ${maxFileBytes.toLocaleString("en-US")}`
+    : null;
+}
+
+/** fallbackName is the name of a pipeline whose file writes none, as the server names it from the file's path: "default" for the default
+ * file, the file's own name for one in the folder of further pipelines, else the name the pipeline has. */
+export function fallbackName(path: string, pipeline: string): string {
+  return path === ".launchway/pipeline.yaml"
+    ? "default"
+    : (/^\.launchway\/pipelines\/([^/]+)\.yaml$/.exec(path)?.[1] ?? pipeline);
+}
+
+/** A pipeline's name as the server has it: lower-case letters, digits and hyphens. */
+const pipelineName = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
 /** A key of a mapping as the picture reads it: what is written after it, its list, and whether anything is under it. */
 type Field = { readonly inline: string; readonly items: readonly string[]; readonly body: boolean };
 
-type Listed = { readonly name: string; readonly needs: readonly string[]; readonly words: string | null };
+/** A step as the file says it: its name, the steps it waits for, the line it says it is for, and whether it has a condition. */
+export type Listed = {
+  readonly name: string;
+  readonly needs: readonly string[];
+  readonly description: string;
+  readonly conditional: boolean;
+};
+
+/** The graph a file draws: its name, the keys under "on", and its steps in the order it wrote them. */
+export type Graph = { readonly name: string; readonly starts: readonly string[]; readonly steps: readonly Listed[] };
 
 const fieldOf = (n: Node): Field => ({
   inline: n.inline,
   items: n.items,
-  body: n.children.length + n.items.length > 0,
+  body: n.inline !== "" || n.children.length + n.items.length > 0,
 });
 
 /** fieldsOf is the keys of a step, written under its name or in braces on its line. */
@@ -87,35 +119,29 @@ function fieldsOf(node: {
   return node.children.length === 0 ? null : new Map(node.children.map((c) => [c.key, fieldOf(c)] as const));
 }
 
-/** needsOf is the names a step waits for: one, or a list in brackets or with dashes. */
+const isText = (n: string | null): n is string => n !== null;
+
+/** needsOf is the names a step waits for: one, or a list in brackets or with dashes; null when it is none of these. */
 function needsOf(field: Field | undefined): readonly string[] | null {
-  if (field === undefined) {
-    return [];
-  }
-  if (field.inline === "") {
-    return field.items.map(unquoted);
-  }
-  const list = flowItems(field.inline);
-  if (list !== null) {
-    return list;
-  }
-  return field.inline.startsWith("[") || field.inline.startsWith("{") ? null : [unquoted(field.inline)];
+  const said = field?.inline ?? "";
+  const list =
+    field === undefined || /^(?:~|null|Null|NULL)$/.test(said)
+      ? []
+      : said === ""
+        ? field.items.map(unquoted)
+        : /^[[{]/.test(said)
+          ? flowItems(said)
+          : [unquoted(said)];
+  return list?.every(isText) === true ? list : null;
 }
 
-/** wordsOf is what goes under a step's name: the one line the file says it is for, and that it has a condition. */
-function wordsOf(fields: ReadonlyMap<string, Field>): string | null {
-  const said = fields.get("description")?.inline ?? "";
-  const description = /^[|>]/.test(said) ? "" : unquoted(said);
-  const words = [
-    description === "" ? null : description,
-    fields.get("when")?.body === true ? "only on a condition" : null,
-  ]
-    .filter((w): w is string => w !== null)
-    .join(" · ");
-  return words === "" ? null : words;
+/** descriptionOf is the one line a step says it is for; null when the file writes it in a form the page does not read. */
+function descriptionOf(field: Field | undefined): string | null {
+  const said = field?.inline ?? "";
+  return said === "" ? "" : /^[|>]/.test(said) ? null : (unquoted(said)?.trim() ?? null);
 }
 
-/** stepOf reads one step of the file: its needs and its words, or why it cannot be read. */
+/** stepOf reads one step of the file, or says why it cannot. */
 function stepOf(
   name: string,
   node: { readonly inline: string; readonly children: readonly Node[] },
@@ -126,26 +152,26 @@ function stepOf(
     return `the step ${name} is not a mapping of keys the page can read`;
   }
   const needs = needsOf(fields.get("needs"));
-  if (needs === null) {
-    return `the needs of the step ${name} are not a step name or a list of them`;
+  const description = descriptionOf(fields.get("description"));
+  if (needs === null || description === null) {
+    return `the ${needs === null ? "needs" : "description"} of the step ${name} are not written in a form the page reads`;
   }
   const unknown = needs.find((n) => !names.has(n));
-  return unknown === undefined
-    ? { name, needs, words: wordsOf(fields) }
-    : `the step ${name} waits for ${unknown}, which is not a step of the file`;
+  if (unknown !== undefined) {
+    return `the step ${name} waits for ${unknown}, which is not a step of the file`;
+  }
+  return new Set(needs).size === needs.length
+    ? { name, needs, description, conditional: fields.get("when")?.body === true }
+    : `the step ${name} lists a step it waits for twice`;
 }
 
-const startWords: Readonly<Record<string, string>> = { push: "push", pull_request: "pull request" };
-
-/** startsOf is what starts a run, in words: the keys under "on". */
-function startsOf(on: Node | undefined): readonly string[] {
-  const keys =
-    on === undefined
-      ? []
-      : on.children.length > 0
-        ? on.children.map((c) => c.key)
-        : [...(flowPairs(on.inline)?.keys() ?? [])];
-  return keys.map((k) => startWords[k] ?? k);
+/** startsOf is what starts a run: the keys under "on"; null when they are written in a form the page does not read. */
+function startsOf(on: Node | undefined): readonly string[] | null {
+  if (on === undefined || (on.inline === "" && on.items.length === 0)) {
+    return on?.children.map((c) => c.key) ?? [];
+  }
+  const pairs = on.inline === "" ? null : flowPairs(on.inline);
+  return pairs === null ? null : [...pairs.keys()];
 }
 
 /** stepsOf is the steps of the file, each with the text it was written as: under the key "steps", or in braces after it. */
@@ -162,35 +188,63 @@ function stepsOf(
   return node.children;
 }
 
-/** readRunway reads the text of a pipeline file. A file it cannot read says why in one plain sentence. */
-export function readRunway(text: string): Read {
-  const top = shapeOf(text);
+/** readGraph reads the text of a pipeline file into the graph it draws, or says in one plain sentence why it cannot. fallback is the
+ * name of a file that writes none: the one its path gives, as the server names it. */
+export function readGraph(text: string, fallback: string): Graph | string {
+  const long = tooLong(new TextEncoder().encode(text).length);
+  const top = long === null ? shapeOf(text.replace(/^\uFEFF/, "")) : long;
   if (typeof top === "string") {
-    return refused(top);
+    return top;
   }
   const steps = stepsOf(top.find((n) => n.key === "steps"));
-  if (steps === null || steps.length === 0) {
-    return refused("the file has no steps the page can read");
+  const starts = startsOf(top.find((n) => n.key === "on"));
+  if (steps === null || steps.length === 0 || starts === null) {
+    return "the file has no steps, or no starts, that the page can read";
   }
   if (steps.length > drawnSteps) {
-    return refused(`the file has more than ${drawnSteps} steps, more than the picture draws`);
+    return `the file has more than ${drawnSteps} steps, more than the picture draws`;
   }
   const names = new Set(steps.map((s) => s.key));
-  if (names.size !== steps.length) {
-    return refused("a step name is written twice");
-  }
   const listed: Listed[] = [];
   for (const step of steps) {
     const one = stepOf(step.key, step, names);
     if (typeof one === "string") {
-      return refused(one);
+      return one;
     }
     listed.push(one);
   }
-  const title = unquoted(top.find((n) => n.key === "pipeline")?.inline ?? "") || "pipeline";
-  return {
-    ok: true,
-    definition: definitionOf(title, startsOf(top.find((n) => n.key === "on")), layersOf(listed)),
-    steps: listed.length,
-  };
+  const written = top.find((n) => n.key === "pipeline");
+  const name = written === undefined ? fallback : unquoted(written.inline);
+  if (name === null || !pipelineName.test(name)) {
+    return "the name of the pipeline is not one a pipeline can have";
+  }
+  const at = new Map(layersOf(listed).flatMap((row, i) => row.map((s) => [s.name, i] as const)));
+  if (listed.some((s) => s.needs.some((n) => (at.get(n) ?? 0) >= (at.get(s.name) ?? 0)))) {
+    return "steps wait for each other in a ring";
+  }
+  return { name, starts, steps: listed };
+}
+
+const startWords: Readonly<Record<string, string>> = { push: "push", pull_request: "pull request" };
+
+/** The words under a step's name: the line it says it is for, and that it has a condition. */
+const wordsOf = (s: Listed): string | null =>
+  [s.description === "" ? null : s.description, s.conditional ? "only on a condition" : null]
+    .filter((w): w is string => w !== null)
+    .join(" · ") || null;
+
+/** readRunway reads the text of a pipeline file and draws it as a runway. A file it cannot read says why in one plain sentence. */
+export function readRunway(text: string, fallback = "pipeline"): Read {
+  const graph = readGraph(text, fallback);
+  return typeof graph === "string"
+    ? refused(graph)
+    : {
+        ok: true,
+        definition: definitionOf(
+          graph.name,
+          graph.starts.map((k) => startWords[k] ?? k),
+          layersOf(graph.steps).map((row) => row.map((s) => ({ name: s.name, words: wordsOf(s) }))),
+        ),
+        steps: graph.steps.length,
+      };
 }

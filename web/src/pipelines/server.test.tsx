@@ -437,6 +437,31 @@ describe("the page of a pipeline", () => {
     expect(await screen.findByText(/more than 200 steps, more than the picture draws/)).toBeTruthy();
   });
 
+  it("refuses a file longer than the server reads before it reads its text, and names the limit", async () => {
+    await openPipeline("/pipelines/payments", {
+      [`GET ${repoBlob}`]: { status: 200, body: blob(file, { size: 262_145, truncated: true, content: undefined }) },
+    });
+    expect(await screen.findByText(/262,145 bytes long and the longest the server reads is 262,144/)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: /Runway of/ })).toBeNull();
+  });
+
+  it("names a pipeline whose file writes no name as the server does, from the file's path", async () => {
+    const nightly = ".launchway/pipelines/nightly.yaml";
+    await openPipeline("/pipelines/payments", {
+      [`GET ${org}/pipelines/payments`]: { status: 200, body: pipeline({ definition_path: nightly }) },
+      [`GET ${org}/git/repositories/payments/blob?ref=main&path=.launchway%2Fpipelines%2Fnightly.yaml`]: {
+        status: 200,
+        body: blob("steps:\n  a: { image: x, run: y }\n", { path: nightly }),
+      },
+    });
+    expect(await screen.findByRole("region", { name: "Runway of nightly" })).toBeTruthy();
+    cleanup();
+    await openPipeline("/pipelines/payments", {
+      [`GET ${repoBlob}`]: { status: 200, body: blob("steps:\n  a: { image: x, run: y }\n") },
+    });
+    expect(await screen.findByRole("region", { name: "Runway of default" })).toBeTruthy();
+  });
+
   it("says a file the server shows only the start of, or a binary one, is not drawn", async () => {
     await openPipeline("/pipelines/payments", {
       [`GET ${repoBlob}`]: { status: 200, body: blob(file, { truncated: true }) },

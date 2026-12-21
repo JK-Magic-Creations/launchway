@@ -139,20 +139,28 @@ describe("whatever a program prints", () => {
     "\uFFFD]",
   ];
 
+  /** printed is a program's output of random lines with marks between and after them, from a seed. */
+  function printed(seed: number): { readonly lines: readonly string[]; readonly text: string } {
+    const next = source(seed);
+    const pick = <T>(of: readonly T[]): T => of[Math.floor(next() * of.length)] as T;
+    const chance = (p: number, text: string): string => (next() < p ? text : "");
+    const lines = Array.from({ length: 1 + Math.floor(next() * 12) }, () => {
+      // A line starts with a letter, so that a mark in front of it is never the start of something it might be.
+      const body = Array.from({ length: Math.floor(next() * 30) }, () => pick([...alphabet])).join("");
+      return pick([..."abcXYZ"]) + body;
+    });
+    const text = lines
+      .map(
+        (line) =>
+          `${chance(0.5, pick(marks.slice(0, 7)))}${line}${chance(0.5, pick(marks))}\n${chance(0.3, `${pick(marks)}\n`)}`,
+      )
+      .join("");
+    return { lines, text };
+  }
+
   it("shows every printable line it wrote, in order, whatever escapes are interleaved with the lines", () => {
     for (let seed = 1; seed <= 300; seed += 1) {
-      const next = source(seed);
-      const pick = <T>(of: readonly T[]): T => of[Math.floor(next() * of.length)] as T;
-      const lines = Array.from({ length: 1 + Math.floor(next() * 12) }, () => {
-        // A line starts with a letter, so that a mark in front of it is never the start of something it might be.
-        const body = Array.from({ length: Math.floor(next() * 30) }, () => pick([...alphabet])).join("");
-        return pick([..."abcXYZ"]) + body;
-      });
-      let text = "";
-      for (const line of lines) {
-        text += `${next() < 0.5 ? pick(marks.slice(0, 7)) : ""}${line}${next() < 0.5 ? pick(marks) : ""}\n`;
-        text += next() < 0.3 ? `${pick(marks)}\n` : "";
-      }
+      const { lines, text } = printed(seed);
       const out = linesOf(plain(text));
       let at = 0;
       for (const line of lines) {

@@ -34,7 +34,7 @@ import {
   serverPipeline,
 } from "./reads.ts";
 import { Refused } from "./Refused.tsx";
-import { readRunway } from "./runway.ts";
+import { fallbackName, readRunway, tooLong } from "./runway.ts";
 import { flightTook, flightWords, shortCommit, startedBy } from "./words.ts";
 
 /** How many runs are read at a time. */
@@ -146,7 +146,14 @@ function Hosted({
   const blob = read.value;
   const text =
     blob.kind === "file" && !blob.binary && blob.encoding !== "base64" && !blob.truncated ? blob.content : undefined;
-  const runway = text === undefined ? null : readRunway(text);
+  // The size is checked before the text is read: a file longer than the server reads is not read here either.
+  const long = tooLong(blob.size);
+  const runway =
+    long !== null
+      ? ({ ok: false, message: long } as const)
+      : text === undefined
+        ? null
+        : readRunway(text, fallbackName(pipeline.definition_path, pipeline.name));
   return (
     <>
       {runway?.ok === true ? (
