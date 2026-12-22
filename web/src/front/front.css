@@ -8,6 +8,10 @@
   margin-inline: auto;
 }
 
+.front-hero {
+  padding-top: var(--sp-6);
+}
+
 .front h1,
 .front h2 {
   font-family: var(--title);
@@ -21,6 +25,7 @@
 }
 
 .front h2 {
+  padding-bottom: var(--sp-4);
   font-size: clamp(1.6rem, 3vw, 2.25rem);
 }
 
@@ -49,7 +54,7 @@
   padding-top: var(--sp-6);
 }
 
-.runway {
+.front-way {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -60,33 +65,33 @@
 }
 
 /* The strip and the line painted down its middle. */
-.runway::before,
-.runway::after {
+.front-way::before,
+.front-way::after {
   content: "";
   position: absolute;
   top: 0;
   bottom: 0;
 }
 
-.runway::before {
+.front-way::before {
   left: 0;
   width: 44px;
   border-radius: var(--r1);
   background: var(--tar);
 }
 
-.runway::after {
+.front-way::after {
   left: 20px;
   width: 4px;
   background: repeating-linear-gradient(var(--paint) 0 18px, transparent 18px 34px);
 }
 
-.runway li {
+.front-way > li {
   position: relative;
   padding-left: calc(var(--sp-6) * 2);
 }
 
-.runway figure {
+.front-way figure {
   min-width: 0;
   margin: 0;
   padding: var(--sp-4);
@@ -95,25 +100,25 @@
   background: var(--sheet);
 }
 
-.runway figcaption {
+.front-way figcaption {
   color: var(--ink-3);
   font-size: var(--fs-small);
   font-weight: 600;
 }
 
-.runway pre,
-.runway figure ul {
+.front-way pre,
+.front-way figure ul {
   margin: 0;
   padding: var(--sp-2) 0 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.runway figure ul {
+.front-way figure ul {
   list-style: none;
 }
 
-.lamp {
+.front-lamp {
   position: absolute;
   z-index: 1;
   left: 12px;
@@ -126,11 +131,11 @@
   box-shadow: 0 0 0 var(--sp-1) var(--tar);
 }
 
-.runway.unpaved::before {
+.front-way.unpaved::before {
   background: var(--tar-off);
 }
 
-.runway.unpaved .lamp {
+.front-way.unpaved .front-lamp {
   background: var(--wait);
   box-shadow: 0 0 0 var(--sp-1) var(--tar-off);
 }
@@ -154,7 +159,7 @@
 /* A lamp comes on as its part of the runway scrolls into sight, where the browser can tie that to the scroll. */
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
-    .lamp {
+    .front-lamp {
       animation: lamp-on linear both;
       animation-timeline: view();
       animation-range: entry 0% cover 30%;

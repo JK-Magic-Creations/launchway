@@ -138,7 +138,7 @@ function Points({ points }: { readonly points: readonly Point[] }) {
 export function Front() {
   return (
     <div className="front">
-      <section className="front-hero" data-focal="" data-weight="focal">
+      <section className="front-hero" data-focal="">
         <h1 tabIndex={-1}>Your code’s runway to production.</h1>
         <p className="front-lead">
           Launchway keeps your Git repositories and runs your pipelines on your own machines. Every feature is included,
@@ -148,10 +148,10 @@ export function Front() {
       </section>
       <section aria-labelledby="front-how">
         <h2 id="front-how">How it works</h2>
-        <ol className="runway">
+        <ol className="front-way">
           {stops.map((s) => (
             <li key={s.title}>
-              <span className="lamp" aria-hidden="true" />
+              <span className="front-lamp" aria-hidden="true" />
               <Split ratio="1:1">
                 <div>
                   <h3>{s.title}</h3>
@@ -173,10 +173,10 @@ export function Front() {
       <section aria-labelledby="front-next" className="front-next">
         <h2 id="front-next">Coming next</h2>
         <p>None of these work yet. They are what we are building.</p>
-        <ul className="runway unpaved">
+        <ul className="front-way unpaved">
           {coming.map((p) => (
             <li key={p.title}>
-              <span className="lamp" aria-hidden="true" />
+              <span className="front-lamp" aria-hidden="true" />
               <div>
                 <h3>{p.title}</h3>
                 <p>{p.text}</p>
