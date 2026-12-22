@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { memberSession, rememberOrganization } from "../../access/memberSession.ts";
+import { memberSession } from "../../access/memberSession.ts";
 import { fakeServer, problem, type Reply } from "../../api/testing.server.ts";
 import { App } from "../../app/App.tsx";
 import { fakeAuthenticator } from "../../webauthn/testing.passkeys.ts";
@@ -39,7 +39,6 @@ async function open(routes: Readonly<Record<string, Reply | readonly Reply[]>>) 
   fakeAuthenticator();
   const sent = fakeServer({ ...asMember, ...memberStepUp, ...routes });
   await memberSession.read();
-  rememberOrganization("acme");
   render(<App />);
   return sent;
 }
@@ -71,7 +70,6 @@ describe("Stations page", () => {
       url.includes("station-pools") ? new Promise(() => undefined) : real(url, init),
     );
     await memberSession.read();
-    rememberOrganization("acme");
     render(<App />);
     expect(await screen.findByText("Reading the pools…")).toBeTruthy();
   });
@@ -80,7 +78,6 @@ describe("Stations page", () => {
     window.history.replaceState(null, "", "/settings");
     fakeServer({ ...asMember });
     await memberSession.read();
-    rememberOrganization("acme");
     render(<App />);
     expect(await screen.findByRole("link", { name: /Stations/ })).toBeTruthy();
   });
@@ -222,6 +219,24 @@ describe("Stations page", () => {
       life_seconds: 86400,
       labels: ["linux", "x64"],
     });
+  });
+
+  it("asks a person who came through a provider for their passkey, then shows the code", async () => {
+    const path = `POST ${org}/station-pools/${poolId}/join-codes`;
+    const sent = await open({
+      ...withPool([]),
+      "GET /v1/access/member/me": { status: 200, body: { ...memberMe, proved_by: "provider" } },
+      [path]: [
+        problem(401, "step_up_required"),
+        { status: 201, body: { id: poolId, code: secret, uses: 1, expires_at: "2026-01-02T04:04:05Z" } },
+      ],
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Issue a join code" }));
+    const dialog = await screen.findByRole("dialog", { name: "Confirm it is you" });
+    expect(dialog.textContent).toContain("a sign-in through an identity provider is not enough for it");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use your passkey" }));
+    expect(await screen.findByText(secret, {}, { timeout: 5000 })).toBeTruthy();
+    expect(sent.filter((s) => s.route === path)).toHaveLength(2);
   });
 
   it("shows the server's refusal with the app's problem component, and no code", async () => {

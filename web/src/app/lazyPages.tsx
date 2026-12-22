@@ -17,13 +17,45 @@ const OperatorOrganizationLoaded = lazy(() =>
   import("../pages/operator/Organization.tsx").then((m) => ({ default: m.Organization })),
 );
 const InstallationTrailLoaded = lazy(() => import("../pages/operator/Trail.tsx").then((m) => ({ default: m.Trail })));
+const IdentityProvidersLoaded = lazy(() =>
+  import("../pages/organization/IdentityProviders.tsx").then((m) => ({ default: m.IdentityProviders })),
+);
 const StationsLoaded = lazy(() => import("../pages/stations/Stations.tsx").then((m) => ({ default: m.Stations })));
 const RepositoryLoaded = lazy(() =>
   import("../repositories/ServerRepository.tsx").then((m) => ({ default: m.ServerRepository })),
 );
+const PipelineLoaded = lazy(() => import("../pipelines/ServerPages.tsx").then((m) => ({ default: m.ServerPipeline })));
+const RunLoaded = lazy(() => import("../pipelines/ServerPages.tsx").then((m) => ({ default: m.ServerRun })));
+// The sample pages of a pipeline and of a run are loaded the same way, so that nothing they share with the real pages (the runway's drawing,
+// the file reader) is held by the first screen's script through the sample pages' import.
+const SamplePipelineLoaded = /* @__PURE__ */ lazy(() =>
+  import("../pipelines/PipelinePage.tsx").then((m) => ({ default: m.PipelinePage })),
+);
+const SampleRunLoaded = /* @__PURE__ */ lazy(() =>
+  import("../pipelines/RunPage.tsx").then((m) => ({ default: m.RunPage })),
+);
 const OrganizationTrailLoaded = lazy(() =>
   import("../pages/organization/Trail.tsx").then((m) => ({ default: m.Trail })),
 );
+
+const FrontLoaded = lazy(() => import("../front/Front.tsx").then((m) => ({ default: m.Front })));
+const RegisterLoaded = lazy(() => import("../front/Register.tsx").then((m) => ({ default: m.Register })));
+
+export function LazyFront() {
+  return (
+    <Wait>
+      <FrontLoaded />
+    </Wait>
+  );
+}
+
+export function LazyRegister() {
+  return (
+    <Wait>
+      <RegisterLoaded />
+    </Wait>
+  );
+}
 
 export function LazyAbout() {
   return (
@@ -81,6 +113,14 @@ export function LazyOrganizationTrail() {
   );
 }
 
+export function LazyIdentityProviders() {
+  return (
+    <Wait>
+      <IdentityProvidersLoaded />
+    </Wait>
+  );
+}
+
 export function LazyStations() {
   return (
     <Wait>
@@ -93,6 +133,38 @@ export function LazyRepository() {
   return (
     <Wait>
       <RepositoryLoaded />
+    </Wait>
+  );
+}
+
+export function LazyPipeline() {
+  return (
+    <Wait>
+      <PipelineLoaded />
+    </Wait>
+  );
+}
+
+export function LazyRun() {
+  return (
+    <Wait>
+      <RunLoaded />
+    </Wait>
+  );
+}
+
+export function LazySamplePipeline() {
+  return (
+    <Wait>
+      <SamplePipelineLoaded />
+    </Wait>
+  );
+}
+
+export function LazySampleRun() {
+  return (
+    <Wait>
+      <SampleRunLoaded />
     </Wait>
   );
 }

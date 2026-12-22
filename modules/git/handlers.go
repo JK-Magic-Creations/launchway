@@ -23,6 +23,8 @@ type RepositoryBody struct {
 	Archived      bool      `json:"archived"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
+	CloneHTTPS    string    `json:"clone_https,omitempty"`
+	CloneSSH      string    `json:"clone_ssh,omitempty"`
 }
 
 // TrashedBody is a repository of the trash as the API shows it.
@@ -108,6 +110,14 @@ func bodyOf(r Repository) RepositoryBody {
 	}
 }
 
+// liveBody is the body of a repository that can be cloned: bodyOf with the addresses it is cloned from, made of what the server was
+// told of its own addresses. A repository in the trash has none.
+func (h *Hosting) liveBody(organization string, r Repository) RepositoryBody {
+	out := bodyOf(r)
+	out.CloneHTTPS, out.CloneSSH = h.cfg.cloneHTTPS(organization, r.Name), h.cfg.cloneSSH(organization, r.Name)
+	return out
+}
+
 func serverBodyOf(v Server) ServerBody {
 	return ServerBody{ID: v.ID.String(), Name: v.Name, RunBy: string(v.RunBy), State: string(v.State), Default: v.Default, CreatedAt: v.CreatedAt.UTC()}
 }
@@ -169,7 +179,7 @@ func (h *Hosting) listRepositories(ctx context.Context, call *api.OrgCall, _ api
 	rows, next, err := api.Paginate(page, rows, func(r Repository) []string { return []string{r.Name} })
 	out := RepositoryPage{Items: make([]RepositoryBody, 0, len(rows)), NextCursor: next}
 	for _, r := range rows {
-		out.Items = append(out.Items, bodyOf(r))
+		out.Items = append(out.Items, h.liveBody(call.Unit.Slug(), r))
 	}
 	return out, err
 }
@@ -191,7 +201,7 @@ func (h *Hosting) createRepository(ctx context.Context, call *api.OrgCall, in Ne
 	call.SetStatus(201)
 	call.SetETag(etagOf(r))
 	call.SetLocation("/v1/organizations/" + call.Unit.Slug() + "/git/repositories/" + r.Name)
-	return bodyOf(r), nil
+	return h.liveBody(call.Unit.Slug(), r), nil
 }
 
 // current finds the repository of the route and checks If-Match against its version.
@@ -221,7 +231,7 @@ func (h *Hosting) getRepository(ctx context.Context, call *api.OrgCall, _ api.No
 		return RepositoryBody{}, problem(err)
 	}
 	call.SetETag(etagOf(r))
-	return bodyOf(r), nil
+	return h.liveBody(call.Unit.Slug(), r), nil
 }
 
 func (h *Hosting) updateRepository(ctx context.Context, call *api.OrgCall, in ChangeBody) (RepositoryBody, error) {
@@ -235,7 +245,7 @@ func (h *Hosting) updateRepository(ctx context.Context, call *api.OrgCall, in Ch
 		return RepositoryBody{}, problem(err)
 	}
 	call.SetETag(etagOf(r))
-	return bodyOf(r), nil
+	return h.liveBody(call.Unit.Slug(), r), nil
 }
 
 func (h *Hosting) setVisibility(ctx context.Context, call *api.OrgCall, in VisibilityBody) (RepositoryBody, error) {
@@ -253,7 +263,7 @@ func (h *Hosting) setVisibility(ctx context.Context, call *api.OrgCall, in Visib
 		return RepositoryBody{}, problem(err)
 	}
 	call.SetETag(etagOf(r))
-	return bodyOf(r), nil
+	return h.liveBody(call.Unit.Slug(), r), nil
 }
 
 func (h *Hosting) deleteRepository(ctx context.Context, call *api.OrgCall, _ api.None) (TrashedBody, error) {
@@ -292,7 +302,7 @@ func (h *Hosting) restoreRepository(ctx context.Context, call *api.OrgCall, in R
 		return RepositoryBody{}, problem(err)
 	}
 	call.SetETag(etagOf(r))
-	return bodyOf(r), nil
+	return h.liveBody(call.Unit.Slug(), r), nil
 }
 
 func (h *Hosting) purgeRepository(ctx context.Context, call *api.OrgCall, in PurgeBody) (api.None, error) {
@@ -300,11 +310,19 @@ func (h *Hosting) purgeRepository(ctx context.Context, call *api.OrgCall, in Pur
 	if err != nil {
 		return api.None{}, err
 	}
+	// A repository whose purge was begun is purged on: the step that a lost job did not take is taken now, whatever version the caller read.
+	if found, rerr := h.Repurge(ctx, call.Unit, id, in.Confirm); found || rerr != nil {
+		if rerr != nil {
+			return api.None{}, problem(rerr)
+		}
+		call.SetStatus(204)
+		return api.None{}, nil
+	}
 	r, err := h.currentTrashed(ctx, call, id)
 	if err != nil {
 		return api.None{}, err
 	}
-	if err = h.Purge(ctx, call.Unit, id, r.Version, in.Confirm); err != nil {
+	if _, err = h.Purge(ctx, call.Unit, id, r.Version, in.Confirm); err != nil {
 		return api.None{}, problem(err)
 	}
 	call.SetStatus(204)
@@ -330,7 +348,7 @@ func (h *Hosting) releaseOldName(ctx context.Context, call *api.OrgCall, in Rele
 		return RepositoryBody{}, problem(err)
 	}
 	call.SetETag(etagOf(r))
-	return bodyOf(r), nil
+	return h.liveBody(call.Unit.Slug(), r), nil
 }
 
 // byID reads a page of a list in the order of ids: the cursor holds the last id seen, read is the module's read of a page after

@@ -1,0 +1,593 @@
+import { useCallback, useMemo, useState } from "react";
+import { useOrganizationSlug } from "../access/memberSession.ts";
+import { ApiError } from "../api/http.ts";
+import { useParam, useQuery } from "../app/router.ts";
+import { useKeyset } from "../app/useKeyset.ts";
+import { useRead } from "../app/useRead.ts";
+import { Button } from "../kit/Button.tsx";
+import { Card } from "../kit/Card.tsx";
+import { EmptyState } from "../kit/EmptyState.tsx";
+import { Facts } from "../kit/Facts.tsx";
+import { Link } from "../kit/Link.tsx";
+import { Loading } from "../kit/Loading.tsx";
+import { Page, Split, Stack } from "../kit/layout.tsx";
+import { ShowMore } from "../kit/ShowMore.tsx";
+import { Time } from "../kit/Time.tsx";
+import { hasHidden, sizeWords } from "../repositories/code.ts";
+import { HiddenNote, Name } from "../repositories/Name.tsx";
+import { pipelineAddress, pipelinesAddress } from "./addresses.ts";
+import type { StepRef } from "./definition.ts";
+import type { StepResult } from "./model.ts";
+import { Picture } from "./Picture.tsx";
+import { type Next, stepsEvery, usePoller } from "./poll.ts";
+import { Refused } from "./Refused.tsx";
+import {
+  artifactAddress,
+  type Flight,
+  type FlightStep,
+  idPattern,
+  latestAttempts,
+  namePattern,
+  numberPattern,
+  type PipelineSource,
+  serverPipeline,
+} from "./reads.ts";
+import { definitionOf, layersOf } from "./runway.ts";
+import { ServerLog } from "./ServerLog.tsx";
+import {
+  flightEnded,
+  flightTook,
+  flightWords,
+  shortCommit,
+  startedBy,
+  stepBegun,
+  stepEnded,
+  stepWords,
+  took,
+} from "./words.ts";
+
+/** hintedRun reads the run a link names by its id, or nothing when there is no such run (the link is only a shortcut: a stale or wrong
+ * id falls back to the number). */
+async function hintedRun(source: PipelineSource, id: string | null, signal: AbortSignal): Promise<Flight | null> {
+  if (id === null) {
+    return null;
+  }
+  try {
+    return await source.flight(id, signal);
+  } catch (err) {
+    if (err instanceof ApiError && err.kind === "not_found") {
+      return null;
+    }
+    throw err;
+  }
+}
+
+const resultState: Readonly<Record<FlightStep["status"], StepResult["state"]>> = {
+  pending: "waiting",
+  queued: "waiting",
+  claimed: "running",
+  running: "running",
+  succeeded: "ok",
+  failed: "failed",
+  skipped: "skipped",
+  canceled: "skipped",
+};
+
+function noteOf(s: FlightStep): string {
+  if (s.status === "skipped") {
+    return s.skip_kind === "upstream" ? "Skipped: a step before it did not pass" : "Skipped: its condition was not met";
+  }
+  if (s.status === "pending" || s.status === "queued") {
+    return stepWords[s.status];
+  }
+  if (s.status === "canceled") {
+    return "Canceled";
+  }
+  return [
+    s.status === "failed" && s.exit_code !== undefined ? `exit code ${s.exit_code}` : null,
+    s.started_at === undefined ? null : s.finished_at === undefined ? "running" : took(s.started_at, s.finished_at),
+  ]
+    .filter((w): w is string => w !== null)
+    .join(" · ");
+}
+
+/** The step to show a log of when none is chosen: the first that failed, else one that runs, else the last. */
+function defaultStep(rows: readonly (readonly FlightStep[])[]): string | null {
+  const all = rows.flat();
+  return (
+    (all.find((s) => s.status === "failed") ?? all.find((s) => s.status === "running") ?? all[all.length - 1])?.step ??
+    null
+  );
+}
+
+/** The codes of a problem that is the repository's, not the file's: a Station could not read it at all. */
+const unread: readonly string[] = ["credential_refused", "unreachable", "git_failed"];
+
+function About({ flight, steps }: { readonly flight: Flight; readonly steps: number }) {
+  return (
+    <Card title="This run">
+      <Facts
+        items={[
+          { name: "State", value: flightWords[flight.status] },
+          { name: "Started by", value: <Name>{startedBy(flight).replace("Started by ", "")}</Name> },
+          {
+            name: "Ref",
+            value: (
+              <code>
+                <Name>{flight.ref}</Name>
+              </code>
+            ),
+          },
+          {
+            name: "Commit",
+            value:
+              flight.commit === undefined ? (
+                "Not read yet"
+              ) : (
+                <code title={flight.commit}>
+                  <Name>{shortCommit(flight.commit)}</Name>
+                </code>
+              ),
+          },
+          { name: "Made", value: <Time at={flight.created_at} relative={true} /> },
+          ...(flight.finished_at === undefined ? [] : [{ name: "Took", value: flightTook(flight) ?? "Not known" }]),
+          { name: "Steps", value: String(steps) },
+        ]}
+      />
+      {flight.wait === undefined ? null : (
+        <p>
+          <Name>{flight.wait}</Name>
+        </p>
+      )}
+      {flight.cancel_requested ? (
+        <p>
+          A cancel was asked for
+          {flight.cancel_reason === undefined ? (
+            "."
+          ) : (
+            <>
+              : <Name>{flight.cancel_reason}</Name>
+            </>
+          )}
+        </p>
+      ) : null}
+      {flight.cause === undefined ? null : (
+        <p>
+          It ended because:{" "}
+          <code>
+            <Name>{flight.cause}</Name>
+          </code>
+        </p>
+      )}
+      {flight.problems === undefined || flight.problems.length === 0 ? null : (
+        <ul
+          aria-label={
+            flight.problems.every((p) => unread.includes(p.code))
+              ? "Why the repository could not be read"
+              : "Problems with this run"
+          }
+        >
+          {flight.problems.map((p) => (
+            <li key={`${p.code}:${p.line ?? 0}:${p.column ?? 0}:${p.path ?? ""}:${p.message}`}>
+              <Name>
+                {p.severity === "error" ? "Error" : "Warning"}
+                {p.line === undefined ? "" : ` at line ${p.line}`}: {p.message}
+              </Name>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function Artifacts(props: {
+  readonly source: PipelineSource;
+  readonly slug: string;
+  readonly flight: string;
+  readonly ended: boolean;
+}) {
+  const [round, setRound] = useState(0);
+  return <Kept key={round} {...props} onAgain={() => setRound(round + 1)} />;
+}
+
+function Kept({
+  source,
+  slug,
+  flight,
+  ended,
+  onAgain,
+}: {
+  readonly source: PipelineSource;
+  readonly slug: string;
+  readonly flight: string;
+  readonly ended: boolean;
+  readonly onAgain: () => void;
+}) {
+  const list = useKeyset(
+    useCallback(
+      (cursor: string | undefined, signal: AbortSignal) => source.artifacts(flight, cursor, signal),
+      [source, flight],
+    ),
+  );
+  return (
+    <Card title="Artifacts">
+      {list.state === "loading" ? <Loading what="the artifacts" /> : null}
+      {list.state === "failed" ? (
+        <Refused
+          error={list.error}
+          what="The list of artifacts"
+          permission="pipelines.read"
+          action={<Button onClick={onAgain}>Try again</Button>}
+        />
+      ) : null}
+      {list.state === "done" ? (
+        <>
+          {list.items.length === 0 ? (
+            <EmptyState title={ended ? "No artifacts" : "No artifacts yet"}>
+              {ended
+                ? "No step of this run kept files."
+                : "No step has kept files so far. The list is read again when the run ends."}
+            </EmptyState>
+          ) : (
+            <ul className="list" aria-label="Artifacts of this run">
+              {list.items.map((a) => (
+                <li key={a.id}>
+                  <div className="list-row">
+                    <span className="list-main">
+                      <span className="list-title">
+                        <Name>{a.name}</Name>
+                      </span>
+                      <span className="list-detail">
+                        <Name>{a.step}</Name> · {a.files} {a.files === 1 ? "file" : "files"} · {sizeWords(a.bytes)}
+                      </span>
+                    </span>
+                    <span className="list-end">
+                      {a.expired ? (
+                        "Expired"
+                      ) : a.quarantined ? (
+                        "Set apart"
+                      ) : (
+                        // A plain link to the contract's download address: the browser sends its own session, and the server
+                        // answers a file to save, never to show.
+                        <a href={artifactAddress(slug, flight, a.id)}>
+                          Download<span className="visually-hidden"> {a.name}</span>
+                        </a>
+                      )}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          <ShowMore
+            shown={list.items.length}
+            more={list.more}
+            reading={list.reading}
+            failed={list.failed}
+            onMore={list.readMore}
+          />
+        </>
+      ) : null}
+    </Card>
+  );
+}
+
+type Held = { readonly flight: Flight; readonly steps: readonly FlightStep[]; readonly more: boolean };
+
+type Row = FlightStep & { readonly name: string };
+
+/** useRun holds a run and its steps, and reads them again every few seconds while the run is open. */
+function useRun(source: PipelineSource, first: Held) {
+  const [held, setHeld] = useState(first);
+  const [trouble, setTrouble] = useState<ApiError | null>(null);
+  const id = held.flight.id;
+  const round = useCallback(
+    async (signal: AbortSignal): Promise<Next> => {
+      const [f, s] = await Promise.all([source.flight(id, signal), source.steps(id, signal)]);
+      setHeld({ flight: f, steps: s.items, more: s.more });
+      return flightEnded(f.status) ? "stop" : stepsEvery;
+    },
+    [source, id],
+  );
+  usePoller(round, !flightEnded(held.flight.status), stepsEvery, setTrouble);
+  return { held, trouble };
+}
+
+/** The steps as rows of the runway: each on the row after the last step it waits for, with how each stands. */
+function useRows(steps: readonly FlightStep[], pipeline: string) {
+  return useMemo(() => {
+    const latest = latestAttempts(steps);
+    const rows: readonly (readonly Row[])[] = layersOf(latest.map((s) => ({ ...s, name: s.step })));
+    const results: readonly StepResult[] = rows.flatMap((row, block) =>
+      row.map((s) => ({
+        name: s.step,
+        state: resultState[s.status],
+        note: noteOf(s),
+        locked: false,
+        block,
+        together: row.length > 1,
+      })),
+    );
+    const definition = definitionOf(
+      pipeline,
+      [],
+      rows.map((r) => r.map((s) => ({ name: s.step }))),
+    );
+    return { latest, rows, results, definition };
+  }, [steps, pipeline]);
+}
+
+/** refOf is where a step stands in the picture. */
+function refOf(rows: readonly (readonly Row[])[], name: string): StepRef | null {
+  for (const [block, row] of rows.entries()) {
+    const sub = row.findIndex((s) => s.step === name);
+    if (sub !== -1) {
+      return row.length > 1 ? { block, sub } : { block };
+    }
+  }
+  return null;
+}
+
+function LogCard({
+  source,
+  flight,
+  step,
+}: {
+  readonly source: PipelineSource;
+  readonly flight: string;
+  readonly step: FlightStep;
+}) {
+  const note = noteOf(step);
+  return (
+    <Card
+      title={
+        <>
+          Log of <Name>{step.step}</Name>
+          {step.attempt > 1 ? `, try ${step.attempt}` : ""}
+        </>
+      }
+    >
+      <p className="muted">
+        {stepWords[step.status]}
+        {note === "" || stepWords[step.status] === note ? "" : ` · ${note}`}
+      </p>
+      <ServerLog
+        key={`${flight}/${step.step}/${step.attempt}/${stepBegun(step.status)}`}
+        source={source}
+        flight={flight}
+        step={step}
+        ended={stepEnded(step.status)}
+        begun={stepBegun(step.status)}
+      />
+    </Card>
+  );
+}
+
+function Notes({ held, trouble }: { readonly held: Held; readonly trouble: ApiError | null }) {
+  return (
+    <>
+      {held.more ? (
+        <p className="muted" role="note">
+          This run has more step attempts than the page reads; the first {held.steps.length} are shown.
+        </p>
+      ) : null}
+      {trouble === null ? null : (
+        <p role="status" className="muted">
+          The latest state of the run could not be read{trouble.detail === null ? "" : ` (${trouble.detail})`}. Trying
+          again.
+        </p>
+      )}
+    </>
+  );
+}
+
+function Body({
+  source,
+  slug,
+  pipeline,
+  run,
+}: {
+  readonly source: PipelineSource;
+  readonly slug: string;
+  readonly pipeline: string;
+  readonly run: ReturnType<typeof useRun>;
+}) {
+  const { held, trouble } = run;
+  const [chosen, setChosen] = useState<string | null>(null);
+  const { flight } = held;
+  const { latest, rows, results, definition } = useRows(held.steps, pipeline);
+  const first = defaultStep(rows);
+  const name = chosen ?? first;
+  const step = latest.find((s) => s.step === name);
+  // Once the log shown is of a step that has begun, the page stays on it: only the person changes which log is read.
+  if (chosen === null && step !== undefined && stepBegun(step.status)) {
+    setChosen(step.step);
+  }
+  return (
+    <Split ratio="2:1">
+      <Stack>
+        {latest.length === 0 ? (
+          <Card title="The steps" focal={true}>
+            <p>
+              {flight.status === "queued"
+                ? "This run has no steps yet: a Station reads the pipeline file at the ref first, and then the steps appear here."
+                : "This run has no steps."}
+            </p>
+          </Card>
+        ) : (
+          <Picture
+            definition={definition}
+            results={results}
+            selected={name === null ? null : refOf(rows, name)}
+            onSelect={(ref) => setChosen(rows[ref.block]?.[ref.sub ?? 0]?.step ?? null)}
+            start={
+              <>
+                Run {flight.number} at <Name>{flight.ref}</Name>
+              </>
+            }
+            focal={true}
+          />
+        )}
+        {hasHidden(...latest.map((s) => s.step)) ? <HiddenNote what="name" /> : null}
+        <Notes held={held} trouble={trouble} />
+        {step === undefined ? null : <LogCard source={source} flight={flight.id} step={step} />}
+      </Stack>
+      <Stack>
+        <About flight={flight} steps={latest.length} />
+        <Artifacts
+          key={String(flightEnded(flight.status))}
+          source={source}
+          slug={slug}
+          flight={flight.id}
+          ended={flightEnded(flight.status)}
+        />
+      </Stack>
+    </Split>
+  );
+}
+
+function Loaded({
+  slug,
+  name,
+  number,
+  hint,
+  source,
+  onRetry,
+}: {
+  readonly slug: string;
+  readonly name: string;
+  readonly number: number;
+  readonly hint: string | null;
+  readonly source: PipelineSource;
+  readonly onRetry: () => void;
+}) {
+  const load = useCallback(
+    async (signal: AbortSignal): Promise<Held> => {
+      const [pipeline, hinted] = await Promise.all([source.pipeline(signal), hintedRun(source, hint, signal)]);
+      // A link's id is only a shortcut: it must be a run of this pipeline with this number, or the run is read by its number.
+      const flight =
+        hinted !== null && hinted.pipeline_id === pipeline.id && hinted.number === number
+          ? hinted
+          : await source.numbered(number, signal);
+      const steps = await source.steps(flight.id, signal);
+      return { flight, steps: steps.items, more: steps.more };
+    },
+    [source, number, hint],
+  );
+  const read = useRead(load);
+  if (read.state === "done") {
+    return <Followed key={read.value.flight.id} source={source} slug={slug} name={name} first={read.value} />;
+  }
+  const title = read.state === "failed" && read.error.kind === "not_found" ? "Run not found" : `Run ${number}`;
+  return (
+    <Page crumbs={crumbsOf(name)} here={title} title={title}>
+      {read.state === "loading" ? <Loading what="the run" /> : null}
+      {read.state === "failed" ? (
+        <Refused
+          error={read.error}
+          what="This run"
+          permission="pipelines.read"
+          action={
+            <>
+              <Button onClick={onRetry}>Try again</Button> <Link to={pipelineAddress(name)}>Back to the pipeline</Link>
+            </>
+          }
+        />
+      ) : null}
+    </Page>
+  );
+}
+
+function crumbsOf(pipeline: string) {
+  return [
+    { label: "Pipelines", to: pipelinesAddress },
+    { label: pipeline, to: pipelineAddress(pipeline) },
+  ];
+}
+
+/** Followed is a run that was read, followed while it is open: the line under its title says how it stands now, as the rest of the
+ * page does. */
+function Followed({
+  source,
+  slug,
+  name,
+  first,
+}: {
+  readonly source: PipelineSource;
+  readonly slug: string;
+  readonly name: string;
+  readonly first: Held;
+}) {
+  const run = useRun(source, first);
+  const { flight } = run.held;
+  return (
+    <Page
+      crumbs={crumbsOf(name)}
+      here={`Run ${flight.number}`}
+      title={`Run ${flight.number}`}
+      lead={`${flightWords[flight.status]}. ${startedBy(flight)}.`}
+    >
+      <Body source={source} slug={slug} pipeline={name} run={run} />
+    </Page>
+  );
+}
+
+function Reading({
+  slug,
+  name,
+  number,
+  hint,
+}: {
+  readonly slug: string;
+  readonly name: string;
+  readonly number: number;
+  readonly hint: string | null;
+}) {
+  const [round, setRound] = useState(0);
+  const source = useMemo(() => serverPipeline(slug, name), [slug, name]);
+  return (
+    <Loaded
+      key={round}
+      slug={slug}
+      name={name}
+      number={number}
+      hint={hint}
+      source={source}
+      onRetry={() => setRound(round + 1)}
+    />
+  );
+}
+
+/** ServerRun is one run (a Flight) on real data: its state in words, who started it, the ref and commit, its steps in order with each
+ * one's state and how long it took, the log of the step chosen, and the artifacts it kept. */
+export function ServerRun() {
+  const name = useParam("pipeline");
+  const number = useParam("number");
+  const given = useQuery().get("flight");
+  const slug = useOrganizationSlug();
+  // The frame draws this page only for a signed-in person, whose session names the Organization.
+  if (slug === null) {
+    return null;
+  }
+  if (!namePattern.test(name) || !numberPattern.test(number)) {
+    return (
+      <Page crumbs={[{ label: "Pipelines", to: pipelinesAddress }]} here="Run not found" title="Run not found">
+        <EmptyState title="No run has this address">
+          A run is named by its pipeline and its number, which counts from one.{" "}
+          <Link to={pipelinesAddress}>Back to all pipelines</Link>.
+        </EmptyState>
+      </Page>
+    );
+  }
+  const hint = given !== null && idPattern.test(given) ? given : null;
+  return (
+    <Reading
+      key={`${slug}/${name}/${number}/${hint ?? ""}`}
+      slug={slug}
+      name={name}
+      number={Number(number)}
+      hint={hint}
+    />
+  );
+}

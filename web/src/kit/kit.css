@@ -61,6 +61,8 @@ a {
 
 .field {
   display: grid;
+  /* As wide as its place, never as wide as the longest choice of a list. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-1);
   max-width: 28rem;
   margin: var(--sp-4) 0;
@@ -365,6 +367,8 @@ tbody tr:last-child td {
 
 .row-meta {
   margin: 0;
+  /* It may name an address longer than a narrow screen. */
+  overflow-wrap: anywhere;
   color: var(--ink-2);
   font-size: var(--fs-small);
 }
@@ -695,6 +699,8 @@ a.button {
 }
 
 .card-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--ink-2);
   font-size: var(--fs-small);
   font-weight: 700;

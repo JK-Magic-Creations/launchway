@@ -20,6 +20,18 @@ What this release runs
 {{- if $v.station.enabled }}
   Station                   {{ $v.station.replicas | default 1 }} pod(s): statefulset/{{ .Release.Name }}-station
 {{- end }}
+{{- if $v.backup.enabled }}
+  Backup                    nightly ({{ $v.backup.schedule }}, UTC): cronjob/{{ $name }}-backup, kept on the volume {{ include "launchway.backupClaim" . }}
+{{- if $v.backup.drill.enabled }}
+  Restore drill             weekly ({{ $v.backup.drill.schedule }}, UTC): cronjob/{{ $name }}-backup-drill; a failed job is a backup that cannot be restored
+{{- end }}
+{{- if ne $v.blobs.type "pvc" }}
+  The blob store is a bucket: the backup does not copy it. Replicate and version the bucket; a restore needs both.
+{{- end }}
+{{- if $v.git.enabled }}
+  Git repositories          the Git pod writes their bundles every {{ $v.backup.gitBundles.every }} to the volume {{ include "launchway.bundleClaim" . }}
+{{- end }}
+{{- end }}
 {{- if $v.migrate.enabled }}
   Migrations                ran before this release started, as the owner login, in a Job that nothing else shares that login with
 {{- end }}
@@ -28,7 +40,8 @@ First steps
   1. The four logins and their rights are made once by the database's administrator, before the first install, with the scripts the
      server prints. They do not need the database:
          docker run --rm {{ $v.images.server }} database-script -owner-login {{ $v.database.logins.owner }} -app-login {{ $v.database.logins.app }} -read-login {{ $v.database.logins.read }} -erase-login {{ $v.database.logins.erase }}
-     Run what it prints on the database as its administrator. Then make the Secrets this release names (database addresses, cursor
+     Run what it prints on the database as its administrator.{{- if $v.backup.enabled }} The backup job's login is a fifth one: add `-backup-login NAME` and the script
+     grants it the rights of a reader of every row (the administrator makes the login first, with a password, and puts it in the service file of secrets.backupDatabase).{{- end }} Then make the Secrets this release names (database addresses, cursor
      key, keyring): the chart makes none and takes none as a value.
   2. Wait for the pods:
          kubectl -n {{ $ns }} rollout status deployment/{{ $name }}-server

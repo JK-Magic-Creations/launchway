@@ -16,7 +16,7 @@ import (
 // The commands besides serving:
 //
 //	server migrate -owner-database-url-file file -owner-login name -app-login name -read-login name -erase-login name [-removing -older-builds-stopped]
-//	server database-script -owner-login name -app-login name -read-login name -erase-login name
+//	server database-script -owner-login name -app-login name -read-login name -erase-login name [-backup-login name]
 //
 // migrate applies the migrations as the owner login, the only command that holds it: the kernel's, then each module's of this
 // build (sourcesOf), each in the one schema named after its module and recorded in the ledger under that name. Without -removing it is the run before a
@@ -31,11 +31,12 @@ import (
 //
 // database-script prints the scripts the database's administrator runs once, after making the four logins and before the first
 // migration: access.sql (who may connect, and the limits of each login) and database.sql (the schema rights and the guard that
-// refuses DDL from every login but the owner).
+// refuses DDL from every login but the owner). With -backup-login it prints backup.sql too: the rights of the backup job's login, a
+// fifth login the administrator makes, which reads every row of every table and writes nothing.
 
 // errMigrateUsage: the command line of migrate or database-script is not one the server reads, or leaves out a login.
 var errMigrateUsage = errors.New("usage: server migrate -owner-database-url-file file -owner-login name -app-login name -read-login name " +
-	"-erase-login name [-removing -older-builds-stopped] | server database-script -owner-login name -app-login name -read-login name -erase-login name")
+	"-erase-login name [-removing -older-builds-stopped] | server database-script -owner-login name -app-login name -read-login name -erase-login name [-backup-login name]")
 
 // commandArgs are what the command line of migrate or database-script says.
 type commandArgs struct {
@@ -55,6 +56,9 @@ func parseCommand(name string, args []string) (commandArgs, error) {
 	fs.StringVar(&c.logins.App, "app-login", "", "the application login, which the server connects as")
 	fs.StringVar(&c.logins.Read, "read-login", "", "the read-only login")
 	fs.StringVar(&c.logins.Erase, "erase-login", "", "the erase login, which removes the ledger of a deleted Organization")
+	if name == "database-script" {
+		fs.StringVar(&c.logins.Backup, "backup-login", "", "the login of the backup job (optional): prints the script that makes it a reader of every row")
+	}
 	if name == "migrate" {
 		fs.StringVar(&c.urlFile, "owner-database-url-file", "", "a file that holds the database address as the owner login")
 		fs.BoolVar(&c.removing, "removing", false, "apply the removing migrations too: the run after a rollout")
@@ -114,7 +118,11 @@ func writeApplied(out io.Writer, res data.Applied) error {
 
 func databaseScript(out, errOut io.Writer, l dbsetup.Logins) int {
 	var b strings.Builder
-	for _, name := range []string{dbsetup.Access, dbsetup.Database} {
+	scripts := []string{dbsetup.Access, dbsetup.Database}
+	if l.Backup != "" {
+		scripts = append(scripts, dbsetup.Backup)
+	}
+	for _, name := range scripts {
 		text, err := dbsetup.Render(name, l, dbsetup.Vars{})
 		if err != nil {
 			return fail(errOut, "server: database-script", err)

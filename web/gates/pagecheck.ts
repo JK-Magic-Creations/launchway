@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { type Browser, chromium, type Page } from "playwright-core";
-import { briefs } from "../src/pages/briefs.ts";
+import { type Brief, briefs, frontBrief, trashBrief } from "../src/pages/briefs.ts";
 import { type Baseline, compare, type Snapshot, snapshotOf } from "./layout.ts";
 
 const axeSource = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
@@ -43,8 +43,11 @@ export type Target = {
   readonly baseline?: string;
   /** The page is drawn by the build that ships, so what it requests is what a person's browser requests: the request budget applies. */
   readonly counted?: boolean;
-  /** The slug the page is told when it asks which Organization this is (a browser loaded again knows none). */
-  readonly learn?: string;
+  /** The address the app is loaded at, before the page is reached from inside it as a person reaches it: the requests counted are
+   * then the page's own, not those of loading the app and asking who is signed in. A page with none is opened directly. */
+  readonly from?: string;
+  /** The brief, when the page's path has another face than the one its brief in the list describes. */
+  readonly brief?: Brief;
 };
 
 /** The pages that the build that ships has, drawn against a server that answers the contract's own examples (an Organization "acme"): the
@@ -56,6 +59,7 @@ export const shippedTargets: readonly Target[] = [
   "/learn",
   "/settings",
   "/account/ssh-keys",
+  "/account/tokens",
   "/deploy-keys",
   "/stations",
 ]
@@ -64,7 +68,7 @@ export const shippedTargets: readonly Target[] = [
     address: p,
     baseline: `shipped ${p}`,
     counted: true,
-    learn: "acme",
+    from: p === "/" ? "/settings" : "/",
     expected: ["/v1/access/me"],
   }))
   .concat([
@@ -75,7 +79,43 @@ export const shippedTargets: readonly Target[] = [
       address: "/repositories/payments",
       baseline: "shipped /repositories/:repository",
       counted: true,
-      learn: "acme",
+      from: "/",
+      expected: ["/v1/access/me"],
+    },
+    // The other screens of a repository on real data, and the trash: each has a baseline of its own.
+    ...[
+      [
+        "/repositories/:repository",
+        "/repositories/payments?tab=commits&commit=0123456789abcdef0123456789abcdef01234567",
+        "commit",
+      ],
+      ["/repositories/:repository", "/repositories/payments?tab=compare", "compare"],
+      ["/repositories/:repository", "/repositories/payments?tab=settings", "settings"],
+      ["/repositories", "/repositories?view=trash", "trash"],
+    ].map(([path, address, screen]) => ({
+      path: path as string,
+      address: address as string,
+      baseline: `shipped ${path} ${screen}`,
+      ...(screen === "trash" ? { brief: trashBrief } : {}),
+      counted: true,
+      from: "/",
+      expected: ["/v1/access/me"],
+    })),
+    // A pipeline's page and a run's page on real data: the pipeline "payments" and its run 7, as the contract's own examples give them.
+    {
+      path: "/pipelines/:pipeline",
+      address: "/pipelines/payments",
+      baseline: "shipped /pipelines/:pipeline",
+      counted: true,
+      from: "/",
+      expected: ["/v1/access/me"],
+    },
+    {
+      path: "/pipelines/:pipeline/runs/:number",
+      address: "/pipelines/payments/runs/7",
+      baseline: "shipped /pipelines/:pipeline/runs/:number",
+      counted: true,
+      from: "/",
       expected: ["/v1/access/me"],
     },
   ]);
@@ -99,12 +139,13 @@ export function targets(organization: string): readonly Target[] {
     same("/settings"),
     same("/account"),
     same("/account/ssh-keys"),
+    same("/account/tokens"),
     same("/deploy-keys"),
+    same("/identity-providers"),
     same("/stations"),
     same("/installation"),
     same("/api-explorer"),
     { path: "/api-explorer/:operation", address: "/api-explorer/getReadiness" },
-    same("/organization"),
     { path: "/o/:slug/members", address: "/o/acme/members" },
     { path: "/o/:slug/trail", address: "/o/acme/trail" },
     same("/operator/organizations"),
@@ -117,12 +158,33 @@ export function targets(organization: string): readonly Target[] {
 
 /** The pages that are drawn signed out: the forms that let a person in. They have no data and their focal is their form. */
 export const signedOutTargets: readonly Target[] = [
+  "/register",
   "/sign-in",
   "/setup",
   "/organization/sign-in",
   "/join",
   "/recover",
-].map((p) => ({ path: p, address: p, expected: ["/v1/access/me", "/v1/access/member/me"], counted: true }));
+]
+  .map((p) => ({ path: p, address: p, expected: ["/v1/access/me", "/v1/access/member/me"], counted: true }))
+  .concat([
+    // Opened by hand, with nothing a provider sent: the page says so, and what to do.
+    {
+      path: "/sign-in/return/:organization/:connection",
+      address: "/sign-in/return/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1",
+      expected: ["/v1/access/me", "/v1/access/member/me"],
+      counted: true,
+    },
+  ]);
+
+/** The front page: what a visitor gets at "/", which has its own brief and its own baseline beside Home's. */
+export const frontTarget: Target = {
+  path: "/",
+  address: "/",
+  baseline: "front",
+  brief: frontBrief,
+  counted: true,
+  expected: ["/v1/access/me", "/v1/access/member/me"],
+};
 
 /** coverage says which routed pages (the keys of the briefs) are not walked, and which walked pages have no brief: the two lists must be the
  * same, so that a page added to the application cannot be left out of the browser checks. */
@@ -171,7 +233,7 @@ export async function open(
   address: string,
   view: { readonly width: number; readonly height: number; readonly scheme: "light" | "dark" },
   expected: readonly string[] = [],
-  learn?: string,
+  from?: string,
 ): Promise<{ page: Page; close: () => Promise<void>; findings: string[]; requests: () => number }> {
   const context = await browser.newContext({
     viewport: { width: view.width, height: view.height },
@@ -231,26 +293,17 @@ export async function open(
       findings.push(`console error: ${m.text()} (${m.location().url})`);
     }
   });
-  await page.goto(origin + (learn === undefined ? address : "/"));
-  await settle(page);
-  if (learn !== undefined) {
-    // A browser that is loaded again is asked which Organization it is, once; the pages that follow are reached from there.
-    await page.getByLabel("Which Organization is this?").fill(learn);
-    await quiet();
+  await page.goto(origin + (from ?? address));
+  // The page is drawn once its cards have read; a page that never shows a focal element is reported by the check that follows.
+  await shown();
+  if (from !== undefined) {
+    // The page before is shown and has finished its own reads before the count starts, so this page is charged for itself only.
     files = 0;
     reads = 0;
-    await page.getByRole("button", { name: "Show Home" }).click();
-    if (address !== "/") {
-      // Home is shown and has finished its own reads before the count starts again, so the page that follows is charged for itself only.
-      await shown();
-      files = 0;
-      reads = 0;
-      await page.evaluate((to) => {
-        window.history.pushState(null, "", to);
-        window.dispatchEvent(new Event("launchway:navigate"));
-      }, address);
-    }
-    // The page is drawn once its cards have read; a page that never shows a focal element is reported by the check that follows.
+    await page.evaluate((to) => {
+      window.history.pushState(null, "", to);
+      window.dispatchEvent(new Event("launchway:navigate"));
+    }, address);
     await shown();
   }
   return { page, close: () => context.close(), findings, requests: () => files + reads };
@@ -388,7 +441,7 @@ export function overBudget(where: string, path: string, count: number, budget: R
 
 /** composition checks the first screen of a page at the sizes of a laptop and a desktop. */
 export async function composition(browser: Browser, origin: string, t: Target): Promise<string[]> {
-  const brief = briefs[t.path];
+  const brief = t.brief ?? briefs[t.path];
   if (brief === undefined) {
     return [`${t.path}: the page has no brief`];
   }
@@ -397,7 +450,7 @@ export async function composition(browser: Browser, origin: string, t: Target): 
     [1440, 900],
     [1366, 768],
   ] as const) {
-    const o = await open(browser, origin, t.address, { width, height, scheme: "light" }, t.expected, t.learn);
+    const o = await open(browser, origin, t.address, { width, height, scheme: "light" }, t.expected, t.from);
     const where = `${t.path} at ${width}x${height}`;
     const first = await seen(o.page, brief.focal, brief.primaryAction);
     out.push(
@@ -511,7 +564,7 @@ export async function accessibility(browser: Browser, origin: string, t: Target)
         t.address,
         { width, height: width === 390 ? 844 : 900, scheme },
         t.expected,
-        t.learn,
+        t.from,
       );
       const where = `${t.path} (${scheme}, ${width})`;
       out.push(...(await axe(o.page, where)), ...o.findings.map((f) => `${where}: ${f}`));
@@ -541,7 +594,7 @@ export async function layouts(browser: Browser, origin: string, t: Target, shots
         t.address,
         { width, height: width === 390 ? 844 : 900, scheme },
         t.expected,
-        t.learn,
+        t.from,
       );
       found[`${scheme}-${width}`] = await snapshotOf(o.page);
       if (shots !== undefined) {

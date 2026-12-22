@@ -25,7 +25,7 @@ In scope: the content security policy, the other security headers, the caching r
 | WEB-S1 | The policy's `default-src` is `'none'`, and every source of every directive is `'self'` or `'none'`: no other origin, no `unsafe-inline`, no `unsafe-eval`. | gate `web-build` | its policy fixtures |
 | WEB-S2 | `index.html` has no inline script, inline style or event attribute, and no source map ships. | gate `web-build` | fixture `build/inline-script` |
 | WEB-S3 | Served with the policy, no page reports a violation, a request to another origin or a failed request. | gate `web-e2e` | fixtures `e2e/inline-script`, `e2e/other-origin` |
-| WEB-S4 | The application loads no font, script or style from a third party; fonts are the system's. | gate `web-build` (only `'self'` sources), `web-e2e` (no other origin) | as above |
+| WEB-S4 | The application loads no font, script or style from a third party. The one font it ships is its own file, with the SHA-256 and under the size limit in `web/gates/font.json`. | gate `web-build` (only `'self'` sources; one named font file with those bytes), `web-e2e` (no other origin) | as above, and the font fixtures of `web-build`: another name, a changed file, a second font, a font over the limit |
 | WEB-S5 | Every request to the server goes to the page's origin, sends cookies only there, never follows a redirect and is never cached. | `web/src/api/http.ts` | `web/src/api/http.test.ts` |
 | WEB-S6 | The page holds no secret of the session: the session and the ceremony are cookies the server marks `HttpOnly`, and the page never writes a token, a host code or a passkey's answer to the address, the browser's storage, the console or an error. | `web/src/access/`, `web/src/kit/SecretField.tsx` (the code is never in the markup), `web/src/pages/Setup.tsx`; lint rule against the console | `web/src/kit/kit.test.tsx`, `web/src/pages/signin.test.tsx`, gate `web-e2e` |
 | WEB-S7 | Every change sent with the session carries `X-Launchway-CSRF: 1`, as the contract declares. The browser adds `Origin` and `Sec-Fetch-Site`, which the server also checks. | `csrf` in `web/src/access/operatorCall.ts` | `web/src/access/access.test.ts`; the test server refuses, with the server's 401, a change without it, from another origin, or that the browser marks as not same-origin |
@@ -45,7 +45,7 @@ The server that serves the application must send these headers with every file o
 
 | Header | Value |
 |---|---|
-| `Content-Security-Policy` | `default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'none'; img-src 'self'; font-src 'none'; connect-src 'self'; manifest-src 'none'; worker-src 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'` |
+| `Content-Security-Policy` | `default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'none'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'none'; worker-src 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'` |
 | `X-Content-Type-Options` | `nosniff` |
 | `Referrer-Policy` | `no-referrer` |
 | `X-Frame-Options` | `DENY` |
@@ -80,10 +80,10 @@ Rejected: `'unsafe-inline'` for styles, or hashes of inline styles.
 Why: every style is a class in a style sheet of the same origin.
 Cost: a part that would set a style from a value has to use a class instead.
 
-**System fonts.**
-Rejected: fonts from a font service, or bundled font files.
-Why: no third-party origin, and nothing to download first.
-Cost: the type looks slightly different on each system.
+**One font file of our own, for titles only.**
+Rejected: a font service, a font file for every text, or no font file at all.
+Why: titles carry the look of the product, and must look the same on every system. The file is a cut of Cantarell Extra Bold under 9 KB, kept in this repository with its license, its origin and the command that made it (`web/src/kit/fonts/README.md`). Nothing comes from a third party. All other text is the system's face, so a page can be read before the font arrives, and a stand-in of the same width keeps a title from moving when it does.
+Cost: one more request on the first visit, and `font-src` is `'self'` in place of `'none'`. The policy still refuses a font from another origin or from a `data:` address, and `web-build` refuses any font file but this one.
 
 ## Verification
 

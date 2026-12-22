@@ -17,13 +17,15 @@ import (
 // tokenCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb.
 func tokenCalls() call.Table[tokendb.Queries] {
 	return call.Table[tokendb.Queries]{
-		Names: []string{"CountActiveServiceAccounts", "CountLiveHolderAuths", "CountLiveHolderAuthsOfRole", "DisableServiceAccount", "EndHolderAuths", "GetHolderAuth", "GetServiceAccount", "GetAuth", "GetAuthUse", "InsertServiceAccount", "InsertServiceAccountOnce", "InsertAuth", "ListHolderAuths", "ListServiceAccounts", "LockServiceAccount", "RevokeAuth", "SetAuthUseAddress", "UpsertAuthUse"},
+		Names: []string{"CountActiveServiceAccounts", "CountLiveHolderAuths", "CountLiveHolderAuthsOfRole", "DisableServiceAccount", "EndConnectionAuths", "EndHolderAuths", "EndMakerConnectionAuths", "GetHolderAuth", "GetServiceAccount", "GetAuth", "GetAuthUse", "InsertServiceAccount", "InsertServiceAccountOnce", "InsertAuth", "ListHolderAuths", "ListServiceAccounts", "LockServiceAccount", "RevokeAuth", "SetAuthUseAddress", "UpsertAuthUse"},
 		Calls: []call.Call[tokendb.Queries]{
 			{Name: "CountActiveServiceAccounts", Run: runCountActiveServiceAccounts},
 			{Name: "CountLiveHolderAuths", Run: runCountLiveHolderAuths},
 			{Name: "CountLiveHolderAuthsOfRole", Run: runCountLiveHolderAuthsOfRole},
 			{Name: "DisableServiceAccount", Run: runDisableServiceAccount},
+			{Name: "EndConnectionAuths", Run: runEndConnectionAuths},
 			{Name: "EndHolderAuths", Run: runEndHolderTokens},
+			{Name: "EndMakerConnectionAuths", Run: runEndMakerConnectionAuths},
 			{Name: "GetAuth", Run: runGetToken},
 			{Name: "GetAuthUse", Run: runGetAuthUse},
 			{Name: "GetHolderAuth", Run: runGetHolderAuth},
@@ -88,6 +90,29 @@ func runUpsertAuthUse(ctx context.Context, qr *tokendb.Queries, v call.Values, t
 	call.Tune(tune, "UpsertAuthUse", &p)
 	out := givenIDs(p.OrgID, p.ID)
 	out.Err = qr.UpsertAuthUse(ctx, p)
+	return out
+}
+
+func runEndConnectionAuths(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	p := tokendb.EndConnectionAuthsParams{OrgID: v.OrgID(), ConnectionID: v.ID()}
+	call.Tune(tune, "EndConnectionAuths", &p)
+	out := givenIDs(p.OrgID, p.ConnectionID)
+	_, out.Err = qr.EndConnectionAuths(ctx, p)
+	return out
+}
+
+func runEndMakerConnectionAuths(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	p := tokendb.EndMakerConnectionAuthsParams{OrgID: v.OrgID(), ConnectionID: v.ID(), CreatedBy: v.ID()}
+	call.Tune(tune, "EndMakerConnectionAuths", &p)
+	out := givenIDs(p.OrgID, p.ConnectionID)
+	call.ID(&out.Given, p.CreatedBy)
+	rows, err := qr.EndMakerConnectionAuths(ctx, p)
+	out.Err = err
+	call.Each(&out.Returned, rows, func(dst *[]string, r tokendb.EndMakerConnectionAuthsRow) {
+		call.ID(dst, r.ID)
+		call.Text(dst, r.HolderKind)
+		call.ID(dst, r.HolderID)
+	})
 	return out
 }
 

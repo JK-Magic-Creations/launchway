@@ -9,7 +9,7 @@ question: "What does a pipeline file contain, key by key, and what does the plan
 
 **Question.** What does a pipeline file contain, key by key, and what does the planner refuse?
 
-The first slice of the parser is built in `modules/pipelines/definition`: the file locations, the closed key lists of the top level, `on`, `checkout`, `defaults`, a step, `when`, a secret reference and an artifact, the limits, the problem codes, the normalized model and the generated JSON Schema. [The file reference](../../reference/pipeline-file.md) lists each supported key. A key of this page that the reference does not list as supported is recognized and refused with the code `not_yet_supported`. The rest of the page is the specification that the planner and the later slices are written against, and a key in a code span there is the planned spelling of a key of the file format.
+The first slice of the parser is built in `modules/pipelines/definition`: the file locations, the closed key lists of the top level, `on`, `checkout`, `defaults`, a step, `when`, a secret reference and an artifact, steps written as a list with `parallel` blocks, the limits, the problem codes, the normalized model and the generated JSON Schema. [The file reference](../../reference/pipeline-file.md) lists each supported key. A key of this page that the reference does not list as supported is recognized and refused with the code `not_yet_supported`. The rest of the page is the specification that the planner and the later slices are written against, and a key in a code span there is the planned spelling of a key of the file format.
 
 **Up:** [Pipelines](index.md)  
 **Down:** [Pipeline execution](execution.md) · [Delivery](delivery.md) · [Shared library](../library/index.md) · [Expressions](../expressions.md)
@@ -95,21 +95,25 @@ flowchart LR
 | `lane` | The lane of the pipeline. | none |
 | `supersede` | Whether a newer Flight of the same ref cancels older ones. | on for pull requests |
 | `workspace` | Paths left out when the workspace travels between steps. | none |
-| `steps` | The steps. Required, at least one. | |
+| `steps` | The steps: a list that runs top to bottom, or a mapping of name to step. Required, at least one. | |
 | `uses`, `with` | The whole file is one use of a pipeline template (see [templates as contracts](../library/index.md#templates-as-contracts)). | |
 | `change`, `add` | Adapt the used template: `change` by template step name (`skip`, a mapping of that step's own keys, or `replace` with a whole step), `add` an ordinary step before or after a template step. | |
 
 What a template or a pipeline takes is called `inputs`: `{input: x}` in a value and `LAUNCHWAY_INPUT_X` in a script. A template is adapted with `change` and `add`. The words `uses`, `with`, `on`, `needs`, `lane` and `supersede` keep their names and meaning, and no alias spellings exist.
 
-The parser reads `pipeline`, `on`, `checkout`, `defaults` and `steps`. It refuses every other key of the table with the code `not_yet_supported` and the sentence that says what is missing, so a file that uses one fails when it is read and never runs with the key ignored. A key the format does not have (`runner`, `params`, `skip`, `extend`, `replace`, `stages`, `fetch`) is refused as `unknown_key`, and the problem suggests the key to write. A file that writes no `pipeline` takes its file name if it is in `.launchway/pipelines/`, and the default file is named `default`.
+The parser reads `pipeline`, `on`, `checkout`, `defaults` and `steps`. It refuses every other key of the table with the code `not_yet_supported` and the sentence that says what is missing, so a file that uses one fails when it is read and never runs with the key ignored. Some refused keys are written ahead: `supersede`, `workspace`, `station` and `services` at the top, `retry` and `cache` under `defaults`; `retry`, `on_failure`, `cache`, `reports`, `resources`, `services` and `station` on a step; and the step kinds `approval`, `image`, `deploy`, `verify` and `rollback`. Their values are also checked, so a mistake is reported with the refusal, and the [file reference](../../reference/pipeline-file.md#checked-ahead-and-refused) gives their shape. A key the format does not have (`runner`, `params`, `skip`, `extend`, `replace`, `stages`, `fetch`) is refused as `unknown_key`, and the problem suggests the key to write. A file that writes no `pipeline` takes its file name if it is in `.launchway/pipelines/`, and the default file is named `default`.
 
 A `push` that lists no `branches` and no `tags` (`push: {}`) starts the pipeline for every branch and for no tag. A list of branches or of tags narrows it: a `push` with only `tags` starts for those tags and for no branch. The normalized model says so with `all_branches`.
 
 ### Steps
 
-A plain step is an image plus commands. Every other key is optional. `steps` is a mapping of step name to step, in the order written: the name is how `needs` refers to a step, and it is the first segment of the key path in every problem (`steps.build.image`). A name is lower-case letters, digits, hyphens and underscores, at most 63 characters; `gate` is reserved for the step the server adds.
+A plain step is an image plus commands. Every other key is optional. `steps` is a list or a mapping.
 
-The parser reads `image`, `run`, `description`, `needs`, `when` (with `if` only), `timeout`, `env`, `secrets` and `artifacts` (with `name` and `paths`). A step takes no other key yet.
+A **list** runs top to bottom: each step waits for the step above it. `- parallel:` with a list of at least two steps starts them together, and the step after the block waits for all of them. A step in a list carries its name in `name`. `needs` means wait only for these steps, and may name any step above; a step below or in the same block is refused. A **mapping** of step name to step keeps the steps in the order written, and steps without `needs` start together. Both forms give the same normalized definition, one graph. A step that failed or was skipped leaves the steps that wait for it skipped, in either form.
+
+The name is how `needs` refers to a step, and it is the first segment of the key path in every problem (`steps.build.image`). A name is lower-case letters, digits, hyphens and underscores, at most 63 characters; `gate` is reserved for the step the server adds.
+
+The parser reads `image`, `run`, `description`, `needs`, `when` (with `if` only), `timeout`, `env`, `secrets`, `artifacts` (with `name` and `paths`) and `kind: step`. A step takes no other key yet: the rest of the table below is the design.
 
 An image reference names its registry and carries a tag or a digest: `registry.example/team/tool:1.2` or `registry.example/team/tool@sha256:...`. A short name such as `alpine:3.22` is refused, because it silently means a public registry, and a name with neither tag nor digest is refused, because it silently means the tag `latest`. A tag is pinned to a digest when the step starts (STN-7); a digest is already pinned. Whether the registry is one the Organization connected is checked by the planner, which has the connections; the model carries the registry host for it.
 
@@ -265,6 +269,7 @@ Each is a visible setting; each has a default. A built limit is a field of `Limi
 | File size | 256 KiB | `FileBytes` | Built |
 | YAML depth, nodes | 32, 20,000 | `YAMLDepth`, `YAMLNodes` | Built |
 | Steps written in a file | 500 | `Steps` | Built |
+| Needs the order of a list makes for steps that write none | 10,000 | `ImplicitNeeds` | Built |
 | Longest chain of `needs` | 100 | `NeedsDepth` | Built |
 | Description of a step | 200 characters | `DescriptionRunes` | Built |
 | Variables of a step, defaults included; their bytes | 100; 64 KiB | `EnvVars`, `EnvBytes` | Built |

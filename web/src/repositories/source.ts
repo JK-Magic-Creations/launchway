@@ -33,5 +33,20 @@ export type CodeSource = {
     cursor: string | undefined,
     signal: AbortSignal,
   ) => Promise<Paged<Schemas["GitCommitEntry"]>>;
-  readonly commit: (id: string, signal: AbortSignal) => Promise<Schemas["GitCommit"]>;
+  /** Who last changed each line of a file, from one line on; an answer holds at most as many lines as the server allows. */
+  readonly blame: (
+    ref: string | undefined,
+    path: string,
+    from: number,
+    signal: AbortSignal,
+  ) => Promise<Schemas["GitBlame"]>;
+  /** One commit; with path, the patch of that file against its first parent too. */
+  readonly commit: (id: string, signal: AbortSignal, path?: string) => Promise<Schemas["GitCommit"]>;
+  /** Where the browser downloads a file as the repository holds it. */
+  readonly rawAddress: (ref: string, path: string) => string;
+  /** What the head has that the base lacks; with path, the patch of that file too. */
+  readonly compare: (
+    query: { readonly base: string; readonly head: string; readonly path?: string },
+    signal: AbortSignal,
+  ) => Promise<Schemas["GitCompare"]>;
 };

@@ -1,24 +1,29 @@
-import { useCallback, useState } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import { useOrganizationSlug } from "../access/memberSession.ts";
 import { memberCall } from "../access/operatorCall.ts";
 import type { Schemas } from "../api/contract.gen.ts";
+import { useQueryString } from "../app/router.ts";
 import { useKeyset } from "../app/useKeyset.ts";
 import { useRead } from "../app/useRead.ts";
 import { Button } from "../kit/Button.tsx";
-import { ShowMore } from "../kit/ShowMore.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
 import { ErrorState } from "../kit/ErrorState.tsx";
 import { FilterTabs } from "../kit/FilterTabs.tsx";
 import { Link } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
-import { Page, Row, Toolbar } from "../kit/layout.tsx";
+import { Focal, Page, Row, Toolbar } from "../kit/layout.tsx";
 import { Pill } from "../kit/Pill.tsx";
 import { SearchField } from "../kit/SearchField.tsx";
+import { ShowMore } from "../kit/ShowMore.tsx";
 import { Time } from "../kit/Time.tsx";
 import { SampleBadge } from "../projects/parts.tsx";
-import { repositoryAddress } from "./addresses.ts";
+import { repositoriesAddress, repositoryAddress } from "./addresses.ts";
 import type { Repository } from "./model.ts";
 import { repositoriesSource } from "./source.ts";
+
+// The form of a new repository is loaded when it is asked for.
+const NewRepository = lazy(() => import("./NewRepository.tsx").then((m) => ({ default: m.NewRepository })));
+const Trash = lazy(() => import("./Manage.tsx").then((m) => ({ default: m.Trash })));
 
 type Listed = Schemas["GitRepository"];
 type Tab = "all" | "private" | "archived";
@@ -57,7 +62,15 @@ function RepoRow({ repo, extra }: { readonly repo: Listed; readonly extra: Repos
   );
 }
 
-function List({ slug, onRetry }: { readonly slug: string; readonly onRetry: () => void }) {
+function List({
+  slug,
+  onRetry,
+  onNew,
+}: {
+  readonly slug: string;
+  readonly onRetry: () => void;
+  readonly onNew: () => void;
+}) {
   const load = useCallback(
     async (cursor: string | undefined, signal: AbortSignal) => {
       const { data } = await memberCall(
@@ -110,12 +123,15 @@ function List({ slug, onRetry }: { readonly slug: string; readonly onRetry: () =
           <SearchField label="Filter by name" value={query} onChange={setQuery} />
         </div>
       </Toolbar>
-      {shown.length === 0 ? (
-        <EmptyState title={items.length === 0 ? "No repositories yet" : "No repository matches"}>
-          {items.length === 0
-            ? "Make a repository, or push one here, and it is listed."
-            : "Clear the filter, or choose another tab."}
-        </EmptyState>
+      {items.length === 0 ? (
+        <Focal>
+          <EmptyState title="No repositories yet">Make a repository, then push your code to it.</EmptyState>
+          <div className="actions">
+            <Button onClick={onNew}>Make the first repository</Button>
+          </div>
+        </Focal>
+      ) : shown.length === 0 ? (
+        <EmptyState title="No repository matches">Clear the filter, or choose another tab.</EmptyState>
       ) : (
         <ul className="repo-list" aria-label="Repositories" data-kit="focal" data-weight="focal" data-focal="">
           {shown.map((r) => (
@@ -138,20 +154,39 @@ function List({ slug, onRetry }: { readonly slug: string; readonly onRetry: () =
  * also names its project and the result of its latest pipeline. Each row opens the repository's page. */
 export function RepositoriesList() {
   const slug = useOrganizationSlug();
+  const view = new URLSearchParams(useQueryString()).get("view");
   const [round, setRound] = useState(0);
+  const [making, setMaking] = useState(false);
+  if (slug === null) {
+    return null;
+  }
+  if (view === "trash") {
+    return (
+      <Suspense fallback={<Loading what="the trash" />}>
+        <Trash />
+      </Suspense>
+    );
+  }
   return (
     <Page
       title="Repositories"
       lead="Every repository of the Organization, with who may read it and when it last changed."
       {...(repositoriesSource() === null ? {} : { badge: <SampleBadge /> })}
+      actions={
+        <>
+          <Link to={`${repositoriesAddress}?view=trash`}>Trash</Link>
+          <Button kind="primary" onClick={() => setMaking(true)}>
+            New repository
+          </Button>
+        </>
+      }
     >
-      {slug === null ? (
-        <EmptyState title="Name your Organization first">
-          <Link to="/organization">Open your Organization</Link> to read its repositories.
-        </EmptyState>
-      ) : (
-        <List key={round} slug={slug} onRetry={() => setRound(round + 1)} />
-      )}
+      <List key={round} slug={slug} onRetry={() => setRound(round + 1)} onNew={() => setMaking(true)} />
+      {making ? (
+        <Suspense fallback={<Loading what="the form" />}>
+          <NewRepository slug={slug} onClose={() => setMaking(false)} />
+        </Suspense>
+      ) : null}
     </Page>
   );
 }

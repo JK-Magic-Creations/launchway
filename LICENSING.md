@@ -47,3 +47,5 @@ to it under the [contributor license agreement](CLA.md). Contributors keep their
 ## Fonts and other assets
 
 The documentation site bundles its fonts (through its theme) and loads nothing from another site.
+
+The web application ships one font file: a cut of Cantarell Extra Bold, copyright 2009 to 2019 The Cantarell Authors, under the SIL Open Font License 1.1. The license text is in [`web/src/kit/fonts/OFL.txt`](web/src/kit/fonts/OFL.txt) and in the server's image; where the font came from and how it was cut are in the README beside it.

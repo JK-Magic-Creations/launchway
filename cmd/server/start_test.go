@@ -74,7 +74,7 @@ func TestTheCheckNamesTheMigrationsAheadOfTheBuildAndPasses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"probe/0001_", "probe/0002_add_note", "sources recorded in the ledger of migrations that this build does not have, their schemas presumably left behind (kept, not removed): probe", "devices: build 0001, database 0001", "git: build 0004, database 0004", "ping: build 0002, database 0002", "ok database", "ok erase-database", "ok schema", "ok key-service", "ok blob-stores", "ledger: months ahead end ", "ok listen", "operators: none yet: run server setup-code", "ledger notices: 0 waiting, oldest 0s, 0 parked, warn false"} {
+	for _, want := range []string{"probe/0001_", "probe/0002_add_note", "sources recorded in the ledger of migrations that this build does not have, their schemas presumably left behind (kept, not removed): probe", "devices: build 0001, database 0001", "git: build 0005, database 0005", "ping: build 0002, database 0002", "ok database", "ok erase-database", "ok schema", "ok key-service", "ok blob-stores", "ledger: months ahead end ", "ok listen", "operators: none yet: run server setup-code", "ledger notices: 0 waiting, oldest 0s, 0 parked, warn false"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the check does not say %q:\n%s", want, out)
 		}
@@ -283,6 +283,29 @@ func TestTheDatabaseScriptNamesEachLogin(t *testing.T) {
 		if !strings.Contains(out.String(), login) {
 			t.Errorf("the script does not name %s", login)
 		}
+	}
+}
+
+// The backup login is an option of the script: without it the script is the two it always was, with it the third names the login.
+func TestTheDatabaseScriptPrintsTheBackupLoginsRightsOnlyWhenAsked(t *testing.T) {
+	base := []string{"database-script", "-owner-login", "lw_owner", "-app-login", "lw_app", "-read-login", "lw_read", "-erase-login", "lw_erase"}
+	var without, with bytes.Buffer
+	if code := run(t.Context(), t.Context(), base, &without, io.Discard, wiring{}); code != 0 {
+		t.Fatalf("database-script: %d", code)
+	}
+	if code := run(t.Context(), t.Context(), append(slices.Clone(base), "-backup-login", "lw_backup"), &with, io.Discard, wiring{}); code != 0 {
+		t.Fatalf("database-script with the backup login: %d", code)
+	}
+	if strings.Contains(without.String(), "backup.sql") || strings.Contains(without.String(), "lw_backup") {
+		t.Error("the script holds the backup login's rights though none was asked for")
+	}
+	for _, want := range []string{"-- backup.sql", "lw_backup"} {
+		if !strings.Contains(with.String(), want) {
+			t.Errorf("the script does not hold %q", want)
+		}
+	}
+	if code := run(t.Context(), t.Context(), append(slices.Clone(base), "-backup-login", "lw_app"), io.Discard, io.Discard, wiring{}); code == 0 {
+		t.Error("a backup login that is the application login was accepted")
 	}
 }
 

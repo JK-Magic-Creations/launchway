@@ -97,6 +97,7 @@ func aNamedOrganizationWithItsOwner(t *testing.T, r *running, operator map[strin
 // gitTokenWorld is a running server with the Git listener, two Organizations and a token of each role in the first.
 type gitTokenWorld struct {
 	addr, root, binary string
+	dbURL              string // the database the server uses
 	svc                *access.Service
 	client             *httpclient.Client
 	base               string // the address of the API
@@ -106,6 +107,7 @@ type gitTokenWorld struct {
 	stranger           access.Minted // an Owner's token of the other Organization
 	r                  *running
 	session            *ownerSession // the Owner of acme in a browser, for what a token may not do
+	logs               *lockedBuffer // the server's log
 }
 
 // mint makes a token of the role for the Owner of the Organization, as the Owner would.
@@ -136,11 +138,13 @@ func newGitTokenWorldWith(t *testing.T, public string, extra ...string) *gitToke
 	t.Helper()
 	w := &gitTokenWorld{root: privateRoot(t), binary: testlib.NeedTool(t, "git")}
 	s := newSetup(t)
+	w.dbURL = s.url
 	w.addr = freeAddress(t)
 	s.args = append(s.args, "-git-listen", w.addr, "-git-root", w.root, "-git-binary", w.binary, "-git-public-url", public)
 	s.args = append(s.args, extra...)
 	var mu sync.Mutex
 	logs := &lockedBuffer{}
+	w.logs = logs
 	ctx, stop := context.WithCancel(t.Context())
 	t.Cleanup(func() {
 		if t.Failed() {

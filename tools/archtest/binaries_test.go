@@ -18,7 +18,9 @@ const maxTrackedBytes = 1 << 20
 
 // allowedLarge names the tracked files that may be larger than maxTrackedBytes or begin like a program, each with its reason.
 // A built program, an object, an archive or a module of bytecode is never source: it hides what it does and cannot be reviewed.
-var allowedLarge = map[string]string{}
+var allowedLarge = map[string]string{
+	"api/openapi.yaml": "the whole contract as text: the server writes it from the fragments of the modules, and a test holds it to them",
+}
 
 // binaryMagics are the bytes, and where they are, of the formats that are built output or packed data, not source.
 var binaryMagics = []struct {

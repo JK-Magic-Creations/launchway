@@ -3,7 +3,7 @@
 // deliberately left behind a click. A page without a brief fails the test in structure.test.tsx, and the browser gate measures
 // where each page's focal element sits (pagecheck.ts).
 
-type Brief = {
+export type Brief = {
   readonly audience: string;
   readonly questions: readonly [string, string, string];
   /** The one element the eye lands on first. */
@@ -40,6 +40,26 @@ function entrance(
 
 const leading = "[data-focal]";
 
+/** The brief of the front page, which a visitor gets at "/" in place of Home. */
+export const frontBrief: Brief = brief(
+  "A visitor who has not signed in.",
+  ["What is this?", "What can it do today, and what is coming?", "How do I get in?"],
+  leading,
+  null,
+  ["how it works", "what is coming"],
+);
+
+/** The brief of the trash, a view of the list of repositories that has no one thing to make. */
+export const trashBrief: Brief = longer(
+  brief(
+    "Someone who moved a repository away, or removes it for good.",
+    ["What is in the trash?", "Can I get it back?", "What goes for good?"],
+    leading,
+    null,
+    ["a repository's code and history"],
+  ),
+);
+
 /** longer marks a brief whose focal element is as long as its data. */
 function longer(b: Brief): Brief {
   return { ...b, tall: true };
@@ -59,7 +79,7 @@ export const briefs: Readonly<Record<string, Brief>> = {
       "Anyone who works in the Organization's code.",
       ["Which repositories are there?", "Which changed lately?", "How is each one's pipeline doing?"],
       leading,
-      null,
+      primary,
       ["a repository's files, branches and pull requests"],
     ),
   ),
@@ -82,19 +102,19 @@ export const briefs: Readonly<Record<string, Brief>> = {
   "/pipelines/:pipeline": longer(
     brief(
       "The person who writes or reviews a pipeline.",
-      ["What does this pipeline do?", "What are its steps and in what order?", "What changed since the saved file?"],
+      ["What does this pipeline do?", "What are its steps and in what order?", "How did its recent runs go?"],
       leading,
       primary,
-      ["the file text", "a step's other options", "the change and its flags"],
+      ["the file text", "older runs", "how to change the pipeline"],
     ),
   ),
   "/pipelines/:pipeline/runs/:number": longer(
     brief(
       "Someone reading a run.",
-      ["Did it pass, and if not why?", "Which step stopped it?", "What did it test and cover?"],
+      ["Did it pass, and if not why?", "Which step stopped it?", "What did that step print?"],
       leading,
-      primary,
-      ["the whole log", "every test", "what the run was given"],
+      null,
+      ["earlier lines of a log", "the log of every other step", "the files of an artifact"],
     ),
   ),
   "/projects": longer(
@@ -159,6 +179,15 @@ export const briefs: Readonly<Record<string, Brief>> = {
       ["removing a key"],
     ),
   ),
+  "/account/tokens": longer(
+    brief(
+      "A member who pushes over HTTPS or runs a program against the API.",
+      ["How do I make one?", "Which do I have?", "When was each used, and when does it stop?"],
+      leading,
+      null,
+      ["revoking a token"],
+    ),
+  ),
   "/deploy-keys": longer(
     brief(
       "An Owner who connects programs to repositories.",
@@ -166,6 +195,15 @@ export const briefs: Readonly<Record<string, Brief>> = {
       leading,
       null,
       ["removing a key"],
+    ),
+  ),
+  "/identity-providers": longer(
+    brief(
+      "An Owner who lets members sign in with their company account.",
+      ["Which providers are connected, and on?", "How do I connect one?", "What happens when someone leaves?"],
+      leading,
+      null,
+      ["replacing credentials", "removing a provider"],
     ),
   ),
   "/stations": longer(
@@ -204,6 +242,11 @@ export const briefs: Readonly<Record<string, Brief>> = {
       ["the schemas"],
     ),
   ),
+  "/register": entrance(
+    "A visitor who wants an Organization.",
+    ["Can I register now?", "What do I do with an invitation?", "How do I sign in if I have a passkey?"],
+    [],
+  ),
   "/sign-in": entrance(
     "The operator.",
     ["How do I sign in?", "What if I lost my passkey?", "Is this the right server?"],
@@ -218,6 +261,11 @@ export const briefs: Readonly<Record<string, Brief>> = {
     "A member of an Organization.",
     ["Which Organization?", "How do I sign in?", "How do I join one?"],
     ["recovery"],
+  ),
+  "/sign-in/return/:organization/:connection": entrance(
+    "A member who came back from an identity provider.",
+    ["Did it work?", "What went wrong?", "How do I start again?"],
+    ["nothing"],
   ),
   "/join": entrance(
     "Someone invited to an Organization.",
@@ -267,13 +315,6 @@ export const briefs: Readonly<Record<string, Brief>> = {
     leading,
     null,
     ["recovery"],
-  ),
-  "/organization": brief(
-    "A member whose page does not know the Organization's slug.",
-    ["Which Organization is this?", "How do I open it?", "Where do I go next?"],
-    leading,
-    null,
-    ["nothing"],
   ),
   "/o/:slug/members": longer(
     brief("An Owner or a member.", ["Who is a member?", "Who is an Owner?", "How do I change a role?"], leading, null, [

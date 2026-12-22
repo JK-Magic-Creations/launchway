@@ -13,7 +13,7 @@ import (
 func TestTheWatcherSeesAnIdleTransactionOnlyWhileItIsOpen(t *testing.T) {
 	url := DatabaseURL(t, fixture.Source())
 	watch := Watch(t, url)
-	if watch.IdleInTransaction(t.Context()) || watch.LockWaiting(t.Context()) {
+	if watch.IdleInTransaction(t.Context()) || watch.LockWaiting(t.Context()) || watch.LockWaiters(t.Context()) != 0 {
 		t.Fatal("the watcher sees a session in a quiet database")
 	}
 	pool, err := pgxpool.New(t.Context(), url)

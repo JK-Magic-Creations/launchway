@@ -17,7 +17,7 @@ import (
 // blobCalls is every query of the blob part's generated package.
 func blobCalls() call.Table[blobdb.Queries] {
 	return call.Table[blobdb.Queries]{
-		Names: append([]string{"AnyActiveHold", "ExistingIDs", "ClaimPart", "EraseObject", "HasCacheDependents", "MarkErasing", "NextObjects", "NextSessions", "NextTombstones", "AddToSliceNumbered", "ReserveOneSlice", "SetContentDigest", "SetPartETag", "StoreHoldsOpenSessions", "ApplyTotals", "ClaimRemoval", "ClaimSession", "CommitSession", "CountActiveHolds", "CountOpenGrowing", "AddToSlice", "DebitSlices", "DeleteHoldsOfObject", "DeleteObject", "DeleteRef", "DeleteRefsOfObject", "DeleteSession", "DeleteSessionParts", "FinishSession", "GetObject", "GetPart", "GetPlacement", "GetSession", "HasRef", "InsertCandidate", "InsertChange", "InsertHold", "InsertObject", "InsertPlacement", "InsertRef", "InsertSession", "InsertSlice", "InsertTotals", "ListObjects", "ListParts", "ListPlacements", "LockObject", "LockObjectShared", "PendingChanges", "QuotaIsSet", "QuotaState", "ReleaseHold", "ReserveQuota", "SetUploadHandle", "StoreHoldsLiveObjects", "TakeCandidates", "TakeChanges", "TombstoneObject", "UpdatePlacement", "ErasureDue", "IsSuspended", "EraseSession", "NextAsserted", "NextExpired", "FindByContent", "VerifyObject", "QuarantineObject", "RestoreObject", "SetExpiry", "TouchObjects", "TouchTotalsForSync"}, growNames...),
+		Names: append([]string{"AnyActiveHold", "ExistingIDs", "ClaimPart", "EraseObject", "HasCacheDependents", "MarkErasing", "NextObjects", "NextSessions", "NextTombstones", "AddToSliceNumbered", "ReserveOneSlice", "SetContentDigest", "SetPartETag", "StoreHoldsOpenSessions", "ApplyTotals", "ClaimRemoval", "ClaimSession", "CommitSession", "CountActiveHolds", "CountOpenGrowing", "AddToSlice", "DebitSlices", "DeleteHoldsOfObject", "DeleteObject", "DeleteRef", "DeleteRefsOfObject", "DeleteSession", "DeleteSessionParts", "FinishSession", "GetObject", "GetPart", "GetPlacement", "GetSession", "HasRef", "InsertCandidate", "InsertChange", "InsertHold", "InsertObject", "InsertPlacement", "InsertPlacementIfNone", "InsertRef", "InsertSession", "InsertSlice", "InsertTotals", "ListObjects", "ListParts", "ListPlacements", "LockObject", "LockObjectShared", "PendingChanges", "QuotaIsSet", "QuotaState", "ReleaseHold", "ReserveQuota", "SetUploadHandle", "StoreHoldsLiveObjects", "TakeCandidates", "TakeChanges", "TombstoneObject", "UpdatePlacement", "ErasureDue", "IsSuspended", "EraseSession", "NextAsserted", "NextExpired", "FindByContent", "VerifyObject", "QuarantineObject", "RestoreObject", "SetExpiry", "TouchObjects", "TouchTotalsForSync"}, growNames...),
 		Calls: append(moreCalls(), []call.Call[blobdb.Queries]{
 			{Name: "ApplyTotals", Run: runApplyTotals},
 			{Name: "ClaimRemoval", Run: runClaimRemoval},
@@ -44,6 +44,7 @@ func blobCalls() call.Table[blobdb.Queries] {
 			{Name: "InsertHold", Run: runInsertHold},
 			{Name: "InsertObject", Run: runInsertObject},
 			{Name: "InsertPlacement", Run: runInsertPlacement},
+			{Name: "InsertPlacementIfNone", Run: runInsertPlacementIfNone},
 			{Name: "InsertRef", Run: runInsertRef},
 			{Name: "InsertSession", Run: runInsertSession},
 			{Name: "InsertSlice", Run: runInsertSlice},
@@ -327,6 +328,17 @@ func runInsertPlacement(ctx context.Context, qr *blobdb.Queries, v call.Values, 
 	call.Tune(tune, "InsertPlacement", &a1)
 	collectblobdbInsertPlacementParams(&out.Given, a1)
 	out.Err = qr.InsertPlacement(ctx, a1)
+	return out
+}
+
+func runInsertPlacementIfNone(ctx context.Context, qr *blobdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeblobdbInsertPlacementIfNoneParams(v)
+	call.Tune(tune, "InsertPlacementIfNone", &a1)
+	collectblobdbInsertPlacementIfNoneParams(&out.Given, a1)
+	r0, err := qr.InsertPlacementIfNone(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
 	return out
 }
 
@@ -907,6 +919,28 @@ func makeblobdbInsertPlacementParams(v call.Values) blobdb.InsertPlacementParams
 }
 
 func collectblobdbInsertPlacementParams(dst *[]string, v blobdb.InsertPlacementParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.Text(dst, v.KindName)
+	call.Text(dst, v.Store)
+	call.Texts(dst, v.AllowedStores)
+	call.Texts(dst, v.AllowedRegions)
+	call.Text(dst, v.SealMode)
+}
+
+func makeblobdbInsertPlacementIfNoneParams(v call.Values) blobdb.InsertPlacementIfNoneParams {
+	var out blobdb.InsertPlacementIfNoneParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.KindName = v.Text()
+	out.Store = v.Text()
+	out.AllowedStores = v.Texts()
+	out.AllowedRegions = v.Texts()
+	out.SealMode = v.Text()
+	return out
+}
+
+func collectblobdbInsertPlacementIfNoneParams(dst *[]string, v blobdb.InsertPlacementIfNoneParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 	call.Text(dst, v.KindName)

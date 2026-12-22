@@ -176,16 +176,27 @@
           "type": "string"
         },
         "steps": {
-          "additionalProperties": {
-            "$ref": "#/$defs/step"
-          },
-          "description": "The steps, by name. At least one.",
-          "maxProperties": 500,
-          "minProperties": 1,
-          "propertyNames": {
-            "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
-          },
-          "type": "object"
+          "description": "The steps: a list that runs top to bottom, each step waiting for the one above, with { parallel: [ ... ] } to run steps together and needs: to wait only for named steps above; or a mapping of step names to steps, where steps without needs start together. At least one.",
+          "oneOf": [
+            {
+              "additionalProperties": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/step"
+                  }
+                ]
+              },
+              "maxProperties": 500,
+              "minProperties": 1,
+              "propertyNames": {
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+              },
+              "type": "object"
+            },
+            {
+              "$ref": "#/$defs/step_list"
+            }
+          ]
         }
       },
       "required": [
@@ -199,6 +210,7 @@
         "inputs": "inputs for a run are not supported yet",
         "lane": "lanes are not supported yet",
         "libraries": "shared libraries are not supported yet; write the steps in this file",
+        "services": "service containers are not supported yet",
         "station": "choosing the Stations that run the pipeline is not supported yet; every step runs on a Station of the Project's pools",
         "supersede": "canceling older Flights of the same ref is not supported yet",
         "timeout": "a limit for the whole Flight is not supported yet; set timeout on each step",
@@ -422,6 +434,10 @@
           "pattern": "^(localhost|[^\\s/@]*[.:][^\\s/@]*)/\\S+[:@]\\S+$",
           "type": "string"
         },
+        "kind": {
+          "const": "step",
+          "description": "What the step is: step (the default, runs commands), approval, image, deploy, verify or rollback. Only step is run yet."
+        },
         "needs": {
           "description": "The step or steps that must finish first.",
           "oneOf": [
@@ -483,7 +499,6 @@
         "for_each": "repeating a step over lists is not supported yet",
         "include": "repeating a step over lists is not supported yet",
         "interpreter": "choosing the interpreter of the commands, as interpreter: python3, is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py",
-        "kind": "only steps that run commands are supported yet; approvals, image builds and deliveries are not",
         "max_parallel": "repeating a step over lists is not supported yet",
         "message": "approval steps are not supported yet",
         "on_failure": "letting a failed step pass is not supported yet",
@@ -499,6 +514,168 @@
         "uses": "using a template or a custom step is not supported yet; write run: and image: here",
         "with": "using a template or a custom step is not supported yet"
       }
+    },
+    "step_item": {
+      "additionalProperties": false,
+      "description": "a step",
+      "properties": {
+        "artifacts": {
+          "description": "Files to keep from the workspace, by name.",
+          "items": {
+            "$ref": "#/$defs/artifact"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
+        "description": {
+          "description": "One line saying what the step is for.",
+          "maxLength": 200,
+          "type": "string"
+        },
+        "env": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "description": "Variables of the step. Names starting LAUNCHWAY_ are reserved.",
+          "maxProperties": 100,
+          "propertyNames": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "type": "object"
+        },
+        "image": {
+          "description": "The image the commands run in: a registry address with a tag or a digest. Defaults to defaults.image.",
+          "maxLength": 512,
+          "pattern": "^(localhost|[^\\s/@]*[.:][^\\s/@]*)/\\S+[:@]\\S+$",
+          "type": "string"
+        },
+        "kind": {
+          "const": "step",
+          "description": "What the step is: step (the default, runs commands), approval, image, deploy, verify or rollback. Only step is run yet."
+        },
+        "name": {
+          "maxLength": 63,
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        "needs": {
+          "description": "The step or steps that must finish first.",
+          "oneOf": [
+            {
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "type": "string"
+            },
+            {
+              "items": {
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            }
+          ]
+        },
+        "run": {
+          "description": "The commands, run with sh -e. Nothing is ever placed into this text.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "secrets": {
+          "additionalProperties": {
+            "$ref": "#/$defs/secret"
+          },
+          "description": "Variable name to a reference (store, key, field) resolved on the Station. Never a value.",
+          "maxProperties": 50,
+          "propertyNames": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "type": "object"
+        },
+        "timeout": {
+          "description": "The longest one attempt may run: a duration such as 10m, from 1s to 24h.",
+          "minLength": 2,
+          "pattern": "^([0-9]+h)?([0-9]+m)?([0-9]+s)?$",
+          "type": "string"
+        },
+        "when": {
+          "$ref": "#/$defs/when",
+          "description": "The condition under which the step runs, written when: { if: \"flight.branch == 'main'\" }."
+        }
+      },
+      "required": [
+        "run",
+        "name"
+      ],
+      "type": "object",
+      "x-not-yet-supported": {
+        "add": "adding steps to a template, with add:, is not supported yet",
+        "approvers": "approval steps are not supported yet",
+        "cache": "caches are not supported yet",
+        "change": "changing the steps of a template, with change:, is not supported yet",
+        "container": "named containers are not supported yet; write the image with image:",
+        "continue_for": "repeating a step over lists is not supported yet",
+        "deployment": "delivery steps are not supported yet",
+        "exclude": "repeating a step over lists is not supported yet",
+        "fail_fast": "repeating a step over lists is not supported yet",
+        "for_each": "repeating a step over lists is not supported yet",
+        "include": "repeating a step over lists is not supported yet",
+        "interpreter": "choosing the interpreter of the commands, as interpreter: python3, is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py",
+        "max_parallel": "repeating a step over lists is not supported yet",
+        "message": "approval steps are not supported yet",
+        "on_failure": "letting a failed step pass is not supported yet",
+        "outputs": "outputs are not supported yet: neither typed values nor files or directories handed to later steps, as outputs: { dist: { type: directory, path: dist } }",
+        "reads": "lookup steps are not supported yet",
+        "reports": "test, coverage and finding reports are not supported yet",
+        "resources": "setting CPU and memory is not supported yet",
+        "retry": "retrying a step is not supported yet",
+        "serial": "repeating a step over lists is not supported yet",
+        "services": "service containers are not supported yet",
+        "split": "splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: \"tests/**/test_*.py\" }, is not supported yet",
+        "station": "choosing a Station for one step is not supported yet",
+        "uses": "using a template or a custom step is not supported yet; write run: and image: here",
+        "with": "using a template or a custom step is not supported yet"
+      }
+    },
+    "step_list": {
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/step_list_item"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "parallel": {
+                "items": {
+                  "$ref": "#/$defs/step_list_item"
+                },
+                "maxItems": 500,
+                "minItems": 2,
+                "type": "array"
+              }
+            },
+            "required": [
+              "parallel"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "maxItems": 500,
+      "minItems": 1,
+      "type": "array"
+    },
+    "step_list_item": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/step_item"
+        }
+      ]
     },
     "when": {
       "additionalProperties": false,

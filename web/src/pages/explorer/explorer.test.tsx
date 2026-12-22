@@ -1,9 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { memberSession, rememberOrganization } from "../../access/memberSession.ts";
+import { memberSession } from "../../access/memberSession.ts";
 import { fakeServer, problem, type Reply } from "../../api/testing.server.ts";
 import { App } from "../../app/App.tsx";
-import { memberMe } from "../testing.member.ts";
+import { memberMe, otherMe } from "../testing.member.ts";
 import { me } from "../testing.operator.ts";
 import { readReference } from "./reference.ts";
 import { served } from "./testing.contract.ts";
@@ -38,7 +38,7 @@ function back(): void {
 
 describe("the API explorer, its list", () => {
   it("lists every operation of the served contract, by part, each linked to its own address", async () => {
-    open("/api-explorer", signedOut);
+    open("/api-explorer", asPerson);
     await heading("API explorer");
     const all = readReference(served()).operations;
     const operations = () =>
@@ -55,7 +55,7 @@ describe("the API explorer, its list", () => {
   });
 
   it("finds operations by their words, keeps the search in the address, and says when none matches", async () => {
-    open("/api-explorer", signedOut);
+    open("/api-explorer", asPerson);
     await heading("API explorer");
     fireEvent.change(await screen.findByLabelText("Find an operation"), { target: { value: "create organization" } });
     expect(window.location.search).toBe("?q=create+organization");
@@ -77,7 +77,7 @@ describe("the API explorer, its list", () => {
   });
 
   it("marks what each operation needs: a read or a change, whose session, a passkey check, reference only", async () => {
-    open("/api-explorer", signedOut);
+    open("/api-explorer", asPerson);
     await heading("API explorer");
     const row = (name: string) => {
       const item = screen.getByRole("link", { name }).closest("li");
@@ -96,7 +96,7 @@ describe("the API explorer, its list", () => {
   });
 
   it("shows the server's refusal of the contract with its request id", async () => {
-    open("/api-explorer", { ...signedOut, "GET /v1/openapi.json": problem(503, "unavailable") });
+    open("/api-explorer", { ...asPerson, "GET /v1/openapi.json": problem(503, "unavailable") });
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.getByText("req-unavailable")).toBeTruthy();
   });
@@ -104,7 +104,7 @@ describe("the API explorer, its list", () => {
 
 describe("the API explorer, an operation", () => {
   it("opens from its link with everything it takes, answers and needs, and Back returns to the search", async () => {
-    open("/api-explorer?q=organization", signedOut);
+    open("/api-explorer?q=organization", asPerson);
     fireEvent.click(await screen.findByRole("link", { name: "Create an Organization" }));
     await heading("Create an Organization");
     expect(window.location.pathname).toBe("/api-explorer/createOrganization");
@@ -124,7 +124,7 @@ describe("the API explorer, an operation", () => {
   });
 
   it("opens from its own address, as after a reload", async () => {
-    open("/api-explorer/listOrganizations", signedOut);
+    open("/api-explorer/listOrganizations", asPerson);
     await heading("List the Organizations");
     expect(screen.getByRole("heading", { level: 2, name: "Parameters" })).toBeTruthy();
     const params = screen.getByRole("table", { name: "Parameters of listOrganizations" });
@@ -135,14 +135,14 @@ describe("the API explorer, an operation", () => {
   });
 
   it("says when the served contract has no such operation", async () => {
-    open("/api-explorer/noSuchOperation", signedOut);
+    open("/api-explorer/noSuchOperation", asPerson);
     await heading("No such operation");
     expect(screen.getByText(/has no operation noSuchOperation/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "All operations" }).getAttribute("href")).toBe("/api-explorer");
   });
 
   it("shows a stream and a passkey ceremony as reference only, with why", async () => {
-    open("/api-explorer/watch", signedOut);
+    open("/api-explorer/watch", asPerson);
     await heading("Open a stream that says hello and counts");
     expect(screen.getByText(/It is a stream/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Send the request" })).toBeNull();
@@ -152,22 +152,22 @@ describe("the API explorer, an operation", () => {
 });
 
 describe("the API explorer, try it", () => {
-  it("signed out, still shows the form and the command, and asks to sign in to send", async () => {
-    open("/api-explorer/listOrganizations", signedOut);
+  it("without the session an operation needs, still shows the form and the command, and asks to sign in to send", async () => {
+    open("/api-explorer/listOrganizations", asPerson);
     await heading("List the Organizations");
     const signIn = await screen.findByRole("link", { name: "Sign in as the operator" });
     expect(signIn.getAttribute("href")).toBe("/sign-in?next=%2Fapi-explorer%2FlistOrganizations");
     expect(screen.queryByRole("button", { name: "Send the request" })).toBeNull();
     fireEvent.change(screen.getByLabelText("limit"), { target: { value: "5" } });
     expect(screen.getByText(/\/v1\/operator\/organizations\?limit=5/)).toBeTruthy();
-    open("/api-explorer/listMembers", signedOut);
+    open("/api-explorer/listMembers", asOperator);
     const person = await screen.findByRole("link", { name: "Sign in as a member of an Organization" });
     expect(person.getAttribute("href")).toBe("/organization/sign-in?next=%2Fapi-explorer%2FlistMembers");
   });
 
   it("sends a read and shows the status, the request id, the headers, the body and the command, with no credential", async () => {
     const sent = open("/api-explorer/getHealth", {
-      ...signedOut,
+      ...asPerson,
       "GET /v1/health": { status: 200, body: { status: "ok" } },
     });
     await heading("Tell whether the server is running");
@@ -236,10 +236,16 @@ describe("the API explorer, try it", () => {
   });
 
   it("shows the whole address in the question, the query and the values of its parts as they are sent", async () => {
-    fakeServer({ ...contract, ...asPerson });
+    const globex = {
+      ...asPerson,
+      "GET /v1/access/member/me": {
+        status: 200,
+        body: { ...memberMe, organization: { ...memberMe.organization, slug: "globex" } },
+      },
+    };
+    fakeServer({ ...contract, ...globex });
     await memberSession.read();
-    rememberOrganization("globex");
-    open("/api-explorer/changeMemberRole", asPerson);
+    open("/api-explorer/changeMemberRole", globex);
     await screen.findByText(/Sent with your session in the Organization/);
     await waitFor(() =>
       expect((screen.getByLabelText("organization (required)") as HTMLInputElement).value).toBe("globex"),
@@ -251,7 +257,25 @@ describe("the API explorer, try it", () => {
       within(dialog).getByText(`${window.location.origin}/v1/organizations/globex/members/a%2Fb/role`),
     ).toBeTruthy();
     expect(within(dialog).getByText(/Still the contract's example/).textContent).not.toMatch(/organization|member/);
-    rememberOrganization(null);
+  });
+
+  it("withdraws the question when the session becomes another Organization's, rather than aim it there", async () => {
+    await act(async () => {
+      fakeServer({ ...contract, ...asPerson });
+      await memberSession.read();
+    });
+    open("/api-explorer/changeMemberRole", asPerson);
+    await screen.findByText(/Sent with your session in the Organization/);
+    fireEvent.change(screen.getByLabelText("member (required)"), { target: { value: "m1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send the request" }));
+    expect(screen.getByRole("dialog", { name: "Send changeMemberRole?" })).toBeTruthy();
+    const sent = fakeServer({ ...contract, ...asPerson, "GET /v1/access/member/me": { status: 200, body: otherMe } });
+    await act(async () => {
+      await memberSession.recheck();
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect((screen.getByLabelText("organization (required)") as HTMLInputElement).value).toBe("globex");
+    expect(sent.filter((s) => !s.route.startsWith("GET "))).toEqual([]);
   });
 
   it("does not send a removal, and names the page that does", async () => {
@@ -311,7 +335,7 @@ describe("the API explorer, try it", () => {
   });
 
   it("says the server did not answer, with no status to show", async () => {
-    open("/api-explorer/getReadiness", signedOut);
+    open("/api-explorer/getReadiness", asPerson);
     await screen.findByText("No sign-in is needed.");
     fireEvent.click(screen.getByRole("button", { name: "Send the request" }));
     const alert = await screen.findByRole("alert");
@@ -322,7 +346,7 @@ describe("the API explorer, try it", () => {
   it("shows the start of a large answer and offers the whole of it to download", async () => {
     const made = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:answer");
     const revoked = vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
-    open("/api-explorer/getContract", signedOut);
+    open("/api-explorer/getContract", asPerson);
     await screen.findByText("No sign-in is needed.");
     fireEvent.click(screen.getByRole("button", { name: "Send the request" }));
     const answer = await screen.findByRole("group", { name: "The answer" });
@@ -334,7 +358,7 @@ describe("the API explorer, try it", () => {
     expect(download.getAttribute("href")).toBe("blob:answer");
     expect(download.getAttribute("download")).toBe("getContract-answer.json");
     expect(made).toHaveBeenCalledTimes(1);
-    open("/api-explorer", signedOut);
+    open("/api-explorer", asPerson);
     await waitFor(() => expect(revoked).toHaveBeenCalledWith("blob:answer"));
   });
 
@@ -351,7 +375,6 @@ describe("the API explorer, try it", () => {
   it("fills the Organization of the address from the one this browser is signed in to, and warns of a role without the permission", async () => {
     fakeServer({ ...contract, ...asPerson });
     await memberSession.read();
-    rememberOrganization("globex");
     open("/api-explorer/changeMemberRole", {
       ...signedOut,
       "GET /v1/access/member/me": { status: 200, body: { ...memberMe, role: "viewer" } },
@@ -359,9 +382,8 @@ describe("the API explorer, try it", () => {
     await screen.findByText(/Sent with your session in the Organization/);
     expect(screen.getByText(/Your role, viewer, does not hold member.manage/)).toBeTruthy();
     await waitFor(() =>
-      expect((screen.getByLabelText("organization (required)") as HTMLInputElement).value).toBe("globex"),
+      expect((screen.getByLabelText("organization (required)") as HTMLInputElement).value).toBe("acme"),
     );
-    rememberOrganization(null);
   });
 
   it("fills the body from the example chosen", async () => {
@@ -379,7 +401,7 @@ describe("the API explorer, try it", () => {
   it("copies the command, and says so when the browser does not let it", async () => {
     const write = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("no"));
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: write } });
-    open("/api-explorer/getHealth", signedOut);
+    open("/api-explorer/getHealth", asPerson);
     await screen.findByText("No sign-in is needed.");
     fireEvent.click(screen.getByRole("button", { name: "Copy the command" }));
     expect(await screen.findByText("Copied.")).toBeTruthy();
@@ -390,7 +412,7 @@ describe("the API explorer, try it", () => {
 
   it("sends when who is signed in could not be read, and lets the server judge", async () => {
     open("/api-explorer/listOrganizations", {
-      ...signedOut,
+      ...asPerson,
       "GET /v1/access/me": problem(503, "unavailable"),
       "GET /v1/operator/organizations": { status: 200, body: { items: [] } },
     });

@@ -17,6 +17,7 @@ Most of the product's tasks belong to parts that are planned. Their guides are w
 |---|---|---|
 | [Run the server](../reference/run-the-server.md) | Prepare PostgreSQL and the secrets, run the migrations and start the server on Kubernetes. | Built |
 | [Install on Kubernetes](install-on-kubernetes.md) | Install the server, its Git role and a Station with the Helm chart: four database logins, the migrate hook, traffic rules, and TLS on the public address. | Building |
+| [Back up and restore](backup-and-restore.md) | Keep an encrypted nightly backup of the database and the blob store, prove it can be read with a weekly restore drill, and restore a set. | Built |
 
 ## Use the platform from a terminal
 
@@ -32,6 +33,7 @@ Most of the product's tasks belong to parts that are planned. Their guides are w
 | [Using the shared library](library.md) | Write a template with typed inputs, publish it by tag, pin it from a pipeline and take an upgrade. | Planned |
 | [Using Git hosting](git-hosting.md) | Create or connect a repository, push, open a pull request, review and merge. | Planned |
 | [Run a Station](run-a-station.md) | Join the Station program to a pool, run it on your machine, rotate its key and stop it. It runs no work yet. | Building |
+| [Connect an identity provider](connect-an-identity-provider.md) | Let members sign in through your own OpenID Connect provider, with Authentik as the example. | Building |
 | [Roll out an image to a fleet](fleet-rollout.md) | Build an image-based operating system image, boot-test it and roll it out to six servers, canary first, then roll back. | Planned |
 
 ## Manage devices

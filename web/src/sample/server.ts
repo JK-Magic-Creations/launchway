@@ -1,7 +1,7 @@
 // Stands in for the server on a development build (VITE_SAMPLE_DATA=1): a person signed in to an Organization, with the
 // repositories, pipelines, runs, Stations and members that Home reads, answered in the contract's shapes. Every other request
 // goes to the real server. It is never part of a production build.
-import { memberSession, rememberOrganization } from "../access/memberSession.ts";
+import { memberSession } from "../access/memberSession.ts";
 
 const slug = "acme";
 const memberId = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64";
@@ -109,11 +109,53 @@ function answer(method: string, path: string): Response | null {
   const routes: Readonly<Record<string, unknown>> = {
     "/v1/access/member/me": {
       member: memberId,
-      organization: organizationId,
+      organization: { id: organizationId, slug },
       role: "owner",
       session: id(3),
       authenticated_at: ago(30),
+      proved_by: "passkey",
       passkeys: 2,
+    },
+    "/v1/access/member/identities": {
+      identities: [
+        {
+          id: id(600),
+          connection: id(610),
+          name: "Example ID",
+          issuer: "https://id.example.com/application/o/launchway/",
+          state: "on",
+          linked_at: ago(20_000),
+        },
+      ],
+    },
+    "/v1/access/member/sign-in/providers": {
+      providers: [
+        { connection: id(610), name: "Example ID" },
+        { connection: id(611), name: "Partner ID" },
+      ],
+    },
+    [`${base}/identity-connections`]: {
+      connections: [
+        {
+          id: id(610),
+          name: "Example ID",
+          issuer: "https://id.example.com/application/o/launchway/",
+          client_id: "launchway",
+          return_address: `https://launchway.example.com/sign-in/return/${organizationId}/${id(610)}`,
+          state: "on",
+          created_at: ago(30_000),
+          checked_at: ago(29_000),
+        },
+        {
+          id: id(611),
+          name: "Partner ID",
+          issuer: "https://login.example.org/",
+          client_id: "launchway-partner",
+          return_address: `https://launchway.example.com/sign-in/return/${organizationId}/${id(611)}`,
+          state: "off",
+          created_at: ago(600),
+        },
+      ],
     },
     "/v1/access/member/ssh-keys": {
       keys: [
@@ -146,6 +188,19 @@ function answer(method: string, path: string): Response | null {
           last_used_at: ago(30),
           repositories: [id(100)],
           trashed_repositories: [],
+        },
+      ],
+    },
+    [`${base}/tokens`]: {
+      items: [
+        {
+          id: id(600),
+          name: "laptop",
+          role: "owner",
+          state: "live",
+          created_at: ago(20_000),
+          expires_at: ago(-60_000),
+          last_used_at: ago(90),
         },
       ],
     },
@@ -182,6 +237,5 @@ export function installSampleServer(): void {
     const sample = answer(init?.method ?? "GET", url.pathname);
     return sample === null ? real(input, init) : Promise.resolve(sample);
   };
-  // The page learns the slug where the person names it; the sample person has named it.
-  void memberSession.read().then(() => rememberOrganization(slug));
+  void memberSession.read();
 }

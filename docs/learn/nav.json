@@ -300,6 +300,10 @@
           "title": "API tokens"
         },
         {
+          "slug": "architecture/access/identity-providers",
+          "title": "Signing in through an identity provider"
+        },
+        {
           "slug": "architecture/api/index",
           "title": "API framework"
         },
@@ -427,8 +431,16 @@
           "title": "Run a Station"
         },
         {
+          "slug": "guide/connect-an-identity-provider",
+          "title": "Connect an identity provider"
+        },
+        {
           "slug": "guide/install-on-kubernetes",
           "title": "Install on Kubernetes"
+        },
+        {
+          "slug": "guide/backup-and-restore",
+          "title": "Back up and restore"
         },
         {
           "slug": "guide/library",

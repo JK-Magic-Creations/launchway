@@ -4,7 +4,7 @@
 // either.
 
 const longest = 2048;
-const notAfterSignIn = new Set(["/sign-in", "/setup", "/organization/sign-in", "/join", "/recover"]);
+const notAfterSignIn = new Set(["/sign-in", "/setup", "/organization/sign-in", "/join", "/recover", "/register"]);
 
 /** returnPath returns the path of this origin that raw names, or null when it names anything else. */
 export function returnPath(raw: string | null): string | null {
@@ -22,11 +22,12 @@ export function returnPath(raw: string | null): string | null {
   } catch {
     return null;
   }
-  if (url.origin !== window.location.origin) {
+  // Dot segments are resolved by now: a path that begins with two slashes would be read as a host by whatever opens it next.
+  if (url.origin !== window.location.origin || url.pathname.startsWith("//")) {
     return null;
   }
   const page = url.pathname.length > 1 && url.pathname.endsWith("/") ? url.pathname.slice(0, -1) : url.pathname;
-  if (notAfterSignIn.has(page)) {
+  if (notAfterSignIn.has(page) || page.startsWith("/sign-in/")) {
     return null;
   }
   return `${url.pathname}${url.search}${url.hash}`;

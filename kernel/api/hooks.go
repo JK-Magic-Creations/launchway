@@ -28,10 +28,13 @@ type Principal struct {
 	// bound to none. The server refuses a request for another Organization with the answer for an Organization that does not
 	// exist, whatever the Authorizer would say, unless the caller is an operator.
 	Organization string
-	// AuthTime is when the caller last proved who they are with a passkey (a sign-in or a step-up), on the server's clock; the
-	// zero time when the credential carries no such proof. An operation the contract marks with x-launchway-step-up is refused
+	// AuthTime is when the caller last proved who they are (a sign-in or a step-up), on the server's clock; the zero time when the
+	// credential carries no such proof. An operation the contract marks with x-launchway-step-up is refused
 	// unless it is recent enough.
 	AuthTime time.Time
+	// Provider is the connection of the identity provider whose word that proof was, and the zero id when it was a passkey. What such a
+	// caller makes must not outlive the connection: an operation that makes a credential refuses it or ties the credential to it.
+	Provider uuid.UUID
 	// Repositories are, for a deploy key, the repositories it names: a transport of Git answers every other repository as a missing
 	// one. It is read for every command and is meaningful only for the kinds ActorDeployKey and ActorItem, whose set may be empty (but
 	// never nil).

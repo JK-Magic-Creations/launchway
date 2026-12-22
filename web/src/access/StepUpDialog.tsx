@@ -7,9 +7,13 @@ import { PasskeyError, passkeysAvailable } from "../webauthn/passkeys.ts";
 import { stepUpMember, stepUpOperator } from "./ceremony.ts";
 import { Failure } from "./Failure.tsx";
 import { memberSession } from "./memberSession.ts";
+import { ProviderStepUp } from "./ProviderStepUp.tsx";
 import { CeremonyProgress } from "./progress.tsx";
 import { operatorSession } from "./session.ts";
 import { settleStepUp, useStepUpFor } from "./stepUp.ts";
+
+/** How long the server takes a proof for a change, less a little for the way there. */
+const proofLife = 4.5 * 60_000;
 
 const ceremonyOf: Readonly<Record<Who, (step: (s: Step) => void, signal?: AbortSignal) => Promise<void>>> = {
   operator: stepUpOperator,
@@ -21,6 +25,10 @@ const sessionOf = { operator: operatorSession, member: memberSession } as const;
 function Ask({ who }: { readonly who: Who }) {
   const [step, setStep] = useState<Step | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const member = memberSession.useSession();
+  const person = who === "member" && member.state === "signed-in" ? member.me : null;
+  const byProvider = person?.proved_by === "provider";
+  const withoutPasskey = person?.passkeys === 0;
   const stop = useRef<AbortController | null>(null);
   useEffect(() => () => stop.current?.abort(), []);
 
@@ -47,11 +55,31 @@ function Ask({ who }: { readonly who: Who }) {
     settleStepUp(false);
   };
 
+  if (withoutPasskey) {
+    return (
+      <Dialog title="Confirm it is you" onClose={cancel}>
+        {byProvider && Date.now() - Date.parse(person?.authenticated_at ?? "") < proofLife ? (
+          <p>
+            This change needs a passkey, and you have none. Your provider confirmed you just now, but it speaks for one
+            Organization and you belong to more. Ask the operator for a recovery code, which registers your first
+            passkey.
+          </p>
+        ) : (
+          <ProviderStepUp />
+        )}
+        <div className="actions">
+          <Button onClick={cancel}>Cancel</Button>
+        </div>
+      </Dialog>
+    );
+  }
   return (
     <Dialog title="Confirm it is you" onClose={cancel}>
       <p>
-        This change needs your passkey again, because it was last used more than five minutes ago. Nothing changes until
-        you confirm.
+        {byProvider
+          ? "This change needs your passkey: a sign-in through an identity provider is not enough for it, or was more than five minutes ago."
+          : "This change needs your passkey again, because it was last used more than five minutes ago."}{" "}
+        Nothing changes until you confirm.
       </p>
       <CeremonyProgress step={step} done={null} />
       {error === null ? null : <Failure error={error} />}

@@ -15,6 +15,8 @@ export type Page = {
   /** Who may open the page. A browser that is not signed in that way is sent to the matching sign-in page, and comes back
    * afterwards. */
   readonly access?: Who;
+  /** A visitor who is not signed in may open the page. Any other page that names no one is sent to sign in first. */
+  readonly visitor?: boolean;
   /** Where the page sits in the sidebar, if it has a place there. A page whose address has a part :name is reached through
    * another page, never from the sidebar. Entries with below set stand under the rule, after the others. */
   readonly nav?: {
@@ -29,7 +31,7 @@ export type Page = {
   };
   /** Where the page is listed in Settings: in the part for the Organization the person is signed in to, which only a person
    * signed in to one sees, or in the part for this installation, which only the operator sees. A page reached by the
-   * Organization's slug gives its address from the slug, when this browser has learned it. */
+   * Organization's slug gives its address from the slug of the Organization the person is signed in to. */
   readonly settings?: {
     readonly section: "organization" | "installation";
     readonly label: string;
@@ -47,6 +49,9 @@ function shape(path: string): string {
 
 /** checkPlaces refuses a page whose place in the sidebar or in Settings does not fit its address or who may open it. */
 function checkPlaces(page: Page): void {
+  if (page.visitor === true && page.access !== undefined) {
+    throw new Error(`the page ${page.title} is for a visitor and for who is signed in`);
+  }
   if (page.settings?.section === "organization" && page.access !== "member") {
     throw new Error(`the page ${page.title} is in the Organization's part of Settings and open to others`);
   }

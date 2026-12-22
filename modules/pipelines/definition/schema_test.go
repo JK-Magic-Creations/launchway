@@ -10,74 +10,146 @@ import (
 // place writes a valid file that holds key: value inside the mapping of the given kind, so that a test can
 // try one key at a time. The keys a mapping needs are written beside it, and are replaced by the tested key.
 func place(object, key, value string) string {
-	const img = okImage
-	pairs := func(base [][2]string, indent string) string {
-		var b strings.Builder
-		done := false
-		for _, kv := range base {
-			if kv[0] == key {
-				kv[1], done = value, true
-			}
-			b.WriteString(indent + kv[0] + ": " + kv[1] + "\n")
-		}
-		if !done {
-			b.WriteString(indent + key + ": " + value + "\n")
-		}
-		return b.String()
+	at, ok := runningPlaces(key)[object]
+	if !ok {
+		at, ok = aheadPlaces(key)[object]
 	}
-	stepBase := [][2]string{{"image", img}, {"run", "x"}}
-	other := "  other: { image: " + img + ", run: x }\n"
-	head := "pipeline: p\n"
-	steps := "steps:\n  s: { image: " + img + ", run: x }\n" + other
-	switch object {
-	case "pipeline":
-		return pairs([][2]string{{"pipeline", "p"}, {"steps", "{ s: { image: " + img + ", run: x }, other: { image: " + img + ", run: x } }"}}, "")
-	case "on":
-		return head + "on:\n" + pairs(nil, "  ") + steps
-	case "push":
-		return head + "on:\n  push:\n" + pairs([][2]string{{"branches", "[main]"}}, "    ") + steps
-	case "pull_request":
-		return head + "on:\n  pull_request:\n" + pairs(nil, "    ") + steps
-	case "checkout":
-		return head + "checkout:\n" + pairs(nil, "  ") + steps
-	case "defaults":
-		return head + "defaults:\n" + pairs(nil, "  ") + steps
-	case "step":
-		return head + "steps:\n  s:\n" + pairs(stepBase, "    ") + other
-	case "when":
-		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    when:\n" + pairs(nil, "      ") + other
-	case "secret":
-		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    secrets:\n      T:\n" + pairs([][2]string{{"store", "kube"}, {"key", "k"}}, "        ") + other
-	case "artifact":
-		item := pairs([][2]string{{"name", "a"}, {"paths", "[x]"}}, "        ")
-		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    artifacts:\n      - " + item[len("        "):] + other
+	if !ok {
+		return placeKind(object, key, value)
 	}
-	return ""
+	written := pairs(key, value, at.base, at.indent)
+	if at.dash {
+		written = written[len(at.indent):]
+	}
+	return at.before + written + at.after
+}
+
+// placement is where the keys of one kind of mapping are written in a file that is otherwise valid.
+type placement struct {
+	before string
+	base   [][2]string // the keys the mapping needs
+	indent string
+	after  string
+	dash   bool // the mapping is an item of a list, whose dash ends before
+}
+
+// pairs writes the keys a mapping needs with key: value in place of the one of the same name, or after them.
+func pairs(key, value string, base [][2]string, indent string) string {
+	var b strings.Builder
+	done := false
+	for _, kv := range base {
+		if kv[0] == key {
+			kv[1], done = value, true
+		}
+		b.WriteString(indent + kv[0] + ": " + kv[1] + "\n")
+	}
+	if !done {
+		b.WriteString(indent + key + ": " + value + "\n")
+	}
+	return b.String()
+}
+
+const (
+	placedHead   = "pipeline: p\n"
+	placedOther  = "  other: { image: " + okImage + ", run: x }\n"
+	placedSteps  = "steps:\n  s: { image: " + okImage + ", run: x }\n" + placedOther
+	placedInStep = placedHead + "steps:\n  s:\n    image: " + okImage + "\n    run: x\n"
+)
+
+// runningPlaces are the mappings of a file the platform accepts.
+func runningPlaces(key string) map[string]placement {
+	step := placedHead + "steps:\n  s:\n"
+	if key == "services" { // a step names services the file defines
+		step = placedHead + "services:\n  db: { image: " + okImage + " }\nsteps:\n  s:\n"
+	}
+	return map[string]placement{
+		"pipeline":     {base: [][2]string{{"pipeline", "p"}, {"steps", "{ s: { image: " + okImage + ", run: x }, other: { image: " + okImage + ", run: x } }"}}},
+		"on":           {before: placedHead + "on:\n", indent: "  ", after: placedSteps},
+		"push":         {before: placedHead + "on:\n  push:\n", base: [][2]string{{"branches", "[main]"}}, indent: "    ", after: placedSteps},
+		"pull_request": {before: placedHead + "on:\n  pull_request:\n", indent: "    ", after: placedSteps},
+		"checkout":     {before: placedHead + "checkout:\n", indent: "  ", after: placedSteps},
+		"defaults":     {before: placedHead + "defaults:\n", indent: "  ", after: placedSteps},
+		"step":         {before: step, base: [][2]string{{"image", okImage}, {"run", "x"}}, indent: "    ", after: placedOther},
+		"when":         {before: placedInStep + "    when:\n", indent: "      ", after: placedOther},
+		"secret": {before: placedInStep + "    secrets:\n      T:\n", base: [][2]string{{"store", "kube"}, {"key", "k"}}, indent: "        ",
+			after: placedOther},
+		"artifact": {before: placedInStep + "    artifacts:\n      - ", base: [][2]string{{"name", "a"}, {"paths", "[x]"}}, indent: "        ",
+			after: placedOther, dash: true},
+	}
+}
+
+// aheadPlaces are the mappings reached through what is written ahead of what runs it.
+func aheadPlaces(key string) map[string]placement {
+	service := placedHead + "services:\n  db:\n"
+	reports := placedInStep + "    reports:\n"
+	cacheKey := placedInStep + "    cache:\n      - name: a\n        paths: [x]\n        key:\n"
+	in := func(before, indent string, base ...[2]string) placement {
+		return placement{before: before, base: base, indent: indent, after: placedOther}
+	}
+	top := func(before, indent string, base ...[2]string) placement {
+		return placement{before: before, base: base, indent: indent, after: placedSteps}
+	}
+	return map[string]placement{
+		"service":    top(service, "    ", [2]string{"image", okImage}),
+		"ready":      top(service+"    image: "+okImage+"\n    ready:\n", "      ", readyBase(key)...),
+		"ready_http": top(service+"    image: "+okImage+"\n    ready:\n      http:\n", "        ", [2]string{"port", "1"}),
+		"workspace":  top(placedHead+"workspace:\n", "  "),
+		"station":    top(placedHead+"station:\n", "  ", [2]string{"pool", "build"}),
+		"cache":      {before: placedInStep + "    cache:\n      - ", base: cacheBase(), indent: "        ", after: placedOther, dash: true},
+		"cache_key":  in(cacheKey, "          ", [2]string{"text", "t"}),
+		"cache_version": {before: cacheKey + "          text: t\n          versions:\n            - ", indent: "              ",
+			after: placedOther, dash: true},
+		"reports":            in(reports, "      "),
+		"reports_tests":      in(reports+"      tests:\n", "        ", [2]string{"paths", "[a]"}),
+		"reports_coverage":   in(reports+"      coverage:\n", "        ", [2]string{"paths", "[a]"}),
+		"reports_fail_under": in(reports+"      coverage:\n        paths: [a]\n        fail_under:\n", "          "),
+		"reports_html":       in(reports+"      html:\n", "        ", [2]string{"path", "out"}),
+		"retry":              in(placedInStep+"    retry:\n", "      ", retryBase(key)...),
+		"resources":          in(placedInStep+"    resources:\n", "      "),
+	}
+}
+
+// readyBase is the check a ready mapping holds beside the tested key: none when the key is a check itself.
+func readyBase(key string) [][2]string {
+	if key == "run" || key == "tcp" || key == "http" {
+		return nil
+	}
+	return [][2]string{{"tcp", "1"}}
+}
+
+func cacheBase() [][2]string {
+	return [][2]string{{"name", "a"}, {"paths", "[x]"}, {"key", "{ text: t }"}}
+}
+
+// retryBase is the times a retry holds beside the tested key, with the wait a backoff goes with.
+func retryBase(key string) [][2]string {
+	base := [][2]string{{"times", "1"}}
+	if key == "backoff" {
+		base = append(base, [2]string{"wait", "5s"})
+	}
+	return base
 }
 
 // keyPath is where the parser reports a problem with key in a mapping of the given kind.
-func keyPath(object, key string) string {
-	switch object {
-	case "pipeline":
-		return key
-	case "on":
-		return "on." + key
-	case "push":
-		return "on.push." + key
-	case "pull_request":
-		return "on.pull_request." + key
-	case "checkout", "defaults":
-		return object + "." + key
-	case "step":
-		return "steps.s." + key
-	case "when":
-		return "steps.s.when." + key
-	case "secret":
-		return "steps.s.secrets.T." + key
-	case "artifact":
-		return "steps.s.artifacts[0]." + key
+func keyPath(object, key string) string { return keyPrefixes()[object] + key }
+
+func keyPrefixes() map[string]string {
+	return map[string]string{
+		"pipeline": "", "on": "on.", "push": "on.push.", "pull_request": "on.pull_request.", "checkout": "checkout.", "defaults": "defaults.",
+		"step": "steps.s.", "when": "steps.s.when.", "secret": "steps.s.secrets.T.", "artifact": "steps.s.artifacts[0].",
+		"service": "services.db.", "ready": "services.db.ready.", "ready_http": "services.db.ready.http.", "workspace": "workspace.",
+		"station": "station.", "cache": "steps.s.cache[0].", "cache_key": "steps.s.cache[0].key.",
+		"cache_version": "steps.s.cache[0].key.versions[0].", "reports": "steps.s.reports.", "reports_tests": "steps.s.reports.tests.",
+		"reports_coverage": "steps.s.reports.coverage.", "reports_fail_under": "steps.s.reports.coverage.fail_under.",
+		"reports_html": "steps.s.reports.html.", "retry": "steps.s.retry.", "resources": "steps.s.resources.",
+		"step_approval": "steps.a.", "approvers": "steps.a.approvers.", "step_rollback": "steps.r.", "step_image": "steps.i.",
+		"image_tag": "steps.i.tags[0].", "image_cache": "steps.i.cache.", "image_secret": "steps.i.secrets[0].", "image_sign": "steps.i.sign.",
+		"image_scan": "steps.i.scan.", "step_deploy": "steps.deploy.", "argocd": "steps.deploy.argocd.",
+		"write_back": "steps.deploy.argocd.write_back.", "change": "steps.deploy.argocd.write_back.changes[0].",
+		"sync": "steps.deploy.argocd.sync.", "sync_resource": "steps.deploy.argocd.sync.resources[0].", "rollout_ref": "steps.deploy.rollout.",
+		"step_verify": "steps.v.", "verify_metric": "steps.v.metrics[0].", "verify_fail_fast": "steps.v.metrics[0].fail_fast.",
+		"verify_check": "steps.v.metrics[0].check.", "verify_check_json": "steps.v.metrics[0].check.json.", "verify_log": "steps.v.logs[0].",
 	}
-	return key
 }
 
 // The keys of the tables and the keys of the parser are the same keys (PIPE-21): a key of a table is read by
@@ -87,16 +159,17 @@ func TestTheKeyTablesAreTheKeysTheParserReads(t *testing.T) {
 	for _, o := range theGrammar().objects() {
 		for _, k := range o.keys {
 			t.Run(o.id+"."+k.name, func(t *testing.T) {
-				if k.later != "" {
+				switch {
+				case k.later != "":
 					checkRefused(t, o.id, k)
-				} else {
-					checkRead(t, o.id, k)
+				case !o.ahead:
+					checkRead(t, parseText, o.id, k)
 				}
 			})
 		}
 		t.Run(o.id+" unknown key", func(t *testing.T) {
 			src := place(o.id, "zzzzzz", "1")
-			r := parseText(src)
+			r := openText(src)
 			path := keyPath(o.id, "zzzzzz")
 			if !slices.ContainsFunc(r.Problems, func(p Problem) bool { return p.Code == CodeUnknownKey && p.Path == path }) {
 				t.Fatalf("got:\n%s", r.Problems.Format([]byte(src)))
@@ -105,31 +178,65 @@ func TestTheKeyTablesAreTheKeysTheParserReads(t *testing.T) {
 	}
 }
 
+// What is written ahead of what runs it is read all the same: its examples are accepted once the refusal is lifted.
+func TestTheKeysWrittenAheadAreChecked(t *testing.T) {
+	for _, o := range openGrammar().objects() {
+		for _, k := range o.keys {
+			if k.later == "" {
+				t.Run(o.id+"."+k.name, func(t *testing.T) { checkRead(t, openText, o.id, k) })
+			}
+		}
+	}
+}
+
+// Every setting that nothing carries out yet refuses the file that writes it, at its own place.
+func TestASettingThatIsNotRunRefusesTheFile(t *testing.T) {
+	g := theGrammar()
+	for _, o := range g.running() {
+		for _, k := range o.keys {
+			if k.checked {
+				t.Run(o.id+"."+k.name, func(t *testing.T) { refusedAsNotYet(t, place(o.id, k.name, k.example)) })
+			}
+		}
+	}
+	for _, kind := range kindNames()[1:] {
+		o, ok := openGrammar().stepObjectFor(kind)
+		if !ok {
+			t.Fatalf("no table of %s", kind)
+		}
+		t.Run(kind, func(t *testing.T) { refusedAsNotYet(t, placeKind(o.id, "description", "a step")) })
+	}
+}
+
 func checkRefused(t *testing.T, object string, k keySpec) {
 	t.Helper()
-	src := place(object, k.name, "1")
+	value := "1"
+	if k.checked {
+		value = k.example
+	}
+	src := place(object, k.name, value)
 	r := parseText(src)
 	path := keyPath(object, k.name)
-	if !slices.ContainsFunc(r.Problems, func(p Problem) bool { return p.Code == CodeNotYet && p.Path == path }) {
+	if r.Definition != nil || !slices.ContainsFunc(r.Problems, func(p Problem) bool { return p.Code == CodeNotYet && p.Path == path }) {
 		t.Fatalf("a key that is not supported yet was not refused as such:\n%s", r.Problems.Format([]byte(src)))
 	}
 }
 
-func checkRead(t *testing.T, object string, k keySpec) {
+func checkRead(t *testing.T, parse func(string) Result, object string, k keySpec) {
 	t.Helper()
 	if k.example == "" || k.shape == nil || k.doc == "" {
 		t.Fatalf("a supported key needs a doc, a shape and an example")
 	}
 	src := place(object, k.name, k.example)
-	if r := parseText(src); len(r.Problems) != 0 {
+	if r := parse(src); len(r.Problems) != 0 {
 		t.Fatalf("the example %q was not accepted:\n%s", k.example, r.Problems.Format([]byte(src)))
 	}
 	// a value that is right for no key is a problem at that key or below it: the key is read
 	src = place(object, k.name, "{ zzz: [ 1 ] }")
 	path := keyPath(object, k.name)
-	r := parseText(src)
+	r := parse(src)
 	if !slices.ContainsFunc(r.Problems, func(p Problem) bool {
-		return p.Severity == SeverityError && (p.Path == path || strings.HasPrefix(p.Path, path+".") || strings.HasPrefix(p.Path, path+"["))
+		return p.Severity == SeverityError && p.Code != CodeNotYet && (p.Path == path || strings.HasPrefix(p.Path, path+".") || strings.HasPrefix(p.Path, path+"["))
 	}) {
 		t.Fatalf("the parser does not read the key %s:\n%s", path, r.Problems.Format([]byte(src)))
 	}
@@ -166,7 +273,7 @@ func TestTheSchemaListsTheKeysOfTheParser(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys, later := Keys(), NotYetSupported()
-	for _, o := range theGrammar().objects() {
+	for _, o := range theGrammar().running() {
 		def, ok := doc.Defs[o.id]
 		if !ok {
 			t.Fatalf("no definition of %s in the schema", o.id)
@@ -231,6 +338,31 @@ func TestEveryProblemCodeIsListed(t *testing.T) {
 	for _, c := range []Code{CodeSyntax, CodeUnknownKey, CodeNeedsCycle, CodeLimitExceeded} {
 		if !seen[c] {
 			t.Errorf("%s is not listed", c)
+		}
+	}
+}
+
+// The schema offers only what a file may hold, and every part it points at is in it.
+func TestEveryReferenceOfTheSchemaResolves(t *testing.T) {
+	for name, g := range map[string]grammar{"run": theGrammar(), "written ahead": openGrammar()} {
+		out, err := schemaOf(g, Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Defs map[string]json.RawMessage `json:"$defs"`
+		}
+		if err := json.Unmarshal(out, &doc); err != nil {
+			t.Fatal(err)
+		}
+		for _, part := range strings.Split(string(out), `"$ref": "#/$defs/`)[1:] {
+			id, _, _ := strings.Cut(part, `"`)
+			if _, ok := doc.Defs[id]; !ok {
+				t.Errorf("%s: the schema points at %s and has no such part", name, id)
+			}
+		}
+		if _, deploy := doc.Defs["step_deploy"]; deploy != (name == "written ahead") {
+			t.Errorf("%s: the schema offers a kind of step that is not run, or lacks one", name)
 		}
 	}
 }

@@ -2,16 +2,18 @@ import { useCallback, useEffect, useState } from "react";
 import { memberCall } from "../access/operatorCall.ts";
 import type { Schemas } from "../api/contract.gen.ts";
 import { useKeyset } from "../app/useKeyset.ts";
-import { Toolbar } from "../kit/layout.tsx";
 import { Button } from "../kit/Button.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
 import { ErrorState } from "../kit/ErrorState.tsx";
 import { FilterTabs } from "../kit/FilterTabs.tsx";
 import { Loading } from "../kit/Loading.tsx";
+import { Toolbar } from "../kit/layout.tsx";
 import { SearchField } from "../kit/SearchField.tsx";
 import { ShowMore } from "../kit/ShowMore.tsx";
 import type { PipelineRow, Result } from "./model.ts";
+import { keepShown, listEvery, usePoller } from "./poll.ts";
 import { PipelineLine } from "./Row.tsx";
+import { repositoryNameOf } from "./reads.ts";
 import { useInView } from "./useInView.ts";
 
 type Pipeline = Schemas["Pipeline"];
@@ -28,16 +30,6 @@ const known: Readonly<Record<string, Result>> = {
 
 function resultOf(status: string): Result {
   return known[status] ?? "canceled";
-}
-
-function nameOf(address: string): string {
-  return (
-    address
-      .replace(/\/+$/, "")
-      .split("/")
-      .pop()
-      ?.replace(/\.git$/, "") ?? address
-  );
 }
 
 /** The rows that read their runs when the page opens, whatever the screen: the page makes a bounded number of requests when it opens
@@ -67,7 +59,7 @@ function useScrolled(): boolean {
 function baseOf(pipeline: Pipeline): PipelineRow {
   return {
     name: pipeline.name,
-    repository: nameOf(pipeline.repository_url),
+    repository: repositoryNameOf(pipeline.repository_url),
     file: pipeline.definition_path,
     project: null,
     starts: null,
@@ -106,41 +98,53 @@ function Line({
   /** Whether this row may read its runs now: the first rows may at once, the others once the person has scrolled. */
   readonly may: boolean;
 }) {
-  const [ref, seen] = useInView();
+  const [ref, seen, visible] = useInView();
   const [row, setRow] = useState<PipelineRow | null>(null);
   const [failed, setFailed] = useState(false);
   const [round, setRound] = useState(0);
+  const read = useCallback(
+    async (signal: AbortSignal) => {
+      const { data } = await memberCall(
+        "pipelinesListFlights",
+        { path: { organization: slug, pipeline: pipeline.name }, query: { limit: 10 } },
+        signal,
+      );
+      const made = rowOf(pipeline, data.items, me);
+      setRow(made);
+      setFailed(false);
+      onFailed(pipeline.name, false);
+      onRow(made);
+    },
+    [slug, pipeline, me, onRow, onFailed],
+  );
   useEffect(() => {
     // A row is read once it is seen, and read again when the person asks (round counts the asks).
     if ((!seen || !may) && round === 0) {
       return undefined;
     }
     const stop = new AbortController();
-    memberCall(
-      "pipelinesListFlights",
-      { path: { organization: slug, pipeline: pipeline.name }, query: { limit: 10 } },
-      stop.signal,
-    ).then(
-      ({ data }) => {
-        const made = rowOf(pipeline, data.items, me);
-        setRow(made);
-        setFailed(false);
-        onFailed(pipeline.name, false);
-        onRow(made);
-      },
-      () => {
-        if (!stop.signal.aborted) {
-          setFailed(true);
-          onFailed(pipeline.name, true);
-        }
-      },
-    );
+    read(stop.signal).catch(() => {
+      if (!stop.signal.aborted) {
+        setFailed(true);
+        onFailed(pipeline.name, true);
+      }
+    });
     return () => stop.abort();
-  }, [seen, may, slug, pipeline, me, onRow, onFailed, round]);
+  }, [seen, may, read, pipeline, onFailed, round]);
+  // A row on the screen is read again now and then, so that it says how its pipeline stands: the rows off it wait.
+  usePoller(
+    async (signal) => {
+      await read(signal);
+      return listEvery;
+    },
+    row !== null && visible,
+    listEvery,
+    keepShown,
+  );
   return (
     <PipelineLine
       row={row ?? baseOf(pipeline)}
-      linked={false}
+      linked={row !== null || !failed}
       reading={row === null && !failed}
       failed={failed && row === null}
       onRetry={() => setRound(round + 1)}
@@ -202,7 +206,7 @@ function Loaded({ slug, me, onRetry }: { readonly slug: string; readonly me: str
   }
   const q = query.toLowerCase();
   const shown = list.items.filter(
-    (p) => `${p.name} ${nameOf(p.repository_url)}`.toLowerCase().includes(q) && inTab(rows[p.name], tab),
+    (p) => `${p.name} ${repositoryNameOf(p.repository_url)}`.toLowerCase().includes(q) && inTab(rows[p.name], tab),
   );
   const read = Object.keys(rows).length;
   const count = (t: Tab) => list.items.filter((p) => inTab(rows[p.name], t)).length;
@@ -224,6 +228,11 @@ function Loaded({ slug, me, onRetry }: { readonly slug: string; readonly me: str
           <SearchField label="Filter by name or repository" value={query} onChange={setQuery} />
         </div>
       </Toolbar>
+      {list.more && (query !== "" || tab !== "all") ? (
+        <p className="muted" role="status">
+          {`The search and the tabs cover the ${list.items.length} pipelines loaded so far. Show more to search the rest.`}
+        </p>
+      ) : null}
       {tab === "all" && broken.size === 0 ? null : (
         <p className="muted">
           {`Counts and these tabs use the ${read} of ${list.items.length} pipelines whose runs have been read: a row's runs are read when it comes into view.`}

@@ -12,6 +12,10 @@ func TestBlockedCoversTheInsideAddresses(t *testing.T) {
 		"127.0.0.1": true, "::1": true, "169.254.169.254": true, "fe80::1": true, "10.1.2.3": true, "172.16.0.1": true,
 		"192.168.1.1": true, "fd00::1": true, "100.64.0.1": true, "0.0.0.0": true, "::": true, "224.0.0.1": true, "ff02::1": true,
 		"::ffff:127.0.0.1": true, "::ffff:10.0.0.1": true,
+		"64:ff9b::a00:1": true, "64:ff9b:1::a00:1": true, "2002:a00:1::1": true, "2001:0:a00:1::1": true, "::a00:1": true, "2001:db8::1": true, "fec0::1": true,
+		"0.1.2.3": true, "192.0.0.8": true, "192.0.2.1": true, "192.88.99.1": true, "198.18.0.1": true, "198.19.255.255": true, "198.51.100.1": true,
+		"203.0.113.1": true, "240.0.0.1": true, "255.255.255.255": true,
+		"192.0.1.1": false, "198.20.0.1": false, "223.255.255.254": false, "2001:4860:4860::8888": false, "2003::1": false,
 		"8.8.8.8": false, "1.1.1.1": false, "2606:4700::1111": false, "100.128.0.1": false,
 	} {
 		if got := blocked(netip.MustParseAddr(addr)); got != want {

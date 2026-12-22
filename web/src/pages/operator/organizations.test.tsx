@@ -270,6 +270,7 @@ describe("the page that creates an Organization", () => {
   });
 
   it("makes the operator its Owner with a second passkey, and opens its members", async () => {
+    window.localStorage.clear();
     const sent = open("/operator/organizations/new", {
       "POST /v1/operator/organizations": created(true),
       ...accept,
@@ -284,6 +285,7 @@ describe("the page that creates an Organization", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Use the invitation myself" }));
     await waitFor(() => expect(window.location.pathname).toBe("/o/acme/members"));
+    expect(window.localStorage.getItem("launchway.last-organization")).toBe("acme");
     expect(sent.find((s) => s.route === "POST /v1/access/invitations/start")?.body).toEqual({
       invitation: invitationText,
     });

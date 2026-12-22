@@ -59,6 +59,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `access create-station-pool` | `createStationPool` | Make a pool of Stations | `stations.manage` |
 | `access disable-service-account <account>` | `disableServiceAccount` | Disable a service account | `service_accounts.manage` |
 | `access list-deploy-keys` | `listDeployKeys` | List the deploy keys of the Organization | `deploy_keys.manage` |
+| `access list-identity-connections` | `listIdentityConnections` | List the providers the Organization connected | `identity_connections.read` |
 | `access list-members` | `listMembers` | List the members of an Organization | `member.read` |
 | `access list-my-tokens` | `listMyTokens` | List the caller's API tokens | `tokens.manage` |
 | `access list-service-account-tokens <account>` | `listServiceAccountTokens` | List the API tokens of a service account | `service_accounts.read` |
@@ -140,23 +141,33 @@ The `launchway` program makes one command of each operation a bearer token can r
 
 | Command | Operation | What it does | Permission |
 |---|---|---|---|
+| `git close-pull-request <repository> <number>` | `gitClosePullRequest` | Close a pull request | `git.pull_write` |
 | `git compare <repository>` | `gitCompare` | Compare two refs | `git.read` |
+| `git compare-pull-revisions <repository> <number>` | `gitComparePullRevisions` | Compare two revisions of a pull request | `git.read` |
 | `git create-repository` | `gitCreateRepository` | Make a repository | `git.create` |
 | `git delete-repository <repository>` | `gitDeleteRepository` | Move a repository to the trash | `git.admin` |
 | `git get-blame <repository>` | `gitGetBlame` | Blame a file | `git.read` |
 | `git get-blob <repository>` | `gitGetBlob` | Read a file of a repository | `git.read` |
 | `git get-commit <repository> <commit>` | `gitGetCommit` | Read a commit | `git.read` |
+| `git get-pull-diff <repository> <number>` | `gitGetPullDiff` | Read the patch of one file of a pull request | `git.read` |
+| `git get-pull-files <repository> <number>` | `gitGetPullFiles` | List what a pull request changes | `git.read` |
+| `git get-pull-request <repository> <number>` | `gitGetPullRequest` | Read a pull request | `git.read` |
 | `git get-repository <repository>` | `gitGetRepository` | Read a repository | `git.read` |
 | `git list-commits <repository>` | `gitListCommits` | List the commits of a ref | `git.read` |
+| `git list-pull-requests <repository>` | `gitListPullRequests` | List pull requests | `git.read` |
+| `git list-pull-revisions <repository> <number>` | `gitListPullRevisions` | List the revisions of a pull request | `git.read` |
 | `git list-refs <repository>` | `gitListRefs` | List the branches or tags of a repository | `git.read` |
 | `git list-repositories` | `gitListRepositories` | List the repositories of an Organization | `git.read` |
 | `git list-servers` | `gitListServers` | List the Git servers | `git.read` |
 | `git list-trash` | `gitListTrash` | List the trash of repositories | `git.admin` |
 | `git list-tree <repository>` | `gitListTree` | List a directory of a repository | `git.read` |
+| `git open-pull-request <repository>` | `gitOpenPullRequest` | Open a pull request | `git.pull_write` |
 | `git register-server` | `gitRegisterServer` | Register a Git server | `git.servers` |
 | `git release-old-name <repository>` | `gitReleaseOldName` | Release an old name of a repository | `git.admin` |
+| `git reopen-pull-request <repository> <number>` | `gitReopenPullRequest` | Reopen a pull request | `git.pull_write` |
 | `git restore-repository <repository-id>` | `gitRestoreRepository` | Restore a repository from the trash | `git.admin` |
 | `git set-repository-visibility <repository>` | `gitSetRepositoryVisibility` | Set who may read a repository | `git.visibility` |
+| `git update-pull-request <repository> <number>` | `gitUpdatePullRequest` | Change a pull request | `git.pull_write` |
 | `git update-repository <repository>` | `gitUpdateRepository` | Change a repository | `git.admin` |
 
 ### inventory
@@ -203,8 +214,12 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `pipelines archive-pipeline <pipeline>` | `pipelinesArchivePipeline` | Archive a pipeline | `pipelines.admin` |
 | `pipelines create-pipeline` | `pipelinesCreatePipeline` | Make a pipeline | `pipelines.create` |
 | `pipelines download-artifact <flight> <artifact>` | `pipelinesDownloadArtifact` | Download an artifact | `pipelines.read` |
+| `pipelines get-flight <flight>` | `pipelinesGetFlight` | Read a Flight | `pipelines.read` |
+| `pipelines get-flight-by-number <pipeline> <number>` | `pipelinesGetFlightByNumber` | Read a Flight of a pipeline by its number | `pipelines.read` |
 | `pipelines get-pipeline <pipeline>` | `pipelinesGetPipeline` | Read a pipeline | `pipelines.read` |
 | `pipelines list-flight-artifacts <flight>` | `pipelinesListFlightArtifacts` | List the artifacts of a Flight | `pipelines.read` |
+| `pipelines list-flight-steps <flight>` | `pipelinesListFlightSteps` | List the steps of a Flight | `pipelines.read` |
+| `pipelines list-flights <pipeline>` | `pipelinesListFlights` | List the Flights of a pipeline | `pipelines.read` |
 | `pipelines list-pipelines` | `pipelinesListPipelines` | List the pipelines of an Organization | `pipelines.read` |
 | `pipelines list-secret-grants` | `pipelinesListSecretGrants` | List the grants of secrets | `secrets.grant` |
 | `pipelines list-trash` | `pipelinesListTrash` | List the trash of pipelines | `pipelines.admin` |
@@ -212,9 +227,11 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `pipelines read-step-log-text <flight> <step>` | `pipelinesReadStepLogText` | Read a piece of the log of a step as text | `pipelines.read` |
 | `pipelines restore-pipeline <pipeline-id>` | `pipelinesRestorePipeline` | Restore a pipeline from the trash | `pipelines.admin` |
 | `pipelines revoke-secret-grant <grant-id>` | `pipelinesRevokeSecretGrant` | Take a grant of a secret away | `secrets.grant` |
+| `pipelines start-flight <pipeline>` | `pipelinesStartFlight` | Start a Flight of a pipeline | `pipelines.run` |
 | `pipelines trash-pipeline <pipeline>` | `pipelinesTrashPipeline` | Move a pipeline to the trash | `pipelines.admin` |
 | `pipelines unarchive-pipeline <pipeline>` | `pipelinesUnarchivePipeline` | Take a pipeline out of the archive | `pipelines.admin` |
 | `pipelines update-pipeline <pipeline>` | `pipelinesUpdatePipeline` | Change a pipeline | `pipelines.admin` |
+| `pipelines validate-definition` | `pipelinesValidateDefinition` | Check the text of a pipeline definition without running it | `pipelines.read` |
 
 ### projects
 
@@ -251,6 +268,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | Operation | Why it has none |
 |---|---|
 | `addDeployKey` | the route does not take a bearer token |
+| `addIdentityConnection` | the route does not take a bearer token |
 | `addMemberSSHKey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `appendStationObject` | route of a Station, which signs its own requests |
 | `beginOrganizationDeletion` | an operator's route outside every Organization: the command line makes no commands for these yet |
@@ -273,6 +291,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `finishOperatorSetup` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `finishOperatorSignIn` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `finishOperatorStepUp` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `finishProviderTrip` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `finishStationItem` | route of a Station, which signs its own requests |
 | `getContract` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `getHealth` | open route: it needs no credential and is not an operation of a signed-in caller |
@@ -318,6 +337,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `listInstallationRoleServers` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listInstallationTrail` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listInstallationTrailKinds` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `listMemberIdentities` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `listMemberPasskeys` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `listMemberSSHKeys` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `listMemberSessions` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
@@ -327,6 +347,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `listOrganizations` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listRoleReplicas` | the route does not take a bearer token |
 | `listRoleServers` | the route does not take a bearer token |
+| `listSignInProviders` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `openAuditTrailEntryPrivate` | the route does not take a bearer token |
 | `ping` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `pingFinishStationEcho` | route of a Station, which signs its own requests |
@@ -334,25 +355,24 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `pipelinesCreateSecretGrant` | the route does not take a bearer token |
 | `pipelinesFinishPlan` | route of a Station, which signs its own requests |
 | `pipelinesFinishStep` | route of a Station, which signs its own requests |
-| `pipelinesGetFlight` | the route does not take a bearer token |
 | `pipelinesHeldPlan` | route of a Station, which signs its own requests |
 | `pipelinesHeldStep` | route of a Station, which signs its own requests |
-| `pipelinesListFlightSteps` | the route does not take a bearer token |
-| `pipelinesListFlights` | the route does not take a bearer token |
 | `pipelinesPurgePipeline` | the route does not take a bearer token |
 | `pipelinesSetCredential` | the route does not take a bearer token |
 | `pipelinesSetSecretRefs` | the route does not take a bearer token |
-| `pipelinesStartFlight` | the route does not take a bearer token |
 | `reissueOwnerInvitation` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `rejectInstallationRoleReplica` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `rejectPendingInstallationRoleReplicas` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `rejectPendingRoleReplicas` | the route does not take a bearer token |
 | `rejectRoleReplica` | the route does not take a bearer token |
 | `releaseStationItem` | route of a Station, which signs its own requests |
+| `removeIdentityConnection` | the route does not take a bearer token |
+| `removeMemberIdentity` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `removeMemberPasskey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `removeMemberSSHKey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `removeOperatorPasskey` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `renewStationItem` | route of a Station, which signs its own requests |
+| `replaceIdentityConnectionCredentials` | the route does not take a bearer token |
 | `resumeOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `revokeInstallationRoleReplica` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `revokeInstallationRoleServer` | an operator's route outside every Organization: the command line makes no commands for these yet |
@@ -364,6 +384,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `rotateStationKey` | route of a Station, which signs its own requests |
 | `signOutMember` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `signOutOperator` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `startIdentityLink` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `startInvitation` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `startMemberPasskey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `startMemberRecovery` | open route: it needs no credential and is not an operation of a signed-in caller |
@@ -373,6 +394,8 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `startOperatorSetup` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `startOperatorSignIn` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `startOperatorStepUp` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `startProviderSignIn` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `startProviderStepUp` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `startStationObject` | route of a Station, which signs its own requests |
 | `suspendOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `togglesArchiveToggle` | the route does not take a bearer token |
@@ -380,6 +403,8 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `togglesRemoveToggle` | the route does not take a bearer token |
 | `togglesSetProtectedState` | the route does not take a bearer token |
 | `togglesUpdateToggle` | the route does not take a bearer token |
+| `turnOffIdentityConnection` | the route does not take a bearer token |
+| `turnOnIdentityConnection` | the route does not take a bearer token |
 | `updateProjectSettings` | the route does not take a bearer token |
 | `uploadStationObjectPart` | route of a Station, which signs its own requests |
 | `vaultChangeEntry` | the route does not take a bearer token |

@@ -39,7 +39,7 @@ func TestTheReferencePageListsTheParser(t *testing.T) {
 	}
 	l := DefaultLimits()
 	for field, value := range map[string]string{
-		"FileBytes": "256 KiB", "YAMLDepth": "32", "YAMLNodes": "20,000", "Steps": "500", "NeedsDepth": "100",
+		"FileBytes": "256 KiB", "YAMLDepth": "32", "YAMLNodes": "20,000", "Steps": "500", "ImplicitNeeds": "10,000", "NeedsDepth": "100",
 		"DescriptionRunes": "200", "EnvVars": "100", "EnvBytes": "64 KiB", "Secrets": "50", "ReferenceBytes": "512",
 		"Artifacts": "10", "KeyBytes": "256", "InlineLines": "10 lines of commands in a step", "Patterns": "100", "PatternBytes": "256", "ImageBytes": "512", "NormalizedBytes": "4 MiB",
 	} {
@@ -55,7 +55,7 @@ func TestTheReferencePageListsTheParser(t *testing.T) {
 // The worked example of the guide is the file the first slice is built to accept.
 func TestTheGuideExampleIsAValidDefinition(t *testing.T) {
 	guide := readDoc(t, "guide/pipelines.md")
-	start := strings.Index(guide, "# .launchway/pipeline.yaml (planned format)")
+	start := strings.Index(guide, "# .launchway/pipeline.yaml\n")
 	if start < 0 {
 		t.Fatal("the example is not in the guide")
 	}

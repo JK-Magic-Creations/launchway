@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { signInMember } from "../access/ceremony.ts";
 import { Failure, type Wording } from "../access/Failure.tsx";
-import { memberSession, rememberOrganization } from "../access/memberSession.ts";
+import { memberSession } from "../access/memberSession.ts";
 import { CeremonyProgress } from "../access/progress.tsx";
 import { returnPath } from "../access/returnPath.ts";
 import { useCeremony } from "../access/useCeremony.ts";
@@ -13,7 +13,9 @@ import { Link, navigate } from "../kit/Link.tsx";
 import { Page } from "../kit/layout.tsx";
 import { TextField } from "../kit/TextField.tsx";
 import { PasskeyError, passkeysAvailable } from "../webauthn/passkeys.ts";
-import { slugError } from "./slug.ts";
+import { nextFor, slugOfPath } from "./afterSignIn.ts";
+import { ProviderSignIn } from "./ProviderSignIn.tsx";
+import { keepSlug, lastSlug, slugError } from "./slug.ts";
 
 const wording: Readonly<Record<"starting" | "finishing", Wording>> = {
   starting: {
@@ -35,29 +37,13 @@ const wording: Readonly<Record<"starting" | "finishing", Wording>> = {
   },
 };
 
-/** slugOfPath is the slug an address inside an Organization names, or an empty text. */
-function slugOfPath(path: string | null): string {
-  const m = path === null ? null : /^\/o\/([^/?#]+)\//.exec(path);
-  return m?.[1] ?? "";
-}
-
-/** nextFor is where the browser goes after signing in to the Organization of the slug: back to the page that sent it here only
- * when that page is a person's and, if it names an Organization, names this one; otherwise to this Organization's members. A
- * path back to another Organization, or to an operator's page, would only meet a refusal. */
-function nextFor(next: string | null, slug: string): string {
-  const path = next?.split(/[?#]/)[0] ?? "";
-  const named = slugOfPath(next);
-  const persons = path === "/account" || path === "/organization" || named !== "";
-  return next !== null && persons && (named === "" || named === slug) ? next : `/o/${slug}/members`;
-}
-
-/** OrganizationSignIn signs a person in to an Organization, named by its slug, with their passkey, and then goes back to the page
- * that sent them here, or to the Organization's members. */
+/** OrganizationSignIn signs a person in to an Organization, named by its slug, with their passkey or through an identity
+ * provider the Organization connected, and then goes back to the page that sent them here, or Home. */
 export function OrganizationSignIn() {
   usePath();
   const session = memberSession.useSession();
   const next = returnPath(new URLSearchParams(window.location.search).get("next"));
-  const [slug, setSlug] = useState(() => slugOfPath(next));
+  const [slug, setSlug] = useState(() => slugOfPath(next) || lastSlug());
   const [checked, setChecked] = useState(false);
   const [notKept, setNotKept] = useState(false);
   const ceremony = useCeremony();
@@ -66,7 +52,7 @@ export function OrganizationSignIn() {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setChecked(true);
-    if (bad !== null) {
+    if (bad !== null || !passkeysAvailable()) {
       return;
     }
     void ceremony.run(async (step, signal) => {
@@ -75,7 +61,7 @@ export function OrganizationSignIn() {
       // Only a session the server names leaves this page: a browser that did not keep the cookie stays and says so.
       const s = await memberSession.read(signal);
       if (s.state === "signed-in") {
-        rememberOrganization(slug);
+        keepSlug(slug);
         navigate(nextFor(next, slug), true);
       } else if (s.state === "signed-out") {
         setNotKept(true);
@@ -88,7 +74,10 @@ export function OrganizationSignIn() {
     <div className="auth" data-kit="focal" data-focal="" data-weight="focal">
       <div className="auth-head">
         <Icon name="logo" large={true} />
-        <Page title="Sign in to an Organization" lead="Name the Organization, then use your passkey." />
+        <Page
+          title="Sign in to an Organization"
+          lead="Name the Organization, then use your passkey or its identity provider."
+        />
       </div>
       {session.state === "signed-in" ? (
         <p className="callout">
@@ -99,25 +88,33 @@ export function OrganizationSignIn() {
       {session.state === "signed-out" && session.why === "ended" ? (
         <p className="callout">Your session ended, so you were signed out. Sign in again to go back where you were.</p>
       ) : null}
-      {passkeysAvailable() ? (
-        <form onSubmit={submit} noValidate={true}>
-          <TextField
-            label="Organization"
-            hint="Its slug: the short name in its addresses, such as the one its Owner or operator gave you."
-            value={slug}
-            onChange={(v) => setSlug(v.trim().toLowerCase())}
-            maxLength={40}
-            {...(checked && bad !== null ? { error: bad } : {})}
-          />
+      <form onSubmit={submit} noValidate={true}>
+        <TextField
+          label="Organization"
+          hint="Its slug: the short name in its addresses, such as the one its Owner or operator gave you."
+          value={slug}
+          onChange={(v) => setSlug(v.trim().toLowerCase())}
+          maxLength={40}
+          {...(checked && bad !== null ? { error: bad } : {})}
+        />
+        {passkeysAvailable() ? (
           <div className="actions">
             <Button kind="primary" submit={true} busy={ceremony.step !== null}>
               Sign in with a passkey
             </Button>
           </div>
-        </form>
-      ) : (
-        <Failure error={new PasskeyError("unsupported")} />
-      )}
+        ) : (
+          <Failure error={new PasskeyError("unsupported")} />
+        )}
+      </form>
+      <ProviderSignIn
+        slug={slug}
+        next={next}
+        check={() => {
+          setChecked(true);
+          return bad === null;
+        }}
+      />
       <p className="muted">
         Your browser offers the passkeys it holds for this installation. No name or password is asked.
       </p>
@@ -142,9 +139,6 @@ export function OrganizationSignIn() {
       ) : null}
       <p className="auth-foot">
         Lost every passkey? <Link to="/recover">Use a code from the server's host</Link>
-      </p>
-      <p className="auth-foot">
-        Running this installation? <Link to="/sign-in">Sign in as its operator</Link>
       </p>
     </div>
   );

@@ -121,7 +121,7 @@ func noticeSpecs() []entry.Spec {
 
 // DeclareKinds declares the kinds the identity part writes in an Organization's ledger.
 func DeclareKinds(reg *entry.Registry) error {
-	return reg.Declare("access", append(append(append(append(append(append(LedgerKinds(), stationSpecs()...), tokenSpecs()...), roleSpecs()...), serviceAccountSpecs()...), deployKeySpecs()...), stations.LedgerKinds()...)...)
+	return reg.Declare("access", append(append(append(append(append(append(append(LedgerKinds(), stationSpecs()...), tokenSpecs()...), roleSpecs()...), serviceAccountSpecs()...), deployKeySpecs()...), identitySpecs()...), stations.LedgerKinds()...)...)
 }
 
 // Errors of the people's part.
@@ -478,25 +478,17 @@ func memberRef(member uuid.UUID) entry.Ref { return entry.Ref{Kind: "member", ID
 // StartMemberSignIn starts a sign-in to the Organization with the slug, with a passkey the browser picks. The answer is the same
 // whether the Organization exists or not, and no name is asked.
 func (s *Service) StartMemberSignIn(ctx context.Context, slug string) (Started, error) {
-	org := uuid.Nil
-	if s.orgs != nil {
-		if o, err := s.orgs.Organization(ctx, slug); err == nil {
-			org = o.ID()
-		}
-	}
-	if org == uuid.Nil {
-		// An Organization that does not exist gets a ceremony like any other, for an id no Organization has: its end is refused
-		// as a wrong passkey is.
-		var err error
-		if org, err = uuid.NewRandom(); err != nil {
-			return Started{}, err
-		}
+	// An Organization that does not exist gets a ceremony like any other, for an id no Organization has: its end is refused as a wrong
+	// passkey is.
+	org, err := s.orgOrNone(ctx, slug)
+	if err != nil {
+		return Started{}, err
 	}
 	var out Started
-	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
-		id, challenge, cookie, err := s.newPersonCeremony(ctx, tx, personCeremony{kind: personSignIn, org: org})
-		if err != nil {
-			return err
+	err = s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		id, challenge, cookie, cerr := s.newPersonCeremony(ctx, tx, personCeremony{kind: personSignIn, org: org})
+		if cerr != nil {
+			return cerr
 		}
 		o := s.requestOptions(challenge, nil)
 		out = Started{Ceremony: id, Cookie: cookie, Request: &o}
@@ -708,6 +700,26 @@ type personStarted struct {
 // whatever Organization it was bound to (one browser holds one person's session), and is recorded in that Organization's ledger
 // only when it is this one.
 func (s *Service) startPersonSession(ctx context.Context, tx tenancy.Tx, person, org, member uuid.UUID, now time.Time, old string) (personStarted, error) {
+	return s.startPersonSessionOn(ctx, tx, person, org, member, sessionBasis{provedAt: now, provedBy: provedByPasskey, expiresAt: now.Add(SessionLife)}, old)
+}
+
+// The two ways a person proves who they are, as a session's row says it: a passkey, or the word of the connection it came through.
+const (
+	provedByPasskey  = "passkey"
+	provedByProvider = "provider"
+)
+
+// sessionBasis is what a session stands on: when the person last proved who they are and how, when it ends whatever happens, and the
+// connection it came through, nil when it began with a passkey. A session that began at a provider and was stepped up with a passkey
+// has a connection and a passkey's proof.
+type sessionBasis struct {
+	provedAt, expiresAt time.Time
+	provedBy            string
+	connection          *uuid.UUID
+}
+
+// startPersonSessionOn is startPersonSession for a session that stands on b.
+func (s *Service) startPersonSessionOn(ctx context.Context, tx tenancy.Tx, person, org, member uuid.UUID, b sessionBasis, old string) (personStarted, error) {
 	var out personStarted
 	if id, secret, ok := parseToken(old); ok {
 		row, err := accessdb.New(tx).GetPersonSession(ctx, id)
@@ -743,7 +755,7 @@ func (s *Service) startPersonSession(ctx context.Context, tx tenancy.Tx, person,
 		return personStarted{}, err
 	}
 	err = accessdb.New(tx).InsertPersonSession(ctx, accessdb.InsertPersonSessionParams{
-		ID: id, PersonID: person, OrganizationID: org, MemberID: member, VerifierSealed: sealed, AuthenticatedAt: now, CreatedAt: now, ExpiresAt: now.Add(SessionLife),
+		ID: id, PersonID: person, OrganizationID: org, MemberID: member, VerifierSealed: sealed, AuthenticatedAt: b.provedAt, CreatedAt: s.clock.Now(), ExpiresAt: b.expiresAt, ConnectionID: b.connection, ProvedBy: b.provedBy,
 	})
 	if err != nil {
 		return personStarted{}, err

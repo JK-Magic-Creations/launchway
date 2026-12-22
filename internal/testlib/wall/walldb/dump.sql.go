@@ -99,6 +99,29 @@ func (q *Queries) LockWaiters(ctx context.Context) (string, error) {
 	return document, err
 }
 
+const locksOfThisSession = `-- name: LocksOfThisSession :one
+SELECT query_to_xml(
+    format('SELECT l.locktype::text AS locktype, COALESCE(c.relname, '''')::text AS relation FROM pg_locks l LEFT JOIN pg_class c ON c.oid = l.relation WHERE l.pid = pg_backend_pid() AND l.granted AND (l.locktype = ''advisory'' OR (l.locktype = ''relation'' AND c.relnamespace = %L::regnamespace AND c.relname LIKE %L)) ORDER BY 1, 2',
+        $1::text, $2::text || '%'),
+    false, true, '')::text AS document
+`
+
+type LocksOfThisSessionParams struct {
+	SchemaName string
+	Prefix     string
+}
+
+// What the session of the calling transaction holds, as the XML of the rows, one for each lock, for a test that asks what a unit of work
+// touched: a relation lock is taken by every statement that names a table (a read as much as a write) and is held to the end of the
+// transaction, so a table that is not in the answer was named by no statement; and every advisory lock. Only the relations of the schema
+// whose names begin with the prefix are listed. Read like the dump, through the XML.
+func (q *Queries) LocksOfThisSession(ctx context.Context, arg LocksOfThisSessionParams) (string, error) {
+	row := q.db.QueryRow(ctx, locksOfThisSession, arg.SchemaName, arg.Prefix)
+	var document string
+	err := row.Scan(&document)
+	return document, err
+}
+
 const protectedTables = `-- name: ProtectedTables :one
 SELECT query_to_xml(
     'SELECT coalesce(jsonb_agg(jsonb_build_object(''schema'', n.nspname, ''table'', c.relname, ''column'', a.attname, ''type'', format_type(a.atttypid, a.atttypmod), ''comment'', coalesce(col_description(c.oid, a.attnum), '''')) ORDER BY n.nspname, c.relname, a.attnum), ''[]''::jsonb)::text AS columns FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid WHERE c.relkind IN (''r'', ''p'') AND NOT c.relispartition AND a.attnum > 0 AND NOT a.attisdropped AND n.nspname NOT IN (''pg_catalog'', ''information_schema'') AND n.nspname NOT LIKE ''pg_toast%''',

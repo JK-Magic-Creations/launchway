@@ -3,10 +3,10 @@ import { Button } from "../kit/Button.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
 import { FilterTabs } from "../kit/FilterTabs.tsx";
 import { Loading } from "../kit/Loading.tsx";
+import { Pill } from "../kit/Pill.tsx";
 import { type ListRow, RowList } from "../kit/RowList.tsx";
 import { SearchField } from "../kit/SearchField.tsx";
 import { ShowMore } from "../kit/ShowMore.tsx";
-import { Pill } from "../kit/Pill.tsx";
 import { hasHidden } from "./code.ts";
 import { Failed } from "./Failed.tsx";
 import { HiddenNote, Name } from "./Name.tsx";
@@ -68,8 +68,11 @@ export function RefPicker({
   source,
   current,
   to,
+  what = "Branch or tag",
 }: {
   readonly source: CodeSource;
+  /** What the choice is for, as the button is named. */
+  readonly what?: string;
   /** The ref shown now, as words. */
   readonly current: string;
   readonly to: (ref: string) => string;
@@ -113,7 +116,7 @@ export function RefPicker({
   }, [open]);
   return (
     <div className="ref-picker" ref={wrap}>
-      <Button expanded={open} controls={panel} onClick={() => setOpen(!open)} label={`Branch or tag: ${current}`}>
+      <Button expanded={open} controls={panel} onClick={() => setOpen(!open)} label={`${what}: ${current}`}>
         <Name>{current}</Name>
       </Button>
       {open ? (

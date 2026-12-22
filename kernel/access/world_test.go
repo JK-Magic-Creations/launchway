@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/objectblob"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/idprovider/idprovidertest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn/webauthntest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
@@ -30,6 +32,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/keystore"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -110,6 +113,8 @@ type server struct {
 
 // world is an installation of one cell, whose servers share a database and a clock.
 type world struct {
+	// modules are served besides the identity part: a test's own.
+	modules  []api.Module
 	t        testing.TB
 	repos    *fakeRepositories
 	door     *directory.Door
@@ -127,6 +132,18 @@ type world struct {
 	// refuseAgents puts the rule that refuses an agent every decision around the server's Authorizer, as the server of the product has
 	// it; a test that wants the identity part's own answers leaves it off.
 	refuseAgents bool
+	// orgGone, when set, is what finding an Organization by its id answers: one removed between two reads of the same request.
+	orgGone atomic.Pointer[error]
+	// idp is the OpenID Connect provider of a test that signs in through one, and idpHosts the hosts its servers allow inside.
+	idp      *idprovidertest.Provider
+	idpHosts []access.PrivateProvider
+}
+
+func (w *world) organizationByID(ctx context.Context, id uuid.UUID) (tenancy.Organization, error) {
+	if err := w.orgGone.Load(); err != nil {
+		return tenancy.Organization{}, *err
+	}
+	return w.cell.GetByID(ctx, id)
 }
 
 func newWorld(t testing.TB) *world {
@@ -162,9 +179,13 @@ func newWorldWith(t testing.TB, size wall.Pool) *world {
 }
 
 // permissions is the catalogue of the contract the servers of a world serve.
-func permissions(t testing.TB) []contract.Permission {
+func permissions(t testing.TB, modules ...api.Module) []contract.Permission {
 	t.Helper()
-	doc, err := contract.Merge(api.CoreContract(), access.Fragment())
+	fragments := []contract.Fragment{api.CoreContract(), access.Fragment()}
+	for _, m := range modules {
+		fragments = append(fragments, m.Contract())
+	}
+	doc, err := contract.Merge(fragments[0], fragments[1:]...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,10 +219,15 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	var trust []httpclient.Option
+	if w.idp != nil {
+		trust = append(trust, httpclient.WithExtraRoots(w.idp.Roots()))
+	}
 	svc, err := access.New(access.Config{
+		PrivateProviders: w.idpHosts, ProviderOptions: trust,
 		Queue: queue, Objects: objects, Waiters: waiters, RoleEntries: true, Repositories: w.repos,
 		Door: w.door, Keys: keys, Origin: origin, Cell: "wall", Clock: w.clk, Pacer: pacer, Logger: log, FallbackWait: time.Millisecond,
-		Polled: func(err error) { polls <- err }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: rec, Organizations: w.orgs, OrganizationByID: w.cell.GetByID, Permissions: permissions(w.t),
+		Polled: func(err error) { polls <- err }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: rec, Organizations: w.orgs, OrganizationByID: w.organizationByID, Migrated: w.cell.Migrated, Permissions: permissions(w.t, w.modules...),
 	})
 	if err != nil {
 		w.t.Fatal(err)
@@ -215,7 +241,7 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 		authz = api.RefuseAgentDecisions(svc)
 	}
 	srv, err := api.NewServer(w.t.Context(), api.Config{
-		Identity: svc, Units: wall.Checker(w.t, w.cell), Authenticator: svc, Authorizer: authz, Organizations: w.orgs, Platform: w.platform,
+		Identity: svc, Modules: w.modules, Units: wall.Checker(w.t, w.cell), Authenticator: svc, Authorizer: authz, Organizations: w.orgs, Platform: w.platform,
 		Recorder: w.rec, Crypt: keys, Clock: w.clk, Logger: log, DenialPacer: wait.NewFakePacer(), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
 		Pause: func(ctx context.Context, _ time.Duration) error {
 			select {

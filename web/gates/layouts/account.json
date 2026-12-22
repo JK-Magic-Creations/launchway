@@ -5,7 +5,7 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [0, 60, 248, 1056],
+        "box": [0, 60, 248, 1304],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -16,7 +16,7 @@
       {
         "id": "main:Your account",
         "kind": "main",
-        "box": [248, 60, 1192, 1056],
+        "box": [248, 60, 1192, 1304],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -27,7 +27,7 @@
       {
         "id": "page:Your account",
         "kind": "page",
-        "box": [284, 92, 1120, 960],
+        "box": [284, 92, 1120, 1208],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -38,7 +38,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 208, 1120, 844],
+        "box": [284, 208, 1120, 1088],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -76,7 +76,7 @@
       {
         "id": "main:Your account",
         "kind": "main",
-        "box": [0, 60, 392, 1200],
+        "box": [0, 60, 392, 1532],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -87,7 +87,7 @@
       {
         "id": "page:Your account",
         "kind": "page",
-        "box": [16, 76, 360, 1168],
+        "box": [16, 76, 360, 1500],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -98,7 +98,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 216, 360, 1028],
+        "box": [16, 216, 360, 1356],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -125,7 +125,7 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [0, 60, 248, 1056],
+        "box": [0, 60, 248, 1304],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -136,7 +136,7 @@
       {
         "id": "main:Your account",
         "kind": "main",
-        "box": [248, 60, 1192, 1056],
+        "box": [248, 60, 1192, 1304],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -147,7 +147,7 @@
       {
         "id": "page:Your account",
         "kind": "page",
-        "box": [284, 92, 1120, 960],
+        "box": [284, 92, 1120, 1208],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -158,7 +158,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 208, 1120, 844],
+        "box": [284, 208, 1120, 1088],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -196,7 +196,7 @@
       {
         "id": "main:Your account",
         "kind": "main",
-        "box": [0, 60, 392, 1200],
+        "box": [0, 60, 392, 1532],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -207,7 +207,7 @@
       {
         "id": "page:Your account",
         "kind": "page",
-        "box": [16, 76, 360, 1168],
+        "box": [16, 76, 360, 1500],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -218,7 +218,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 216, 360, 1028],
+        "box": [16, 216, 360, 1356],
         "cols": "1-12",
         "weight": "",
         "level": 0,

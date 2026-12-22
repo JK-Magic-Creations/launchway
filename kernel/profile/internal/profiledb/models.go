@@ -1061,6 +1061,24 @@ type KernelDirectoryKey struct {
 	RetiredAt pgtype.Timestamptz
 }
 
+// class=personal; about=which account at a provider each member signs in with
+type KernelExternalIdentity struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	ConnectionID uuid.UUID
+	// class=operational; note=a random id of the member in this Organization only
+	MemberID uuid.UUID
+	// class=personal; enc=sealed; purpose=the id the provider gave the account, to match a sign-in to its member; retention=row-lifetime
+	SubjectSealed crypt.Sealed
+	// class=personal; enc=blind; blind_of=subject_sealed; purpose=finding the member an account belongs to, by the connection, the issuer and the subject together; retention=row-lifetime
+	SubjectBidx []byte
+	// class=operational
+	LinkedAt time.Time
+}
+
 // class=operational; about=the spans of the edges of the software graph of each Organization: which thing related to which, how, from when to when, and who recorded it
 type KernelGraphEdge struct {
 	// class=operational
@@ -1165,6 +1183,58 @@ type KernelIdempotencyKey struct {
 	CreatedAt time.Time
 	// class=operational
 	ExpiresAt time.Time
+}
+
+// class=secret; about=the trips of browsers to a provider under way, each used once
+type KernelIdentityCeremony struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Kind string
+	// class=operational
+	ConnectionID uuid.UUID
+	// class=secret; enc=sealed; purpose=binding the trip to the browser that started it; retention=1d; note=the SHA-256 of the secret in the cookie
+	BindingSealed crypt.Sealed
+	// class=secret; enc=sealed; purpose=the nonce the token must carry and the PKCE verifier that trades the code; retention=1d
+	ExchangeSealed crypt.Sealed
+	// class=operational; note=the session that asked, for a link and a step-up
+	SessionID pgtype.UUID
+	// class=operational
+	InvitationID pgtype.UUID
+	// class=operational; note=the page of this installation the browser goes to afterwards
+	ReturnPath string
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	ExpiresAt time.Time
+	// class=operational
+	UsedAt pgtype.Timestamptz
+}
+
+// class=secret; about=the OpenID Connect providers an Organization lets its members sign in through
+type KernelIdentityConnection struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=what the Organization called the provider, shown on its sign-in page
+	Name string
+	// class=operational; note=the address that names the provider, which never changes: another issuer is another connection
+	Issuer string
+	// class=operational; note=the client id the provider gave this installation, which is public
+	ClientName string
+	// class=secret; enc=sealed; purpose=proving to the provider that a code is traded by this installation; retention=row-lifetime; note=never shown again once it is given
+	ClientSecretSealed crypt.Sealed
+	// class=operational
+	State string
+	// class=operational; note=the member who made the connection, a random id
+	CreatedBy uuid.UUID
+	// class=operational
+	CreatedAt time.Time
+	// class=operational; note=when the provider last answered as it must, which a connection needs before it is turned on
+	CheckedAt pgtype.Timestamptz
 }
 
 // class=secret; about=the invitations to become a member of an Organization
@@ -1583,6 +1653,8 @@ type KernelPerson struct {
 	CreatedAt time.Time
 	// class=operational; note=when the person was left a member of no Organization, after which the person and their passkeys, sessions and codes are removed in a day
 	UnattachedAt pgtype.Timestamptz
+	// class=operational; note=when the person was last recovered with a code of the host: an account linked before then signs in no more
+	RecoveredAt pgtype.Timestamptz
 }
 
 // class=secret; about=the passkey ceremonies of people under way, each a challenge used once
@@ -1711,6 +1783,10 @@ type KernelPersonSession struct {
 	EndedAt pgtype.Timestamptz
 	// class=operational
 	EndReason pgtype.Text
+	// class=operational; note=the provider connection the session came through, unset for a session a passkey started
+	ConnectionID pgtype.UUID
+	// class=operational; note=how the person last proved who they are: passkey, or provider for the word of the connection the session came through
+	ProvedBy pgtype.Text
 }
 
 // class=operational; about=the SSH public keys of the people, by which a person reaches Git over SSH
@@ -3637,6 +3713,8 @@ type KernelToken struct {
 	CreatedByKind string
 	// class=operational; note=the member who made the token, and none for a token the host made
 	CreatedBy pgtype.UUID
+	// class=operational; note=the provider connection a member had proved who they are through when they made the token, unset for one made after a passkey
+	ConnectionID pgtype.UUID
 }
 
 // class=operational; about=the API tokens and holders whose tokens ended, read by every server of the cell to drop them from memory

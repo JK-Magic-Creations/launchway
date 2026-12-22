@@ -1,7 +1,8 @@
 import { memberCall } from "../access/operatorCall.ts";
+import { operations, type Schemas } from "../api/contract.gen.ts";
+import { address } from "../api/http.ts";
 import type { BranchCore } from "./model.ts";
 import type { CodeSource } from "./source.ts";
-import type { Schemas } from "../api/contract.gen.ts";
 
 /** serverCode reads one repository of an Organization through the server's own operations. */
 export function serverCode(organization: string, repository: string): CodeSource {
@@ -58,7 +59,25 @@ export function serverCode(organization: string, repository: string): CodeSource
       );
       return { items: data.items, next: data.next_cursor };
     },
-    commit: async (id, signal) => (await memberCall("gitGetCommit", { path: { ...path, commit: id } }, signal)).data,
+    blame: async (ref, file, from, signal) =>
+      (
+        await memberCall(
+          "gitGetBlame",
+          { path, query: { ...(ref === undefined ? {} : { ref }), path: file, from } },
+          signal,
+        )
+      ).data,
+    commit: async (id, signal, file) =>
+      (
+        await memberCall(
+          "gitGetCommit",
+          { path: { ...path, commit: id }, query: file === undefined ? {} : { path: file } },
+          signal,
+        )
+      ).data,
+    // The browser sends its session cookie to its own origin; nothing that authorizes the download is put in the address.
+    rawAddress: (ref, file) => address(operations.gitGetRawFile.path, { path, query: { ref, path: file } }),
+    compare: async (query, signal) => (await memberCall("gitCompare", { path, query }, signal)).data,
   };
 }
 
@@ -71,19 +90,6 @@ export function branchOf(ref: Schemas["GitRef"]): BranchCore {
     behind: ref.behind,
     ahead: ref.ahead,
     bounded: ref.counts_bounded,
-  };
-}
-
-/** The address to clone from over HTTPS and over SSH, as this installation's documentation gives them: the server's own address and
- * the Organization and name. The API names no clone address, so a server that serves Git from another address is not described. */
-export function cloneAddresses(
-  where: { readonly origin: string; readonly hostname: string },
-  organization: string,
-  name: string,
-): { readonly https: string; readonly ssh: string } {
-  return {
-    https: `${where.origin}/${organization}/${name}.git`,
-    ssh: `git@${where.hostname}:${organization}/${name}.git`,
   };
 }
 
@@ -110,9 +116,10 @@ export function shellWord(value: string): string {
  * same). A value that does not match is never sent: the browser would read a dot segment as part of the address. */
 export const commitIdPattern = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
 
-/** Characters that change how text is ordered or that cannot be seen: the embedded and isolating direction controls and the zero-width
- * and mark characters. A name or a file that holds one can show text in a different order from the one it is stored in. */
-const hidden = /[\u202A-\u202E\u2066-\u2069\u200B-\u200F]/;
+/** Characters that change how text is ordered or that cannot be seen: the embedded and isolating direction controls (and the Arabic
+ * letter mark), the zero-width and mark characters, the word joiner and the invisible operators, the byte order mark, and the tag
+ * characters. A name or a file that holds one can show text in a different order from the one it is stored in, or hide text. */
+const hidden = /[\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/u;
 
 /** hasHidden says whether any of the texts holds a hidden or direction-changing character. */
 export function hasHidden(...texts: readonly (string | undefined)[]): boolean {

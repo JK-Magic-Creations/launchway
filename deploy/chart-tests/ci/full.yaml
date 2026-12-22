@@ -4,12 +4,15 @@ publicOrigin: https://launchway.example.com
 cell: main
 keyRef: primary
 images:
+  backup: registry.internal.example/launchway/backup:v0.1.0@sha256:6666666666666666666666666666666666666666666666666666666666666666
   server: registry.internal.example/launchway/server:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111
   helper: registry.internal.example/launchway/helper:v0.1.0@sha256:4444444444444444444444444444444444444444444444444444444444444444
   git: registry.internal.example/launchway/server-git:v0.1.0@sha256:2222222222222222222222222222222222222222222222222222222222222222
 database:
   logins: {owner: lw_owner, app: lw_app, read: lw_read, erase: lw_erase}
 secrets:
+  backupKey: {name: launchway-backup, key: backup-key}
+  backupDatabase: {name: launchway-backup, key: pg_service.conf}
   appDatabaseUrl: {name: launchway-app, key: database-url}
   eraseDatabaseUrl: {name: launchway-erase, key: database-url}
   cursorKey: {name: launchway-keys, key: cursor-key}
@@ -35,6 +38,7 @@ git:
   ssh:
     enabled: true
     hostKey: {secret: {name: launchway-ssh, key: ssh-host-key}}
+    publicAddress: ssh.example.com
     service:
       type: LoadBalancer
       loadBalancerClass: io.cilium/l2-announcer
@@ -51,6 +55,7 @@ server:
   replicas: 3
   autoscaling: {enabled: true, minReplicas: 3, maxReplicas: 8}
   trustedProxies: [198.51.100.0/24]
+  identityProviders: [{host: id.internal.example, cidr: 192.0.2.7/32}, {host: login.internal.example, cidr: 192.0.2.8/32, port: 8443, organizations: [0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91]}]
   settings: {"pipelines.max_flights": "100"}
   projects: {depth: 6, limit: 5000}
 networkPolicy:
@@ -61,6 +66,7 @@ networkPolicy:
   egress:
     database: [{cidr: 192.0.2.10/32}]
     objectStore: [{cidr: 198.51.100.20/32}]
+    identityProviders: [{cidr: 203.0.113.0/24}]
 station:
   enabled: true
   helperImage: registry.internal.example/launchway/helper:v0.1.0@sha256:5555555555555555555555555555555555555555555555555555555555555555
@@ -88,3 +94,6 @@ station:
   networkPolicy:
     serverPeers: [{namespace: gateways}]
     apiPeers: [{cidr: 192.0.2.1/32}]
+backup:
+  enabled: true
+  persistence: {existingClaim: launchway-backups}

@@ -140,6 +140,8 @@ type route struct {
 	stream *contract.StreamSpec
 	// globalKind is the kind of the entry of the installation's trail for a global route that changes something.
 	globalKind string
+	// asks are the operations the handler asks about (AlsoAsks), as the contract declares them.
+	asks []contract.Operation
 }
 
 // Server serves the contract over HTTP. Make one with NewServer and hand it to an http.Server (Serve does) or call it as an
@@ -395,6 +397,13 @@ func (s *Server) buildRoutes(reg *Registry) error {
 			return err
 		}
 		rt := &route{op: op, class: class, bind: reg.bindings[op.ID], segs: op.Segments(), timeout: time.Duration(class.TimeoutMS) * time.Millisecond, stream: op.Stream}
+		for _, id := range rt.bind.asks {
+			asked, ok := s.doc.Operation(id)
+			if !ok || asked.Scope != "organization" || reg.bindings[id].module != rt.bind.module {
+				return fmt.Errorf("%w: operation %s asks about %q, which is not an operation of its module inside an Organization", ErrConfig, op.ID, id)
+			}
+			rt.asks = append(rt.asks, asked)
+		}
 		if op.Scope == "global" && !op.Safe() {
 			rt.globalKind = globalKind(op.ID)
 		}

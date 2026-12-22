@@ -18,6 +18,15 @@ type SealedColumn struct {
 	Column string
 }
 
+// Sealed is a sealed value: what a module's generated code holds for a column named *_sealed. It is the kernel's own type under a name on
+// the module surface (an alias, not a new type), so a module's queries and the kernel's key service hold the same type and a module names
+// no kernel part off its surface.
+type Sealed = crypt.Sealed
+
+// ParseSealed makes a Sealed of the bytes the module's sealer (Kit.Sealer) returned, checking only the shape of the envelope; it is what a
+// module writes into a column typed Sealed.
+func ParseSealed(b []byte) (Sealed, error) { return crypt.ParseSealed(b) }
+
 // Sealer is the module's way to seal the values it must use again (a webhook's signing key) into the columns it declared, and to open
 // them, in its units of work. It is nil when the module declared no sealed column. See crypt.Units for what it guarantees of plaintext.
 func (k *Kit) Sealer() *sealer.Units { return k.sealer }

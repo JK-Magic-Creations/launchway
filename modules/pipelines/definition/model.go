@@ -18,6 +18,10 @@ import (
 // grows. A reader that meets a higher version refuses the definition and leaves it alone (PIPE-14).
 const SchemaVersion = 1
 
+// heldSchema is the version of a definition that holds a setting written ahead of what runs it. Parse gives no
+// such definition, and Decode refuses one, so that nothing runs a definition while leaving a setting of it out.
+const heldSchema = 2
+
 // ErrNewerSchema is returned by Decode for a definition that needs a newer reader than this package.
 var ErrNewerSchema = errors.New("the definition needs a newer version of the format than this reader knows")
 
@@ -37,6 +41,15 @@ type Definition struct {
 	On Triggers `json:"on"`
 	// Checkout is the clone step the planner adds (PIPE-26).
 	Checkout Checkout `json:"checkout"`
+	// Supersede is the file's supersede: nil when it writes none, which means a push does not supersede and a
+	// pull request does.
+	Supersede *bool `json:"supersede,omitempty"`
+	// Workspace says what is left out of the workspace that travels between steps.
+	Workspace *Workspace `json:"workspace,omitempty"`
+	// Services are the service containers by name.
+	Services map[string]Service `json:"services,omitempty"`
+	// Station says which Stations may run the pipeline; nil means any Station of the Project's pools.
+	Station *Station `json:"station,omitempty"`
 	// Steps are the steps in the order the file wrote them.
 	Steps []Step `json:"steps"`
 }
@@ -89,9 +102,12 @@ type Checkout struct {
 type Step struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
-	Image       Image  `json:"image"`
+	// Kind is empty for a step that runs commands, and otherwise approval, image, deploy, verify or rollback.
+	Kind string `json:"kind,omitempty"`
+	// Image is the image a step that runs commands runs in; the other kinds have none.
+	Image Image `json:"image,omitzero"`
 	// Run is the commands, run with sh -e. It is text: nothing is ever placed into it (PIPE-7).
-	Run string `json:"run"`
+	Run string `json:"run,omitempty"`
 	// Needs are the steps that must finish first, in the order the file wrote them.
 	Needs []string `json:"needs"`
 	// When is the condition under which the step runs; nil means always.
@@ -100,6 +116,87 @@ type Step struct {
 	Env            map[string]string         `json:"env"`
 	Secrets        map[string]keys.SecretRef `json:"secrets"`
 	Artifacts      []Artifact                `json:"artifacts"`
+	// Services are the names of the services the step starts, sorted. Empty when the pipeline has none or the
+	// step wrote services: []; a step that wrote no services starts every service, and lists them all here.
+	Services []string `json:"services,omitempty"`
+	// Resources is nil when the step says nothing about CPU and memory.
+	Resources *Resources `json:"resources,omitempty"`
+	// Retry is nil when neither the step nor defaults say anything.
+	Retry *Retry `json:"retry,omitempty"`
+	// OnFailure is "continue" or empty, which is stop.
+	OnFailure string `json:"on_failure,omitempty"`
+	// Station is the step's own Station; nil means the pipeline's.
+	Station *Station `json:"station,omitempty"`
+	// Body holds the keys of a step that does not run commands, read and checked by kind (see body.go): numbers are
+	// whole or decimal, durations are seconds, a value is { text }, { output }, { run } or { input }, and a key
+	// left out or written with its default is not in it.
+	Body map[string]any `json:"body,omitempty"`
+	// Cache are the step's caches, sorted by name; the defaults' when the step writes none.
+	Cache []Cache `json:"cache,omitempty"`
+	// Reports are the files the platform reads once the step ends.
+	Reports *Reports `json:"reports,omitempty"`
+}
+
+// Workspace is the file's workspace hints.
+type Workspace struct {
+	// Exclude are paths left out of the workspace that is carried from step to step, sorted.
+	Exclude []string `json:"exclude"`
+}
+
+// Station says which Stations may run work: those of a pool, with all of the labels. Either may be empty, not both.
+type Station struct {
+	Pool   string   `json:"pool,omitempty"`
+	Labels []string `json:"labels"`
+}
+
+// Service is a container that runs beside the steps that name it.
+type Service struct {
+	Image   Image             `json:"image"`
+	Env     map[string]string `json:"env"`
+	Command []string          `json:"command,omitempty"`
+	Ready   *Ready            `json:"ready,omitempty"`
+	// CPUMillis and MemoryBytes are what the service is promised; zero is the Station's default.
+	CPUMillis   int   `json:"cpu_millis,omitempty"`
+	MemoryBytes int64 `json:"memory_bytes,omitempty"`
+}
+
+// Ready values of Ready.Kind.
+const (
+	ReadyRun  = "run"
+	ReadyTCP  = "tcp"
+	ReadyHTTP = "http"
+)
+
+// Ready is when a service counts as started.
+type Ready struct {
+	Kind string `json:"kind"`
+	// Run is the command of a run check.
+	Run string `json:"run,omitempty"`
+	// Port is the port of a tcp or http check, on localhost.
+	Port int `json:"port,omitempty"`
+	// Path is the path of an http check.
+	Path          string `json:"path,omitempty"`
+	EverySeconds  int    `json:"every_seconds"`
+	WithinSeconds int    `json:"within_seconds"`
+}
+
+// Resources are the CPU and memory of a step. A limit is never below what is promised; zero means not written.
+type Resources struct {
+	CPUMillis        int   `json:"cpu_millis,omitempty"`
+	CPULimitMillis   int   `json:"cpu_limit_millis,omitempty"`
+	MemoryBytes      int64 `json:"memory_bytes,omitempty"`
+	MemoryLimitBytes int64 `json:"memory_limit_bytes,omitempty"`
+}
+
+// Retry is how a failed step is tried again.
+type Retry struct {
+	// Times is the extra attempts, 0 to 10; 0 is no retry.
+	Times       int `json:"times"`
+	WaitSeconds int `json:"wait_seconds,omitempty"`
+	// Backoff multiplies the pause for each retry after the first; 1 when not written and a wait is.
+	Backoff int `json:"backoff,omitempty"`
+	// On are the causes retried, sorted; empty means every cause.
+	On []string `json:"on"`
 }
 
 // Image is an image reference that names its registry and is either pinned by a digest or a tag the Station
@@ -149,13 +246,16 @@ func marshal(v any) ([]byte, error) {
 // Decode reads the JSON form back. It refuses an unknown field and a definition that needs a newer reader
 // (ErrNewerSchema): a reader must not run what it does not understand. It trusts the rest: the text it reads
 // was written by JSON after a check, and Decode does not check it again.
-func Decode(data []byte) (*Definition, error) {
+func Decode(data []byte) (*Definition, error) { return decode(data, SchemaVersion) }
+
+// decode reads a definition of at most the version newest.
+func decode(data []byte, newest int) (*Definition, error) {
 	version, err := schemaMember(data)
 	if err != nil {
 		return nil, fmt.Errorf("reading the definition: %w", err)
 	}
-	if version > SchemaVersion {
-		return nil, fmt.Errorf("%w: it needs version %d and this reader knows %d", ErrNewerSchema, version, SchemaVersion)
+	if version > newest {
+		return nil, fmt.Errorf("%w: it needs version %d and this reader knows %d", ErrNewerSchema, version, newest)
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
@@ -212,48 +312,130 @@ func schemaMember(data []byte) (int, error) {
 	return version, nil
 }
 
-// schemaRequired is the lowest version of the format that can read the definition. Every key of version 1 is
-// in the format from the start, so it is always 1 today; a later key that older readers would misread raises
-// it for the definitions that use that key and no others.
-func schemaRequired(*Definition) int { return 1 }
+// schemaRequired is the lowest version of the format that can read the definition. A setting that is not run yet
+// (services, resources, retry, on_failure, station, supersede, workspace, cache, reports, a kind of step) raises
+// it for the definitions that hold it and no others.
+func schemaRequired(d *Definition) int {
+	if d.Supersede != nil || d.Workspace != nil || d.Station != nil {
+		return heldSchema
+	}
+	for _, s := range d.Steps {
+		if s.Resources != nil || s.Retry != nil || s.OnFailure != "" || s.Station != nil || len(s.Services) > 0 || len(s.Cache) > 0 || s.Reports != nil {
+			return heldSchema
+		}
+		if s.Kind != "" {
+			return heldSchema
+		}
+	}
+	return SchemaVersion
+}
 
 // size estimates the bytes of text the definition holds, for the limit on its growth.
 func (d *Definition) size() int {
-	n := len(d.Name)
-	add := func(ss ...string) {
-		for _, s := range ss {
-			n += len(s) + 8
-		}
-	}
+	n := textSize(len(d.Name))
 	if d.On.Push != nil {
-		add(d.On.Push.Branches...)
-		add(d.On.Push.Tags...)
-		add(d.On.Push.Paths...)
-		add(d.On.Push.PathsIgnore...)
+		n.add(d.On.Push.Branches...)
+		n.add(d.On.Push.Tags...)
+		n.add(d.On.Push.Paths...)
+		n.add(d.On.Push.PathsIgnore...)
 	}
 	if d.On.PullRequest != nil {
-		add(d.On.PullRequest.Into...)
-		add(d.On.PullRequest.Paths...)
-		add(d.On.PullRequest.PathsIgnore...)
+		n.add(d.On.PullRequest.Into...)
+		n.add(d.On.PullRequest.Paths...)
+		n.add(d.On.PullRequest.PathsIgnore...)
 	}
-	add(d.Checkout.Sparse...)
+	n.add(d.Checkout.Sparse...)
+	if d.Workspace != nil {
+		n.add(d.Workspace.Exclude...)
+	}
+	n.station(d.Station)
+	for name, sv := range d.Services {
+		n.service(name, sv)
+	}
 	for _, s := range d.Steps {
-		add(s.Name, s.Description, s.Image.Ref, s.Image.Registry, s.Image.Repository, s.Image.Tag, s.Image.Digest, s.Run)
-		add(s.Needs...)
-		if s.When != nil {
-			add(s.When.If)
-		}
-		for k, v := range s.Env {
-			add(k, v)
-		}
-		for k, r := range s.Secrets {
-			add(k, r.Store, r.Key, r.Field)
-		}
-		for _, a := range s.Artifacts {
-			add(a.Name)
-			add(a.Paths...)
-		}
-		n += 128
+		n.step(s)
 	}
-	return n
+	return int(n)
+}
+
+// textSize counts the text a definition holds.
+type textSize int
+
+func (n *textSize) add(ss ...string) {
+	for _, s := range ss {
+		*n += textSize(len(s) + 8)
+	}
+}
+
+func (n *textSize) station(s *Station) {
+	if s != nil {
+		n.add(s.Pool)
+		n.add(s.Labels...)
+	}
+}
+
+func (n *textSize) env(env map[string]string) {
+	for k, v := range env {
+		n.add(k, v)
+	}
+}
+
+func (n *textSize) service(name string, sv Service) {
+	n.add(name, sv.Image.Ref)
+	n.add(sv.Command...)
+	n.env(sv.Env)
+	if sv.Ready != nil {
+		n.add(sv.Ready.Run, sv.Ready.Path)
+	}
+	*n += 128
+}
+
+func (n *textSize) step(s Step) {
+	n.add(s.Name, s.Description, s.Image.Ref, s.Image.Registry, s.Image.Repository, s.Image.Tag, s.Image.Digest, s.Run)
+	n.add(s.Needs...)
+	if s.When != nil {
+		n.add(s.When.If)
+	}
+	n.env(s.Env)
+	for k, r := range s.Secrets {
+		n.add(k, r.Store, r.Key, r.Field)
+	}
+	for _, a := range s.Artifacts {
+		n.add(a.Name)
+		n.add(a.Paths...)
+	}
+	n.add(s.Services...)
+	for _, c := range s.Cache {
+		n.cache(c)
+	}
+	n.reports(s.Reports)
+	n.station(s.Station)
+	*n += 128
+}
+
+func (n *textSize) cache(c Cache) {
+	n.add(c.Name, c.Key.Text, c.Share)
+	n.add(c.Paths...)
+	n.add(c.Key.Files...)
+	for _, v := range c.Key.Versions {
+		n.add(v.Run, v.File)
+	}
+}
+
+func (n *textSize) reports(r *Reports) {
+	if r == nil {
+		return
+	}
+	n.add(r.Findings...)
+	n.add(r.SBOM...)
+	if r.Tests != nil {
+		n.add(r.Tests.Paths...)
+		n.add(r.Tests.Attachments)
+	}
+	if r.Coverage != nil {
+		n.add(r.Coverage.Paths...)
+	}
+	for _, h := range r.HTML {
+		n.add(h.Name, h.Path, h.Index)
+	}
 }

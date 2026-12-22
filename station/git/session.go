@@ -2,6 +2,7 @@ package git
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -718,10 +719,26 @@ func refusedCommit(err error) bool {
 	return refused(err, "unadvertised object") || refused(err, "not our ref")
 }
 
+// Refused reports whether a command failed because the server refused its credential, or asked for one it was not given: HTTP 401 or
+// 403, or git finding no way to ask a person for one.
+func Refused(err error) bool {
+	return anyOf(err, "authentication failed", "returned error: 401", "returned error: 403", "could not read username", "could not read password")
+}
+
+// Unreachable reports whether a command failed because the server could not be reached: its name, its address or its certificate.
+func Unreachable(err error) bool {
+	return !Refused(err) && anyOf(err, "could not resolve host", "failed to connect", "couldn't connect", "connection refused", "connection timed out",
+		"connection reset", "operation timed out", "ssl certificate problem", "ssl connect error", "returned error: 502", "returned error: 503", "returned error: 504")
+}
+
+func anyOf(err error, words ...string) bool {
+	return slices.ContainsFunc(words, func(w string) bool { return refused(err, w) })
+}
+
 // refused reports whether err is a command's failure whose standard error names word.
 func refused(err error, word string) bool {
 	var ce *CommandError
-	return errors.As(err, &ce) && strings.Contains(strings.ToLower(ce.said), word)
+	return errors.As(err, &ce) && strings.Contains(strings.ToLower(cmp.Or(ce.said, ce.Output)), word)
 }
 
 // largeFiles fetches the Git LFS objects of a checkout whose root .gitattributes names filter=lfs. Only the root file is read.

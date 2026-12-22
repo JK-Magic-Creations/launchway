@@ -44,6 +44,27 @@ const (
 	logBeat = 2 * time.Second
 )
 
+// sendLimit is how long one call that sends a step's log or an artifact is tried again while the server does not take it. Past it the
+// step reports its outcome without what could not be sent.
+const sendLimit = 5 * time.Minute
+
+// limited gives each call made through the retry a limit of its own: a part of a log or an artifact, not the whole of an upload.
+func limited(w agent.Work, limit time.Duration) agent.Work {
+	retry := w.Retry
+	if retry == nil {
+		return w
+	}
+	if limit <= 0 {
+		limit = sendLimit
+	}
+	w.Retry = func(ctx context.Context, what string, call func(context.Context) error) error {
+		ctx, cancel := context.WithTimeout(ctx, limit)
+		defer cancel()
+		return retry(ctx, what, call)
+	}
+	return w
+}
+
 // logMarker is the last line of a log that passed its limit: what follows it was not kept, and the step went on.
 const logMarker = "\n[the rest of the log was not kept: it passed the limit of this Organization]\n"
 

@@ -245,6 +245,53 @@ export interface Schemas {
     readonly type: "public-key";
     readonly id: Schemas["Base64URL"];
   };
+  /** The text of a definition file to check. */
+  readonly DefinitionCheck: {
+    /** The text of the file. The longest file a Flight reads is 262144 bytes; a longer text is answered with a limit_exceeded problem. */
+    readonly definition: string;
+    /** Where the file would live in its repository; the default file, .launchway/pipeline.yaml, when it is left out. */
+    readonly path?: string;
+    /** The name of the pipeline the file would be the definition of; the name of the definition when the path gives none, as a Flight takes it. */
+    readonly pipeline?: string;
+  };
+  /** What the planner makes of a text. */
+  readonly DefinitionChecked: {
+    /** The name of the definition. Absent when the text is not valid. */
+    readonly name?: string;
+    readonly graph?: Schemas["DefinitionGraph"];
+    /** The problems the planner would report, errors and warnings, sorted by position, in the form a failed Flight shows them. */
+    readonly problems: readonly Schemas["FlightProblem"][];
+    /** Whether the text has no error, so a Flight could be planned from it. Warnings do not make it invalid. */
+    readonly valid: boolean;
+  };
+  /** The graph a Flight would run for a definition that reads. */
+  readonly DefinitionGraph: {
+    /** The names of the steps of each stage, stage one first; the steps in one list can run at once. */
+    readonly stages: readonly (readonly string[])[];
+    /** What starts a Flight of the pipeline besides a person who asks for one (push, pull_request). Empty when the file names none. */
+    readonly starts_on: readonly string[];
+    /** The steps in the order a Flight makes them. */
+    readonly steps: readonly Schemas["DefinitionGraphStep"][];
+  };
+  /** One step of the graph a Flight would run. */
+  readonly DefinitionGraphStep: {
+    /** What the file says the step is for. Absent when it says nothing. */
+    readonly description?: string;
+    /** The name of the step. */
+    readonly name: string;
+    /** The condition under which the step runs. Absent when it always runs. */
+    readonly condition?: string;
+    /** The image the step runs in, as written. Absent for the clone step. */
+    readonly image?: string;
+    /** step for a step the file wrote; checkout for the clone step the planner adds before the steps that need nothing. */
+    readonly kind: "step" | "checkout";
+    /** The steps that must succeed first, in the order the file wrote them. */
+    readonly needs: readonly string[];
+    /** The length of the longest chain of needs that ends at the step, from one. The steps of one stage never wait for each other. */
+    readonly stage: number;
+    /** How long the step may run. Absent for the clone step. */
+    readonly timeout_seconds?: number;
+  };
   /** The slug of the Organization to delete, typed again so a wrong id deletes nothing. */
   readonly DeletionRequest: {
     /** The slug of the Organization the path names. */
@@ -915,7 +962,7 @@ export interface Schemas {
     readonly number: number;
     /** The id of the pipeline the Flight runs. */
     readonly pipeline_id: string;
-    /** The problems of a definition that could not be planned, at most a hundred, with line and column. Absent otherwise. */
+    /** The problems of a definition that could not be planned, at most a hundred, with line and column; or why a Station could not read the repository (code credential_refused or unreachable), or that the log of a step was not kept (log_not_kept). Absent otherwise. */
     readonly problems?: readonly Schemas["FlightProblem"][];
     /** The branch, tag or commit the Flight was asked to run at, as given. */
     readonly ref: string;
@@ -926,6 +973,8 @@ export interface Schemas {
     readonly started_by: Schemas["FlightPrincipal"];
     /** Queued until a step begins, running while any step is open, then one of the three final statuses. */
     readonly status: "queued" | "running" | "succeeded" | "failed" | "canceled";
+    /** What started the Flight. push is a push to the repository the pipeline is linked to (the one who pushed is started_by); manual is a person, a service account or an agent who asked for it. */
+    readonly trigger: "push" | "manual";
     /** The reason in words. Absent when the Flight does not wait. */
     readonly wait?: string;
     /** A code that says why a queued Flight waits. Absent when it does not. */
@@ -1099,6 +1148,7 @@ export interface Schemas {
     readonly message: string;
     /** The ids of the parents. */
     readonly parents: readonly string[];
+    readonly patch?: Schemas["GitPatch"];
     readonly signature: Schemas["GitSignature"];
     /** The first line of the message. */
     readonly subject: string;
@@ -1295,6 +1345,19 @@ export interface Schemas {
     /** Where to push: an https address with a public host and no user part. An ssh address is refused, because a Station pushes over https only. */
     readonly url: string;
   };
+  /** What a pull request is opened with. */
+  readonly GitNewPull: {
+    /** A short title, as a repository name is a label for people to read; it is shown in lists and never held secret. */
+    readonly title: string;
+    /** The description, in Markdown. It is kept sealed. */
+    readonly body?: string;
+    /** Opens it as a draft, which cannot be merged until it is marked ready. */
+    readonly draft?: boolean;
+    /** The branch with the changes, without refs/heads/. */
+    readonly source_branch: string;
+    /** The branch the changes are proposed for, without refs/heads/. */
+    readonly target_branch: string;
+  };
   /** What a repository is made with. */
   readonly GitNewRepository: {
     /** The name, the last segment of the clone address. Letters, digits, dot, dash and underscore, starting with a letter or digit. */
@@ -1321,6 +1384,211 @@ export interface Schemas {
     readonly text?: string;
     /** True when the patch stops at the bound. */
     readonly truncated: boolean;
+  };
+  /** A pull request. */
+  readonly GitPull: {
+    /** The title. */
+    readonly title: string;
+    /** The id of the principal that opened it. */
+    readonly author: string;
+    /** The kind of principal that opened it; agent marks a pull request an agent wrote. */
+    readonly author_kind: string;
+    /** The commit at the tip of the target branch, at its latest revision. */
+    readonly base: string;
+    /** The description. */
+    readonly body: string;
+    /** When it was closed. */
+    readonly closed_at?: string;
+    /** When it was opened. */
+    readonly created_at: string;
+    /** Whether it is a draft. */
+    readonly draft: boolean;
+    /** The commit at the tip of the source branch, at its latest revision. */
+    readonly head: string;
+    /** The id. */
+    readonly id: string;
+    /** The commit the two branches have in common. */
+    readonly merge_base: string;
+    /** The commit a merge made, empty until merged. */
+    readonly merge_commit?: string;
+    /** How it was merged. */
+    readonly merge_method?: string;
+    /** When it was merged. */
+    readonly merged_at?: string;
+    /** Its number in the repository. */
+    readonly number: number;
+    /** For an agent, the id of the person it acts for. */
+    readonly on_behalf_of?: string;
+    /** The number of the pull request this one reverts. */
+    readonly reverts?: number;
+    /** How many revisions it has. */
+    readonly revisions: number;
+    /** The branch with the changes. */
+    readonly source_branch: string;
+    /** Where the pull request is in its life. */
+    readonly state: "open" | "queued" | "merged" | "closed";
+    /** The branch the changes are proposed for. */
+    readonly target_branch: string;
+    /** When it last changed. */
+    readonly updated_at: string;
+  };
+  /** The changes to make; a field left out is not changed. */
+  readonly GitPullChange: {
+    /** The new title. */
+    readonly title?: string;
+    /** The new description. */
+    readonly body?: string;
+    /** True puts it back to draft, false marks it ready for review. */
+    readonly draft?: boolean;
+  };
+  /** What a pull request changes. */
+  readonly GitPullChanges: {
+    /** Lines added in the files listed. */
+    readonly additions: number;
+    /** Commits the head has that the base lacks. */
+    readonly ahead: number;
+    /** The commit of the base. */
+    readonly base: string;
+    /** Commits the base has that the head lacks. */
+    readonly behind: number;
+    /** The commits of the head that the base lacks, newest first. */
+    readonly commits: readonly Schemas["GitCommitEntry"][];
+    /** True when there are more commits than are listed. */
+    readonly commits_truncated: boolean;
+    /** True when the counts stopped at a bound and are at least these numbers. */
+    readonly counts_bounded: boolean;
+    /** Lines removed in the files listed. */
+    readonly deletions: number;
+    /** The files changed from the common commit to the head. */
+    readonly files: readonly Schemas["GitPullFile"][];
+    /** True when there are more files than are listed. */
+    readonly files_truncated: boolean;
+    /** The commit of the head. */
+    readonly head: string;
+    /** The commit they have in common; left out when there is none. */
+    readonly merge_base?: string;
+    readonly owners: Schemas["GitPullOwners"];
+  };
+  /** A file a pull request changes, with the owners of its path. */
+  readonly GitPullFile: {
+    /** Lines added; 0 for a binary file. */
+    readonly additions: number;
+    /** Whether the file is binary. */
+    readonly binary: boolean;
+    /** Lines removed; 0 for a binary file. */
+    readonly deletions: number;
+    /** Where a renamed or copied file was. */
+    readonly old_path?: string;
+    /** Who owns the path, from the owners file at the base commit; empty when no line names an owner. */
+    readonly owners: readonly string[];
+    /** The path. */
+    readonly path: string;
+    /** A added, M modified, D deleted, R renamed, C copied, T type changed. */
+    readonly status: string;
+  };
+  /** Who owns what a pull request changes, and whether the answer can be relied on. */
+  readonly GitPullOwners: {
+    /** The distinct owners of the changed files, sorted. */
+    readonly all: readonly string[];
+    /** False when the list of files was cut or the owners file could not be read; owner approval is then never judged met. */
+    readonly complete: boolean;
+    /** The path of the owners file, the same for every repository. */
+    readonly file: string;
+    /** Whether the base commit has an owners file. */
+    readonly present: boolean;
+    /** What is wrong with the owners file, in plain words. */
+    readonly problems: readonly {
+      /** The line of the file; 0 is the whole file. */
+      readonly line: number;
+      /** What is wrong. */
+      readonly message: string;
+    }[];
+    /** Why the answer is not complete. */
+    readonly reason?: string;
+  };
+  /** A page of pull requests. */
+  readonly GitPullPage: {
+    /** The items of the page. */
+    readonly items: readonly Schemas["GitPullSummary"][];
+    /** The cursor of the next page, absent on the last. */
+    readonly next_cursor?: string;
+  };
+  /** The head and base of a pull request at one push. */
+  readonly GitPullRevision: {
+    /** The id of the principal that pushed. */
+    readonly actor: string;
+    /** The kind of principal that pushed. */
+    readonly actor_kind: string;
+    /** The commit at the tip of the target branch. */
+    readonly base: string;
+    /** When it was opened. */
+    readonly created_at: string;
+    /** The new head did not contain the head of the revision before it. Meaningless while the revision is pending, and never set for a revision that is unknown. */
+    readonly forced: boolean;
+    /** The commit at the tip of the source branch. */
+    readonly head: string;
+    /** The push is recorded but whether it rewrote history is not read yet. A revision is no longer pending when it is unread. */
+    readonly pending: boolean;
+    /** The number of the revision, from 1. */
+    readonly seq: number;
+    /** The commits of the revision are no longer in the repository (a later push replaced them), so whether it rewrote history cannot be read. It is not marked as forced. */
+    readonly unknown: boolean;
+    /** The read of the revision failed for a cause of its own as many times as a revision is tried (the answer was larger than a read may give, or the read took longer than a read may), so it is given up on. Whether it rewrote history is not known, and forced means nothing. A reopening of the pull request, or the next push to it, tries again. */
+    readonly unread: boolean;
+    /** Why an unread revision could not be read, a short word (too_large). Absent unless the revision is unread. */
+    readonly unread_reason?: string;
+  };
+  /** The revisions of a pull request. */
+  readonly GitPullRevisions: {
+    /** The items of the page. */
+    readonly items: readonly Schemas["GitPullRevision"][];
+    /** The cursor of the next page, absent on the last. */
+    readonly next_cursor?: string;
+  };
+  /** A pull request as a list shows it: the description is left out. */
+  readonly GitPullSummary: {
+    /** The title. */
+    readonly title: string;
+    /** The id of the principal that opened it. */
+    readonly author: string;
+    /** The kind of principal that opened it; agent marks a pull request an agent wrote. */
+    readonly author_kind: string;
+    /** The commit at the tip of the target branch, at its latest revision. */
+    readonly base: string;
+    /** When it was closed. */
+    readonly closed_at?: string;
+    /** When it was opened. */
+    readonly created_at: string;
+    /** Whether it is a draft. */
+    readonly draft: boolean;
+    /** The commit at the tip of the source branch, at its latest revision. */
+    readonly head: string;
+    /** The id. */
+    readonly id: string;
+    /** The commit the two branches have in common. */
+    readonly merge_base: string;
+    /** The commit a merge made, empty until merged. */
+    readonly merge_commit?: string;
+    /** How it was merged. */
+    readonly merge_method?: string;
+    /** When it was merged. */
+    readonly merged_at?: string;
+    /** Its number in the repository. */
+    readonly number: number;
+    /** For an agent, the id of the person it acts for. */
+    readonly on_behalf_of?: string;
+    /** The number of the pull request this one reverts. */
+    readonly reverts?: number;
+    /** How many revisions it has. */
+    readonly revisions: number;
+    /** The branch with the changes. */
+    readonly source_branch: string;
+    /** Where the pull request is in its life. */
+    readonly state: "open" | "queued" | "merged" | "closed";
+    /** The branch the changes are proposed for. */
+    readonly target_branch: string;
+    /** When it last changed. */
+    readonly updated_at: string;
   };
   /** The confirmation of a removal for good. */
   readonly GitPurge: {
@@ -1445,6 +1713,10 @@ export interface Schemas {
     readonly name: string;
     /** Whether the repository is archived. */
     readonly archived: boolean;
+    /** The address to clone the repository from over HTTPS. Left out when the server has not been told its own address. */
+    readonly clone_https?: string;
+    /** The address to clone the repository from over SSH. Left out when the server offers no Git over SSH, or has not been told the name people reach it by. */
+    readonly clone_ssh?: string;
     /** When the repository was made. */
     readonly created_at: string;
     /** The default branch, without refs/heads/. */
@@ -1578,6 +1850,48 @@ export interface Schemas {
   readonly Health: {
     /** ok when the check passed. */
     readonly status: "ok";
+  };
+  /** An OpenID Connect provider an Organization connected: never its client secret. */
+  readonly IdentityConnection: {
+    /** What the Organization called the provider. */
+    readonly name: string;
+    /** When the provider last answered as it must; left out before it has. */
+    readonly checked_at?: string;
+    /** The client id the provider gave this installation. */
+    readonly client_id: string;
+    /** When it was connected. */
+    readonly created_at: string;
+    /** The connection. */
+    readonly id: string;
+    /** The address that names the provider, exactly as it shows it. */
+    readonly issuer: string;
+    /** The address to register with this provider as the redirect address, exactly. Each connection has its own. */
+    readonly return_address: string;
+    /** Whether members may sign in through it. */
+    readonly state: "off" | "on";
+  };
+  /** A provider to connect. */
+  readonly IdentityConnectionAdd: {
+    /** What the Organization called the provider. */
+    readonly name: string;
+    /** The client id the provider gave this installation. */
+    readonly client_id: string;
+    /** The client secret the provider gave this installation. It is never returned. */
+    readonly client_secret: string;
+    /** The address that names the provider, exactly as it shows it. */
+    readonly issuer: string;
+  };
+  /** The providers of an Organization. */
+  readonly IdentityConnectionList: {
+    /** The connections, oldest first. */
+    readonly connections: readonly Schemas["IdentityConnection"][];
+  };
+  /** The client id and secret of a provider. */
+  readonly IdentityCredentials: {
+    /** The client id the provider gave this installation. */
+    readonly client_id: string;
+    /** The client secret the provider gave this installation. It is never returned. */
+    readonly client_secret: string;
   };
   /** The state of the installation. */
   readonly Installation: {
@@ -1976,6 +2290,26 @@ export interface Schemas {
     /** The session the request came with. */
     readonly session: string;
   };
+  /** An account of a member at a provider: never which account. */
+  readonly MemberIdentity: {
+    /** What the Organization called the provider. */
+    readonly name: string;
+    /** The connection. */
+    readonly connection: string;
+    /** The link. */
+    readonly id: string;
+    /** The address that names the provider, exactly as it shows it. */
+    readonly issuer: string;
+    /** When it was linked. */
+    readonly linked_at: string;
+    /** Whether members may sign in through it. */
+    readonly state: "off" | "on";
+  };
+  /** The accounts of a member. */
+  readonly MemberIdentityList: {
+    /** The accounts, oldest first. */
+    readonly identities: readonly Schemas["MemberIdentity"][];
+  };
   /** A member of an Organization: never the person. */
   readonly MemberInfo: {
     /** The member. */
@@ -1991,14 +2325,21 @@ export interface Schemas {
   };
   /** The caller, as the member of an Organization. */
   readonly MemberMe: {
-    /** When a passkey last proved who the member is in this session. */
+    /** When the member last proved who they are in this session. */
     readonly authenticated_at: string;
     /** The member. */
     readonly member: string;
     /** The Organization the session is bound to. */
-    readonly organization: string;
+    readonly organization: {
+      /** The Organization's id. */
+      readonly id: string;
+      /** The slug its routes take: a signed-in person never types it. */
+      readonly slug: string;
+    };
     /** How many passkeys the person holds. With one, losing it locks the person out: a client asks for a second before it calls the setup finished. */
     readonly passkeys: number;
+    /** How they did: with a passkey, or through an identity provider, which is not enough to change passkeys, keys and linked accounts. */
+    readonly proved_by: "passkey" | "provider";
     /** The member's role. */
     readonly role: "owner" | "viewer";
     /** The session the request came with. */
@@ -2141,6 +2482,7 @@ export interface Schemas {
     readonly name: string;
     /** Whether the pipeline is archived. */
     readonly archived: boolean;
+    readonly can: Schemas["PipelineCan"];
     /** When the pipeline was made. */
     readonly created_at: string;
     readonly credential?: Schemas["SecretReference"];
@@ -2161,6 +2503,11 @@ export interface Schemas {
     readonly settings: Schemas["PipelineSettings"];
     /** When the pipeline was last changed. */
     readonly updated_at: string;
+  };
+  /** What the caller may do with the pipeline, decided as the operation that does it is, so a page can hide or explain an action before it is refused. It describes the caller, not the pipeline; a caller who may not run it is shown false, not an error. */
+  readonly PipelineCan: {
+    /** Whether the caller may start a Flight of the pipeline with pipelinesStartFlight, which asks for the permission pipelines.run. False for an archived pipeline, whose start is refused. It does not say the pipeline names a pool of Stations or has room for another open Flight; a start says those. */
+    readonly run: boolean;
   };
   /** The changes to make; a field left out is not changed. */
   readonly PipelineChange: {
@@ -2196,7 +2543,7 @@ export interface Schemas {
     readonly default_branch?: string;
     /** The path of the definition file in the repository, relative to its root. .launchway/pipeline.yaml when not given. */
     readonly definition_path?: string;
-    /** The id of the pool of Stations that run the pipeline's Flights. A Flight cannot start until the pipeline names one. */
+    /** The id of the pool of Stations that run the pipeline's Flights. Leave it out only when the Organization has exactly one pool, which is then used. */
     readonly pool_id?: string;
     /** The id of the hosted repository whose pushes start the pipeline's Flights (its branches, tags and paths come from the definition's on.push). Absent for a pipeline that only people start. */
     readonly repository_id?: string;
@@ -2285,7 +2632,14 @@ export interface Schemas {
   /** What a Station reports of the plan work it held. */
   readonly PlanResult: {
     /** read with the outcome succeeded; with failed, why the file could not be read. */
-    readonly code: "read" | "no_ref" | "no_file" | "file_too_large" | "credential_refused" | "git_failed";
+    readonly code:
+      | "read"
+      | "no_ref"
+      | "no_file"
+      | "file_too_large"
+      | "credential_refused"
+      | "git_failed"
+      | "unreachable";
     /** The full commit id the ref named. Present with the outcome succeeded. */
     readonly commit?: string;
     /** The text of the definition file, at most 256 KiB. Present with the outcome succeeded. */
@@ -2299,6 +2653,8 @@ export interface Schemas {
   };
   /** Where the definition of a Flight is read from. */
   readonly PlanWork: {
+    /** The credential the Station clones the repository with, over HTTPS, as a bearer token. Present for a repository this installation hosts, that the pipeline is linked to, when the pipeline names no credential of its own. It is made for this item: it reads this one repository and nothing else, never pushes, and works only while this Station holds the item. It is a secret: keep it in memory, never write it to a file or a log. */
+    readonly clone_token?: string;
     readonly credential?: Schemas["PlanCredentialRef"];
     /** Present when the pipeline names a credential for the clone and none is given, because no grant of the use git covers it (no_grant) or because the pipeline's address is no longer its repository's own (unlinked). */
     readonly credential_withheld?: "no_grant" | "unlinked";
@@ -2395,6 +2751,49 @@ export interface Schemas {
     readonly allow_public: boolean;
     /** How deep the Organization's Projects may nest, at most the installation's ceiling. */
     readonly max_depth: number;
+  };
+  /** What a trip to a provider did. */
+  readonly ProviderDone: {
+    /** What the trip was for. */
+    readonly kind: "sign_in" | "link" | "accept" | "step_up";
+    /** The page of this installation to go on to. */
+    readonly return_to: string;
+  };
+  /** What a browser came back from a provider with. */
+  readonly ProviderReturn: {
+    /** The code, when the provider gave one. */
+    readonly code?: string;
+    /** The connection the page it came back to names. */
+    readonly connection: string;
+    /** The error parameter, when the provider sent one: it is only known to be there. */
+    readonly error?: string;
+    /** The iss parameter, when the provider sent one. */
+    readonly issuer?: string;
+    /** The Organization the page it came back to names. */
+    readonly organization: string;
+    /** The state, as it came back. */
+    readonly state: string;
+  };
+  /** A sign-in through a provider. */
+  readonly ProviderSignIn: {
+    /** The connection. */
+    readonly connection: string;
+    /** The slug of the Organization. */
+    readonly organization: string;
+    /** The page of this installation to go to afterwards, as a path; its first page when left out. */
+    readonly return_to?: string;
+  };
+  /** A trip to a provider that started. */
+  readonly ProviderTrip: {
+    /** Where the page sends the browser: the provider, with what this sign-in asks of it. */
+    readonly address: string;
+  };
+  /** A trip to a provider for the caller. */
+  readonly ProviderTripStart: {
+    /** The connection. */
+    readonly connection: string;
+    /** The page of this installation to go to afterwards, as a path; its first page when left out. */
+    readonly return_to?: string;
   };
   /** What navigator.credentials.create returned, in the JSON form of WebAuthn. */
   readonly RegistrationCredential: {
@@ -2732,6 +3131,18 @@ export interface Schemas {
     /** The code as printed; dashes, spaces and case do not matter. */
     readonly code: string;
   };
+  /** A provider members sign in through. */
+  readonly SignInProvider: {
+    /** What the Organization called the provider. */
+    readonly name: string;
+    /** The connection. */
+    readonly connection: string;
+  };
+  /** The providers members sign in through. */
+  readonly SignInProviderList: {
+    /** The providers, oldest first. */
+    readonly providers: readonly Schemas["SignInProvider"][];
+  };
   /** A registration that started, bound to the caller's session. */
   readonly StartedCreation: {
     /** The id of the ceremony, sent back to finish it. */
@@ -2955,13 +3366,24 @@ export interface Schemas {
     /** The artifacts the Station wrote for the step, each by the name the definition gave it. An artifact the definition does not name, or that was not written, is not kept. */
     readonly artifacts?: readonly Schemas["ArtifactResult"][];
     /** ok with the outcome succeeded; with failed, why the step did not succeed. */
-    readonly code: "ok" | "script_exit" | "timeout" | "could_not_run" | "refused" | "secret_unavailable" | "other";
+    readonly code:
+      | "ok"
+      | "script_exit"
+      | "timeout"
+      | "could_not_run"
+      | "refused"
+      | "secret_unavailable"
+      | "other"
+      | "credential_refused"
+      | "unreachable";
     /** The exit code of the commands, when they ran. */
     readonly exit_code?: number;
     /** The fence of the Station's claim. */
     readonly fence: number;
     /** The digest of the image the step ran in. Required with the outcome succeeded. */
     readonly image_digest?: string;
+    /** The server did not take all of the step's log within the Station's limit, so the log is not kept; the Flight says so in its problems. */
+    readonly log_unfinished?: boolean;
     /** How the step ended. */
     readonly outcome: "succeeded" | "failed";
   };
@@ -2987,6 +3409,8 @@ export interface Schemas {
       /** Whether and how submodules are fetched. */
       readonly submodules: "off" | "on" | "recursive";
     };
+    /** The credential the Station clones the repository with, over HTTPS, as a bearer token. Present for a repository this installation hosts, that the pipeline is linked to, when the pipeline names no credential of its own. It is made for this item: it reads this one repository and nothing else, never pushes, and works only while this Station holds the item. It is a secret: keep it in memory, never write it to a file or a log. */
+    readonly clone_token?: string;
     /** The full commit id to check out, the one the definition was read at. */
     readonly commit: string;
     readonly credential?: Schemas["PlanCredentialRef"];
@@ -3247,6 +3671,8 @@ export interface Schemas {
   readonly TokenInfo: {
     /** What the token is called. */
     readonly name: string;
+    /** The identity provider's connection it was made on the word of and ends with; left out for one made after a passkey. */
+    readonly connection?: string;
     /** When it was made. */
     readonly created_at: string;
     /** When it stops working. */
@@ -3395,6 +3821,39 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["Me"];
   };
+  /** List the member's accounts at providers */
+  readonly listMemberIdentities: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["MemberIdentityList"];
+  };
+  /** Start linking an account at a provider */
+  readonly startIdentityLink: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["ProviderTripStart"];
+    readonly result: Schemas["ProviderTrip"];
+  };
+  /** Remove the link to an account at a provider */
+  readonly removeMemberIdentity: {
+    readonly path: {
+      /** The id of a linked account. */
+      readonly identity: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
   /** Say who the member is */
   readonly getMemberMe: {
     readonly path: Record<string, never>;
@@ -3447,6 +3906,14 @@ export interface Operations {
     readonly body: undefined;
     readonly result: undefined;
   };
+  /** Finish what a trip to a provider was for */
+  readonly finishProviderTrip: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["ProviderReturn"];
+    readonly result: Schemas["ProviderDone"];
+  };
   /** Finish registering a person's new passkey and sign in */
   readonly finishMemberRecovery: {
     readonly path: Record<string, never>;
@@ -3492,6 +3959,25 @@ export interface Operations {
     readonly headers: Record<string, never>;
     readonly body: Schemas["AssertionRequest"];
     readonly result: undefined;
+  };
+  /** Start a sign-in through a provider */
+  readonly startProviderSignIn: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["ProviderSignIn"];
+    readonly result: Schemas["ProviderTrip"];
+  };
+  /** List the providers an Organization's members sign in through */
+  readonly listSignInProviders: {
+    readonly path: Record<string, never>;
+    readonly query: {
+      /** The slug of the Organization. */
+      readonly organization: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["SignInProviderList"];
   };
   /** Start a sign-in to an Organization */
   readonly startMemberSignIn: {
@@ -3555,6 +4041,17 @@ export interface Operations {
     };
     readonly body: Schemas["CeremonyAssertion"];
     readonly result: undefined;
+  };
+  /** Start proving who the member is again at a provider */
+  readonly startProviderStepUp: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["ProviderTripStart"];
+    readonly result: Schemas["ProviderTrip"];
   };
   /** Start proving who the member is again */
   readonly startMemberStepUp: {
@@ -5186,6 +5683,8 @@ export interface Operations {
       readonly length?: number;
       /** Give the last this many bytes of the log, at most 65536; it replaces offset and length. */
       readonly tail?: number;
+      /** How long to wait, in milliseconds, for bytes past the offset when the log has none yet and the Station has not ended it, as the read of the bytes does. The wait ends when bytes come, when the log ends, when the time is up (at most 20 seconds, and less when the request's own time is shorter) or when the caller goes away, and holds nothing while it waits. It has no meaning with tail. */
+      readonly wait_ms?: number;
     };
     readonly headers: Record<string, never>;
     readonly body: undefined;
@@ -5475,7 +5974,10 @@ export interface Operations {
       /** A commit id, or a branch or tag name. */
       readonly commit: string;
     };
-    readonly query: Record<string, never>;
+    readonly query: {
+      /** A file whose patch is wanted. */
+      readonly path?: string;
+    };
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["GitCommit"];
@@ -5610,6 +6112,228 @@ export interface Operations {
     };
     readonly body: Record<string, never>;
     readonly result: Schemas["GitMirror"];
+  };
+  /** List pull requests */
+  readonly gitListPullRequests: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most pull requests a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "number";
+      /** Only pull requests in this state. */
+      readonly state?: "open" | "queued" | "merged" | "closed";
+      /** Only pull requests opened by this principal. */
+      readonly author?: string;
+      /** Only pull requests from this branch. */
+      readonly source_branch?: string;
+      /** Only pull requests into this branch. */
+      readonly target_branch?: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitPullPage"];
+  };
+  /** Open a pull request */
+  readonly gitOpenPullRequest: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitNewPull"];
+    readonly result: Schemas["GitPull"];
+  };
+  /** Read a pull request */
+  readonly gitGetPullRequest: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitPull"];
+  };
+  /** Change a pull request */
+  readonly gitUpdatePullRequest: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitPullChange"];
+    readonly result: Schemas["GitPull"];
+  };
+  /** Close a pull request */
+  readonly gitClosePullRequest: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Record<string, never>;
+    readonly result: Schemas["GitPull"];
+  };
+  /** Compare two revisions of a pull request */
+  readonly gitComparePullRevisions: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: {
+      /** The number of the earlier revision. The one before the latest when left out. */
+      readonly from?: string;
+      /** The number of the later revision. The latest when left out. */
+      readonly to?: string;
+      /** A file whose patch is wanted. */
+      readonly path?: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitCompare"];
+  };
+  /** Read the patch of one file of a pull request */
+  readonly gitGetPullDiff: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: {
+      /** The file whose patch is wanted. */
+      readonly path: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitPatch"];
+  };
+  /** List what a pull request changes */
+  readonly gitGetPullFiles: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitPullChanges"];
+  };
+  /** Reopen a pull request */
+  readonly gitReopenPullRequest: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Record<string, never>;
+    readonly result: Schemas["GitPull"];
+  };
+  /** List the revisions of a pull request */
+  readonly gitListPullRevisions: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most revisions a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "seq";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitPullRevisions"];
+  };
+  /** Download a file of a repository */
+  readonly gitGetRawFile: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: {
+      /** A branch, a tag or a commit id. The default branch when left out. */
+      readonly ref?: string;
+      /** The file. */
+      readonly path: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Uint8Array;
   };
   /** Say what applies to a ref */
   readonly gitGetRefProtection: {
@@ -5895,6 +6619,97 @@ export interface Operations {
     };
     readonly body: Schemas["GitRestore"];
     readonly result: Schemas["GitRepository"];
+  };
+  /** List the providers the Organization connected */
+  readonly listIdentityConnections: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["IdentityConnectionList"];
+  };
+  /** Connect an OpenID Connect provider */
+  readonly addIdentityConnection: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["IdentityConnectionAdd"];
+    readonly result: Schemas["IdentityConnection"];
+  };
+  /** Remove a connected provider */
+  readonly removeIdentityConnection: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a connected provider. */
+      readonly connection: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** Replace the client id and secret of a connected provider */
+  readonly replaceIdentityConnectionCredentials: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a connected provider. */
+      readonly connection: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: Schemas["IdentityCredentials"];
+    readonly result: undefined;
+  };
+  /** Turn a connected provider off */
+  readonly turnOffIdentityConnection: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a connected provider. */
+      readonly connection: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: undefined;
+  };
+  /** Check a connected provider and turn it on */
+  readonly turnOnIdentityConnection: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a connected provider. */
+      readonly connection: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["IdentityConnection"];
   };
   /** List the custom fields */
   readonly inventoryListFieldDefinitions: {
@@ -6453,6 +7268,22 @@ export interface Operations {
     readonly body: Schemas["PipelineEmpty"];
     readonly result: Schemas["Pipeline"];
   };
+  /** Check the text of a pipeline definition without running it */
+  readonly pipelinesValidateDefinition: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DefinitionCheck"];
+    readonly result: Schemas["DefinitionChecked"];
+  };
   /** Read a pipeline */
   readonly pipelinesGetPipeline: {
     readonly path: {
@@ -6580,6 +7411,21 @@ export interface Operations {
       readonly "Idempotency-Key"?: string;
     };
     readonly body: Schemas["FlightStart"];
+    readonly result: Schemas["Flight"];
+  };
+  /** Read a Flight of a pipeline by its number */
+  readonly pipelinesGetFlightByNumber: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the pipeline, in any case. */
+      readonly pipeline: string;
+      /** The number of the Flight among those of its pipeline, from one. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
     readonly result: Schemas["Flight"];
   };
   /** Name the refs a pipeline's secrets may be used on */
@@ -7901,6 +8747,39 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 5000,
   },
+  listMemberIdentities: {
+    method: "GET",
+    path: "/v1/access/member/identities",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  startIdentityLink: {
+    method: "POST",
+    path: "/v1/access/member/identities",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  removeMemberIdentity: {
+    method: "DELETE",
+    path: "/v1/access/member/identities/{identity}",
+    pathParams: ["identity"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
   getMemberMe: {
     method: "GET",
     path: "/v1/access/member/me",
@@ -7956,6 +8835,17 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 5000,
   },
+  finishProviderTrip: {
+    method: "POST",
+    path: "/v1/access/member/provider/finish",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
   finishMemberRecovery: {
     method: "POST",
     path: "/v1/access/member/recovery/finish",
@@ -8010,6 +8900,28 @@ export const operations = {
     status: 204,
     idempotency: "none",
     timeoutMs: 10000,
+  },
+  startProviderSignIn: {
+    method: "POST",
+    path: "/v1/access/member/sign-in/provider/start",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  listSignInProviders: {
+    method: "GET",
+    path: "/v1/access/member/sign-in/providers",
+    pathParams: [],
+    queryParams: ["organization"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
   },
   startMemberSignIn: {
     method: "POST",
@@ -8074,6 +8986,17 @@ export const operations = {
     headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  startProviderStepUp: {
+    method: "POST",
+    path: "/v1/access/member/step-up/provider/start",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
     idempotency: "none",
     timeoutMs: 15000,
   },
@@ -9236,7 +10159,7 @@ export const operations = {
     method: "GET",
     path: "/v1/organizations/{organization}/flights/{flight}/steps/{step}/log-text",
     pathParams: ["organization", "flight", "step"],
-    queryParams: ["attempt", "offset", "length", "tail"],
+    queryParams: ["attempt", "offset", "length", "tail", "wait_ms"],
     headerParams: [],
     answer: "json",
     status: 200,
@@ -9423,7 +10346,7 @@ export const operations = {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/commits/{commit}",
     pathParams: ["organization", "repository", "commit"],
-    queryParams: [],
+    queryParams: ["path"],
     headerParams: [],
     answer: "json",
     status: 200,
@@ -9506,6 +10429,127 @@ export const operations = {
     status: 200,
     idempotency: "optional",
     timeoutMs: 15000,
+  },
+  gitListPullRequests: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls",
+    pathParams: ["organization", "repository"],
+    queryParams: ["cursor", "limit", "sort", "state", "author", "source_branch", "target_branch"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitOpenPullRequest: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls",
+    pathParams: ["organization", "repository"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitGetPullRequest: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}",
+    pathParams: ["organization", "repository", "number"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitUpdatePullRequest: {
+    method: "PATCH",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}",
+    pathParams: ["organization", "repository", "number"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitClosePullRequest: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/close",
+    pathParams: ["organization", "repository", "number"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitComparePullRevisions: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/compare",
+    pathParams: ["organization", "repository", "number"],
+    queryParams: ["from", "to", "path"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitGetPullDiff: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/diff",
+    pathParams: ["organization", "repository", "number"],
+    queryParams: ["path"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitGetPullFiles: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/files",
+    pathParams: ["organization", "repository", "number"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitReopenPullRequest: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/reopen",
+    pathParams: ["organization", "repository", "number"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitListPullRevisions: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/revisions",
+    pathParams: ["organization", "repository", "number"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitGetRawFile: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/raw",
+    pathParams: ["organization", "repository"],
+    queryParams: ["ref", "path"],
+    headerParams: [],
+    answer: "bytes",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 120000,
   },
   gitGetRefProtection: {
     method: "GET",
@@ -9670,6 +10714,72 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  listIdentityConnections: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/identity-connections",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  addIdentityConnection: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/identity-connections",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  removeIdentityConnection: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/identity-connections/{connection}",
+    pathParams: ["organization", "connection"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  replaceIdentityConnectionCredentials: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/identity-connections/{connection}/credentials",
+    pathParams: ["organization", "connection"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  turnOffIdentityConnection: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/identity-connections/{connection}/turn-off",
+    pathParams: ["organization", "connection"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  turnOnIdentityConnection: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/identity-connections/{connection}/turn-on",
+    pathParams: ["organization", "connection"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
     timeoutMs: 15000,
   },
   inventoryListFieldDefinitions: {
@@ -10015,6 +11125,17 @@ export const operations = {
     idempotency: "optional",
     timeoutMs: 15000,
   },
+  pipelinesValidateDefinition: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/pipelines/validate",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
   pipelinesGetPipeline: {
     method: "GET",
     path: "/v1/organizations/{organization}/pipelines/{pipeline}",
@@ -10090,6 +11211,17 @@ export const operations = {
     answer: "json",
     status: 201,
     idempotency: "required",
+    timeoutMs: 15000,
+  },
+  pipelinesGetFlightByNumber: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/pipelines/{pipeline}/flights/by-number/{number}",
+    pathParams: ["organization", "pipeline", "number"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
     timeoutMs: 15000,
   },
   pipelinesSetSecretRefs: {
@@ -10959,6 +12091,7 @@ export type ErrorCode =
   | "range_not_satisfiable"
   | "rate_limited"
   | "request_timeout"
+  | "sign_in_required"
   | "step_up_required"
   | "timeout"
   | "trail_archived"

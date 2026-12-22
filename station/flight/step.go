@@ -22,6 +22,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
 	"github.com/jk-magic-creations/launchway-kernel/station/git"
+	"github.com/jk-magic-creations/launchway-kernel/station/mask"
 	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
 )
 
@@ -41,7 +42,9 @@ type StepHandler struct {
 	Log   *slog.Logger
 	// LogMax is the most of a step's log the Station sends (default DefaultLogMax); Artifacts are the bounds of the sets of files it packs
 	// (the defaults are DefaultArtifactFiles, DefaultArtifactFileBytes and DefaultArtifactBytes).
-	LogMax                                        int64
+	LogMax int64
+	// SendLimit is how long one call that sends a log or an artifact is tried again (default five minutes).
+	SendLimit                                     time.Duration
 	ArtifactFiles, ArtifactFileBytes, ArtifactMax int64
 	logDir                                        string
 	inner                                         *agent.StepHandler
@@ -55,6 +58,9 @@ type StepHandler struct {
 func NewStepHandler(exec agent.Executor, g Git, caller CallerOf, workspaces, logDir string) *StepHandler {
 	h := &StepHandler{Git: g, Caller: caller, Workspaces: workspaces, logDir: logDir, prepared: map[uuid.UUID]agent.Step{}}
 	h.inner = agent.NewStepHandler(exec, h.plan, workspaces, logDir)
+	h.inner.Waiting = func(w agent.Work, why error) {
+		h.logger().Info("a step waits for room", "item", w.Item.String(), "error", why)
+	}
 	return h
 }
 
@@ -114,8 +120,11 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 			stream.abandon(ctx)
 			return agent.Result{Started: true}, herr // the lease is lost or the Station is stopping: the server is not told a result
 		}
+		if herr != nil {
+			h.sayWhy(work, &step, herr)
+		}
 		out = resultOf(inner, herr)
-		out.Artifacts = h.sendBytes(ctx, w, stream, workspace, work.Artifacts)
+		out.Artifacts, out.LogUnfinished = h.sendBytes(ctx, w, stream, workspace, work.Artifacts)
 	}
 	out.Fence = w.Fence
 	if err = report(ctx, c, w, "step-result", out); err != nil {
@@ -124,6 +133,16 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 		return agent.Result{Started: true, Reported: ctx.Err() == nil}, fmt.Errorf("flight: reporting the step: %w", err)
 	}
 	return agent.Result{Outcome: out.Outcome, Code: out.Code, Reported: true, Digest: out.ImageDigest}, nil
+}
+
+// sayWhy says in the Station's log why a step could not run, with the step's secrets masked: the result carries only a code.
+func (h *StepHandler) sayWhy(work stepWork, step *agent.Step, herr error) {
+	// A step with more secrets than the masker takes failed for that reason, which holds none of them.
+	why := herr
+	if masker, err := mask.New(step.Secrets...); err == nil {
+		why = masker.Hide(herr)
+	}
+	h.logger().Warn("a step could not run", "flight", work.Flight, "step", work.Step, "error", why)
 }
 
 // logger is the Station's log, or one that says nothing.
@@ -159,7 +178,7 @@ func (h *StepHandler) startLog(ctx context.Context, w agent.Work) *running {
 	if obj == nil {
 		return &running{}
 	}
-	s := newLogStream(obj, w, filepath.Join(h.logDir, w.Item.String()+".log"), h.LogMax, h.logger())
+	s := newLogStream(obj, limited(w, h.SendLimit), filepath.Join(h.logDir, w.Item.String()+".log"), h.LogMax, h.logger())
 	pacer := h.Pacer
 	if pacer == nil {
 		pacer = wait.Real()
@@ -185,21 +204,23 @@ func (r *running) abandon(ctx context.Context) {
 
 // sendBytes ends the log and sends the artifacts of the step that ended, before its result is reported: the result names the artifacts, and
 // the server reads what the Station wrote under its fence when it takes the result. A failure of either is the loss of that log or that
-// artifact, said in the Station's log, and never the step's outcome.
-func (h *StepHandler) sendBytes(ctx context.Context, w agent.Work, stream *running, workspace string, set []artifactWork) []artifactResult {
+// artifact, said in the Station's log, and never the step's outcome. unfinished says the log could not be ended, which the result says so
+// the person sees why it is missing.
+func (h *StepHandler) sendBytes(ctx context.Context, w agent.Work, stream *running, workspace string, set []artifactWork) (artifacts []artifactResult, unfinished bool) {
 	if stream.logStream == nil {
-		return nil
+		return nil, false
 	}
 	stream.abandon(ctx)
 	log := h.logger()
 	if err := stream.finish(ctx); err != nil {
 		log.Warn("the log of the step was not kept", "error", err)
+		unfinished = true
 	}
 	if len(set) == 0 {
-		return nil
+		return nil, unfinished
 	}
 	lim := artifactLimits{files: orDefault(h.ArtifactFiles, DefaultArtifactFiles), fileBytes: orDefault(h.ArtifactFileBytes, DefaultArtifactFileBytes), bytes: orDefault(h.ArtifactMax, DefaultArtifactBytes)}
-	return uploadArtifacts(ctx, stream.obj, w, workspace, h.logDir, set, lim, log)
+	return uploadArtifacts(ctx, stream.obj, limited(w, h.SendLimit), workspace, h.logDir, set, lim, log), unfinished
 }
 
 func orDefault(v, def int64) int64 {
@@ -326,7 +347,7 @@ func (h *StepHandler) checkout(ctx context.Context, work stepWork, workspace str
 		}
 		return ""
 	}
-	auth, err := authOf(work.Credential, work.RepositoryURL, run)
+	auth, err := authOf(work.Credential, work.CloneToken, work.RepositoryURL, run)
 	if err != nil {
 		return stepCouldNotRun
 	}
@@ -341,7 +362,17 @@ func (h *StepHandler) checkout(ctx context.Context, work stepWork, workspace str
 	src := git.Source{URL: work.RepositoryURL, Ref: work.Commit, Auth: auth}
 	co := git.Checkout{History: history, Sparse: work.Checkout.Sparse, Submodules: work.Checkout.Submodules != "off", LargeFiles: work.Checkout.LargeFiles}
 	if _, err = h.Git.Clone(ctx, src, workspace, co); err != nil {
-		return stepCouldNotRun
+		code := stepCouldNotRun
+		switch {
+		case git.Refused(err):
+			code = stepRefused
+		case git.Unreachable(err):
+			code = stepUnreachable
+		}
+		if ctx.Err() == nil {
+			h.logger().Warn("the Station could not read the repository", "flight", work.Flight, "step", work.Step, "reason", code)
+		}
+		return code
 	}
 	return ""
 }

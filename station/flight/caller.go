@@ -70,10 +70,11 @@ func repositoryName(raw string) string {
 }
 
 // authOf is the credential of a source: the reference, the one address it may be sent to (the repository's own, host and path), and the
-// run it is read for. The Station's ceiling narrows the list further.
-func authOf(cred *credentialRef, repoURL string, run secrets.Request) (git.Auth, error) {
+// run it is read for. The Station's ceiling narrows the list further. With no reference, a token the server made for the item is the
+// credential: it is no secret of the customer's stores, so no store or ceiling is asked, and git sends it to that one address only.
+func authOf(cred *credentialRef, token, repoURL string, run secrets.Request) (git.Auth, error) {
 	if cred == nil {
-		return git.Auth{}, nil
+		return git.Auth{Token: token}, nil
 	}
 	if cred.Field != "" {
 		return git.Auth{}, errCredentialField

@@ -66,6 +66,10 @@ func (e *Error) Unwrap() error { return e.cause }
 // ErrUnauthenticated is what an Authenticator returns when the caller sent no credential or one that is not accepted.
 var ErrUnauthenticated = errors.New("api: not authenticated")
 
+// ErrNeedsSignIn is what an Authenticator returns for a good API token on a route that takes only a signed-in person's session: the
+// caller is told why (sign_in_required), rather than that a credential is missing. A credential that is not good is ErrUnauthenticated.
+var ErrNeedsSignIn = errors.New("api: the operation needs a signed-in person")
+
 // errAuthenticatorPrincipal is the cause of a request whose authenticator returned a principal the ledger cannot name (no id, an
 // unknown kind or way in, or the system).
 var errAuthenticatorPrincipal = errors.New("api: the authenticator returned a principal the ledger cannot name")

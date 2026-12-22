@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import type { Wording } from "../../access/Failure.tsx";
-import { memberSession, rememberOrganization, useOrganizationSlug } from "../../access/memberSession.ts";
+import { memberSession, trailAddress } from "../../access/memberSession.ts";
 import { memberCall } from "../../access/operatorCall.ts";
 import type { Schemas } from "../../api/contract.gen.ts";
 import { useParam, useQueryString } from "../../app/router.ts";
@@ -8,7 +8,6 @@ import { useRead } from "../../app/useRead.ts";
 import { EmptyState } from "../../kit/EmptyState.tsx";
 import { Link } from "../../kit/Link.tsx";
 import { Focal, Page } from "../../kit/layout.tsx";
-import { slugError } from "../slug.ts";
 import type { FilterSpec } from "../trail/search.ts";
 import { type Detail, type Kinds, pageSize, type Shown, type ShownPage, TrailView } from "../trail/TrailView.tsx";
 import { actorWords } from "../trail/words.ts";
@@ -87,9 +86,10 @@ const notYourRole: Wording = {
 
 /** Trail is the audit trail of the Organization the person is signed in to: every change, and every read of it, newest first. */
 export function Trail() {
-  const slug = useParam("slug");
+  const asked = useParam("slug");
   const session = memberSession.useSession();
-  const confirmed = useOrganizationSlug() === slug;
+  // The session's Organization is the one every request is for; an address that names another is not shown.
+  const slug = session.state === "signed-in" ? session.me.organization.slug : asked;
   const query = useQueryString();
   const load = useCallback(
     async (
@@ -102,8 +102,6 @@ export function Trail() {
         { path: { organization: slug }, query: { ...q, ...(cursor === undefined ? {} : { cursor }), limit: pageSize } },
         signal,
       );
-      // The server answered for this slug: it is the Organization of the person's session.
-      rememberOrganization(slug);
       return {
         items: data.items.map(shown),
         next: data.next_cursor,
@@ -113,9 +111,13 @@ export function Trail() {
     },
     [slug],
   );
+  // A page whose address names another Organization reads nothing.
   const loadKinds = useCallback(
-    async (signal: AbortSignal) => (await memberCall("listAuditKinds", { path: { organization: slug } }, signal)).data,
-    [slug],
+    async (signal: AbortSignal) =>
+      asked === slug
+        ? (await memberCall("listAuditKinds", { path: { organization: slug } }, signal)).data
+        : { items: [] },
+    [asked, slug],
   );
   const read = useRead(loadKinds);
   const kinds: Kinds = read.state === "done" ? { state: "done", items: read.value.items } : { state: read.state };
@@ -124,18 +126,16 @@ export function Trail() {
     return null;
   }
   const viewer = session.me.role === "viewer";
-  const lead = confirmed
-    ? `What happened in ${slug}, and who did it, newest first.`
-    : "What happened in your Organization, newest first.";
+  const lead = `What happened in ${session.me.organization.slug}, and who did it, newest first.`;
   const help =
     "The trail records every change made in the Organization and every read of the trail itself, with who did it, through which request, and when. An entry is never changed or removed. Thirteen months can be searched: this month and the twelve before it. Private fields, such as what an entry says about a person, are sealed apart from it and are not shown here.";
   return (
     <Page title="Audit trail" lead={lead} help={help}>
       <Focal>
-        {slugError(slug) !== null ? (
-          <EmptyState title="No Organization has this slug">
-            A slug is lower-case letters and digits in words joined by dashes.{" "}
-            <Link to="/organization">Name your Organization</Link>.
+        {asked !== slug ? (
+          <EmptyState title="This is not your Organization">
+            You are signed in to {session.me.organization.slug}.{" "}
+            <Link to={trailAddress(slug)}>Open its audit trail</Link>.
           </EmptyState>
         ) : (
           <TrailView
@@ -144,16 +144,8 @@ export function Trail() {
             kinds={kinds}
             query={query}
             load={load}
-            // A Viewer's refusal is the role's, whatever the slug: a Viewer reads no Organization's trail.
+            // A Viewer's refusal is the role's: a Viewer reads no Organization's trail.
             wording={viewer ? notYourRole : notOpen}
-            refused={(error) =>
-              // A slug this browser has not confirmed may be the wrong one: the page that asks for it opens the trail after.
-              error.kind === "not_found" && !confirmed && !viewer ? (
-                <p>
-                  <Link to="/organization?open=trail">Name your Organization</Link>
-                </p>
-              ) : null
-            }
           />
         )}
       </Focal>

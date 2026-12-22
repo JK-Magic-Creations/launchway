@@ -8,6 +8,12 @@
   min-height: 100vh;
 }
 
+.frame.bare {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "top" "main";
+  grid-template-rows: auto 1fr;
+}
+
 .skip {
   position: absolute;
   left: var(--sp-2);
@@ -109,11 +115,6 @@ kbd {
   color: var(--ink-2);
   font: inherit;
   font-weight: 600;
-  cursor: pointer;
-}
-
-.org-button:hover {
-  border-color: var(--control-line);
 }
 
 .org-mark {
@@ -126,39 +127,6 @@ kbd {
   color: var(--signal-ink);
   font-size: 0.6875rem;
   font-weight: 700;
-}
-
-.org-panel {
-  position: absolute;
-  top: calc(100% + var(--sp-2));
-  left: 0;
-  z-index: 20;
-  display: grid;
-  gap: var(--sp-3);
-  min-width: 16rem;
-  padding: var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
-  background: var(--sheet);
-  box-shadow: var(--shadow);
-}
-
-.org-current {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-3);
-  margin: 0;
-  color: var(--ok-ink);
-}
-
-.org-current span {
-  display: flex;
-  flex-direction: column;
-  color: var(--ink);
-}
-
-.org-current small {
-  color: var(--ink-3);
 }
 
 .side {
@@ -175,6 +143,18 @@ kbd {
   list-style: none;
   margin: 0;
   padding: 0;
+}
+
+/* The links of Settings stand in two columns where there is room, so a group fits a low screen. */
+.settings-group > ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+  column-gap: var(--sp-6);
+}
+
+/* Both columns begin with a line, not only the second. */
+.settings-group li {
+  border-top: 1px solid var(--line);
 }
 
 .side li + li {
@@ -230,6 +210,11 @@ main:focus {
   outline: none;
 }
 
+.frame.bare main {
+  width: 100%;
+  margin-inline: auto;
+}
+
 .section {
   margin-bottom: var(--sp-5);
 }
@@ -266,8 +251,6 @@ main:focus {
     width: auto;
   }
 
-  .org-name,
-  .org-button .icon,
   .search-text,
   .search-box kbd,
   .wide-only {
@@ -288,6 +271,16 @@ main:focus {
 
   .org-button {
     padding: 0 var(--sp-2);
+  }
+
+  /* The name stays for a screen reader when only the mark is drawn. */
+  .org-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   /* The sidebar is a drawer over the page, out of the tab order while it is closed. */
@@ -320,6 +313,13 @@ main:focus {
 
   main {
     padding: var(--sp-4);
+  }
+}
+
+/* On a phone the front page's top bar keeps Sign in; Register stands in the page, under the title. */
+@media (max-width: 26rem) {
+  .frame.bare .top-actions .primary {
+    display: none;
   }
 }
 
@@ -361,20 +361,6 @@ main:focus {
   width: 100%;
   justify-content: flex-start;
   text-align: start;
-}
-
-/* A page that is Settings: groups of links with a line about each. */
-.settings-group {
-  margin-bottom: var(--sp-6);
-}
-
-.settings-group > h2 {
-  margin-bottom: var(--sp-1);
-}
-
-.settings-group > p {
-  margin: 0 0 var(--sp-3);
-  color: var(--ink-2);
 }
 
 .side-foot-links {

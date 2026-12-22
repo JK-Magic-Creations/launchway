@@ -2,6 +2,7 @@ package testlib
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -24,13 +25,23 @@ func Watch(t testing.TB, appURL string) *Watcher {
 }
 
 // LockWaiting says whether some session is waiting for a lock right now.
-func (w *Watcher) LockWaiting(ctx context.Context) bool {
+func (w *Watcher) LockWaiting(ctx context.Context) bool { return w.LockWaiters(ctx) > 0 }
+
+// LockWaiters says how many sessions are waiting for a lock right now: what a test counts to know that each of the statements it started is
+// held up by a lock another transaction holds, which no pause can tell.
+func (w *Watcher) LockWaiters(ctx context.Context) int {
 	w.t.Helper()
 	doc, err := walldb.New(w.h).LockWaiters(ctx)
 	if err != nil {
 		w.t.Fatalf("testlib: look for a waiting session: %v", err)
 	}
-	return !strings.Contains(doc, "<waiting>0</waiting>")
+	_, rest, found := strings.Cut(doc, "<waiting>")
+	text, _, closed := strings.Cut(rest, "</waiting>")
+	n, perr := strconv.Atoi(text)
+	if !found || !closed || perr != nil {
+		w.t.Fatalf("testlib: the count of waiting sessions is not in %q", doc)
+	}
+	return n
 }
 
 // IdleInTransaction says whether some session sits idle inside an open transaction right now.

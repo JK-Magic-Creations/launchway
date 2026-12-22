@@ -547,24 +547,16 @@ func (f *Flights) LogFile(ctx context.Context, u *work.Unit, flightID uuid.UUID,
 		return api.File{}, err
 	}
 	if id == uuid.Nil {
-		return emptyLog(), nil
+		return emptyLog(in), nil
 	}
 	rd, err := f.blobs.Read(ctx, u, id)
 	if err != nil {
 		return api.File{}, noLogOr(err)
 	}
 	return api.File{Open: func(ctx context.Context, want api.ByteRange) (io.ReadCloser, api.FileInfo, error) {
-		state := rd.State()
-		if in.Wait > 0 && !state.Final && state.Size <= in.Offset {
-			wctx, cancel := context.WithTimeout(ctx, in.Wait)
-			grown, werr := rd.Wait(wctx, in.Offset)
-			cancel()
-			if werr != nil && ctx.Err() != nil {
-				return nil, api.FileInfo{}, werr
-			}
-			if werr == nil {
-				state = grown
-			}
+		state, werr := f.waitGrown(ctx, rd, in.Offset, in.Wait)
+		if werr != nil {
+			return nil, api.FileInfo{}, werr
 		}
 		start, length, ok := logPart(state.Size, want, in)
 		if !ok {
@@ -581,9 +573,58 @@ func (f *Flights) LogFile(ctx context.Context, u *work.Unit, flightID uuid.UUID,
 	}}, nil
 }
 
+// waitGrown is the state of a log once a read that waits has waited: the state the read decided on when the wait is none, when the log has
+// bytes past offset already or when it is ended; else the first state with bytes past offset or with the log ended, or the state as it was
+// when the wait ran out. The time of the request ends the wait too (a little before the request would end), and a request that ended (the
+// client went away) is its error. Nothing is held while it waits: the read was decided in a unit that has ended, and both forms of a log
+// read share this.
+func (f *Flights) waitGrown(ctx context.Context, rd objectRead, offset int64, wait time.Duration) (blob.Growing, error) {
+	state := rd.State()
+	if wait <= 0 || state.Final || state.Size > offset {
+		return state, nil
+	}
+	if limit, ok := ctx.Deadline(); ok {
+		wait = min(wait, f.clock.Until(limit)-waitMargin)
+		if wait <= 0 {
+			return state, nil
+		}
+	}
+	wctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	grown, err := rd.Wait(wctx, offset)
+	switch {
+	case err == nil:
+		return grown, nil
+	case ctx.Err() != nil:
+		return blob.Growing{}, err
+	}
+	return state, nil
+}
+
+// waitMargin is how long before the end of the request's time a wait gives up, so the answer is made in time.
+const waitMargin = time.Second
+
+// emptyLogWait is the longest a read that waits is held for a log that has no byte yet. There is nothing to be woken by until the
+// Station writes the first one, so the read is held briefly and the reader asks again: without the hold it would ask without a pause.
+const emptyLogWait = time.Second
+
+// holdEmpty holds a read that waits on a log with nothing in it, for the time asked and never longer than emptyLogWait or the request.
+func holdEmpty(ctx context.Context, in LogRead) error {
+	if in.Wait <= 0 || in.Tail > 0 {
+		return nil
+	}
+	held, cancel := context.WithTimeout(ctx, min(in.Wait, emptyLogWait))
+	defer cancel()
+	<-held.Done()
+	return ctx.Err()
+}
+
 // emptyLog is the log of a step that runs and has written nothing yet: no bytes, not ended.
-func emptyLog() api.File {
-	return api.File{Open: func(_ context.Context, want api.ByteRange) (io.ReadCloser, api.FileInfo, error) {
+func emptyLog(in LogRead) api.File {
+	return api.File{Open: func(ctx context.Context, want api.ByteRange) (io.ReadCloser, api.FileInfo, error) {
+		if err := holdEmpty(ctx, in); err != nil {
+			return nil, api.FileInfo{}, err
+		}
 		if want.Set {
 			return nil, api.FileInfo{}, api.NotSatisfiable(0)
 		}
@@ -653,11 +694,11 @@ func plainText(s string) string {
 // offset, or the last tail bytes when tail is set (the same form as the read of bytes: a count, which replaces offset and limit), cut to
 // whole characters, with every byte that is not text and every control character but the line feed and the tab replaced. The answer is
 // marked as untrusted content.
-func (f *Flights) LogTextOf(ctx context.Context, u *work.Unit, flightID uuid.UUID, step string, attempt int, offset, limit, tail int64) (func(context.Context) (LogText, error), error) {
+func (f *Flights) LogTextOf(ctx context.Context, u *work.Unit, flightID uuid.UUID, step string, in LogRead) (func(context.Context) (LogText, error), error) {
 	if f.blobs == nil {
 		return nil, ErrNoLog
 	}
-	a, err := f.attemptOf(ctx, u, flightID, step, attempt)
+	a, err := f.attemptOf(ctx, u, flightID, step, in.Attempt)
 	if err != nil {
 		return nil, err
 	}
@@ -666,61 +707,125 @@ func (f *Flights) LogTextOf(ctx context.Context, u *work.Unit, flightID uuid.UUI
 		return nil, err
 	}
 	if id == uuid.Nil {
-		return func(context.Context) (LogText, error) {
-			return LogText{Attempt: int(a.Attempt), Untrusted: true, Source: UntrustedSource}, nil
-		}, nil
+		return emptyText(in, int(a.Attempt)), nil
 	}
 	rd, err := f.blobs.Read(ctx, u, id)
 	if err != nil {
 		return nil, noLogOr(err)
 	}
-	if tail > 0 {
-		limit = tail
+	return func(ctx context.Context) (LogText, error) {
+		got, err := f.textPiece(ctx, rd, in)
+		if err != nil {
+			return LogText{}, err
+		}
+		got.Attempt, got.Untrusted, got.Source = int(a.Attempt), true, UntrustedSource
+		return got, nil
+	}, nil
+}
+
+// emptyText is the text of the log of a step that runs and has written nothing yet.
+func emptyText(in LogRead, attempt int) func(context.Context) (LogText, error) {
+	return func(ctx context.Context) (LogText, error) {
+		if err := holdEmpty(ctx, in); err != nil {
+			return LogText{}, err
+		}
+		return LogText{Attempt: attempt, Untrusted: true, Source: UntrustedSource}, nil
+	}
+}
+
+// textLimit is the most bytes a read of text takes: the tail when one is asked for, else the length, never more than MaxLogText.
+func textLimit(in LogRead) int64 {
+	limit := in.Length
+	if in.Tail > 0 {
+		limit = in.Tail
 	}
 	if limit <= 0 {
 		limit = defaultLogText
 	}
-	limit = min(limit, MaxLogText)
-	return func(ctx context.Context) (LogText, error) {
-		size := rd.State().Size
-		start := offset
-		if tail > 0 {
-			start = max(0, size-limit)
+	return min(limit, MaxLogText)
+}
+
+// textPiece reads the piece of a log a read of text asks for, waiting when the read waits: where it starts and ends, the size of the
+// log, whether it has ended and the text. Whose text it is, the caller says.
+func (f *Flights) textPiece(ctx context.Context, rd objectRead, in LogRead) (LogText, error) {
+	state, began, limit := rd.State(), f.clock.Now(), textLimit(in)
+	start := in.Offset
+	if in.Tail > 0 {
+		start = max(0, state.Size-limit)
+	} else {
+		grown, err := f.waitGrown(ctx, rd, in.Offset, in.Wait)
+		if err != nil {
+			return LogText{}, err
 		}
-		if start > size {
-			return LogText{}, api.NotSatisfiable(size)
+		state = grown
+	}
+	if start > state.Size {
+		return LogText{}, api.NotSatisfiable(state.Size)
+	}
+	raw, err := readPiece(ctx, rd, state, start, limit)
+	if err != nil {
+		return LogText{}, err
+	}
+	// All there is past the offset may be the first bytes of one character the Station has not finished writing: a read that
+	// waits then waits for the rest, for what is left of its time, rather than answer at once with nothing, again and again.
+	if in.Tail == 0 && len(raw) == 0 && start < state.Size && !state.Final {
+		if state, raw, err = f.restOfCharacter(ctx, rd, state, start, limit, in.Wait-f.clock.Since(began)); err != nil {
+			return LogText{}, err
 		}
-		body, _, oerr := rd.Open(ctx, start, min(limit, size-start))
-		if oerr != nil {
-			return LogText{}, noLogOr(oerr)
-		}
-		raw, rerr := io.ReadAll(io.LimitReader(body, limit))
-		if cerr := body.Close(); rerr == nil {
-			rerr = cerr
-		}
-		if rerr != nil {
-			return LogText{}, rerr
-		}
-		next := start + int64(len(raw))
-		raw = whole(raw, next < size)
-		return LogText{
-			Attempt: int(a.Attempt), Offset: start, NextOffset: start + int64(len(raw)), Size: size, Complete: rd.State().Final,
-			Untrusted: true, Source: UntrustedSource, Text: plainText(strings.ToValidUTF8(string(raw), "\uFFFD")),
-		}, nil
+	}
+	return LogText{
+		Offset: start, NextOffset: start + int64(len(raw)), Size: state.Size, Complete: state.Final,
+		Text: plainText(strings.ToValidUTF8(string(raw), "\uFFFD")),
 	}, nil
 }
 
-// whole cuts a piece of text that was cut from a longer one at a byte to the last whole character, when more follows.
-func whole(raw []byte, more bool) []byte {
-	if !more {
-		return raw
+// restOfCharacter waits for a log to grow past what it holds, and reads the piece again when it did: the state and the piece.
+func (f *Flights) restOfCharacter(ctx context.Context, rd objectRead, state blob.Growing, start, limit int64, left time.Duration) (blob.Growing, []byte, error) {
+	grown, err := f.waitGrown(ctx, rd, state.Size, left)
+	if err != nil || (grown.Size <= state.Size && !grown.Final) {
+		return state, nil, err
 	}
-	for i := 1; i <= utf8.UTFMax && i <= len(raw); i++ {
-		if r, size := utf8.DecodeLastRune(raw[:len(raw)-i+1]); r != utf8.RuneError || size != 1 {
-			return raw[:len(raw)-i+1]
+	raw, err := readPiece(ctx, rd, grown, start, limit)
+	return grown, raw, err
+}
+
+// readPiece reads at most limit bytes of a log from start, cut to whole characters while more of the log is to come: more of it than
+// the limit took, or more the Station has yet to write.
+func readPiece(ctx context.Context, rd objectRead, state blob.Growing, start, limit int64) ([]byte, error) {
+	body, _, err := rd.Open(ctx, start, min(limit, state.Size-start))
+	if err != nil {
+		return nil, noLogOr(err)
+	}
+	raw, err := io.ReadAll(io.LimitReader(body, limit))
+	if cerr := body.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return nil, err
+	}
+	inside := start+int64(len(raw)) < state.Size
+	if !inside && state.Final {
+		return raw, nil
+	}
+	cut := whole(raw)
+	if len(cut) == 0 && inside {
+		// A limit too small for one character still moves the reader on.
+		return raw, nil
+	}
+	return cut, nil
+}
+
+// whole cuts a piece of text that ends part of the way through a character back to the last whole one.
+func whole(raw []byte) []byte {
+	for i := len(raw) - 1; i >= 0 && i >= len(raw)-utf8.UTFMax; i-- {
+		if utf8.RuneStart(raw[i]) {
+			if utf8.FullRune(raw[i:]) {
+				return raw
+			}
+			return raw[:i]
 		}
 	}
-	return bytes.Clone(raw)
+	return raw
 }
 
 // ListArtifacts reads a page of the artifacts of a Flight, by step, attempt and name: those after the place given (no step for the first

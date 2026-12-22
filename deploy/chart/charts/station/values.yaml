@@ -51,8 +51,9 @@ work:
   size: 2Gi
 
 # Secret stores and the ceiling that limits them (--secret-stores and --ceiling of the station program). Off, the chart passes
-# --no-secrets: the Station says that the steps it runs read no secret, and it does not resolve the Git credential of a repository
-# either, so a private repository cannot be cloned. Turn this on to clone one (with a ceiling rule whose uses holds git).
+# --no-secrets: the Station says that the steps it runs read no secret, and it does not resolve a Git credential a pipeline names. A
+# repository this installation hosts still clones, private or not, when the pipeline is linked to it: the server gives the Station a
+# credential for that item alone. Turn this on for a private repository on another host (with a ceiling rule whose uses holds git).
 # The store file is a Secret you made (JSON; it may hold the secrets themselves, kind inline, or name directories, kind file). The chart
 # copies it owner-only (mode 0600, the Station's user, in a directory of mode 0700), as the Station requires, and renders the ceiling.
 secretStores:
@@ -76,6 +77,16 @@ executor:
     # When the cluster can be asked (helm install, helm upgrade) the chart refuses a namespace without both; helm template and tools
     # that do not talk to the cluster cannot ask, and render. This chart makes no Namespace.
     namespace: ""
+    # The size of one step's pod (--step-memory-mib, --step-cpus, --step-disk-mib); each Station runs up to maxItems of them at once.
+    # Memory is the request and the limit, and /tmp is in that memory (at most 768 MiB of it): a step that fills /tmp can be killed
+    # for memory. stepCPUs is the CPU limit; a step asks for 0.25. stepDiskMiB bounds the workspace and the files a step writes. A
+    # helper container that copies the workspace has small fixed sizes of its own, added to these. What the namespace's LimitRanges
+    # and ResourceQuotas do not allow fails the step with the limit's name; a pod they have no room for yet waits, for up to 30 minutes.
+    stepMemoryMiB: 2048
+    stepCPUs: 2
+    # stepDiskMiB is not set here: the Station's own 20480 applies, and the chart passes --step-disk-mib only when you set it, so
+    # that a chart upgraded without its image still starts. An image older than the flag refuses it.
+    # stepDiskMiB: 20480
     # Namespaces that may never be the step namespace: put the platform's own here when this chart is installed alone (installed with
     # the launchway chart its release namespace is refused automatically), and every namespace that holds secrets.
     forbiddenNamespaces: []

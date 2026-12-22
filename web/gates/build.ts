@@ -5,12 +5,15 @@
 //    finding one in the bundle means the application carries invented data.
 //  - index.html holds no inline script, inline style or event attribute; no source map ships.
 //  - The content security policy (security-headers.json) names no origin but the page's own and allows no inline code or eval.
-// It then reports the size of each file it ships. The sizes are a report, not a limit.
-import { readdirSync, readFileSync, statSync } from "node:fs";
+//  - One font file ships, our own, by its name, its SHA-256 and a size limit of its own (font.json); any other is refused.
+// It then reports the size of each file it ships, and refuses the ones over the budgets of budgets.json (WD-70).
+import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { parse } from "yaml";
 import { type Built, bundle } from "./bundle.ts";
+import font from "./font.json" with { type: "json" };
 import { contractPath, fixture, gate, scratch, webRoot } from "./lib.ts";
 import { policy } from "./serve.ts";
 
@@ -98,9 +101,12 @@ function pageFindings(text: string): string[] {
   return checks.filter(([re]) => re.test(text)).map(([, what]) => what);
 }
 
-// What the build writes, and nothing else: the page, the icon, and the hashed script and style sheet. Anything else in the output
+// The one font file the build may write: our own cut of the title font. fontFindings holds it to its bytes.
+const fontOutput = /^assets\/cantarell-extrabold-[\w-]+\.woff2$/;
+
+// What the build writes, and nothing else: the page, the icon, the hashed script and style sheet, and the font. Anything else in the output
 // came from the public folder or a plugin and was checked by no gate.
-const expectedOutput: readonly RegExp[] = [/^index\.html$/, /^icon\.svg$/, /^assets\/[\w-]+\.(js|css)$/];
+const expectedOutput: readonly RegExp[] = [/^index\.html$/, /^icon\.svg$/, /^assets\/[\w-]+\.(js|css)$/, fontOutput];
 
 // shippedText finds what the built files must not hold.
 function shippedText(dist: string, forbidden: ReadonlySet<string>): string[] {
@@ -125,6 +131,40 @@ function shippedText(dist: string, forbidden: ReadonlySet<string>): string[] {
     }
   }
   return out;
+}
+
+type Font = { readonly sha256: string; readonly limit: number };
+
+// fontFindings holds the font of a build to the one that was reviewed: one file, with the recorded bytes, under its own limit.
+function fontFindings(dist: string, want: Font): string[] {
+  const found = files(dist).filter((f) => fontOutput.test(path.relative(dist, f)));
+  const out = found.length === 1 ? [] : [`the build holds ${found.length} font files: exactly one is wanted`];
+  for (const f of found) {
+    const rel = path.relative(dist, f);
+    const bytes = readFileSync(f);
+    if (createHash("sha256").update(bytes).digest("hex") !== want.sha256) {
+      out.push(`${rel}: the font is not the reviewed one: its SHA-256 differs from web/gates/font.json`);
+    }
+    if (bytes.length > want.limit) {
+      out.push(`${rel} is ${bytes.length} bytes, over the font's limit of ${want.limit}`);
+    }
+  }
+  return out;
+}
+
+// fontBuild writes a build that holds only the named files, for the fixtures of the font.
+function fontBuild(names: readonly string[], text: string): string {
+  const dist = scratch("font");
+  mkdirSync(path.join(dist, "assets"));
+  for (const name of names) {
+    writeFileSync(path.join(dist, "assets", name), text);
+  }
+  return dist;
+}
+
+// fontOf is the record of a font that has these bytes.
+function fontOf(text: string, limit: number): Font {
+  return { sha256: createHash("sha256").update(text).digest("hex"), limit };
 }
 
 const allowedSources = new Set(["'self'", "'none'", "'script'"]);
@@ -159,16 +199,25 @@ function policyFindings(csp: Readonly<Record<string, readonly string[]>>): strin
   return out;
 }
 
-type Budgets = { readonly script: number; readonly style: number; readonly total: number };
+type Budgets = { readonly script: number; readonly later: number; readonly style: number; readonly total: number };
+
+// limitOf is the limit of one built file. A script index.html names is part of the first load; any other script is loaded later.
+function limitOf(file: string, page: string, budgets: Budgets): number | null {
+  if (file.endsWith(".js")) {
+    return page.includes(path.basename(file)) ? budgets.script : budgets.later;
+  }
+  return file.endsWith(".css") ? budgets.style : null;
+}
 
 // budgetFindings judges what the build wrote against the budgets (WD-70): each script, each style sheet and the whole, gzipped.
 function budgetFindings(dist: string, budgets: Budgets): string[] {
   const out: string[] = [];
   let total = 0;
+  const page = readFileSync(path.join(dist, "index.html"), "utf8");
   for (const f of files(dist)) {
     const zipped = gzipSync(readFileSync(f)).length;
     total += zipped;
-    const limit = f.endsWith(".js") ? budgets.script : f.endsWith(".css") ? budgets.style : null;
+    const limit = limitOf(f, page, budgets);
     if (limit !== null && zipped > limit) {
       out.push(`${path.relative(dist, f)} is ${zipped} bytes gzipped, over its budget of ${limit} (WD-70)`);
     }
@@ -178,8 +227,19 @@ function budgetFindings(dist: string, budgets: Budgets): string[] {
     : out;
 }
 
+// builtOf writes what a build writes, a page with its first script and one loaded later, each of random text of about the size
+// asked in bytes, which gzip cannot shrink below three quarters.
+function builtOf(name: string, first: number, later: number): string {
+  const dist = scratch(name);
+  mkdirSync(path.join(dist, "assets"), { recursive: true });
+  writeFileSync(path.join(dist, "index.html"), '<script type="module" src="/assets/index.js"></script>');
+  writeFileSync(path.join(dist, "assets", "index.js"), randomBytes(first).toString("base64"));
+  writeFileSync(path.join(dist, "assets", "Part.js"), randomBytes(later).toString("base64"));
+  return dist;
+}
+
 function report(dist: string): void {
-  console.log("web-build: what ships (a report, not a limit):");
+  console.log("web-build: what ships:");
   let raw = 0;
   let gz = 0;
   for (const f of files(dist).sort()) {
@@ -243,6 +303,7 @@ async function judged(built: Built, root: string): Promise<string[]> {
     ...(root === webRoot ? imageFindings(readFileSync(imageFile, "utf8")) : []),
     ...foreign(built.modules, root, shipped()),
     ...shippedText(built.dist, forbidden),
+    ...(root === webRoot ? fontFindings(built.dist, font) : []),
   ];
 }
 
@@ -268,9 +329,24 @@ await gate(
       name: "a bundle over its budget",
       findings: async () => {
         const root = fixture("build/clean");
-        return budgetFindings((await bundle(path.join(root, "dist"), root)).dist, { script: 1, style: 1, total: 1 });
+        return budgetFindings((await bundle(path.join(root, "dist"), root)).dist, {
+          script: 1,
+          later: 1,
+          style: 1,
+          total: 1,
+        });
       },
       want: /over its budget/,
+    },
+    {
+      name: "a script loaded later over its budget",
+      findings: () => Promise.resolve(budgetFindings(builtOf("big-later", 30_000, 30_000), budgets)),
+      want: /^assets\/Part\.js is \d+ bytes gzipped, over its budget of 20000/,
+    },
+    {
+      name: "a first script as large, and a small one loaded later",
+      findings: () => Promise.resolve(budgetFindings(builtOf("big-first", 30_000, 1000), budgets)),
+      want: null,
     },
     {
       name: "sample data in the bundle",
@@ -316,6 +392,48 @@ await gate(
       name: "a file of the public folder",
       findings: () => fixtureBuild("build/public-file"),
       want: /demo.json: not a file the build is expected to write/,
+    },
+    {
+      name: "a font of another name",
+      findings: () => shippedText(fontBuild(["other-extrabold-a1.woff2"], "font"), new Set()),
+      want: /other-extrabold-a1\.woff2: not a file the build is expected to write/,
+    },
+    {
+      name: "a changed font under the right name",
+      findings: () => fontFindings(fontBuild(["cantarell-extrabold-a1.woff2"], "changed"), fontOf("font", 100)),
+      want: /its SHA-256 differs/,
+    },
+    {
+      name: "a second font",
+      findings: () =>
+        fontFindings(
+          fontBuild(["cantarell-extrabold-a1.woff2", "cantarell-extrabold-b2.woff2"], "font"),
+          fontOf("font", 100),
+        ),
+      want: /2 font files: exactly one is wanted/,
+    },
+    {
+      name: "a build that lost its font",
+      findings: () => fontFindings(fontBuild([], ""), fontOf("font", 100)),
+      want: /0 font files: exactly one is wanted/,
+    },
+    {
+      name: "a font over its limit",
+      findings: () => fontFindings(fontBuild(["cantarell-extrabold-a1.woff2"], "font"), fontOf("font", 3)),
+      want: /over the font's limit of 3/,
+    },
+    {
+      name: "the reviewed font",
+      findings: () => {
+        const dist = fontBuild(["cantarell-extrabold-a1.woff2"], "font");
+        return [...shippedText(dist, new Set()), ...fontFindings(dist, fontOf("font", 4))];
+      },
+      want: null,
+    },
+    {
+      name: "a policy that allows a font written in the page",
+      findings: () => policyFindings({ ...policy().contentSecurityPolicy, "font-src": ["'self'", "data:"] }),
+      want: /allows data: in font-src/,
     },
     { name: "a clean application", findings: () => fixtureBuild("build/clean"), want: null },
     {

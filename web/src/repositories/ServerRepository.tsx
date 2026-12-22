@@ -1,25 +1,33 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useOrganizationSlug } from "../access/memberSession.ts";
+import type { Schemas } from "../api/contract.gen.ts";
 import { useParam, useQueryString } from "../app/router.ts";
 import { useRead } from "../app/useRead.ts";
 import { Button } from "../kit/Button.tsx";
-import { EmptyState } from "../kit/EmptyState.tsx";
 import { Link } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
 import { Page } from "../kit/layout.tsx";
 import { Pill } from "../kit/Pill.tsx";
 import { Tabs } from "../kit/Tabs.tsx";
 import { repositoriesAddress, viewAddress, viewOf } from "./addresses.ts";
-import { cloneAddresses, orEmpty, serverCode } from "./code.ts";
+import { orEmpty, serverCode } from "./code.ts";
 import { Failed } from "./Failed.tsx";
 import { ServerBranches } from "./ServerBranches.tsx";
 import { ServerCode } from "./ServerCode.tsx";
 import { ServerCommits } from "./ServerCommits.tsx";
 import type { CodeSource } from "./source.ts";
-import type { Schemas } from "../api/contract.gen.ts";
 
 const visibilityWords = { private: "Private", internal: "Internal", public: "Public" } as const;
-const tabWords = { code: "Code", branches: "Branches", commits: "Commits" } as const;
+const tabWords = {
+  code: "Code",
+  branches: "Branches",
+  commits: "Commits",
+  compare: "Compare",
+  settings: "Settings",
+} as const;
+
+const Compare = lazy(() => import("./Compare.tsx").then((m) => ({ default: m.Compare })));
+const Settings = lazy(() => import("./Manage.tsx").then((m) => ({ default: m.Settings })));
 
 /** Landing is where the keyboard and a screen reader go when the screen inside a repository changes without the page changing: another
  * folder, ref or tab only changes the address's query, which the frame does not follow. It takes the focus on a change, never when the
@@ -49,24 +57,26 @@ function Landing({
 }
 
 function Sections({
+  slug,
   source,
   repo,
-  slug,
+  onRead,
 }: {
+  readonly slug: string;
   readonly source: CodeSource;
   readonly repo: Schemas["GitRepository"];
-  readonly slug: string;
+  readonly onRead: (repo: Schemas["GitRepository"]) => void;
 }) {
   const search = useQueryString();
   const view = useMemo(() => viewOf(new URLSearchParams(search)), [search]);
   const tab = view.tab ?? "code";
-  const clone = cloneAddresses(window.location, slug, repo.name);
+  const clone = { https: repo.clone_https, ssh: repo.clone_ssh };
   return (
     <>
       <Tabs
         label={`${repo.name} sections`}
         current={tab}
-        tabs={(["code", "branches", "commits"] as const).map((t) => ({
+        tabs={(["code", "branches", "commits", "compare", "settings"] as const).map((t) => ({
           id: t,
           label: tabWords[t],
           to: viewAddress(repo.name, { tab: t }),
@@ -77,6 +87,16 @@ function Sections({
         {tab === "branches" ? <ServerBranches source={source} name={repo.name} /> : null}
         {tab === "commits" ? (
           <ServerCommits source={source} name={repo.name} defaultBranch={repo.default_branch} view={view} />
+        ) : null}
+        {tab === "compare" ? (
+          <Suspense fallback={<Loading what="the comparison" />}>
+            <Compare source={source} repository={repo.name} defaultBranch={repo.default_branch} view={view} />
+          </Suspense>
+        ) : null}
+        {tab === "settings" ? (
+          <Suspense fallback={<Loading what="the settings" />}>
+            <Settings slug={slug} name={repo.name} onRead={onRead} />
+          </Suspense>
         ) : null}
       </Landing>
     </>
@@ -97,7 +117,9 @@ function Loaded({
   readonly onRetry: () => void;
 }) {
   const read = useRead(source.repository);
-  const repo = read.state === "done" ? read.value : null;
+  // What the settings read after a change is newer than what the page first read.
+  const [changed, setChanged] = useState<Schemas["GitRepository"] | null>(null);
+  const repo = changed ?? (read.state === "done" ? read.value : null);
   const title =
     read.state === "failed" && read.error.kind === "not_found" ? "Repository not found" : (repo?.name ?? name);
   return (
@@ -130,7 +152,7 @@ function Loaded({
           }
         />
       ) : null}
-      {repo === null ? null : <Sections source={source} repo={repo} slug={slug} />}
+      {repo === null ? null : <Sections slug={slug} source={source} repo={repo} onRead={setChanged} />}
     </Page>
   );
 }
@@ -147,13 +169,7 @@ export function ServerRepository() {
   const name = useParam("repository");
   const slug = useOrganizationSlug();
   if (slug === null) {
-    return (
-      <Page title={name}>
-        <EmptyState title="Name your Organization first">
-          <Link to="/organization">Open your Organization</Link> to read its repositories.
-        </EmptyState>
-      </Page>
-    );
+    return null;
   }
   return <Reading key={`${slug}/${name}`} slug={slug} name={name} />;
 }
