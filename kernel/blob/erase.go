@@ -2,6 +2,7 @@ package blob
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -150,20 +151,19 @@ func (s *Service) eraseBatchOnce(ctx context.Context, e *tenancy.Erasure) (int, 
 	if err != nil {
 		return 0, err
 	}
+	// One that cannot be erased does not stop the others of the batch; the pass fails with the errors of those that could not.
+	var failed []error
 	for _, row := range sessions {
-		if err = s.eraseSession(ctx, e, row.ID); err != nil {
-			return 0, err
-		}
+		failed = append(failed, s.eraseSession(ctx, e, row.ID))
 	}
 	for _, o := range objects {
-		if err = s.eraseObject(ctx, e, o); err != nil {
-			return 0, err
-		}
+		failed = append(failed, s.eraseObject(ctx, e, o))
 	}
 	for _, id := range growing {
-		if err = s.eraseGrowing(ctx, e, id); err != nil {
-			return 0, err
-		}
+		failed = append(failed, s.eraseGrowing(ctx, e, id))
+	}
+	if err = errors.Join(failed...); err != nil {
+		return 0, err
 	}
 	if len(sessions)+len(objects)+len(growing) == 0 {
 		return s.erasePrefixes(ctx, org)
@@ -246,7 +246,7 @@ func (s *Service) eraseSession(ctx context.Context, e *tenancy.Erasure, id uuid.
 		if err = s.cleanStore(ctx, row); err != nil {
 			return err
 		}
-		if _, err = q.DeleteSessionParts(ctx, blobdb.DeleteSessionPartsParams{OrgID: e.Organization(), SessionID: id}); err != nil {
+		if _, err = q.DeleteSessionParts(ctx, blobdb.DeleteSessionPartsParams{OrgID: e.Organization(), SessionID: id, StoreKey: row.StoreKey}); err != nil {
 			return err
 		}
 		_, err = q.EraseSession(ctx, blobdb.EraseSessionParams{OrgID: e.Organization(), ID: id})

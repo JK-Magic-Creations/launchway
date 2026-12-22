@@ -1,12 +1,13 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Schemas } from "../api/contract.gen.ts";
+import { ApiError } from "../api/http.ts";
 import { Params } from "../app/router.ts";
 import { navigate } from "../kit/Link.tsx";
 import { Editor, type EditorProps } from "./Editor.tsx";
 import { RunPage } from "./RunPage.tsx";
-import type { FileSave } from "./SaveBar.tsx";
 import { sampleCheck } from "./sample.ts";
+import type { Saving } from "./saving.ts";
 import { useHistory } from "./useHistory.ts";
 
 afterEach(() => {
@@ -91,7 +92,6 @@ describe("the runway and the file, one text", () => {
     expect(screen.queryByLabelText("The file")).toBeNull();
     expect(screen.getByText("214", { exact: false })).toBeTruthy();
     expect(screen.getByText(/Select a step/)).toBeTruthy();
-    expect(screen.getByText(/Saving from this page is not possible yet/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Save…" })).toBeNull();
   });
 
@@ -361,43 +361,142 @@ describe("taking the file away", () => {
 
 describe("saving, where the server can commit", () => {
   const change = () => type(text.replace("make build", "make all"));
-
-  it("commits to a new branch with a pull request, or to the branch, and says why it could not", async () => {
-    const commits: Parameters<FileSave>[0][] = [];
-    const save = vi.fn((c: Parameters<FileSave>[0]) => {
-      commits.push(c);
-      return commits.length === 1
-        ? Promise.reject(new Error("The file changed since you read it."))
-        : Promise.resolve();
+  const made = { commit: "c".repeat(40), branch: "main", base_moved: false, repeated: false };
+  const gone = (status: number, violations: readonly { pointer: string; message: string }[] = [], detail = null) =>
+    new ApiError({
+      kind: status === 409 ? "conflict" : status === 404 ? "not_found" : "unprocessable",
+      status,
+      code: null,
+      detail,
+      requestId: null,
+      violations,
+      retryAfter: null,
     });
-    open("file", { save });
-    expect(screen.queryByText(/not possible yet/)).toBeNull();
+  const lost = () =>
+    new ApiError({
+      kind: "no_answer",
+      status: null,
+      code: null,
+      detail: null,
+      requestId: null,
+      violations: [],
+      retryAfter: null,
+    });
+  const theirs = { content: text.replace("make build", "make theirs"), blob: "def", commit: "e".repeat(40) };
+
+  function target(commit: Saving["commit"], read: Saving["read"] = async () => ({ ...theirs, blob: "abc" })) {
+    const onSaved = vi.fn();
+    const onTheirs = vi.fn();
+    const saving: Saving = { repository: "payments", commit, read, head: async () => theirs.commit };
+    open("file", { save: { saving, commit: "a".repeat(40), target: "main", onSaved, onTheirs } });
     change();
     press("Save…");
+    return { onSaved, onTheirs };
+  }
+
+  const where = (value: string) => fireEvent.change(screen.getByLabelText("Where to commit"), { target: { value } });
+
+  it("proposes a new branch with a pull request, naming what was read", async () => {
+    const commit = vi.fn<Saving["commit"]>(async () => made);
+    const { onSaved } = target(commit);
     press("Commit");
-    expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(commits[0]).toMatchObject({
-      new_branch: "pipeline/payments",
-      base: "main",
-      pull_request: { title: "payments: change the pipeline" },
-      changes: [{ path: ".launchway/pipeline.yaml", blob: "abc" }],
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+    expect(commit.mock.calls[0]?.[0]).toEqual({
+      branch: "main",
+      new_branch: expect.stringMatching(/^pipeline\/payments-[0-9a-f]{8}$/),
+      title: "payments: change the pipeline",
+      pull_request: { target_branch: "main" },
+      base: "a".repeat(40),
+      changes: [
+        {
+          action: "update",
+          path: ".launchway/pipeline.yaml",
+          blob: "abc",
+          text: text.replace("make build", "make all"),
+        },
+      ],
     });
-    fireEvent.change(screen.getByLabelText("Branch"), { target: { value: "same" } });
-    press("Commit");
-    expect(await screen.findByText("Saved.")).toBeTruthy();
-    expect(commits[1]).toMatchObject({ branch: "main", base: "main" });
-    expect(commits[1]?.pull_request).toBeUndefined();
     expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBeNull();
   });
 
-  it("closes without committing, and words a failure that is not an error", async () => {
-    open("file", { save: () => Promise.reject("x"), at: { path: "p.yaml", branch: "main" } });
-    change();
-    press("Save…");
-    press("Cancel");
-    press("Save…");
+  it("sends the same request again after no answer, so one commit is made", async () => {
+    const commit = vi.fn<Saving["commit"]>(async () => made).mockRejectedValueOnce(lost());
+    const { onSaved } = target(commit);
+    where("same");
     press("Commit");
-    expect(await screen.findByText("The server did not save the file.")).toBeTruthy();
+    expect(await screen.findByText("No answer from the server")).toBeTruthy();
+    press("Commit");
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+    expect(commit.mock.calls[1]?.[0]).toEqual(commit.mock.calls[0]?.[0]);
+    expect(commit.mock.calls[0]?.[0].new_branch).toBeUndefined();
+    expect(commit.mock.calls[0]?.[0].pull_request).toBeUndefined();
+  });
+
+  it("tells of a change by someone else, shows theirs, and keeps mine only when asked", async () => {
+    const commit = vi
+      .fn<Saving["commit"]>(async () => made)
+      .mockRejectedValueOnce(gone(409, [{ pointer: "/changes/0", message: "changed" }]));
+    const { onSaved } = target(commit, async () => theirs);
+    where("same");
+    press("Commit");
+    expect(await screen.findByText("Someone else changed this file")).toBeTruthy();
+    expect(onSaved).not.toHaveBeenCalled();
+    press("See theirs");
+    expect(screen.getByRole("region", { name: "What they changed" }).textContent).toContain("make theirs");
+    expect(screen.getByRole("region", { name: "What yours would change in theirs" }).textContent).toContain("make all");
+    press("Keep mine");
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+    expect(commit.mock.calls[1]?.[0]).toMatchObject({ base: theirs.commit, changes: [{ blob: "def" }] });
+  });
+
+  it("looks before it starts a new branch from a file that has changed, and can take theirs", async () => {
+    const commit = vi.fn<Saving["commit"]>(async () => made);
+    const { onTheirs } = target(commit, async () => null);
+    press("Commit");
+    expect(await screen.findByText(/is no longer on main/)).toBeTruthy();
+    expect(commit).not.toHaveBeenCalled();
+    press("Take theirs and drop mine");
+    expect(onTheirs).toHaveBeenCalledOnce();
+  });
+
+  it("asks before the browser's back leaves changes behind", () => {
+    open("file");
+    change();
+    const here = window.location.pathname + window.location.search;
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    vi.stubGlobal("confirm", confirm);
+    window.history.pushState(null, "", "/pipelines");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(window.location.pathname + window.location.search).toBe(here);
+    window.history.pushState(null, "", "/pipelines");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(window.location.pathname).toBe("/pipelines");
+    expect(confirm).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+  });
+
+  it("does not offer to save a file the server refuses", async () => {
+    const saving: Saving = { repository: "p", commit: vi.fn(), read: vi.fn(), head: vi.fn() };
+    open("file", {
+      save: { saving, commit: "a".repeat(40), target: "main", onSaved: vi.fn(), onTheirs: vi.fn() },
+      validate: () => Promise.resolve({ valid: false, problems: [] }),
+    });
+    change();
+    expect(await screen.findByText(/The server refuses this file/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save…" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it.each([
+    [404, "You may not save to this repository"],
+    [409, "Nothing was saved"],
+    [422, "The server refused the commit"],
+  ])("says in its own words why a commit answered %i was not made", async (status, title) => {
+    target(async () => Promise.reject(gone(status)));
+    where("same");
+    press("Commit");
+    expect(await screen.findByText(title)).toBeTruthy();
+    press("Cancel");
+    expect(screen.getByRole("region", { name: "Unsaved changes" })).toBeTruthy();
   });
 });
 
