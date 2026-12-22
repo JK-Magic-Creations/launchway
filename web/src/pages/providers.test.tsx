@@ -347,7 +347,8 @@ describe("the identity providers of an Organization", () => {
     const sent = fakeServer({ [`GET ${list}`]: held(), [`POST ${list}`]: { status: 201, body: made } });
     render(<IdentityProviders />);
     expect(await screen.findByRole("heading", { name: "No provider yet" })).toBeTruthy();
-    expect(screen.getByText(/for up to 8 hours/)).toBeTruthy();
+    expect(screen.getByText(/for up to 8 hours, and an API token they made in it until it expires/)).toBeTruthy();
+    expect(screen.getByText(/a member cannot be removed yet/)).toBeTruthy();
     type("Name", "Example ID");
     type("Issuer", "https://id.example.com/");
     type("Client ID", "launchway");
@@ -403,7 +404,7 @@ describe("the identity providers of an Organization", () => {
     const { unmount } = render(<IdentityProviders />);
     fireEvent.click(await screen.findByRole("button", { name: "Remove Example ID" }));
     fireEvent.click(screen.getByRole("button", { name: "Remove Example ID" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("A member would be locked out");
+    expect((await screen.findByRole("alert")).textContent).toContain("The Owners would be locked out");
     unmount();
     await signIn({ ...memberMe, role: "viewer" });
     const sent = fakeServer({});

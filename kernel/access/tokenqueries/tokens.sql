@@ -81,12 +81,12 @@ RETURNING id, scheme;
 -- name: EndConnectionAuths :execrows
 -- Revokes every live token that members made on the word of a connection of the Organization, whoever holds it. It reads the tokens of the
 -- Organization once, when a connection is turned off or removed.
-UPDATE kernel.tokens SET revoked_at = @now::timestamptz, revoke_reason = 'connection_ended'
+UPDATE kernel.tokens SET revoked_at = @now::timestamptz, revoke_reason = 'revoked'
 WHERE org_id = @org_id AND connection_id = @connection_id::uuid AND revoked_at IS NULL AND expires_at > @now::timestamptz;
 
 -- name: EndMakerConnectionAuths :many
 -- Revokes every live token one member made on the word of a connection, whoever holds it, and names them.
-UPDATE kernel.tokens SET revoked_at = @now::timestamptz, revoke_reason = 'connection_ended'
+UPDATE kernel.tokens SET revoked_at = @now::timestamptz, revoke_reason = 'revoked'
 WHERE org_id = @org_id AND connection_id = @connection_id::uuid AND created_by = @created_by::uuid AND revoked_at IS NULL AND expires_at > @now::timestamptz
 RETURNING id, holder_kind, holder_id;
 

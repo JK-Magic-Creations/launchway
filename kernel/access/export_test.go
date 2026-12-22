@@ -20,7 +20,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
@@ -763,9 +762,6 @@ func StationKeyRefForTest(station uuid.UUID, version int32) uuid.UUID {
 
 // LocalPath is the check of the page a trip to a provider comes back to.
 func LocalPath(text string) bool { return localPath(text) }
-
-// UpgradeFinished is the check that lets a connection be turned on.
-func UpgradeFinished(ctx context.Context, db data.DBTX) error { return upgradeFinished(ctx, db) }
 
 var errCounted = errors.New("access: counted, nothing is kept of it")
 

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +18,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/idprovider/idprovidertest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn/webauthntest"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
@@ -207,7 +206,7 @@ func TestNothingMadeThroughAProviderOutlivesItsConnection(t *testing.T) {
 				}
 			}
 			for _, i := range read[access.TokenPage](t, s.do(owner, "GET", "/v1/organizations/acme/tokens", nil)).Items {
-				if i.ID.String() == id && i.RevokeReason != access.RevokedConnection {
+				if i.ID.String() == id && i.RevokeReason != access.RevokedByMaker {
 					t.Errorf("the token ended because %q", i.RevokeReason)
 				}
 			}
@@ -383,31 +382,55 @@ func TestAFirstPasskeyNeedsTheConnectionOn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.svc.StartMemberPasskey(t.Context(), m); err == nil || err.Error() != "access: refused" {
+	if _, err = s.svc.StartMemberPasskey(t.Context(), m); !errors.Is(err, access.ErrRefused) {
 		t.Errorf("a passkey on the word of a connection that is off: %v", err)
 	}
-	if _, err = s.svc.StartIdentityLink(t.Context(), m, m.Provider, "/account"); err == nil || err.Error() != "access: refused" {
+	if _, err = s.svc.StartIdentityLink(t.Context(), m, m.Provider, "/account"); !errors.Is(err, access.ErrRefused) {
 		t.Errorf("a link on the word of a connection that is off: %v", err)
 	}
 }
 
-// Before the removing migrations of an upgrade have run, the database takes no token that ended with its connection: a connection could
-// not be turned off again, so it is not turned on (TurnOnIdentityConnection asks this first; every other test turns one on after).
-func TestNoConnectionIsTurnedOnBeforeTheUpgradeIsFinished(t *testing.T) {
-	files, err := data.Load(data.KernelSource())
+// A change of role that waited for one that made the member an Owner reads the role it has now: the only Owner who can sign in does not
+// slip out because the list of Owners is older than the wait.
+func TestAnOwnerMadeWhileAChangeWaitedKeepsTheWayIn(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	scope := s.org("acme")
+	org := scope.Organization().ID()
+	for range 2 {
+		if _, err := s.svc.AddBareMemberForTest(asOperator(t), org, access.RoleOwner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	beta, b, _ := s.owner("beta", webauthntest.New(origin, "launchway.test"))
+	_, me := s.memberMe(b)
+	person, err := s.svc.PersonOf(t.Context(), beta.Organization().ID(), me.Member)
 	if err != nil {
 		t.Fatal(err)
 	}
-	i := slices.IndexFunc(files, func(m data.Migration) bool { return strings.Contains(m.Name, "contract_identity_recorded") })
-	if i < 0 {
-		t.Fatal("the removing migration is not there")
+	member, err := s.svc.JoinForTest(t.Context(), person, org, access.RoleViewer)
+	if err != nil {
+		t.Fatal(err)
 	}
-	var refused *access.ConnectionError
-	before := testlib.AppHandle(t, testlib.DatabaseURLBefore(t, files[i].Source, files[i].Version))
-	if err = access.UpgradeFinished(t.Context(), before); !errors.As(err, &refused) || !strings.Contains(refused.Reason, "upgrade") {
-		t.Errorf("before the removing migrations: %v", err)
+	change := func(role string, then func()) error {
+		return wall.InOrg(asOperator(t), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+			_, cerr := s.svc.ChangeRole(ctx, tx, scope, member, role)
+			then()
+			return cerr
+		})
 	}
-	if err = access.UpgradeFinished(t.Context(), testlib.AppHandle(t, testlib.DatabaseURL(t))); err != nil {
-		t.Errorf("after them: %v", err)
+	demoted := make(chan error, 1)
+	watch := testlib.Watch(t, w.url)
+	if err = change(access.RoleOwner, func() {
+		go func() { demoted <- change(access.RoleViewer, func() {}) }()
+		// It waits for the lock of the Owners; one that did not wait has answered, and the test says what.
+		for len(demoted) == 0 && !watch.LockWaiting(t.Context()) {
+			runtime.Gosched()
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err = <-demoted; !errors.Is(err, access.ErrLastWayIn) {
+		t.Errorf("the only Owner who can sign in gave up the role: %v", err)
 	}
 }

@@ -42,7 +42,6 @@ Terms used exactly. A **connection** is one provider an Organization connected: 
 | IAM-68 | A provider's word adds or removes no passkey or SSH key, adds no deploy key, links no account, issues no join code of a Station or a server role, and confirms no replica: they ask for the proof of a passkey. One exception: a person with no passkey adds their first, or links an account, while they belong to this one Organization and the connection is on. Unlinking an account only takes a way in away, so any proof will do | Code (`provedByPasskey`, `mayAddWayIn`); column `person_sessions.proved_by` | `TestAProvidersWordMakesNoLastingCredential`, `TestAProvidersWordLetsNoMachineJoin`, `TestAFirstPasskeyNeedsOneOrganization`, `TestAFirstPasskeyNeedsTheConnectionOn` |
 | IAM-69 | An API token made on a provider's word, for the member or for a service account, names the connection and ends with the maker's link to it, and with turning off or removing the connection | Code (`holdLink`, `endLinkTokens`, `closeConnection`); column `tokens.connection_id` | `TestNothingMadeThroughAProviderOutlivesItsConnection`, `TestATokenAndTheEndOfItsLinkDoNotPassEachOther` |
 | IAM-70 | An Organization can fill only its own places for talking to providers, whatever issuers it types, and learns nothing of the installation's network from a provider that cannot be reached | Code (`idprovider.enter`, `noAnswer`) | `TestAnOrganizationFillsOnlyItsOwnPlaces`, `TestAnInsideAddressNeedsTheOperator` |
-| IAM-71 | A connection is turned on only when the database takes the reason of a token that ended with it, which comes with a removing migration: what is turned on can be turned off | Code (`TurnOnIdentityConnection`, `TokensEndWithConnections`) | `TestNoConnectionIsTurnedOnBeforeTheUpgradeIsFinished` |
 
 ## Mechanism
 
@@ -107,7 +106,7 @@ An operator cannot sign in through a provider in this slice. The design allows i
 | `kernel.external_identities` | yes | `subject_sealed` is an envelope and `subject_index` a blind index; one link for an account, and one for a member, at a connection |
 | `kernel.identity_ceremonies` | yes | `binding_sealed` and `exchange_sealed` are envelopes; `used_at` is set once; a trip goes with its connection |
 | `kernel.person_sessions` | no | `connection_id` names the connection a session began at; `proved_by` says how its person last proved who they are |
-| `kernel.tokens` | yes | `connection_id` names the connection a token ends with; the reason is then `connection_ended` |
+| `kernel.tokens` | yes | `connection_id` names the connection a token ends with; the reason is then `revoked`, and the ledger says that the connection ended it |
 | `kernel.people` | no | `recovered_at` is the last recovery |
 
 ## Failure modes

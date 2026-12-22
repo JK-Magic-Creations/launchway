@@ -26995,7 +26995,6 @@ components:
             - holder_disabled
             - replaced
             - role_changed
-            - connection_ended
         revoked_at:
           description: When it was revoked; left out if it was not.
           type: string

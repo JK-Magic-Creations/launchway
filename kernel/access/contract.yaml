@@ -1428,7 +1428,7 @@ paths:
       x-launchway-credential: person
       x-launchway-idempotency: none
       x-launchway-concurrency: none
-      x-launchway-safety: destructive
+      x-launchway-safety: decision
       x-launchway-records: [access.member.identity_unlinked, access.member.session_ended, access.token.revoked]
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, not_found, conflict, step_up_required]
@@ -1951,7 +1951,7 @@ paths:
       x-launchway-permission: identity_connections.manage
       x-launchway-idempotency: none
       x-launchway-concurrency: none
-      x-launchway-safety: destructive
+      x-launchway-safety: decision
       x-launchway-records: [access.identity_connection.removed]
       x-launchway-step-up: 300
       x-launchway-error-codes: [not_found, conflict, organization_suspended, step_up_required]
@@ -5977,7 +5977,7 @@ components:
         expires_at: {type: string, format: date-time, description: "When it stops working."}
         last_used_at: {type: string, format: date-time, description: "When a request last used it, to the hour; left out if none has."}
         revoked_at: {type: string, format: date-time, description: "When it was revoked; left out if it was not."}
-        revoke_reason: {type: string, description: "Why it ended early; left out if it did not.", enum: [revoked, holder_disabled, replaced, role_changed, connection_ended]}
+        revoke_reason: {type: string, description: "Why it ended early; left out if it did not.", enum: [revoked, holder_disabled, replaced, role_changed]}
         connection: {type: string, format: uuid, description: "The identity provider's connection it was made on the word of and ends with; left out for one made after a passkey."}
     TokenPage:
       type: object

@@ -972,7 +972,12 @@ async function throughProvider(
   );
   await tab.goto(origin + start);
   await settle(tab);
+  // The way back ends with this answer. A link ends on the page it began on, so the address alone would not say that it is over.
+  const finished = tab.waitForResponse(`${origin}/v1/access/member/provider/finish`, { timeout: 10000 }).catch(() => null);
   await act(tab);
+  if ((await finished) === null) {
+    out.push("does not finish at the server");
+  }
   await arrives(tab, origin, end, out);
   await settle(tab);
   await codeKept(tab, out);

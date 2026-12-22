@@ -67,7 +67,8 @@ const (
 	RevokedByReplacing = "replaced"
 	// RevokedRoleChanged: the holder's role changed to one that holds less than the one it had.
 	RevokedRoleChanged = "role_changed"
-	// RevokedConnection: the token was made on the word of an identity provider, and the maker's link to it or the connection ended.
+	// RevokedConnection is what the ledger says of a token made on the word of an identity provider when the maker's link to it ended; the
+	// row of one that ended with a link or a connection says RevokedByMaker.
 	RevokedConnection = "connection_ended"
 )
 

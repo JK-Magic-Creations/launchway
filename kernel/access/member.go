@@ -711,8 +711,11 @@ func (s *Service) ChangeRole(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 	if _, err = q.SetMemberRole(ctx, memberdb.SetMemberRoleParams{OrgID: org, ID: member, Role: role}); err != nil {
 		return false, err
 	}
-	if err = ownersKeepWayIn(ctx, tx, org, owners, member); err != nil {
-		return false, err
+	// The role read under the lock decides, not the list: a member made an Owner while this waited for the lock is not in it.
+	if row.Role == RoleOwner {
+		if err = ownersKeepWayIn(ctx, tx, org, owners, member); err != nil {
+			return false, err
+		}
 	}
 	if err = writeFeed(ctx, tx, accessdb.InsertPersonFeedRowParams{Kind: feedMember, OrganizationID: &org, MemberID: &member}); err != nil {
 		return false, err
@@ -729,12 +732,9 @@ func (s *Service) ChangeRole(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 }
 
 // ownersKeepWayIn refuses (ErrLastWayIn) that an Owner gives up the role when none of the others can sign in: one whose only way in
-// is a provider that is off cannot be the last. A member who is no Owner may always change, and so may an Owner who cannot sign in
-// either: that takes no way in away, and their tokens must be able to end.
+// is a provider that is off cannot be the last. An Owner who cannot sign in either may always change: that takes no way in away, and
+// their tokens must be able to end.
 func ownersKeepWayIn(ctx context.Context, tx tenancy.Tx, org uuid.UUID, owners []uuid.UUID, leaving uuid.UUID) error {
-	if !slices.Contains(owners, leaving) {
-		return nil
-	}
 	err := haveWayIn(ctx, tx, org, slices.DeleteFunc(slices.Clone(owners), func(id uuid.UUID) bool { return id == leaving }))
 	if errors.Is(err, ErrLastWayIn) && errors.Is(haveWayIn(ctx, tx, org, []uuid.UUID{leaving}), ErrLastWayIn) {
 		return nil

@@ -365,6 +365,8 @@ tbody tr:last-child td {
 
 .row-meta {
   margin: 0;
+  /* It may name an address longer than a narrow screen. */
+  overflow-wrap: anywhere;
   color: var(--ink-2);
   font-size: var(--fs-small);
 }

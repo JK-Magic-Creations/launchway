@@ -120,7 +120,7 @@ func (q *Queries) DisableServiceAccount(ctx context.Context, arg DisableServiceA
 }
 
 const endConnectionAuths = `-- name: EndConnectionAuths :execrows
-UPDATE kernel.tokens SET revoked_at = $1::timestamptz, revoke_reason = 'connection_ended'
+UPDATE kernel.tokens SET revoked_at = $1::timestamptz, revoke_reason = 'revoked'
 WHERE org_id = $2 AND connection_id = $3::uuid AND revoked_at IS NULL AND expires_at > $1::timestamptz
 `
 
@@ -188,7 +188,7 @@ func (q *Queries) EndHolderAuths(ctx context.Context, arg EndHolderAuthsParams) 
 }
 
 const endMakerConnectionAuths = `-- name: EndMakerConnectionAuths :many
-UPDATE kernel.tokens SET revoked_at = $1::timestamptz, revoke_reason = 'connection_ended'
+UPDATE kernel.tokens SET revoked_at = $1::timestamptz, revoke_reason = 'revoked'
 WHERE org_id = $2 AND connection_id = $3::uuid AND created_by = $4::uuid AND revoked_at IS NULL AND expires_at > $1::timestamptz
 RETURNING id, holder_kind, holder_id
 `

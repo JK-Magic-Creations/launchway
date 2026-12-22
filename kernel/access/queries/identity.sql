@@ -24,10 +24,3 @@ UPDATE kernel.people SET recovered_at = @now::timestamptz WHERE id = @id;
 -- name: GetPersonStanding :one
 -- Whether the person may sign in, and when they were last recovered.
 SELECT state, recovered_at FROM kernel.people WHERE id = @id;
-
--- name: TokensEndWithConnections :one
--- Whether the database takes connection_ended as the reason of a token's end. The migration that allows it comes after a rollout.
-SELECT EXISTS (
-    SELECT 1 FROM pg_catalog.pg_constraint
-    WHERE conrelid = 'kernel.tokens'::regclass AND conname = 'tokens_revoke_check' AND pg_get_constraintdef(oid) LIKE '%connection_ended%'
-);

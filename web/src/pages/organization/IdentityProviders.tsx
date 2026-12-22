@@ -27,8 +27,8 @@ const wording: Wording = {
     advice: "Another provider of your Organization has it. Choose another.",
   },
   conflict: {
-    title: "A member would be locked out",
-    advice: "Someone signs in only through this provider. They add a passkey first, or you remove them.",
+    title: "The Owners would be locked out",
+    advice: "Without this provider no Owner could sign in. An Owner adds a passkey first, under Your account.",
   },
   not_found: { title: "This provider is gone already", advice: "Another Owner removed it." },
 };
@@ -223,9 +223,13 @@ function AfterLeaving() {
     <section className="section" aria-labelledby={id}>
       <h2 id={id}>When someone leaves</h2>
       <p>
-        Launchway asks the provider only when a person signs in. A person you disable there can keep a session they have
-        open for up to 8 hours, unless you turn the provider off here or remove the member. Passkeys they added are
-        their own: remove the member to end those too.
+        Launchway asks the provider only when a person signs in. Someone you disable there can keep a session they have
+        open for up to 8 hours, and an API token they made in it until it expires. To end both now, turn the provider
+        off here: it ends every session and token made through it, for all members. You can turn it on again.
+      </p>
+      <p>
+        A passkey they added still signs them in, and a member cannot be removed yet. Change their role to viewer: they
+        can then only read, and their own API tokens end.
       </p>
     </section>
   );

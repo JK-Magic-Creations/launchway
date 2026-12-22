@@ -3457,7 +3457,7 @@ export interface Schemas {
     /** When a request last used it, to the hour; left out if none has. */
     readonly last_used_at?: string;
     /** Why it ended early; left out if it did not. */
-    readonly revoke_reason?: "revoked" | "holder_disabled" | "replaced" | "role_changed" | "connection_ended";
+    readonly revoke_reason?: "revoked" | "holder_disabled" | "replaced" | "role_changed";
     /** When it was revoked; left out if it was not. */
     readonly revoked_at?: string;
     /** The most the token may do. */
