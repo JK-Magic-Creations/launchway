@@ -219,9 +219,9 @@ func TestAnOperationIsToldWhatItsCallerCouldDo(t *testing.T) {
 // or asked by an operation that has no handler.
 func TestAQuestionThatCannotBeAnsweredIsRefusedWhenTheServerIsMade(t *testing.T) {
 	for name, declare := range map[string]func(*api.Registry) error{
-		"nothing asked":         func(r *api.Registry) error { return api.AlsoAsks(r, "askLook") },
-		"asked before bound":    func(r *api.Registry) error { return api.AlsoAsks(r, "askNothing", "askAct") },
-		"an unknown operation":  func(r *api.Registry) error { return api.AlsoAsks(r, "askLook", "askNothing") },
+		"nothing asked":                   func(r *api.Registry) error { return api.AlsoAsks(r, "askLook") },
+		"asked before bound":              func(r *api.Registry) error { return api.AlsoAsks(r, "askNothing", "askAct") },
+		"an unknown operation":            func(r *api.Registry) error { return api.AlsoAsks(r, "askLook", "askNothing") },
 		"an operation of no Organization": func(r *api.Registry) error { return api.AlsoAsks(r, "askLook", "getLiveness") },
 	} {
 		cfg := baseConfig(askModule{asks: declare})

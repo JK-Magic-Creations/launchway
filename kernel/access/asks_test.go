@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn/webauthntest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn/webauthntest"
 )
 
 // probeContract is a module with a read that says whether its caller may do what another operation of it does.
@@ -134,7 +134,7 @@ func (probeModule) Register(r *api.Registry) error {
 // unit of the request opens; asked inside it, the two would wait for each other.
 func TestWhatTheCallerMayDoIsAskedOfTheRealIdentityPartOutsideTheUnit(t *testing.T) {
 	for name, size := range map[string]wall.Pool{
-		"a pool of one connection":   {MaxConns: 1, AcquireTimeout: 2 * time.Second},
+		"a pool of one connection":     {MaxConns: 1, AcquireTimeout: 2 * time.Second},
 		"a memory that is not trusted": {},
 	} {
 		t.Run(name, func(t *testing.T) {

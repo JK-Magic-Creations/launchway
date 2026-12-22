@@ -112,7 +112,7 @@ type server struct {
 // world is an installation of one cell, whose servers share a database and a clock.
 type world struct {
 	// modules are served besides the identity part: a test's own.
-	modules []api.Module
+	modules  []api.Module
 	t        testing.TB
 	repos    *fakeRepositories
 	door     *directory.Door

@@ -121,13 +121,13 @@ func TestAReadOfALogGivesThePartItWasAskedFor(t *testing.T) {
 // that are no text at all, are left alone.
 func TestAPieceOfALogIsCutToWholeCharacters(t *testing.T) {
 	for name, c := range map[string]struct{ in, want string }{
-		"a cut character":       {"a\xc3", "a"},
-		"two bytes of three":    {"a\xe2\x82", "a"},
-		"only a cut character":  {"\xe2\x82", ""},
-		"whole characters":      {"a\u00e9", "a\u00e9"},
+		"a cut character":        {"a\xc3", "a"},
+		"two bytes of three":     {"a\xe2\x82", "a"},
+		"only a cut character":   {"\xe2\x82", ""},
+		"whole characters":       {"a\u00e9", "a\u00e9"},
 		"bytes that are no text": {"a\xff\xfe", "a\xff\xfe"},
-		"only continuations":    {"\x80\x80\x80\x80\x80", "\x80\x80\x80\x80\x80"},
-		"nothing":               {"", ""},
+		"only continuations":     {"\x80\x80\x80\x80\x80", "\x80\x80\x80\x80\x80"},
+		"nothing":                {"", ""},
 	} {
 		if got := whole([]byte(c.in)); string(got) != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
