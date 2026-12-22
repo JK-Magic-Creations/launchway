@@ -32,3 +32,8 @@ func ScopeID(org uuid.UUID, writer string, s EvidenceScope) uuid.UUID { return s
 func EvidenceID(org, scope uuid.UUID, node Ref, file string) uuid.UUID {
 	return evidenceID(scope, evidenceRow{subject: NodeID(org, node.Kind, node.Key), fileID: fileID(file)})
 }
+
+// LockTheNodes takes the locks a removal takes on the nodes it removes.
+func LockTheNodes(ctx context.Context, tx tenancy.Tx, org uuid.UUID, ids []uuid.UUID) error {
+	return lockNodes(ctx, recordsdb.New(tx), org, ids)
+}

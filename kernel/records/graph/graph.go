@@ -450,6 +450,24 @@ func missingNodes(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, ids 
 	return missing, err
 }
 
+// lockNodes locks the span that holds of each node given. A node changed by a transaction that committed while the statement
+// waited for it has no span the statement can see, as in missingNodes, so those not locked are asked for again, each time in a
+// new statement, until a statement after the first finds no more: the rest hold nothing.
+func lockNodes(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, ids []uuid.UUID) error {
+	for try := 0; try < writeTries && len(ids) > 0; try++ {
+		got, err := q.LockNodes(ctx, recordsdb.LockNodesParams{OrgID: org, NodeIds: ids})
+		if err != nil || (len(got) == 0 && try > 0) {
+			return err
+		}
+		locked := make(map[uuid.UUID]bool, len(got))
+		for _, n := range got {
+			locked[n] = true
+		}
+		ids = slices.DeleteFunc(slices.Clone(ids), func(n uuid.UUID) bool { return locked[n] })
+	}
+	return nil
+}
+
 // writeEdgesOnce is one pass of writeEdges over the batch.
 func (g *Graph) writeEdgesOnce(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, p *prepared, r *Result) error {
 	changed, err := q.ChangeEdgesBegunHere(ctx, recordsdb.ChangeEdgesBegunHereParams{OrgID: org, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows, Writer: writer, Request: call.Request})
@@ -668,7 +686,7 @@ func (g *Graph) liveEdges(ctx context.Context, q *recordsdb.Queries, org uuid.UU
 // remove ends the nodes of the batch and every edge of the writer that holds to or from them, within MaxEndedByRemove edges.
 func (g *Graph) remove(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, p *prepared, r *Result) error {
 	// Locked before the edges are looked at: an edge being written to one of the nodes is seen, or waits and is refused.
-	if _, err := q.LockNodes(ctx, recordsdb.LockNodesParams{OrgID: org, NodeIds: p.removes}); err != nil {
+	if err := lockNodes(ctx, q, org, p.removes); err != nil {
 		return err
 	}
 	if err := g.refuseHeld(ctx, q, org, p.removes); err != nil {
@@ -737,7 +755,7 @@ func endNodes(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer s
 		return ErrNoCall
 	}
 	slices.SortFunc(ids, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
-	if _, err := q.LockNodes(ctx, recordsdb.LockNodesParams{OrgID: org, NodeIds: ids}); err != nil {
+	if err := lockNodes(ctx, q, org, ids); err != nil {
 		return err
 	}
 	return endSpans(ctx, q, org, writer, call, ids, r)
