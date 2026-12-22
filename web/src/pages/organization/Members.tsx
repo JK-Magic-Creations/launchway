@@ -15,24 +15,20 @@ import { Loading } from "../../kit/Loading.tsx";
 import { Focal, Page } from "../../kit/layout.tsx";
 import { Notice } from "../../kit/Notice.tsx";
 import { Pill } from "../../kit/Pill.tsx";
-import { type Choice, SelectField } from "../../kit/SelectField.tsx";
+import { SelectField } from "../../kit/SelectField.tsx";
 import { ShowMore } from "../../kit/ShowMore.tsx";
 import { Time } from "../../kit/Time.tsx";
-import { roleWords } from "./words.ts";
+import { Invitations } from "./Invitations.tsx";
+import { type Role, roles, roleWords } from "./words.ts";
 
 type Member = Schemas["MemberInfo"];
-type Role = Member["role"];
 
 const pageSize = 50;
-
-const roles: readonly Choice<Role>[] = [
-  { value: "owner", label: roleWords.owner },
-  { value: "viewer", label: roleWords.viewer },
-];
 
 const originWords: Readonly<Record<Member["origin"], string>> = {
   first_owner: "Accepted the first Owner's invitation",
   host: "Made by the host's command",
+  invited: "Accepted a member's invitation",
 };
 
 const stateWords: Readonly<Record<Member["state"], string>> = { active: "Active" };
@@ -56,6 +52,11 @@ const listWording: Wording = {
       "You are signed in to another Organization, or the slug is not right. A slug that no Organization has looks the same.",
   },
 };
+
+/** called is what the page calls a member: their name, or their id when they have none. */
+function called(member: Member): string {
+  return member.name ?? member.id;
+}
 
 /** ChangeRole gives a member another role, after asking which. */
 function ChangeRole({
@@ -86,7 +87,7 @@ function ChangeRole({
   if (!asking) {
     return (
       <div ref={opener}>
-        <Button onClick={() => setAsking(true)} label={`Change role of member ${member.id}`}>
+        <Button onClick={() => setAsking(true)} label={`Change role of member ${called(member)}`}>
           Change role
         </Button>
       </div>
@@ -103,7 +104,7 @@ function ChangeRole({
     });
   return (
     <fieldset className="confirm quiet" ref={choices}>
-      <legend>{`Role of member ${member.id}`}</legend>
+      <legend>{`Role of member ${called(member)}`}</legend>
       <SelectField label="Role" value={role} choices={roles} onChange={setRole} />
       <p>Every server uses the new role within two seconds. You may be asked to use your passkey first.</p>
       <div className="actions">
@@ -139,7 +140,7 @@ function Row({
       <div className="row-line">
         <Icon name="user" />
         <div className="row-main">
-          <h3 className="row-title">{you ? "You" : "A member"}</h3>
+          <h3 className="row-title">{member.name ?? (you ? "You" : "A member")}</h3>
           <p className="row-meta">
             Joined <Time at={member.joined_at} relative={true} />
           </p>
@@ -214,7 +215,7 @@ function List({
             member={m}
             you={m.id === me.member}
             manage={manage}
-            onChanged={(role) => onChanged(`The member is ${roleWords[role]} now.`)}
+            onChanged={(role) => onChanged(`${m.name ?? "The member"} is ${roleWords[role]} now.`)}
           />
         ))}
       </ul>
@@ -230,7 +231,7 @@ function List({
 }
 
 /** Members lists the members of the Organization the person is signed in to, a page at a time, each with its role, and lets an
- * Owner give a member another role. A member is never shown as a person: only its id, role and when it joined. */
+ * Owner give a member another role and invite others. A member is shown by the name they go by in this Organization only. */
 export function Members() {
   const slug = useParam("slug");
   const session = memberSession.useSession();
@@ -246,7 +247,7 @@ export function Members() {
     <Page
       title="Members"
       lead={`The members of ${session.me.organization.slug} and their roles.`}
-      help="A member is a person's place in this Organization: the same person can be a member of several Organizations with the same passkeys, and no Organization sees the others. An Owner gives the roles; the last Owner always keeps theirs. Each change is recorded in the Organization's ledger."
+      help="A member is a person's place in this Organization: the same person can be a member of several Organizations with the same passkeys, and no Organization sees the others. An Owner invites people and gives the roles; the last Owner always keeps theirs. Each change is recorded in the Organization's ledger."
     >
       {notice === null ? null : (
         <Notice tone="ok" onDismiss={() => setNotice(null)} focus={true}>
@@ -277,6 +278,7 @@ export function Members() {
           )}
         </section>
       </Focal>
+      {slug === mine && session.me.role === "owner" ? <Invitations slug={slug} /> : null}
     </Page>
   );
 }

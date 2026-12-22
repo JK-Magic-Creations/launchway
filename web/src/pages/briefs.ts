@@ -269,7 +269,7 @@ export const briefs: Readonly<Record<string, Brief>> = {
   ),
   "/join": entrance(
     "Someone invited to an Organization.",
-    ["Whose invitation is this?", "What do I do?", "What if it expired?"],
+    ["Which Organization, and as what?", "How do I accept it?", "What if it expired?"],
     ["nothing"],
   ),
   "/recover": entrance(
@@ -317,9 +317,13 @@ export const briefs: Readonly<Record<string, Brief>> = {
     ["recovery"],
   ),
   "/o/:slug/members": longer(
-    brief("An Owner or a member.", ["Who is a member?", "Who is an Owner?", "How do I change a role?"], leading, null, [
-      "a member's details",
-    ]),
+    brief(
+      "An Owner or a member.",
+      ["Who is a member, and who an Owner?", "How do I invite someone?", "Who has not joined yet?"],
+      leading,
+      null,
+      ["a member's details"],
+    ),
   ),
   "/o/:slug/trail": longer(
     brief(

@@ -1,4 +1,17 @@
 import type { Schemas } from "../../api/contract.gen.ts";
+import type { Choice } from "../../kit/SelectField.tsx";
+
+/** A role a member can have. */
+export type Role = Schemas["MemberInfo"]["role"];
 
 /** The roles a member can have, in the words the pages use. */
-export const roleWords: Readonly<Record<Schemas["MemberInfo"]["role"], string>> = { owner: "Owner", viewer: "Viewer" };
+export const roleWords: Readonly<Record<Role, string>> = { owner: "Owner", viewer: "Viewer" };
+
+/** The roles as the choices of a select. */
+export const roles: readonly Choice<Role>[] = [
+  { value: "owner", label: roleWords.owner },
+  { value: "viewer", label: roleWords.viewer },
+];
+
+/** The longest name of a member the server takes. */
+export const longestMemberName = 80;
