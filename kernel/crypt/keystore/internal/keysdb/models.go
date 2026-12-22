@@ -3581,6 +3581,8 @@ type KernelStation struct {
 	RotatedAt *time.Time
 	// class=operational
 	RevokedAt *time.Time
+	// class=operational; note=the member who issued the code the Station joined with, a random id, unset when that was not recorded
+	CreatedBy pgtype.UUID
 }
 
 // class=operational; about=the signed claims of Stations a server accepted, kept until they could no longer be accepted, to refuse one sent again

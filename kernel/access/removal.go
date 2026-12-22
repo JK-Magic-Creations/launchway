@@ -202,9 +202,16 @@ const (
 	MadeServiceAccount = "service_account"
 	MadeDeployKey      = "deploy_key"
 	MadeStationPool    = "station_pool"
+	MadeStation        = "station"
 	MadeServiceToken   = "service_token"
 	MadeConnection     = "identity_connection"
 )
+
+// Unrecorded says that the maker of some of what the Organization has was not recorded, which may be the member asked about.
+type Unrecorded struct {
+	// Things are service accounts, Station pools and Stations, OpenCodes the join codes a Station can still join with.
+	Things, OpenCodes bool
+}
 
 // Made is a thing a member made for the Organization that goes on when they leave.
 type Made struct {
@@ -216,7 +223,7 @@ type Made struct {
 
 // MadeBy lists the active service accounts, the live tokens of service accounts, the deploy keys, the pools of Stations and the connections
 // to identity providers a member made, after an id, in id order, at most limit. unrecorded says that the Organization has some whose maker was not recorded, which may be theirs.
-func (s *Service) MadeBy(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, member, after uuid.UUID, limit int32) (made []Made, unrecorded bool, err error) {
+func (s *Service) MadeBy(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, member, after uuid.UUID, limit int32) (made []Made, unrecorded Unrecorded, err error) {
 	org, tq, sq := scope.Organization().ID(), tokendb.New(tx), stationdb.New(tx)
 	for _, list := range []func() ([]Made, error){
 		func() ([]Made, error) {
@@ -242,6 +249,12 @@ func (s *Service) MadeBy(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 			return madeOf(MadeStationPool, rows, func(r stationdb.ListPoolsMadeByRow) Made { return Made{ID: r.ID, Name: r.Name, CreatedAt: r.CreatedAt} }), rerr
 		},
 		func() ([]Made, error) {
+			rows, rerr := sq.ListStationsMadeBy(ctx, stationdb.ListStationsMadeByParams{OrgID: org, CreatedBy: member, After: after, RowLimit: limit})
+			return madeOf(MadeStation, rows, func(r stationdb.ListStationsMadeByRow) Made {
+				return Made{ID: r.ID, Name: r.Name, CreatedAt: r.CreatedAt}
+			}), rerr
+		},
+		func() ([]Made, error) {
 			rows, rerr := memberdb.New(tx).ListIdentityConnectionsMadeBy(ctx, memberdb.ListIdentityConnectionsMadeByParams{OrgID: org, CreatedBy: member, After: after, RowLimit: limit})
 			return madeOf(MadeConnection, rows, func(r memberdb.ListIdentityConnectionsMadeByRow) Made {
 				return Made{ID: r.ID, Name: r.Name, CreatedAt: r.CreatedAt}
@@ -250,18 +263,19 @@ func (s *Service) MadeBy(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	} {
 		some, lerr := list()
 		if lerr != nil {
-			return nil, false, lerr
+			return nil, Unrecorded{}, lerr
 		}
 		made = append(made, some...)
 	}
 	// Each list is the start of its own order, so the start of them all together is within them.
 	slices.SortFunc(made, func(a, b Made) int { return cmp.Compare(a.ID.String(), b.ID.String()) })
 	made = made[:min(len(made), int(limit))]
-	if unrecorded, err = tq.AnyServiceAccountWithoutMaker(ctx, org); err != nil || unrecorded {
-		return made, unrecorded, err
+	accounts, err := tq.AnyServiceAccountWithoutMaker(ctx, org)
+	if err != nil {
+		return nil, Unrecorded{}, err
 	}
-	unrecorded, err = sq.AnyPoolWithoutMaker(ctx, org)
-	return made, unrecorded, err
+	stations, err := sq.StationsWithoutMaker(ctx, stationdb.StationsWithoutMakerParams{OrgID: org, Now: s.clock.Now()})
+	return made, Unrecorded{Things: accounts || stations.Things, OpenCodes: stations.Codes}, err
 }
 
 // madeOf is the rows of a list as things of the kind.

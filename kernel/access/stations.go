@@ -364,7 +364,7 @@ func (s *Service) joinIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	if n, uerr := q.UseJoinCode(ctx, stationdb.UseJoinCodeParams{OrgID: org, ID: id, Now: now}); uerr != nil || n != 1 {
 		return Joined{}, nil, errors.Join(errRefused, uerr), nil
 	}
-	if err = q.InsertStation(ctx, stationdb.InsertStationParams{OrgID: org, ID: station, PoolID: row.PoolID, JoinCodeID: id, PublicKey: key, Labels: row.Labels, Now: now}); err != nil {
+	if err = q.InsertStation(ctx, stationdb.InsertStationParams{OrgID: org, ID: station, PoolID: row.PoolID, JoinCodeID: id, PublicKey: key, Labels: row.Labels, Now: now, CreatedBy: row.CreatedBy}); err != nil {
 		return Joined{}, nil, nil, err
 	}
 	if s.jobs != nil {

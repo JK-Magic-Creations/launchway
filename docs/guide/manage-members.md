@@ -31,12 +31,13 @@ If the link is lost, choose **New link**: the old one stops working. If you chan
 ## Remove someone
 
 1. In **Members**, choose **Remove** beside the person (`removeMember`).
-2. Read the question. It lists the service accounts and their tokens, deploy keys, Station pools and identity providers they made. Those stay and go on working. The button waits until the list is there; if it cannot be read, choose **Go on without the list** and look afterward.
+2. Read the question. It lists the service accounts and their tokens, deploy keys, Station pools and identity providers they made, and the Stations that joined with their codes. Those stay and go on working. Choose **Revoke** beside a Station that should not (`revokeStation`, or `access revoke-station` on the command line). The button waits until the list is there; if it cannot be read, choose **Go on without the list** and look afterward.
 3. Confirm. To change nothing, choose **No, keep them**.
 
 What happens then:
 
 - **At once,** within two seconds: their sessions, API tokens and Git access to this Organization end, over HTTPS and SSH. A clone that is running stops. The invitations they made and the join codes they issued end.
+- **Not by itself:** a join code whose maker was not recorded. The question says when one is still open. It runs out within 7 days, so check each new Station until then.
 - **After a day,** if they are in no other Organization: their passkeys and SSH keys are deleted. In another Organization they keep everything.
 - **To come back** they need a new invitation, and are a new member.
 

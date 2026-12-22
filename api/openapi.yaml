@@ -13814,7 +13814,7 @@ paths:
         - access
       operationId: listMadeByMember
       summary: List what a member made for an Organization
-      description: Returns a page of the active service accounts, the tokens of service accounts that still work, the deploy keys, the pools of Stations and the connections to identity providers a member made, which stay when the member is removed. unrecorded says that the Organization has some whose maker was not recorded; the audit trail has the entries of their making.
+      description: 'Returns a page of the active service accounts, the tokens of service accounts that still work, the deploy keys, the pools of Stations, the Stations that joined with a code the member issued and the connections to identity providers a member made, which stay when the member is removed: revoke each that should not (a Station with revokeStation). unrecorded says that the Organization has some whose maker was not recorded, and unrecorded_join_codes that it has such join codes a Station can still join with; the audit trail has the entries of their making.'
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/Member'
@@ -13849,6 +13849,7 @@ paths:
                     id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac5
                     kind: deploy_key
                 unrecorded: false
+                unrecorded_join_codes: false
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":
@@ -25617,11 +25618,11 @@ components:
       additionalProperties: false
       properties:
         name:
-          description: Its name.
+          description: Its name; for a Station, which has none, the name of its pool.
           type: string
           maxLength: 60
         created_at:
-          description: When it was made.
+          description: When it was made; for a Station, when it joined.
           type: string
           format: date-time
         id:
@@ -25636,12 +25637,14 @@ components:
             - service_token
             - deploy_key
             - station_pool
+            - station
             - identity_connection
     MadePage:
       description: A page of what a member made.
       required:
         - items
         - unrecorded
+        - unrecorded_join_codes
       type: object
       additionalProperties: false
       properties:
@@ -25656,7 +25659,10 @@ components:
           type: string
           maxLength: 1024
         unrecorded:
-          description: True when the Organization has service accounts or pools whose maker was not recorded.
+          description: True when the Organization has service accounts, pools of Stations or Stations whose maker was not recorded.
+          type: boolean
+        unrecorded_join_codes:
+          description: True when the Organization has a join code without a recorded maker that a Station can still join with, until it runs out.
           type: boolean
     ManifestEntry:
       description: One file of an artifact, as the Station listed it.

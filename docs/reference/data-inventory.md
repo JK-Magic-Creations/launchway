@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-130 tables and 1265 columns.
+130 tables and 1266 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 17 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1215 |
+| operational | 1216 |
 | public | 6 |
 
 ## Tables
@@ -1228,6 +1228,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.stations` | `joined_at` | operational | clear | - | - | - |
 | `kernel.stations` | `rotated_at` | operational | clear | - | - | - |
 | `kernel.stations` | `revoked_at` | operational | clear | - | - | - |
+| `kernel.stations` | `created_by` | operational | clear | - | - | the member who issued the code the Station joined with, a random id, unset when that was not recorded |
 | `kernel.storage_roots` | `id` | operational | clear | - | - | the id written into the marker of the root |
 | `kernel.storage_roots` | `holds` | operational | clear | - | - | what the root holds, git or a blob placement |
 | `kernel.storage_roots` | `holder` | operational | clear | - | - | the server or placement that keeps the disk |

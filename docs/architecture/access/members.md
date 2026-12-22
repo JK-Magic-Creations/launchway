@@ -45,7 +45,7 @@ Terms used exactly. A **person** has passkeys and SSH keys. A **member** is a pe
 
 1. Lock the Owners, then the member's row. Everything that changes a member, or makes something in their name, takes these locks in this order, so it either ends before the removal or finds no member.
 2. Check the caller's role, the host's mark, the last Owner, and that an Owner who can sign in is left. The last is asked before anything is deleted, because afterward nobody could tell who had a way in.
-3. End the tokens, the invitations, the open join codes and the links. A join code issued before its maker was recorded stays open until it runs out, 7 days at most.
+3. End the tokens, the invitations, the open join codes and the links. A join code without a recorded maker stays open until it runs out, 7 days at most, and the question before the removal says when there is one.
 4. Delete the membership, end the sessions of this Organization, and mark the person if it was their last one. The membership goes before the member: the database lets the application's login untie only a member it can see.
 5. Delete the member, date the name, and record `access.member.removed` with the counts of what ended.
 
@@ -59,7 +59,9 @@ The answer comes from memory for a token this server read less than 30 seconds a
 
 **The caller of a change.** The door asks what the caller may do three times: when the request comes in, once its body is read, and in the transaction of the change. The last answer comes from the database, not from memory, and locks the member's row for the length of the transaction. For a change of members or of identity providers it locks the Owners before that, in the order of a removal. A change a person makes to their own account does the same in its own transaction.
 
-**What stays.** Service accounts and their tokens, deploy keys, Station pools and connections to identity providers belong to the Organization and go on working. The question before a removal lists the ones the member made (`listMadeByMember`), because the person may know their secrets. A service account or a pool made before the maker was recorded has none: the list then says so and points to the audit trail. It never guesses.
+**What stays.** Service accounts and their tokens, deploy keys, Station pools, Stations and connections to identity providers belong to the Organization and go on working. The question before a removal lists the ones the member made (`listMadeByMember`), because the person may know their secrets. A service account, a pool or a Station made before the maker was recorded has none: the list then says so and points to the audit trail. It never guesses.
+
+A Station takes its maker from the join code it joined with. It does not stop because that member left: it is a machine of the Organization, and its work would stop with it. The question lists each one with a button that revokes it (`revokeStation`). A Station from before 0082, or from a code without a maker, is told as not recorded.
 
 ## Failure modes
 

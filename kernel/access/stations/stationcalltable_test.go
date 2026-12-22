@@ -17,7 +17,7 @@ import (
 // stationCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb.
 func stationCalls() call.Table[stationdb.Queries] {
 	return call.Table[stationdb.Queries]{
-		Names: []string{"AnyPoolWithoutMaker", "GetPool", "GetStation", "HoldStation", "InsertJoinCode", "InsertPool", "InsertStation", "ListPools", "ListPoolsMadeBy", "ListStations", "LockStation", "PurgeClaimAssertions", "ReadJoinCode", "RevokeStation", "RotateStationKey", "TakeClaimAssertion", "UseJoinCode", "VoidJoinCode", "VoidJoinCodesMadeBy"},
+		Names: []string{"GetPool", "GetStation", "HoldStation", "InsertJoinCode", "InsertPool", "InsertStation", "ListPools", "ListPoolsMadeBy", "ListStations", "ListStationsMadeBy", "LockStation", "PurgeClaimAssertions", "ReadJoinCode", "RevokeStation", "RotateStationKey", "StationsWithoutMaker", "TakeClaimAssertion", "UseJoinCode", "VoidJoinCode", "VoidJoinCodesMadeBy"},
 		Calls: append(poolMakerCalls(), []call.Call[stationdb.Queries]{
 			{Name: "GetPool", Run: runGetPool},
 			{Name: "GetStation", Run: runGetStation},
@@ -432,14 +432,17 @@ func collectstationdbLockStationParams(dst *[]string, v stationdb.LockStationPar
 
 // poolMakerCalls are the queries of who made a pool or a join code.
 func poolMakerCalls() []call.Call[stationdb.Queries] {
-	return []call.Call[stationdb.Queries]{{Name: "AnyPoolWithoutMaker", Run: runAnyPoolWithoutMaker}, {Name: "ListPoolsMadeBy", Run: runListPoolsMadeBy}, {Name: "VoidJoinCodesMadeBy", Run: runVoidJoinCodesMadeBy}}
+	return []call.Call[stationdb.Queries]{
+		{Name: "StationsWithoutMaker", Run: runStationsWithoutMaker}, {Name: "ListPoolsMadeBy", Run: runListPoolsMadeBy}, {Name: "ListStationsMadeBy", Run: runListStationsMadeBy},
+		{Name: "VoidJoinCodesMadeBy", Run: runVoidJoinCodesMadeBy},
+	}
 }
 
-func runAnyPoolWithoutMaker(ctx context.Context, qr *stationdb.Queries, v call.Values, _ call.TuneFunc) call.Outcome {
+func runStationsWithoutMaker(ctx context.Context, qr *stationdb.Queries, v call.Values, _ call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	org := v.OrgID()
 	call.ID(&out.Given, org)
-	_, out.Err = qr.AnyPoolWithoutMaker(ctx, org)
+	_, out.Err = qr.StationsWithoutMaker(ctx, stationdb.StationsWithoutMakerParams{OrgID: org})
 	return out
 }
 
@@ -447,6 +450,13 @@ func runListPoolsMadeBy(ctx context.Context, qr *stationdb.Queries, v call.Value
 	a1 := stationdb.ListPoolsMadeByParams{OrgID: v.OrgID(), CreatedBy: v.ID(), RowLimit: 100}
 	call.Tune(tune, "ListPoolsMadeBy", &a1)
 	rows, err := qr.ListPoolsMadeBy(ctx, a1)
+	return listed(rows, err, a1.OrgID, a1.CreatedBy)
+}
+
+func runListStationsMadeBy(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	a1 := stationdb.ListStationsMadeByParams{OrgID: v.OrgID(), CreatedBy: v.ID(), RowLimit: 100}
+	call.Tune(tune, "ListStationsMadeBy", &a1)
+	rows, err := qr.ListStationsMadeBy(ctx, a1)
 	return listed(rows, err, a1.OrgID, a1.CreatedBy)
 }
 

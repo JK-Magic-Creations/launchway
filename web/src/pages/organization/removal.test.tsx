@@ -22,7 +22,8 @@ const page = (items: readonly unknown[], more: object = {}): Reply => ({ status:
 const alex = { ...member(memberMe.member, "owner"), name: "Alex Example" };
 const samIn = { ...member(sam), name: "Sam Example", origin: "invited" };
 const left = { id: sam, name: "Sam Example", left_at: at };
-const none = page([], { unrecorded: false });
+const recorded = { unrecorded: false, unrecorded_join_codes: false };
+const none = page([], recorded);
 
 function open(routes: Routes) {
   window.history.replaceState(null, "", "/o/acme/members");
@@ -52,7 +53,7 @@ describe("removing a member", () => {
           { id: `${thing}4`, kind: "service_token", name: "nightly", created_at: at },
           { id: `${thing}5`, kind: "identity_connection", name: "Example ID", created_at: at },
         ],
-        { unrecorded: true },
+        { unrecorded: true, unrecorded_join_codes: false },
       ),
       [remove]: { status: 204 },
     });
@@ -87,8 +88,35 @@ describe("removing a member", () => {
     const asked = await question();
     expect(await within(asked).findByText(/Nothing that stays is recorded/)).toBeTruthy();
     expect(within(asked).queryByText(/the maker is not recorded/)).toBeNull();
+    expect(within(asked).queryByText(/no recorded maker/)).toBeNull();
     fireEvent.click(within(asked).getByRole("button", { name: "No, keep them" }));
     expect(document.activeElement?.textContent).toBe("Remove");
+    expect(sent.some((s) => s.route === remove)).toBe(false);
+  });
+
+  it("lists the Stations they brought, each with a way to revoke it, and says that open codes without a maker go on", async () => {
+    const station = `${thing}6`;
+    const revoke = `DELETE ${base}/stations/${station}`;
+    const sent = open({
+      [made]: page([{ id: station, kind: "station", name: "builders", created_at: at }], {
+        ...recorded,
+        unrecorded_join_codes: true,
+      }),
+      [revoke]: [problem(404, "not_found"), { status: 204 }],
+    });
+    await ask();
+    const asked = await question();
+    const stays = await within(asked).findByRole("list", { name: "What stays" });
+    expect(stays.textContent).toContain(`Station ${station} in the pool builders`);
+    expect(within(asked).getByText(/no recorded maker/).textContent).toContain("within 7 days");
+    const press = () => fireEvent.click(within(stays).getByRole("button", { name: `Revoke Station ${station}` }));
+    press();
+    expect(sent.some((s) => s.route === revoke)).toBe(false);
+    press();
+    expect(await within(stays).findByText("This Station is gone")).toBeTruthy();
+    press();
+    press();
+    expect(await within(stays).findByText("It is revoked.")).toBeTruthy();
     expect(sent.some((s) => s.route === remove)).toBe(false);
   });
 

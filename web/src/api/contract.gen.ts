@@ -2296,14 +2296,20 @@ export interface Schemas {
   };
   /** A thing a member made for the Organization, which stays when they leave. */
   readonly Made: {
-    /** Its name. */
+    /** Its name; for a Station, which has none, the name of its pool. */
     readonly name: string;
-    /** When it was made. */
+    /** When it was made; for a Station, when it joined. */
     readonly created_at: string;
     /** The thing's id. */
     readonly id: string;
     /** What it is. */
-    readonly kind: "service_account" | "service_token" | "deploy_key" | "station_pool" | "identity_connection";
+    readonly kind:
+      | "service_account"
+      | "service_token"
+      | "deploy_key"
+      | "station_pool"
+      | "station"
+      | "identity_connection";
   };
   /** A page of what a member made. */
   readonly MadePage: {
@@ -2311,8 +2317,10 @@ export interface Schemas {
     readonly items: readonly Schemas["Made"][];
     /** The cursor of the next page; left out on the last. */
     readonly next_cursor?: string;
-    /** True when the Organization has service accounts or pools whose maker was not recorded. */
+    /** True when the Organization has service accounts, pools of Stations or Stations whose maker was not recorded. */
     readonly unrecorded: boolean;
+    /** True when the Organization has a join code without a recorded maker that a Station can still join with, until it runs out. */
+    readonly unrecorded_join_codes: boolean;
   };
   /** One file of an artifact, as the Station listed it. */
   readonly ManifestEntry: {

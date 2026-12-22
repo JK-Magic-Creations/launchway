@@ -15,6 +15,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stationkey"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn/webauthntest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -389,5 +390,55 @@ func TestWhatAMemberMadeStaysAndIsListed(t *testing.T) {
 	})
 	if made = read[access.MadePage](t, must(t, s.do(owner, "GET", at, nil), http.StatusOK)); !made.Unrecorded {
 		t.Error("an account whose maker is not recorded is not told")
+	}
+}
+
+// The Stations that joined with a code a member issued go on when that member leaves, and are listed, so that an Owner can revoke each. A
+// Station or an open code whose maker was not recorded is told, and nothing of it ends by itself.
+func TestTheStationsAMemberBroughtStayAndAreListed(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	scope, owner, _ := s.owner("acme", webauthntest.New(origin, "launchway.test"))
+	sam, a, key, me := s.invited(owner, "Sam Example", "owner")
+	s.memberStepUp(sam, a, key)
+	pool := read[access.Pool](t, must(t, s.do(owner, "POST", inAcme+"/station-pools", map[string]string{"name": "builders"}), http.StatusCreated))
+	code := func(b *browser) string {
+		t.Helper()
+		return read[access.JoinCode](t, must(t, s.do(b, "POST", inAcme+"/station-pools/"+pool.ID.String()+"/join-codes", map[string]any{"labels": []string{}, "uses": 1}), http.StatusCreated)).Code
+	}
+	join := func(code string) uuid.UUID {
+		t.Helper()
+		st := newStationKey(t)
+		joined := read[access.Joined](t, must(t, s.do(newBrowser("192.0.2.90"), "POST", "/v1/stations/join", map[string]any{"code": code, "public_key": stationkey.EncodeKey(st.pub), "proof": stationkey.JoinProof(st.key, code)}, access.CSRFHeader, ""), http.StatusOK))
+		return joined.Station
+	}
+	made := func() access.MadePage {
+		t.Helper()
+		return read[access.MadePage](t, must(t, s.do(owner, "GET", members+"/"+me.Member.String()+"/made", nil), http.StatusOK))
+	}
+	theirs, gone := join(code(sam)), join(code(sam))
+	join(code(owner))
+	must(t, s.do(owner, "DELETE", inAcme+"/stations/"+gone.String(), nil), http.StatusNoContent)
+	want := func(when string, got access.MadePage, things, codes bool) {
+		t.Helper()
+		if len(got.Items) != 1 || got.Items[0].ID != theirs || got.Items[0].Kind != access.MadeStation || got.Items[0].Name != "builders" || got.Unrecorded != things || got.OpenCodes != codes {
+			t.Errorf("%s: %+v", when, got)
+		}
+	}
+	want("before they leave", made(), false, false)
+	must(t, s.remove(owner, me.Member), http.StatusNoContent)
+	want("after they left", made(), false, false)
+
+	var unmade access.JoinCode
+	write(t, scope, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		unmade, err = s.svc.IssueJoinCode(entry.WithActor(ctx, entry.Actor{Kind: entry.ActorService, Ref: uuid.New(), Via: entry.ViaToken, TokenRef: uuid.New()}), tx, scope, pool.ID, nil, 1, time.Hour)
+		return err
+	})
+	want("with an open code nobody is recorded for", made(), false, true)
+	join(unmade.Code)
+	want("with a Station nobody is recorded for", made(), true, false)
+	must(t, s.do(owner, "DELETE", inAcme+"/stations/"+theirs.String(), nil), http.StatusNoContent)
+	if left := made(); len(left.Items) != 0 {
+		t.Errorf("a Station that was revoked is still listed: %+v", left)
 	}
 }

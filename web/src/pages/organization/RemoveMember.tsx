@@ -10,6 +10,7 @@ import { FocusHere } from "../../kit/FocusHere.tsx";
 import { Link } from "../../kit/Link.tsx";
 import { Loading } from "../../kit/Loading.tsx";
 import { ShowMore } from "../../kit/ShowMore.tsx";
+import { ConfirmRevoke } from "../stations/ConfirmRevoke.tsx";
 import { useQuestion } from "./useQuestion.ts";
 import { called } from "./words.ts";
 
@@ -34,6 +35,7 @@ const madeWords: Readonly<Record<Made["kind"], string>> = {
   service_token: "Token of a service account",
   deploy_key: "Deploy key",
   station_pool: "Station pool",
+  station: "Station",
   identity_connection: "Identity provider",
 };
 
@@ -43,6 +45,7 @@ function placeOf(slug: string, made: Made): string {
     case "deploy_key":
       return "/deploy-keys";
     case "station_pool":
+    case "station":
       return "/stations";
     case "identity_connection":
       return "/identity-providers";
@@ -51,9 +54,38 @@ function placeOf(slug: string, made: Made): string {
   }
 }
 
+const revokeWording: Wording = {
+  not_found: { title: "This Station is gone", advice: "Somebody revoked it already." },
+};
+
+/** BroughtStation is a Station that joined with the member's code. It has no name, so its id and its pool are said, and it can be
+ * revoked here: it does not stop because they leave. */
+function BroughtStation({ slug, station }: { readonly slug: string; readonly station: Made }) {
+  const action = useAction();
+  const [revoked, setRevoked] = useState(false);
+  const revoke = () =>
+    void action.run(async (signal) => {
+      await memberCall("revokeStation", { path: { organization: slug, station: station.id }, headers: csrf }, signal);
+      setRevoked(true);
+    });
+  return (
+    <>
+      {madeWords.station} <code>{station.id}</code> in the pool <Link to={placeOf(slug, station)}>{station.name}</Link>{" "}
+      {revoked ? (
+        <span role="status">It is revoked.</span>
+      ) : (
+        <ConfirmRevoke station={station.id} busy={action.busy} onRevoke={revoke} />
+      )}
+      {action.error === null ? null : <Failure error={action.error} wording={revokeWording} />}
+    </>
+  );
+}
+
+const allRecorded = { things: false, codes: false };
+
 /** useMade reads what the member made, a page at a time, and whether the maker of some things was not recorded. */
 function useMade(slug: string, member: string) {
-  const [unrecorded, setUnrecorded] = useState(false);
+  const [unrecorded, setUnrecorded] = useState(allRecorded);
   const load = useCallback(
     async (cursor: string | undefined, signal: AbortSignal) => {
       const { data } = await memberCall(
@@ -64,7 +96,7 @@ function useMade(slug: string, member: string) {
         },
         signal,
       );
-      setUnrecorded(data.unrecorded);
+      setUnrecorded({ things: data.unrecorded, codes: data.unrecorded_join_codes });
       return { items: data.items, next: data.next_cursor };
     },
     [slug, member],
@@ -116,7 +148,13 @@ function Stays({
           <ul aria-label="What stays">
             {list.items.map((thing) => (
               <li key={thing.id}>
-                {madeWords[thing.kind]} <Link to={placeOf(slug, thing)}>{thing.name}</Link>
+                {thing.kind === "station" ? (
+                  <BroughtStation slug={slug} station={thing} />
+                ) : (
+                  <>
+                    {madeWords[thing.kind]} <Link to={placeOf(slug, thing)}>{thing.name}</Link>
+                  </>
+                )}
               </li>
             ))}
           </ul>
@@ -129,10 +167,16 @@ function Stays({
           />
         </>
       )}
-      {unrecorded ? (
+      {unrecorded.things ? (
         <p className="muted">
-          For some service accounts or Station pools of {slug} the maker is not recorded.{" "}
+          For some service accounts, Station pools or Stations of {slug} the maker is not recorded.{" "}
           <Link to={`${trailAddress(slug)}?actor=${member}`}>See what they did in the audit trail</Link>.
+        </p>
+      ) : null}
+      {unrecorded.codes ? (
+        <p className="muted">
+          Some join codes that are still open have no recorded maker, so they do not end with this removal. They run out
+          within 7 days. Until then check that you know each new <Link to="/stations">Station</Link>.
         </p>
       ) : null}
     </>

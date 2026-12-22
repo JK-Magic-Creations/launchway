@@ -14,18 +14,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
-const anyPoolWithoutMaker = `-- name: AnyPoolWithoutMaker :one
-SELECT EXISTS (SELECT 1 FROM kernel.station_pools WHERE org_id = $1 AND created_by IS NULL)
-`
-
-// Whether the Organization has a pool whose maker was not recorded.
-func (q *Queries) AnyPoolWithoutMaker(ctx context.Context, orgID uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, anyPoolWithoutMaker, orgID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const getPool = `-- name: GetPool :one
 SELECT id, name, created_at, created_by FROM kernel.station_pools WHERE org_id = $1 AND id = $2
 `
@@ -171,8 +159,8 @@ func (q *Queries) InsertPool(ctx context.Context, arg InsertPoolParams) error {
 }
 
 const insertStation = `-- name: InsertStation :exec
-INSERT INTO kernel.stations (org_id, id, pool_id, join_code_id, public_key, labels, joined_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz)
+INSERT INTO kernel.stations (org_id, id, pool_id, join_code_id, public_key, labels, joined_at, created_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, $8)
 `
 
 type InsertStationParams struct {
@@ -183,6 +171,7 @@ type InsertStationParams struct {
 	PublicKey  []byte
 	Labels     []string
 	Now        time.Time
+	CreatedBy  *uuid.UUID
 }
 
 // A Station that joined a pool with a join code and its public key.
@@ -195,6 +184,7 @@ func (q *Queries) InsertStation(ctx context.Context, arg InsertStationParams) er
 		arg.PublicKey,
 		arg.Labels,
 		arg.Now,
+		arg.CreatedBy,
 	)
 	return err
 }
@@ -345,6 +335,52 @@ func (q *Queries) ListStations(ctx context.Context, arg ListStationsParams) ([]L
 	return items, nil
 }
 
+const listStationsMadeBy = `-- name: ListStationsMadeBy :many
+SELECT s.id, p.name, s.joined_at AS created_at
+FROM kernel.stations s JOIN kernel.station_pools p ON p.org_id = s.org_id AND p.id = s.pool_id
+WHERE s.org_id = $1 AND s.created_by = $2::uuid AND s.revoked_at IS NULL AND s.id > $3 ORDER BY s.id LIMIT $4
+`
+
+type ListStationsMadeByParams struct {
+	OrgID     uuid.UUID
+	CreatedBy uuid.UUID
+	After     uuid.UUID
+	RowLimit  int32
+}
+
+type ListStationsMadeByRow struct {
+	ID        uuid.UUID
+	Name      string
+	CreatedAt time.Time
+}
+
+// The Stations of the Organization that joined with a code a member issued and were not revoked, after a Station id, in id order, each
+// with the name of its pool: at most row_limit.
+func (q *Queries) ListStationsMadeBy(ctx context.Context, arg ListStationsMadeByParams) ([]ListStationsMadeByRow, error) {
+	rows, err := q.db.Query(ctx, listStationsMadeBy,
+		arg.OrgID,
+		arg.CreatedBy,
+		arg.After,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStationsMadeByRow{}
+	for rows.Next() {
+		var i ListStationsMadeByRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockStation = `-- name: LockStation :one
 SELECT key_version FROM kernel.stations WHERE org_id = $1 AND id = $2 FOR UPDATE
 `
@@ -385,7 +421,7 @@ func (q *Queries) PurgeClaimAssertions(ctx context.Context, arg PurgeClaimAssert
 }
 
 const readJoinCode = `-- name: ReadJoinCode :one
-SELECT id, pool_id, verifier_sealed, labels, uses_left, expires_at, voided_at FROM kernel.station_join_codes
+SELECT id, pool_id, verifier_sealed, labels, uses_left, expires_at, voided_at, created_by FROM kernel.station_join_codes
 WHERE org_id = $1 AND id = $2 FOR UPDATE
 `
 
@@ -402,6 +438,7 @@ type ReadJoinCodeRow struct {
 	UsesLeft       int32
 	ExpiresAt      time.Time
 	VoidedAt       *time.Time
+	CreatedBy      *uuid.UUID
 }
 
 // A join code of the Organization, locked for the rest of the transaction so two Stations joining with its last use are taken
@@ -417,6 +454,7 @@ func (q *Queries) ReadJoinCode(ctx context.Context, arg ReadJoinCodeParams) (Rea
 		&i.UsesLeft,
 		&i.ExpiresAt,
 		&i.VoidedAt,
+		&i.CreatedBy,
 	)
 	return i, err
 }
@@ -467,6 +505,32 @@ func (q *Queries) RotateStationKey(ctx context.Context, arg RotateStationKeyPara
 	var key_version int32
 	err := row.Scan(&key_version)
 	return key_version, err
+}
+
+const stationsWithoutMaker = `-- name: StationsWithoutMaker :one
+SELECT (EXISTS (SELECT 1 FROM kernel.station_pools p WHERE p.org_id = $1 AND p.created_by IS NULL)
+        OR EXISTS (SELECT 1 FROM kernel.stations s WHERE s.org_id = $1 AND s.created_by IS NULL AND s.revoked_at IS NULL))::boolean AS things,
+       EXISTS (SELECT 1 FROM kernel.station_join_codes c WHERE c.org_id = $1 AND c.created_by IS NULL
+           AND c.voided_at IS NULL AND c.uses_left > 0 AND c.expires_at > $2::timestamptz)::boolean AS codes
+`
+
+type StationsWithoutMakerParams struct {
+	OrgID uuid.UUID
+	Now   time.Time
+}
+
+type StationsWithoutMakerRow struct {
+	Things bool
+	Codes  bool
+}
+
+// Whether the Organization has a pool or a Station that was not revoked whose maker was not recorded, and whether it has a join code
+// without one that a Station could still join with.
+func (q *Queries) StationsWithoutMaker(ctx context.Context, arg StationsWithoutMakerParams) (StationsWithoutMakerRow, error) {
+	row := q.db.QueryRow(ctx, stationsWithoutMaker, arg.OrgID, arg.Now)
+	var i StationsWithoutMakerRow
+	err := row.Scan(&i.Things, &i.Codes)
+	return i, err
 }
 
 const takeClaimAssertion = `-- name: TakeClaimAssertion :execrows

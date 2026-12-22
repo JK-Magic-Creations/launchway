@@ -18,7 +18,7 @@ VALUES (@org_id, @id, @pool_id, @verifier_sealed, @labels, @uses_left, @expires_
 -- name: ReadJoinCode :one
 -- A join code of the Organization, locked for the rest of the transaction so two Stations joining with its last use are taken
 -- one after the other.
-SELECT id, pool_id, verifier_sealed, labels, uses_left, expires_at, voided_at FROM kernel.station_join_codes
+SELECT id, pool_id, verifier_sealed, labels, uses_left, expires_at, voided_at, created_by FROM kernel.station_join_codes
 WHERE org_id = @org_id AND id = @id FOR UPDATE;
 
 -- name: UseJoinCode :execrows
@@ -38,8 +38,8 @@ RETURNING id;
 
 -- name: InsertStation :exec
 -- A Station that joined a pool with a join code and its public key.
-INSERT INTO kernel.stations (org_id, id, pool_id, join_code_id, public_key, labels, joined_at)
-VALUES (@org_id, @id, @pool_id, @join_code_id, @public_key, @labels, @now::timestamptz);
+INSERT INTO kernel.stations (org_id, id, pool_id, join_code_id, public_key, labels, joined_at, created_by)
+VALUES (@org_id, @id, @pool_id, @join_code_id, @public_key, @labels, @now::timestamptz, sqlc.narg('created_by'));
 
 -- name: GetStation :one
 -- A Station of the Organization: its pool, key, labels and whether it was revoked, for every request it signs.
@@ -92,6 +92,17 @@ DELETE FROM kernel.station_claim_assertions WHERE (org_id, id) IN (
 SELECT id, name, created_at FROM kernel.station_pools
 WHERE org_id = @org_id AND created_by = @created_by::uuid AND id > @after ORDER BY id LIMIT @row_limit;
 
--- name: AnyPoolWithoutMaker :one
--- Whether the Organization has a pool whose maker was not recorded.
-SELECT EXISTS (SELECT 1 FROM kernel.station_pools WHERE org_id = @org_id AND created_by IS NULL);
+-- name: ListStationsMadeBy :many
+-- The Stations of the Organization that joined with a code a member issued and were not revoked, after a Station id, in id order, each
+-- with the name of its pool: at most row_limit.
+SELECT s.id, p.name, s.joined_at AS created_at
+FROM kernel.stations s JOIN kernel.station_pools p ON p.org_id = s.org_id AND p.id = s.pool_id
+WHERE s.org_id = @org_id AND s.created_by = @created_by::uuid AND s.revoked_at IS NULL AND s.id > @after ORDER BY s.id LIMIT @row_limit;
+
+-- name: StationsWithoutMaker :one
+-- Whether the Organization has a pool or a Station that was not revoked whose maker was not recorded, and whether it has a join code
+-- without one that a Station could still join with.
+SELECT (EXISTS (SELECT 1 FROM kernel.station_pools p WHERE p.org_id = @org_id AND p.created_by IS NULL)
+        OR EXISTS (SELECT 1 FROM kernel.stations s WHERE s.org_id = @org_id AND s.created_by IS NULL AND s.revoked_at IS NULL))::boolean AS things,
+       EXISTS (SELECT 1 FROM kernel.station_join_codes c WHERE c.org_id = @org_id AND c.created_by IS NULL
+           AND c.voided_at IS NULL AND c.uses_left > 0 AND c.expires_at > @now::timestamptz)::boolean AS codes;

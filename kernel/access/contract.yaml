@@ -2476,7 +2476,7 @@ paths:
     get:
       operationId: listMadeByMember
       summary: List what a member made for an Organization
-      description: "Returns a page of the active service accounts, the tokens of service accounts that still work, the deploy keys, the pools of Stations and the connections to identity providers a member made, which stay when the member is removed. unrecorded says that the Organization has some whose maker was not recorded; the audit trail has the entries of their making."
+      description: "Returns a page of the active service accounts, the tokens of service accounts that still work, the deploy keys, the pools of Stations, the Stations that joined with a code the member issued and the connections to identity providers a member made, which stay when the member is removed: revoke each that should not (a Station with revokeStation). unrecorded says that the Organization has some whose maker was not recorded, and unrecorded_join_codes that it has such join codes a Station can still join with; the audit trail has the entries of their making."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2525,6 +2525,7 @@ paths:
                     name: mirror
                     created_at: "2026-01-02T03:04:05Z"
                 unrecorded: false
+                unrecorded_join_codes: false
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -6191,21 +6192,22 @@ components:
       required: [id, kind, name, created_at]
       properties:
         id: {type: string, format: uuid, description: "The thing's id."}
-        kind: {type: string, description: "What it is.", enum: [service_account, service_token, deploy_key, station_pool, identity_connection]}
-        name: {type: string, description: "Its name.", maxLength: 60}
-        created_at: {type: string, format: date-time, description: "When it was made."}
+        kind: {type: string, description: "What it is.", enum: [service_account, service_token, deploy_key, station_pool, station, identity_connection]}
+        name: {type: string, description: "Its name; for a Station, which has none, the name of its pool.", maxLength: 60}
+        created_at: {type: string, format: date-time, description: "When it was made; for a Station, when it joined."}
     MadePage:
       type: object
       description: "A page of what a member made."
       additionalProperties: false
-      required: [items, unrecorded]
+      required: [items, unrecorded, unrecorded_join_codes]
       properties:
         items:
           type: array
           description: "The things, in the order of their ids."
           maxItems: 100
           items: {$ref: "#/components/schemas/Made"}
-        unrecorded: {type: boolean, description: "True when the Organization has service accounts or pools whose maker was not recorded."}
+        unrecorded: {type: boolean, description: "True when the Organization has service accounts, pools of Stations or Stations whose maker was not recorded."}
+        unrecorded_join_codes: {type: boolean, description: "True when the Organization has a join code without a recorded maker that a Station can still join with, until it runs out."}
         next_cursor:
           type: string
           description: "The cursor of the next page; left out on the last."

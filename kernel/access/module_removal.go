@@ -22,6 +22,7 @@ type MadeJSON struct {
 type MadePage struct {
 	Items      []MadeJSON `json:"items"`
 	Unrecorded bool       `json:"unrecorded"`
+	OpenCodes  bool       `json:"unrecorded_join_codes"`
 	NextCursor *string    `json:"next_cursor,omitempty"`
 }
 
@@ -110,7 +111,7 @@ func (s *Service) listMadeByMember(ctx context.Context, call *api.PartCall, _ ap
 	if err != nil {
 		return MadePage{}, err
 	}
-	out := MadePage{Items: make([]MadeJSON, 0, len(items)), Unrecorded: unrecorded, NextCursor: next}
+	out := MadePage{Items: make([]MadeJSON, 0, len(items)), Unrecorded: unrecorded.Things, OpenCodes: unrecorded.OpenCodes, NextCursor: next}
 	for _, m := range items {
 		out.Items = append(out.Items, MadeJSON{ID: m.ID, Kind: m.Kind, Name: m.Name, CreatedAt: m.CreatedAt.UTC()})
 	}
