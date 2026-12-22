@@ -31,7 +31,7 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 | [Git hosting](features/git-hosting.md) | 43 | 8 | 13 | 22 |
 | [Git: SSH, mirrors, import and large files](features/git-ssh-mirrors-and-large-files.md) | 21 | 5 | 7 | 9 |
 | [Kernel parts](features/kernel-parts.md) | 45 | 26 | 16 | 3 |
-| [Install, operations and migration](features/operations-and-migration.md) | 12 | 3 | 0 | 9 |
+| [Install, operations and migration](features/operations-and-migration.md) | 12 | 4 | 0 | 8 |
 | [Pipeline definition](features/pipeline-definition.md) | 36 | 31 | 3 | 2 |
 | [Pipeline execution](features/pipeline-execution.md) | 90 | 22 | 12 | 56 |
 | [Pipelines](features/pipelines.md) | 21 | 2 | 6 | 13 |
@@ -42,7 +42,7 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 | [Triggers and schedules](features/triggers-and-schedules.md) | 13 | 0 | 0 | 13 |
 | [Vault and secret connectors](features/vault.md) | 15 | 2 | 5 | 8 |
 | [Work tracking and dashboards](features/work-tracking-and-dashboards.md) | 16 | 0 | 0 | 16 |
-| **All areas** | **537** | **121** | **69** | **347** |
+| **All areas** | **537** | **122** | **69** | **346** |
 <!-- /status:areas -->
 
 There are no rows yet for extensions or for machines and images. Their design is on the [Architecture](../architecture/index.md) pages.

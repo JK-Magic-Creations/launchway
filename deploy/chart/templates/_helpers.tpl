@@ -362,3 +362,152 @@ volumes:
       claimName: {{ include "launchway.blobClaim" $root | quote }}
   {{- end }}
 {{- end -}}
+
+{{/* The volume the backup sets are kept on. */}}
+{{- define "launchway.backupClaim" -}}
+{{- default (printf "%s-backup" (include "launchway.fullname" .)) .Values.backup.persistence.existingClaim -}}
+{{- end -}}
+
+{{/* The pod of the backup and of the restore drill (.component is "backup" or "backup-drill"). Both run the image of the backup
+     scripts as that image's PostgreSQL user, with nothing written to the image: the secrets are copied owner-only into memory by the
+     helper step and the program mounts that memory; the scratch space is an emptyDir. The backup holds the database login that reads
+     and the passphrase; the drill holds the passphrase alone and has no route to the database (see networkpolicy.yaml). */}}
+{{- define "launchway.backupPod" -}}
+{{- $root := .root -}}
+{{- $v := $root.Values -}}
+{{- $drill := eq .component "backup-drill" -}}
+{{- $b := $v.backup -}}
+restartPolicy: Never
+automountServiceAccountToken: false
+enableServiceLinks: false
+serviceAccountName: {{ include "launchway.fullname" $root }}
+# The image's PostgreSQL user (the drill's scratch server needs a user the image knows), in the server's group: the store writes its
+# objects readable by that group, and a group of the job's own would have Kubernetes give the live volumes to it.
+securityContext:
+  runAsNonRoot: true
+  runAsUser: {{ $b.runAsUser }}
+  runAsGroup: {{ $v.podSecurity.runAsGroup }}
+  fsGroup: {{ $v.podSecurity.runAsGroup }}
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+{{- include "launchway.imagePullSecrets" $root }}
+{{- with $b.nodeSelector }}
+nodeSelector:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with $b.tolerations }}
+tolerations:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- if and (not $drill) (eq $v.blobs.type "pvc") (not (include "launchway.blobsShared" $root)) }}
+# A volume only one node can mount is read where the server has it.
+affinity:
+  podAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - topologyKey: kubernetes.io/hostname
+        labelSelector:
+          matchLabels:
+            {{- include "launchway.selectorLabels" (dict "root" $root "component" "server") | nindent 12 }}
+{{- end }}
+initContainers:
+  - name: secrets
+    image: {{ include "launchway.image" $v.images.helper | quote }}
+    imagePullPolicy: IfNotPresent
+    command:
+      - install
+      - -m
+      - "0600"
+      - /run/secrets/launchway/backup-key
+      {{- if not $drill }}
+      - /run/secrets/launchway/pg_service.conf
+      {{- end }}
+      - /run/keys/
+    securityContext:
+      {{- include "launchway.containerSecurityContext" $root | nindent 6 }}
+    resources:
+      {{- toYaml $v.helper.resources | nindent 6 }}
+    volumeMounts:
+      - name: secrets
+        mountPath: /run/secrets/launchway
+        readOnly: true
+      - name: keys
+        mountPath: /run/keys
+containers:
+  - name: {{ ternary "drill" "backup" $drill }}
+    image: {{ include "launchway.image" $v.images.backup | quote }}
+    imagePullPolicy: IfNotPresent
+    command: ["sh", {{ ternary "/opt/backup/restore-drill.sh" "/opt/backup/backup.sh" $drill | quote }}]
+    env:
+      - {name: BACKUP_DIR, value: /backup}
+      - {name: BACKUP_KEY_FILE, value: /run/keys/backup-key}
+      - {name: TMPDIR, value: /tmp}
+      # What restore needs to name the logins of the database it brings back (it makes them, without a login).
+      - {name: RESTORE_OWNER_LOGIN, value: {{ $v.database.logins.owner | quote }}}
+      - {name: RESTORE_APP_LOGIN, value: {{ $v.database.logins.app | quote }}}
+      - {name: RESTORE_READ_LOGIN, value: {{ $v.database.logins.read | quote }}}
+      - {name: RESTORE_ERASE_LOGIN, value: {{ $v.database.logins.erase | quote }}}
+      {{- if $drill }}
+      - {name: BACKUP_MAX_AGE_HOURS, value: {{ $b.drill.maxAgeHours | quote }}}
+      # The drill only reads the volume of the sets, so its record is kept in its own memory-backed scratch space.
+      - {name: BACKUP_DRILL_RECORD, value: /tmp/drill}
+      {{- else }}
+      - {name: PGSERVICEFILE, value: /run/keys/pg_service.conf}
+      - {name: PGSERVICE, value: launchway}
+      - {name: BACKUP_KEEP_DAILY, value: {{ $b.keepDaily | quote }}}
+      - {name: BACKUP_KEEP_WEEKLY, value: {{ $b.keepWeekly | quote }}}
+      - {name: BACKUP_WEEKLY_DAY, value: {{ $b.weeklyDay | quote }}}
+      - {name: BACKUP_MIN_FREE_MB, value: {{ $b.minFreeMB | quote }}}
+      {{- if eq $v.blobs.type "pvc" }}
+      - {name: BACKUP_BLOB_DIR, value: /var/lib/launchway/blobs}
+      {{- end }}
+      {{- end }}
+    securityContext:
+      {{- include "launchway.containerSecurityContext" $root | nindent 6 }}
+    resources:
+      {{- toYaml (ternary $b.drill.resources $b.resources $drill) | nindent 6 }}
+    volumeMounts:
+      - name: keys
+        mountPath: /run/keys
+        readOnly: true
+      - name: tmp
+        mountPath: /tmp
+      - name: backup
+        mountPath: /backup
+        {{- if $drill }}
+        readOnly: true
+        {{- end }}
+      {{- if and (not $drill) (eq $v.blobs.type "pvc") }}
+      - name: blobs
+        mountPath: /var/lib/launchway/blobs
+        readOnly: true
+      {{- end }}
+volumes:
+  - name: secrets
+    projected:
+      defaultMode: 0440
+      sources:
+        {{- include "launchway.secretSource" (dict "ref" $v.secrets.backupKey "path" "backup-key") | nindent 8 }}
+        {{- if not $drill }}
+        {{- include "launchway.secretSource" (dict "ref" $v.secrets.backupDatabase "path" "pg_service.conf") | nindent 8 }}
+        {{- end }}
+  - name: keys
+    emptyDir:
+      medium: Memory
+      sizeLimit: 1Mi
+  - name: tmp
+    emptyDir:
+      sizeLimit: {{ ternary $b.drill.scratchSize "256Mi" $drill | quote }}
+  - name: backup
+    persistentVolumeClaim:
+      claimName: {{ include "launchway.backupClaim" $root | quote }}
+      {{- if $drill }}
+      readOnly: true
+      {{- end }}
+  {{- if and (not $drill) (eq $v.blobs.type "pvc") }}
+  - name: blobs
+    persistentVolumeClaim:
+      claimName: {{ include "launchway.blobClaim" $root | quote }}
+      readOnly: true
+  {{- end }}
+{{- end -}}

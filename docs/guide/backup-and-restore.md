@@ -1,0 +1,110 @@
+---
+title: "Back up and restore"
+level: how-to
+status: exists
+question: "How do I keep an installation's data safe, prove a backup can be read, and restore one?"
+---
+
+# Back up and restore
+
+**Question.** How do I keep an installation's data safe, prove a backup can be read, and restore one?
+
+**Up:** [Guides](index.md)
+
+A backup is a **set**: an encrypted dump of the database, a copy of the blob store taken after the dump, and a manifest and checksums that say what is in it. A set is moved into place only once it is written and checked. **The Git server's repositories are not in a set yet**: protect their volume with a snapshot of your storage until they are. A weekly **restore drill** restores the newest set into a throwaway server and checks what came back, because a backup nobody has restored is a hope.
+
+## What is kept, and what is not
+
+| Part | Kept in a set | Notes |
+|---|---|---|
+| The database | Yes | A `pg_dump` in custom format, encrypted as it is written, so the plain dump never lands on a disk. |
+| The blob store | Yes, when it is a directory or volume | The store never rewrites an object, so each backup copies only what is new and records an index of the objects the set needs. An object is deleted from the copy only when no kept set names it. |
+| The blob store, when it is a bucket | No | A bucket is yours to replicate and version. A restore needs the bucket as it was when the dump was taken. The manifest says the blob store was external. |
+| The Git repositories | No | Planned. Copying the files of a repository that is being pushed to gives a copy that may not open. Take a snapshot of the volume with your storage, and keep it with a set. |
+| The keyring and the cursor key | No | They are secrets you made. Keep your own copy of them where the cluster is not. A restored database that has lost its keyring cannot open what it sealed. |
+
+Two things about what a set holds. **Erasure takes effect on backups only after retention:** the Organization keys a set holds are wrapped, but every set holds them, so a key you erased stays recoverable from the sets that still hold it until the keep counts have removed them. **The backup login reads every database it may connect to** on a shared server. Give the platform a dedicated PostgreSQL server, or revoke `CONNECT` from `PUBLIC` on the other databases so the login's own grant is the only way in.
+
+## Before you start
+
+- A volume for the sets, on other storage than the database and the blobs. The chart makes one when you do not name a claim.
+- A passphrase for the backups, in a Secret you make. Keep a second copy where the cluster is not: a set that nobody can decrypt is no backup.
+- A database login for the job: a fifth login, besides the four of the installation. It reads every table and sees every row of the tables the wall guards (`BYPASSRLS`, which `pg_dump` needs on a table whose policy is forced even on its owner), and it can write nothing. As the database's administrator, make the login (`CREATE ROLE backup_reader LOGIN PASSWORD '...'`), then run the script that the server prints for it, which gives it the right to connect, read all data and bypass the wall, and nothing more:
+
+```sh
+server database-script -owner-login OWNER -app-login APP -read-login READ -erase-login ERASE -backup-login backup_reader
+```
+
+  The printout holds the two scripts of the four logins and then `backup.sql`. Without `BYPASSRLS` the dump of a walled table fails, and the backup says so instead of keeping a set with rows missing.
+- The job reads that login from a PostgreSQL service file, so no password is in a command line. Put this in a Secret under the key `pg_service.conf`:
+
+```ini
+[launchway]
+host=db.example.com
+port=5432
+dbname=launchway
+user=backup_reader
+password=the-password-above
+sslmode=verify-full
+```
+
+## Steps
+
+1. Build the image of the jobs from `deploy/images/backup/Containerfile`, scan it, push it to your registry and name it by digest in `images.backup`.
+2. Name the two Secrets in the chart's values and turn the jobs on:
+
+```yaml
+images:
+  backup: registry.example.com/launchway/backup:v1@sha256:…
+secrets:
+  backupKey: {name: launchway-backup, key: backup-key}
+  backupDatabase: {name: launchway-backup, key: pg_service.conf}
+backup:
+  enabled: true
+```
+
+3. The backup runs nightly and the drill weekly. Both are schedules in the values (`backup.schedule`, `backup.drill.schedule`). The backup keeps seven daily sets and five weekly ones unless you change `backup.keepDaily` and `backup.keepWeekly`.
+4. Watch the two jobs. A failed backup job and a failed drill job are the alerts: the backup refuses to start when the volume is short of space (exit status 3), and it never prunes anything when it fails. `status` on the volume says the last result and the last good set; `drill` says the last drill's result.
+
+## A set that is incomplete
+
+The database names every object the blob store should hold. When an object it calls live is not in the store, or has another size there, the backup keeps the set, because the rest of it is worth keeping, writes `"complete": false` in its manifest and `result=incomplete` with the reason in `status`, removes nothing older, makes no weekly copy and exits with status 4. The drill fails on such a set, and `restore.sh` refuses it unless you give `--accept-incomplete`.
+
+## Verify a set by hand
+
+A set can be read without any program of Launchway. With the passphrase in a file:
+
+```sh
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:KEYFILE -in db.dump.enc | pg_restore --list
+```
+
+The encryption is OpenSSL's `aes-256-cbc` with a key derived from the passphrase by PBKDF2 and a random salt. `SHA256SUMS` in the set holds the checksum of every file, and `SHA256SUMS.hmac` holds an HMAC of that file keyed from the passphrase by a separate derivation, so a set whose files and sums were both rewritten without the passphrase is refused. The HMAC is made by `server backup-mac`, which reads the passphrase from its file, so no key is in a command line. The checksums alone would catch accidents, not tampering. `manifest.json` holds the dump's own checksum, the number of migrations and the newest one, and what the blob copy holds.
+
+## Restore a set
+
+1. Make an empty database on a PostgreSQL server of the same major release, and a **superuser** login to restore with: the event trigger that guards the database against schema changes can be owned only by one, and the script refuses any other login. Stop the servers that use the target first: `restore.sh` refuses a database that has tables or that another client is connected to, and a blob directory that holds an object, and it has no option to write over either.
+2. Run the script from the image, as the user and group the server runs as (10001 in the chart) so that the server can read the restored blobs, with `BACKUP_DIR`, `BACKUP_KEY_FILE`, the PostgreSQL connection settings of the superuser and the volume of the sets:
+
+```sh
+sh /opt/backup/restore.sh /backup/daily/SET --blobs-to /restored/blobs
+```
+
+   Set `RESTORE_OWNER_LOGIN`, `RESTORE_APP_LOGIN`, `RESTORE_READ_LOGIN` and `RESTORE_ERASE_LOGIN` to the names of the four logins (and `RESTORE_BACKUP_LOGIN` when you use one). The script checks the set's checksums and their HMAC, creates those roles and the roles the dump names that the server lacks (without a login), restores in one transaction that stops at the first error, then applies the database's settings the dump does not carry (who may connect, each login's limits, the guard against schema changes) by running the server program in the image, and puts the blobs the set names into the empty directory. A blob index that names a path outside the store is refused. Each restored blob is compared with the SHA-256 the set recorded. Afterward, give each login a password.
+3. Start the server against the restored database and the restored blob directory, with the keyring and cursor key you kept.
+
+## What the drill checks
+
+The drill starts a PostgreSQL server of its own inside the job, with no route to your database, and restores the newest set into it. It fails when the newest set is older than `backup.drill.maxAgeHours` (the nightly backup has stopped), when the dump does not decrypt to the bytes the backup recorded, when the restore does not run clean, when the restored database has fewer tables than the dump lists or a different count of applied migrations than the manifest, when the set says it is incomplete, when an object of the set's blob index is missing from the copy or does not have the size and SHA-256 recorded, when the restored database calls an object live that the set does not hold, when the newest set is named for a time well ahead of the clock, and when the restored database is open to everyone, lacks a login's settings, or lacks the guard against schema changes. It reads the volume of the sets and never writes to it.
+
+## What can go wrong
+
+| Symptom | Cause |
+|---|---|
+| The backup job exits with status 3 | The volume is short of space. Nothing older was touched. Grow the volume or lower the keep counts. |
+| The backup job exits with status 4 | The set is incomplete: the database lists objects the blob store does not hold. `status` says how many. Find them before the older complete sets age out. |
+| The backup says a table cannot be dumped | The login lacks `BYPASSRLS`. |
+| The drill says a set is stale | The nightly job has not finished a set within the allowed age. Read the last backup job's log. |
+| The copy of an object differs in size from the store's | The blob store rewrote an object it must never rewrite. The backup refuses to copy over it. |
+| The restore says the database is not empty | It never restores on top of data. Make an empty database. |
+
+The scripts are in `scripts/backup`, and `make backup-test` runs them against a real PostgreSQL server in the image the jobs use.

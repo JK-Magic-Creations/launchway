@@ -1,0 +1,25 @@
+# The image of the backup and restore-drill jobs: PostgreSQL's own client and server programs (the drill starts a throwaway server of
+# its own), OpenSSL, the scripts of scripts/backup, and the platform's server program, which restore uses to print the database's
+# settings (a dump does not carry them). The bases are named by digest: the PostgreSQL image the tests and the pipeline use, so the
+# dump is made by the same major release the server runs, and the Go image the server's own image is built with. The OpenSSL package
+# is pinned to an exact version: when the archive moves on, the build fails and the pin is changed in a reviewed change. It runs as
+# the PostgreSQL user, never as root.
+ARG POSTGRES_IMAGE=docker.io/library/postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5
+ARG GO_IMAGE=docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
+
+FROM ${GO_IMAGE} AS server
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN GOTOOLCHAIN=local go mod download && go mod verify
+COPY cmd ./cmd
+COPY kernel ./kernel
+COPY modules ./modules
+RUN CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath go build -ldflags='-s -w' -o /out/server ./cmd/server
+
+FROM ${POSTGRES_IMAGE}
+RUN apk add --no-cache openssl=3.5.10-r0
+COPY --from=server /out/server /opt/backup/server
+COPY scripts/backup/lib.sh scripts/backup/backup.sh scripts/backup/restore.sh scripts/backup/restore-drill.sh /opt/backup/
+USER postgres
+ENTRYPOINT []
+CMD ["sh", "/opt/backup/backup.sh"]

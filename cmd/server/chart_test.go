@@ -97,7 +97,22 @@ type (
 			} `yaml:"metadata"`
 			Spec chartPod `yaml:"spec"`
 		} `yaml:"template"`
-		ClaimTemplates []struct {
+		// A CronJob's Job, and how it is scheduled.
+		JobTemplate struct {
+			Spec struct {
+				BackoffLimit *int `yaml:"backoffLimit"`
+				Template     struct {
+					Metadata struct {
+						Labels map[string]string `yaml:"labels"`
+					} `yaml:"metadata"`
+					Spec chartPod `yaml:"spec"`
+				} `yaml:"template"`
+			} `yaml:"spec"`
+		} `yaml:"jobTemplate"`
+		Schedule          string `yaml:"schedule"`
+		ConcurrencyPolicy string `yaml:"concurrencyPolicy"`
+		TimeZone          string `yaml:"timeZone"`
+		ClaimTemplates    []struct {
 			Metadata struct {
 				Name        string            `yaml:"name"`
 				Annotations map[string]string `yaml:"annotations"`
@@ -126,6 +141,7 @@ type (
 	chartPod struct {
 		AutomountToken     *bool  `yaml:"automountServiceAccountToken"`
 		ServiceAccountName string `yaml:"serviceAccountName"`
+		RestartPolicy      string `yaml:"restartPolicy"`
 		HostNetwork        bool   `yaml:"hostNetwork"`
 		HostPID            bool   `yaml:"hostPID"`
 		HostIPC            bool   `yaml:"hostIPC"`
@@ -133,6 +149,7 @@ type (
 		SecurityContext    struct {
 			RunAsNonRoot *bool  `yaml:"runAsNonRoot"`
 			RunAsUser    int    `yaml:"runAsUser"`
+			RunAsGroup   int    `yaml:"runAsGroup"`
 			FsGroup      int    `yaml:"fsGroup"`
 			FsGroupPol   string `yaml:"fsGroupChangePolicy"`
 			Seccomp      struct {
@@ -217,6 +234,7 @@ type (
 		} `yaml:"projected"`
 		PVC *struct {
 			ClaimName string `yaml:"claimName"`
+			ReadOnly  bool   `yaml:"readOnly"`
 		} `yaml:"persistentVolumeClaim"`
 		ConfigMap *struct {
 			Name string `yaml:"name"`
@@ -261,6 +279,9 @@ func chartRenders(t *testing.T) []chartRender {
 			switch o.Kind {
 			case "Deployment", "StatefulSet", "Job":
 				o.hasPodTemplate, o.pod, o.podLabels = true, o.Spec.Template.Spec, o.Spec.Template.Metadata.Labels
+			case "CronJob":
+				jt := o.Spec.JobTemplate.Spec.Template
+				o.hasPodTemplate, o.pod, o.podLabels = true, jt.Spec, jt.Metadata.Labels
 			}
 			r.objects = append(r.objects, o)
 		}
@@ -304,6 +325,30 @@ func (r chartRender) of(kind string) []chartObject {
 }
 
 func (o chartObject) component() string { return o.podLabels["app.kubernetes.io/component"] }
+
+// environmentProblems are what a container's environment may not be: the programs read none, except the backup scripts, which are
+// set by plain values (paths, counts, the names of files in memory); no value of theirs comes from a Secret or a ConfigMap, and
+// nothing is taken whole.
+func environmentProblems(o chartObject, c chartContainer) []string {
+	if !isBackup(o) {
+		if len(c.Env) != 0 || len(c.EnvFrom) != 0 {
+			return []string{o.label() + "/" + c.Name + " sets an environment: the programs read none"}
+		}
+		return nil
+	}
+	var out []string
+	for _, e := range c.Env {
+		if m, ok := e.(map[string]any); !ok || len(m) != 2 || m["name"] == nil || m["value"] == nil {
+			out = append(out, o.label()+"/"+c.Name+" sets an environment entry that is not a name and a plain value")
+		}
+	}
+	if len(c.EnvFrom) != 0 {
+		out = append(out, o.label()+"/"+c.Name+" takes a whole ConfigMap or Secret into its environment")
+	}
+	return out
+}
+
+func isBackup(o chartObject) bool { return strings.HasPrefix(o.component(), "backup") }
 
 func (o chartObject) isMigrate() bool { return strings.HasPrefix(o.component(), "migrate") }
 
@@ -784,9 +829,7 @@ func TestChartRendersNoSecretAndLeavesNoSecretInAConfigMap(t *testing.T) {
 		}
 		for _, o := range r.pods() {
 			for _, c := range o.pod.containers() {
-				if len(c.Env) != 0 || len(c.EnvFrom) != 0 {
-					out = append(out, o.label()+"/"+c.Name+" sets an environment: the programs read none")
-				}
+				out = append(out, environmentProblems(o, c)...)
 			}
 		}
 		return out
@@ -1686,6 +1729,9 @@ func TestChartEachWorkloadHoldsExactlyItsSecretKeys(t *testing.T) {
 	server := []string{"launchway-app/database-url", "launchway-erase/database-url", "launchway-keys/cursor-key", "launchway-keys/keyring"}
 	withStore := append(slices.Clone(server), "launchway-blobs/credentials")
 	owner := []string{"launchway-owner/database-url"}
+	// The backup job holds the passphrase and its own database login; the drill holds the passphrase alone.
+	backup := []string{"launchway-backup/backup-key", "launchway-backup/pg_service.conf"}
+	drill := []string{"launchway-backup/backup-key"}
 	want := map[string][]string{
 		"minimal/server":                 server,
 		"minimal/migrate":                owner,
@@ -1703,6 +1749,12 @@ func TestChartEachWorkloadHoldsExactlyItsSecretKeys(t *testing.T) {
 		"station-standalone/station":     {"station-join/join-code"},
 		"station-ca-no-stores/station":   nil,
 		"station-stores-no-join/station": {"station-stores/stores.json"},
+		"minimal/backup":                 backup,
+		"minimal/backup-drill":           drill,
+		"dev-single/backup":              backup,
+		"dev-single/backup-drill":        drill,
+		"full/backup":                    backup,
+		"full/backup-drill":              drill,
 	}
 	seen := map[string]bool{}
 	eachPod(t, func(r chartRender, o chartObject) []string {
@@ -1917,4 +1969,139 @@ func budgetsSelectEachOnce(r chartRender) []string {
 		}
 	}
 	return out
+}
+
+// backupJobs are the CronJobs of the backup and the restore drill of a render.
+func backupJobs(r chartRender) []chartObject {
+	return slices.Clone(r.of("CronJob"))
+}
+
+// A backup is one at a time and never retried on top of itself: a second run beside a running one would copy and prune the same
+// volume, and a retry hides that the night's run failed.
+func TestChartTheBackupJobsRunOneAtATimeAndAreNotRetried(t *testing.T) {
+	eachRender(t, func(r chartRender) []string {
+		jobs := backupJobs(r)
+		var out []string
+		if want := map[string]int{"minimal": 2, "dev-single": 2, "full": 2, "s3-cilium": 0, "station-standalone": 0}[r.name]; len(jobs) != want {
+			out = append(out, fmt.Sprintf("%d backup CronJobs, and %d are expected", len(jobs), want))
+		}
+		for _, o := range jobs {
+			if o.Spec.ConcurrencyPolicy != "Forbid" {
+				out = append(out, o.label()+" may run beside a run of itself")
+			}
+			if b := o.Spec.JobTemplate.Spec.BackoffLimit; b == nil || *b != 0 {
+				out = append(out, o.label()+" is retried")
+			}
+			if o.Spec.Schedule == "" || o.Spec.TimeZone != "Etc/UTC" {
+				out = append(out, o.label()+" has no schedule, or one that is not in UTC")
+			}
+			if o.pod.RestartPolicy != "Never" {
+				out = append(out, o.label()+" restarts its pod")
+			}
+		}
+		return out
+	})
+}
+
+// The backup reads the blob volume and writes nothing to it; the drill is not given it, and no job holds the Git role's volume.
+func TestChartTheBackupReadsTheBlobsAndTheDrillTouchesNoLiveData(t *testing.T) {
+	eachRender(t, func(r chartRender) []string {
+		var out []string
+		for _, o := range backupJobs(r) {
+			drill := o.component() == "backup-drill"
+			out = append(out, jobVolumeProblems(o, drill)...)
+			out = append(out, jobMountProblems(o, drill)...)
+		}
+		return out
+	})
+}
+
+// jobVolumeProblems are what is wrong with the volumes a backup job or a drill is given.
+func jobVolumeProblems(o chartObject, drill bool) []string {
+	var out []string
+	for _, v := range o.pod.Volumes {
+		if drill && v.Name == "backup" && (v.PVC == nil || !v.PVC.ReadOnly) {
+			out = append(out, o.label()+" is given the volume of the sets for writing: it only reads it")
+		}
+		switch {
+		case v.PVC != nil && !drill && v.Name == "blobs":
+			if !v.PVC.ReadOnly {
+				out = append(out, o.label()+" mounts the blob volume for writing")
+			}
+		case v.PVC != nil && v.Name != "backup":
+			out = append(out, o.label()+" is given the volume "+v.Name+", which is not the backups'")
+		}
+	}
+	return out
+}
+
+// jobMountProblems are what is wrong with the mounts of the containers of a backup job or a drill.
+func jobMountProblems(o chartObject, drill bool) []string {
+	var out []string
+	for _, c := range o.pod.Containers {
+		for _, m := range c.Mounts {
+			if drill && m.Name == "backup" && !m.ReadOnly {
+				out = append(out, o.label()+" mounts the volume of the sets for writing")
+			}
+			if m.Name == "blobs" && !m.ReadOnly {
+				out = append(out, o.label()+" writes to the blob store")
+			}
+			if drill && m.Name == "blobs" {
+				out = append(out, o.label()+" mounts the live blob store")
+			}
+		}
+	}
+	return out
+}
+
+// The drill has no route to the database or anywhere else but the cluster's DNS; the backup reaches the database alone.
+func TestChartTheDrillHasNoRouteOutAndTheBackupReachesTheDatabaseAlone(t *testing.T) {
+	eachRender(t, func(r chartRender) []string {
+		var out []string
+		for _, o := range backupJobs(r) {
+			var egress string
+			rules := 0
+			for _, p := range r.networkPolicies() {
+				if selects(p, o.podLabels) {
+					egress += flatten(p.Spec.Egress)
+					rules += len(p.Spec.Egress)
+				}
+			}
+			holdsDatabase := strings.Contains(egress, "192.0.2.10")
+			switch {
+			case o.component() == "backup-drill" && (holdsDatabase || strings.Contains(egress, "cidr") || strings.Contains(egress, "ipBlock")):
+				out = append(out, o.label()+" has a route to an address")
+			case o.component() == "backup-drill" && (rules != 1 || !strings.Contains(egress, "kube-dns")):
+				out = append(out, fmt.Sprintf("%s has %d egress rules, and the one it may have is the cluster's DNS", o.label(), rules))
+			case o.component() == "backup" && !holdsDatabase:
+				out = append(out, o.label()+" has no route to the database")
+			}
+		}
+		return out
+	})
+}
+
+// The jobs mount the live blob volume. Kubernetes gives a mounted volume to the pod's fsGroup, so a job with a group of its own would
+// take the server's files from it, and could not read the objects the store writes for its group alone.
+func TestChartTheBackupJobsRunInTheServersGroup(t *testing.T) {
+	seen := 0
+	eachRender(t, func(r chartRender) []string {
+		server := 0
+		for _, o := range r.pods() {
+			if o.component() == "server" {
+				server = o.pod.SecurityContext.FsGroup
+			}
+		}
+		var out []string
+		for _, o := range backupJobs(r) {
+			seen++
+			if s := o.pod.SecurityContext; server == 0 || s.FsGroup != server || s.RunAsGroup != server {
+				out = append(out, o.label()+" does not run in the server's group")
+			}
+		}
+		return out
+	})
+	if seen == 0 {
+		t.Fatal("no render has a backup job")
+	}
 }

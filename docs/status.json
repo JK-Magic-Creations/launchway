@@ -218,8 +218,8 @@
       "name": "Install and operations",
       "page": "concepts/next/operations.md",
       "status": "building",
-      "sentence": "A Helm chart installs the server, the Git role and a Station that runs steps on the Kubernetes executor, from images built in the repository, and checks the server's public Git address; backups proven by a restore drill, upgrades and support bundles are planned.",
-      "provides": "A Helm chart with network policies, a migrate job, readiness with draining, a Station image and chart on the Kubernetes executor; backup, upgrade and offline bundles planned."
+      "sentence": "A Helm chart installs the server, the Git role and a Station that runs steps on the Kubernetes executor, from images built in the repository, and checks the server's public Git address; a nightly backup of the database and the blob store is proven by a weekly restore drill; backup of Git repositories, upgrades and support bundles are planned.",
+      "provides": "A Helm chart with network policies, a migrate job, readiness with draining, a Station image and chart on the Kubernetes executor, and backup of the database and blob store with a restore drill; backup of Git repositories, upgrade and offline bundles planned."
     },
     {
       "name": "Command line, MCP server and skills",
