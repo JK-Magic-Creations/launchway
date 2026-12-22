@@ -124,6 +124,8 @@ describe("the table of the server's own reading", () => {
       ).toContain(c.name);
     }
     for (const must of [
+      "list form, flow steps and a block",
+      "list form at the key's indent",
       "m2 escaped quote in a flow step",
       "escaped quote then comma in a flow step",
       "byte order mark",

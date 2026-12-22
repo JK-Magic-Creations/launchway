@@ -3,7 +3,7 @@
 // with the steps it waits for and the line it says it is for. A file the page does not fully understand is refused, never guessed at: the
 // picture is the graph the server reads from the file, or none. A server operation that checks a file and answers its steps is coming;
 // this reader is then what draws a file the server cannot be asked about.
-import { flowItems, flowPairs, type Node, shapeOf, unquoted } from "./fileshape.ts";
+import { entriesOf, type Entry, flowItems, flowPairs, type Node, shapeOf, unquoted } from "./fileshape.ts";
 import type { Definition } from "./definition.ts";
 
 /** A step as the picture needs it: its name, the steps it waits for, and the words that go under its name. */
@@ -186,21 +186,128 @@ function stepsOf(
   return node.children;
 }
 
-/** readGraph reads the text of a pipeline file into the graph it draws, or says in one plain sentence why it cannot. fallback is the
- * name of a file that writes none: the one its path gives, as the server names it. */
-function readGraph(text: string, fallback: string): Graph | string {
-  const long = tooLong(new TextEncoder().encode(text).length);
-  const top = long === null ? shapeOf(text.replace(/^\uFEFF/, "")) : long;
-  if (typeof top === "string") {
-    return top;
+/** A step of the file, with the text it was written as, before what it waits for is read. */
+type Written = {
+  readonly key: string;
+  readonly inline: string;
+  readonly children: readonly Node[];
+};
+
+/** A step of the list form: what it is written as, and the names it waits for when it writes no needs. */
+type Ordered = Written & { readonly implicit: readonly string[] };
+
+/** A step's name in the list form, as the server allows it: it holds "gate" back for itself. */
+const stepName = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+
+/** keysOf is the keys of an entry of the list as they are written, so that name and parallel can be looked at first. */
+function keysOf(entry: Entry): readonly Node[] | null {
+  if (entry.inline === "") {
+    return entry.children;
   }
-  const steps = stepsOf(top.find((n) => n.key === "steps"));
-  const starts = startsOf(top.find((n) => n.key === "on"));
-  if (steps === null || steps.length === 0 || starts === null) {
-    return "the file has no steps, or no starts, that the page can read";
+  const pairs = flowPairs(entry.inline);
+  return pairs === null ? null : [...pairs].map(([key, inline]) => ({ key, inline, items: [], children: [] }));
+}
+
+const notRead = "the list of steps is not written in a form the page reads";
+
+/** namedStep takes the name out of an entry of the list. */
+function namedStep(keys: readonly Node[], implicit: readonly string[]): Ordered | string {
+  const name = unquoted(keys.find((k) => k.key === "name")?.inline ?? "");
+  if (name === null || !stepName.test(name) || name === "gate") {
+    return "a step of the list has no name a step can have";
   }
+  return { key: name, inline: "", children: keys.filter((k) => k.key !== "name"), implicit };
+}
+
+/** groupOf is the steps one entry of the list holds: itself, or the steps of its parallel block. */
+function groupOf(entry: Entry, before: readonly string[]): readonly Ordered[] | string {
+  const keys = keysOf(entry);
+  if (keys === null) {
+    return notRead;
+  }
+  const block = keys.find((k) => k.key === "parallel");
+  const inner = block === undefined ? [entry] : entriesOf(block);
+  if (typeof inner === "string") {
+    return inner;
+  }
+  if (block !== undefined && (keys.length !== 1 || inner.length < 2)) {
+    return "a parallel block is written alone and holds at least two steps";
+  }
+  const group: Ordered[] = [];
+  for (const one of inner) {
+    const own = keysOf(one);
+    const step = own === null || own.some((k) => k.key === "parallel") ? notRead : namedStep(own, before);
+    if (typeof step === "string") {
+      return step;
+    }
+    group.push(step);
+  }
+  return group;
+}
+
+/** orderedSteps reads the list form: the steps run top to bottom, each group waiting for the one above it. */
+function orderedSteps(
+  node: Node,
+): { readonly steps: readonly Ordered[]; readonly above: ReadonlySet<string>[] } | string {
+  const entries = entriesOf(node);
+  if (typeof entries === "string") {
+    return entries;
+  }
+  const steps: Ordered[] = [];
+  const above: ReadonlySet<string>[] = [];
+  const seen = new Set<string>();
+  let before: readonly string[] = [];
+  for (const entry of entries) {
+    const group = groupOf(entry, before);
+    if (typeof group === "string") {
+      return group;
+    }
+    const earlier = new Set(seen);
+    for (const step of group) {
+      if (seen.has(step.key)) {
+        return `the step name ${step.key} is used twice`;
+      }
+      seen.add(step.key);
+      steps.push(step);
+      above.push(earlier);
+    }
+    before = group.map((s) => s.key);
+  }
+  return { steps, above };
+}
+
+/** listedOf reads the steps of the list form into what the picture draws. */
+function listedOf(node: Node): readonly Listed[] | string {
+  const read = orderedSteps(node);
+  if (typeof read === "string") {
+    return read;
+  }
+  if (read.steps.length > drawnSteps) {
+    return tooMany;
+  }
+  const names = new Set(read.steps.map((s) => s.key));
+  const listed: Listed[] = [];
+  for (const [i, step] of read.steps.entries()) {
+    const one = stepOf(step.key, step, names);
+    if (typeof one === "string") {
+      return one;
+    }
+    const needs = step.children.some((c) => c.key === "needs") ? one.needs : step.implicit;
+    const later = needs.find((n) => !read.above[i]?.has(n));
+    if (later !== undefined) {
+      return `the step ${step.key} waits for ${later}, which is not above it`;
+    }
+    listed.push({ ...one, needs });
+  }
+  return listed;
+}
+
+const tooMany = `the file has more than ${drawnSteps} steps, more than the picture draws`;
+
+/** mappedOf reads the steps written as a mapping of names to keys. */
+function mappedOf(steps: readonly Written[]): readonly Listed[] | string {
   if (steps.length > drawnSteps) {
-    return `the file has more than ${drawnSteps} steps, more than the picture draws`;
+    return tooMany;
   }
   const names = new Set(steps.map((s) => s.key));
   const listed: Listed[] = [];
@@ -210,6 +317,36 @@ function readGraph(text: string, fallback: string): Graph | string {
       return one;
     }
     listed.push(one);
+  }
+  return listed;
+}
+
+/** listedSteps reads the steps of the file, in either of its two forms. */
+function listedSteps(node: Node | undefined): readonly Listed[] | string {
+  if (node?.list !== undefined) {
+    return listedOf(node);
+  }
+  const steps = stepsOf(node);
+  return steps === null || steps.length === 0 ? noSteps : mappedOf(steps);
+}
+
+const noSteps = "the file has no steps, or no starts, that the page can read";
+
+/** readGraph reads the text of a pipeline file into the graph it draws, or says in one plain sentence why it cannot. fallback is the
+ * name of a file that writes none: the one its path gives, as the server names it. */
+function readGraph(text: string, fallback: string): Graph | string {
+  const long = tooLong(new TextEncoder().encode(text).length);
+  const top = long === null ? shapeOf(text.replace(/^\uFEFF/, "")) : long;
+  if (typeof top === "string") {
+    return top;
+  }
+  const listed = listedSteps(top.find((n) => n.key === "steps"));
+  const starts = startsOf(top.find((n) => n.key === "on"));
+  if (typeof listed === "string") {
+    return listed;
+  }
+  if (starts === null) {
+    return noSteps;
   }
   const written = top.find((n) => n.key === "pipeline");
   const name = written === undefined ? fallback : unquoted(written.inline);
