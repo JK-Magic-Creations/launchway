@@ -10,13 +10,13 @@ question: "How does an operator open and close an Organization, and how do its p
 **Question.** How does an operator open and close an Organization, and how do its people sign in and get rights in it?
 
 **Up:** [Organizations and their people](../../concepts/organization-people.md)  
-**Down:** [People and Organizations reference](../../reference/people-and-organizations.md) · [Create an Organization](../../development/create-an-organization.md) · [First run of an Owner](../../development/owner-first-run.md) · [Signing in through an identity provider](identity-providers.md)
+**Down:** [People and Organizations reference](../../reference/people-and-organizations.md) · [Create an Organization](../../development/create-an-organization.md) · [First run of an Owner](../../development/owner-first-run.md) · [Members: inviting and removing](members.md) · [Signing in through an identity provider](identity-providers.md)
 
 ## Problem and scope
 
 In scope: the operator's operations on Organizations (`kernel/orgs`), and the people of an Organization in the identity part (`kernel/access`): the first Owner's invitation, person sign-in, person sessions, the person's own account, the permission catalog, the `Authorizer` for members, the host's recovery code for a person, and the deletion participant `access`.
 
-Out of scope: inviting members other than the first Owner, roles other than `owner` and `viewer` in the database, the erasure of a person, passwords, Stations and agents. The operator's own sign-in is on [Operator access](index.md).
+Out of scope: inviting and removing members, which is on [Members: inviting and removing](members.md), roles other than `owner` and `viewer` in the database, the erasure of a person, passwords, Stations and agents. The operator's own sign-in is on [Operator access](index.md).
 
 The callers are the API server, for every request; the server's wiring, which makes the services; and the host command `recovery-code`.
 
@@ -176,12 +176,11 @@ erDiagram
 
 ## Verification
 
-Integration tests against PostgreSQL: `kernel/access/people_test.go`, `kernel/orgs/orgs_test.go`, `kernel/orgs/module_test.go` (the operator's routes through the API server, with a stand-in for the operator's sign-in), `kernel/tenancy/directory/directory_test.go`. Unit: `kernel/api/contract/lint_test.go`, `kernel/access/rights_test.go`. Rules: `tools/archtest` (`directory-door`, `directory-org`). Not tested: a browser driving the link page, which does not exist.
+Integration tests against PostgreSQL: `kernel/access/people_test.go`, `kernel/orgs/orgs_test.go`, `kernel/orgs/module_test.go` (the operator's routes through the API server, with a stand-in for the operator's sign-in), `kernel/tenancy/directory/directory_test.go`. Unit: `kernel/api/contract/lint_test.go`, `kernel/access/rights_test.go`. Rules: `tools/archtest` (`directory-door`, `directory-org`).
 
 ## Known limits
 
-- No web page reads the link: `/join` is not built, so the steps of [First run of an Owner](../../development/owner-first-run.md) are API calls.
-- Only the first Owner is invited. A second member, and a role change other than between `owner` and `viewer`, is not offered.
+- A role change other than between `owner` and `viewer` is not offered.
 - A sole Owner who loses the only passkey cannot get back in from inside the product: only a recovery code printed on the host restores access.
 - A person whose last membership ends is removed a day later (IAM-36); erasing a person at once, as an operation of its own, is not built.
 - An operator who accepts a first Owner's invitation from a browser where they are not signed in is not seen: the ledger cannot tell that acceptance from anyone else's.

@@ -38,6 +38,14 @@ The tables list the operations of `kernel/orgs/contract.yaml` and of the person 
 | `addMemberSSHKey` | `POST /v1/access/member/ssh-keys` | person | 300 s | `kernel/access/contract.yaml` |
 | `changeMemberRole` | `PUT /v1/organizations/{organization}/members/{member}/role` | person, `member.manage` | 300 s | `kernel/access/contract.yaml` |
 | `finishInvitation` | `POST /v1/access/invitations/finish` | none (ceremony `invitation_finish`) | none | `kernel/access/contract.yaml` |
+| `inviteMember` | `POST /v1/organizations/{organization}/invitations` | person with a session, `member.manage` | 300 s, a passkey | `kernel/access/contract.yaml` |
+| `listInvitations` | `GET /v1/organizations/{organization}/invitations` | person, `member.manage` | none | `kernel/access/contract.yaml` |
+| `reissueInvitation` | `POST /v1/organizations/{organization}/invitations/{invitation}/reissue` | person with a session, `member.manage` | 300 s, a passkey | `kernel/access/contract.yaml` |
+| `withdrawInvitation` | `DELETE /v1/organizations/{organization}/invitations/{invitation}` | person with a session, `member.manage` | 300 s, a passkey | `kernel/access/contract.yaml` |
+| `removeMember` | `DELETE /v1/organizations/{organization}/members/{member}` | person with a session, `member.manage` | 300 s, a passkey | `kernel/access/contract.yaml` |
+| `listMadeByMember` | `GET /v1/organizations/{organization}/members/{member}/made` | person, `member.manage` | none | `kernel/access/contract.yaml` |
+| `listFormerMembers` | `GET /v1/organizations/{organization}/former-members` | person, `member.manage` | none | `kernel/access/contract.yaml` |
+| `forgetFormerMember` | `DELETE /v1/organizations/{organization}/former-members/{member}` | person with a session, `member.manage` and the role Owner | 300 s, a passkey | `kernel/access/contract.yaml` |
 | `finishMemberPasskey` | `POST /v1/access/member/passkeys/finish` | person | 300 s | `kernel/access/contract.yaml` |
 | `finishMemberRecovery` | `POST /v1/access/member/recovery/finish` | none (ceremony `member_recovery_finish`) | none | `kernel/access/contract.yaml` |
 | `finishMemberSignIn` | `POST /v1/access/member/sign-in/finish` | none (ceremony `member_sign_in_finish`) | none | `kernel/access/contract.yaml` |
@@ -50,12 +58,17 @@ The tables list the operations of `kernel/orgs/contract.yaml` and of the person 
 | `listMembers` | `GET /v1/organizations/{organization}/members` | person, `member.read` | none | `kernel/access/contract.yaml` |
 | `listMemberSessions` | `GET /v1/access/member/sessions` | person | none | `kernel/access/contract.yaml` |
 | `listMemberSSHKeys` | `GET /v1/access/member/ssh-keys` | person | none | `kernel/access/contract.yaml` |
+| `renameMember` | `PUT /v1/access/member/name` | person | none | `kernel/access/contract.yaml` |
 | `removeMemberPasskey` | `DELETE /v1/access/member/passkeys/{passkey}` | person | 300 s | `kernel/access/contract.yaml` |
 | `revokeMyToken` | `POST /v1/organizations/{organization}/tokens/{token}/revoke` | person, `tokens.manage` | none | `kernel/access/contract.yaml` |
 | `revokeServiceAccountToken` | `POST /v1/organizations/{organization}/service-accounts/{account}/tokens/{token}/revoke` | person, `service_accounts.manage` | none | `kernel/access/contract.yaml` |
 | `removeMemberSSHKey` | `DELETE /v1/access/member/ssh-keys/{key}` | person | 300 s | `kernel/access/contract.yaml` |
 | `revokeMemberSession` | `DELETE /v1/access/member/sessions/{session}` | person | none | `kernel/access/contract.yaml` |
 | `signOutMember` | `POST /v1/access/member/sign-out` | person | none | `kernel/access/contract.yaml` |
+| `readInvitation` | `POST /v1/access/invitations/read` | none (ceremony `invitation_read`) | none | `kernel/access/contract.yaml` |
+| `startInvitationWithPasskey` | `POST /v1/access/invitations/passkey/start` | none (ceremony `invitation_passkey_start`) | none | `kernel/access/contract.yaml` |
+| `finishInvitationWithPasskey` | `POST /v1/access/invitations/passkey/finish` | none (ceremony `invitation_passkey_finish`) | none | `kernel/access/contract.yaml` |
+| `startInvitationWithProvider` | `POST /v1/access/invitations/provider/start` | none (ceremony `provider_invitation_start`) | none | `kernel/access/contract.yaml` |
 | `startInvitation` | `POST /v1/access/invitations/start` | none (ceremony `invitation_start`) | none | `kernel/access/contract.yaml` |
 | `startMemberPasskey` | `POST /v1/access/member/passkeys/start` | person | 300 s | `kernel/access/contract.yaml` |
 | `startMemberRecovery` | `POST /v1/access/member/recovery/start` | none (ceremony `member_recovery_start`) | none | `kernel/access/contract.yaml` |
@@ -128,6 +141,8 @@ A service account is a principal of an Organization that is no member: a **servi
 | `access.identity_connection.turned_on` | A provider passed the check and its connection is on | `kernel/access/identity.go` |
 | `access.invitation.accepted` | An invitation is used; names the operator signed in in the same browser, if any | `kernel/access/people.go` |
 | `access.invitation.issued` | An operator issues an invitation | `kernel/access/people.go` |
+| `access.invitation.withdrawn` | An invitation of a member is withdrawn or replaced, or its maker may not make it any more | `kernel/access/invitations.go` |
+| `access.members.swept` | The job of an Organization removes invitations that ran out and names of former members; how many | `kernel/access/members_sweep.go` |
 | `access.member.created` | A member is made | `kernel/access/people.go` |
 | `access.identity_trips.swept` | The job of an Organization removes trips to its providers that ended long ago; how many | `kernel/access/identity_sweep.go` |
 | `access.member.identity_linked` | A member links their account at a provider; never which account | `kernel/access/identity.go` |
@@ -136,7 +151,10 @@ A service account is a principal of an Organization that is no member: a **servi
 | `access.member.passkey_added` | A person registers a passkey | `kernel/access/people.go` |
 | `access.member.passkey_removed` | A person removes a passkey, or a recovery removes them | `kernel/access/people.go` |
 | `access.member.recovered` | A person recovery code is used, in every Organization of the person | `kernel/access/people.go` |
+| `access.member.renamed` | A member changes the name they go by; never the name | `kernel/access/invitations.go` |
 | `access.member.role_changed` | A member's role changes | `kernel/access/people.go` |
+| `access.member.removed` | An Owner removes a member; the role, and how many sessions, tokens, links and invitations ended | `kernel/access/removal.go` |
+| `access.member.name_forgotten` | An Owner has the name of a former member deleted; never the name | `kernel/access/removal.go` |
 | `access.member.session_ended` | A person session bound to the Organization ends | `kernel/access/people.go` |
 | `access.member.session_started` | A person session starts | `kernel/access/people.go` |
 | `access.member.signed_in` | A member signs in | `kernel/access/people.go` |
@@ -174,5 +192,7 @@ A service account is a principal of an Organization that is no member: a **servi
 | `UnattachedFor` | 24 hours | `kernel/access/feed.go` |
 | `RightsBudget` | 4 MiB | `kernel/access/rights.go` |
 | `eraseBatch` | 500 sessions | `kernel/access/participant.go` |
+| `MaxInvitations` | 100 | `kernel/access/invitations.go` |
+| `FormerNameKept` | 365 days | `kernel/access/members_sweep.go` |
 | `ProviderSessionLife` | 8 hours | `kernel/access/identity_flow.go` |
 | `MaxIdentityConnections` | 10 | `kernel/access/identity.go` |
