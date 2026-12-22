@@ -62,7 +62,7 @@ describe("the lines of what stands now", () => {
 
   it("says what it can without the steps, why a run waits, and how many lines are not shown", async () => {
     fakeServer({
-      [steps("a")]: problem(503, "unavailable", "The server cannot take requests now"),
+      [steps("a")]: problem(503, "unavailable"),
       [steps("b")]: { status: 200, body: { items: [] } },
       [steps("c")]: { status: 200, body: { items: [step("build", "queued")] } },
     });
