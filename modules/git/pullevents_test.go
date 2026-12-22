@@ -36,6 +36,13 @@ func (l *eventLog) Send(_ context.Context, _ *work.Unit, signal string, id uuid.
 	return nil
 }
 
+// put adds a signal to the ones that wait to be delivered.
+func (l *eventLog) put(raw []byte) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.events = append(l.events, raw)
+}
+
 // take lists the signals that were sent since the last time it was asked, and forgets them.
 func (l *eventLog) take() [][]byte {
 	l.mu.Lock()

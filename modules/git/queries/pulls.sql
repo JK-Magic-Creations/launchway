@@ -123,13 +123,24 @@ SELECT * FROM git.pull_revisions WHERE org_id = @org_id AND pull_request_id = @p
 SELECT * FROM git.pull_revisions WHERE org_id = @org_id AND pull_request_id = @pull_request_id AND seq = @seq;
 
 -- name: PullsToFollow :one
--- Whether a live pull request of the repository has the branch as its source or its target and has not followed a push as new as this one:
--- the one indexed question the follow of a push asks before it takes the pull lock, so a push to a branch that no live pull request names
--- takes no lock of any pull request.
+-- Whether a live pull request of the repository has the branch as its source or its target and has not followed a push as new as this one, or
+-- has followed a later one and holds another commit than this one left (PullsAheadOfPush): the one indexed question the follow of a push asks
+-- before it takes the pull lock, so a push to a branch that no live pull request names takes no lock of any pull request.
 SELECT (
-    EXISTS (SELECT 1 FROM git.pull_requests s WHERE s.org_id = @org_id AND s.repository_id = @repository_id AND s.source_branch = @branch::text AND s.state IN ('open', 'queued') AND s.source_push_order < @push_order::bigint)
-    OR EXISTS (SELECT 1 FROM git.pull_requests t WHERE t.org_id = @org_id AND t.repository_id = @repository_id AND t.target_branch = @branch::text AND t.state IN ('open', 'queued') AND t.target_push_order < @push_order::bigint)
+    EXISTS (SELECT 1 FROM git.pull_requests s WHERE s.org_id = @org_id AND s.repository_id = @repository_id AND s.source_branch = @branch::text AND s.state IN ('open', 'queued')
+        AND (s.source_push_order < @push_order::bigint OR (s.source_push_order > @push_order::bigint AND @left_at::text <> '' AND s.head <> @left_at::text)))
+    OR EXISTS (SELECT 1 FROM git.pull_requests t WHERE t.org_id = @org_id AND t.repository_id = @repository_id AND t.target_branch = @branch::text AND t.state IN ('open', 'queued')
+        AND (t.target_push_order < @push_order::bigint OR (t.target_push_order > @push_order::bigint AND @left_at::text <> '' AND t.base <> @left_at::text)))
 )::boolean AS follows;
+
+-- name: PullsAheadOfPush :many
+-- The live pull requests of the repository that have followed a later push to the branch than this one and hold another commit than the one
+-- this push left it at: the numbers of two pushes need not be in the order Git made them in, so the branch may be at this one's commit.
+SELECT * FROM git.pull_requests
+WHERE org_id = @org_id AND repository_id = @repository_id AND state IN ('open', 'queued')
+  AND ((source_branch = @branch::text AND source_push_order > @push_order::bigint AND head <> @left_at::text)
+    OR (target_branch = @branch::text AND target_push_order > @push_order::bigint AND base <> @left_at::text))
+ORDER BY id;
 
 -- name: FollowPushOnPulls :many
 -- What a push to a branch does to every live pull request of the repository that has it as source or target, in one statement and with no
@@ -138,9 +149,10 @@ SELECT (
 -- largest number it was given (a smaller or equal number changes nothing). A pull request whose tip is already the new one is moved by
 -- nothing but its number; so is one when the branch was deleted (new_id empty), which leaves the pull request as it is. The rows are locked in the
 -- order of their ids, as every other writer of several pull requests takes them, and the caller holds the repository's pull lock. It answers every
--- pull request that follows the push, with whether its tip moved, for InsertPendingPullRevisions.
+-- pull request that follows the push, with whether its tip moved, for InsertPendingPullRevisions, and with the tip it held on that side
+-- before (previous_tip): when that is not the commit the push moved the branch from, the numbers do not say where the branch is.
 WITH locked AS (
-    SELECT l.id,
+    SELECT l.id, l.head AS held_head, l.base AS held_base,
            (l.source_branch = @branch AND l.source_push_order < @push_order::bigint) AS on_source,
            (l.target_branch = @branch AND l.target_push_order < @push_order::bigint) AS on_target,
            @new_id::text <> '' AND ((l.source_branch = @branch AND l.source_push_order < @push_order::bigint AND l.head <> @new_id::text)
@@ -161,7 +173,8 @@ UPDATE git.pull_requests AS p SET
     updated_at = CASE WHEN locked.moves THEN @now ELSE p.updated_at END
 FROM locked
 WHERE p.org_id = @org_id AND p.id = locked.id
-RETURNING p.id, p.revision_count, p.head, p.base, p.source_branch, locked.moves::boolean AS moved;
+RETURNING p.id, p.revision_count, p.head, p.base, p.source_branch, p.target_branch, p.source_push_order, p.target_push_order,
+    locked.moves::boolean AS moved, (CASE WHEN locked.on_source THEN locked.held_head ELSE locked.held_base END)::text AS previous_tip;
 
 -- name: SetPullRequestTips :one
 -- The head and base of a pull request that was reopened after its branches moved (or that a read of the tips found moved), as its next

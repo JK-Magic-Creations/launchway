@@ -17,7 +17,8 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/pulls"
 )
 
-// KindPullRetip is the job that brings a pull request that was just made live (opened, or reopened) to the tips its branches are at now.
+// KindPullRetip is the job that brings a pull request to the tips its branches are at now: one that was just made live (opened, or reopened), and
+// one that followed a push whose number does not say for sure where the branch is (followPush).
 //
 // A push that moves a branch gives a revision to the live pull requests that name it. A pull request being opened or reopened reads its
 // branches with no lock, and the push that lands between that read and the commit of the pull request finds no pull request that names the
@@ -27,9 +28,11 @@ import (
 //
 // It writes only while the pull request is still live and is still at the revision, the commits and the push numbers the job was queued for:
 // a push that came after has been followed by the pull request (a revision of its own, or, when the commits it names are the ones the pull
-// request holds, only the push's number, which the job sees), and the job then has nothing to add. That is the case of a branch that goes
-// from A to B and back to A: the pull request made from a read at A is at A again after the second push, the job read B in between, and
-// writing B would leave it behind the branch. A source or target branch that is gone when it
+// request holds, only the push's number, which the job sees), and what the job read may be older than that push. That is the case of a branch
+// that goes from A to B and back to A: the pull request made from a read at A is at A again after the second push, the job read B in between,
+// and writing B would leave it behind the branch. The job then writes nothing it read, and when the pull request is not at the tips it read it
+// is queued again at what the pull request is now: a read that was asked for because the numbers were not sure is not lost to a push that
+// moved them. A source or target branch that is gone when it
 // reads is left as it is: a pull request names no branch that is gone any more than a push to one would have changed it, and the next push
 // or reopening sees what the branch is then. A read that cannot be made now (the role is not ready or busy, a transport error, the time the
 // run may spend over) is no failure of the pull request: the job is queued again after a wait that grows to a few minutes, and it costs no
@@ -123,14 +126,13 @@ func (h *Hosting) retipPullFor(ctx context.Context, org uuid.UUID, raw []byte) (
 	switch {
 	case err != nil:
 		return h.retipLater(t), nil
-	case tips.goneSource || tips.goneTarget, tips.head == t.Head && tips.base == t.Base:
+	case tips.goneSource || tips.goneTarget:
 		return nil, nil
 	}
 	return func(ctx context.Context, u *work.Unit) error { return h.writeRetip(ctx, u, repository, t, tips) }, nil
 }
 
-// retipLater is the unit that ends a retip whose read could not be made: it queues the next try, while the pull request is still live and
-// still at the revision the job was queued for (any other has been given its tips by a push, a reopening or a close, and needs no read).
+// retipLater is the unit that ends a retip whose read could not be made: it queues the next try, while the pull request is still live.
 func (h *Hosting) retipLater(t retipTask) jobs.Record {
 	return func(ctx context.Context, u *work.Unit) error {
 		id, err := uuid.Parse(t.PullRequest)
@@ -138,20 +140,33 @@ func (h *Hosting) retipLater(t retipTask) jobs.Record {
 			return err
 		}
 		row, err := gitdb.New(u.Tx()).GetPullRequestByID(ctx, gitdb.GetPullRequestByIDParams{OrgID: u.Organization(), ID: id})
-		if err != nil || !retipCurrent(row, t) {
+		if err != nil {
 			return ignoreNoRows(err)
 		}
-		if !t.FirstAt.IsZero() && u.Now().Sub(t.FirstAt) >= retipGiveUpAfter {
-			return u.Record(ctx, entry.Entry{Kind: KindPullRetipEnded, Target: pullTarget(row.ID), Facts: map[string]any{"number": int64(row.Number), "retries": int64(t.Retries)}})
-		}
-		return h.enqueueRetip(ctx, u, row, t.FirstAt, t.Retries+1)
+		return h.retipAgain(ctx, u, row, t)
 	}
+}
+
+// retipAgain queues the next try of a retip at what the pull request is now, after a wait that grows with the tries, unless it is no longer live
+// or the tries have gone on for retipGiveUpAfter, which is said in the entries.
+func (h *Hosting) retipAgain(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, t retipTask) error {
+	if !pullLive(row) {
+		return nil
+	}
+	if !t.FirstAt.IsZero() && u.Now().Sub(t.FirstAt) >= retipGiveUpAfter {
+		return u.Record(ctx, entry.Entry{Kind: KindPullRetipEnded, Target: pullTarget(row.ID), Facts: map[string]any{"number": int64(row.Number), "retries": int64(t.Retries)}})
+	}
+	return h.enqueueRetip(ctx, u, row, t.FirstAt, t.Retries+1)
+}
+
+// pullLive says whether a pull request is open or queued, which is when it follows its branches.
+func pullLive(row gitdb.GitPullRequest) bool {
+	return pulls.State(row.State) == pulls.Open || pulls.State(row.State) == pulls.Queued
 }
 
 // retipCurrent says whether a pull request is still live and still at the revision and commits a retip was queued for.
 func retipCurrent(row gitdb.GitPullRequest, t retipTask) bool {
-	live := pulls.State(row.State) == pulls.Open || pulls.State(row.State) == pulls.Queued
-	return live && row.RevisionCount == t.Revision && row.Head == t.Head && row.Base == t.Base &&
+	return pullLive(row) && row.RevisionCount == t.Revision && row.Head == t.Head && row.Base == t.Base &&
 		row.SourcePushOrder == t.SourceOrder && row.TargetPushOrder == t.TargetOrder
 }
 
@@ -168,8 +183,14 @@ func (h *Hosting) writeRetip(ctx context.Context, u *work.Unit, repository uuid.
 	}
 	q := gitdb.New(u.Tx())
 	row, err := q.LockPullRequestByID(ctx, gitdb.LockPullRequestByIDParams{OrgID: u.Organization(), ID: id})
-	if err != nil || !retipCurrent(row, t) || (tips.head == row.Head && tips.base == row.Base) {
+	if err != nil {
 		return ignoreNoRows(err)
+	}
+	if tips.head == row.Head && tips.base == row.Base {
+		return nil
+	}
+	if !retipCurrent(row, t) {
+		return h.retipAgain(ctx, u, row, t)
 	}
 	next, err := q.SetPullRequestTips(ctx, gitdb.SetPullRequestTipsParams{OrgID: u.Organization(), ID: row.ID, Version: row.Version, Head: tips.head, Base: tips.base, PushFloor: 0, Now: u.Now()})
 	if err != nil {
