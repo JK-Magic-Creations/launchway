@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { memberSession } from "../../access/memberSession.ts";
 import { fakeServer, problem, type Reply } from "../../api/testing.server.ts";
 import { App } from "../../app/App.tsx";
-import { memberMe } from "../testing.member.ts";
+import { memberMe, otherMe } from "../testing.member.ts";
 import { me } from "../testing.operator.ts";
 import { readReference } from "./reference.ts";
 import { served } from "./testing.contract.ts";
@@ -257,6 +257,25 @@ describe("the API explorer, try it", () => {
       within(dialog).getByText(`${window.location.origin}/v1/organizations/globex/members/a%2Fb/role`),
     ).toBeTruthy();
     expect(within(dialog).getByText(/Still the contract's example/).textContent).not.toMatch(/organization|member/);
+  });
+
+  it("withdraws the question when the session becomes another Organization's, rather than aim it there", async () => {
+    await act(async () => {
+      fakeServer({ ...contract, ...asPerson });
+      await memberSession.read();
+    });
+    open("/api-explorer/changeMemberRole", asPerson);
+    await screen.findByText(/Sent with your session in the Organization/);
+    fireEvent.change(screen.getByLabelText("member (required)"), { target: { value: "m1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send the request" }));
+    expect(screen.getByRole("dialog", { name: "Send changeMemberRole?" })).toBeTruthy();
+    const sent = fakeServer({ ...contract, ...asPerson, "GET /v1/access/member/me": { status: 200, body: otherMe } });
+    await act(async () => {
+      await memberSession.recheck();
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect((screen.getByLabelText("organization (required)") as HTMLInputElement).value).toBe("globex");
+    expect(sent.filter((s) => !s.route.startsWith("GET "))).toEqual([]);
   });
 
   it("does not send a removal, and names the page that does", async () => {

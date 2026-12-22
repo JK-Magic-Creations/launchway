@@ -15,7 +15,7 @@ import { TextField } from "../../kit/TextField.tsx";
 import { Time } from "../../kit/Time.tsx";
 import { passkeysAvailable } from "../../webauthn/passkeys.ts";
 import { acceptWording, invitationOfLink } from "../invitation.ts";
-import { slugError } from "../slug.ts";
+import { keepSlug, slugError } from "../slug.ts";
 import { organizationAddress, StatePill } from "./Organizations.tsx";
 
 type Created = Schemas["CreatedOrganization"];
@@ -148,6 +148,7 @@ function BecomeOwner({ invitation, slug }: { readonly invitation: string; readon
       await acceptInvitation(invitation, step, signal);
       const s = await memberSession.read(signal);
       if (s.state === "signed-in") {
+        keepSlug(s.me.organization.slug);
         navigate(`/o/${slug}/members`);
       } else if (s.state === "signed-out") {
         setNotKept(true);

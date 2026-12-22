@@ -60,3 +60,10 @@ export const accept: Readonly<Record<string, Reply>> = {
   "POST /v1/access/invitations/start": { status: 200, body: creation },
   "POST /v1/access/invitations/finish": { status: 204 },
 };
+
+/** Another person, in another Organization: what "who am I" answers after the browser's session changed under an open page. */
+export const otherMe = {
+  ...memberMe,
+  member: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab0",
+  organization: { id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab1", slug: "globex" },
+};

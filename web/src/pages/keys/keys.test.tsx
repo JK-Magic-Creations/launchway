@@ -1,10 +1,10 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { memberSession } from "../../access/memberSession.ts";
 import { fakeServer, problem, type Reply } from "../../api/testing.server.ts";
 import { App } from "../../app/App.tsx";
 import { fakeAuthenticator } from "../../webauthn/testing.passkeys.ts";
-import { asMember, memberMe, memberStepUp } from "../testing.member.ts";
+import { asMember, memberMe, memberStepUp, otherMe } from "../testing.member.ts";
 import { SshKeys } from "./SshKeys.tsx";
 
 afterEach(cleanup);
@@ -229,5 +229,35 @@ describe("deploy keys", () => {
       [`GET ${org}/git/repositories?limit=100`]: { status: 200, body: { items: [] } },
     });
     expect(await screen.findByRole("alert")).toBeTruthy();
+  });
+});
+
+describe("a page left open while the session changes to another Organization", () => {
+  it("starts over, holding nothing typed or picked for the Organization before", async () => {
+    const routes = {
+      [`GET ${org}/deploy-keys`]: { status: 200, body: { keys: [] } },
+      [`GET ${org}/git/repositories?limit=100`]: { status: 200, body: { items: [repo] } },
+      [`GET ${org}/git/repositories?limit=20`]: { status: 200, body: { items: [repo] } },
+    };
+    await open("/deploy-keys", routes);
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "acme builder" } });
+    fireEvent.change(screen.getByLabelText("Public key"), { target: { value: "ssh-ed25519 AAAA acme" } });
+    fireEvent.click(await screen.findByRole("checkbox", { name: "payments" }));
+    expect(screen.getByText("Picked: payments")).toBeTruthy();
+    fakeServer({
+      ...asMember,
+      "GET /v1/access/member/me": { status: 200, body: otherMe },
+      "GET /v1/organizations/globex/deploy-keys": { status: 200, body: { keys: [] } },
+      "GET /v1/organizations/globex/git/repositories?limit=100": { status: 200, body: { items: [] } },
+      "GET /v1/organizations/globex/git/repositories?limit=20": { status: 200, body: { items: [] } },
+    });
+    await act(async () => {
+      await memberSession.recheck();
+    });
+    expect(await screen.findByText("No repository starts with that.")).toBeTruthy();
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("Public key") as HTMLTextAreaElement).value).toBe("");
+    expect(screen.queryByText("Picked: payments")).toBeNull();
+    expect(screen.queryByText("payments")).toBeNull();
   });
 });

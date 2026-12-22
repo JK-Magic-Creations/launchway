@@ -17,6 +17,12 @@ export function useOrganizationSlug(): string | null {
   return s.state === "signed-in" ? s.me.organization.slug : null;
 }
 
+/** useMemberId follows who is signed in to an Organization, as the member's id, or null when no person is. */
+export function useMemberId(): string | null {
+  const s = memberSession.useSession();
+  return s.state === "signed-in" ? s.me.member : null;
+}
+
 /** trailAddress is the address of the audit trail of the Organization the person is signed in to. */
 export function trailAddress(slug: string | null): string {
   return slug === null ? "/" : `/o/${slug}/trail`;

@@ -93,6 +93,16 @@ describe("signing in to an Organization", () => {
     await waitFor(() => expect(window.location.pathname).toBe("/account"));
   });
 
+  it("goes back to a page named with a slash after it", async () => {
+    await signedOutPerson(`/organization/sign-in?${new URLSearchParams({ next: "/account/?from=link" }).toString()}`);
+    fakeServer(signIn);
+    render(<OrganizationSignIn />);
+    fireEvent.change(screen.getByLabelText("Organization"), { target: { value: "acme" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with a passkey" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/account"));
+    expect(window.location.search).toBe("?from=link");
+  });
+
   it.each([
     ["another Organization's page", "/o/beta/members"],
     ["an operator's page", "/operator/account"],
