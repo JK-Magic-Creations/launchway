@@ -117,7 +117,7 @@ func TestContentThatIsNotAReport(t *testing.T) {
 		random[i] = byte(rng.UintN(256))
 	}
 	random[0] = 0x8f
-	junit, _ := os.ReadFile(filepath.Join("..", "testreport", "testdata", "pytest.xml"))
+	junit, _ := os.ReadFile(filepath.Join("..", "testresults", "testdata", "pytest.xml"))
 	if len(junit) == 0 {
 		junit = []byte(`<?xml version="1.0"?><testsuites><testsuite name="x"><testcase name="a"/></testsuite></testsuites>`)
 	}
