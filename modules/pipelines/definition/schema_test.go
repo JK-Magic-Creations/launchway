@@ -199,7 +199,7 @@ func TestASettingThatIsNotRunRefusesTheFile(t *testing.T) {
 			}
 		}
 	}
-	for _, kind := range kindNames[1:] {
+	for _, kind := range kindNames()[1:] {
 		o, ok := openGrammar().stepObjectFor(kind)
 		if !ok {
 			t.Fatalf("no table of %s", kind)

@@ -2,6 +2,7 @@ package definition
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -59,5 +60,9 @@ func refusedAsNotYet(t *testing.T, src string) {
 // expectOpen is expect for a file that uses settings written ahead of what runs them.
 func expectOpen(t *testing.T, src string, wants ...want) Result {
 	t.Helper()
-	return expectBy(t, openText, src, wants...)
+	r, wrong := compare(openText, src, wants)
+	if len(wrong) != 0 {
+		t.Fatal(strings.Join(wrong, "\n"))
+	}
+	return r
 }

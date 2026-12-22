@@ -102,14 +102,16 @@ func (p *parser) parseStep(k, v *yaml.Node, def defaultsRead) *stepRead {
 }
 
 // kindsNotYet are the kinds of the original product that are recognized and refused.
-var kindsNotYet = map[string]string{
-	"input":    "steps that ask for typed answers are not supported yet",
-	"lookup":   "lookup steps are not supported yet",
-	"rollout":  "steps that promote or abort a rollout are not supported yet",
-	"ai":       "model steps are not supported yet",
-	"release":  "release steps are not supported yet",
-	"promote":  "promote steps are not supported yet",
-	"analysis": "analysis steps are not supported yet",
+func kindsNotYet() map[string]string {
+	return map[string]string{
+		"input":    "steps that ask for typed answers are not supported yet",
+		"lookup":   "lookup steps are not supported yet",
+		"rollout":  "steps that promote or abort a rollout are not supported yet",
+		"ai":       "model steps are not supported yet",
+		"release":  "release steps are not supported yet",
+		"promote":  "promote steps are not supported yet",
+		"analysis": "analysis steps are not supported yet",
+	}
 }
 
 // stepKind finds the kind of a step and the table of its keys. kind is empty for a step that runs commands.
@@ -124,19 +126,19 @@ func (p *parser) stepKind(v *yaml.Node, at string) (obj object, kind string, ok 
 		}
 		kn := v.Content[i+1]
 		if kn.Kind != yaml.ScalarNode || isNull(kn) {
-			p.fail(atKeyIfEmpty(kn, v.Content[i]), join(at, "kind"), CodeType, "kind is the name of a kind of step", "the kinds are "+strings.Join(kindNames, ", "))
+			p.fail(atKeyIfEmpty(kn, v.Content[i]), join(at, "kind"), CodeType, "kind is the name of a kind of step", "the kinds are "+strings.Join(kindNames(), ", "))
 			return g.step, "", false
 		}
 		if kn.Value == "step" {
 			return g.step, "", true
 		}
-		if sentence, later := kindsNotYet[kn.Value]; later {
-			p.fail(v.Content[i], join(at, "kind"), CodeNotYet, sentence, "the kinds are "+strings.Join(kindNames, ", "))
+		if sentence, later := kindsNotYet()[kn.Value]; later {
+			p.fail(v.Content[i], join(at, "kind"), CodeNotYet, sentence, "the kinds are "+strings.Join(kindNames(), ", "))
 			return g.step, "", false
 		}
 		o, known := g.stepObjectFor(kn.Value)
 		if !known {
-			p.fail(kn, join(at, "kind"), CodeValue, fmt.Sprintf("%q is not a kind of step", kn.Value), "the kinds are "+strings.Join(kindNames, ", "))
+			p.fail(kn, join(at, "kind"), CodeValue, fmt.Sprintf("%q is not a kind of step", kn.Value), "the kinds are "+strings.Join(kindNames(), ", "))
 			return g.step, "", false
 		}
 		if o.later != "" {

@@ -73,7 +73,9 @@ func rBaseline(p *parser, n *yaml.Node, at string) (any, bool) {
 	return nil, false
 }
 
-var deploymentFacts = []string{"canary_hash", "stable_hash", "namespace", "rollout", "application", "version", "previous_version", "environment", "service"}
+func deploymentFacts() []string {
+	return []string{"canary_hash", "stable_hash", "namespace", "rollout", "application", "version", "previous_version", "environment", "service"}
+}
 
 func rParam(p *parser, n *yaml.Node, at string) (any, bool) {
 	if n.Kind != yaml.MappingNode {
@@ -84,8 +86,8 @@ func rParam(p *parser, n *yaml.Node, at string) (any, bool) {
 	}
 	if len(n.Content) == 2 && n.Content[0].Value == "deployment" {
 		text, ok := p.text(n.Content[1], at+".deployment")
-		if ok && !slices.Contains(deploymentFacts, text) {
-			p.fail(n.Content[1], at+".deployment", CodeValue, fmt.Sprintf("%q is not a fact of a deployment", text), "the facts are "+strings.Join(deploymentFacts, ", "))
+		if ok && !slices.Contains(deploymentFacts(), text) {
+			p.fail(n.Content[1], at+".deployment", CodeValue, fmt.Sprintf("%q is not a fact of a deployment", text), "the facts are "+strings.Join(deploymentFacts(), ", "))
 			return nil, false
 		}
 		if !ok {
@@ -227,12 +229,15 @@ func checkChange(p *parser, n *yaml.Node, at string, v map[string]any) bool {
 	return true
 }
 
-var knownGroups = map[string]string{"Rollout": "argoproj.io", "AnalysisTemplate": "argoproj.io", "Deployment": "apps", "StatefulSet": "apps", "DaemonSet": "apps",
-	"ReplicaSet": "apps", "Job": "batch", "CronJob": "batch", "Ingress": "networking.k8s.io", "Service": "", "ConfigMap": "", "ServiceAccount": "", "PersistentVolumeClaim": ""}
+// knownGroups are the API groups of the kinds a sync names without one.
+func knownGroups() map[string]string {
+	return map[string]string{"Rollout": "argoproj.io", "AnalysisTemplate": "argoproj.io", "Deployment": "apps", "StatefulSet": "apps", "DaemonSet": "apps",
+		"ReplicaSet": "apps", "Job": "batch", "CronJob": "batch", "Ingress": "networking.k8s.io", "Service": "", "ConfigMap": "", "ServiceAccount": "", "PersistentVolumeClaim": ""}
+}
 
 func checkSyncResource(p *parser, n *yaml.Node, at string, v map[string]any) bool {
 	kind := textValue(v["kind"])
-	if _, known := knownGroups[kind]; !known && v["group"] == nil {
+	if _, known := knownGroups()[kind]; !known && v["group"] == nil {
 		p.fail(n, join(at, "group"), CodeRequired, fmt.Sprintf("the kind %s needs its API group", kind), "write group: <the API group>")
 		return false
 	}
@@ -353,7 +358,7 @@ func checkVerify(p *parser, n *yaml.Node, at string, v map[string]any) bool {
 // stepShape is the schema of a step: one of the kinds. The kind key tells them apart.
 func stepShape(l Limits) map[string]any {
 	alts := []any{ref("step")(l)}
-	for _, kind := range kindNames[1:] {
+	for _, kind := range kindNames()[1:] {
 		alts = append(alts, ref("step_"+kind)(l))
 	}
 	return map[string]any{"oneOf": alts}
@@ -457,7 +462,7 @@ func (p *parser) checkDeliveriesAreOrdered(steps []*stepRead, byName map[string]
 // stepKindIDs are the schema names of the steps that are not scripts.
 func stepKindIDs() []string {
 	var out []string
-	for _, kind := range kindNames[1:] {
+	for _, kind := range kindNames()[1:] {
 		out = append(out, "step_"+kind)
 	}
 	return out

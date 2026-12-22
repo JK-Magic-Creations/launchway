@@ -174,7 +174,10 @@ func (p *parser) cpu(n *yaml.Node, at string) (int, bool) {
 	return int(millis), true
 }
 
-var memoryUnits = map[string]float64{"": 1, "k": 1e3, "M": 1e6, "G": 1e9, "T": 1e12, "Ki": 1 << 10, "Mi": 1 << 20, "Gi": 1 << 30, "Ti": 1 << 40}
+// memoryUnits are the bytes in one of each unit of a memory quantity.
+func memoryUnits() map[string]float64 {
+	return map[string]float64{"": 1, "k": 1e3, "M": 1e6, "G": 1e9, "T": 1e12, "Ki": 1 << 10, "Mi": 1 << 20, "Gi": 1 << 30, "Ti": 1 << 40}
+}
 
 // memory reads a memory quantity and returns bytes.
 func (p *parser) memory(n *yaml.Node, at string) (int64, bool) {
@@ -188,7 +191,7 @@ func (p *parser) memory(n *yaml.Node, at string) (int64, bool) {
 		return 0, false
 	}
 	num, err := strconv.ParseFloat(strings.TrimRight(text, "KMGTik"), 64)
-	bytes := num * memoryUnits[m[2]]
+	bytes := num * memoryUnits()[m[2]]
 	if err != nil || bytes < 1<<20 || bytes > float64(maxMemoryBytes) {
 		p.fail(n, at, CodeValue, fmt.Sprintf("%s is from 1Mi to 16Ti, not %s", at, text), "")
 		return 0, false

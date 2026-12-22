@@ -20,9 +20,12 @@ const (
 	KindRollback = "rollback"
 )
 
-var (
-	kindNames = []string{"step", KindApproval, KindImage, KindDeploy, KindVerify, KindRollback}
+// kindNames are the kinds of step, the one that runs commands first.
+func kindNames() []string {
+	return []string{"step", KindApproval, KindImage, KindDeploy, KindVerify, KindRollback}
+}
 
+var (
 	envNameBody    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 	kubeNameRe     = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`)
 	repoNameRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)

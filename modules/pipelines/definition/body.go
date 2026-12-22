@@ -304,13 +304,17 @@ func mapShape(keyPattern string, most int, val func(Limits) map[string]any) func
 	}
 }
 
+// flightFacts are what a value can take from the Flight.
+func flightFacts() []string {
+	return []string{"sha", "short_sha", "branch", "tag", "number", "commit_time"}
+}
+
 // Value forms: a value is written in place, or taken from an output of a step this step needs, a fact about the
 // Flight, or an input of the run. A value is kept as {"text": ...}, {"output": "step.key"}, {"run": "short_sha"}
 // or {"input": "name"}.
 var (
 	outputRefRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}\.[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 	inputNameRe = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
-	flightFacts = []string{"sha", "short_sha", "branch", "tag", "number", "commit_time"}
 )
 
 // rValue reads a value form. forms are the object forms allowed: output, run, input.
@@ -372,8 +376,8 @@ func (p *parser) takenFrom(form string, v *yaml.Node, at string) (string, bool) 
 		return "", false
 	case form == "output" && !outputRefRe.MatchString(text):
 		p.fail(v, at, CodeValue, fmt.Sprintf("%q is not an output: write step.key", text), "")
-	case form == "run" && !slices.Contains(flightFacts, text):
-		p.fail(v, at, CodeValue, fmt.Sprintf("%q is not a fact about the Flight", text), "the facts are "+strings.Join(flightFacts, ", "))
+	case form == "run" && !slices.Contains(flightFacts(), text):
+		p.fail(v, at, CodeValue, fmt.Sprintf("%q is not a fact about the Flight", text), "the facts are "+strings.Join(flightFacts(), ", "))
 	case form == "input" && !inputNameRe.MatchString(text):
 		p.fail(v, at, CodeValue, fmt.Sprintf("%q is not an input name", text), "")
 	default:
