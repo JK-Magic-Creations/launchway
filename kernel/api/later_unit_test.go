@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"net/http"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -69,8 +70,15 @@ func TestTheSecondUnitRunsAfterTheFirstCommittedAndInItsName(t *testing.T) {
 		}, func(ctx context.Context, second *api.OrgCall) (any, error) {
 			steps = append(steps, "record")
 			u := second.Unit
-			if u == first || u.Organization() != org || u.Actor() != actor || u.Call() != request || u.Module() != "files" || u.ReadOnly() {
-				t.Errorf("the second unit is of %s %+v %+v", u.Organization(), u.Actor(), u.Call())
+			type name struct {
+				org    uuid.UUID
+				actor  entry.Actor
+				call   entry.Call
+				module string
+			}
+			got, want := name{u.Organization(), u.Actor(), u.Call(), u.Module()}, name{org, actor, request, "files"}
+			if u == first || got != want || u.ReadOnly() {
+				t.Errorf("the second unit is of %+v, want %+v", got, want)
 			}
 			if until, ok := ctx.Deadline(); !ok || time.Until(until) > api.LaterUnitTime {
 				t.Errorf("the second unit ends at %v", until)
@@ -114,19 +122,22 @@ func TestTheSecondUnitIsWrittenWhenTheCallerHasGone(t *testing.T) {
 	if resp, derr := w.ts.Client().Do(req); derr == nil {
 		t.Errorf("a caller that left was answered: %d %v", resp.StatusCode, resp.Body.Close())
 	}
+	limit, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
 	select {
 	case err = <-done:
 		if err != nil {
 			t.Errorf("the second unit began ended: %v", err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-limit.Done():
 		t.Fatal("the second unit did not run once the caller had gone")
 	}
 	// The request is over for the server once its caller left, so the test waits for the unit.
-	for end := time.Now().Add(10 * time.Second); len(w.rowsOf(fileKept)) == 0; time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(end) {
+	for len(w.rowsOf(fileKept)) == 0 {
+		if limit.Err() != nil {
 			t.Fatal("what away did was not recorded")
 		}
+		runtime.Gosched()
 	}
 }
 
