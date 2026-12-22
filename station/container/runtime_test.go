@@ -440,6 +440,15 @@ func (o *cutOff) Release(context.Context, uuid.UUID, int64) error {
 	return nil
 }
 
+// begunSteps are steps whose work the server has begun, as those of a Flight are: such a one is never handed back.
+type begunSteps struct{ *agent.StepHandler }
+
+func (h begunSteps) Handle(ctx context.Context, w agent.Work) (agent.Result, error) {
+	res, err := h.StepHandler.Handle(ctx, w)
+	res.Started = true
+	return res, err
+}
+
 // TestRealStepIsEndedWithItsLease: a step that ignores TERM is gone before the lease of a Station that is cut off ends, and at once when the
 // server says that the lease is lost or that it no longer knows the Station. Nothing is reported for it.
 func TestRealStepIsEndedWithItsLease(t *testing.T) {
@@ -468,7 +477,7 @@ func TestRealStepIsEndedWithItsLease(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			a.Register("test.step", agent.NewStepHandler(e, plan, workspaces, filepath.Join(dir, "logs")))
+			a.Register("test.step", begunSteps{agent.NewStepHandler(e, plan, workspaces, filepath.Join(dir, "logs"))})
 			done := make(chan error, 1)
 			began := time.Now()
 			go func() { done <- a.Run(t.Context()) }()
