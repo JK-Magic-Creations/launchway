@@ -114,6 +114,8 @@ type RegistryRepository struct {
 	CreatedBy uuid.UUID
 	// class=operational
 	CreatedAt time.Time
+	// class=operational; note=when it was deleted, from which time nothing shows it
+	DeletedAt *time.Time
 }
 
 // class=operational; about=the tags of each repository

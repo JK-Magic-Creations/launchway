@@ -31,6 +31,22 @@ func (q *Queries) CountParents(ctx context.Context, arg CountParentsParams) (int
 	return count, err
 }
 
+const countRepositoryManifests = `-- name: CountRepositoryManifests :one
+SELECT count(*) FROM registry.manifests WHERE org_id = $1 AND repository_id = $2
+`
+
+type CountRepositoryManifestsParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+}
+
+func (q *Queries) CountRepositoryManifests(ctx context.Context, arg CountRepositoryManifestsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countRepositoryManifests, arg.OrgID, arg.RepositoryID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteManifest = `-- name: DeleteManifest :execrows
 DELETE FROM registry.manifests WHERE org_id = $1 AND repository_id = $2 AND id = $3
 `
@@ -184,4 +200,103 @@ func (q *Queries) InsertNeed(ctx context.Context, arg InsertNeedParams) error {
 		arg.ChildID,
 	)
 	return err
+}
+
+const listRepositoryManifests = `-- name: ListRepositoryManifests :many
+SELECT id, digest_sealed, media_type, size, total_size, pushed_by_kind, pushed_by, pushed_at FROM registry.manifests
+WHERE org_id = $1 AND repository_id = $2 AND id > $3
+ORDER BY id LIMIT $4::int
+`
+
+type ListRepositoryManifestsParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	After        uuid.UUID
+	PageSize     int32
+}
+
+type ListRepositoryManifestsRow struct {
+	ID           uuid.UUID
+	DigestSealed module.Sealed
+	MediaType    string
+	Size         int64
+	TotalSize    int64
+	PushedByKind string
+	PushedBy     uuid.UUID
+	PushedAt     time.Time
+}
+
+// A page of the manifests of the repository in the order of their ids, after the one given.
+func (q *Queries) ListRepositoryManifests(ctx context.Context, arg ListRepositoryManifestsParams) ([]ListRepositoryManifestsRow, error) {
+	rows, err := q.db.Query(ctx, listRepositoryManifests,
+		arg.OrgID,
+		arg.RepositoryID,
+		arg.After,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRepositoryManifestsRow{}
+	for rows.Next() {
+		var i ListRepositoryManifestsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DigestSealed,
+			&i.MediaType,
+			&i.Size,
+			&i.TotalSize,
+			&i.PushedByKind,
+			&i.PushedBy,
+			&i.PushedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const purgeRepositoryManifests = `-- name: PurgeRepositoryManifests :execrows
+DELETE FROM registry.manifests d WHERE d.org_id = $1 AND d.id IN
+    (SELECT x.id FROM registry.manifests x WHERE x.org_id = $1 AND x.repository_id = $2 LIMIT $3::int)
+`
+
+type PurgeRepositoryManifestsParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	Batch        int32
+}
+
+func (q *Queries) PurgeRepositoryManifests(ctx context.Context, arg PurgeRepositoryManifestsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeRepositoryManifests, arg.OrgID, arg.RepositoryID, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const purgeRepositoryNeeds = `-- name: PurgeRepositoryNeeds :execrows
+DELETE FROM registry.manifest_needs d WHERE d.org_id = $1 AND d.id IN
+    (SELECT n.id FROM registry.manifest_needs n JOIN registry.manifests m ON m.org_id = n.org_id AND m.id = n.manifest_id
+     WHERE n.org_id = $1 AND m.repository_id = $2 LIMIT $3::int)
+`
+
+type PurgeRepositoryNeedsParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	Batch        int32
+}
+
+// What the manifests of a deleted repository name: removed before the manifests and links it holds.
+func (q *Queries) PurgeRepositoryNeeds(ctx context.Context, arg PurgeRepositoryNeedsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeRepositoryNeeds, arg.OrgID, arg.RepositoryID, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

@@ -2811,6 +2811,79 @@ export interface Schemas {
   readonly RegistrationRequest: {
     readonly credential: Schemas["RegistrationCredential"];
   };
+  /** The confirmation of the deletion of a repository. */
+  readonly RegistryDeleteRepository: {
+    /** The name of the repository, exactly as it is shown. */
+    readonly confirm: string;
+  };
+  /** A manifest of a repository. */
+  readonly RegistryManifest: {
+    /** The digest of the manifest. */
+    readonly digest: string;
+    /** The media type of the manifest. */
+    readonly media_type: string;
+    /** When it was pushed. */
+    readonly pushed_at: string;
+    readonly pushed_by: Schemas["RegistryPrincipal"];
+    /** The size of the manifest itself, in bytes. */
+    readonly size: number;
+    /** The size of what it names, added up, in bytes. */
+    readonly total_size: number;
+  };
+  /** A page of manifests. */
+  readonly RegistryManifestPage: {
+    /** The items of the page. */
+    readonly items: readonly Schemas["RegistryManifest"][];
+    /** The cursor of the next page, absent at the end. */
+    readonly next_cursor?: string;
+  };
+  /** Who did something. */
+  readonly RegistryPrincipal: {
+    /** The id of the actor. */
+    readonly id: string;
+    /** What kind of actor it is. */
+    readonly kind: "person" | "service" | "agent" | "operator";
+  };
+  /** An image repository. */
+  readonly RegistryRepository: {
+    /** The name, the path after the Organization in its address. */
+    readonly name: string;
+    /** When the first push made it. */
+    readonly created_at: string;
+    readonly created_by: Schemas["RegistryPrincipal"];
+    /** The id of the repository. */
+    readonly id: string;
+  };
+  /** A page of image repositories. */
+  readonly RegistryRepositoryPage: {
+    /** The items of the page. */
+    readonly items: readonly Schemas["RegistryRepository"][];
+    /** The cursor of the next page, absent at the end. */
+    readonly next_cursor?: string;
+  };
+  /** A tag and the manifest it names. */
+  readonly RegistryTag: {
+    /** The tag. */
+    readonly name: string;
+    /** The digest of the manifest. */
+    readonly digest: string;
+    /** The media type of the manifest. */
+    readonly media_type: string;
+    /** When the tag was set on this manifest. */
+    readonly pushed_at: string;
+    readonly pushed_by: Schemas["RegistryPrincipal"];
+    /** The size of the manifest itself, in bytes. */
+    readonly size: number;
+    /** The size of what the manifest names, added up, in bytes. */
+    readonly total_size: number;
+  };
+  /** A page of tags. */
+  readonly RegistryTagPage: {
+    /** The items of the page. */
+    readonly items: readonly Schemas["RegistryTag"][];
+    /** The cursor of the next page, absent at the end. */
+    readonly next_cursor?: string;
+  };
   /** The options of a passkey assertion, in the JSON form of WebAuthn, for navigator.credentials.get. */
   readonly RequestOptions: {
     /** The passkeys that may answer; empty lets the browser offer any of this installation's. */
@@ -7597,6 +7670,113 @@ export interface Operations {
     readonly body: Schemas["ProjectChange"];
     readonly result: Schemas["Project"];
   };
+  /** List the image repositories */
+  readonly registryListRepositories: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "name";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["RegistryRepositoryPage"];
+  };
+  /** Read an image repository */
+  readonly registryGetRepository: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the image repository. */
+      readonly repository_id: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["RegistryRepository"];
+  };
+  /** Delete an image repository */
+  readonly registryDeleteRepository: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the image repository. */
+      readonly repository_id: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["RegistryDeleteRepository"];
+    readonly result: undefined;
+  };
+  /** List the manifests of an image repository */
+  readonly registryListManifests: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the image repository. */
+      readonly repository_id: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["RegistryManifestPage"];
+  };
+  /** Delete a manifest */
+  readonly registryDeleteManifest: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the image repository. */
+      readonly repository_id: string;
+      /** The digest of the manifest. */
+      readonly digest: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** List the tags of an image repository */
+  readonly registryListTags: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the image repository. */
+      readonly repository_id: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "name";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["RegistryTagPage"];
+  };
   /** Void a join code */
   readonly voidRoleJoinCode: {
     readonly path: {
@@ -11332,6 +11512,72 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  registryListRepositories: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/registry/repositories",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  registryGetRepository: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/registry/repositories/{repository_id}",
+    pathParams: ["organization", "repository_id"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  registryDeleteRepository: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/registry/repositories/{repository_id}/delete",
+    pathParams: ["organization", "repository_id"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "none",
+    status: 204,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  registryListManifests: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/registry/repositories/{repository_id}/manifests",
+    pathParams: ["organization", "repository_id"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  registryDeleteManifest: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/registry/repositories/{repository_id}/manifests/{digest}",
+    pathParams: ["organization", "repository_id", "digest"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  registryListTags: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/registry/repositories/{repository_id}/tags",
+    pathParams: ["organization", "repository_id"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
     timeoutMs: 15000,
   },
   voidRoleJoinCode: {

@@ -13,22 +13,24 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/registry/registrydb.
 func Calls() call.Table[registrydb.Queries] {
 	return call.Table[registrydb.Queries]{
-		Names: []string{"AnyLeft", "CompleteContent", "CountParents", "CountRepositories", "CountTags", "DeleteContent", "DeleteManifest", "DeleteTag", "EraseContents", "EraseLinks", "EraseManifests", "EraseNeeds", "EraseRepositories", "EraseTags", "GetLink", "GetManifest", "GetManifestByID", "GetRepository", "GetTag", "GetUpload", "InsertContent", "InsertManifest", "InsertNeed", "InsertRepository", "InsertTag", "ListManifestTags", "ListTags", "ListUnreferencedContents", "LockRepository", "MarkLinks", "MoveTag", "PurgeLinks", "PutLink", "SetContentObject", "ShareLink", "TakeLink", "TouchContent", "TouchUpload"},
-		Calls: slices.Concat(calls1()),
+		Names: []string{"AnyLeft", "CompleteContent", "CountParents", "CountRepositories", "CountRepositoryManifests", "CountTags", "DeleteContent", "DeleteManifest", "DeleteTag", "DescribeRepository", "EraseContents", "EraseLinks", "EraseManifests", "EraseNeeds", "EraseRepositories", "EraseTags", "GetLink", "GetManifest", "GetManifestByID", "GetRepository", "GetTag", "GetUpload", "InsertContent", "InsertManifest", "InsertNeed", "InsertRepository", "InsertTag", "ListDeletedRepositories", "ListManifestTags", "ListRepositories", "ListRepositoryManifests", "ListRepositoryTags", "ListTags", "ListUnreferencedContents", "LockRepository", "MarkLinks", "MarkRepositoryDeleted", "MoveTag", "PurgeLinks", "PurgeRepository", "PurgeRepositoryLinks", "PurgeRepositoryManifests", "PurgeRepositoryNeeds", "PurgeRepositoryTags", "PutLink", "SetContentObject", "ShareLink", "TakeLink", "TouchContent", "TouchUpload"},
+		Calls: slices.Concat(calls1(), calls2()),
 	}
 }
 
-// calls1 lists queries 1 to 38 of the package, in the order of their names.
+// calls1 lists queries 1 to 40 of the package, in the order of their names.
 func calls1() []call.Call[registrydb.Queries] {
 	return []call.Call[registrydb.Queries]{
 		{Name: "AnyLeft", Run: runAnyLeft},
 		{Name: "CompleteContent", Run: runCompleteContent},
 		{Name: "CountParents", Run: runCountParents},
 		{Name: "CountRepositories", Run: runCountRepositories},
+		{Name: "CountRepositoryManifests", Run: runCountRepositoryManifests},
 		{Name: "CountTags", Run: runCountTags},
 		{Name: "DeleteContent", Run: runDeleteContent},
 		{Name: "DeleteManifest", Run: runDeleteManifest},
 		{Name: "DeleteTag", Run: runDeleteTag},
+		{Name: "DescribeRepository", Run: runDescribeRepository},
 		{Name: "EraseContents", Run: runEraseContents},
 		{Name: "EraseLinks", Run: runEraseLinks},
 		{Name: "EraseManifests", Run: runEraseManifests},
@@ -46,13 +48,29 @@ func calls1() []call.Call[registrydb.Queries] {
 		{Name: "InsertNeed", Run: runInsertNeed},
 		{Name: "InsertRepository", Run: runInsertRepository},
 		{Name: "InsertTag", Run: runInsertTag},
+		{Name: "ListDeletedRepositories", Run: runListDeletedRepositories},
 		{Name: "ListManifestTags", Run: runListManifestTags},
+		{Name: "ListRepositories", Run: runListRepositories},
+		{Name: "ListRepositoryManifests", Run: runListRepositoryManifests},
+		{Name: "ListRepositoryTags", Run: runListRepositoryTags},
 		{Name: "ListTags", Run: runListTags},
 		{Name: "ListUnreferencedContents", Run: runListUnreferencedContents},
 		{Name: "LockRepository", Run: runLockRepository},
 		{Name: "MarkLinks", Run: runMarkLinks},
+		{Name: "MarkRepositoryDeleted", Run: runMarkRepositoryDeleted},
 		{Name: "MoveTag", Run: runMoveTag},
 		{Name: "PurgeLinks", Run: runPurgeLinks},
+		{Name: "PurgeRepository", Run: runPurgeRepository},
+	}
+}
+
+// calls2 lists queries 41 to 50 of the package, in the order of their names.
+func calls2() []call.Call[registrydb.Queries] {
+	return []call.Call[registrydb.Queries]{
+		{Name: "PurgeRepositoryLinks", Run: runPurgeRepositoryLinks},
+		{Name: "PurgeRepositoryManifests", Run: runPurgeRepositoryManifests},
+		{Name: "PurgeRepositoryNeeds", Run: runPurgeRepositoryNeeds},
+		{Name: "PurgeRepositoryTags", Run: runPurgeRepositoryTags},
 		{Name: "PutLink", Run: runPutLink},
 		{Name: "SetContentObject", Run: runSetContentObject},
 		{Name: "ShareLink", Run: runShareLink, Unsupported: []string{"registrydb.ShareLinkParams"}},
@@ -105,6 +123,17 @@ func runCountRepositories(ctx context.Context, qr *registrydb.Queries, v call.Va
 	return out
 }
 
+func runCountRepositoryManifests(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeregistrydbCountRepositoryManifestsParams(v)
+	call.Tune(tune, "CountRepositoryManifests", &a1)
+	collectregistrydbCountRepositoryManifestsParams(&out.Given, a1)
+	r0, err := qr.CountRepositoryManifests(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runCountTags(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeregistrydbCountTagsParams(v)
@@ -146,6 +175,17 @@ func runDeleteTag(ctx context.Context, qr *registrydb.Queries, v call.Values, tu
 	r0, err := qr.DeleteTag(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runDescribeRepository(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeregistrydbDescribeRepositoryParams(v)
+	call.Tune(tune, "DescribeRepository", &a1)
+	collectregistrydbDescribeRepositoryParams(&out.Given, a1)
+	r0, err := qr.DescribeRepository(ctx, a1)
+	out.Err = err
+	collectregistrydbDescribeRepositoryRow(&out.Returned, r0)
 	return out
 }
 
@@ -328,6 +368,17 @@ func runInsertTag(ctx context.Context, qr *registrydb.Queries, v call.Values, tu
 	return out
 }
 
+func runListDeletedRepositories(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeregistrydbListDeletedRepositoriesParams(v)
+	call.Tune(tune, "ListDeletedRepositories", &a1)
+	collectregistrydbListDeletedRepositoriesParams(&out.Given, a1)
+	r0, err := qr.ListDeletedRepositories(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectregistrydbListDeletedRepositoriesRow)
+	return out
+}
+
 func runListManifestTags(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeregistrydbListManifestTagsParams(v)
@@ -336,6 +387,39 @@ func runListManifestTags(ctx context.Context, qr *registrydb.Queries, v call.Val
 	r0, err := qr.ListManifestTags(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectregistrydbListManifestTagsRow)
+	return out
+}
+
+func runListRepositories(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeregistrydbListRepositoriesParams(v)
+	call.Tune(tune, "ListRepositories", &a1)
+	collectregistrydbListRepositoriesParams(&out.Given, a1)
+	r0, err := qr.ListRepositories(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectregistrydbListRepositoriesRow)
+	return out
+}
+
+func runListRepositoryManifests(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeregistrydbListRepositoryManifestsParams(v)
+	call.Tune(tune, "ListRepositoryManifests", &a1)
+	collectregistrydbListRepositoryManifestsParams(&out.Given, a1)
+	r0, err := qr.ListRepositoryManifests(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectregistrydbListRepositoryManifestsRow)
+	return out
+}
+
+func runListRepositoryTags(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeregistrydbListRepositoryTagsParams(v)
+	call.Tune(tune, "ListRepositoryTags", &a1)
+	collectregistrydbListRepositoryTagsParams(&out.Given, a1)
+	r0, err := qr.ListRepositoryTags(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectregistrydbListRepositoryTagsRow)
 	return out
 }
 
@@ -383,6 +467,17 @@ func runMarkLinks(ctx context.Context, qr *registrydb.Queries, v call.Values, tu
 	return out
 }
 
+func runMarkRepositoryDeleted(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeregistrydbMarkRepositoryDeletedParams(v)
+	call.Tune(tune, "MarkRepositoryDeleted", &a1)
+	collectregistrydbMarkRepositoryDeletedParams(&out.Given, a1)
+	r0, err := qr.MarkRepositoryDeleted(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runMoveTag(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeregistrydbMoveTagParams(v)
@@ -400,6 +495,61 @@ func runPurgeLinks(ctx context.Context, qr *registrydb.Queries, v call.Values, t
 	call.Tune(tune, "PurgeLinks", &a1)
 	collectregistrydbPurgeLinksParams(&out.Given, a1)
 	r0, err := qr.PurgeLinks(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runPurgeRepository(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeregistrydbPurgeRepositoryParams(v)
+	call.Tune(tune, "PurgeRepository", &a1)
+	collectregistrydbPurgeRepositoryParams(&out.Given, a1)
+	r0, err := qr.PurgeRepository(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runPurgeRepositoryLinks(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeregistrydbPurgeRepositoryLinksParams(v)
+	call.Tune(tune, "PurgeRepositoryLinks", &a1)
+	collectregistrydbPurgeRepositoryLinksParams(&out.Given, a1)
+	r0, err := qr.PurgeRepositoryLinks(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runPurgeRepositoryManifests(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeregistrydbPurgeRepositoryManifestsParams(v)
+	call.Tune(tune, "PurgeRepositoryManifests", &a1)
+	collectregistrydbPurgeRepositoryManifestsParams(&out.Given, a1)
+	r0, err := qr.PurgeRepositoryManifests(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runPurgeRepositoryNeeds(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeregistrydbPurgeRepositoryNeedsParams(v)
+	call.Tune(tune, "PurgeRepositoryNeeds", &a1)
+	collectregistrydbPurgeRepositoryNeedsParams(&out.Given, a1)
+	r0, err := qr.PurgeRepositoryNeeds(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runPurgeRepositoryTags(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeregistrydbPurgeRepositoryTagsParams(v)
+	call.Tune(tune, "PurgeRepositoryTags", &a1)
+	collectregistrydbPurgeRepositoryTagsParams(&out.Given, a1)
+	r0, err := qr.PurgeRepositoryTags(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out
@@ -496,6 +646,18 @@ func collectregistrydbCountParentsParams(dst *[]string, v registrydb.CountParent
 	call.ID(dst, v.ChildID)
 }
 
+func makeregistrydbCountRepositoryManifestsParams(v call.Values) registrydb.CountRepositoryManifestsParams {
+	var out registrydb.CountRepositoryManifestsParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
+	return out
+}
+
+func collectregistrydbCountRepositoryManifestsParams(dst *[]string, v registrydb.CountRepositoryManifestsParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
+}
+
 func makeregistrydbCountTagsParams(v call.Values) registrydb.CountTagsParams {
 	var out registrydb.CountTagsParams
 	out.OrgID = v.OrgID()
@@ -544,6 +706,25 @@ func makeregistrydbDeleteTagParams(v call.Values) registrydb.DeleteTagParams {
 func collectregistrydbDeleteTagParams(dst *[]string, v registrydb.DeleteTagParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func makeregistrydbDescribeRepositoryParams(v call.Values) registrydb.DescribeRepositoryParams {
+	var out registrydb.DescribeRepositoryParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectregistrydbDescribeRepositoryParams(dst *[]string, v registrydb.DescribeRepositoryParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func collectregistrydbDescribeRepositoryRow(dst *[]string, v registrydb.DescribeRepositoryRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Name)
+	call.Text(dst, v.CreatedByKind)
+	call.ID(dst, v.CreatedBy)
 }
 
 func makeregistrydbEraseContentsParams(v call.Values) registrydb.EraseContentsParams {
@@ -812,6 +993,22 @@ func collectregistrydbInsertTagParams(dst *[]string, v registrydb.InsertTagParam
 	call.ID(dst, v.MovedBy)
 }
 
+func makeregistrydbListDeletedRepositoriesParams(v call.Values) registrydb.ListDeletedRepositoriesParams {
+	var out registrydb.ListDeletedRepositoriesParams
+	out.OrgID = v.OrgID()
+	out.Batch = int32(100)
+	return out
+}
+
+func collectregistrydbListDeletedRepositoriesParams(dst *[]string, v registrydb.ListDeletedRepositoriesParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func collectregistrydbListDeletedRepositoriesRow(dst *[]string, v registrydb.ListDeletedRepositoriesRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Name)
+}
+
 func makeregistrydbListManifestTagsParams(v call.Values) registrydb.ListManifestTagsParams {
 	var out registrydb.ListManifestTagsParams
 	out.OrgID = v.OrgID()
@@ -828,6 +1025,71 @@ func collectregistrydbListManifestTagsParams(dst *[]string, v registrydb.ListMan
 func collectregistrydbListManifestTagsRow(dst *[]string, v registrydb.ListManifestTagsRow) {
 	call.ID(dst, v.ID)
 	call.Text(dst, v.Name)
+}
+
+func makeregistrydbListRepositoriesParams(v call.Values) registrydb.ListRepositoriesParams {
+	var out registrydb.ListRepositoriesParams
+	out.OrgID = v.OrgID()
+	out.After = v.Text()
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectregistrydbListRepositoriesParams(dst *[]string, v registrydb.ListRepositoriesParams) {
+	call.ID(dst, v.OrgID)
+	call.Text(dst, v.After)
+}
+
+func collectregistrydbListRepositoriesRow(dst *[]string, v registrydb.ListRepositoriesRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Name)
+	call.Text(dst, v.CreatedByKind)
+	call.ID(dst, v.CreatedBy)
+}
+
+func makeregistrydbListRepositoryManifestsParams(v call.Values) registrydb.ListRepositoryManifestsParams {
+	var out registrydb.ListRepositoryManifestsParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
+	out.After = v.ID()
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectregistrydbListRepositoryManifestsParams(dst *[]string, v registrydb.ListRepositoryManifestsParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
+	call.ID(dst, v.After)
+}
+
+func collectregistrydbListRepositoryManifestsRow(dst *[]string, v registrydb.ListRepositoryManifestsRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.MediaType)
+	call.Text(dst, v.PushedByKind)
+	call.ID(dst, v.PushedBy)
+}
+
+func makeregistrydbListRepositoryTagsParams(v call.Values) registrydb.ListRepositoryTagsParams {
+	var out registrydb.ListRepositoryTagsParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
+	out.After = []byte(nil)
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectregistrydbListRepositoryTagsParams(dst *[]string, v registrydb.ListRepositoryTagsParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
+	call.Bytes(dst, v.After)
+}
+
+func collectregistrydbListRepositoryTagsRow(dst *[]string, v registrydb.ListRepositoryTagsRow) {
+	call.Text(dst, v.Name)
+	call.Text(dst, v.MovedByKind)
+	call.ID(dst, v.MovedBy)
+	call.ID(dst, v.ManifestID)
+	call.Text(dst, v.MediaType)
 }
 
 func makeregistrydbListTagsParams(v call.Values) registrydb.ListTagsParams {
@@ -885,6 +1147,18 @@ func collectregistrydbMarkLinksParams(dst *[]string, v registrydb.MarkLinksParam
 	call.ID(dst, v.OrgID)
 }
 
+func makeregistrydbMarkRepositoryDeletedParams(v call.Values) registrydb.MarkRepositoryDeletedParams {
+	var out registrydb.MarkRepositoryDeletedParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectregistrydbMarkRepositoryDeletedParams(dst *[]string, v registrydb.MarkRepositoryDeletedParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
 func makeregistrydbMoveTagParams(v call.Values) registrydb.MoveTagParams {
 	var out registrydb.MoveTagParams
 	out.ManifestID = v.ID()
@@ -912,6 +1186,70 @@ func makeregistrydbPurgeLinksParams(v call.Values) registrydb.PurgeLinksParams {
 
 func collectregistrydbPurgeLinksParams(dst *[]string, v registrydb.PurgeLinksParams) {
 	call.ID(dst, v.OrgID)
+}
+
+func makeregistrydbPurgeRepositoryParams(v call.Values) registrydb.PurgeRepositoryParams {
+	var out registrydb.PurgeRepositoryParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectregistrydbPurgeRepositoryParams(dst *[]string, v registrydb.PurgeRepositoryParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makeregistrydbPurgeRepositoryLinksParams(v call.Values) registrydb.PurgeRepositoryLinksParams {
+	var out registrydb.PurgeRepositoryLinksParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
+	out.Batch = int32(100)
+	return out
+}
+
+func collectregistrydbPurgeRepositoryLinksParams(dst *[]string, v registrydb.PurgeRepositoryLinksParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
+}
+
+func makeregistrydbPurgeRepositoryManifestsParams(v call.Values) registrydb.PurgeRepositoryManifestsParams {
+	var out registrydb.PurgeRepositoryManifestsParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
+	out.Batch = int32(100)
+	return out
+}
+
+func collectregistrydbPurgeRepositoryManifestsParams(dst *[]string, v registrydb.PurgeRepositoryManifestsParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
+}
+
+func makeregistrydbPurgeRepositoryNeedsParams(v call.Values) registrydb.PurgeRepositoryNeedsParams {
+	var out registrydb.PurgeRepositoryNeedsParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
+	out.Batch = int32(100)
+	return out
+}
+
+func collectregistrydbPurgeRepositoryNeedsParams(dst *[]string, v registrydb.PurgeRepositoryNeedsParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
+}
+
+func makeregistrydbPurgeRepositoryTagsParams(v call.Values) registrydb.PurgeRepositoryTagsParams {
+	var out registrydb.PurgeRepositoryTagsParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
+	out.Batch = int32(100)
+	return out
+}
+
+func collectregistrydbPurgeRepositoryTagsParams(dst *[]string, v registrydb.PurgeRepositoryTagsParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
 }
 
 func makeregistrydbPutLinkParams(v call.Values) registrydb.PutLinkParams {

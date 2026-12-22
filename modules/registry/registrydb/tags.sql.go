@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
 
 const countTags = `-- name: CountTags :one
@@ -138,6 +140,68 @@ func (q *Queries) ListManifestTags(ctx context.Context, arg ListManifestTagsPara
 	return items, nil
 }
 
+const listRepositoryTags = `-- name: ListRepositoryTags :many
+SELECT t.name, t.moved_by_kind, t.moved_by, t.moved_at, m.id AS manifest_id, m.digest_sealed, m.media_type, m.size, m.total_size
+FROM registry.tags t JOIN registry.manifests m ON m.org_id = t.org_id AND m.id = t.manifest_id
+WHERE t.org_id = $1 AND t.repository_id = $2 AND t.name_key > $3::bytea
+ORDER BY t.name_key LIMIT $4::int
+`
+
+type ListRepositoryTagsParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	After        []byte
+	PageSize     int32
+}
+
+type ListRepositoryTagsRow struct {
+	Name         string
+	MovedByKind  string
+	MovedBy      uuid.UUID
+	MovedAt      time.Time
+	ManifestID   uuid.UUID
+	DigestSealed module.Sealed
+	MediaType    string
+	Size         int64
+	TotalSize    int64
+}
+
+// A page of the tags of the repository with the manifest each names, after the name given (empty for the first page).
+func (q *Queries) ListRepositoryTags(ctx context.Context, arg ListRepositoryTagsParams) ([]ListRepositoryTagsRow, error) {
+	rows, err := q.db.Query(ctx, listRepositoryTags,
+		arg.OrgID,
+		arg.RepositoryID,
+		arg.After,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRepositoryTagsRow{}
+	for rows.Next() {
+		var i ListRepositoryTagsRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.MovedByKind,
+			&i.MovedBy,
+			&i.MovedAt,
+			&i.ManifestID,
+			&i.DigestSealed,
+			&i.MediaType,
+			&i.Size,
+			&i.TotalSize,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTags = `-- name: ListTags :many
 SELECT name FROM registry.tags
 WHERE org_id = $1 AND repository_id = $2 AND name_key > $3::bytea
@@ -201,6 +265,25 @@ func (q *Queries) MoveTag(ctx context.Context, arg MoveTagParams) (int64, error)
 		arg.OrgID,
 		arg.ID,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const purgeRepositoryTags = `-- name: PurgeRepositoryTags :execrows
+DELETE FROM registry.tags d WHERE d.org_id = $1 AND d.id IN
+    (SELECT x.id FROM registry.tags x WHERE x.org_id = $1 AND x.repository_id = $2 LIMIT $3::int)
+`
+
+type PurgeRepositoryTagsParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	Batch        int32
+}
+
+func (q *Queries) PurgeRepositoryTags(ctx context.Context, arg PurgeRepositoryTagsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeRepositoryTags, arg.OrgID, arg.RepositoryID, arg.Batch)
 	if err != nil {
 		return 0, err
 	}

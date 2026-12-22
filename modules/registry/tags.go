@@ -71,12 +71,12 @@ func (h *registry) insertTag(ctx context.Context, u *work.Unit, repo uuid.UUID, 
 }
 
 // dropTag removes a tag and records it.
-func (q *request) dropTag(ctx context.Context, u *work.Unit, repo, id uuid.UUID, name, digest string) error {
+func (*registry) dropTag(ctx context.Context, u *work.Unit, repo uuid.UUID, repository string, id uuid.UUID, name, digest string) error {
 	if _, err := registrydb.New(u.Tx()).DeleteTag(ctx, registrydb.DeleteTagParams{OrgID: u.Organization(), ID: id}); err != nil {
 		return err
 	}
 	return u.Record(ctx, entry.Entry{Kind: KindTagDeleted, Target: entry.Ref{Kind: targetRepository, ID: repo},
-		Facts: map[string]any{"repository": q.name, "tag": name, "digest": digest}})
+		Facts: map[string]any{"repository": repository, "tag": name, "digest": digest}})
 }
 
 // listTags serves the tags of a repository, a page at a time in the order of their bytes.

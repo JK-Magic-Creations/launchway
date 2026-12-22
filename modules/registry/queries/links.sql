@@ -46,3 +46,7 @@ WHERE k.org_id = @org_id AND k.id IN (
       AND NOT EXISTS (SELECT 1 FROM registry.manifest_needs n WHERE n.org_id = l.org_id AND n.link_id = l.id)
     ORDER BY l.collected_at, l.id LIMIT @batch::int
     FOR UPDATE SKIP LOCKED);
+
+-- name: PurgeRepositoryLinks :execrows
+DELETE FROM registry.links d WHERE d.org_id = @org_id AND d.id IN
+    (SELECT x.id FROM registry.links x WHERE x.org_id = @org_id AND x.repository_id = @repository_id LIMIT @batch::int);

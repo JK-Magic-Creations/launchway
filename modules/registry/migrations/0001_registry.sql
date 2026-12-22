@@ -11,13 +11,17 @@ CREATE TABLE registry.repositories (
     created_by_kind text NOT NULL,
     created_by uuid NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
+    deleted_at timestamptz,
     CONSTRAINT repositories_pkey PRIMARY KEY (org_id, id),
-    CONSTRAINT repositories_org_id_name_key UNIQUE (org_id, name),
     CONSTRAINT repositories_name_check CHECK (
         length(name) BETWEEN 1 AND 255
         AND name ~ '^[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*$'),
     CONSTRAINT repositories_created_by_kind_check CHECK (created_by_kind IN ('person', 'service', 'agent', 'operator'))
 );
+
+-- A deleted repository gives its name back at once; its rows go a batch at a time by a job.
+CREATE UNIQUE INDEX repositories_org_id_name_key ON registry.repositories (org_id, name) WHERE deleted_at IS NULL;
+CREATE INDEX repositories_org_id_deleted_at_idx ON registry.repositories (org_id, deleted_at, id) WHERE deleted_at IS NOT NULL;
 
 SELECT kernel.wall('registry.repositories');
 
@@ -91,6 +95,7 @@ CREATE TABLE registry.manifests (
 
 CREATE UNIQUE INDEX manifests_org_id_repository_id_digest_bidx_key ON registry.manifests (org_id, repository_id, digest_bidx);
 CREATE INDEX manifests_org_id_content_id_idx ON registry.manifests (org_id, content_id);
+CREATE INDEX manifests_org_id_repository_id_id_idx ON registry.manifests (org_id, repository_id, id);
 
 SELECT kernel.wall('registry.manifests');
 
@@ -146,6 +151,7 @@ COMMENT ON COLUMN registry.repositories.name IS 'class=operational; note=an addr
 COMMENT ON COLUMN registry.repositories.created_by_kind IS 'class=operational';
 COMMENT ON COLUMN registry.repositories.created_by IS 'class=operational';
 COMMENT ON COLUMN registry.repositories.created_at IS 'class=operational';
+COMMENT ON COLUMN registry.repositories.deleted_at IS 'class=operational; note=when it was deleted, from which time nothing shows it';
 
 COMMENT ON TABLE registry.contents IS 'class=operational; about=the objects of blob storage the registry holds, and the uploads under way';
 COMMENT ON COLUMN registry.contents.org_id IS 'class=operational';

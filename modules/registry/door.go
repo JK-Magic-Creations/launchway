@@ -189,6 +189,7 @@ var (
 	errBlobUnknown   = &problem{http.StatusNotFound, codeBlobUnknown, "the repository holds no such blob"}
 	errUploadUnknown = &problem{http.StatusNotFound, codeUploadUnknown, "there is no such upload"}
 	errNoManifest    = &problem{http.StatusNotFound, codeManifestUnknown, "the repository holds no such manifest"}
+	errNamedByIndex  = &problem{http.StatusForbidden, codeDenied, "an index of the repository names this manifest: delete the index first"}
 )
 
 // fail answers an error: a refusal in its own words, a failure of blob storage in the protocol's, and anything else as the door does,

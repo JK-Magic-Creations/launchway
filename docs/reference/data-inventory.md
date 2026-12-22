@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-134 tables and 1302 columns.
+134 tables and 1303 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 16 |
 | personal | 16 |
 | customer-content | 14 |
-| operational | 1250 |
+| operational | 1251 |
 | public | 6 |
 
 ## Tables
@@ -1418,6 +1418,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `registry.repositories` | `created_by_kind` | operational | clear | - | - | - |
 | `registry.repositories` | `created_by` | operational | clear | - | - | - |
 | `registry.repositories` | `created_at` | operational | clear | - | - | - |
+| `registry.repositories` | `deleted_at` | operational | clear | - | - | when it was deleted, from which time nothing shows it |
 | `registry.tags` | `org_id` | operational | clear | - | - | - |
 | `registry.tags` | `id` | operational | clear | - | - | - |
 | `registry.tags` | `repository_id` | operational | clear | - | - | - |

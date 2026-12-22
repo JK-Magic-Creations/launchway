@@ -28,3 +28,14 @@ SELECT id, name FROM registry.tags WHERE org_id = @org_id AND manifest_id = @man
 SELECT name FROM registry.tags
 WHERE org_id = @org_id AND repository_id = @repository_id AND name_key > @after::bytea
 ORDER BY name_key LIMIT @page_size::int;
+
+-- name: ListRepositoryTags :many
+-- A page of the tags of the repository with the manifest each names, after the name given (empty for the first page).
+SELECT t.name, t.moved_by_kind, t.moved_by, t.moved_at, m.id AS manifest_id, m.digest_sealed, m.media_type, m.size, m.total_size
+FROM registry.tags t JOIN registry.manifests m ON m.org_id = t.org_id AND m.id = t.manifest_id
+WHERE t.org_id = @org_id AND t.repository_id = @repository_id AND t.name_key > @after::bytea
+ORDER BY t.name_key LIMIT @page_size::int;
+
+-- name: PurgeRepositoryTags :execrows
+DELETE FROM registry.tags d WHERE d.org_id = @org_id AND d.id IN
+    (SELECT x.id FROM registry.tags x WHERE x.org_id = @org_id AND x.repository_id = @repository_id LIMIT @batch::int);

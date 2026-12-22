@@ -46,6 +46,8 @@ const (
 // The kinds of entry the module records.
 const (
 	KindRepositoryCreated entry.Kind = "registry.repository_created"
+	KindRepositoryDeleted entry.Kind = "registry.repository_deleted"
+	KindRepositoryPurged  entry.Kind = "registry.repository_purged"
 	KindManifestPushed    entry.Kind = "registry.manifest_pushed"
 	KindManifestDeleted   entry.Kind = "registry.manifest_deleted"
 	KindTagMoved          entry.Kind = "registry.tag_moved"
@@ -62,6 +64,9 @@ const keepUnreferenced = 24 * time.Hour
 
 // JobCollect is the job that lets go of what nothing in an Organization refers to.
 const JobCollect = "registry.collect"
+
+// JobPurge is the job that removes the rows of the repositories that were deleted, a batch at a time.
+const JobPurge = "registry.purge"
 
 // The module's settings.
 const (
@@ -90,7 +95,10 @@ func (Module) Manifest() module.Manifest {
 		Contract:   contractYAML,
 		Records:    kinds(),
 		Resources:  []projects.KindDecl{{Name: ResourceRepository, Explain: "An image repository: its manifests, tags and blobs."}},
-		Jobs:       []module.JobKind{{Kind: JobCollect, Explain: "Lets go of the blobs and manifests of an Organization that nothing refers to, after a grace."}},
+		Jobs: []module.JobKind{
+			{Kind: JobCollect, Explain: "Lets go of the blobs and manifests of an Organization that nothing refers to, after a grace."},
+			{Kind: JobPurge, Explain: "Removes what the deleted repositories of an Organization held, a batch at a time."},
+		},
 		Blobs: []blob.KindDecl{
 			{Kind: KindBlob, Class: blob.ClassCustomerContent, Encrypted: true, LifetimeFrom: blob.LifetimeFromCreated, UndoSeconds: undoSeconds},
 			{Kind: KindManifest, Class: blob.ClassCustomerContent, Encrypted: true, LifetimeFrom: blob.LifetimeFromCreated, UndoSeconds: undoSeconds},
@@ -131,6 +139,10 @@ func kinds() []entry.Spec {
 	tag := entry.Field{Name: "tag", Type: entry.FieldString, Max: 128}
 	return []entry.Spec{
 		{Kind: KindRepositoryCreated, Explain: "An image repository was made: its name.", Fields: []entry.Field{repository}},
+		{Kind: KindRepositoryDeleted, Explain: "An image repository was deleted with all it held: its name and how many manifests it held.",
+			Fields: []entry.Field{repository, {Name: "manifests", Type: entry.FieldInt}}},
+		{Kind: KindRepositoryPurged, Explain: "Some of what a deleted repository held was removed: its name and how many records, none when the repository itself was.",
+			Fields: []entry.Field{repository, {Name: "rows", Type: entry.FieldInt}}},
 		{Kind: KindManifestPushed, Explain: "A manifest was pushed: its repository, digest, media type and the size of what it names.",
 			Fields: []entry.Field{repository, digest, {Name: "media_type", Type: entry.FieldString, Max: 80}, {Name: "total_size", Type: entry.FieldInt}}},
 		{Kind: KindManifestDeleted, Explain: "A manifest was deleted: its repository and digest.", Fields: []entry.Field{repository, digest}},
@@ -140,12 +152,14 @@ func kinds() []entry.Spec {
 	}
 }
 
-// Start binds the module's door and its job.
+// Start binds the module's door, its operations and its jobs.
 func (Module) Start(_ context.Context, kit *module.Kit) error {
 	h := &registry{blobs: kit.Blobs(), sealer: kit.Sealer(), settings: kit.Settings(), places: kit.Projects(), jobs: kit.Jobs(), log: kit.Logger()}
 	return errors.Join(
 		kit.Protocol(h.decl()),
 		kit.Job(JobCollect, h.collect, jobs.KindOptions{}),
+		kit.Job(JobPurge, h.purge, jobs.KindOptions{}),
+		h.operations(kit.API()),
 	)
 }
 

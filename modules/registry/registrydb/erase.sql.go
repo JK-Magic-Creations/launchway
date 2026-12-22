@@ -12,7 +12,7 @@ import (
 )
 
 const eraseContents = `-- name: EraseContents :execrows
-DELETE FROM registry.contents d WHERE d.org_id = $1 AND d.id IN (SELECT x.id FROM registry.contents x WHERE x.org_id = $1 LIMIT $2::int)
+DELETE FROM registry.contents d WHERE d.org_id = $1 AND d.id IN (SELECT x.id FROM registry.contents x WHERE x.org_id = $1 ORDER BY x.id LIMIT $2::int)
 `
 
 type EraseContentsParams struct {
@@ -29,7 +29,7 @@ func (q *Queries) EraseContents(ctx context.Context, arg EraseContentsParams) (i
 }
 
 const eraseLinks = `-- name: EraseLinks :execrows
-DELETE FROM registry.links d WHERE d.org_id = $1 AND d.id IN (SELECT x.id FROM registry.links x WHERE x.org_id = $1 LIMIT $2::int)
+DELETE FROM registry.links d WHERE d.org_id = $1 AND d.id IN (SELECT x.id FROM registry.links x WHERE x.org_id = $1 ORDER BY x.id LIMIT $2::int)
 `
 
 type EraseLinksParams struct {
@@ -46,7 +46,7 @@ func (q *Queries) EraseLinks(ctx context.Context, arg EraseLinksParams) (int64, 
 }
 
 const eraseManifests = `-- name: EraseManifests :execrows
-DELETE FROM registry.manifests d WHERE d.org_id = $1 AND d.id IN (SELECT x.id FROM registry.manifests x WHERE x.org_id = $1 LIMIT $2::int)
+DELETE FROM registry.manifests d WHERE d.org_id = $1 AND d.id IN (SELECT x.id FROM registry.manifests x WHERE x.org_id = $1 ORDER BY x.id LIMIT $2::int)
 `
 
 type EraseManifestsParams struct {

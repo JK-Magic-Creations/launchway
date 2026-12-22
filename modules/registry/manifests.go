@@ -262,8 +262,7 @@ func (q *request) record(m *manifestPush) error {
 		if err != nil {
 			return err
 		}
-		db := registrydb.New(u.Tx())
-		if _, err = db.LockRepository(ctx, registrydb.LockRepositoryParams{OrgID: u.Organization(), ID: repo}); err != nil {
+		if err = lock(ctx, u, repo); err != nil {
 			return err
 		}
 		links, children, total, err := q.take(ctx, u, repo, m.read)
@@ -383,7 +382,7 @@ func (q *request) deleteManifest() error {
 			return err
 		}
 		org := u.Organization()
-		if _, err = registrydb.New(u.Tx()).LockRepository(ctx, registrydb.LockRepositoryParams{OrgID: org, ID: repo}); err != nil {
+		if err = lock(ctx, u, repo); err != nil {
 			return err
 		}
 		m, err := q.lookUp(ctx, u, repo, ref)
@@ -391,13 +390,13 @@ func (q *request) deleteManifest() error {
 			return err
 		}
 		if ref.tag == "" {
-			return q.removeManifest(ctx, u, repo, m)
+			return q.removeManifest(ctx, u, repo, q.name, m)
 		}
 		tag, err := registrydb.New(u.Tx()).GetTag(ctx, registrydb.GetTagParams{OrgID: org, RepositoryID: repo, NameKey: []byte(ref.tag)})
 		if err != nil {
 			return err
 		}
-		return q.dropTag(ctx, u, repo, tag.ID, ref.tag, m.digest)
+		return q.dropTag(ctx, u, repo, q.name, tag.ID, ref.tag, m.digest)
 	}); err != nil {
 		return err
 	}
@@ -406,16 +405,16 @@ func (q *request) deleteManifest() error {
 }
 
 // removeManifest deletes a manifest with the tags that name it, and records it.
-func (q *request) removeManifest(ctx context.Context, u *work.Unit, repo uuid.UUID, m held) error {
+func (h *registry) removeManifest(ctx context.Context, u *work.Unit, repo uuid.UUID, repository string, m held) error {
 	db, org := registrydb.New(u.Tx()), u.Organization()
 	parents, err := db.CountParents(ctx, registrydb.CountParentsParams{OrgID: org, ChildID: m.id})
 	if err != nil {
 		return err
 	}
 	if parents > 0 {
-		return refused(http.StatusForbidden, codeDenied, "an index of the repository names this manifest: delete the index first")
+		return errNamedByIndex
 	}
-	most, err := q.settings.Int(ctx, u, SettingMaxTags)
+	most, err := h.settings.Int(ctx, u, SettingMaxTags)
 	if err != nil {
 		return err
 	}
@@ -424,18 +423,18 @@ func (q *request) removeManifest(ctx context.Context, u *work.Unit, repo uuid.UU
 		return err
 	}
 	for _, t := range tags {
-		if err = q.dropTag(ctx, u, repo, t.ID, t.Name, m.digest); err != nil {
+		if err = h.dropTag(ctx, u, repo, repository, t.ID, t.Name, m.digest); err != nil {
 			return err
 		}
 	}
 	if _, err = db.DeleteManifest(ctx, registrydb.DeleteManifestParams{OrgID: org, RepositoryID: repo, ID: m.id}); err != nil {
 		return err
 	}
-	if err = q.collectLater(ctx, u); err != nil {
+	if err = h.collectLater(ctx, u); err != nil {
 		return err
 	}
 	return u.Record(ctx, entry.Entry{Kind: KindManifestDeleted, Target: entry.Ref{Kind: targetRepository, ID: repo},
-		Facts: map[string]any{"repository": q.name, "digest": m.digest}})
+		Facts: map[string]any{"repository": repository, "digest": m.digest}})
 }
 
 // pageSize is a count as the size of a page of a statement: at most what fits one.

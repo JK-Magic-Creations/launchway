@@ -1,6 +1,7 @@
 package registry_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -52,7 +53,7 @@ var callers = map[string]struct {
 	"both":       {uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b65"), map[string][]string{"acme": {"registry.read", "registry.push", "registry.delete"}, "globex": {"registry.read", "registry.push", "registry.delete"}}},
 }
 
-type byToken struct{}
+type byToken struct{ now func() time.Time }
 
 func (byToken) AuthenticateTransport(_ context.Context, header string) (api.Principal, error) {
 	c, ok := callers[strings.TrimPrefix(header, "Bearer ")]
@@ -115,6 +116,8 @@ type world struct {
 	door   http.Handler
 	// removed and leaving are the Authorizer's (byRole).
 	removed, leaving *sync.Map
+	// api serves the module's operations.
+	api http.Handler
 }
 
 // remove makes the caller a member no more.
@@ -186,7 +189,7 @@ func newWorld(t *testing.T) *world {
 			t.Error(err)
 		}
 	})
-	return &world{t: t, clock: clk, rec: rec, cell: cell, acme: acme, globex: globex, door: door, removed: removed, leaving: leaving}
+	return &world{t: t, clock: clk, rec: rec, cell: cell, acme: acme, globex: globex, door: door, api: newAPI(t, started, cell, byRole{slugs: slugs, removed: removed, leaving: leaving}, rec, units, keys, clk), removed: removed, leaving: leaving}
 }
 
 // ask sends one request of a caller ("" is no credential) and reads the answer.
@@ -333,20 +336,63 @@ func (w *world) holders() int {
 	return held
 }
 
-// removeRepository deletes a repository's row and what hangs on it, as a later operation that removes repositories will.
+// call sends one operation of the contract as the caller and gives the status and the answer.
+func (w *world) call(token, method, path, body string) (int, string) {
+	w.t.Helper()
+	req := httptest.NewRequestWithContext(w.t.Context(), method, "/v1/organizations/acme/registry/repositories"+path, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res := httptest.NewRecorder()
+	w.api.ServeHTTP(res, req)
+	return res.Code, res.Body.String()
+}
+
+// repositoryID is the id the API has for the repository of the name.
+func (w *world) repositoryID(name string) string {
+	w.t.Helper()
+	status, answer := w.call("viewer", http.MethodGet, "", "")
+	var page registry.RepositoryPage
+	if err := json.Unmarshal([]byte(answer), &page); status != http.StatusOK || err != nil {
+		w.t.Fatalf("the repositories: %d %s", status, answer)
+	}
+	for _, r := range page.Items {
+		if r.Name == name {
+			return r.ID
+		}
+	}
+	w.t.Fatalf("there is no repository %s in %s", name, answer)
+	return ""
+}
+
+// removeRepository deletes a repository as an Owner does, and waits for what it held to be taken out.
 func (w *world) removeRepository(name string) {
 	w.t.Helper()
-	if err := tenancy.InOrg(w.t.Context(), w.acme, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		for _, table := range []string{"tags", "manifests", "links"} {
-			if _, err := tx.Exec(ctx, `DELETE FROM registry.`+table+` WHERE repository_id = (SELECT id FROM registry.repositories WHERE name = $1)`, name); err != nil {
-				return err
-			}
-		}
-		_, err := tx.Exec(ctx, `DELETE FROM registry.repositories WHERE name = $1`, name)
-		return err
-	}); err != nil {
-		w.t.Fatal(err)
+	status, answer := w.call("owner", http.MethodPost, "/"+w.repositoryID(name)+"/delete", `{"confirm":"`+name+`"}`)
+	if status != http.StatusNoContent {
+		w.t.Fatalf("delete %s: %d %s", name, status, answer)
 	}
+	w.later(0)
+}
+
+// Authenticate is the callers' tokens at the API: a person who proved their passkey just now.
+func (b byToken) Authenticate(ctx context.Context, r *http.Request) (api.Principal, error) {
+	p, err := b.AuthenticateTransport(ctx, r.Header.Get("Authorization"))
+	p.AuthTime = b.now()
+	return p, err
+}
+
+// newAPI is the module's operations as the server serves them.
+func newAPI(t *testing.T, started *module.Started, cell *admin.Cell, authz byRole, rec *recordtest.MemoryRecorder, units *work.Checker, keys *crypt.Service, clk *clock.Fake) http.Handler {
+	t.Helper()
+	srv, err := api.NewServer(t.Context(), api.Config{Modules: started.API(), Units: units, Organizations: api.CellOrganizations(cell), Authenticator: byToken{now: clk.Now},
+		Authorizer: authz, Clock: clk, Logger: slog.New(slog.NewTextHandler(t.Output(), nil)), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
+		Recorder: rec, Crypt: keys, Ready: started.Ready()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return srv
 }
 
 // newBlobs is blob storage for the world's cell, over a filesystem store, with its queue set later.
@@ -380,7 +426,7 @@ func newDoor(t *testing.T, started *module.Started, cell *admin.Cell, authz byRo
 		t.Fatalf("the module has %d doors", len(doors))
 	}
 	door, err := api.NewProtocol(api.ProtocolConfig{Module: doors[0].Module, ProtocolDecl: doors[0].Decl, Organizations: api.CellOrganizations(cell),
-		Authenticator: byToken{}, Authorizer: authz,
+		Authenticator: byToken{now: clk.Now}, Authorizer: authz,
 		Recorder: rec, Units: units, Clock: clk, Logger: slog.New(slog.NewTextHandler(t.Output(), nil)), Reserved: admin.CannotBeSlug})
 	if err != nil {
 		t.Fatal(err)

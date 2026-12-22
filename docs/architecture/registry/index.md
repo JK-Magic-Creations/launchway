@@ -43,7 +43,9 @@ Out of scope: package formats other than OCI (npm, PyPI, Maven, Go modules, gene
 | Sharing | A repository holds its own blobs. A blob is shared only by a mount from a repository of the same Organization by a caller who may read it; a mount that cannot be made starts an ordinary upload, whatever the reason. |
 | Permissions | `registry.read` to pull and list, `registry.push` to push, mount and make a repository, `registry.delete` to delete manifests and tags. All are held in the Organization. The permission is asked again after a body has been read and just before the change is committed, so a caller removed during a long push makes nothing lasting; what remains is the time of that one commit. |
 | Manifests and tags | OCI image manifests and indexes and the Docker version 2 pair. A manifest is taken only when the repository holds everything it names. The manifest and its tag are written in one unit, so a reader sees a tag on the old manifest or on the new one. |
-| Ledger | A repository made, a manifest pushed or deleted, a tag set, moved or deleted: each an entry in the unit of the change. Pulls are not counted yet. |
+| Management operations | Under `/v1`, so the API, the command line and MCP have them: list repositories and read one, list its tags and its manifests with their sizes and who pushed each when (`registry.read`); delete a manifest with the tags that name it (`registry.delete`); delete a repository, confirmed with its name and a passkey of the last five minutes (`registry.delete`, a decision, so no agent makes it). No pages yet. |
+| Deleting a repository | One recorded act: from then on nothing shows the repository and its name is free. A job then removes what it held, a batch at a time, and the collection gives the storage back after a day. What another repository mounted from it stays there. There is no restore. |
+| Ledger | A repository made or deleted, a manifest pushed or deleted, a tag set, moved or deleted: each an entry in the unit of the change. The job that removes what a deleted repository held records each batch. Pulls are not counted yet. |
 | Collection | A blob no manifest names is first hidden, a day after it was last asked about, and removed a day later; a manifest that arrives in between takes it back. An upload nobody writes goes after a day. Removing an object leaves blob storage's undo window of seven days. |
 | Limits | Settings for the size of a blob and of a manifest, the descriptors of a manifest, the tags of a repository and the repositories of an Organization; blob storage's quota and upload limits; the door's rate limits, with a limit of its own for the many small requests of a push or a pull (20 a second, burst 600, for one access token). |
 | Erasure | The module's rows are removed with the Organization, the bytes by blob storage. |
@@ -308,7 +310,7 @@ No annotation, label, file name or other free text of an image is copied into a 
 
 ## Contract operations
 
-The management API is under `/v1/organizations/{organization}/registry/` and follows the contract's rules (permissions, safety marks, idempotency, lists with cursors). It is separate from the protocol door, which has no operations in the contract.
+The management API is under `/v1/organizations/{organization}/registry/` and follows the contract's rules (permissions, safety marks, idempotency, lists with cursors). It is separate from the protocol door, which has no operations in the contract. Built today: `registryListRepositories`, `registryGetRepository`, `registryListTags`, `registryListManifests`, `registryDeleteManifest` and `registryDeleteRepository`, the last under `registry.delete` as a decision, with no restore. The table is the whole of it as designed.
 
 | Operation | Permission | Safety |
 |---|---|---|

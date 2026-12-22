@@ -102,6 +102,25 @@ func (q *Queries) PurgeLinks(ctx context.Context, arg PurgeLinksParams) (int64, 
 	return result.RowsAffected(), nil
 }
 
+const purgeRepositoryLinks = `-- name: PurgeRepositoryLinks :execrows
+DELETE FROM registry.links d WHERE d.org_id = $1 AND d.id IN
+    (SELECT x.id FROM registry.links x WHERE x.org_id = $1 AND x.repository_id = $2 LIMIT $3::int)
+`
+
+type PurgeRepositoryLinksParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	Batch        int32
+}
+
+func (q *Queries) PurgeRepositoryLinks(ctx context.Context, arg PurgeRepositoryLinksParams) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeRepositoryLinks, arg.OrgID, arg.RepositoryID, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const putLink = `-- name: PutLink :one
 INSERT INTO registry.links (org_id, id, repository_id, content_id, digest_sealed, digest_bidx, touched_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz)

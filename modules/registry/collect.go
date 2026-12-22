@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/registry/registrydb"
 )
@@ -93,4 +96,69 @@ func (h *registry) letGo(ctx context.Context, u *work.Unit, row registrydb.ListU
 		return false, nil
 	}
 	return true, h.blobs.Release(ctx, u, *row.ObjectID, row.ID)
+}
+
+// purgeKey makes one waiting job of the purge an Organization has.
+const purgeKey = "registry.purge"
+
+// purgeLater queues the removal of what the Organization's deleted repositories held.
+func (h *registry) purgeLater(ctx context.Context, u *work.Unit) error {
+	if h.jobs == nil {
+		return nil
+	}
+	_, err := h.jobs.EnqueueFor(ctx, u, JobPurge, struct{}{}, jobs.DedupKey(purgeKey))
+	return err
+}
+
+// purge removes a batch of what one deleted repository held, what names another first, and then the repository itself. Each batch
+// is recorded. It queues itself while a deleted repository is left, and the collection once one is gone: what only that repository
+// referred to is let go.
+func (h *registry) purge(ctx context.Context, u *work.Unit, _ []byte) error {
+	db, org := registrydb.New(u.Tx()), u.Organization()
+	left, err := db.ListDeletedRepositories(ctx, registrydb.ListDeletedRepositoriesParams{OrgID: org, Batch: 1})
+	if err != nil || len(left) == 0 {
+		return err
+	}
+	repo := left[0]
+	removed, err := purgeRows(ctx, db, org, repo.ID)
+	if err != nil {
+		return err
+	}
+	if removed == 0 {
+		if _, err = db.PurgeRepository(ctx, registrydb.PurgeRepositoryParams{OrgID: org, ID: repo.ID}); err != nil {
+			return err
+		}
+		if err = h.collectLater(ctx, u); err != nil {
+			return err
+		}
+	}
+	if err = h.purgeLater(ctx, u); err != nil {
+		return err
+	}
+	return u.Record(ctx, entry.Entry{Kind: KindRepositoryPurged, Target: entry.Ref{Kind: targetRepository, ID: repo.ID},
+		Facts: map[string]any{"repository": repo.Name, "rows": removed}})
+}
+
+// purgeRows removes a batch of the rows of one table of a deleted repository, what names another first, and says how many; none
+// means nothing of it is left.
+func purgeRows(ctx context.Context, db *registrydb.Queries, org, repo uuid.UUID) (int64, error) {
+	for _, step := range []func() (int64, error){
+		func() (int64, error) {
+			return db.PurgeRepositoryTags(ctx, registrydb.PurgeRepositoryTagsParams{OrgID: org, RepositoryID: repo, Batch: collectBatch})
+		},
+		func() (int64, error) {
+			return db.PurgeRepositoryNeeds(ctx, registrydb.PurgeRepositoryNeedsParams{OrgID: org, RepositoryID: repo, Batch: collectBatch})
+		},
+		func() (int64, error) {
+			return db.PurgeRepositoryManifests(ctx, registrydb.PurgeRepositoryManifestsParams{OrgID: org, RepositoryID: repo, Batch: collectBatch})
+		},
+		func() (int64, error) {
+			return db.PurgeRepositoryLinks(ctx, registrydb.PurgeRepositoryLinksParams{OrgID: org, RepositoryID: repo, Batch: collectBatch})
+		},
+	} {
+		if n, err := step(); err != nil || n > 0 {
+			return n, err
+		}
+	}
+	return 0, nil
 }

@@ -27,3 +27,22 @@ SELECT count(*) FROM registry.manifest_needs WHERE org_id = @org_id AND child_id
 -- name: DeleteManifest :execrows
 -- A manifest, and with it what it names.
 DELETE FROM registry.manifests WHERE org_id = @org_id AND repository_id = @repository_id AND id = @id;
+
+-- name: ListRepositoryManifests :many
+-- A page of the manifests of the repository in the order of their ids, after the one given.
+SELECT id, digest_sealed, media_type, size, total_size, pushed_by_kind, pushed_by, pushed_at FROM registry.manifests
+WHERE org_id = @org_id AND repository_id = @repository_id AND id > @after
+ORDER BY id LIMIT @page_size::int;
+
+-- name: CountRepositoryManifests :one
+SELECT count(*) FROM registry.manifests WHERE org_id = @org_id AND repository_id = @repository_id;
+
+-- name: PurgeRepositoryNeeds :execrows
+-- What the manifests of a deleted repository name: removed before the manifests and links it holds.
+DELETE FROM registry.manifest_needs d WHERE d.org_id = @org_id AND d.id IN
+    (SELECT n.id FROM registry.manifest_needs n JOIN registry.manifests m ON m.org_id = n.org_id AND m.id = n.manifest_id
+     WHERE n.org_id = @org_id AND m.repository_id = @repository_id LIMIT @batch::int);
+
+-- name: PurgeRepositoryManifests :execrows
+DELETE FROM registry.manifests d WHERE d.org_id = @org_id AND d.id IN
+    (SELECT x.id FROM registry.manifests x WHERE x.org_id = @org_id AND x.repository_id = @repository_id LIMIT @batch::int);

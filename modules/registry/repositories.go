@@ -106,3 +106,13 @@ func (h *registry) unseal(ctx context.Context, u *work.Unit, table string, row u
 	digest, err := h.sealer.OpenIn(ctx, u, table, sealedColumn, row, sealed.Bytes())
 	return string(digest), err
 }
+
+// lock holds the repository's row until the unit ends, so the changes of its tags and manifests run one after the other.
+// errNameUnknown means it has been deleted meanwhile.
+func lock(ctx context.Context, u *work.Unit, repo uuid.UUID) error {
+	_, err := registrydb.New(u.Tx()).LockRepository(ctx, registrydb.LockRepositoryParams{OrgID: u.Organization(), ID: repo})
+	if tenancy.IsNoRows(err) {
+		return errNameUnknown
+	}
+	return err
+}
