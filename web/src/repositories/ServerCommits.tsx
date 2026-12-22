@@ -90,14 +90,7 @@ function Read({
         ]}
       />
       <Suspense fallback={<Loading what="the changes" />}>
-        <Changes
-          source={source}
-          repository={name}
-          between={c.parents[0] === undefined ? null : { base: c.parents[0], head: c.id }}
-          head={c.id}
-          files={c.files}
-          truncated={c.files_truncated}
-        />
+        <Changes source={source} repository={name} head={c.id} files={c.files} truncated={c.files_truncated} />
       </Suspense>
     </Card>
   );

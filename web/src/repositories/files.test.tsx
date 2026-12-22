@@ -104,17 +104,23 @@ describe("a file", () => {
     );
   });
 
-  it("is shown as raw text, copied and downloaded", async () => {
-    const saved: string[] = [];
-    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: vi.fn() }));
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
-      saved.push(this.download);
-    });
+  it("is shown as raw text, and downloaded from the server at the version read", async () => {
     await open("/repositories/payments?file=a.go&as=raw", { [go]: ok(blob("a.go", "a <b>\n")) });
     expect((await screen.findByRole("region", { name: "Raw text of a.go" })).textContent).toBe("a <b>\n");
-    fireEvent.click(screen.getByRole("button", { name: "Download" }));
-    expect(saved).toEqual(["a.go"]);
-    vi.restoreAllMocks();
+    expect(screen.getByRole("link", { name: "Download this file" }).getAttribute("href")).toBe(
+      `${base}/raw?ref=${id(1)}&path=a.go`,
+    );
+  });
+
+  it("that is binary can be downloaded, and one too large says to clone", async () => {
+    await open("/repositories/payments?file=a.go", { [go]: ok(blob("a.go", "", { binary: true })) });
+    expect(await screen.findByRole("link", { name: "Download this file" })).toBeTruthy();
+    cleanup();
+    await open("/repositories/payments?file=a.go", {
+      [go]: ok(blob("a.go", "x", { truncated: true, size: 20 * 1024 * 1024 })),
+    });
+    expect(await screen.findByText(/too large to download here/)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Download this file" })).toBeNull();
   });
 
   it("that is Markdown is drawn, and its lines are a choice", async () => {

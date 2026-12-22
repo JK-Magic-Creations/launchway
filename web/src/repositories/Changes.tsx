@@ -25,21 +25,26 @@ const statusWords: Readonly<Record<string, string>> = {
   T: "Type changed",
 };
 
-/** The two commits a change lies between. */
-export type Between = { readonly base: string; readonly head: string };
-
 type Shared = {
   readonly source: CodeSource;
   readonly repository: string;
-  readonly between: Between;
+  /** The commit whose files are shown, or the head of a comparison. */
+  readonly head: string;
+  /** The base of a comparison; left out, the change is the commit's own. */
+  readonly base?: string;
   readonly mode: DiffMode;
 };
 
-function Patch({ source, between, mode, path }: Shared & { readonly path: string }) {
-  const { base, head } = between;
+function Patch({ source, head, base, mode, path }: Shared & { readonly path: string }) {
   const read = useRead(
     useCallback(
-      (signal: AbortSignal) => source.compare({ base, head, path }, signal).then((c) => ({ patch: c.patch })),
+      async (signal: AbortSignal) => {
+        const of =
+          base === undefined
+            ? await source.commit(head, signal, path)
+            : await source.compare({ base, head, path }, signal);
+        return { patch: of.patch };
+      },
       [source, base, head, path],
     ),
   );
@@ -70,7 +75,7 @@ function Patch({ source, between, mode, path }: Shared & { readonly path: string
 function File({ file, startOpen, ...shared }: Shared & { readonly file: Change; readonly startOpen: boolean }) {
   const [open, setOpen] = useState(startOpen);
   const id = useId();
-  const { repository, between } = shared;
+  const { repository, head } = shared;
   return (
     <li className="diff-file">
       <div className="diff-head">
@@ -90,7 +95,7 @@ function File({ file, startOpen, ...shared }: Shared & { readonly file: Change; 
             {file.binary ? "Binary file" : `+${file.additions} −${file.deletions}`}
           </span>
           {file.status === "D" ? null : (
-            <Link to={viewAddress(repository, { ref: between.head, file: file.path })}>
+            <Link to={viewAddress(repository, { ref: head, file: file.path })}>
               View file<span className="visually-hidden"> {file.path}</span>
             </Link>
           )}
@@ -115,23 +120,12 @@ function File({ file, startOpen, ...shared }: Shared & { readonly file: Change; 
 const openAtFirst = 3;
 const smallChange = 400;
 
-/** Changes lists the files changed between two commits, each opening to its change: the one view of a commit and of a comparison. A
- * first commit has nothing before it, and the server gives no patch for it: between is then left out. */
+/** Changes lists the files changed by a commit or between two, each opening to its change: the one view of both. */
 export function Changes({
-  source,
-  repository,
-  between,
-  head,
   files,
   truncated,
-}: {
-  readonly source: CodeSource;
-  readonly repository: string;
-  readonly between: Between | null;
-  readonly head: string;
-  readonly files: readonly Change[];
-  readonly truncated: boolean;
-}) {
+  ...where
+}: Omit<Shared, "mode"> & { readonly files: readonly Change[]; readonly truncated: boolean }) {
   const [mode, setMode] = useState<DiffMode>("unified");
   if (files.length === 0) {
     return <p>No file changed.</p>;
@@ -139,49 +133,26 @@ export function Changes({
   return (
     <>
       {hasHidden(...files.map((f) => f.path)) ? <HiddenNote what="name" /> : null}
-      {between === null ? (
-        <>
-          <p className="muted">
-            This is the first commit: its files are listed, and the server gives no line-by-line view of them.
-          </p>
-          <ul className="diff-files" aria-label="Files changed">
-            {files.map((f) => (
-              <li key={f.path} className="diff-file">
-                <Link to={viewAddress(repository, { ref: head, file: f.path })}>
-                  <code>
-                    <Name>{f.path}</Name>
-                  </code>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : (
-        <>
-          <FilterTabs<DiffMode>
-            label="How changes are shown"
-            value={mode}
-            onChange={setMode}
-            options={[
-              { id: "unified", label: "Unified" },
-              { id: "split", label: "Side by side" },
-            ]}
+      <FilterTabs<DiffMode>
+        label="How changes are shown"
+        value={mode}
+        onChange={setMode}
+        options={[
+          { id: "unified", label: "Unified" },
+          { id: "split", label: "Side by side" },
+        ]}
+      />
+      <ul className="diff-files" aria-label="Files changed">
+        {files.map((f, i) => (
+          <File
+            key={f.path}
+            {...where}
+            file={f}
+            startOpen={i < openAtFirst && !f.binary && f.additions + f.deletions <= smallChange}
+            mode={mode}
           />
-          <ul className="diff-files" aria-label="Files changed">
-            {files.map((f, i) => (
-              <File
-                key={f.path}
-                file={f}
-                startOpen={i < openAtFirst && !f.binary && f.additions + f.deletions <= smallChange}
-                source={source}
-                repository={repository}
-                between={between}
-                mode={mode}
-              />
-            ))}
-          </ul>
-        </>
-      )}
+        ))}
+      </ul>
       {truncated ? (
         <p role="note" className="muted">
           More files changed than are listed: the server lists the first {files.length}.

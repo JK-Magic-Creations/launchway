@@ -206,6 +206,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		api.HandleOrg(r, "gitGetCommit", h.getCommit),
 		api.HandleOrg(r, "gitListTree", h.listTree),
 		api.HandleOrg(r, "gitGetBlob", h.getBlob),
+		api.HandleOrgFile(r, "gitGetRawFile", h.getRaw),
 		api.HandleOrg(r, "gitCompare", h.compare),
 		api.HandleOrg(r, "gitGetBlame", h.blame),
 		api.HandleOrg(r, "gitListRepositories", h.listRepositories),

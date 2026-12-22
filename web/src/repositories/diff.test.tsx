@@ -68,6 +68,7 @@ const repository = {
   created_at: "2026-01-02T00:00:00Z",
   updated_at: "2026-01-02T00:00:00Z",
 };
+const ownPatch = (path: string) => `GET ${base}/commits/${sha(1)}?path=${path}`;
 const patchOf = (path: string) => `GET ${base}/compare?base=${sha(2)}&head=${sha(1)}&path=${path}`;
 
 async function open(address: string, routes: Readonly<Record<string, Reply>>) {
@@ -125,9 +126,13 @@ describe("a commit's page", () => {
     ];
     await open(at, {
       [read]: ok(commit(files)),
-      [patchOf("a.go")]: ok(comparison({ patch: { path: "a.go", binary: false, truncated: true, text: patch } })),
-      [patchOf("big.go")]: problem(500, "internal"),
-      [patchOf("gone.go")]: ok(comparison({ patch: { path: "gone.go", binary: true, truncated: false } })),
+      [ownPatch("a.go")]: ok(
+        commit(files, [sha(2)], { patch: { path: "a.go", binary: false, truncated: true, text: patch } }),
+      ),
+      [ownPatch("big.go")]: problem(500, "internal"),
+      [ownPatch("gone.go")]: ok(
+        commit(files, [sha(2)], { patch: { path: "gone.go", binary: true, truncated: false } }),
+      ),
     });
     const table = await screen.findByRole("table", { name: "Changes to a.go" });
     expect(table.textContent).toContain("Added: new");
@@ -144,11 +149,16 @@ describe("a commit's page", () => {
     expect(screen.queryByRole("table", { name: "Changes to a.go" })).toBeNull();
   });
 
-  it("lists the files of a first commit, which has nothing before it", async () => {
-    const sent = await open(at, { [read]: ok(commit([change("a.go")], [], { files_truncated: true })) });
-    expect(await screen.findByText(/This is the first commit/)).toBeTruthy();
+  it("shows the change of a first commit, which has no parent", async () => {
+    const files = [change("a.go", { status: "A" })];
+    await open(at, {
+      [read]: ok(commit(files, [], { files_truncated: true })),
+      [ownPatch("a.go")]: ok(
+        commit(files, [], { patch: { path: "a.go", binary: false, truncated: false, text: patch } }),
+      ),
+    });
+    expect(await screen.findByRole("table", { name: "Changes to a.go" })).toBeTruthy();
     expect(screen.getByText(/the server lists the first 1/)).toBeTruthy();
-    expect(sent.some((r) => r.route.includes("/compare"))).toBe(false);
   });
 });
 

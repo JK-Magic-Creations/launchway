@@ -57,38 +57,62 @@ describe("text made to cost the most", () => {
     expect(runs[999]).toEqual([{ kind: "", text: lines[999] }]);
   });
 
-  it("an address that names every line draws one page of them, and the next on request", () => {
-    window.history.replaceState(null, "", "#L1-L9999999");
-    const { container } = render(<CodeLines path="a.txt" text={"x\n".repeat(5010)} />);
-    expect(container.querySelectorAll("li")).toHaveLength(5000);
+  // The lines drawn at a time are few here: what is held is which are drawn, and five thousand of them cost seconds a time.
+  const lines = (n: number) => "x\n".repeat(n);
+  const drawn = (c: HTMLElement) => [...c.querySelectorAll("li")].map((l) => l.id);
+
+  it("draws one page of a long file, and the next on request", () => {
+    const { container } = render(<CodeLines path="a.txt" text={lines(120)} page={50} />);
+    expect(drawn(container)).toHaveLength(50);
+    expect(screen.getByText("The first 50 of 120 lines are shown.")).toBeTruthy();
     fireEvent.click(screen.getByText("Show more lines"));
-    expect(container.querySelectorAll("li")).toHaveLength(5010);
+    expect(screen.getByText("The first 100 of 120 lines are shown.")).toBeTruthy();
+    fireEvent.click(screen.getByText("Show more lines"));
+    expect(drawn(container)).toHaveLength(120);
     expect(screen.queryByText("Show more lines")).toBeNull();
   });
 
-  it("an address far down draws the page that holds the line, and the earlier ones on request", () => {
-    window.history.replaceState(null, "", "#L100001");
-    const { container } = render(<CodeLines path="a.txt" text={"x\n".repeat(100_010)} />);
-    expect(container.querySelectorAll("li")).toHaveLength(10);
-    expect(container.querySelector("li")?.id).toBe("L100001");
-    expect(container.querySelector("li.marked")?.id).toBe("L100001");
-    expect(container.querySelector("ol")?.className).toBe("code-lines wide huge");
+  it("an address that names every line draws one page of them", () => {
+    window.history.replaceState(null, "", "#L1-L9999999");
+    const { container } = render(<CodeLines path="a.txt" text={lines(120)} page={50} />);
+    expect(drawn(container)).toHaveLength(50);
+  });
+
+  it("an address far down draws the page that holds the line, and the earlier and later ones on request", () => {
+    window.history.replaceState(null, "", "#L101");
+    const { container } = render(<CodeLines path="a.txt" text={lines(120)} page={50} />);
+    expect(drawn(container)[0]).toBe("L101");
+    expect(drawn(container)).toHaveLength(20);
+    expect(screen.getByText("Lines 101 to 120 of 120 are shown.")).toBeTruthy();
+    expect(container.querySelector("li.marked")?.id).toBe("L101");
     fireEvent.click(screen.getByText("Show earlier lines"));
-    expect(container.querySelector("li")?.id).toBe("L95001");
+    expect(drawn(container)[0]).toBe("L51");
+    cleanup();
+    window.history.replaceState(null, "", "#L60");
+    const middle = render(<CodeLines path="a.txt" text={lines(120)} page={50} />);
+    fireEvent.click(screen.getByText("Show more lines"));
+    expect(drawn(middle.container)).toHaveLength(70);
   });
 
   it("an address past the end of the file draws its first page", () => {
     window.history.replaceState(null, "", "#L500000");
-    const { container } = render(<CodeLines path="a.txt" text={"x\n".repeat(10)} />);
-    expect(container.querySelector("li")?.id).toBe("L1");
+    const { container } = render(<CodeLines path="a.txt" text={lines(10)} />);
+    expect(drawn(container)[0]).toBe("L1");
   });
 
   it("follows an address that changes to a line of another page", () => {
-    const { container } = render(<CodeLines path="a.txt" text={"x\n".repeat(5010)} />);
+    const { container } = render(<CodeLines path="a.txt" text={lines(120)} page={50} />);
     act(() => {
-      window.history.replaceState(null, "", "#L5005");
+      window.history.replaceState(null, "", "#L105");
       window.dispatchEvent(new Event("hashchange"));
     });
-    expect(container.querySelector("li")?.id).toBe("L5001");
+    expect(drawn(container)[0]).toBe("L101");
+  });
+
+  it("fits the gutter to the largest number drawn", () => {
+    window.history.replaceState(null, "", "#L100001");
+    const { container } = render(<CodeLines path="a.txt" text={lines(100_003)} />);
+    expect(container.querySelector("ol")?.className).toBe("code-lines wide huge");
+    expect(drawn(container)).toHaveLength(3);
   });
 });

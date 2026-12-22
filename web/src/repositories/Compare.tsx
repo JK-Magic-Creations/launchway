@@ -75,7 +75,7 @@ function Result({ source, repository, base, head }: Props & { readonly base: str
         <Changes
           source={source}
           repository={repository}
-          between={{ base: c.base, head: c.head }}
+          base={c.base}
           head={c.head}
           files={c.files}
           truncated={c.files_truncated}
