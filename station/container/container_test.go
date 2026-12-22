@@ -546,11 +546,17 @@ func checkSandbox(t *testing.T, s agent.Step, body map[string]any) {
 	if !slices.Equal(anyStrings(body["Env"]), []string{"STEP=one"}) {
 		t.Fatalf("env = %v, want the step's own", body["Env"])
 	}
-	// The output is kept in a file that goes with the container, never in the machine's journal, which would hold it unmasked.
+	checkLogConfig(t, host)
+	checkEntrypoint(t, anyStrings(body["Entrypoint"]))
+}
+
+// checkLogConfig checks that the output is kept in a file that goes with the container, never in the machine's journal, which would hold it
+// unmasked.
+func checkLogConfig(t *testing.T, host map[string]any) {
+	t.Helper()
 	if logs, isObject := host["LogConfig"].(map[string]any); !isObject || logs["Type"] != "json-file" {
 		t.Fatalf("log config = %v, want json-file", host["LogConfig"])
 	}
-	checkEntrypoint(t, anyStrings(body["Entrypoint"]))
 }
 
 // checkEntrypoint checks that the container starts the shell that keeps the step's own shell as its child, which is what a TERM is sent to.

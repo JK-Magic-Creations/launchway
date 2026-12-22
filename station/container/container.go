@@ -227,23 +227,28 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	if out, err = e.outcome(ctx, rctx, id, st, killed); err != nil {
 		return out, fmt.Errorf("%w: %w", agent.ErrBegun, err)
 	}
-	drained, drainCancel := context.WithTimeout(ctx, drainWait)
-	defer drainCancel()
-	lerr := logs.Wait(drained)
-	if lerr == nil {
-		// A followed stream that ended is not proof that everything was given: one more read, not followed, gives what it left out.
-		if lerr = e.rest(drained, id, given, stdout, stderr); lerr != nil {
-			lerr = fmt.Errorf("container: the end of the output could not be read: %w", lerr)
-		}
-	}
-	if lerr == nil && out.OOM {
-		// The output has ended, so the note is the last thing written.
-		_, lerr = fmt.Fprintf(stderr, "the step was killed because it used more memory than its limit (%d MiB): raise the Station's --step-memory-mib, which /tmp counts against, or reduce parallelism\n", e.cfg.MemoryBytes>>20)
-	}
-	if lerr != nil {
+	if lerr := e.end(ctx, id, logs, given, out.OOM, stdout, stderr); lerr != nil {
 		return out, fmt.Errorf("%w: %w", agent.ErrOutput, lerr)
 	}
 	return out, nil
+}
+
+// end waits for the copy of the output of a container that has ended, gives what it left out, and says last that the memory was used up.
+func (e *Executor) end(ctx context.Context, id string, logs *spawn.Task, given *logCursor, oom bool, stdout, stderr io.Writer) error {
+	ctx, cancel := context.WithTimeout(ctx, drainWait)
+	defer cancel()
+	if err := logs.Wait(ctx); err != nil {
+		return err
+	}
+	// A followed stream that ended is not proof that everything was given: one more read, not followed, gives what it left out.
+	if err := e.rest(ctx, id, given, stdout, stderr); err != nil {
+		return fmt.Errorf("container: the end of the output could not be read: %w", err)
+	}
+	if !oom {
+		return nil
+	}
+	_, err := fmt.Fprintf(stderr, "the step was killed because it used more memory than its limit (%d MiB): raise the Station's --step-memory-mib, which /tmp counts against, or reduce parallelism\n", e.cfg.MemoryBytes>>20)
+	return err
 }
 
 // start starts a container. A runtime that did not answer may have started it, which the error says; one that refused has not.
