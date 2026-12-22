@@ -21,8 +21,8 @@ export function HiddenNote({ what }: { readonly what: keyof typeof hiddenWords }
   );
 }
 
-/** Dotted writes the pieces it is given one after another with a dot between them, leaving out those that are nothing. A piece that
+/** Listed writes the pieces it is given one after another as a plain sentence does, with a comma between them, leaving out those that are nothing. A piece that
  * comes from outside (a ref, a commit, a name from a file) goes in a Name, so that no piece can reorder the ones next to it. */
-export function Dotted({ children }: { readonly children: ReactNode }) {
-  return <>{Children.toArray(children).flatMap((piece, i) => (i === 0 ? [piece] : [" · ", piece]))}</>;
+export function Listed({ children }: { readonly children: ReactNode }) {
+  return <>{Children.toArray(children).flatMap((piece, i) => (i === 0 ? [piece] : [", ", piece]))}</>;
 }

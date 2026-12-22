@@ -5,7 +5,6 @@
   padding: var(--sp-3);
   font-family: var(--mono);
   font-size: var(--fs-small);
-  color: var(--ink);
   list-style: none;
 }
 
@@ -16,7 +15,7 @@
 }
 
 .pl-list > li + li {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--hair);
 }
 
 .pl-main,
@@ -28,7 +27,37 @@
 }
 
 .pl-name {
+  color: var(--ink);
+  font-size: var(--fs-lead);
   font-weight: 700;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+/* The whole line opens the pipeline: its link lies over the line, and what else can be pressed lies over the link. */
+.pl-line {
+  position: relative;
+}
+
+.pl-line a.pl-name::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.pl-line:hover a.pl-name {
+  color: var(--signal-ink);
+}
+
+.pl-go,
+.pl-line .button {
+  position: relative;
+  z-index: 1;
+}
+
+.pl-go {
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .pl-sub {
@@ -41,60 +70,29 @@
   font-family: var(--mono);
 }
 
-.strip {
+/* A log is what a machine wrote: it stands on ink, apart from what the page says. */
+.log .code-view {
+  border: 0;
+  border-radius: var(--r-sheet);
+  background: var(--night);
+  color: var(--on-night);
+}
+
+/* How a run stands, in one sentence, above its runway. */
+.verdict {
   display: flex;
-  gap: var(--sp-half);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  align-items: flex-start;
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-4);
+  padding-inline-start: var(--sp-half);
 }
 
-.strip-item {
-  display: flex;
-  flex: 0 0 14px;
-  align-items: center;
-  justify-content: center;
-  height: 22px;
-  border-radius: var(--r0);
-  background: var(--line);
-  color: var(--on-signal);
-  font-size: 0.6875rem;
-  font-weight: 700;
-  line-height: 1;
+.verdict h2 {
+  font-size: var(--fs-fact);
+  overflow-wrap: anywhere;
 }
 
-/* Each result has a mark as well as a fill, so that they differ without color: a tick, a cross, a dot, a pause. */
-.strip-item.strip-passed::after {
-  content: "✓";
-}
-
-.strip-item.strip-failed::after {
-  content: "✕";
-  color: var(--bad-ink);
-}
-
-.strip-item.strip-running::after {
-  content: "●";
-}
-
-.strip-item.strip-waiting::after {
-  content: "‖";
-}
-
-.strip-item.strip-passed {
-  background: var(--ok);
-}
-
-.strip-item.strip-failed {
-  outline: 2px solid var(--bad);
-  outline-offset: -2px;
-  background: var(--bad-wash);
-}
-
-.strip-item.strip-running {
-  background: var(--signal);
-}
-
-.strip-item.strip-waiting {
-  background: var(--warn-ink);
+.verdict p {
+  margin: var(--sp-1) 0 0;
+  color: var(--ink-2);
 }

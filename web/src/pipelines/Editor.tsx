@@ -133,7 +133,7 @@ function SaveBar({
   readonly onCommit: () => void;
 }) {
   const changes = review(before, after).changes;
-  const summary = changes.slice(0, 2).join(" · ") + (changes.length > 2 ? ` · and ${changes.length - 2} more` : "");
+  const summary = changes.slice(0, 2).join(", ") + (changes.length > 2 ? `, and ${changes.length - 2} more` : "");
   return (
     <section className="savebar" aria-label="Unsaved changes">
       <strong>
@@ -157,7 +157,7 @@ function SaveBar({
 
 function ViewToggle({ view, onView }: { readonly view: View; readonly onView: (v: View) => void }) {
   return (
-    <fieldset className="view-toggle">
+    <fieldset className="filter-tabs">
       <legend className="visually-hidden">How to show the definition</legend>
       {views.map((v) => (
         <button

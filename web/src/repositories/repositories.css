@@ -11,8 +11,7 @@
   gap: var(--sp-3);
   margin-top: var(--sp-2);
   padding: var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
 }
 
@@ -71,8 +70,7 @@
 .pull-list {
   margin: 0;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
   list-style: none;
 }
@@ -160,8 +158,7 @@
   z-index: 10;
   width: var(--popover);
   padding: var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
   box-shadow: var(--shadow);
   overflow-wrap: anywhere;

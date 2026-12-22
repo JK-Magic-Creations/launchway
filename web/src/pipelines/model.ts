@@ -10,7 +10,13 @@ export type PipelineRow = {
   readonly project: string | null;
   readonly starts: string | null;
   readonly mine: boolean;
-  readonly latest: { readonly status: Result; readonly number: number; readonly at: string } | null;
+  readonly latest: {
+    readonly status: Result;
+    readonly number: number;
+    readonly at: string;
+    /** The id of the run, when the server gave it: its page then opens with one read. */
+    readonly id?: string;
+  } | null;
   /** The last ten runs, oldest first, so the newest is on the right. */
   readonly strip: readonly Result[];
 };

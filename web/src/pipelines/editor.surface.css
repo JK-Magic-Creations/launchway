@@ -1,114 +1,101 @@
 /* The surface of the pipeline editor: the runway, the step panel, the file view, the change and the run's log. A surface places its own
    parts (WD-1 does not apply inside it); a page around it is laid out with the kit's Stack, Grid and Split. */
-/* The pipeline pages. Every color is a token. The picture is calm: boxes, thin lines, small labels. */
 .pl-list {
   margin: 0;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
   list-style: none;
 }
 
-.view-toggle {
-  display: inline-flex;
-  gap: var(--sp-1);
-  margin-bottom: var(--sp-3);
-  padding: var(--sp-1);
-  border: 1px solid var(--line);
-  border-radius: var(--r1);
-  background: var(--sheet);
-}
-
-.view-toggle button {
-  min-height: 30px;
-  padding: 0 var(--sp-3);
-  border: 0;
-  border-radius: var(--r1);
-  background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.view-toggle button.on {
-  background: var(--signal-wash);
-  color: var(--signal-ink);
-}
-
+/* The runway. It runs down the page at its large size, and across it at its medium size when the page is wide enough. */
 .runway {
   position: relative;
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  width: min(34rem, 100%);
-  margin-inline: auto;
-  padding: 0 var(--sp-4) var(--sp-4);
-  border-inline: 3px solid var(--ink-3);
-  background: var(--sheet-2);
+  max-width: 46rem;
+}
+
+.rw-threshold,
+.rw-line {
+  position: absolute;
+  left: 0;
+  width: 36px;
+  background-color: var(--way);
 }
 
 .rw-threshold {
-  height: 26px;
-  margin: 0 calc(-1 * var(--sp-4));
-  background: repeating-linear-gradient(to right, var(--ink-3) 0 8px, transparent 8px 16px);
-  opacity: 0.55;
+  top: 0;
+  height: 40px;
+  border-radius: var(--r0) var(--r0) 0 0;
+  background-image: repeating-linear-gradient(to right, transparent 0 4px, var(--way-dash) 4px 8px);
+  background-position: 0 8px;
+  background-repeat: no-repeat;
+  background-size: 100% 18px;
+}
+
+.rw-threshold.lit {
+  background-color: var(--way-done);
 }
 
 .rw-start,
 .rw-end {
-  margin: var(--sp-2) 0;
-  color: var(--ink-3);
-  font-size: var(--fs-small);
-  text-align: center;
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  margin: 0;
+  padding-left: var(--way-text);
+  color: var(--ink-2);
+  font-weight: 600;
 }
 
 .rw-end {
-  margin-bottom: 0;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  min-height: 24px;
 }
 
 .rw-gap {
   position: relative;
-  display: flex;
-  justify-content: center;
-  height: 30px;
+  height: 14px;
 }
 
 .rw-row {
   position: relative;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
   min-height: 56px;
+  padding-left: var(--way-text);
 }
 
-/* The centerline: dashed, and lit in a run up to the last step that passed. */
+/* The pavement with its dashed centerline, lit in a run up to the last step that passed. */
 .rw-line {
-  position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(50% - 1.5px);
-  width: 3px;
-  background: repeating-linear-gradient(to bottom, var(--control-line) 0 9px, transparent 9px 18px);
+  background-image: repeating-linear-gradient(var(--way-dash) 0 14px, transparent 14px 28px);
+  background-position: center 0;
+  background-repeat: no-repeat;
+  background-size: 4px 100%;
 }
 
 .rw-line.lit {
-  background: var(--ok);
+  background-color: var(--way-done);
+}
+
+.rw-row > .light {
+  position: absolute;
+  top: calc(50% - 16px);
+  left: 2px;
+  z-index: 1;
 }
 
 .rw-plus {
-  position: relative;
+  position: absolute;
+  top: calc(50% - 12px);
+  left: 6px;
   z-index: 2;
   display: grid;
   place-items: center;
-  align-self: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 1px solid var(--control-line);
   border-radius: 50%;
@@ -141,11 +128,11 @@
 .rw-kinds {
   position: absolute;
   top: 100%;
+  left: 40px;
   z-index: 5;
   margin: 0;
   padding: var(--sp-2);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
   box-shadow: var(--shadow);
   list-style: none;
@@ -172,20 +159,18 @@
 
 .rw-marker {
   position: relative;
-  z-index: 1;
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  align-items: center;
-  gap: var(--sp-half);
-  min-width: 12rem;
-  max-width: 100%;
+  align-items: flex-start;
+  min-width: 0;
   padding: var(--sp-2) var(--sp-4);
-  border: 2px solid var(--ink-3);
-  border-radius: var(--r-pill);
+  border: 2px solid transparent;
+  border-radius: var(--r-sheet);
   background: var(--sheet);
   color: var(--ink);
   font: inherit;
-  text-align: center;
+  text-align: start;
 }
 
 button.rw-marker {
@@ -193,65 +178,36 @@ button.rw-marker {
 }
 
 button.rw-marker:hover {
-  border-color: var(--ink);
-}
-
-.rw-marker.sel {
-  border-color: var(--signal);
-  background: var(--signal-wash);
-  color: var(--signal-ink);
+  border-color: var(--line);
 }
 
 .rw-marker.new {
   border-color: var(--ok);
 }
 
-.rw-marker.ok {
-  border-color: var(--ok);
-}
-
-.rw-marker.failed {
-  border-color: var(--bad);
-  background: var(--bad-wash);
-  color: var(--bad-ink);
-}
-
-.rw-marker.running {
+.rw-marker.sel,
+button.rw-marker.sel:hover {
   border-color: var(--signal);
 }
 
-.rw-marker.skipped,
-.rw-marker.waiting {
-  border-style: dashed;
-  color: var(--ink-3);
-}
-
-/* A hold is painted across the whole runway. */
+/* A hold is a bar painted across the pavement, and the step that waits there. */
 .rw-marker.hold {
-  width: calc(100% + 2 * var(--sp-4) + 6px);
-  max-width: none;
-  border-width: 2px 0;
-  border-style: dashed;
-  border-color: var(--warn-ink);
-  border-radius: 0;
   background: var(--warn-wash);
-  color: var(--warn-ink);
 }
 
-.rw-marker.hold.sel {
-  border-color: var(--signal);
-}
-
-.rw-marker.hold.waiting {
-  border-style: solid;
-  color: var(--warn-ink);
+.rw-row > .rw-marker.hold::before {
+  position: absolute;
+  top: calc(50% - 3px);
+  left: -58px;
+  width: 58px;
+  height: 6px;
+  background: var(--wait);
+  content: "";
 }
 
 .rw-name {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
   font-weight: 700;
+  overflow-wrap: anywhere;
 }
 
 .rw-label {
@@ -259,61 +215,154 @@ button.rw-marker:hover {
   font-size: var(--fs-small);
 }
 
-.rw-marker.sel .rw-label,
-.rw-marker.hold .rw-label,
 .rw-marker.failed .rw-label {
-  color: inherit;
+  color: var(--bad-ink);
+}
+
+.rw-marker.ok .rw-label {
+  color: var(--ok-ink);
+}
+
+.rw-marker.hold .rw-label {
+  color: var(--warn-ink);
 }
 
 .rw-together {
-  position: relative;
-  z-index: 1;
+  flex: 1 1 auto;
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
 
-.rw-together > legend {
-  padding: 0 var(--sp-2);
-  background: var(--sheet-2);
-  text-align: center;
-}
-
 .rw-across {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-3);
-  justify-content: center;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+  gap: var(--sp-2);
 }
 
 .rw-across .rw-marker {
-  min-width: 9rem;
+  padding-inline-start: var(--way-bar);
 }
 
-/* In a run the marker being run pulses, unless the person asked for less motion. */
-@media (prefers-reduced-motion: no-preference) {
-  .rw-marker.running {
-    animation: rw-pulse 1.4s ease-in-out infinite;
-  }
+.rw-across .light {
+  position: absolute;
+  top: 11px;
+  left: 15px;
 }
 
-@keyframes rw-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 transparent;
+/* Across the page: the pavement is one bar, lit from the left, and what each step says stands under its light. */
+@media (min-width: 75rem) {
+  .runway.medium {
+    flex-direction: row;
+    max-width: none;
+    border-radius: var(--r1);
+    background: linear-gradient(var(--way), var(--way)) 0 0 / 100% 44px no-repeat;
   }
 
-  50% {
-    box-shadow: var(--ring);
+  .runway.medium.all {
+    background-image: linear-gradient(var(--way-done), var(--way-done));
+  }
+
+  .runway.medium::after {
+    position: absolute;
+    top: 20px;
+    right: 0;
+    left: 44px;
+    height: 4px;
+    background: repeating-linear-gradient(to right, var(--way-dash) 0 22px, transparent 22px 48px);
+    content: "";
+  }
+
+  .medium .rw-gap {
+    display: none;
+  }
+
+  .medium .rw-threshold {
+    z-index: 1;
+    width: 40px;
+    height: 44px;
+    background-image: repeating-linear-gradient(var(--way-dash) 0 4px, transparent 4px 8px);
+    background-position: 10px 8px;
+    background-size: 22px 28px;
+  }
+
+  .medium .rw-line {
+    right: 0;
+    bottom: auto;
+    width: auto;
+    height: 44px;
+    background-image: none;
+  }
+
+  .medium .rw-start,
+  .medium .rw-end {
+    display: block;
+    flex: 0 1 8rem;
+    padding: calc(var(--way-bar) + var(--sp-3)) var(--sp-3) 0 0;
+  }
+
+  .medium .rw-end {
+    flex-basis: 5rem;
+    padding-right: 0;
+  }
+
+  .medium .rw-row {
+    flex: 1 1 0;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 6.5rem;
+    padding: calc(var(--way-bar) + var(--sp-2)) var(--sp-2) 0 0;
+  }
+
+  .medium .rw-row > .light {
+    top: 6px;
+    left: 14px;
+  }
+
+  .medium .rw-marker {
+    flex: none;
+    padding-inline: var(--sp-3);
+    background: transparent;
+  }
+
+  .medium .rw-marker.sel {
+    background: var(--sheet);
+  }
+
+  .medium .rw-row > .rw-marker.hold::before {
+    top: calc(-52px - 2px);
+    left: 25px;
+    width: 6px;
+    height: 44px;
+  }
+
+  .medium .rw-together {
+    flex: none;
+  }
+
+  .medium .rw-together > legend {
+    padding-inline-start: var(--sp-3);
+  }
+
+  .medium .rw-across {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .medium .rw-across .rw-marker {
+    padding-inline-start: var(--light-text);
+  }
+
+  .medium .rw-across .light {
+    left: 9px;
   }
 }
 
 .step-panel {
   width: min(20rem, 100%);
   padding: var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
 }
 
@@ -354,8 +403,7 @@ button.rw-marker:hover {
   margin: 0;
   padding: var(--sp-4);
   overflow-x: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
   color: var(--ink);
   font: var(--fs-small) / 1.6 var(--mono);
@@ -415,32 +463,28 @@ button.rw-marker:hover {
   padding-inline-start: var(--sp-5);
 }
 
-.log {
+.log-text {
   margin: 0;
   padding: var(--sp-4);
   overflow-x: auto;
-  border-radius: var(--r2);
-  background: var(--sheet-2);
+  border-radius: var(--r-sheet);
+  background: var(--night);
+  color: var(--on-night);
   font: var(--fs-small) / 1.6 var(--mono);
 }
 
-.log span {
+.log-text span {
   display: block;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
 .log-good {
-  color: var(--ok-ink);
+  color: var(--log-good);
 }
 
 .log-bad {
-  color: var(--bad-ink);
-}
-
-.why {
-  margin: 0;
-  font-size: var(--fs-lead);
+  color: var(--log-bad);
 }
 
 .skips {
@@ -484,8 +528,7 @@ button.rw-marker:hover {
   align-items: center;
   gap: var(--sp-2) var(--sp-3);
   padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
 }
 
@@ -531,8 +574,7 @@ button.rw-marker:hover {
   display: flex;
   max-height: 34rem;
   overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
   font: var(--fs-small) / 1.6 var(--mono);
 }

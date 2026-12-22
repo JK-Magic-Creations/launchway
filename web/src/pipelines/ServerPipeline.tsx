@@ -1,6 +1,4 @@
 import { useCallback, useMemo, useState } from "react";
-import { Failure } from "../access/Failure.tsx";
-import { ApiError } from "../api/http.ts";
 import { useOrganizationSlug } from "../access/memberSession.ts";
 import { navigate } from "../kit/Link.tsx";
 import { useParam, useQuery } from "../app/router.ts";
@@ -10,19 +8,19 @@ import { useRead } from "../app/useRead.ts";
 import { Button } from "../kit/Button.tsx";
 import { Card } from "../kit/Card.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
-import { ErrorState } from "../kit/ErrorState.tsx";
 import { Link } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
 import { Page, Split, Stack } from "../kit/layout.tsx";
 import { Pill } from "../kit/Pill.tsx";
 import { type ListRow, RowList } from "../kit/RowList.tsx";
+import { RunwayStrip } from "../kit/Runway.tsx";
 import { ShowMore } from "../kit/ShowMore.tsx";
 import { Time } from "../kit/Time.tsx";
 import { viewAddress } from "../repositories/addresses.ts";
 import { serverCode } from "../repositories/code.ts";
 import type { CodeSource } from "../repositories/source.ts";
 import { FileView } from "../repositories/FileView.tsx";
-import { Dotted, HiddenNote, Name } from "../repositories/Name.tsx";
+import { Listed, HiddenNote, Name } from "../repositories/Name.tsx";
 import { RefPicker } from "../repositories/RefPicker.tsx";
 import { hasHidden } from "../repositories/code.ts";
 import { pipelineAddress, pipelinesAddress, runAddress } from "./addresses.ts";
@@ -37,27 +35,32 @@ import {
   serverPipeline,
 } from "./reads.ts";
 import { Refused } from "./Refused.tsx";
+import { StartFailed } from "./StartFailed.tsx";
 import { fallbackName, readRunway, tooLong } from "./runway.ts";
-import { flightTook, flightWords, shortCommit, startedBy } from "./words.ts";
+import { flightLights, flightTook, flightWords, shortCommit, startedBy } from "./words.ts";
 
 /** How many runs are read at a time. */
 const runsPage = 25;
 
-/** RunRow is one run as a plain line: its number, then in words what state it is in, who started it, the ref and commit, and how
+/** How many of the newest runs the strip above the list shows. */
+const onStrip = 10;
+
+/** RunRow is one run as a plain line: its light and number, then in words what state it is in, who started it, the ref and commit, and how
  * long it took; the time it began is at the end. Opening it opens the run. The ref and the commit come from the server, and each is
  * in a Name of its own. */
 export function runRow(pipeline: string, f: Flight): ListRow {
   return {
     id: f.id,
+    light: flightLights[f.status],
     title: `Run ${f.number}`,
     detail: (
-      <Dotted>
+      <Listed>
         {flightWords[f.status]}
         <Name>{startedBy(f)}</Name>
         <Name>{f.ref}</Name>
         {f.commit === undefined ? null : <Name>{shortCommit(f.commit)}</Name>}
         {flightTook(f)}
-      </Dotted>
+      </Listed>
     ),
     end: <Time at={f.created_at} relative={true} />,
     to: runAddress(pipeline, f.number, f.id),
@@ -72,7 +75,7 @@ function Runs({ source, name }: { readonly source: PipelineSource; readonly name
     ),
   );
   return (
-    <Card title="Recent runs">
+    <Card title="Recent runs" weight="quiet">
       {list.state === "loading" ? <Loading what="the runs" /> : null}
       {list.state === "failed" ? (
         <Refused error={list.error} what="The list of runs" permission="pipelines.read" />
@@ -82,7 +85,15 @@ function Runs({ source, name }: { readonly source: PipelineSource; readonly name
           {list.items.length === 0 ? (
             <EmptyState title="No run yet">Start one, or push to the repository.</EmptyState>
           ) : (
-            <RowList label={`Runs of ${name}, newest first`} rows={list.items.map((f) => runRow(name, f))} />
+            <>
+              <RunwayStrip
+                runs={list.items
+                  .slice(0, onStrip)
+                  .reverse()
+                  .map((f) => ({ id: f.id, state: flightLights[f.status], words: flightWords[f.status] }))}
+              />
+              <RowList label={`Runs of ${name}, newest first`} rows={list.items.map((f) => runRow(name, f))} />
+            </>
           )}
           {hasHidden(...list.items.map((f) => f.ref)) ? <HiddenNote what="name" /> : null}
           <ShowMore
@@ -268,22 +279,6 @@ function useStartAt(code: CodeSource | null, pipeline: Pipeline): StartAt {
   return check.state === "done" && check.value ? { ref: asked, ignored: null } : { ref: home, ignored: asked };
 }
 
-/** StartFailed says why a run did not start: for a role that may not, the permission it lacks; for a refusal of the pipeline's state, the
- * server's own words; for anything else, what the kind of failure says. */
-function StartFailed({ error }: { readonly error: unknown }) {
-  return error instanceof ApiError && error.kind === "forbidden" ? (
-    <ErrorState
-      error={error}
-      wording={{
-        title: "Your role does not let you start a run",
-        advice: "Starting a run needs the pipelines.run permission. Ask an Owner to give you a role that has it.",
-      }}
-    />
-  ) : (
-    <Failure error={error} />
-  );
-}
-
 /** Start is the one primary action of the page: a run at the default branch, or at a branch or tag the repository has (a pipeline whose
  * repository is hosted here offers them to choose from). The button names the ref it runs at.
  *
@@ -341,7 +336,7 @@ function headerOf(
   repository: string | null,
 ) {
   return {
-    lead: `${pipeline.definition_path} on ${pipeline.default_branch}${repository === null ? "" : ` in ${repository}`}.`,
+    lead: `The file ${pipeline.definition_path} on ${pipeline.default_branch}${repository === null ? "" : ` of ${repository}`}.`,
     ...(pipeline.archived ? { badge: <Pill>Archived</Pill> } : { actions: <Start {...props} pipeline={pipeline} /> }),
   };
 }

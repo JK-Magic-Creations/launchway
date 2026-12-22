@@ -66,7 +66,7 @@ const seeds: readonly Seed[] = [
     name: "checkout-build",
     repo: "checkout",
     project: "Checkout",
-    starts: "every push · pull requests",
+    starts: "every push and pull request",
     latestNumber: 214,
     statuses: ["running", "passed", "passed", "passed", "failed", "passed", "passed", "passed", "passed", "passed"],
     mine: true,
@@ -88,7 +88,7 @@ const seeds: readonly Seed[] = [
     name: "delivery-build",
     repo: "delivery-config",
     project: "Delivery",
-    starts: "every push · pull requests",
+    starts: "every push and pull request",
     latestNumber: 412,
     statuses: ["passed", "passed", "failed", "passed", "passed", "passed", "passed", "passed", "passed", "passed"],
     mine: true,
@@ -187,7 +187,7 @@ function waitingStep(base: Base, i: number, holdAt: number): StepResult {
 
 function failedStep(base: Base, i: number, failAt: number, upTo: boolean, failedName: string): StepResult {
   if (i === failAt) {
-    return { ...base, state: "failed", note: "3m 12s · 2 tests failed" };
+    return { ...base, state: "failed", note: "3m 12s, 2 tests failed" };
   }
   return upTo
     ? { ...base, state: "ok", note: `${4 + i * 9} s` }
@@ -238,16 +238,16 @@ function whyOf(steps: readonly StepResult[]): string | null {
 }
 
 const failedTests = [
-  { name: "TestImportReadsACouponFile", detail: "got 3 items, want 4 · new in this branch" },
+  { name: "TestImportReadsACouponFile", detail: "got 3 items, want 4, new in this branch" },
   { name: "TestImportRefusesAnEmptyFile", detail: "failed 2 of the last 2 runs" },
 ];
 
 function aboutOf(failing: boolean): RunDetail["about"] {
   return [
-    { name: "Ran on", value: "Station runner-1 · pool default" },
+    { name: "Ran on", value: "Station runner-1, pool default" },
     { name: "File", value: "launchway.yml at 3fe91ab" },
     { name: "Secrets", value: failing ? "none given: not the default branch" : "REGISTRY_TOKEN, for push image" },
-    { name: "Produced", value: "test report · coverage report" },
+    { name: "Produced", value: "test report, coverage report" },
   ];
 }
 
@@ -260,7 +260,7 @@ function reportsOf(hasTest: boolean, failing: boolean): Pick<RunDetail, "tests" 
     coverage: {
       percent: failing ? 79.4 : 84.2,
       gate: 80,
-      against: failing ? "−4.8 against main · new code 41%" : "+0.2 against main",
+      against: failing ? "−4.8 against main, new code 41%" : "+0.2 against main",
     },
   };
 }

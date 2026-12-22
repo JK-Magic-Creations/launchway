@@ -1,3 +1,4 @@
+import type { LightState } from "../kit/Runway.tsx";
 import type { Flight, FlightStep } from "./reads.ts";
 
 export const flightWords: Readonly<Record<Flight["status"], string>> = {
@@ -6,6 +7,15 @@ export const flightWords: Readonly<Record<Flight["status"], string>> = {
   succeeded: "Passed",
   failed: "Failed",
   canceled: "Canceled",
+};
+
+/** The light of a Flight, beside its state in words. */
+export const flightLights: Readonly<Record<Flight["status"], LightState>> = {
+  queued: "waiting",
+  running: "running",
+  succeeded: "ok",
+  failed: "failed",
+  canceled: "skipped",
 };
 
 export const stepWords: Readonly<Record<FlightStep["status"], string>> = {

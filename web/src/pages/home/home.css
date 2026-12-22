@@ -66,9 +66,7 @@
   margin: var(--sp-3) 0 var(--sp-1);
   color: var(--ink-3);
   font-size: var(--fs-small);
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-weight: 600;
 }
 
 .dl-code {

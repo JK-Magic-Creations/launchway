@@ -254,6 +254,16 @@ export function failedRuns(runs: readonly Run[], now: number): readonly Run[] {
   return runs.filter((r) => r.status === "failed" && now - new Date(r.createdAt).getTime() < 7 * day);
 }
 
+/** The newest runs of one pipeline of these runs, which are newest first. */
+export function runsOf(runs: readonly Run[], pipeline: string, count: number): readonly Run[] {
+  return runs.filter((r) => r.pipeline === pipeline).slice(0, count);
+}
+
+/** stillFailing says whether a failed run is what its pipeline last came to: no run of it that finished after this one passed. */
+export function stillFailing(runs: readonly Run[], run: Run): boolean {
+  return !runs.some((r) => r.pipeline === run.pipeline && r.status === "succeeded" && r.createdAt > run.createdAt);
+}
+
 /** recentlyChanged is the repositories changed most recently, newest first. */
 export function recentlyChanged(repositories: readonly Repository[], count: number): readonly Repository[] {
   return [...repositories].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, count);
