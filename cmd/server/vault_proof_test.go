@@ -108,6 +108,7 @@ func (e *proofExec) Run(_ context.Context, stdout, _ io.Writer, s agent.Step) (a
 func (*proofExec) Cancel(string)                                  {}
 func (*proofExec) Cleanup(context.Context, agent.Step) error      { return nil }
 func (*proofExec) ForceCleanup(context.Context, agent.Step) error { return nil }
+func (*proofExec) EndLeft(context.Context, string) error          { return nil }
 
 // startVaultProof is startFlights with the Git module's transport on, so a repository can be hosted and a pipeline linked to it, and with
 // the permissions to grant a secret and to name the refs it may be used on.
@@ -123,7 +124,7 @@ func startVaultProof(t *testing.T) flightsWorld {
 		gitRunner: versionRunner{},
 		hooksOf: func(ids *access.Service) (api.Authenticator, api.UnitAuthorizer) {
 			roles := holds{asked: asked, byCaller: map[string][]string{
-				alice: {"stations.manage", "stations.read", "pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.purge", "pipelines.run",
+				alice: {"stations.manage", "stations.read", "pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.credentials", "pipelines.purge", "pipelines.run",
 					"secrets.grant", "git.read", "git.create", "vault.read", "vault.admin"},
 				developer: {"pipelines.read", "pipelines.create", "pipelines.run", "vault.read"},
 				viewer:    {"pipelines.read"},
@@ -187,13 +188,13 @@ func runProof(t *testing.T, c proofCase) proofRun {
 		t.Fatalf("make the pipeline: %d %s %v", status, text, err)
 	}
 	if len(c.secretRefs) > 0 {
-		refs, _ := json.Marshal(map[string][]string{"refs": c.secretRefs})
+		refs, _ := json.Marshal(map[string]any{"repository_url": proofAddress, "refs": c.secretRefs})
 		if status, text, _ = f.r.call("PUT", pipelinesPath+"/payments/secret-refs", alice, string(refs)); status != 200 {
 			t.Fatalf("name the refs: %d %s", status, text)
 		}
 	}
 	if c.grant {
-		grant := fmt.Sprintf(`{"store":"local","key":%q,"use":"secret","target":{"kind":"pipeline","id":%q}}`, cmpOr(c.grantKey, "db"), made.ID)
+		grant := fmt.Sprintf(`{"store":"local","key":%q,"use":"secret","target":{"kind":"pipeline","id":%q},"repository_url":%q,"definition_path":".launchway/pipeline.yaml"}`, cmpOr(c.grantKey, "db"), made.ID, proofAddress)
 		var g struct {
 			ID string `json:"id"`
 		}

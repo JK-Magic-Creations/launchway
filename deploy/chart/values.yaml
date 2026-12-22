@@ -189,6 +189,8 @@ server:
   # The cell's settings of modules, module.name: value (a change takes a rollout). They are in the pod's arguments, which anyone who can
   # read the pod can read: never a password, a key or a token here. Those go in a Secret you made, by reference (secrets).
   settings: {}
+  # Whether agents reach the tools endpoint (MCP). false answers it as a route that does not exist; the plain API is as it was.
+  toolsEndpoint: true
   # The installation's limits of Projects; 0 or absent takes the part's default.
   projects: {}
   resources:

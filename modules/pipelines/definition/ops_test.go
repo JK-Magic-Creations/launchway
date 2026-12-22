@@ -108,7 +108,7 @@ services:
 		t.Fatalf("got %v", r.Problems)
 	}
 	d := r.Definition
-	if d.Schema != 2 || d.Supersede == nil || !*d.Supersede || d.SupersedeDefaultBranch || !slices.Equal(d.Workspace.Exclude, []string{"backend/dist", "web/node_modules"}) ||
+	if d.Schema != heldSchema || d.Supersede == nil || !*d.Supersede || d.SupersedeDefaultBranch || !slices.Equal(d.Workspace.Exclude, []string{"backend/dist", "web/node_modules"}) ||
 		d.Station.Pool != "build" || !slices.Equal(d.Station.Labels, []string{"a", "b"}) {
 		t.Errorf("top level: %+v", d)
 	}
@@ -167,22 +167,27 @@ func TestADefinitionWithoutTheNewKeysStaysSchemaOne(t *testing.T) {
 	}
 }
 
-// A file needs version 2 of the format when it uses any one of the keys that version added, and only then.
+// A file needs a later version of the format when it uses any one of the keys that version added, and only then: version 2 for what runs
+// since, and one that no reader knows for what does not run yet.
 func TestEachNewKeyAloneRaisesTheSchema(t *testing.T) {
-	for name, src := range map[string]string{
-		"workspace":      withTop("workspace: { exclude: [a] }\n", ""),
-		"services":       withTop("services: { db: { image: "+okImage+" } }\n", ""),
-		"station":        withTop("station: { pool: p }\n", ""),
-		"resources":      withTop("", "    resources: { cpu: 1 }\n"),
-		"retry":          withTop("", "    retry: 1\n"),
-		"on_failure":     withTop("", "    on_failure: continue\n"),
-		"step station":   withTop("", "    station: { pool: p }\n"),
-		"defaults retry": withTop("defaults: { retry: 1 }\n", ""),
+	for name, c := range map[string]struct {
+		src  string
+		want int
+	}{
+		"workspace":      {withTop("workspace: { exclude: [a] }\n", ""), heldSchema},
+		"services":       {withTop("services: { db: { image: "+okImage+" } }\n", ""), heldSchema},
+		"station":        {withTop("station: { pool: p }\n", ""), heldSchema},
+		"resources":      {withTop("", "    resources: { cpu: 1 }\n"), heldSchema},
+		"step station":   {withTop("", "    station: { pool: p }\n"), heldSchema},
+		"retry":          {withTop("", "    retry: 1\n"), 2},
+		"on_failure":     {withTop("", "    on_failure: continue\n"), 2},
+		"defaults retry": {withTop("defaults: { retry: 1 }\n", ""), 2},
+		"both kinds":     {withTop("", "    retry: 1\n    resources: { cpu: 1 }\n"), heldSchema},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := openText(src)
-			if r.Definition == nil || r.Definition.Schema != 2 {
-				t.Fatalf("got %+v %v", r.Definition, r.Problems)
+			r := openText(c.src)
+			if r.Definition == nil || r.Definition.Schema != c.want {
+				t.Fatalf("got %+v %v, want version %d", r.Definition, r.Problems, c.want)
 			}
 		})
 	}

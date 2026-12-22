@@ -307,6 +307,9 @@
           "minimum": 0,
           "maximum": 1000
         },
+        "toolsEndpoint": {
+          "type": "boolean"
+        },
         "trustedProxies": {
           "type": "array",
           "items": {

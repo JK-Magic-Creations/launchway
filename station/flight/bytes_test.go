@@ -44,6 +44,8 @@ type fakeObjects struct {
 	failFor func(call sent) error
 	// partSize is the size of the parts of an object sent whole.
 	partSize int64
+	// loseOnce is in the next part that the server keeps and whose answer does not arrive.
+	loseOnce string
 }
 
 func newFakeObjects() *fakeObjects {
@@ -71,6 +73,10 @@ func (f *fakeObjects) AppendObject(_ context.Context, _ uuid.UUID, name string, 
 		f.logs[name] = append(f.logs[name], data...)
 	default:
 		return have, &client.Error{Status: http.StatusConflict}
+	}
+	if f.loseOnce != "" && bytes.Contains(data, []byte(f.loseOnce)) {
+		f.loseOnce = ""
+		return 0, errors.New("the answer was lost")
 	}
 	return int64(len(f.logs[name])), nil
 }
@@ -240,6 +246,45 @@ func TestAServerThatCannotBeReachedLosesNoLineAndDuplicatesNone(t *testing.T) {
 	}
 	if c := objs.callsOf("commit"); len(c) != 1 || c[0].sum != sumHex(disk) || c[0].offset != int64(len(disk)) {
 		t.Errorf("the end of the log: %+v", c)
+	}
+}
+
+// A part whose answer was lost is sent again as it was before what the step wrote since: the server holds it, and would refuse a longer part at
+// the same place. Nothing of the log is lost or kept twice, also when the lost answer was that of the line that says that the limit was reached.
+func TestAPartWhoseAnswerWasLostIsSentAgainAsItWas(t *testing.T) {
+	for name, limit := range map[string]int64{"a part": 0, "the line at the limit": 100} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			objs := newFakeObjects()
+			l := newLogStream(objs, work(t, 1), filepath.Join(dir, "log"), limit, slog.New(slog.DiscardHandler))
+			text := "one\n"
+			if limit > 0 {
+				text += strings.Repeat("x", 200)
+			}
+			writeWorkspace(t, dir, map[string]string{"log": text})
+			objs.loseOnce = "one"
+			if limit > 0 {
+				objs.loseOnce = "the rest of the log"
+			}
+			if err := l.pump(t.Context(), false); err == nil {
+				t.Fatal("a lost answer is an error")
+			}
+			text += "two\n"
+			writeWorkspace(t, dir, map[string]string{"log": text})
+			if err := l.finish(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			want := []byte(text)
+			if limit > 0 {
+				want = append(want[:limit-int64(len(logMarker))], logMarker...)
+			}
+			if got := objs.object("log"); !bytes.Equal(got, want) {
+				t.Errorf("the server holds %q, want %q", got, want)
+			}
+			if c := objs.callsOf("commit"); len(c) != 1 || c[0].offset != int64(len(want)) || c[0].sum != sumHex(want) {
+				t.Errorf("the end of the log: %+v", c)
+			}
+		})
 	}
 }
 

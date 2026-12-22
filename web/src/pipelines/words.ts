@@ -9,6 +9,13 @@ export const flightWords: Readonly<Record<Flight["status"], string>> = {
   canceled: "Canceled",
 };
 
+/** stateWords is the state of a run, with the failures its pipeline allowed: a run that passed with one is never shown as a plain success. */
+export function stateWords(f: Pick<Flight, "status" | "allowed_failures">): string {
+  return f.allowed_failures === 0
+    ? flightWords[f.status]
+    : `${flightWords[f.status]}, ${f.allowed_failures} failed (allowed)`;
+}
+
 /** The light of a Flight, beside its state in words. */
 export const flightLights: Readonly<Record<Flight["status"], LightState>> = {
   queued: "waiting",

@@ -10,6 +10,7 @@ import { Button } from "../kit/Button.tsx";
 import { Card } from "../kit/Card.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
 import { Facts } from "../kit/Facts.tsx";
+import { FilterTabs } from "../kit/FilterTabs.tsx";
 import { FocusHere } from "../kit/FocusHere.tsx";
 import { Link, navigate } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
@@ -38,6 +39,7 @@ import {
   refPattern,
   repositoryToRead,
   serverPipeline,
+  triesOf,
 } from "./reads.ts";
 import { PastNotes, pastFacts } from "./runPast.tsx";
 import { definitionOf, layersOf } from "./runway.ts";
@@ -50,9 +52,9 @@ import {
   flightEnded,
   flightLights,
   flightTook,
-  flightWords,
   shortCommit,
   startedBy,
+  stateWords,
   stepBegun,
   stepEnded,
   stepWords,
@@ -88,6 +90,14 @@ const resultState: Readonly<Record<FlightStep["status"], StepResult["state"]>> =
   canceled: "skipped",
 };
 
+/** What a step that waits waits for: a later try says which it is. */
+function waitingNote(s: FlightStep): string {
+  if (s.attempt === 1) {
+    return stepWords[s.status];
+  }
+  return `Try ${s.attempt}: ${s.not_before === undefined ? "waiting for a Station" : "after a pause"}`;
+}
+
 function canceledNote(s: FlightStep): string {
   if (s.cause === "station_silent") {
     return "Canceled; its Station did not say that it stopped";
@@ -106,12 +116,13 @@ function noteOf(s: FlightStep): string {
     return s.skip_kind === "upstream" ? "Skipped: a step before it did not pass" : "Skipped: its condition was not met";
   }
   if (s.status === "pending" || s.status === "queued") {
-    return stepWords[s.status];
+    return waitingNote(s);
   }
   if (s.status === "canceled") {
     return canceledNote(s);
   }
   return [
+    s.failure_allowed ? "allowed to fail" : null,
     s.status === "failed" && s.exit_code !== undefined ? `exit code ${s.exit_code}` : null,
     s.started_at === undefined ? null : s.finished_at === undefined ? "running" : took(s.started_at, s.finished_at),
   ]
@@ -119,12 +130,16 @@ function noteOf(s: FlightStep): string {
     .join(", ");
 }
 
-/** The step to show a log of when none is chosen: the first that failed, else one that runs, else the last. */
+/** The step to show a log of when none is chosen: the first that failed, before one that was allowed to, else one that runs, else the last. */
 function defaultStep(rows: readonly (readonly FlightStep[])[]): string | null {
   const all = rows.flat();
   return (
-    (all.find((s) => s.status === "failed") ?? all.find((s) => s.status === "running") ?? all[all.length - 1])?.step ??
-    null
+    (
+      all.find((s) => s.status === "failed" && !s.failure_allowed) ??
+      all.find((s) => s.status === "failed") ??
+      all.find((s) => s.status === "running") ??
+      all[all.length - 1]
+    )?.step ?? null
   );
 }
 
@@ -156,7 +171,7 @@ function About({
     <Card title="This run" weight="quiet">
       <Facts
         items={[
-          { name: "State", value: flightWords[flight.status] },
+          { name: "State", value: stateWords(flight) },
           { name: "Started by", value: <Name>{who(flight.started_by, me)}</Name> },
           {
             name: "Ref",
@@ -222,6 +237,9 @@ function About({
   );
 }
 
+/** tryWords says which try of a step kept something, when it was not the first. */
+const tryWords = (attempt: number) => (attempt > 1 ? `, try ${attempt}` : "");
+
 function Artifacts(props: {
   readonly source: PipelineSource;
   readonly slug: string;
@@ -280,7 +298,8 @@ function Kept({
                         <Name>{a.name}</Name>
                       </span>
                       <span className="list-detail">
-                        <Name>{a.step}</Name>, {a.files} {a.files === 1 ? "file" : "files"}, {sizeWords(a.bytes)}
+                        <Name>{a.step}</Name>
+                        {tryWords(a.attempt)}, {a.files} {a.files === 1 ? "file" : "files"}, {sizeWords(a.bytes)}
                       </span>
                     </span>
                     <span className="list-end">
@@ -391,18 +410,21 @@ function refOf(rows: readonly (readonly Row[])[], name: string): StepRef | null 
   return null;
 }
 
+/** The log of a step: of its latest try, unless the person chooses an earlier one. */
 function LogCard({
   source,
   flight,
-  step,
+  tries,
   onFrom,
 }: {
   readonly source: PipelineSource;
   readonly flight: string;
-  readonly step: FlightStep;
+  readonly tries: readonly [FlightStep, ...FlightStep[]];
   /** Runs the run again from this step, when that can be asked for. */
   readonly onFrom: ((step: string) => void) | undefined;
 }) {
+  const [chosen, setChosen] = useState("");
+  const step = tries.find((s) => s.id === chosen) ?? tries[0];
   const note = noteOf(step);
   return (
     <Card
@@ -413,10 +435,24 @@ function LogCard({
         </>
       }
     >
+      {tries.length < 2 ? null : (
+        <FilterTabs
+          label="Tries of this step"
+          options={tries.map((s) => ({ id: s.id, label: `Try ${s.attempt}` })).reverse()}
+          value={step.id}
+          onChange={(id) => setChosen(id === tries[0].id ? "" : id)}
+        />
+      )}
       <p className="muted">
         {stepWords[step.status]}
         {note === "" || stepWords[step.status] === note ? "" : `, ${note}`}
       </p>
+      {step.not_before === undefined ? null : (
+        <p>
+          The next try is queued <Time at={step.not_before} relative={true} />.
+        </p>
+      )}
+      {step.explanation === undefined ? null : <p>{step.explanation}</p>}
       <ServerLog
         key={`${flight}/${step.step}/${step.attempt}/${stepBegun(step.status)}`}
         source={source}
@@ -503,7 +539,15 @@ function Body({
       <Notes held={held} trouble={trouble} />
       <Split ratio="2:1">
         <Stack>
-          {step === undefined ? null : <LogCard source={source} flight={flight.id} step={step} onFrom={onFrom} />}
+          {step === undefined ? null : (
+            <LogCard
+              key={step.step}
+              source={source}
+              flight={flight.id}
+              tries={triesOf(held.steps, step)}
+              onFrom={onFrom}
+            />
+          )}
         </Stack>
         <Stack gap="loose">
           <About flight={flight} pipeline={pipeline} steps={latest.length} file={held.file} />

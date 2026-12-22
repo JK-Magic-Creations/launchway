@@ -103,7 +103,7 @@ func TestARevocationWaitsForAClaimAndReleasesWhatItLeasedAndANextClaimIsRefused(
 		t.Fatalf("the claim %v and the revocation %v", got, err)
 	}
 	state := r.f.s.item(t, r.f.scope, r.item)
-	if state.State != "leased" || state.Fence != got[0].Fence+1 {
+	if state.State != "queued" || state.Fence != got[0].Fence+1 {
 		t.Errorf("the item after the revocation is %+v: want it released under a larger fence than the claim's %d", state, got[0].Fence)
 	}
 	other := r.f.join(r.f.issue(r.f.owner, "acme", r.f.pool.ID, nil, 1).Code)

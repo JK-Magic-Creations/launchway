@@ -67,8 +67,10 @@ type fakeEngine struct {
 	// exit, stdout, stderr, hang and later are what the next container to be created does.
 	exit           int
 	stdout, stderr string
-	hang, later    bool
-	killExit       int
+	// refuse is an action on a container that the engine answers with an error.
+	refuse      string
+	hang, later bool
+	killExit    int
 	// termExit, when set, is the status a container ends with on a TERM; without it a TERM is ignored. terms counts the TERMs asked for, and
 	// termStatus is what the command that sends one ends with.
 	termExit   *int
@@ -143,10 +145,8 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	p := r.URL.Path
 	switch {
-	case r.Method == http.MethodPost && p == "/images/create":
-		f.pull(w, r)
-	case r.Method == http.MethodGet && strings.HasPrefix(p, "/images/") && strings.HasSuffix(p, "/json"):
-		writeJSON(f.t, w, map[string]any{"RepoDigests": f.digests})
+	case strings.HasPrefix(p, "/images/"):
+		f.image(w, r)
 	case r.Method == http.MethodPost && p == "/containers/create":
 		f.create(w, r)
 	case r.Method == http.MethodGet && p == "/containers/json":
@@ -155,7 +155,33 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.request(w, strings.TrimPrefix(p, "/exec/term-"))
 	case strings.HasPrefix(p, "/containers/"):
 		id, action, _ := strings.Cut(strings.TrimPrefix(p, "/containers/"), "/")
+		if action != "" && action == f.refuse {
+			http.Error(w, "refused", http.StatusInternalServerError)
+			return
+		}
 		f.container(w, r, id, action)
+	default:
+		http.Error(w, "no route", http.StatusNotFound)
+	}
+}
+
+// image pulls an image, or tells what the engine holds of one.
+func (f *fakeEngine) image(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Path
+	switch {
+	case r.Method == http.MethodPost && p == "/images/create":
+		f.pulls++
+		if f.pullStatus != 0 {
+			http.Error(w, `{"message":"toomanyrequests: You have reached your pull rate limit"}`, f.pullStatus)
+			return
+		}
+		f.pull(w, r)
+	case r.Method == http.MethodGet && strings.HasSuffix(p, "/json"):
+		if f.absent && strings.Contains(p, "@") {
+			http.Error(w, `{"message":"no such image"}`, http.StatusNotFound)
+			return
+		}
+		writeJSON(f.t, w, map[string]any{"RepoDigests": f.digests})
 	default:
 		http.Error(w, "no route", http.StatusNotFound)
 	}
@@ -280,12 +306,7 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 	}
 	switch {
 	case r.Method == http.MethodPost && action == "start":
-		close(c.running)
-		if f.starting != nil {
-			f.starting()
-		}
-		w.WriteHeader(http.StatusNoContent)
-		f.started <- struct{}{}
+		f.start(w, c)
 	case r.Method == http.MethodPost && (action == "exec" || action == "kill"):
 		f.signal(w, c, action)
 	case r.Method == http.MethodPost && action == "wait":
@@ -299,6 +320,16 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 	default:
 		http.Error(w, "no route", http.StatusNotFound)
 	}
+}
+
+// start starts a container.
+func (f *fakeEngine) start(w http.ResponseWriter, c *fakeContainer) {
+	close(c.running)
+	if f.starting != nil {
+		f.starting()
+	}
+	w.WriteHeader(http.StatusNoContent)
+	f.started <- struct{}{}
 }
 
 // remove removes a container, unless the engine was told to refuse it.
@@ -575,11 +606,16 @@ func checkSandbox(t *testing.T, s agent.Step, body map[string]any) {
 	if !slices.Equal(anyStrings(body["Env"]), []string{"STEP=one"}) {
 		t.Fatalf("env = %v, want the step's own", body["Env"])
 	}
-	// The runtime keeps no copy of the output, which would hold it unmasked.
+	checkLogConfig(t, host)
+	checkEntrypoint(t, anyStrings(body["Entrypoint"]))
+}
+
+// checkLogConfig checks that the output is kept nowhere by the runtime, which would hold it unmasked.
+func checkLogConfig(t *testing.T, host map[string]any) {
+	t.Helper()
 	if logs, isObject := host["LogConfig"].(map[string]any); !isObject || logs["Type"] != "none" {
 		t.Fatalf("log config = %v, want none", host["LogConfig"])
 	}
-	checkEntrypoint(t, anyStrings(body["Entrypoint"]))
 }
 
 // checkEntrypoint checks that the container starts the shell that keeps the step's own shell as its child, which is what a TERM is sent to.
@@ -951,15 +987,18 @@ func TestRunRemovesItsContainerWithItsVolumes(t *testing.T) {
 	})
 }
 
-// TestCleanupRemovesWhatRunCouldNot checks that a container Run could not remove is an error of the run, and that Cleanup removes it
-// once the runtime accepts removals again.
+// TestCleanupRemovesWhatRunCouldNot checks that a container Run could not remove leaves the outcome of its commands as it was, and that
+// Cleanup removes it once the runtime accepts removals again.
 func TestCleanupRemovesWhatRunCouldNot(t *testing.T) {
 	f := newFakeEngine(t)
 	f.locked(func() { f.refuseRemoval = true })
 	e := executor(t, f)
 	s := step(t, 0)
-	if _, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, s); err == nil {
-		t.Fatal("a run whose container could not be removed gave no error")
+	if out, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, s); err != nil || out != (agent.Outcome{}) {
+		t.Fatalf("commands that ended with 0, whose container could not be removed: %+v, %v", out, err)
+	}
+	if err := e.Cleanup(t.Context(), s); err == nil {
+		t.Fatal("a clean-up that removed nothing gave no error")
 	}
 	f.locked(func() { f.refuseRemoval = false })
 	if err := e.Cleanup(t.Context(), s); err != nil {
@@ -970,6 +1009,46 @@ func TestCleanupRemovesWhatRunCouldNot(t *testing.T) {
 			t.Fatal("cleanup left the container")
 		}
 	})
+}
+
+// TestAFailureAfterTheCommandsBeganSaysSo: a runtime that stops answering while the step runs leaves its end unknown, which is not the same as
+// a step that could not run; one that refuses to start the container is.
+func TestAFailureAfterTheCommandsBeganSaysSo(t *testing.T) {
+	for action, begun := range map[string]bool{"start": false, "wait": true} {
+		f := newFakeEngine(t)
+		f.locked(func() { f.refuse = action })
+		_, err := executor(t, f).Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, step(t, 0))
+		if err == nil || errors.Is(err, agent.ErrBegun) != begun {
+			t.Errorf("a refused %s: %v, want it to say that the step had begun: %v", action, err, begun)
+		}
+	}
+}
+
+// TestTheContainersAnEarlierRunLeftAreEnded: only those of this Station's work directory, and all of them.
+func TestTheContainersAnEarlierRunLeftAreEnded(t *testing.T) {
+	f := newFakeEngine(t)
+	const label = "launchway.station.workspace"
+	f.locked(func() {
+		for id, workspace := range map[string]string{"a": "/work/one", "b": "/work/two", "other": "/elsewhere/one", "deeper": "/work/one/in", "none": ""} {
+			f.containers[id] = &fakeContainer{id: id, labels: map[string]string{label: workspace}, done: make(chan struct{})}
+		}
+		delete(f.containers["none"].labels, label)
+	})
+	if err := executor(t, f).EndLeft(t.Context(), "/work/"); err != nil {
+		t.Fatal(err)
+	}
+	f.locked(func() {
+		for id, want := range map[string]bool{"a": true, "b": true, "other": false, "deeper": false, "none": false} {
+			if f.containers[id].deleted != want {
+				t.Errorf("container %s was removed: %v, want %v", id, !want, want)
+			}
+		}
+		f.refuseRemoval = true
+		f.containers["a"].deleted = false
+	})
+	if err := executor(t, f).EndLeft(t.Context(), "/work"); err == nil {
+		t.Error("a container that could not be removed was not told")
+	}
 }
 
 // TestPullReturnsTheDigest checks that a tag is resolved to the digest the runtime holds for it, and that an image given with a digest
@@ -990,6 +1069,44 @@ func TestPullReturnsTheDigest(t *testing.T) {
 	}
 	if digest != "sha256:2222" {
 		t.Fatalf("a digest reference gave %q", digest)
+	}
+}
+
+// An image named by a digest the runtime holds is not asked of its registry; a tag is, and so is a digest it does not hold.
+func TestAHeldDigestAsksNoRegistry(t *testing.T) {
+	f := newFakeEngine(t)
+	e := executor(t, f)
+	for _, c := range []struct {
+		image  string
+		absent bool
+		pulls  int
+	}{{"docker.io/library/alpine@sha256:2222", false, 0}, {"docker.io/library/alpine:3.20", false, 1}, {"docker.io/library/alpine@sha256:3333", true, 2}} {
+		f.locked(func() { f.absent = c.absent })
+		if _, err := e.Pull(t.Context(), c.image); err != nil {
+			t.Fatal(err)
+		}
+		f.locked(func() {
+			if f.pulls != c.pulls {
+				t.Errorf("after %s: %d pulls, want %d", c.image, f.pulls, c.pulls)
+			}
+		})
+	}
+}
+
+// A refused pull names the registry, and for a pull limit says so and what to do.
+func TestARefusedPullNamesTheRegistry(t *testing.T) {
+	f := newFakeEngine(t)
+	f.pullStatus = http.StatusTooManyRequests
+	_, err := executor(t, f).Pull(t.Context(), "registry.example.test/team/tool:1")
+	if !errors.Is(err, container.ErrPull) {
+		t.Fatalf("got %v, want ErrPull", err)
+	}
+	var logged bytes.Buffer // what the Station writes in its log of it
+	slog.New(slog.NewTextHandler(&logged, nil)).Info("pull", "error", err)
+	for _, want := range []string{"registry.example.test", "pull limit", "toomanyrequests"} {
+		if !strings.Contains(logged.String(), want) {
+			t.Errorf("the refusal %v does not say %q", err, want)
+		}
 	}
 }
 
