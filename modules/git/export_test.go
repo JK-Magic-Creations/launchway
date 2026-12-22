@@ -285,3 +285,16 @@ func (h *Hosting) DecideTransport(ctx context.Context, u *work.Unit, name, opera
 func (h *Hosting) SetMaintainerForTest(f func(ctx context.Context, u *work.Unit) (bool, error)) {
 	h.maintainer = f
 }
+
+// SetQueueForTest gives the module the queue it adds its jobs to.
+func (h *Hosting) SetQueueForTest(q Queue) { h.jobs = q }
+
+// PlaceThreads is the job that looks for the lines of the comments on a pull request, for the Organization given.
+func (h *Hosting) PlaceThreads(ctx context.Context, org uuid.UUID, payload []byte) (jobs.Record, error) {
+	return h.placeThreadsFor(ctx, org, payload)
+}
+
+// EnqueuePlace queues that job for a pull request whose comments were last looked for in another commit.
+func (h *Hosting) EnqueuePlace(ctx context.Context, u *work.Unit, pull uuid.UUID) error {
+	return h.enqueuePlace(ctx, u, pull)
+}

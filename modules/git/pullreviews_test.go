@@ -23,7 +23,7 @@ import (
 
 const pullOne = "/repositories/payments/pulls/1"
 
-// reviewers says who may review: everyone of the tests but those who left.
+// reviewers says who may review and push: everyone of the tests but those who left.
 type reviewers struct {
 	mu   sync.Mutex
 	left map[uuid.UUID]bool
@@ -46,7 +46,7 @@ func (r *reviewers) holds(_ context.Context, who entry.Actor, _, permission stri
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	known := who.Kind == entry.ActorPerson && (who.Ref == ann || who.Ref == bob || who.Ref == cy)
-	return known && permission == git.PermissionReview && !r.left[who.Ref], r.err
+	return known && (permission == git.PermissionReview || permission == "git.push") && !r.left[who.Ref], r.err
 }
 
 // reviewServer is a server with a pull request of ann (topic into trunk) where cy is the maintainer.

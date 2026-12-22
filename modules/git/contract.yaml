@@ -3249,6 +3249,495 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/threads:
+    get:
+      operationId: gitListPullThreads
+      summary: List the comments on a pull request
+      description: "A page of the threads of comments on a pull request, in the order they were started, each with all its comments. A thread stays at the commit it was started at (commit, start_line, line) and holds the lines it was about, and now says where they are in the pull request as it is: current, pending while the last push was not looked at yet, or outdated when they were changed or are gone. With open, only the threads that are not resolved."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [seq]
+        default-sort: seq
+        default-limit: 20
+        max-limit: 20
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most threads a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list.
+          schema:
+            type: string
+            enum: [seq]
+        - name: open
+          in: query
+          required: false
+          description: Only the threads that are not resolved.
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: The threads.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullThreads"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d01
+                    seq: 1
+                    revision: 2
+                    path: internal/retry/budget.go
+                    side: new
+                    commit: 0123456789abcdef0123456789abcdef01234567
+                    start_line: 12
+                    line: 13
+                    lines: "if budget == 0 {\n\treturn\n"
+                    now:
+                      state: current
+                      commit: 0123456789abcdef0123456789abcdef01234567
+                      start_line: 12
+                      line: 13
+                    resolved: false
+                    created_at: "2026-01-02T03:04:05Z"
+                    comments:
+                      - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d02
+                        seq: 1
+                        body: Can this be empty?
+                        writer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                        writer_kind: person
+                        created_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: gitStartPullThread
+      summary: Comment on a pull request
+      description: "Starts a thread of comments about the whole pull request, a file (path) or lines of it (line, and start_line for more than one), in the file as the source branch has it (side new) or as it was before (side old). The lines must be there, and head names the commit that was read: a comment on a file is refused (conflict) when the pull request is at another commit by then. To send several comments at once with a verdict, use gitReviewPullRequest."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.review
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.pull_commented]
+      x-launchway-error-codes: [conflict, unprocessable, forbidden, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitNewPullThread"
+            example:
+              head: 0123456789abcdef0123456789abcdef01234567
+              path: internal/retry/budget.go
+              start_line: 12
+              line: 13
+              body: Can this be empty?
+      responses:
+        "201":
+          description: The thread.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullThread"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d01
+                seq: 1
+                revision: 2
+                path: internal/retry/budget.go
+                side: new
+                commit: 0123456789abcdef0123456789abcdef01234567
+                start_line: 12
+                line: 13
+                lines: "if budget == 0 {\n\treturn\n"
+                now:
+                  state: current
+                  commit: 0123456789abcdef0123456789abcdef01234567
+                  start_line: 12
+                  line: 13
+                resolved: false
+                created_at: "2026-01-02T03:04:05Z"
+                comments:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d02
+                    seq: 1
+                    body: Can this be empty?
+                    writer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                    writer_kind: person
+                    created_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/threads/{thread}/resolved:
+    put:
+      operationId: gitResolvePullThread
+      summary: Resolve a thread of comments
+      description: "Resolves a thread, or opens it again with resolved false. A thread that is so already stays so."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.review
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.pull_thread_resolved, git.pull_thread_reopened]
+      x-launchway-error-codes: [conflict, unprocessable, forbidden, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/GitPullThreadID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitPullThreadResolution"
+            example:
+              resolved: true
+      responses:
+        "200":
+          description: The thread.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullThread"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d01
+                seq: 1
+                revision: 2
+                path: internal/retry/budget.go
+                side: new
+                commit: 0123456789abcdef0123456789abcdef01234567
+                start_line: 12
+                line: 13
+                lines: "if budget == 0 {\n\treturn\n"
+                now:
+                  state: current
+                  commit: 0123456789abcdef0123456789abcdef01234567
+                  start_line: 12
+                  line: 13
+                resolved: false
+                created_at: "2026-01-02T03:04:05Z"
+                comments:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d02
+                    seq: 1
+                    body: Can this be empty?
+                    writer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                    writer_kind: person
+                    created_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/threads/{thread}/comments:
+    post:
+      operationId: gitReplyPullThread
+      summary: Reply in a thread of comments
+      description: "Adds a comment to a thread, resolved or not. A thread takes at most 100 comments."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.review
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.pull_commented]
+      x-launchway-error-codes: [conflict, unprocessable, forbidden, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/GitPullThreadID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitPullCommentText"
+            example:
+              body: It cannot. The caller checks.
+      responses:
+        "201":
+          description: The comment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullComment"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d02
+                seq: 1
+                body: Can this be empty?
+                writer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                writer_kind: person
+                created_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/threads/{thread}/comments/{comment}:
+    patch:
+      operationId: gitEditPullComment
+      summary: Change a comment
+      description: "Changes the words of a comment. Only its writer does."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.review
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.pull_comment_edited]
+      x-launchway-error-codes: [conflict, unprocessable, forbidden, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/GitPullThreadID"
+        - $ref: "#/components/parameters/GitPullCommentID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitPullCommentText"
+            example:
+              body: Can this be nil?
+      responses:
+        "200":
+          description: The comment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullComment"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d02
+                seq: 1
+                body: Can this be empty?
+                writer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                writer_kind: person
+                created_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+    delete:
+      operationId: gitDeletePullComment
+      summary: Delete a comment
+      description: "Removes the words of a comment for good; that there was one, and whose, stays in the thread. Its writer or a maintainer (git.admin) may."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.review
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: [git.pull_comment_deleted]
+      x-launchway-error-codes: [conflict, unprocessable, forbidden, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/GitPullThreadID"
+        - $ref: "#/components/parameters/GitPullCommentID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The comment, with no words.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullComment"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d02
+                seq: 1
+                body: ""
+                writer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                writer_kind: person
+                created_at: "2026-01-02T03:04:05Z"
+                deleted_at: "2026-01-02T04:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/suggestions:
+    put:
+      operationId: gitApplyPullSuggestions
+      summary: Apply suggestions to a pull request
+      description: "Makes one commit of the suggestions of up to 50 comments, on the source branch of the pull request: each takes the place of the lines its comment is about. It is one commit or none. Two suggestions for the same lines are refused, and so is one whose lines were changed since; while the last push is still being looked at the answer is a conflict, to be tried again. head names the commit that was read. The commit is a push of the caller in every respect (gitCommitFiles) and needs the same permission (git.push). It leaves the threads as they are: resolve them with gitResolvePullThread. It takes no Idempotency-Key: the same request made again while the branch is where that commit left it answers that commit."
+      tags: [git]
+      x-launchway-class: bulk
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.push
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.push_ref_updated, git.ref_rule_bypassed, git.push_refused]
+      x-launchway-error-codes: [conflict, unprocessable, organization_suspended, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitPullSuggestionsApply"
+            example:
+              head: 0123456789abcdef0123456789abcdef01234567
+              comments: [0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a92]
+      responses:
+        "200":
+          description: An earlier request like this one made the commit, and nothing was written now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitCommitMade"
+              example:
+                commit: 89abcdef0123456789abcdef0123456789abcdef
+                parent: 0123456789abcdef0123456789abcdef01234567
+                branch: add-retry
+                base_moved: false
+                repeated: true
+        "201":
+          description: The commit was made and recorded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitCommitMade"
+              example:
+                commit: 89abcdef0123456789abcdef0123456789abcdef
+                parent: 0123456789abcdef0123456789abcdef01234567
+                branch: add-retry
+                base_moved: false
+                repeated: false
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/viewed:
+    put:
+      operationId: gitMarkPullFileViewed
+      summary: Mark a file of a pull request as viewed
+      description: "Marks a file as viewed by the caller, or takes the mark away. change is the id of the change to the file that gitGetPullFiles gave: the mark is of what was seen, so when a push changes that file it stops counting and the file is listed as changed, and a push that leaves the file as it was keeps it. A mark is its person's own: nobody else is shown it, and an agent sets none."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.read
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: []
+      x-launchway-records-reason: "a note a person keeps for themselves of what they have read; it changes nothing anybody else sees"
+      x-launchway-error-codes: [unprocessable, forbidden, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitPullViewedMark"
+            example:
+              path: a.go
+              change: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+              viewed: true
+      responses:
+        "200":
+          description: The file as it is to the caller now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullViewedState"
+              example:
+                path: a.go
+                viewed: "yes"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
   /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/revisions:
     get:
       operationId: gitListPullRevisions
@@ -3354,6 +3843,7 @@ paths:
                     deletions: 2
                     binary: false
                     owners: ["group:platform"]
+                    viewed: "no"
                 files_truncated: false
                 additions: 12
                 deletions: 2
@@ -3546,6 +4036,24 @@ components:
       in: path
       required: true
       description: The id of the member who is asked.
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+    GitPullThreadID:
+      name: thread
+      in: path
+      required: true
+      description: The id of the thread.
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+    GitPullCommentID:
+      name: comment
+      in: path
+      required: true
+      description: The id of the comment.
       schema:
         type: string
         format: uuid
@@ -5095,6 +5603,12 @@ components:
           type: string
           description: What the reviewer has to say, in Markdown. Needed when the review asks for changes or comments.
           maxLength: 65536
+        comments:
+          type: array
+          description: Comments sent with the review, all of them or none; each starts a thread.
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/GitNewPullComment"
     GitPullReviewDismissal:
       type: object
       description: Why a review is dismissed.
@@ -5280,6 +5794,288 @@ components:
           maxItems: 51
           items:
             $ref: "#/components/schemas/GitPullReviewAsked"
+    GitNewPullComment:
+      type: object
+      description: "A comment that starts a thread."
+      additionalProperties: false
+      required: [body]
+      properties:
+        path:
+          type: string
+          description: The file the comment is about. Left out for one about the whole pull request.
+          maxLength: 4096
+        side:
+          type: string
+          description: The file as the source branch has it (new, also when left out) or as it was before (old).
+          enum: [new, old]
+        start_line:
+          type: integer
+          description: The first line, when the comment is about more than one.
+          minimum: 1
+        line:
+          type: integer
+          description: The last line, or the only one. Left out for the whole file.
+          minimum: 1
+        body:
+          type: string
+          description: The comment, in Markdown.
+          maxLength: 65536
+    GitNewPullThread:
+      type: object
+      description: "A comment that starts a thread, at the commit that was read."
+      additionalProperties: false
+      required: [head, body]
+      properties:
+        head:
+          type: string
+          description: The commit that was read, the head of the pull request.
+          maxLength: 64
+        path:
+          type: string
+          description: The file the comment is about. Left out for one about the whole pull request.
+          maxLength: 4096
+        side:
+          type: string
+          description: The file as the source branch has it (new, also when left out) or as it was before (old).
+          enum: [new, old]
+        start_line:
+          type: integer
+          description: The first line, when the comment is about more than one.
+          minimum: 1
+        line:
+          type: integer
+          description: The last line, or the only one. Left out for the whole file.
+          minimum: 1
+        body:
+          type: string
+          description: The comment, in Markdown.
+          maxLength: 65536
+    GitPullCommentText:
+      type: object
+      description: "The words of a comment."
+      additionalProperties: false
+      required: [body]
+      properties:
+        body:
+          type: string
+          description: The comment, in Markdown.
+          maxLength: 65536
+    GitPullThreadResolution:
+      type: object
+      description: "Whether a thread is resolved."
+      additionalProperties: false
+      required: [resolved]
+      properties:
+        resolved:
+          type: boolean
+          description: True to resolve it, false to open it again.
+    GitPullComment:
+      type: object
+      description: "A comment of a thread."
+      additionalProperties: false
+      required: [id, seq, body, writer, writer_kind, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id.
+          maxLength: 36
+        seq:
+          type: integer
+          description: Its number in the thread.
+        body:
+          type: string
+          description: What was written, in Markdown. Empty when it was deleted.
+          maxLength: 65536
+        review:
+          type: string
+          format: uuid
+          description: The id of the review it was sent with.
+          maxLength: 36
+        writer:
+          type: string
+          format: uuid
+          description: The id of the principal that wrote it.
+          maxLength: 36
+        writer_kind:
+          type: string
+          description: The kind of principal that wrote it; agent marks a comment an agent wrote.
+          enum: [person, agent, service]
+        on_behalf_of:
+          type: string
+          format: uuid
+          description: For an agent, the id of the person it acts for.
+          maxLength: 36
+        created_at:
+          type: string
+          format: date-time
+          description: When it was written.
+        edited_at:
+          type: string
+          format: date-time
+          description: When its words were last changed.
+        deleted_at:
+          type: string
+          format: date-time
+          description: When it was deleted.
+    GitPullThreadPlace:
+      type: object
+      description: "Where the lines of a thread are in the pull request as it is."
+      additionalProperties: false
+      required: [state, commit]
+      properties:
+        state:
+          type: string
+          description: Whether the lines are there.
+          enum: [current, pending, outdated]
+        commit:
+          type: string
+          description: The commit they were last looked for in.
+          maxLength: 64
+        start_line:
+          type: integer
+          description: The first line now.
+        line:
+          type: integer
+          description: The last line now.
+    GitPullThread:
+      type: object
+      description: "A thread of comments on a pull request."
+      additionalProperties: false
+      required: [id, seq, revision, commit, resolved, created_at, comments]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id.
+          maxLength: 36
+        seq:
+          type: integer
+          description: Its number among the threads of the pull request.
+        revision:
+          type: integer
+          description: The revision it was started at.
+        path:
+          type: string
+          description: The file it is about, absent for one about the whole pull request.
+          maxLength: 4096
+        side:
+          type: string
+          description: The file as the source branch has it or as it was before.
+          enum: [new, old]
+        commit:
+          type: string
+          description: The commit it was started at.
+          maxLength: 64
+        start_line:
+          type: integer
+          description: The first line it was started at.
+        line:
+          type: integer
+          description: The last line it was started at.
+        lines:
+          type: string
+          description: The lines it was started about, as they were.
+          maxLength: 65600
+        now:
+          $ref: "#/components/schemas/GitPullThreadPlace"
+        resolved:
+          type: boolean
+          description: Whether it is resolved.
+        resolved_by:
+          type: string
+          format: uuid
+          description: The id of the principal that resolved it.
+          maxLength: 36
+        resolved_at:
+          type: string
+          format: date-time
+          description: When it was resolved.
+        created_at:
+          type: string
+          format: date-time
+          description: When it was started.
+        comments:
+          type: array
+          description: All its comments, in order.
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/GitPullComment"
+    GitPullThreads:
+      type: object
+      description: "A page of the threads of comments on a pull request."
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: The items of the page.
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/GitPullThread"
+        next_cursor:
+          type: string
+          description: The cursor of the next page, absent on the last.
+    GitPullSuggestionsApply:
+      type: object
+      description: "The suggestions to apply in one commit."
+      additionalProperties: false
+      required: [head, comments]
+      properties:
+        head:
+          type: string
+          description: The commit of the pull request that was read.
+          maxLength: 64
+        comments:
+          type: array
+          description: The ids of the comments whose suggestions are applied.
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
+            maxLength: 36
+        title:
+          type: string
+          description: The title of the commit; without one it says how many suggestions were applied.
+          maxLength: 256
+        body:
+          type: string
+          description: The rest of the message of the commit.
+          maxLength: 65536
+    GitPullViewedMark:
+      type: object
+      description: "A mark of the caller on a file of a pull request."
+      additionalProperties: false
+      required: [path, change, viewed]
+      properties:
+        path:
+          type: string
+          description: The path of the file, as listed.
+          maxLength: 4096
+        change:
+          type: string
+          description: The id of the change to the file that was viewed.
+          minLength: 64
+          maxLength: 64
+          pattern: "^[0-9a-f]{64}$"
+        viewed:
+          type: boolean
+          description: Whether the file was viewed.
+    GitPullViewedState:
+      type: object
+      description: "A file of a pull request as it is to the caller."
+      additionalProperties: false
+      required: [path, viewed]
+      properties:
+        path:
+          type: string
+          description: The path of the file.
+          maxLength: 4096
+        viewed:
+          type: string
+          description: "What the file is to the caller: yes is viewed, changed is viewed and changed since, no is neither."
+          enum: ["no", "yes", "changed"]
     GitPullRevisions:
       type: object
       description: The revisions of a pull request.
@@ -5299,7 +6095,7 @@ components:
       type: object
       description: A file a pull request changes, with the owners of its path.
       additionalProperties: false
-      required: [path, status, additions, deletions, binary, owners]
+      required: [path, status, additions, deletions, binary, owners, viewed]
       properties:
         path:
           type: string
@@ -5324,6 +6120,13 @@ components:
           description: Who owns the path, from the owners file at the base commit; empty when no line names an owner.
           items:
             type: string
+        change:
+          type: string
+          description: The id of this change to the file, to mark it as viewed with; the same as long as the change is.
+        viewed:
+          type: string
+          description: "What the file is to the caller: yes is viewed, changed is viewed and changed since, no is neither."
+          enum: ["no", "yes", "changed"]
     GitPullOwners:
       type: object
       description: Who owns what a pull request changes, and whether the answer can be relied on.

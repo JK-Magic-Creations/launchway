@@ -56,6 +56,38 @@ type GitCommitIntent struct {
 	RecordedAt *time.Time
 }
 
+// class=secret; about=the comments of the threads of a pull request
+type GitPullComment struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	RepositoryID uuid.UUID
+	// class=operational
+	PullRequestID uuid.UUID
+	// class=operational
+	ThreadID uuid.UUID
+	// class=operational; note=the review it was sent with, if any
+	ReviewID *uuid.UUID
+	// class=operational; note=the number of the comment in its thread
+	Seq int32
+	// class=secret; enc=sealed; purpose=what the commenter wrote; retention=row-lifetime; note=Markdown, removed when the comment is deleted
+	BodySealed module.Sealed
+	// class=operational; note=the kind of actor that wrote it, so a comment of an agent is marked (GIT-30)
+	ActorKind string
+	// class=operational; note=the id of the principal that wrote it, never a name
+	Actor uuid.UUID
+	// class=operational; note=the id of the person an agent acted for
+	OnBehalfOf *uuid.UUID
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	EditedAt *time.Time
+	// class=operational
+	DeletedAt *time.Time
+}
+
 // class=operational; about=the next pull request number of each repository
 type GitPullCounter struct {
 	// class=operational
@@ -226,6 +258,70 @@ type GitPullRevision struct {
 	Actor uuid.UUID
 	// class=operational
 	CreatedAt time.Time
+}
+
+// class=secret; about=the threads of comments of a pull request: what each is about, and whether it is resolved
+type GitPullThread struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	RepositoryID uuid.UUID
+	// class=operational
+	PullRequestID uuid.UUID
+	// class=operational; note=the number of the thread in its pull request
+	Seq int32
+	// class=operational; note=the revision the thread was started at
+	Revision int32
+	// class=operational; note=the commit whose file the lines are numbered in
+	CommitID string
+	// class=operational; note=the path of a file, as in the Git tree, empty for a thread about the whole pull request
+	Path string
+	// class=operational; note=the file as the source branch has it or as it was at the merge base
+	Side string
+	// class=operational; note=zero for the whole file
+	StartLine int32
+	// class=operational; note=zero for the whole file
+	Line int32
+	// class=secret; enc=sealed; purpose=the lines the thread is about, shown when the code has moved on; retention=row-lifetime; note=code of a repository
+	LinesSealed module.Sealed
+	// class=operational; note=the commit the thread was last found in
+	SeenCommit string
+	// class=operational
+	SeenStartLine int32
+	// class=operational
+	SeenLine int32
+	// class=operational; note=the lines were changed or are gone
+	IsOutdated bool
+	// class=operational; note=how many comments it was given, which numbers the next
+	CommentCount int32
+	// class=operational
+	ResolvedAt *time.Time
+	// class=operational; note=the id of the principal that resolved it, never a name
+	ResolvedBy *uuid.UUID
+	// class=operational
+	CreatedAt time.Time
+}
+
+// class=operational; about=which files of a pull request a person marked as viewed, and which change to each
+type GitPullViewed struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	RepositoryID uuid.UUID
+	// class=operational
+	PullRequestID uuid.UUID
+	// class=operational; note=the id of the person whose mark it is, never a name
+	Person uuid.UUID
+	// class=operational; note=the path of a file, as in the Git tree
+	Path string
+	// class=operational; note=the id of the change to the file that was viewed, the same as long as its two versions are
+	ChangeID string
+	// class=operational
+	ViewedAt time.Time
 }
 
 // class=operational; about=the number of the last push of each Organization, which numbers the next one

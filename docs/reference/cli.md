@@ -144,14 +144,17 @@ The `launchway` program makes one command of each operation a bearer token can r
 
 | Command | Operation | What it does | Permission |
 |---|---|---|---|
+| `git apply-pull-suggestions <repository> <number>` | `gitApplyPullSuggestions` | Apply suggestions to a pull request | `git.push` |
 | `git ask-pull-reviewer <repository> <number> <reviewer>` | `gitAskPullReviewer` | Ask a member for a review | `git.pull_write` |
 | `git close-pull-request <repository> <number>` | `gitClosePullRequest` | Close a pull request | `git.pull_write` |
 | `git commit-files <repository>` | `gitCommitFiles` | Commit files to a branch | `git.push` |
 | `git compare <repository>` | `gitCompare` | Compare two refs | `git.read` |
 | `git compare-pull-revisions <repository> <number>` | `gitComparePullRevisions` | Compare two revisions of a pull request | `git.read` |
 | `git create-repository` | `gitCreateRepository` | Make a repository | `git.create` |
+| `git delete-pull-comment <repository> <number> <thread> <comment>` | `gitDeletePullComment` | Delete a comment | `git.review` |
 | `git delete-repository <repository>` | `gitDeleteRepository` | Move a repository to the trash | `git.admin` |
 | `git dismiss-pull-review <repository> <number> <review>` | `gitDismissPullReview` | Dismiss a review | `git.review` |
+| `git edit-pull-comment <repository> <number> <thread> <comment>` | `gitEditPullComment` | Change a comment | `git.review` |
 | `git get-blame <repository>` | `gitGetBlame` | Blame a file | `git.read` |
 | `git get-blob <repository>` | `gitGetBlob` | Read a file of a repository | `git.read` |
 | `git get-commit <repository> <commit>` | `gitGetCommit` | Read a commit | `git.read` |
@@ -165,18 +168,23 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `git list-pull-requests <repository>` | `gitListPullRequests` | List pull requests | `git.read` |
 | `git list-pull-reviews <repository> <number>` | `gitListPullReviews` | List the reviews of a pull request | `git.read` |
 | `git list-pull-revisions <repository> <number>` | `gitListPullRevisions` | List the revisions of a pull request | `git.read` |
+| `git list-pull-threads <repository> <number>` | `gitListPullThreads` | List the comments on a pull request | `git.read` |
 | `git list-refs <repository>` | `gitListRefs` | List the branches or tags of a repository | `git.read` |
 | `git list-repositories` | `gitListRepositories` | List the repositories of an Organization | `git.read` |
 | `git list-servers` | `gitListServers` | List the Git servers | `git.read` |
 | `git list-trash` | `gitListTrash` | List the trash of repositories | `git.admin` |
 | `git list-tree <repository>` | `gitListTree` | List a directory of a repository | `git.read` |
+| `git mark-pull-file-viewed <repository> <number>` | `gitMarkPullFileViewed` | Mark a file of a pull request as viewed | `git.read` |
 | `git open-pull-request <repository>` | `gitOpenPullRequest` | Open a pull request | `git.pull_write` |
 | `git register-server` | `gitRegisterServer` | Register a Git server | `git.servers` |
 | `git release-old-name <repository>` | `gitReleaseOldName` | Release an old name of a repository | `git.admin` |
 | `git reopen-pull-request <repository> <number>` | `gitReopenPullRequest` | Reopen a pull request | `git.pull_write` |
+| `git reply-pull-thread <repository> <number> <thread>` | `gitReplyPullThread` | Reply in a thread of comments | `git.review` |
+| `git resolve-pull-thread <repository> <number> <thread>` | `gitResolvePullThread` | Resolve a thread of comments | `git.review` |
 | `git restore-repository <repository-id>` | `gitRestoreRepository` | Restore a repository from the trash | `git.admin` |
 | `git review-pull-request <repository> <number>` | `gitReviewPullRequest` | Review a pull request | `git.review` |
 | `git set-repository-visibility <repository>` | `gitSetRepositoryVisibility` | Set who may read a repository | `git.visibility` |
+| `git start-pull-thread <repository> <number>` | `gitStartPullThread` | Comment on a pull request | `git.review` |
 | `git unask-pull-reviewer <repository> <number> <reviewer>` | `gitUnaskPullReviewer` | Take back the asking of a review | `git.pull_write` |
 | `git update-pull-request <repository> <number>` | `gitUpdatePullRequest` | Change a pull request | `git.pull_write` |
 | `git update-repository <repository>` | `gitUpdateRepository` | Change a repository | `git.admin` |

@@ -1448,14 +1448,44 @@ export interface Schemas {
     /** The branch the changes are proposed for, without refs/heads/. */
     readonly target_branch: string;
   };
+  /** A comment that starts a thread. */
+  readonly GitNewPullComment: {
+    /** The comment, in Markdown. */
+    readonly body: string;
+    /** The last line, or the only one. Left out for the whole file. */
+    readonly line?: number;
+    /** The file the comment is about. Left out for one about the whole pull request. */
+    readonly path?: string;
+    /** The file as the source branch has it (new, also when left out) or as it was before (old). */
+    readonly side?: "new" | "old";
+    /** The first line, when the comment is about more than one. */
+    readonly start_line?: number;
+  };
   /** A review to give. */
   readonly GitNewPullReview: {
     /** What the reviewer has to say, in Markdown. Needed when the review asks for changes or comments. */
     readonly body?: string;
+    /** Comments sent with the review, all of them or none; each starts a thread. */
+    readonly comments?: readonly Schemas["GitNewPullComment"][];
     /** The commit that was read, the head of the pull request. */
     readonly head: string;
     /** What it says. */
     readonly verdict: "approve" | "request_changes" | "comment";
+  };
+  /** A comment that starts a thread, at the commit that was read. */
+  readonly GitNewPullThread: {
+    /** The comment, in Markdown. */
+    readonly body: string;
+    /** The commit that was read, the head of the pull request. */
+    readonly head: string;
+    /** The last line, or the only one. Left out for the whole file. */
+    readonly line?: number;
+    /** The file the comment is about. Left out for one about the whole pull request. */
+    readonly path?: string;
+    /** The file as the source branch has it (new, also when left out) or as it was before (old). */
+    readonly side?: "new" | "old";
+    /** The first line, when the comment is about more than one. */
+    readonly start_line?: number;
   };
   /** What a repository is made with. */
   readonly GitNewRepository: {
@@ -1568,12 +1598,42 @@ export interface Schemas {
     readonly merge_base?: string;
     readonly owners: Schemas["GitPullOwners"];
   };
+  /** A comment of a thread. */
+  readonly GitPullComment: {
+    /** What was written, in Markdown. Empty when it was deleted. */
+    readonly body: string;
+    /** When it was written. */
+    readonly created_at: string;
+    /** When it was deleted. */
+    readonly deleted_at?: string;
+    /** When its words were last changed. */
+    readonly edited_at?: string;
+    /** The id. */
+    readonly id: string;
+    /** For an agent, the id of the person it acts for. */
+    readonly on_behalf_of?: string;
+    /** The id of the review it was sent with. */
+    readonly review?: string;
+    /** Its number in the thread. */
+    readonly seq: number;
+    /** The id of the principal that wrote it. */
+    readonly writer: string;
+    /** The kind of principal that wrote it; agent marks a comment an agent wrote. */
+    readonly writer_kind: "person" | "agent" | "service";
+  };
+  /** The words of a comment. */
+  readonly GitPullCommentText: {
+    /** The comment, in Markdown. */
+    readonly body: string;
+  };
   /** A file a pull request changes, with the owners of its path. */
   readonly GitPullFile: {
     /** Lines added; 0 for a binary file. */
     readonly additions: number;
     /** Whether the file is binary. */
     readonly binary: boolean;
+    /** The id of this change to the file, to mark it as viewed with; the same as long as the change is. */
+    readonly change?: string;
     /** Lines removed; 0 for a binary file. */
     readonly deletions: number;
     /** Where a renamed or copied file was. */
@@ -1584,6 +1644,8 @@ export interface Schemas {
     readonly path: string;
     /** A added, M modified, D deleted, R renamed, C copied, T type changed. */
     readonly status: string;
+    /** What the file is to the caller: yes is viewed, changed is viewed and changed since, no is neither. */
+    readonly viewed: "no" | "yes" | "changed";
   };
   /** Who owns what a pull request changes, and whether the answer can be relied on. */
   readonly GitPullOwners: {
@@ -1734,6 +1796,17 @@ export interface Schemas {
     /** The cursor of the next page, absent on the last. */
     readonly next_cursor?: string;
   };
+  /** The suggestions to apply in one commit. */
+  readonly GitPullSuggestionsApply: {
+    /** The title of the commit; without one it says how many suggestions were applied. */
+    readonly title?: string;
+    /** The rest of the message of the commit. */
+    readonly body?: string;
+    /** The ids of the comments whose suggestions are applied. */
+    readonly comments: readonly string[];
+    /** The commit of the pull request that was read. */
+    readonly head: string;
+  };
   /** A pull request as a list shows it: the description is left out. */
   readonly GitPullSummary: {
     /** The title. */
@@ -1778,6 +1851,77 @@ export interface Schemas {
     readonly target_branch: string;
     /** When it last changed. */
     readonly updated_at: string;
+  };
+  /** A thread of comments on a pull request. */
+  readonly GitPullThread: {
+    /** All its comments, in order. */
+    readonly comments: readonly Schemas["GitPullComment"][];
+    /** The commit it was started at. */
+    readonly commit: string;
+    /** When it was started. */
+    readonly created_at: string;
+    /** The id. */
+    readonly id: string;
+    /** The last line it was started at. */
+    readonly line?: number;
+    /** The lines it was started about, as they were. */
+    readonly lines?: string;
+    readonly now?: Schemas["GitPullThreadPlace"];
+    /** The file it is about, absent for one about the whole pull request. */
+    readonly path?: string;
+    /** Whether it is resolved. */
+    readonly resolved: boolean;
+    /** When it was resolved. */
+    readonly resolved_at?: string;
+    /** The id of the principal that resolved it. */
+    readonly resolved_by?: string;
+    /** The revision it was started at. */
+    readonly revision: number;
+    /** Its number among the threads of the pull request. */
+    readonly seq: number;
+    /** The file as the source branch has it or as it was before. */
+    readonly side?: "new" | "old";
+    /** The first line it was started at. */
+    readonly start_line?: number;
+  };
+  /** Where the lines of a thread are in the pull request as it is. */
+  readonly GitPullThreadPlace: {
+    /** The commit they were last looked for in. */
+    readonly commit: string;
+    /** The last line now. */
+    readonly line?: number;
+    /** The first line now. */
+    readonly start_line?: number;
+    /** Whether the lines are there. */
+    readonly state: "current" | "pending" | "outdated";
+  };
+  /** Whether a thread is resolved. */
+  readonly GitPullThreadResolution: {
+    /** True to resolve it, false to open it again. */
+    readonly resolved: boolean;
+  };
+  /** A page of the threads of comments on a pull request. */
+  readonly GitPullThreads: {
+    /** The items of the page. */
+    readonly items: readonly Schemas["GitPullThread"][];
+    /** The cursor of the next page, absent on the last. */
+    readonly next_cursor?: string;
+  };
+  /** A mark of the caller on a file of a pull request. */
+  readonly GitPullViewedMark: {
+    /** The id of the change to the file that was viewed. */
+    readonly change: string;
+    /** The path of the file, as listed. */
+    readonly path: string;
+    /** Whether the file was viewed. */
+    readonly viewed: boolean;
+  };
+  /** A file of a pull request as it is to the caller. */
+  readonly GitPullViewedState: {
+    /** The path of the file. */
+    readonly path: string;
+    /** What the file is to the caller: yes is viewed, changed is viewed and changed since, no is neither. */
+    readonly viewed: "no" | "yes" | "changed";
   };
   /** The confirmation of a removal for good. */
   readonly GitPurge: {
@@ -6876,6 +7020,180 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["GitPullRevisions"];
   };
+  /** Apply suggestions to a pull request */
+  readonly gitApplyPullSuggestions: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: Schemas["GitPullSuggestionsApply"];
+    readonly result: Schemas["GitCommitMade"];
+  };
+  /** List the comments on a pull request */
+  readonly gitListPullThreads: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most threads a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "seq";
+      /** Only the threads that are not resolved. */
+      readonly open?: boolean;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitPullThreads"];
+  };
+  /** Comment on a pull request */
+  readonly gitStartPullThread: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitNewPullThread"];
+    readonly result: Schemas["GitPullThread"];
+  };
+  /** Reply in a thread of comments */
+  readonly gitReplyPullThread: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+      /** The id of the thread. */
+      readonly thread: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitPullCommentText"];
+    readonly result: Schemas["GitPullComment"];
+  };
+  /** Delete a comment */
+  readonly gitDeletePullComment: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+      /** The id of the thread. */
+      readonly thread: string;
+      /** The id of the comment. */
+      readonly comment: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: undefined;
+    readonly result: Schemas["GitPullComment"];
+  };
+  /** Change a comment */
+  readonly gitEditPullComment: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+      /** The id of the thread. */
+      readonly thread: string;
+      /** The id of the comment. */
+      readonly comment: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitPullCommentText"];
+    readonly result: Schemas["GitPullComment"];
+  };
+  /** Resolve a thread of comments */
+  readonly gitResolvePullThread: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+      /** The id of the thread. */
+      readonly thread: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitPullThreadResolution"];
+    readonly result: Schemas["GitPullThread"];
+  };
+  /** Mark a file of a pull request as viewed */
+  readonly gitMarkPullFileViewed: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitPullViewedMark"];
+    readonly result: Schemas["GitPullViewedState"];
+  };
   /** Download a file of a repository */
   readonly gitGetRawFile: {
     readonly path: {
@@ -10857,6 +11175,71 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitApplyPullSuggestions: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/suggestions",
+    answer: "json",
+    status: 200,
+    also: [201],
+    idempotency: "none",
+    timeoutMs: 60000,
+  },
+  gitListPullThreads: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/threads",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitStartPullThread: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/threads",
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitReplyPullThread: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/threads/{thread}/comments",
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitDeletePullComment: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/threads/{thread}/comments/{comment}",
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitEditPullComment: {
+    method: "PATCH",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/threads/{thread}/comments/{comment}",
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitResolvePullThread: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/threads/{thread}/resolved",
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitMarkPullFileViewed: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/viewed",
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
     timeoutMs: 15000,
   },
   gitGetRawFile: {

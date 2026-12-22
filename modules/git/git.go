@@ -5,6 +5,8 @@ import (
 	"embed"
 	"errors"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
@@ -139,12 +141,13 @@ type Module struct {
 // of an Organization.
 func (m Module) Manifest() module.Manifest {
 	return module.Manifest{
-		Name:          Name,
-		Explain:       "Hosts the Git repositories of an Organization: their names, settings, trash and the Git servers that hold them.",
-		Migrations:    &module.Migrations{FS: migrations},
-		Contract:      contractYAML,
-		Records:       append(append(kinds(), pullKinds()...), pullReviewKinds()...),
-		Sealed:        []module.SealedColumn{{Table: "git.pull_requests", Column: "body_sealed"}, {Table: "git.pull_reviews", Column: "body_sealed"}, {Table: "git.pull_reviews", Column: "dismissed_reason_sealed"}},
+		Name:       Name,
+		Explain:    "Hosts the Git repositories of an Organization: their names, settings, trash and the Git servers that hold them.",
+		Migrations: &module.Migrations{FS: migrations},
+		Contract:   contractYAML,
+		Records:    append(append(kinds(), pullKinds()...), append(pullReviewKinds(), pullThreadKinds()...)...),
+		Sealed: []module.SealedColumn{{Table: "git.pull_requests", Column: "body_sealed"}, {Table: "git.pull_reviews", Column: "body_sealed"}, {Table: "git.pull_reviews", Column: "dismissed_reason_sealed"},
+			{Table: "git.pull_threads", Column: "lines_sealed"}, {Table: "git.pull_comments", Column: "body_sealed"}},
 		Lookups:       []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}},
 		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: KindPullFollow}},
 		Signals:       []module.SignalKind{{Kind: SignalRemoved, Explain: "A repository was removed for good: its id, so that what is linked to it can let go."}, {Kind: SignalRefUpdated, Explain: "A push moved a ref of a repository: the repository, the full ref, the commits it moved from and to and the paths the move changed (or that they are unknown)."}},
@@ -162,6 +165,8 @@ func (m Module) Manifest() module.Manifest {
 				Explain: "Reads the two branches of a pull request that was just opened or reopened, with no transaction open, and gives it the revision of a push that landed between the read that made it and its commit; it writes nothing when the pull request is closed or has since been moved by a push."},
 			{Kind: KindPullBranch, Long: true,
 				Explain: "Reads where a branch is after a push to it was followed, with no transaction open, and brings every live pull request that names it there in one statement: pushes can be numbered in another order than Git made them in. One job for a branch and a push, whatever the number of pull requests."},
+			{Kind: KindPullPlace, Long: true,
+				Explain: "Looks, after a push was read, for the lines that the comments on a pull request are about: with no transaction open it reads what changed in each file, and one short unit writes where the lines are now, or that they were changed or are gone. A storage that does not answer is tried again; until then the comments say that their place is pending."},
 			{Kind: KindCommitSettle, Long: true,
 				Explain: "Records a commit of files made through the API whose request ended before it did: it asks Git, with no transaction open, whether the branch holds the commit, and records the push for the one who made it. It does nothing for a commit that is recorded, which is nearly every one."},
 			{Kind: KindMirrorRetry, Explain: "Queues the push of a mirror whose backoff after a failed push is over."},
@@ -170,7 +175,10 @@ func (m Module) Manifest() module.Manifest {
 		},
 		Items: []module.ItemKind{{Kind: KindMirrorPush, OnLost: KindMirrorLost,
 			Explain: "A push of one repository to a mirror: the Station reads the repository from this server with a credential for that repository and that item, resolves the mirror's credential in its own stores, pushes, and reports a result code."}},
-		Bookkeeping: []work.Bookkeeping{{Table: "git.commit_intents", Reason: "a note, kept for minutes, of a commit that is about to be recorded: the record of the push is its entry"}},
+		Bookkeeping: []work.Bookkeeping{
+			{Table: "git.commit_intents", Reason: "a note, kept for minutes, of a commit that is about to be recorded: the record of the push is its entry"},
+			{Table: "git.pull_viewed", Reason: "what a person has read of a pull request, for their own eyes: it changes nothing of the pull request, and a ledger of who read what is not wanted"},
+		},
 		Participant: m.participant(),
 	}
 }
@@ -189,6 +197,7 @@ func (h *Hosting) pullJobs(kit *module.Kit) error {
 		kit.JobLong(KindPullRetip, h.retipPull, jobs.KindOptions{Timeout: settleReadTime}),
 		kit.JobLong(KindPullBranch, h.settleBranch, jobs.KindOptions{Timeout: settleReadTime}),
 		kit.Job(KindRepositoryPurge, h.purgeJob, jobs.KindOptions{}),
+		kit.JobLong(KindPullPlace, h.placeThreads, jobs.KindOptions{Timeout: settleReadTime}),
 		kit.JobLong(KindCommitSettle, h.settleCommit, jobs.KindOptions{Timeout: settleReadTime}),
 	)
 }
@@ -299,6 +308,14 @@ func (h *Hosting) bindPulls(r *api.Registry) error {
 		api.HandleOrg(r, "gitGetPullFiles", h.pullFiles),
 		api.HandleOrg(r, "gitGetPullDiff", h.pullDiff),
 		api.HandleOrg(r, "gitComparePullRevisions", h.comparePullRevisions),
+		api.HandleOrg(r, "gitMarkPullFileViewed", h.markViewed),
+		api.HandleOrg(r, "gitApplyPullSuggestions", h.applySuggestions),
+		api.HandleOrg(r, "gitListPullThreads", h.listThreads),
+		api.HandleOrg(r, "gitStartPullThread", h.startThread),
+		api.HandleOrg(r, "gitReplyPullThread", h.replyThread),
+		api.HandleOrg(r, "gitResolvePullThread", h.resolveThread),
+		api.HandleOrg(r, "gitEditPullComment", h.editComment),
+		api.HandleOrg(r, "gitDeletePullComment", h.deleteComment),
 		api.HandleOrg(r, "gitListPullReviews", h.listPullReviews),
 		api.HandleOrg(r, "gitReviewPullRequest", h.reviewPull),
 		api.HandleOrg(r, "gitDismissPullReview", h.dismissReview),
@@ -365,13 +382,7 @@ func (p participant) eraseRows(ctx context.Context, e *work.Erasure) (done bool,
 		}
 		// The pull requests go first, a batch of revisions and a batch of pull requests at a time, so that no repository takes thousands of rows
 		// with it in one statement.
-		if given, gerr := q.ErasePullReviews(ctx, gitdb.ErasePullReviewsParams{OrgID: e.Organization(), Batch: p.batch}); gerr != nil || given == int64(p.batch) {
-			return gerr
-		}
-		if revs, verr := q.ErasePullRevisions(ctx, gitdb.ErasePullRevisionsParams{OrgID: e.Organization(), Batch: p.batch}); verr != nil || revs == int64(p.batch) {
-			return verr
-		}
-		if prs, perr := q.ErasePullRequests(ctx, gitdb.ErasePullRequestsParams{OrgID: e.Organization(), Batch: p.batch}); perr != nil || prs == int64(p.batch) {
+		if more, perr := p.erasePulls(ctx, q, e.Organization()); perr != nil || more {
 			return perr
 		}
 		repos, rerr := q.EraseRepositories(ctx, gitdb.EraseRepositoriesParams{OrgID: e.Organization(), Batch: p.batch})
@@ -391,4 +402,34 @@ func (p participant) eraseRows(ctx context.Context, e *work.Erasure) (done bool,
 		return cerr
 	})
 	return done, err
+}
+
+// erasePulls erases a batch of the first table about pull requests that has any left, what hangs on one before it, and says whether there may be
+// more.
+func (p participant) erasePulls(ctx context.Context, q *gitdb.Queries, org uuid.UUID) (more bool, err error) {
+	for _, erase := range []func() (int64, error){
+		func() (int64, error) {
+			return q.ErasePullViewed(ctx, gitdb.ErasePullViewedParams{OrgID: org, Batch: p.batch})
+		},
+		func() (int64, error) {
+			return q.ErasePullComments(ctx, gitdb.ErasePullCommentsParams{OrgID: org, Batch: p.batch})
+		},
+		func() (int64, error) {
+			return q.ErasePullThreads(ctx, gitdb.ErasePullThreadsParams{OrgID: org, Batch: p.batch})
+		},
+		func() (int64, error) {
+			return q.ErasePullReviews(ctx, gitdb.ErasePullReviewsParams{OrgID: org, Batch: p.batch})
+		},
+		func() (int64, error) {
+			return q.ErasePullRevisions(ctx, gitdb.ErasePullRevisionsParams{OrgID: org, Batch: p.batch})
+		},
+		func() (int64, error) {
+			return q.ErasePullRequests(ctx, gitdb.ErasePullRequestsParams{OrgID: org, Batch: p.batch})
+		},
+	} {
+		if n, eerr := erase(); eerr != nil || n == int64(p.batch) {
+			return true, eerr
+		}
+	}
+	return false, nil
 }

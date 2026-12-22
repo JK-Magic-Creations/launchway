@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in pull requests and rev
 
 # Feature ledger: Pull requests and review
 
-**In short.** 28 capabilities in this area. Opening, reading, listing, editing, closing and reopening a pull request, its revisions and files and diffs are built; so are reviews, review requests and what an approval must be; comments on lines, merging, the merge queue, required checks, assignees, labels, forks, mergeability and notifications are planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 28 capabilities in this area. Opening, reading, listing, editing, closing and reopening a pull request, its revisions and files and diffs are built; so are reviews, review requests, what an approval must be, and comments on lines in threads, suggestions and viewed marks; merging, the merge queue, required checks, assignees, labels, forks, mergeability and notifications are planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -30,10 +30,10 @@ question: "Which capabilities does the platform specify in pull requests and rev
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
 | Ask people and groups for a review; a review approves, comments or asks for changes | Built for people; asking a group is planned | [Pull requests and review: Review](../../architecture/git/review.md#review) | Built |
-| Comments on single lines of the difference, in threads that can be resolved | - | [Pull requests and review: Review](../../architecture/git/review.md#review) | Planned |
-| A suggested change in a comment that the author applies as a commit | - | [Pull requests and review: Review](../../architecture/git/review.md#review) | Planned |
+| Comments on single lines of the difference, in threads that can be resolved | Built: a comment follows its lines through a push, or says it is outdated | [Pull requests and review: Review](../../architecture/git/review.md#review) | Built |
+| A suggested change in a comment that the author applies as a commit | Built: several at once make one commit, judged as a push | [Pull requests and review: Review](../../architecture/git/review.md#review) | Built |
 | A new push can make earlier approvals stale, where the rule says so | Built: worked out from the head and the rule each time it is asked | [Pull requests and review: Review](../../architecture/git/review.md#review) | Built |
-| An agent may comment and suggest but never approve; approval is a decision only a person gives | Built for comments and verdicts; suggestions are planned | [Pull requests and review: Review](../../architecture/git/review.md#review) | Built |
+| An agent may comment and suggest but never approve; approval is a decision only a person gives | Built for comments, suggestions and verdicts | [Pull requests and review: Review](../../architecture/git/review.md#review) | Built |
 
 ### Owners and required checks
 

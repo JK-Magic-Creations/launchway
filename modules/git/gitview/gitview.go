@@ -167,6 +167,8 @@ type FileChange struct {
 	Additions int    `json:"additions"`
 	Deletions int    `json:"deletions"`
 	Binary    bool   `json:"binary"`
+	// ChangeID is the same for the same change to the same file: a hash of its two versions, their modes and its old path.
+	ChangeID string `json:"-"`
 }
 
 // Signature is what a commit says of its signature, without checking it: the server holds no keys to check one with.

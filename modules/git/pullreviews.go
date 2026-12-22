@@ -16,6 +16,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/pulls"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/refrule"
 )
@@ -68,6 +69,8 @@ type NewReviewBody struct {
 	Verdict string `json:"verdict"`
 	Head    string `json:"head"`
 	Body    string `json:"body,omitempty"`
+	// Comments are sent with the review, all of them or none.
+	Comments []NewCommentBody `json:"comments,omitempty"`
 }
 
 // DismissBody is the body of gitDismissPullReview.
@@ -196,7 +199,7 @@ func (h *Hosting) reviewPull(ctx context.Context, call *api.OrgCall, in NewRevie
 	if repo.Archived {
 		return ReviewBody{}, errArchived()
 	}
-	if err = pulls.CheckReview(v, in.Body, 0, string(u.Actor().Kind)); err != nil {
+	if err = pulls.CheckReview(v, in.Body, len(in.Comments), string(u.Actor().Kind)); err != nil {
 		return ReviewBody{}, pullProblem(err)
 	}
 	if err = reviewable(seen, in.Head, v); err != nil {
@@ -206,11 +209,8 @@ func (h *Hosting) reviewPull(ctx context.Context, call *api.OrgCall, in NewRevie
 	if err != nil {
 		return ReviewBody{}, err
 	}
-	sealed, err := h.sealReview(ctx, u, pullReviewBodyColumn, id, in.Body)
+	sealed, threads, err := h.preparedReview(ctx, call, seen, id, in)
 	if err != nil {
-		return ReviewBody{}, err
-	}
-	if err = h.warmKeys(ctx, u); err != nil {
 		return ReviewBody{}, err
 	}
 	row, err := lockPullOf(ctx, u, seen.ID)
@@ -220,23 +220,57 @@ func (h *Hosting) reviewPull(ctx context.Context, call *api.OrgCall, in NewRevie
 	if err = reviewable(row, in.Head, v); err != nil {
 		return ReviewBody{}, err
 	}
+	if len(threads) > 0 && row.MergeBase != seen.MergeBase {
+		return ReviewBody{}, pullProblem(pulls.Refuse("the pull request changed while you reviewed it; read it again"))
+	}
 	made, err := insertReview(ctx, u, row, id, v, sealed)
 	if err != nil {
 		return ReviewBody{}, err
 	}
+	for _, t := range threads {
+		if _, _, err = insertThread(ctx, u, row, t, &id); err != nil {
+			return ReviewBody{}, err
+		}
+	}
 	return reviewBodyOf(made, row.Head, in.Body, ""), nil
+}
+
+// preparedReview seals the text of a review and makes its comments ready, and asks for the keys, all before any lock is taken.
+func (h *Hosting) preparedReview(ctx context.Context, call *api.OrgCall, seen gitdb.GitPullRequest, id uuid.UUID, in NewReviewBody) (module.Sealed, []newThread, error) {
+	sealed, err := h.sealReview(ctx, call.Unit, pullReviewBodyColumn, id, in.Body)
+	if err != nil {
+		return sealed, nil, err
+	}
+	threads, err := h.makeThreads(ctx, call, seen, in.Comments)
+	if err != nil {
+		return sealed, nil, err
+	}
+	return sealed, threads, h.warmKeys(ctx, call.Unit)
+}
+
+// makeThreads makes the comments of a review ready to be written, and says which of them is refused.
+func (h *Hosting) makeThreads(ctx context.Context, call *api.OrgCall, seen gitdb.GitPullRequest, in []NewCommentBody) ([]newThread, error) {
+	m := threadMaker{h: h, call: call, row: seen, files: map[string]gitview.Blob{}}
+	out := make([]newThread, 0, len(in))
+	for i, c := range in {
+		t, err := m.make(ctx, c)
+		var refused *api.Error
+		if len(in) > 1 && errors.As(err, &refused) && refused.Code() == "unprocessable" {
+			return nil, api.NewError("unprocessable", fmt.Sprintf("Comment %d of %d: %s", i+1, len(in), strings.TrimPrefix(refused.Error(), "api: unprocessable: ")))
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, nil
 }
 
 // insertReview writes a review of a locked pull request. The one who was asked for it is asked no longer.
 func insertReview(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, id uuid.UUID, v pulls.Verdict, sealed module.Sealed) (gitdb.GitPullReview, error) {
 	q, by := gitdb.New(u.Tx()), u.Actor()
-	var behalf *uuid.UUID
-	if by.OnBehalfOf != uuid.Nil {
-		person := by.OnBehalfOf
-		behalf = &person
-	}
 	made, err := q.InsertPullReview(ctx, gitdb.InsertPullReviewParams{OrgID: u.Organization(), ID: id, RepositoryID: row.RepositoryID, PullRequestID: row.ID,
-		Revision: row.RevisionCount, Head: row.Head, Verdict: string(v), BodySealed: sealed, ActorKind: string(by.Kind), Actor: by.Ref, OnBehalfOf: behalf, Now: u.Now()})
+		Revision: row.RevisionCount, Head: row.Head, Verdict: string(v), BodySealed: sealed, ActorKind: string(by.Kind), Actor: by.Ref, OnBehalfOf: behalfOf(by), Now: u.Now()})
 	if err != nil {
 		return made, err
 	}
@@ -255,27 +289,17 @@ func ownWork(row gitdb.GitPullRequest, by entry.Actor) bool {
 }
 
 func (h *Hosting) sealReview(ctx context.Context, u *work.Unit, column string, id uuid.UUID, text string) (module.Sealed, error) {
-	if h.sealer == nil {
-		return module.Sealed{}, errors.New("git: the module was given no key service to seal a review with")
-	}
-	b, err := h.sealer.SealIn(ctx, u, pullReviewTable, column, id, []byte(text))
-	if err != nil {
-		return module.Sealed{}, err
-	}
-	return module.ParseSealed(b)
+	return h.sealIn(ctx, u, pullReviewTable, column, id, text)
 }
 
 // openReview opens what a review and its dismissal say.
 func (h *Hosting) openReview(ctx context.Context, u *work.Unit, r gitdb.GitPullReview) (body, reason string, err error) {
-	if h.sealer == nil {
-		return "", "", errors.New("git: the module was given no key service to open a review with")
-	}
-	b, err := h.sealer.OpenIn(ctx, u, pullReviewTable, pullReviewBodyColumn, r.ID, r.BodySealed.Bytes())
+	body, err = h.openIn(ctx, u, pullReviewTable, pullReviewBodyColumn, r.ID, r.BodySealed)
 	if err != nil || r.DismissedAt == nil {
-		return string(b), "", err
+		return body, "", err
 	}
-	why, err := h.sealer.OpenIn(ctx, u, pullReviewTable, pullReviewReasonColumn, r.ID, r.DismissedReasonSealed.Bytes())
-	return string(b), string(why), err
+	reason, err = h.openIn(ctx, u, pullReviewTable, pullReviewReasonColumn, r.ID, r.DismissedReasonSealed)
+	return body, reason, err
 }
 
 func reviewBodyOf(r gitdb.GitPullReview, head, body, reason string) ReviewBody {
@@ -299,13 +323,9 @@ func (h *Hosting) listPullReviews(ctx context.Context, call *api.OrgCall, _ api.
 	if err != nil {
 		return ReviewPage{}, err
 	}
-	var after int32
-	if len(page.After) > 0 {
-		n, perr := strconv.ParseInt(page.After[0], 10, 32)
-		if perr != nil {
-			return ReviewPage{}, api.NewError("invalid_cursor", "The cursor is not one this list gave.")
-		}
-		after = int32(n)
+	after, err := seqAfter(page.After)
+	if err != nil {
+		return ReviewPage{}, err
 	}
 	rows, err := gitdb.New(call.Unit.Tx()).ListPullReviews(ctx, gitdb.ListPullReviewsParams{OrgID: call.Unit.Organization(), PullRequestID: row.ID, After: after, PageSize: pageSize(page.Limit)})
 	if err != nil {
@@ -389,7 +409,7 @@ func (h *Hosting) mayDismiss(ctx context.Context, u *work.Unit, r gitdb.GitPullR
 	if by := u.Actor(); string(by.Kind) == r.ActorKind && by.Ref == r.Actor {
 		return nil
 	}
-	if h.maintainer != nil {
+	if h.maintainer != nil && u.Actor().Kind == entry.ActorPerson { // an agent decides nothing about a review (GIT-30)
 		if ok, err := h.maintainer(ctx, u); err == nil && ok {
 			return nil
 		}
