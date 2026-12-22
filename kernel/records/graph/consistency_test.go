@@ -3,9 +3,11 @@ package graph_test
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -184,4 +186,39 @@ func TestAnEdgeAtItsMostSpansHoldsAgainAndDoesNotRefuseTheScope(t *testing.T) {
 	}
 	w.wantHolding(2, 2)
 	w.agree("a flapping edge", []graph.EvidenceScope{manifests("one")})
+}
+
+// No key, file, property or commit holds a control character, a direction mark or bytes that are not text; a failure records why
+// whatever the reason holds.
+func TestTextThatDoesNotReadAsItIsIsRefused(t *testing.T) {
+	w := newWorld(t, graph.Settings{})
+	w.repos("one")
+	for name, bad := range map[string]string{"a NUL": "a\x00b", "a line break": "a\nb", "a direction mark": "a\u202eb", "not text": "a\xffb"} {
+		if _, err := w.write(w.a, graph.Batch{Nodes: []graph.Node{{Ref: repo(bad), How: graph.Observed}}}); !errors.Is(err, graph.ErrBadWrite) {
+			t.Errorf("%s in a key: %v", name, err)
+		}
+		if _, err := w.write(w.a, graph.Batch{Nodes: []graph.Node{repoNode("two", bad)}}); !errors.Is(err, graph.ErrBadWrite) {
+			t.Errorf("%s in a property: %v", name, err)
+		}
+		if _, err := w.say(w.a, manifests("one"), 1, 10, uses("one", bad, "p")); !errors.Is(err, graph.ErrBadWrite) {
+			t.Errorf("%s in a file: %v", name, err)
+		}
+		if _, err := w.page(w.a, graph.EvidencePage{Scope: manifests("one"), Run: 1, Commit: bad, Last: true}); !errors.Is(err, graph.ErrBadWrite) {
+			t.Errorf("%s in a commit: %v", name, err)
+		}
+		if err := w.speak(w.a, func(ctx context.Context, u *graph.Units, unit *work.Unit) error {
+			return u.FailIn(ctx, unit, manifests("one"), 1, "c1", bad+strings.Repeat("x", 2000))
+		}); err != nil {
+			t.Errorf("%s in a reason: %v", name, err)
+		}
+	}
+	if err := w.speak(w.a, func(ctx context.Context, u *graph.Units, unit *work.Unit) error {
+		state, err := u.EvidenceIn(ctx, unit, manifests("one"))
+		if !strings.HasPrefix(state.Failure, "a") || strings.ContainsAny(state.Failure, "\x00\n\u202e") || len(state.Failure) > 1000 {
+			t.Errorf("the reason kept: %q", state.Failure)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 }

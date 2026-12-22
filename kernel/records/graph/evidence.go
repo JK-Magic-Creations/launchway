@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -206,8 +205,8 @@ func (w evidence) checkScope(s EvidenceScope) error {
 // row checks one item against the catalog and turns it into a row.
 func (w evidence) row(e Evidence) (evidenceRow, error) {
 	r := evidenceRow{file: e.File, fileID: fileID(e.File), how: string(e.How), props: []byte("{}")}
-	if len(e.File) > maxFileBytes || !utf8.ValidString(e.File) {
-		return r, fmt.Errorf("%w: the file of evidence is valid text of at most %d bytes", ErrBadWrite, maxFileBytes)
+	if len(e.File) > maxFileBytes || !plainText(e.File) {
+		return r, fmt.Errorf("%w: the file of evidence is text of at most %d bytes with no control character or direction mark", ErrBadWrite, maxFileBytes)
 	}
 	if err := how(e.How); err != nil {
 		return r, err
@@ -591,10 +590,15 @@ func (u *Units) SayIn(ctx context.Context, unit *work.Unit, p EvidencePage) (Evi
 	return out, w.save(ctx, id, row, out.Done)
 }
 
+// aRun says whether a number and a commit name a run.
+func aRun(run int64, commit string) bool {
+	return run >= 1 && commit != "" && len(commit) <= maxCommitBytes && plainText(commit)
+}
+
 // page holds a page to the bounds that need no look at its scope.
 func (g *Graph) page(p EvidencePage) error {
 	switch {
-	case p.Run < 1 || p.Commit == "" || len(p.Commit) > maxCommitBytes:
+	case !aRun(p.Run, p.Commit):
 		return fmt.Errorf("%w: a run has a number from one and a commit", ErrBadWrite)
 	case p.After == "" && p.Total < len(p.Items):
 		return fmt.Errorf("%w: the first page of a run says how many items the run has", ErrBadWrite)
@@ -646,7 +650,7 @@ func (u *Units) FailIn(ctx context.Context, unit *work.Unit, s EvidenceScope, ru
 	if err != nil {
 		return err
 	}
-	if run < 1 || commit == "" || len(commit) > maxCommitBytes {
+	if !aRun(run, commit) {
 		return fmt.Errorf("%w: a run has a number from one and a commit", ErrBadWrite)
 	}
 	id, row, err := w.lockScope(ctx, s)
@@ -658,9 +662,7 @@ func (u *Units) FailIn(ctx context.Context, unit *work.Unit, s EvidenceScope, ru
 	case run < row.RunNumber:
 		return fmt.Errorf("%w: the scope has seen run %d", ErrStaleRun, row.RunNumber)
 	}
-	for len(reason) > maxFailureBytes || !utf8.ValidString(reason) {
-		reason = strings.ToValidUTF8(reason[:min(len(reason), maxFailureBytes)], "")
-	}
+	reason = madePlain(reason, maxFailureBytes)
 	if run > row.RunNumber { // the older run's pages are stale from here on
 		row.CursorRank, row.CursorSubject, row.CursorFileID = scopeStart().rank, uuid.Nil, uuid.Nil
 	}

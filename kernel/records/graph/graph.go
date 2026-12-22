@@ -12,7 +12,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -991,8 +990,8 @@ func (g *Graph) ends(d edgeDecl, from, to Ref, org uuid.UUID) (uuid.UUID, uuid.U
 }
 
 func (g *Graph) key(r Ref) error {
-	if len(r.Key) == 0 || len(r.Key) > g.set.MaxKeyBytes || !utf8.ValidString(r.Key) {
-		return fmt.Errorf("%w: the key of a %s is valid text of 1 to %d bytes", ErrBadWrite, r.Kind, g.set.MaxKeyBytes)
+	if len(r.Key) == 0 || len(r.Key) > g.set.MaxKeyBytes || !plainText(r.Key) {
+		return fmt.Errorf("%w: the key of a %s is text of 1 to %d bytes with no control character or direction mark", ErrBadWrite, r.Kind, g.set.MaxKeyBytes)
 	}
 	return nil
 }
@@ -1045,8 +1044,8 @@ func (g *Graph) propValue(kind, name string, p Prop, v any) (any, error) {
 		if most == 0 {
 			most = g.set.MaxStringBytes
 		}
-		if !ok || !utf8.ValidString(s) || len(s) > most {
-			return nil, fmt.Errorf("%w of at most %d bytes", bad, most)
+		if !ok || !plainText(s) || len(s) > most {
+			return nil, fmt.Errorf("%w of at most %d bytes with no control character or direction mark", bad, most)
 		}
 		return s, nil
 	case PropInt:
