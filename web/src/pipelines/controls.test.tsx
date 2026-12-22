@@ -103,7 +103,7 @@ describe("canceling a run", () => {
     await screen.findByRole("dialog", { name: "Cancel run 7?" });
     choose("Why (optional)", " wrong branch ");
     await press("Cancel the run");
-    expect(await screen.findByText("The cancel was asked for.")).toBeTruthy();
+    expect(await screen.findByText("Cancel asked for.")).toBeTruthy();
     expect(await screen.findByRole("heading", { name: "This run is being stopped" })).toBeTruthy();
     const post = sent.find((s) => s.route === cancel);
     expect(post?.body).toEqual({ reason: "wrong branch" });
@@ -124,6 +124,14 @@ describe("canceling a run", () => {
   it("is not offered to a person who may not run the pipeline", async () => {
     await open(running, {}, [], false);
     expect(screen.queryByRole("button", { name: /Cancel run/ })).toBeNull();
+  });
+
+  it("is still offered for an open run of an archived pipeline, which starts nothing", async () => {
+    await open(running, {
+      [`GET ${org}/pipelines/payments`]: ok(pipeline({ archived: true, can: { run: false } })),
+    });
+    expect(await screen.findByRole("button", { name: "Cancel run…" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Run again/ })).toBeNull();
   });
 });
 

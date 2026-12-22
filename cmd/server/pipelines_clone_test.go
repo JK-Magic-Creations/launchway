@@ -55,9 +55,15 @@ type cloneWorld struct {
 
 func newCloneWorld(t *testing.T) *cloneWorld {
 	t.Helper()
+	return newCloneWorldOn(t, newSetup(t))
+}
+
+// newCloneWorldOn is newCloneWorld on a setup made by the test, with further arguments of the server.
+func newCloneWorldOn(t *testing.T, s setup, extra ...string) *cloneWorld {
+	t.Helper()
 	var target atomic.Pointer[string]
 	front, certificate := tlsRelay(t, &target)
-	w := &cloneWorld{gitTokenWorld: newGitTokenWorldWith(t, front), front: front, caFile: filepath.Join(t.TempDir(), "ca.pem")}
+	w := &cloneWorld{gitTokenWorld: newGitTokenWorldOn(t, s, front, extra...), front: front, caFile: filepath.Join(t.TempDir(), "ca.pem")}
 	target.Store(&w.addr)
 	if err := os.WriteFile(w.caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate}), 0o600); err != nil {
 		t.Fatal(err)
@@ -303,6 +309,32 @@ func (w *cloneWorld) runStation(t *testing.T, cl *client.Client, g *stationGit, 
 		}
 	})
 	return logs, stationLog
+}
+
+// lookUntil looks on a beat, so that a token's rate is not used up, until what is looked for is there.
+func (w *cloneWorld) lookUntil(t *testing.T, what string, is func() bool) {
+	t.Helper()
+	within, stop := context.WithTimeout(t.Context(), 40*time.Second)
+	defer stop()
+	beat := make(chan struct{})
+	beating := spawn.Go(within, "the looks for "+what, func(ctx context.Context) error {
+		return wait.Every(ctx, 200*time.Millisecond, func(ctx context.Context) {
+			select {
+			case beat <- struct{}{}:
+			case <-ctx.Done():
+			}
+		})
+	})
+	for {
+		select {
+		case <-within.Done():
+			t.Fatalf("%s did not come (%v)", what, beating.Wait(t.Context()))
+		case <-beat:
+		}
+		if is() {
+			return
+		}
+	}
 }
 
 // ended waits for the Flight to end and returns it.
