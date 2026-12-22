@@ -264,8 +264,9 @@ func (w *gitTokenWorld) loosened(t *testing.T, name string) string {
 	if status != http.StatusOK {
 		t.Fatalf("read the environment %s: %d %v", name, status, e)
 	}
-	if e["tier"] != "production" || !is(e["production_like"], true) || e["protection"] == "open" {
-		return fmt.Sprintf("tier %v, production-like %v, protection %v", e["tier"], e["production_like"], e["protection"])
+	like := obj(e["effective"])["production_like"]
+	if e["tier"] != "production" || !is(like, true) || e["protection"] == "open" {
+		return fmt.Sprintf("tier %v, production-like %v, protection %v", e["tier"], like, e["protection"])
 	}
 	return ""
 }
