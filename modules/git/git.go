@@ -361,7 +361,7 @@ func (p participant) waits(ctx context.Context, e *work.Erasure) error {
 	}
 	if !used {
 		err = e.Do(ctx, func(ctx context.Context, tx tenancy.Tx) error {
-			ids, qerr := PlatformRepositories(ctx, tx, e.Organization(), uuid.Nil, endOfTime, 1)
+			ids, qerr := PlatformRepositories(ctx, tx, e.Organization(), uuid.Nil, endOfTime(), 1)
 			used = len(ids) > 0
 			return qerr
 		})
