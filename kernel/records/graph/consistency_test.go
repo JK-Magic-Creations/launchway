@@ -1,0 +1,170 @@
+package graph_test
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"maps"
+	"slices"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+)
+
+func lockfiles(of string) graph.EvidenceScope {
+	return graph.EvidenceScope{Source: "notes.lockfiles", About: repo(of)}
+}
+
+// agree requires the things the evidence of the scopes says to be the evidenced things the graph holds, no more and no fewer.
+func (w *world) agree(after string, scopes []graph.EvidenceScope) {
+	w.t.Helper()
+	org := w.a.Organization().ID()
+	said, held := map[uuid.UUID]bool{}, map[uuid.UUID]bool{}
+	w.read(w.a, func(ctx context.Context, tx tenancy.Tx) error {
+		for _, s := range scopes {
+			ids, err := graph.Said(ctx, tx, org, graph.ScopeID(org, "notes", s))
+			if err != nil {
+				return err
+			}
+			for _, id := range ids {
+				said[id] = true
+			}
+		}
+		return nil
+	})
+	for _, s := range w.spans(w.a, false) {
+		if s.kind == "notes.package" && s.holds() {
+			held[s.from] = true
+		}
+	}
+	for _, s := range w.spans(w.a, true) {
+		if s.kind == "notes.uses" && s.holds() {
+			held[graph.EdgeSubject(org, s.kind, s.from, s.to)] = true
+		}
+	}
+	if !maps.Equal(said, held) {
+		w.t.Fatalf("after %s: the evidence says %d things and the graph holds %d", after, len(said), len(held))
+	}
+}
+
+// pages says a run of a scope a page at a time and stops after at most stop pages.
+func (w *world) pages(s graph.EvidenceScope, run int64, size, stop int, items []graph.Evidence, after func()) {
+	w.t.Helper()
+	items = slices.Clone(items)
+	if err := w.speak(w.a, func(_ context.Context, u *graph.Units, unit *work.Unit) error { return u.SortEvidence(unit, items) }); err != nil {
+		w.t.Fatal(err)
+	}
+	var cursor graph.EvidenceCursor
+	for range stop {
+		n := min(size, len(items))
+		r, err := w.page(w.a, graph.EvidencePage{Scope: s, Run: run, Commit: fmt.Sprint("c", run), Total: len(items), After: cursor, Items: items[:n], Last: n == len(items)})
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		after()
+		if r.Done {
+			return
+		}
+		items, cursor = items[r.Taken:], r.Next
+	}
+}
+
+func names(prefix string, n int) (out []string) {
+	for i := range n {
+		out = append(out, fmt.Sprintf("%s%02d", prefix, i))
+	}
+	return out
+}
+
+// A run that stops after its first page, which took nodes away and left their edges for later pages, is followed by one that says
+// everything again: every edge holds.
+func TestAStoppedRunAndARunThatRevertsItLoseNoEdge(t *testing.T) {
+	w := newWorld(t, graph.Settings{})
+	w.repos("one")
+	all := uses("one", "go.mod", names("p", 40)...)
+	w.mustSay("one", 1, 100, all)
+	w.pages(manifests("one"), 2, 20, 1, uses("one", "go.mod", names("p", 20)...), func() {})
+	w.mustSay("one", 3, 100, all)
+	w.wantHolding(40, 40)
+	w.agree("the third run", []graph.EvidenceScope{manifests("one")})
+}
+
+// One source drops half of what it said and, between its pages, another says all of it: every edge holds.
+func TestAnotherSourceBetweenThePagesOfADropLosesNoEdge(t *testing.T) {
+	w := newWorld(t, graph.Settings{})
+	w.repos("one")
+	all := uses("one", "go.mod", names("p", 40)...)
+	w.mustSay("one", 1, 100, all)
+	said := false
+	w.pages(manifests("one"), 2, 20, 10, uses("one", "go.mod", names("p", 20)...), func() {
+		if !said {
+			said = true
+			w.pages(lockfiles("one"), 1, 100, 1, uses("one", "go.sum", names("p", 40)...), func() {})
+		}
+	})
+	w.wantHolding(40, 40)
+	w.agree("both", []graph.EvidenceScope{manifests("one"), lockfiles("one")})
+}
+
+// dice are numbers that look like chance and are the same on every run of a seed.
+type dice struct{ seed, n uint64 }
+
+func (d *dice) roll(of int) int {
+	d.n++
+	sum := sha256.Sum256(fmt.Append(nil, d.seed, " ", d.n))
+	return int(sum[0]) % of
+}
+
+// Random runs of two sources about two repositories, with stops, drops and reverts to what was said before: after every page the
+// evidence and the graph say the same.
+func TestTheGraphHoldsWhatTheEvidenceSaysAfterRandomRuns(t *testing.T) {
+	for seed := range uint64(3) {
+		t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) {
+			w := newWorld(t, graph.Settings{})
+			w.repos("one", "two")
+			scopes := []graph.EvidenceScope{manifests("one"), manifests("two"), lockfiles("one"), lockfiles("two")}
+			random := &dice{seed: seed}
+			var before [][]string
+			for run := range 30 {
+				s := scopes[random.roll(len(scopes))]
+				if random.roll(8) == 0 {
+					w.dropAndReopen(s)
+					w.agree("a drop", scopes)
+					continue
+				}
+				var said []string
+				if len(before) > 0 && random.roll(3) == 0 {
+					said = before[random.roll(len(before))]
+				} else {
+					for _, p := range names("p", 8) {
+						if random.roll(2) == 0 {
+							said = append(said, p)
+						}
+					}
+					before = append(before, said)
+				}
+				stop := 100
+				if random.roll(3) == 0 {
+					stop = 1 + random.roll(3)
+				}
+				w.pages(s, int64(run+1), 1+random.roll(5), stop, uses(s.About.Key, s.Source, said...), func() {
+					w.agree(fmt.Sprintf("run %d of %s about %s", run+1, s.Source, s.About.Key), scopes)
+				})
+			}
+		})
+	}
+}
+
+func (w *world) dropAndReopen(s graph.EvidenceScope) {
+	w.t.Helper()
+	if err := w.drop(w.a, s); err != nil {
+		w.t.Fatal(err)
+	}
+	if err := w.speak(w.a, func(ctx context.Context, u *graph.Units, unit *work.Unit) error { return u.ReopenIn(ctx, unit, s) }); err != nil {
+		w.t.Fatal(err)
+	}
+}
