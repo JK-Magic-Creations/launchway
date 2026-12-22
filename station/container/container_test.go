@@ -26,7 +26,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/container"
@@ -1102,8 +1101,10 @@ func TestARefusedPullNamesTheRegistry(t *testing.T) {
 	if !errors.Is(err, container.ErrPull) {
 		t.Fatalf("got %v, want ErrPull", err)
 	}
+	var logged bytes.Buffer // what the Station writes in its log of it
+	slog.New(slog.NewTextHandler(&logged, nil)).Info("pull", "error", err)
 	for _, want := range []string{"registry.example.test", "pull limit", "toomanyrequests"} {
-		if !strings.Contains(testlib.ErrorText(err), want) {
+		if !strings.Contains(logged.String(), want) {
 			t.Errorf("the refusal %v does not say %q", err, want)
 		}
 	}
