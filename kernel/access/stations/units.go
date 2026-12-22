@@ -65,7 +65,7 @@ func PoolExists(ctx context.Context, u *work.Unit, pool uuid.UUID) (bool, error)
 }
 
 // OnlyPoolIn is the pool of Stations of the unit's Organization when it has exactly one. ok is false when it has none or several.
-func (x *Units) OnlyPoolIn(ctx context.Context, u *work.Unit) (pool uuid.UUID, ok bool, err error) {
+func (*Units) OnlyPoolIn(ctx context.Context, u *work.Unit) (pool uuid.UUID, ok bool, err error) {
 	ctx, k, err := work.KernelOf(ctx, u)
 	if err != nil {
 		return uuid.Nil, false, err

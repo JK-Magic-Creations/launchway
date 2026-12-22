@@ -343,19 +343,22 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	if err = f.keepBytes(ctx, u, s, item, in); err != nil {
 		return false, err
 	}
-	facts, err := finishedFacts(ctx, u, s, in, status)
-	if err != nil {
+	if err = f.recordFinished(ctx, u, s, in, status); err != nil {
 		return false, err
-	}
-	if err = u.Record(ctx, entry.Entry{Kind: KindStepFinished, Target: flightTarget(s.flight.ID), Facts: facts}); err != nil {
-		return false, err
-	}
-	if in.Code == CodeAccessRefused || in.Code == CodeUnreachable {
-		if err = f.noteUnreadable(ctx, u, s.flight.ID, in.Code); err != nil {
-			return false, err
-		}
 	}
 	return false, f.advance(ctx, u, s.flight, s.pipe.PoolID, s.def, s.attempt.Step)
+}
+
+// recordFinished writes the entry of an attempt a Station finished, and says on the Flight when its repository could not be read.
+func (f *Flights) recordFinished(ctx context.Context, u *work.Unit, s stepOf, in StepResult, status string) error {
+	facts, err := finishedFacts(ctx, u, s, in, status)
+	if err != nil {
+		return err
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindStepFinished, Target: flightTarget(s.flight.ID), Facts: facts}); err != nil {
+		return err
+	}
+	return f.noteUnreadable(ctx, u, s.flight.ID, in.Code)
 }
 
 // endAttempt ends the attempt as the Station reported it and says the status it has now. ended is false for an attempt that had ended

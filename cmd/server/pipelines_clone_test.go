@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -15,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -84,7 +87,7 @@ func (w *cloneWorld) hosted(t *testing.T, name, definition string) (repositoryID
 	if status != 200 {
 		t.Fatalf("read the repository: %d %v", status, got)
 	}
-	return got["id"].(string)
+	return textOf(t, got, "id")
 }
 
 // station joins a new pool of acme with a code the Owner issues in the browser, and returns the Station's client.
@@ -96,7 +99,7 @@ func (w *cloneWorld) station(t *testing.T, pool string) (*client.Client, string)
 		if status != 201 {
 			t.Fatalf("the pool: %d %v", status, made)
 		}
-		pool = made["id"].(string)
+		pool = textOf(t, made, "id")
 	}
 	status, body := w.r.browse(w.session.cookies, "POST", "/v1/organizations/acme/station-pools/"+pool+"/join-codes", map[string]any{"labels": []string{"linux"}, "uses": 1})
 	var code struct {
@@ -149,7 +152,9 @@ func (g *stationGit) Run(ctx context.Context, c git.Command) error {
 	g.mu.Unlock()
 	res, err := proc.Stream(ctx, proc.StreamCommand{Program: c.Program, Args: c.Args, Env: c.Env, Dir: c.Dir, Stdout: c.Stdout, Timeout: c.Timeout, MaxTimeout: c.Timeout})
 	if c.Stderr != nil {
-		_, _ = c.Stderr.Write(res.Stderr)
+		if _, werr := c.Stderr.Write(res.Stderr); err == nil {
+			err = werr
+		}
 	}
 	return err
 }
@@ -218,7 +223,9 @@ func (w *cloneWorld) runStation(t *testing.T, cl *client.Client, g *stationGit, 
 	go func() { done <- a.Run(ctx) }()
 	t.Cleanup(func() {
 		cancel()
-		<-done
+		if err := <-done; err != nil {
+			t.Errorf("the Station ended: %v", err)
+		}
 	})
 	return logs, stationLog
 }
@@ -256,8 +263,8 @@ func (w *cloneWorld) fetches(t *testing.T, org, repository, service, token strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = io.Copy(io.Discard, res.Body)
-	if err = res.Body.Close(); err != nil {
+	_, cerr := io.Copy(io.Discard, res.Body)
+	if err = errors.Join(cerr, res.Body.Close()); err != nil {
 		t.Fatal(err)
 	}
 	return res.StatusCode
@@ -265,18 +272,124 @@ func (w *cloneWorld) fetches(t *testing.T, org, repository, service, token strin
 
 func treeHolds(t *testing.T, dir, text string) bool {
 	t.Helper()
-	found := false
-	if err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if cerr := root.Close(); cerr != nil {
+			t.Error(cerr)
 		}
-		raw, rerr := os.ReadFile(path)
+	}()
+	found := false
+	if err = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, werr error) error {
+		if werr != nil || d.IsDir() {
+			return werr
+		}
+		raw, rerr := fs.ReadFile(root.FS(), path)
 		found = found || strings.Contains(string(raw), text)
 		return rerr
 	}); err != nil {
 		t.Fatal(err)
 	}
 	return found
+}
+
+// textOf is the text of a field of an answer.
+func textOf(t *testing.T, got map[string]any, field string) string {
+	t.Helper()
+	text, ok := got[field].(string)
+	if !ok {
+		t.Fatalf("no %s in %v", field, got)
+	}
+	return text
+}
+
+// countOf is how many items a page of a list holds.
+func countOf(t *testing.T, got map[string]any) int {
+	t.Helper()
+	items, ok := got["items"].([]any)
+	if !ok {
+		t.Fatalf("no items in %v", got)
+	}
+	return len(items)
+}
+
+// register makes the pipeline payments linked to the hosted repository, naming no pool and no credential.
+func (w *cloneWorld) register(t *testing.T, repo string) map[string]any {
+	t.Helper()
+	body := `{"name":"payments","repository_url":"` + w.front + `/acme/payments.git","repository_id":"` + repo + `"}`
+	status, made := w.callAs(t, w.owner.Text, "POST", "/v1/organizations/acme/pipelines", body, "register-payments-1")
+	if status != 201 {
+		t.Fatalf("register: %d %v", status, made)
+	}
+	return made
+}
+
+// start starts a Flight of payments with the Owner's token and returns its id.
+func (w *cloneWorld) start(t *testing.T) string {
+	t.Helper()
+	status, started := w.callAs(t, w.owner.Text, "POST", paymentsFlights, "", "start-payments-1")
+	if status != 201 {
+		t.Fatalf("start a Flight with a token: %d %v", status, started)
+	}
+	return textOf(t, started, "id")
+}
+
+const paymentsFlights = "/v1/organizations/acme/pipelines/payments/flights"
+
+// duringAStep is what a step was given and what its item's credential did while it ran.
+type duringAStep struct {
+	env, workspace string
+	wrong          []string
+}
+
+// probe checks, while the step runs, what the step holds and what the credential of its item may do.
+func (w *cloneWorld) probe(t *testing.T, g *stationGit, s agent.Step, saw *duringAStep) {
+	t.Helper()
+	saw.env = strings.Join(slices.Concat(s.Env, s.Notes, s.Commands, s.Secrets), "\n")
+	saw.workspace = s.Workspace
+	tokens := g.tokens()
+	token := tokens[len(tokens)-1]
+	if !treeHolds(t, s.Workspace, "hello from the commit") {
+		t.Error("the workspace of the step does not hold the commit")
+	}
+	if treeHolds(t, s.Workspace, token) {
+		t.Error("the workspace holds the credential")
+	}
+	for name, got := range map[string][2]int{
+		"its repository":            {w.fetches(t, "acme", "payments", "git-upload-pack", token), 200},
+		"another repository":        {w.fetches(t, "acme", "other", "git-upload-pack", token), 404},
+		"another Organization":      {w.fetches(t, "beta", "payments", "git-upload-pack", token), 404},
+		"a push to its repository":  {w.fetches(t, "acme", "payments", "git-receive-pack", token), 403},
+		"the API with a credential": {apiStatus(t, w.gitTokenWorld, token, "/v1/organizations/acme/pipelines"), 401},
+	} {
+		if got[0] != got[1] {
+			saw.wrong = append(saw.wrong, name+": "+http.StatusText(got[0]))
+		}
+	}
+	dir, _ := w.local(t)
+	if out, err := w.git(t, dir, token, "push", w.url("acme", "payments"), "HEAD:refs/heads/from-a-run"); err == nil {
+		t.Errorf("the credential pushed: %s", out)
+	}
+}
+
+// nothingHolds checks, after the Flight, that each credential the Station used reads nothing and is in no text and no file kept.
+func (w *cloneWorld) nothingHolds(t *testing.T, tokens []string, texts map[string]string, logs string) {
+	t.Helper()
+	for _, token := range tokens {
+		if w.fetches(t, "acme", "payments", "git-upload-pack", token) == 200 {
+			t.Error("a credential of a finished item reads the repository")
+		}
+		for name, text := range texts {
+			if strings.Contains(text, token) {
+				t.Errorf("%s holds the credential", name)
+			}
+		}
+		if treeHolds(t, logs, token) {
+			t.Error("the step's log holds the credential")
+		}
+	}
 }
 
 const oneStep = "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  build:\n    run: cat hello.txt\n"
@@ -290,82 +403,35 @@ func TestAFlightOfAPrivateHostedRepositoryPlansAndClonesWithTheItemsCredential(t
 	repo := w.hosted(t, "payments", oneStep)
 	w.repository(t, "other", gitmodule.Private)
 	cl, _ := w.station(t, "")
-	body := `{"name":"payments","repository_url":"` + w.front + `/acme/payments.git","repository_id":"` + repo + `"}`
-	status, made := w.callAs(t, w.owner.Text, "POST", "/v1/organizations/acme/pipelines", body, "register-payments-1")
-	if status != 201 || made["pool_id"] == nil {
-		t.Fatalf("register the pipeline with no pool named: %d %v", status, made)
+	if made := w.register(t, repo); made["pool_id"] == nil {
+		t.Fatalf("the pipeline registered with no pool named has none: %v", made)
 	}
-	flights := "/v1/organizations/acme/pipelines/payments/flights"
-	if status, got := w.callAs(t, w.owner.Text, "GET", flights, "", ""); status != 200 || len(got["items"].([]any)) != 0 {
+	if status, got := w.callAs(t, w.owner.Text, "GET", paymentsFlights, "", ""); status != 200 || countOf(t, got) != 0 {
 		t.Fatalf("registering a pipeline started a Flight: %d %v", status, got)
 	}
 	if status := w.fetches(t, "acme", "payments", "git-upload-pack", ""); status != 401 {
 		t.Errorf("an anonymous read of the private repository answered %d", status)
 	}
-
 	g := &stationGit{}
-	var workspace, env string
-	var whileRunning []string
-	logs, stationLog := w.runStation(t, cl, g, func(s agent.Step) {
-		env = strings.Join(append(append([]string{}, s.Env...), append(s.Notes, append(s.Commands, s.Secrets...)...)...), "\n")
-		tokens := g.tokens()
-		token := tokens[len(tokens)-1]
-		if raw, err := os.ReadFile(filepath.Join(s.Workspace, "hello.txt")); err != nil || string(raw) != "hello from the commit\n" {
-			t.Errorf("the workspace of the step: %q %v", raw, err)
-		}
-		if treeHolds(t, s.Workspace, token) {
-			t.Error("the workspace holds the credential")
-		}
-		workspace = s.Workspace
-		for name, got := range map[string][2]int{
-			"its repository":            {w.fetches(t, "acme", "payments", "git-upload-pack", token), 200},
-			"another repository":        {w.fetches(t, "acme", "other", "git-upload-pack", token), 404},
-			"another Organization":      {w.fetches(t, "beta", "payments", "git-upload-pack", token), 404},
-			"a push to its repository":  {w.fetches(t, "acme", "payments", "git-receive-pack", token), 403},
-			"the API with a credential": {apiStatus(t, w.gitTokenWorld, token, "/v1/organizations/acme/pipelines"), 401},
-		} {
-			if got[0] != got[1] {
-				whileRunning = append(whileRunning, name+": "+http.StatusText(got[0]))
-			}
-		}
-		dir, _ := w.local(t)
-		if out, err := w.git(t, dir, token, "push", w.url("acme", "payments"), "HEAD:refs/heads/from-a-run"); err == nil {
-			t.Errorf("the credential pushed: %s", out)
-		}
-	})
-	status, started := w.callAs(t, w.owner.Text, "POST", flights, "", "start-payments-1")
-	if status != 201 {
-		t.Fatalf("start a Flight with a token: %d %v", status, started)
-	}
-	id := started["id"].(string)
+	var saw duringAStep
+	logs, stationLog := w.runStation(t, cl, g, func(s agent.Step) { w.probe(t, g, s, &saw) })
+	id := w.start(t)
 	got := w.ended(t, w.viewer.Text, id)
 	if got["status"] != "succeeded" {
 		t.Fatalf("the Flight: %v\nthe Station: %s", got, stationLog.String())
 	}
-	if len(whileRunning) != 0 {
-		t.Errorf("while the step ran: %v", whileRunning)
+	if len(saw.wrong) != 0 {
+		t.Errorf("while the step ran: %v", saw.wrong)
 	}
-	if status, steps := w.callAs(t, w.viewer.Text, "GET", "/v1/organizations/acme/flights/"+id+"/steps", "", ""); status != 200 || len(steps["items"].([]any)) != 1 {
+	if status, steps := w.callAs(t, w.viewer.Text, "GET", "/v1/organizations/acme/flights/"+id+"/steps", "", ""); status != 200 || countOf(t, steps) != 1 {
 		t.Errorf("the steps read with a token: %d %v", status, steps)
 	}
 	tokens := g.tokens()
 	if len(tokens) != 2 {
 		t.Fatalf("the Station used %d credentials, want one for the plan and one for the step", len(tokens))
 	}
-	for _, token := range tokens {
-		if status := w.fetches(t, "acme", "payments", "git-upload-pack", token); status == 200 {
-			t.Error("a credential of a finished item reads the repository")
-		}
-		for name, text := range map[string]string{"the step": env, "the Station's log": stationLog.String(), "the server's log": w.logs.String()} {
-			if strings.Contains(text, token) {
-				t.Errorf("%s holds the credential", name)
-			}
-		}
-		if treeHolds(t, logs, token) {
-			t.Error("the step's log holds the credential")
-		}
-	}
-	if _, err := os.Stat(workspace); !os.IsNotExist(err) {
+	w.nothingHolds(t, tokens, map[string]string{"the step": saw.env, "the Station's log": stationLog.String(), "the server's log": w.logs.String()}, logs)
+	if _, err := os.Stat(saw.workspace); !os.IsNotExist(err) {
 		t.Errorf("the workspace is still there: %v", err)
 	}
 }
@@ -382,13 +448,8 @@ func TestAnotherStationIsGivenNoCredentialForAHeldItem(t *testing.T) {
 	repo := w.hosted(t, "payments", oneStep)
 	holder, pool := w.station(t, "")
 	other, _ := w.station(t, pool)
-	body := `{"name":"payments","repository_url":"` + w.front + `/acme/payments.git","repository_id":"` + repo + `"}`
-	if status, got := w.callAs(t, w.owner.Text, "POST", "/v1/organizations/acme/pipelines", body, "register-payments-1"); status != 201 {
-		t.Fatalf("register: %d %v", status, got)
-	}
-	if status, got := w.callAs(t, w.owner.Text, "POST", "/v1/organizations/acme/pipelines/payments/flights", "", "start-payments-1"); status != 201 {
-		t.Fatalf("start: %d %v", status, got)
-	}
+	w.register(t, repo)
+	w.start(t)
 	items, err := holder.Claim(t.Context(), 1, 5)
 	if err != nil || len(items) != 1 {
 		t.Fatalf("claim: %v %v", items, err)
@@ -420,13 +481,9 @@ func TestAFlightTheStationCannotReadTheRepositoryOfSaysWhy(t *testing.T) {
 	}
 	g := &stationGit{}
 	_, stationLog := w.runStation(t, cl, g, func(agent.Step) { t.Error("a step ran") })
-	status, started := w.callAs(t, w.owner.Text, "POST", "/v1/organizations/acme/pipelines/payments/flights", "", "start-payments-1")
-	if status != 201 {
-		t.Fatalf("start: %d %v", status, started)
-	}
-	got := w.ended(t, w.owner.Text, started["id"].(string))
-	problems, _ := got["problems"].([]any)
-	if got["status"] != "failed" || len(problems) != 1 || !strings.Contains(problems[0].(map[string]any)["message"].(string), "could not read the repository: the Git server refused the credential") {
+	got := w.ended(t, w.owner.Text, w.start(t))
+	problems, ok := got["problems"].([]any)
+	if !ok || got["status"] != "failed" || len(problems) != 1 || !strings.Contains(fmt.Sprint(problems[0]), "could not read the repository: the Git server refused the credential") {
 		t.Errorf("the Flight: %v", got)
 	}
 	if !strings.Contains(w.logs.String(), "could not read the repository of a Flight") || !strings.Contains(w.logs.String(), "credential_refused") {
@@ -437,55 +494,61 @@ func TestAFlightTheStationCannotReadTheRepositoryOfSaysWhy(t *testing.T) {
 	}
 }
 
-// Who may do what with a token: a token without pipelines.run is told there is nothing there, as a person without it is; a good token on a route only a signed-in person
-// calls is told that, a bad one is not; a start with no Idempotency-Key is told of the key; and with two pools, a pipeline must name one.
-func TestATokenIsRefusedWithTheReason(t *testing.T) {
+// call makes a request with a token and returns the status and the detail of the answer.
+func (w *cloneWorld) call(t *testing.T, token, method, path, body, key string) (int, string) {
+	t.Helper()
+	status, got := w.callAs(t, token, method, path, body, key)
+	return status, fmt.Sprint(got["detail"])
+}
+
+// A pipeline made with no pool is refused, naming the field, where there is no pool to choose and where there are several.
+func TestAPipelineMustNameItsPoolUnlessThereIsOne(t *testing.T) {
 	w := newCloneWorld(t)
 	body := `{"name":"payments","repository_url":"https://git.example.com/acme/payments.git"}`
-	call := func(token, method, path, body, key string) (int, string) {
-		status, got := w.callAs(t, token, method, path, body, key)
-		detail, _ := got["detail"].(string)
-		return status, detail
+	refused := func(key string) {
+		t.Helper()
+		if status, detail := w.call(t, w.owner.Text, "POST", "/v1/organizations/acme/pipelines", body, key); status != 400 && status != 422 || !strings.Contains(detail, "pool_id") {
+			t.Errorf("a pipeline with no pool named: %d %s", status, detail)
+		}
 	}
-	if status, detail := call(w.owner.Text, "POST", "/v1/organizations/acme/pipelines", body, "register-payments-1"); status != 400 && status != 422 || !strings.Contains(detail, "pool_id") {
-		t.Errorf("a pipeline with no pool to choose: %d %s", status, detail)
-	}
+	refused("register-payments-1")
 	for _, name := range []string{"one", "two"} {
-		if status, detail := call(w.owner.Text, "POST", "/v1/organizations/acme/station-pools", `{"name":"`+name+`"}`, "make-pool-"+name); status != 201 {
+		if status, detail := w.call(t, w.owner.Text, "POST", "/v1/organizations/acme/station-pools", `{"name":"`+name+`"}`, "make-pool-"+name); status != 201 {
 			t.Fatalf("the pool %s: %d %s", name, status, detail)
 		}
 	}
-	if status, detail := call(w.owner.Text, "POST", "/v1/organizations/acme/pipelines", body, "register-payments-2"); status != 400 && status != 422 || !strings.Contains(detail, "pool_id") {
-		t.Errorf("a pipeline with no pool named of two: %d %s", status, detail)
+	refused("register-payments-2")
+}
+
+// Who may do what with a token: a token without pipelines.run is told there is nothing there, as a person without it is; a good token
+// on a route only a signed-in person calls is told that, a bad one is not; and a start with no Idempotency-Key is told of the key.
+func TestATokenIsRefusedWithTheReason(t *testing.T) {
+	w := newCloneWorld(t)
+	if status, detail := w.call(t, w.owner.Text, "POST", "/v1/organizations/acme/station-pools", `{"name":"one"}`, "make-pool-one"); status != 201 {
+		t.Fatalf("the pool: %d %s", status, detail)
 	}
-	status, pool := w.callAs(t, w.owner.Text, "POST", "/v1/organizations/acme/station-pools", `{"name":"three"}`, "make-pool-three")
-	if status != 201 {
-		t.Fatalf("the pool: %d %v", status, pool)
-	}
-	named := `{"name":"payments","repository_url":"https://git.example.com/acme/payments.git","pool_id":"` + pool["id"].(string) + `"}`
-	if status, detail := call(w.owner.Text, "POST", "/v1/organizations/acme/pipelines", named, "register-payments-3"); status != 201 {
+	body := `{"name":"payments","repository_url":"https://git.example.com/acme/payments.git"}`
+	if status, detail := w.call(t, w.owner.Text, "POST", "/v1/organizations/acme/pipelines", body, "register-payments-1"); status != 201 {
 		t.Fatalf("register: %d %s", status, detail)
 	}
-	flights := "/v1/organizations/acme/pipelines/payments/flights"
 	// Inside an Organization a caller who lacks the permission is told the thing is not there, never forbidden.
-	if status, detail := call(w.viewer.Text, "POST", flights, "", "start-payments-1"); status != 404 {
+	if status, detail := w.call(t, w.viewer.Text, "POST", paymentsFlights, "", "start-payments-1"); status != 404 {
 		t.Errorf("a viewer's token starting a Flight: %d %s", status, detail)
 	}
-	if status, _ := call(w.viewer.Text, "GET", flights, "", ""); status != 200 {
+	if status, _ := w.call(t, w.viewer.Text, "GET", paymentsFlights, "", ""); status != 200 {
 		t.Errorf("a viewer's token listing Flights: %d", status)
 	}
-	if status, detail := call(w.stranger.Text, "GET", flights, "", ""); status == 200 {
+	if status, detail := w.call(t, w.stranger.Text, "GET", paymentsFlights, "", ""); status == 200 {
 		t.Errorf("the token of another Organization: %d %s", status, detail)
 	}
-	status, started := w.callAs(t, w.owner.Text, "POST", flights, "", "")
-	if status != 400 || !strings.Contains(string(jsonOf(t, started)), "Idempotency-Key") {
-		t.Errorf("a start with no key: %d %v", status, started)
+	if status, got := w.callAs(t, w.owner.Text, "POST", paymentsFlights, "", ""); status != 400 || !strings.Contains(string(jsonOf(t, got)), "Idempotency-Key") {
+		t.Errorf("a start with no key: %d %v", status, got)
 	}
 	purge := "/v1/organizations/acme/pipelines/trash/" + uuid.NewString() + "/purge"
-	if status, detail := call(w.owner.Text, "POST", purge, "{}", ""); status != 403 || !strings.Contains(detail, "signed-in person") {
+	if status, detail := w.call(t, w.owner.Text, "POST", purge, "{}", ""); status != 403 || !strings.Contains(detail, "signed-in person") {
 		t.Errorf("a good token on a route of a person: %d %s", status, detail)
 	}
-	if status, detail := call(w.owner.Text[:len(w.owner.Text)-1]+"0", "POST", purge, "{}", ""); status != 401 {
+	if status, detail := w.call(t, w.owner.Text[:len(w.owner.Text)-1]+"0", "POST", purge, "{}", ""); status != 401 {
 		t.Errorf("a bad token on a route of a person: %d %s", status, detail)
 	}
 }

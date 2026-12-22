@@ -88,6 +88,23 @@ func (p *pipe) authenticate(ctx context.Context) *Error {
 		}
 	}
 	who, err := p.s.cfg.Authenticator.Authenticate(withAddress(withOperation(withBearer(withCredential(ctx, p.rt.op.Credential), p.rt.op.Bearer), p.rt.op.ID), p.rq.addr), p.r)
+	if e := p.refusal(ctx, who, err, pair, whole); e != nil {
+		return e
+	}
+	if !who.valid() {
+		// The ledger could not name this caller: the authenticator is at fault, and nothing is done in a name nobody can read.
+		return NewError("unavailable", "The caller could not be identified. Try again.").WithCause(errAuthenticatorPrincipal).WithRetryAfter(1)
+	}
+	p.principal = who
+	if _, inner := innerFactOf(ctx); inner && who.Via == entry.ViaToken {
+		p.mcp = true
+	}
+	p.rq.setPrincipal(who.ID.String())
+	return nil
+}
+
+// refusal is the answer for what the Authenticator said of the caller, nil when it named one.
+func (p *pipe) refusal(ctx context.Context, who Principal, err error, pair, whole RateKey) *Error {
 	switch {
 	case errors.Is(err, ErrUnauthenticated) || err == nil && who.IsZero():
 		if e := p.recordRefusal(ctx, pair, whole); e != nil {
@@ -108,15 +125,6 @@ func (p *pipe) authenticate(ctx context.Context) *Error {
 	case err != nil:
 		return NewError("unavailable", "The caller could not be identified. Try again.").WithCause(err).WithRetryAfter(1)
 	}
-	if !who.valid() {
-		// The ledger could not name this caller: the authenticator is at fault, and nothing is done in a name nobody can read.
-		return NewError("unavailable", "The caller could not be identified. Try again.").WithCause(errAuthenticatorPrincipal).WithRetryAfter(1)
-	}
-	p.principal = who
-	if _, inner := innerFactOf(ctx); inner && who.Via == entry.ViaToken {
-		p.mcp = true
-	}
-	p.rq.setPrincipal(who.ID.String())
 	return nil
 }
 

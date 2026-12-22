@@ -28,6 +28,9 @@ func (f *Flights) logUnreadable(ctx context.Context, flightID uuid.UUID, code st
 // noteUnreadable keeps on the Flight that a step's checkout could not read the repository, where an operator looks; the first such
 // problem stays.
 func (f *Flights) noteUnreadable(ctx context.Context, u *work.Unit, flightID uuid.UUID, code string) error {
+	if code != CodeAccessRefused && code != CodeUnreachable {
+		return nil
+	}
 	f.logUnreadable(ctx, flightID, code)
 	raw, err := json.Marshal([]definition.Problem{unreadable(code)})
 	if err != nil {

@@ -78,20 +78,7 @@ func TestAHostedRepositorysPlanWorkCarriesACredentialForThatRepositoryOnlyWhileT
 	if _, err = w.reads(t, w.b, got.CloneToken); !errors.Is(err, stations.ErrReadRefused) {
 		t.Errorf("the other Organization: %v", err)
 	}
-	entries := w.entriesOf(pipelines.KindCloneCredential)
-	if len(entries) != 1 {
-		t.Fatalf("the entries of the credential: %+v", entries)
-	}
-	for _, want := range []string{repo.String(), item.String(), w.station.ID.String()} {
-		if !strings.Contains(string(entries[0].Facts), want) {
-			t.Errorf("the entry does not name %s: %s", want, entries[0].Facts)
-		}
-	}
-	for _, e := range w.rec.Entries() {
-		if strings.Contains(string(e.Facts), got.CloneToken) || strings.Contains(string(e.Facts), "lwj_") {
-			t.Errorf("an entry holds the credential: %s", e.Kind)
-		}
-	}
+	w.entriesNameTheReadAndNeverHoldIt(t, got.CloneToken, repo, item)
 	if _, err = w.report(t, item, readResult(fence, threeSteps)); err != nil {
 		t.Fatal(err)
 	}
@@ -187,5 +174,24 @@ func TestNoCredentialIsMadeWhereTheRunHasNoUseForOne(t *testing.T) {
 				t.Errorf("the step work was given a credential: %+v", h.work)
 			}
 		})
+	}
+}
+
+// entriesNameTheReadAndNeverHoldIt checks the trail: one entry says what was given, to which Station, and no entry holds the text.
+func (w *flightWorld) entriesNameTheReadAndNeverHoldIt(t *testing.T, text string, repo, item uuid.UUID) {
+	t.Helper()
+	entries := w.entriesOf(pipelines.KindCloneCredential)
+	if len(entries) != 1 {
+		t.Fatalf("the entries of the credential: %+v", entries)
+	}
+	for _, want := range []string{repo.String(), item.String(), w.station.ID.String()} {
+		if !strings.Contains(string(entries[0].Facts), want) {
+			t.Errorf("the entry does not name %s: %s", want, entries[0].Facts)
+		}
+	}
+	for _, e := range w.rec.Entries() {
+		if strings.Contains(string(e.Facts), text) || strings.Contains(string(e.Facts), "lwj_") {
+			t.Errorf("an entry holds the credential: %s", e.Kind)
+		}
 	}
 }
