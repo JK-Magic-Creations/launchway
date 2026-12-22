@@ -42,6 +42,9 @@ type Principal struct {
 	Repositories *RepositoryScope
 }
 
+// ProvedByPasskey says that the last proof of the caller was no identity provider's word.
+func (p Principal) ProvedByPasskey() bool { return p.Provider == uuid.Nil }
+
 // RepositoryScope is the set of repositories a credential is limited to, by id: a rename of a repository changes no id.
 type RepositoryScope struct{ IDs []uuid.UUID }
 

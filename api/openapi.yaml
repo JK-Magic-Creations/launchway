@@ -9571,7 +9571,7 @@ paths:
         - git
       operationId: gitCreateMirror
       summary: Make a push mirror
-      description: 'Makes a push mirror of a live repository: every push to the repository is then copied to the address, by a Station of the pool, with a credential that the Station resolves in its own stores. The address is https with a public host and no user part; the credential is a reference (store and key), never a value. The first push is queued at once. A repository has a bounded number of mirrors. A mirror that is enabled is refused (unprocessable) when the server has no address of its own Git for a Station to read from (-git-public-url); one made disabled is not. Send an Idempotency-Key to make a retry safe.'
+      description: 'Makes a push mirror of a live repository: every push to the repository is then copied to the address, by a Station of the pool, with a credential that the Station resolves in its own stores. The address is https with a public host and no user part; the credential is a reference (store and key), never a value. The first push is queued at once. A repository has a bounded number of mirrors. A mirror that is enabled is refused (unprocessable) when the server has no address of its own Git for a Station to read from (-git-public-url); one made disabled is not. It sends the repository and a credential of a store to a place outside, so it is a decision that needs a passkey assertion of the last five minutes; a sign-in through an identity provider is not enough. Send an Idempotency-Key to make a retry safe.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -9644,8 +9644,9 @@ paths:
         - git.push_mirror_queued
         - git.push_mirror_no_pool
         - access.station_item.queued
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: organization
+      x-launchway-step-up: 300
   /v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}:
     delete:
       tags:
@@ -9735,7 +9736,7 @@ paths:
         - git
       operationId: gitUpdateMirror
       summary: Change a push mirror
-      description: Replaces the settings of a push mirror. A change of the address, the credential reference, the pool or the refs, or enabling it, makes the target out of date and queues a push; disabling it takes back the push that is out. Enabling it is refused (unprocessable) when the server has no address of its own Git for a Station to read from. Send an Idempotency-Key to make a retry safe.
+      description: Replaces the settings of a push mirror. A change of the address, the credential reference, the pool or the refs, or enabling it, makes the target out of date and queues a push; disabling it takes back the push that is out. Enabling it is refused (unprocessable) when the server has no address of its own Git for a Station to read from. Another address, another credential or another pool, or the choice of an address inside a network, needs a passkey assertion of the last five minutes (step_up_required); a sign-in through an identity provider is not enough. Disabling the mirror, and a change of anything else, the refs it copies among them, needs none. Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -9811,7 +9812,7 @@ paths:
         - git.push_mirror_queued
         - git.push_mirror_no_pool
         - access.station_item.queued
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}/sync:
     post:
@@ -14751,7 +14752,7 @@ paths:
         - pipelines
       operationId: pipelinesUpdatePipeline
       summary: Change a pipeline
-      description: Changes the repository address, default branch, definition path, settings or repository link of a live pipeline, when If-Match holds the ETag of the version that was read. Each changed field is its own entry in the ledger, which names the field and never its value; a change to the values a pipeline has changes nothing. The credential reference and the refs the pipeline's secrets may be used on are changed by their own routes (pipelinesSetCredential, pipelinesSetSecretRefs), which need a passkey of the last five minutes. The name is not changed here.
+      description: 'Changes the repository address, default branch, definition path, settings or repository link of a live pipeline, when If-Match holds the ETag of the version that was read. Each changed field is its own entry in the ledger, which names the field and never its value; a change to the values a pipeline has changes nothing. A change of the address, or of the link of a linked pipeline, takes the credential reference off: it was named for the place the pipeline read from, the answer says credential_cleared, the ledger says which change did it, and a person names it again with pipelinesSetCredential. The credential reference and the refs the pipeline''s secrets may be used on are changed by their own routes (pipelinesSetCredential, pipelinesSetSecretRefs), which need a passkey of the last five minutes. The name is not changed here.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -27051,6 +27052,9 @@ components:
           format: date-time
         credential:
           $ref: '#/components/schemas/SecretReference'
+        credential_cleared:
+          description: True in the answer of a change that took the credential reference off because the pipeline now reads from another place; name it again with pipelinesSetCredential, for the new place. Absent otherwise.
+          type: boolean
         default_branch:
           description: The default branch, without refs/heads/.
           type: string

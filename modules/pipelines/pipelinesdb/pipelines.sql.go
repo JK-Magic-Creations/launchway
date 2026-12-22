@@ -30,6 +30,39 @@ func (q *Queries) BeginPurge(ctx context.Context, arg BeginPurgeParams) (int64, 
 	return result.RowsAffected(), nil
 }
 
+const clearAccessOfRepository = `-- name: ClearAccessOfRepository :many
+UPDATE pipelines.pipelines SET credential_store = NULL, credential_key = NULL, credential_field = NULL, version = version + 1, updated_at = now()
+WHERE org_id = $1 AND repository_id = $2 AND credential_store IS NOT NULL
+RETURNING id
+`
+
+type ClearAccessOfRepositoryParams struct {
+	OrgID        uuid.UUID
+	RepositoryID *uuid.UUID
+}
+
+// Takes the credential off every pipeline of the Organization linked to a hosted repository that is going, trashed ones too, and answers
+// which: another repository may be made at the address the credential was named for.
+func (q *Queries) ClearAccessOfRepository(ctx context.Context, arg ClearAccessOfRepositoryParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, clearAccessOfRepository, arg.OrgID, arg.RepositoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countGrantsOfRepository = `-- name: CountGrantsOfRepository :one
 SELECT count(*)::bigint AS held FROM (SELECT 1 FROM pipelines.secret_grants WHERE org_id = $1 AND target_kind = 'repository' AND target_id = $2 LIMIT 1) AS g
 `
