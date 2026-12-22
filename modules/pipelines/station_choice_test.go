@@ -291,8 +291,7 @@ func TestACheckRefusesASecretStepSentToAPoolThatDoesNotServe(t *testing.T) {
 	s.pipeline(t, "payments", s.pool)
 	s.fix.NewPool(t, "other")
 	got, _ := s.send(t, "owner", "POST", "/pipelines/validate", `{"pipeline":"payments","definition":`+jsonString("steps:\n  a: {image: registry.example.com/i:1, run: x, station: {pool: builders}, secrets: {TOKEN: {store: local, key: db}}}\n  b: {image: registry.example.com/i:1, run: x, station: {pool: other}, secrets: {TOKEN: {store: local, key: db}}}\n")+`}`)
-	valid, _ := got.body["valid"].(bool)
-	if got.status != 200 || valid || !strings.Contains(fmt.Sprint(got.body["problems"]), `the pool "other" does not serve this pipeline`) {
+	if got.status != 200 || fmt.Sprint(got.body["valid"]) != "false" || !strings.Contains(fmt.Sprint(got.body["problems"]), `the pool "other" does not serve this pipeline`) {
 		t.Errorf("the check: %d %v", got.status, got.body)
 	}
 }
@@ -306,8 +305,7 @@ func TestACheckNamesThePoolsAFileMayNotUse(t *testing.T) {
 		if got.status != 200 {
 			t.Fatalf("the check: %d %v", got.status, got.body)
 		}
-		valid, _ := got.body["valid"].(bool)
-		return valid, fmt.Sprint(got.body["problems"])
+		return fmt.Sprint(got.body["valid"]) != "false", fmt.Sprint(got.body["problems"])
 	}
 	if ok, said := check(`{"definition":` + jsonString("steps:\n  a: {image: registry.example.com/i:1, run: x, station: {pool: nowhere}}\n") + `}`); ok || !strings.Contains(said, `no pool of Stations named "nowhere"`) {
 		t.Errorf("an unknown pool: %v %s", ok, said)

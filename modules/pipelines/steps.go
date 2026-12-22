@@ -199,22 +199,30 @@ func (f *Flights) HeldStep(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	} else if err != nil {
 		return StepWork{}, err
 	}
+	if err = markStarted(ctx, u, s); err != nil {
+		return StepWork{}, err
+	}
+	return f.stepWorkFor(ctx, u, s, item, fence)
+}
+
+// markStarted records that the Station of the unit runs the attempt, and starts the Flight if this is its first step.
+func markStarted(ctx context.Context, u *work.Unit, s stepOf) (err error) {
 	db := pipelinesdb.New(u.Tx())
 	station := u.Actor().Ref
 	if _, err = db.StartStepAttempt(ctx, pipelinesdb.StartStepAttemptParams{OrgID: u.Organization(), ID: s.attempt.ID, StationID: &station}); tenancy.IsNoRows(err) {
-		return StepWork{}, ErrNotHeld
+		return ErrNotHeld
 	} else if err != nil {
-		return StepWork{}, err
+		return err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindStepStarted, Target: flightTarget(s.flight.ID), Facts: map[string]any{
 		"flight": s.flight.ID, "step": s.attempt.Step, "attempt": int64(s.attempt.Attempt), "station": station,
 	}}); err != nil {
-		return StepWork{}, err
+		return err
 	}
 	if _, err = db.StartFlight(ctx, pipelinesdb.StartFlightParams{OrgID: u.Organization(), ID: s.flight.ID}); err != nil && !tenancy.IsNoRows(err) {
-		return StepWork{}, err
+		return err
 	}
-	return f.stepWorkFor(ctx, u, s, item, fence)
+	return nil
 }
 
 // refusedByPool ends an attempt whose pool takes the work no more, and says whether it did.
