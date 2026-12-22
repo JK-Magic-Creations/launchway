@@ -183,7 +183,7 @@ func answer(err error) error {
 	case errors.Is(err, ErrCredentialRegistered):
 		return api.NewError("conflict", "This passkey is registered already.")
 	case errors.Is(err, ErrPasskeyProof):
-		return api.NewError("step_up_required", "Use your passkey, then repeat the request: a sign-in through an identity provider does not change passkeys, keys or linked accounts.")
+		return api.NewError("step_up_required", "Use your passkey, then repeat the request: a sign-in through an identity provider is not enough to change passkeys or keys, to link an account, or to let a Station or a server join.")
 	case errors.Is(err, ErrLastPasskey):
 		return api.NewError("conflict", "The last passkey cannot be removed: register another one first.")
 	case errors.Is(err, ErrSSHKeyInvalid):
@@ -206,6 +206,11 @@ func answer(err error) error {
 		return api.NewError("unavailable", "The key service is unavailable, so no operator can sign in now. Try again.").WithRetryAfter(1).WithCause(err)
 	}
 	return err
+}
+
+// provedByPasskeyCaller is Member.provedByPasskey for the caller of an operation. An operator's proof is always a passkey.
+func provedByPasskeyCaller(p api.Principal) error {
+	return (Member{Provider: p.Provider}).provedByPasskey()
 }
 
 // session is the caller's session: the API's authenticator put it in TokenRef.

@@ -420,10 +420,14 @@ func (m Member) provedByPasskey() error {
 }
 
 // mayAddWayIn is provedByPasskey, with one way out for a person who has no passkey to use: while they belong to this one Organization,
-// whose provider let them in, its word is enough for their first one.
+// whose provider let them in, its word is enough for their first one. The connection is held, so one that was turned off a moment ago,
+// which a session in memory does not know yet, adds none.
 func (m Member) mayAddWayIn(ctx context.Context, tx tenancy.Tx) error {
 	if m.Provider == uuid.Nil {
 		return nil
+	}
+	if err := holdConnection(ctx, tx, m.Org, m.Provider); err != nil {
+		return err
 	}
 	q := accessdb.New(tx)
 	n, err := q.CountPersonKeys(ctx, m.Person)
@@ -438,6 +442,11 @@ func (m Member) mayAddWayIn(ctx context.Context, tx tenancy.Tx) error {
 		return ErrPasskeyProof
 	}
 	return nil
+}
+
+// checkWayIn is mayAddWayIn before a ceremony, in a transaction of the Organization. What ends the ceremony checks it again.
+func (s *Service) checkWayIn(ctx context.Context, m Member) error {
+	return s.door.Org(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error { return m.mayAddWayIn(ctx, tx) })
 }
 
 // memberOfCall is the member a person's session makes the caller: read from the session (memory or database).
@@ -565,11 +574,11 @@ func (s *Service) FinishMemberStepUp(ctx context.Context, m Member, ceremony uui
 
 // StartMemberPasskey starts the registration of another passkey of the caller's person.
 func (s *Service) StartMemberPasskey(ctx context.Context, m Member) (Started, error) {
+	if err := s.checkWayIn(ctx, m); err != nil {
+		return Started{}, err
+	}
 	var out Started
 	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
-		if err := m.mayAddWayIn(ctx, tx); err != nil {
-			return err
-		}
 		handle, err := s.personHandle(ctx, tx, m.Person)
 		if err != nil {
 			return err

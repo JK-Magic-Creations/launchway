@@ -34,7 +34,7 @@ Members sign in with the account they already have at your OpenID Connect provid
    | Setting | Value |
    |---|---|
    | Client type | Confidential |
-   | Redirect URI | Leave it for step 3. If the provider wants one now, give `https://launchway.example.com/sign-in/return/` |
+   | Redirect URI | Known after step 2. If the provider wants one now, enter a placeholder on your own address, `https://launchway.example.com/sign-in/return/`, and correct it in step 3 |
    | Signing key | Any certificate with a key pair. With none, Authentik signs with the client secret, and Launchway refuses that |
    | Subject mode | One that never changes for a person, such as the hashed user id. Not the e-mail address or the user name |
    | Scopes | `openid` |
@@ -52,10 +52,21 @@ Sign out. On the sign-in page, name your Organization, choose **Use an identity 
 
 - **Someone disabled at the provider** cannot sign in again, but a session they have open can last up to 8 hours, and an API token they made in it until it expires. To end both at once, turn the connection off: it ends every session that began there and every token made on the provider's word, for all members. You can turn it on again; the links stay, the tokens do not come back.
 - **What turning it off does not end:** a passkey the person registered, and what they made after using it. A member who had none can register their first after signing in through the provider, if yours is the only Organization they belong to.
-- **Passkeys and SSH keys need a passkey.** A sign-in through the provider is not enough to add or remove them, or a deploy key. A person's passkeys work in every Organization they belong to, and your provider speaks for yours only.
+- **What lasts needs a passkey.** A sign-in through the provider is not enough to add or remove a passkey or an SSH key, to add a deploy key, to issue a join code for a Station or a server, or to confirm a server. The page asks for your passkey then. A person's passkeys work in every Organization they belong to, and your provider speaks for yours only.
+- **A provider that does not say when someone signed in** (it sends no `auth_time` in the ID token) cannot be used to link an account or to confirm that it is you. Launchway asks for the time whenever it needs one (`max_age`), and a provider that follows the standard then sends it.
 - **Keep a passkey.** It works when the provider is down. Launchway refuses a change that would leave you, or the Organization's Owners, with no way in.
 - **To replace the secret,** open **Replace the credentials** on its entry (`replaceIdentityConnectionCredentials`). The links stay.
 - **To move to another issuer,** connect it as a new one and let members link again.
+
+## What to review after a compromise
+
+If someone else had an account at the provider, or the provider itself, turn the connection off first. That ends the sessions and the tokens made on its word. Then read the Organization's audit trail from the day it began, and look at what stays:
+
+- **Service accounts** and the roles of members: remove or correct those nobody on your side made.
+- **Join codes:** void those of servers that are still open. One of a Station cannot be voided: it ends by itself, after 7 days at the latest, so look for Stations that joined since.
+- **Stations** and their **pools**: revoke each Station you do not know.
+- **Passkeys, SSH keys and deploy keys:** each member checks their own under **Your account**, and an Owner the deploy keys.
+- **Linked accounts:** an account linked while the provider was in the wrong hands signs in again when you turn the connection on. Remove the connection and connect it anew if you are not sure.
 
 ## A provider inside your network
 

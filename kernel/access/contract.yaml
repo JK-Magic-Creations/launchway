@@ -1269,9 +1269,17 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProviderDone"
-              example:
-                kind: sign_in
-                return_to: /projects
+              examples:
+                default:
+                  summary: A sign-in
+                  value:
+                    kind: sign_in
+                    return_to: /repositories
+                link:
+                  summary: An account linked
+                  value:
+                    kind: link
+                    return_to: /account
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1346,14 +1354,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MemberIdentityList"
-              example:
-                identities:
-                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab1
-                    connection: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
-                    name: Example ID
-                    issuer: https://id.example.com/application/o/launchway/
-                    state: "on"
-                    linked_at: "2026-01-02T03:04:05Z"
+              examples:
+                default:
+                  summary: An account at one provider
+                  value:
+                    identities:
+                      - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab1
+                        connection: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+                        name: Example ID
+                        issuer: https://id.example.com/application/o/launchway/
+                        state: "on"
+                        linked_at: "2026-01-02T03:04:05Z"
+                none:
+                  summary: No account linked yet
+                  value:
+                    identities: []
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -2346,7 +2361,7 @@ paths:
     post:
       operationId: issueStationJoinCode
       summary: Issue a join code for a pool of Stations
-      description: "Issues a join code that lets at most the number of uses of Stations join the pool, each with the labels given, until it expires. The code is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it and cannot read it again. Whoever has the code can join a Station of their own, so it is handed on only to the people who set up Stations."
+      description: "Issues a join code that lets at most the number of uses of Stations join the pool, each with the labels given, until it expires. The code is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it and cannot read it again. Whoever has the code can join a Station of their own, so it is handed on only to the people who set up Stations. A sign-in through an identity provider is not enough: it answers step_up_required until the caller uses a passkey."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2357,7 +2372,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-safety: decision
       x-launchway-records: [access.station_code.issued]
-      x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found, step_up_required]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -3201,7 +3216,7 @@ paths:
     post:
       operationId: issueRoleJoinCode
       summary: Issue a join code for a role server
-      description: "Issues a join code that lets at most the number of uses of replicas join the server, until it expires (an hour when the request says nothing, a week at most). The code is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it and cannot read it again. Whoever has the code can enroll a replica of their own, which still waits for a person to confirm its fingerprint, so the code is handed on only to the people who set the server up. A server holds at most 64 codes that can still join, and 1024 rows of codes. It needs a passkey assertion of the last five minutes."
+      description: "Issues a join code that lets at most the number of uses of replicas join the server, until it expires (an hour when the request says nothing, a week at most). The code is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it and cannot read it again. Whoever has the code can enroll a replica of their own, which still waits for a person to confirm its fingerprint, so the code is handed on only to the people who set the server up. A server holds at most 64 codes that can still join, and 1024 rows of codes. It needs a passkey assertion of the last five minutes. A sign-in through an identity provider is not enough: it answers step_up_required until the caller uses a passkey."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -3395,7 +3410,7 @@ paths:
     post:
       operationId: confirmRoleReplica
       summary: Confirm a replica
-      description: "Confirms the fingerprint of a pending replica key, as the person who compared it with the one the role server shows: the replica is active and the entry names the person. The request carries the fingerprint the person read; one that is not the replica key is refused and nothing changes. A replica that is active is left as it is. Only a member of the Organization confirms a replica of its own server. It needs a passkey assertion of the last five minutes."
+      description: "Confirms the fingerprint of a pending replica key, as the person who compared it with the one the role server shows: the replica is active and the entry names the person. The request carries the fingerprint the person read; one that is not the replica key is refused and nothing changes. A replica that is active is left as it is. Only a member of the Organization confirms a replica of its own server. It needs a passkey assertion of the last five minutes. A sign-in through an identity provider is not enough: it answers step_up_required until the caller uses a passkey."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: organization

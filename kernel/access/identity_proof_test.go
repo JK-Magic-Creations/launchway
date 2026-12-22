@@ -3,18 +3,22 @@ package access_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/idprovider/idprovidertest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn/webauthntest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
@@ -317,5 +321,93 @@ func TestTripsAreSweptAndGoWithTheirConnection(t *testing.T) {
 	must(t, s.do(fresh, "DELETE", connections+"/"+c.String(), nil), 204)
 	if n := count(); n != 0 {
 		t.Errorf("%d trips outlive their connection", n)
+	}
+}
+
+// What a machine joins with, and the word that lets it in, outlive every session: they ask for a passkey. With one, in a session that
+// began at the provider too, they work as they do for any Owner.
+func TestAProvidersWordLetsNoMachineJoin(t *testing.T) {
+	w, s := newProviderWorld(t)
+	_, owner, c, a, key := w.linked(s)
+	const org = "/v1/organizations/acme"
+	pool := read[access.Pool](t, must(t, s.do(owner, "POST", org+"/station-pools", map[string]string{"name": "linux"}), 201))
+	srv := read[access.RoleServerView](t, must(t, s.do(owner, "POST", org+"/role-servers", map[string]string{"role": "devices", "name": "east"}), 201))
+	stations, servers := org+"/station-pools/"+pool.ID.String()+"/join-codes", org+"/role-servers/"+srv.ID.String()+"/join-codes"
+	f := &roleAPI{t: t, w: w, s: s, org: "acme", owner: owner}
+	_, code := f.issue(true, srv.ID, 2)
+	joined := f.joined(code.Code)
+	replica := org + "/role-replicas/" + joined.Replica.String()
+	shown := read[access.RoleReplicaView](t, must(t, s.do(owner, "GET", replica, nil), 200))
+	b := w.throughProvider(s, c, "192.0.2.62")
+	stationCode, serverCode := map[string]any{"labels": []string{}, "uses": 1}, map[string]any{"uses": 1}
+	needsPasskey(t, "issue a Station's join code", s.do(b, "POST", stations, stationCode))
+	needsPasskey(t, "issue a server's join code", s.do(b, "POST", servers, serverCode))
+	needsPasskey(t, "confirm a replica", s.do(b, "POST", replica+"/confirm", map[string]string{"fingerprint": shown.Fingerprint}))
+	if still := read[access.RoleReplicaView](t, must(t, s.do(owner, "GET", replica, nil), 200)); still.State != shown.State {
+		t.Errorf("the replica is %s after a refused confirmation, and was %s", still.State, shown.State)
+	}
+	s.memberStepUp(b, a, key)
+	must(t, s.do(b, "POST", stations, stationCode), 201)
+	must(t, s.do(b, "POST", servers, serverCode), 201)
+	must(t, s.do(b, "POST", replica+"/confirm", map[string]string{"fingerprint": shown.Fingerprint}), 200)
+	// An Owner's passkey need not be a recent one for a Station's code, as before.
+	w.clk.Advance(10 * time.Minute)
+	must(t, s.do(owner, "POST", stations, stationCode), 201)
+}
+
+// A server that still holds the session in memory adds no first passkey and no link once the connection is off.
+func TestAFirstPasskeyNeedsTheConnectionOn(t *testing.T) {
+	w, s := newProviderWorld(t)
+	scope, b, c := w.acceptByProvider(s, "sub-sam")
+	_, me := s.memberMe(b)
+	org := scope.Organization().ID()
+	person, err := s.svc.PersonOf(t.Context(), org, me.Member)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := access.Member{Person: person, Org: org, Member: me.Member, Provider: c}
+	must(t, s.do(b, "POST", "/v1/access/member/passkeys/start", map[string]any{}), 200)
+	// Another Owner has a passkey, so the connection may go.
+	beta, other, _ := s.owner("beta", webauthntest.New(origin, "launchway.test"))
+	_, them := s.memberMe(other)
+	second, err := s.svc.PersonOf(t.Context(), beta.Organization().ID(), them.Member)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.svc.JoinForTest(t.Context(), second, org, access.RoleOwner); err != nil {
+		t.Fatal(err)
+	}
+	err = wall.InOrg(asOperator(t), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		return s.svc.TurnOffIdentityConnection(ctx, tx, scope, c)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.svc.StartMemberPasskey(t.Context(), m); err == nil || err.Error() != "access: refused" {
+		t.Errorf("a passkey on the word of a connection that is off: %v", err)
+	}
+	if _, err = s.svc.StartIdentityLink(t.Context(), m, m.Provider, "/account"); err == nil || err.Error() != "access: refused" {
+		t.Errorf("a link on the word of a connection that is off: %v", err)
+	}
+}
+
+// Before the removing migrations of an upgrade have run, the database takes no token that ended with its connection: a connection could
+// not be turned off again, so it is not turned on (TurnOnIdentityConnection asks this first; every other test turns one on after).
+func TestNoConnectionIsTurnedOnBeforeTheUpgradeIsFinished(t *testing.T) {
+	files, err := data.Load(data.KernelSource())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(files, func(m data.Migration) bool { return strings.Contains(m.Name, "contract_identity_recorded") })
+	if i < 0 {
+		t.Fatal("the removing migration is not there")
+	}
+	var refused *access.ConnectionError
+	before := testlib.AppHandle(t, testlib.DatabaseURLBefore(t, files[i].Source, files[i].Version))
+	if err = access.UpgradeFinished(t.Context(), before); !errors.As(err, &refused) || !strings.Contains(refused.Reason, "upgrade") {
+		t.Errorf("before the removing migrations: %v", err)
+	}
+	if err = access.UpgradeFinished(t.Context(), testlib.AppHandle(t, testlib.DatabaseURL(t))); err != nil {
+		t.Errorf("after them: %v", err)
 	}
 }

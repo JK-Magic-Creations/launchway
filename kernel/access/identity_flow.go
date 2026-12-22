@@ -329,7 +329,7 @@ func (s *Service) startAudited(ctx context.Context, step string, t trip) (Provid
 // StartIdentityLink starts the link of an account at a provider to the caller. An account is a way in like a passkey, and is added on the
 // same proof.
 func (s *Service) StartIdentityLink(ctx context.Context, m Member, connection uuid.UUID, returnTo string) (ProviderTrip, error) {
-	if err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) error { return m.mayAddWayIn(ctx, tx) }); err != nil {
+	if err := s.checkWayIn(ctx, m); err != nil {
 		return ProviderTrip{}, err
 	}
 	return s.startAudited(ctx, "provider_link_start", trip{kind: tripLink, org: m.Org, connection: connection, session: m.Session, returnTo: returnTo})

@@ -80,7 +80,7 @@ func (s *Service) addDeployKeyHandler(ctx context.Context, call *api.PartCall, i
 		return DeployKeyJSON{}, err
 	}
 	// It outlives every session, so a provider's word is not enough (IAM-68).
-	if err := (Member{Provider: call.Principal.Provider}).provedByPasskey(); err != nil {
+	if err := provedByPasskeyCaller(call.Principal); err != nil {
 		return DeployKeyJSON{}, deployKeyAnswer(err)
 	}
 	if in.Access != "" && in.Access != "read" && in.Access != "write" {

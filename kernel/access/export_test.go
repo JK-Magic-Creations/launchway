@@ -20,6 +20,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
@@ -763,11 +764,23 @@ func StationKeyRefForTest(station uuid.UUID, version int32) uuid.UUID {
 // LocalPath is the check of the page a trip to a provider comes back to.
 func LocalPath(text string) bool { return localPath(text) }
 
-// TripsForTest says how many trips to its providers the Organization has kept.
+// UpgradeFinished is the check that lets a connection be turned on.
+func UpgradeFinished(ctx context.Context, db data.DBTX) error { return upgradeFinished(ctx, db) }
+
+var errCounted = errors.New("access: counted, nothing is kept of it")
+
+// TripsForTest says how many trips to its providers the Organization has kept: as many as a sweep of all of them removes, which is undone.
 func (s *Service) TripsForTest(ctx context.Context, org uuid.UUID) (n int64, err error) {
-	err = s.door.Org(ctx, org, true, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
-		return tx.QueryRow(ctx, "SELECT count(*) FROM kernel.identity_ceremonies WHERE org_id = $1", org).Scan(&n)
+	err = s.door.Org(ctx, org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
+		var serr error
+		if n, serr = memberdb.New(tx).SweepIdentityCeremonies(ctx, memberdb.SweepIdentityCeremoniesParams{OrgID: org, Before: s.clock.Now().AddDate(1, 0, 0), RowLimit: 1000}); serr != nil {
+			return serr
+		}
+		return errCounted
 	})
+	if errors.Is(err, errCounted) {
+		err = nil
+	}
 	return n, err
 }
 

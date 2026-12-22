@@ -123,3 +123,18 @@ func (q *Queries) MarkPersonRecovered(ctx context.Context, arg MarkPersonRecover
 	_, err := q.db.Exec(ctx, markPersonRecovered, arg.Now, arg.ID)
 	return err
 }
+
+const tokensEndWithConnections = `-- name: TokensEndWithConnections :one
+SELECT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_constraint
+    WHERE conrelid = 'kernel.tokens'::regclass AND conname = 'tokens_revoke_check' AND pg_get_constraintdef(oid) LIKE '%connection_ended%'
+)
+`
+
+// Whether the database takes connection_ended as the reason of a token's end. The migration that allows it comes after a rollout.
+func (q *Queries) TokensEndWithConnections(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, tokensEndWithConnections)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}

@@ -226,12 +226,25 @@ func (s *Service) TurnOnIdentityConnection(ctx context.Context, org uuid.UUID, c
 		if _, out, err = s.lockConnection(ctx, tx, org, c.ID); err != nil {
 			return ctx, nil, err
 		}
+		// A connection that could not be turned off again, with the tokens made on its word, is not turned on.
+		if err = upgradeFinished(ctx, tx); err != nil {
+			return ctx, nil, err
+		}
 		now := s.clock.Now().UTC()
 		out.On, out.CheckedAt = true, &now
 		err = memberdb.New(tx).SetIdentityConnectionState(ctx, memberdb.SetIdentityConnectionStateParams{OrgID: org, ID: c.ID, State: connectionOn, CheckedAt: &now})
 		return ctx, []entry.Entry{connectionEntry(KindConnectionOn, c.ID, map[string]any{"issuer": out.Issuer})}, err
 	})
 	return out, err
+}
+
+// upgradeFinished refuses (*ConnectionError) while the database does not yet take the reason of a token that ended with its connection.
+func upgradeFinished(ctx context.Context, db accessdb.DBTX) error {
+	ready, err := accessdb.New(db).TokensEndWithConnections(ctx)
+	if err == nil && !ready {
+		return badConnection("the upgrade of this installation is not finished: the operator runs its removing migrations first")
+	}
+	return err
 }
 
 // TurnOffIdentityConnection turns a connection off: nobody signs in through it, and every session that came through it and every token
