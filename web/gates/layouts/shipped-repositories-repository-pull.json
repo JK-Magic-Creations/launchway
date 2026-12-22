@@ -27,7 +27,7 @@
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [284, 84, 1120, 704],
+        "box": [284, 84, 1120, 712],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -49,7 +49,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 212, 1120, 572],
+        "box": [284, 212, 1120, 584],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -71,7 +71,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 296, 1120, 488],
+        "box": [284, 296, 1120, 500],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -80,9 +80,20 @@
         "contrast": 0
       },
       {
+        "id": "focal:focal",
+        "kind": "focal",
+        "box": [284, 296, 1120, 60],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 2,
+        "size": "fs-body",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
         "id": "nav:Parts of the pull request",
         "kind": "nav",
-        "box": [284, 364, 1120, 44],
+        "box": [284, 372, 1120, 44],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -93,7 +104,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 448, 1120, 340],
+        "box": [284, 456, 1120, 340],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -104,7 +115,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [284, 448, 724, 216],
+        "box": [284, 456, 724, 208],
         "cols": "1-8",
         "weight": "",
         "level": 0,
@@ -115,11 +126,11 @@
       {
         "id": "card:Description",
         "kind": "card",
-        "box": [284, 448, 724, 216],
+        "box": [284, 456, 724, 208],
         "cols": "1-8",
-        "weight": "focal",
+        "weight": "supporting",
         "level": 2,
-        "size": "26px",
+        "size": "19px",
         "ink": "ink on sheet",
         "contrast": 17.6
       },
@@ -137,7 +148,7 @@
       {
         "id": "stack #5",
         "kind": "stack",
-        "box": [1040, 448, 364, 340],
+        "box": [1040, 456, 364, 340],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -148,7 +159,7 @@
       {
         "id": "card:Branches",
         "kind": "card",
-        "box": [1040, 448, 364, 184],
+        "box": [1040, 456, 364, 184],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -159,7 +170,7 @@
       {
         "id": "card:Change",
         "kind": "card",
-        "box": [1040, 648, 364, 140],
+        "box": [1040, 656, 364, 140],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -170,7 +181,7 @@
       {
         "id": "stack #6",
         "kind": "stack",
-        "box": [1068, 700, 312, 72],
+        "box": [1068, 708, 312, 72],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -261,9 +272,20 @@
         "contrast": 0
       },
       {
+        "id": "focal:focal",
+        "kind": "focal",
+        "box": [16, 288, 360, 80],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 2,
+        "size": "fs-body",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
         "id": "nav:Parts of the pull request",
         "kind": "nav",
-        "box": [16, 380, 360, 44],
+        "box": [16, 388, 360, 44],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -274,7 +296,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 464, 360, 744],
+        "box": [16, 472, 360, 736],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -285,7 +307,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [16, 464, 360, 240],
+        "box": [16, 472, 360, 232],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -296,11 +318,11 @@
       {
         "id": "card:Description",
         "kind": "card",
-        "box": [16, 464, 360, 240],
+        "box": [16, 472, 360, 232],
         "cols": "1-12",
-        "weight": "focal",
+        "weight": "supporting",
         "level": 2,
-        "size": "26px",
+        "size": "19px",
         "ink": "ink on sheet",
         "contrast": 17.6
       },
@@ -389,7 +411,7 @@
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [284, 84, 1120, 704],
+        "box": [284, 84, 1120, 712],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -411,7 +433,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 212, 1120, 572],
+        "box": [284, 212, 1120, 584],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -433,7 +455,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 296, 1120, 488],
+        "box": [284, 296, 1120, 500],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -442,9 +464,20 @@
         "contrast": 0
       },
       {
+        "id": "focal:focal",
+        "kind": "focal",
+        "box": [284, 296, 1120, 60],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 2,
+        "size": "fs-body",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
         "id": "nav:Parts of the pull request",
         "kind": "nav",
-        "box": [284, 364, 1120, 44],
+        "box": [284, 372, 1120, 44],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -455,7 +488,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 448, 1120, 340],
+        "box": [284, 456, 1120, 340],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -466,7 +499,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [284, 448, 724, 216],
+        "box": [284, 456, 724, 208],
         "cols": "1-8",
         "weight": "",
         "level": 0,
@@ -477,11 +510,11 @@
       {
         "id": "card:Description",
         "kind": "card",
-        "box": [284, 448, 724, 216],
+        "box": [284, 456, 724, 208],
         "cols": "1-8",
-        "weight": "focal",
+        "weight": "supporting",
         "level": 2,
-        "size": "26px",
+        "size": "19px",
         "ink": "ink on sheet",
         "contrast": 14.7
       },
@@ -499,7 +532,7 @@
       {
         "id": "stack #5",
         "kind": "stack",
-        "box": [1040, 448, 364, 340],
+        "box": [1040, 456, 364, 340],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -510,7 +543,7 @@
       {
         "id": "card:Branches",
         "kind": "card",
-        "box": [1040, 448, 364, 184],
+        "box": [1040, 456, 364, 184],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -521,7 +554,7 @@
       {
         "id": "card:Change",
         "kind": "card",
-        "box": [1040, 648, 364, 140],
+        "box": [1040, 656, 364, 140],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -532,7 +565,7 @@
       {
         "id": "stack #6",
         "kind": "stack",
-        "box": [1068, 700, 312, 72],
+        "box": [1068, 708, 312, 72],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -623,9 +656,20 @@
         "contrast": 0
       },
       {
+        "id": "focal:focal",
+        "kind": "focal",
+        "box": [16, 288, 360, 80],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 2,
+        "size": "fs-body",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
         "id": "nav:Parts of the pull request",
         "kind": "nav",
-        "box": [16, 380, 360, 44],
+        "box": [16, 388, 360, 44],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -636,7 +680,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 464, 360, 744],
+        "box": [16, 472, 360, 736],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -647,7 +691,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [16, 464, 360, 240],
+        "box": [16, 472, 360, 232],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -658,11 +702,11 @@
       {
         "id": "card:Description",
         "kind": "card",
-        "box": [16, 464, 360, 240],
+        "box": [16, 472, 360, 232],
         "cols": "1-12",
-        "weight": "focal",
+        "weight": "supporting",
         "level": 2,
-        "size": "26px",
+        "size": "19px",
         "ink": "ink on sheet",
         "contrast": 14.7
       },
