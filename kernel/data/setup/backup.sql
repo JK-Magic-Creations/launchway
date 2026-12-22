@@ -8,4 +8,6 @@ BEGIN
 END
 $setup$;
 ALTER ROLE {{.Backup}} BYPASSRLS;
+-- The job uses one connection at a time; a login that reads every row is not one to open many with.
+ALTER ROLE {{.Backup}} CONNECTION LIMIT 4;
 GRANT pg_read_all_data TO {{.Backup}};

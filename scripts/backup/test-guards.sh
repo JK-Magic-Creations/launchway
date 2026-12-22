@@ -62,3 +62,5 @@ sh_in "cp -a $kept /backup/daily/29990101T000000Z"
 check "a backup keeping two sets succeeds" backup BACKUP_KEEP_DAILY=2
 check "neither the incomplete set nor the future one took the place of the complete set" sh_in "test -d $kept && test -d /backup/daily/29990101T000000Z"
 sh_in 'rm -rf /backup/daily/29990101T000000Z'
+
+check "the backup login may hold only a few connections" sh_in "test \$(psql --no-psqlrc -Atc \"select rolconnlimit from pg_roles where rolname = 'lw_backup'\" postgres) = 4"
