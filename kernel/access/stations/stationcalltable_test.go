@@ -16,7 +16,7 @@ import (
 // stationCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb.
 func stationCalls() call.Table[stationdb.Queries] {
 	return call.Table[stationdb.Queries]{
-		Names: []string{"AnyPoolWithoutMaker", "GetPool", "GetStation", "HoldStation", "InsertJoinCode", "InsertPool", "InsertStation", "ListPools", "ListPoolsMadeBy", "ListStations", "LockStation", "PurgeClaimAssertions", "ReadJoinCode", "RevokeStation", "RotateStationKey", "TakeClaimAssertion", "UseJoinCode", "VoidJoinCode"},
+		Names: []string{"AnyPoolWithoutMaker", "GetPool", "GetStation", "HoldStation", "InsertJoinCode", "InsertPool", "InsertStation", "ListPools", "ListPoolsMadeBy", "ListStations", "LockStation", "PurgeClaimAssertions", "ReadJoinCode", "RevokeStation", "RotateStationKey", "TakeClaimAssertion", "UseJoinCode", "VoidJoinCode", "VoidJoinCodesMadeBy"},
 		Calls: append(poolMakerCalls(), []call.Call[stationdb.Queries]{
 			{Name: "GetPool", Run: runGetPool},
 			{Name: "GetStation", Run: runGetStation},
@@ -429,9 +429,9 @@ func collectstationdbLockStationParams(dst *[]string, v stationdb.LockStationPar
 	call.ID(dst, v.ID)
 }
 
-// poolMakerCalls are the queries of who made a pool.
+// poolMakerCalls are the queries of who made a pool or a join code.
 func poolMakerCalls() []call.Call[stationdb.Queries] {
-	return []call.Call[stationdb.Queries]{{Name: "AnyPoolWithoutMaker", Run: runAnyPoolWithoutMaker}, {Name: "ListPoolsMadeBy", Run: runListPoolsMadeBy}}
+	return []call.Call[stationdb.Queries]{{Name: "AnyPoolWithoutMaker", Run: runAnyPoolWithoutMaker}, {Name: "ListPoolsMadeBy", Run: runListPoolsMadeBy}, {Name: "VoidJoinCodesMadeBy", Run: runVoidJoinCodesMadeBy}}
 }
 
 func runAnyPoolWithoutMaker(ctx context.Context, qr *stationdb.Queries, v call.Values, _ call.TuneFunc) call.Outcome {
@@ -446,6 +446,12 @@ func runListPoolsMadeBy(ctx context.Context, qr *stationdb.Queries, v call.Value
 	a1 := stationdb.ListPoolsMadeByParams{OrgID: v.OrgID(), CreatedBy: v.ID(), RowLimit: 100}
 	call.Tune(tune, "ListPoolsMadeBy", &a1)
 	return listed(ctx, qr.ListPoolsMadeBy, a1, func(r stationdb.ListPoolsMadeByRow) (uuid.UUID, string) { return r.ID, r.Name }, a1.OrgID, a1.CreatedBy)
+}
+
+func runVoidJoinCodesMadeBy(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	a1 := stationdb.VoidJoinCodesMadeByParams{OrgID: v.OrgID(), CreatedBy: v.ID()}
+	call.Tune(tune, "VoidJoinCodesMadeBy", &a1)
+	return listed(ctx, qr.VoidJoinCodesMadeBy, a1, func(id uuid.UUID) (uuid.UUID, string) { return id, "" }, a1.OrgID, a1.CreatedBy)
 }
 
 // listed is the outcome of a query that lists rows of an id and a name, for the ids it was given.

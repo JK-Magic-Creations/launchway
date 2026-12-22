@@ -17,7 +17,7 @@ import (
 // tokenCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb.
 func tokenCalls() call.Table[tokendb.Queries] {
 	return call.Table[tokendb.Queries]{
-		Names: []string{"AnyServiceAccountWithoutMaker", "CountActiveServiceAccounts", "CountLiveHolderAuths", "CountLiveHolderAuthsOfRole", "DisableServiceAccount", "EndConnectionAuths", "EndHolderAuths", "EndMakerConnectionAuths", "GetHolderAuth", "GetServiceAccount", "GetAuth", "GetAuthUse", "InsertServiceAccount", "InsertServiceAccountOnce", "InsertAuth", "ListHolderAuths", "ListServiceAccounts", "ListServiceAccountsMadeBy", "LockServiceAccount", "RevokeAuth", "SetAuthUseAddress", "UpsertAuthUse"},
+		Names: []string{"AnyServiceAccountWithoutMaker", "CountActiveServiceAccounts", "CountLiveHolderAuths", "CountLiveHolderAuthsOfRole", "DisableServiceAccount", "EndConnectionAuths", "EndHolderAuths", "EndMakerConnectionAuths", "GetHolderAuth", "GetServiceAccount", "GetAuth", "GetAuthUse", "HoldServiceAccount", "InsertServiceAccount", "InsertServiceAccountOnce", "InsertAuth", "ListHolderAuths", "ListServiceAccounts", "ListServiceAccountsMadeBy", "ListServiceAuthsMadeBy", "LockServiceAccount", "RevokeAuth", "SetAuthUseAddress", "UpsertAuthUse"},
 		Calls: []call.Call[tokendb.Queries]{
 			{Name: "AnyServiceAccountWithoutMaker", Run: runAnyServiceAccountWithoutMaker},
 			{Name: "CountActiveServiceAccounts", Run: runCountActiveServiceAccounts},
@@ -34,6 +34,8 @@ func tokenCalls() call.Table[tokendb.Queries] {
 			{Name: "ListHolderAuths", Run: runListHolderAuths},
 			{Name: "ListServiceAccounts", Run: runListServiceAccounts},
 			{Name: "ListServiceAccountsMadeBy", Run: runListServiceAccountsMadeBy},
+			{Name: "ListServiceAuthsMadeBy", Run: runListServiceAuthsMadeBy},
+			{Name: "HoldServiceAccount", Run: runHoldServiceAccount},
 			{Name: "LockServiceAccount", Run: runLockServiceAccount},
 			{Name: "GetServiceAccount", Run: runGetServiceAccount},
 			{Name: "InsertAuth", Run: runInsertAuth, Unsupported: []string{"tokendb.InsertAuthParams"}},
@@ -419,4 +421,22 @@ func runListServiceAccountsMadeBy(ctx context.Context, qr *tokendb.Queries, v ca
 	a1 := tokendb.ListServiceAccountsMadeByParams{OrgID: v.OrgID(), CreatedBy: v.ID(), RowLimit: 100}
 	call.Tune(tune, "ListServiceAccountsMadeBy", &a1)
 	return listed(ctx, qr.ListServiceAccountsMadeBy, a1, func(r tokendb.ListServiceAccountsMadeByRow) (uuid.UUID, string) { return r.ID, r.Name }, a1.OrgID, a1.CreatedBy)
+}
+
+func runListServiceAuthsMadeBy(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	a1 := tokendb.ListServiceAuthsMadeByParams{OrgID: v.OrgID(), CreatedBy: v.ID(), RowLimit: 100}
+	call.Tune(tune, "ListServiceAuthsMadeBy", &a1)
+	return listed(ctx, qr.ListServiceAuthsMadeBy, a1, func(r tokendb.ListServiceAuthsMadeByRow) (uuid.UUID, string) { return r.ID, r.Name }, a1.OrgID, a1.CreatedBy)
+}
+
+func runHoldServiceAccount(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := tokendb.HoldServiceAccountParams{OrgID: v.OrgID(), ID: v.ID()}
+	call.Tune(tune, "HoldServiceAccount", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	r0, err := qr.HoldServiceAccount(ctx, a1)
+	out.Err = err
+	call.Text(&out.Returned, r0.Role)
+	return out
 }

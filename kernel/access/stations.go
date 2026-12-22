@@ -262,7 +262,7 @@ func (s *Service) IssueJoinCode(ctx context.Context, tx tenancy.Tx, scope tenanc
 		return JoinCode{}, err
 	}
 	expires := s.clock.Now().Add(life)
-	if err = q.InsertJoinCode(ctx, stationdb.InsertJoinCodeParams{OrgID: org, ID: id, PoolID: pool, VerifierSealed: sealed, Labels: labels, UsesLeft: int32(uses), ExpiresAt: expires}); err != nil {
+	if err = q.InsertJoinCode(ctx, stationdb.InsertJoinCodeParams{OrgID: org, ID: id, PoolID: pool, VerifierSealed: sealed, Labels: labels, UsesLeft: int32(uses), ExpiresAt: expires, CreatedBy: makerFrom(ctx)}); err != nil {
 		return JoinCode{}, err
 	}
 	code := JoinCode{ID: id, Code: secretText(joinCodePrefix, org, id, secret), ExpiresAt: expires}
@@ -280,7 +280,11 @@ func (s *Service) VoidJoinCode(ctx context.Context, tx tenancy.Tx, scope tenancy
 	if n == 0 {
 		return ErrNotFound
 	}
-	return s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationCodeVoided, Target: entry.Ref{Kind: "station_code", ID: code}, Facts: map[string]any{"code": code}})
+	return s.recordIn(ctx, tx, scope, stationCodeVoided(code))
+}
+
+func stationCodeVoided(code uuid.UUID) entry.Entry {
+	return entry.Entry{Kind: KindStationCodeVoided, Target: entry.Ref{Kind: "station_code", ID: code}, Facts: map[string]any{"code": code}}
 }
 
 func parseJoinCode(text string) (org, id uuid.UUID, secret []byte, ok bool) {

@@ -20,7 +20,7 @@ type MemberInvite struct {
 // MemberInvitationJSON is an invitation in an answer: never its link.
 type MemberInvitationJSON struct {
 	ID        uuid.UUID `json:"id"`
-	Name      string    `json:"name"`
+	Name      string    `json:"name,omitempty"`
 	Role      string    `json:"role"`
 	InvitedBy uuid.UUID `json:"invited_by"`
 	CreatedAt time.Time `json:"created_at"`
@@ -184,7 +184,10 @@ func (s *Service) issued(call *api.PartCall, inv MemberInvitation, link Invitati
 	if err != nil {
 		return IssuedMemberInvitation{}, invitationAnswer(err)
 	}
-	if err = api.KeepAnswerAs(call.Call, IssuedMemberInvitation{Invitation: invitationJSON(inv), Note: invitationRetryNote}); err != nil {
+	// The retry record outlives the invitation, and the name must not outlive a wish that it is forgotten.
+	kept := invitationJSON(inv)
+	kept.Name = ""
+	if err = api.KeepAnswerAs(call.Call, IssuedMemberInvitation{Invitation: kept, Note: invitationRetryNote}); err != nil {
 		return IssuedMemberInvitation{}, err
 	}
 	call.SetStatus(201)

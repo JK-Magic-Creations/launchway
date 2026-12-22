@@ -11,6 +11,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/memberdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/roledb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -31,8 +32,8 @@ var ErrHostMade = errors.New("access: the member was made by the host's command"
 func removalSpecs() []entry.Spec {
 	count := func(n string) entry.Field { return entry.Field{Name: n, Type: entry.FieldInt} }
 	return []entry.Spec{
-		{Kind: KindMemberRemoved, Explain: "A member was removed from the Organization: their sessions, API tokens, links to accounts at identity providers and open invitations in it ended.", Fields: []entry.Field{
-			{Name: "role", Type: entry.FieldString, Max: 40}, count("sessions_ended"), count("tokens_ended"), count("accounts_unlinked"), count("invitations_withdrawn"),
+		{Kind: KindMemberRemoved, Explain: "A member was removed from the Organization: their sessions, API tokens, links to accounts at identity providers and open invitations and join codes in it ended.", Fields: []entry.Field{
+			{Name: "role", Type: entry.FieldString, Max: 40}, count("sessions_ended"), count("tokens_ended"), count("accounts_unlinked"), count("invitations_withdrawn"), count("join_codes_voided"),
 		}},
 		{Kind: KindFormerNameForgotten, Explain: "The name of a member who had left was removed at an Owner's request."},
 	}
@@ -74,7 +75,7 @@ func (s *Service) mayChange(ctx context.Context, tx tenancy.Tx, org, by, member 
 
 // RemoveMember removes a member from the Organization the transaction is bound to, by another member or by themselves, and is the one
 // place that does. In that transaction their sessions in the Organization, their API tokens, their links to accounts at its identity
-// providers and the invitations they made end, and they are untied from the person, whose passkeys and SSH keys are their own and stay.
+// providers the invitations they made and the join codes they issued end, and they are untied from the person, whose passkeys and SSH keys are their own and stay.
 // Every server lets them do nothing more within two seconds. The last Owner is never removed (ErrLastOwner), nor one without whom no
 // Owner could sign in (ErrLastWayIn). What they made for the Organization stays (MadeBy lists it), and so does their name for
 // FormerNameKept, so that the audit trail can say who they were.
@@ -96,6 +97,9 @@ func (s *Service) RemoveMember(ctx context.Context, tx tenancy.Tx, scope tenancy
 		return err
 	}
 	if facts["invitations_withdrawn"], err = s.withdrawInvitationsBy(ctx, tx, scope, member, invitationMemberRemoved); err != nil {
+		return err
+	}
+	if facts["join_codes_voided"], err = s.voidJoinCodesBy(ctx, tx, scope, member); err != nil {
 		return err
 	}
 	q := memberdb.New(tx)
@@ -198,6 +202,8 @@ const (
 	MadeServiceAccount = "service_account"
 	MadeDeployKey      = "deploy_key"
 	MadeStationPool    = "station_pool"
+	MadeServiceToken   = "service_token"
+	MadeConnection     = "identity_connection"
 )
 
 // Made is a thing a member made for the Organization that goes on when they leave.
@@ -208,33 +214,47 @@ type Made struct {
 	CreatedAt time.Time
 }
 
-// MadeBy lists the active service accounts, the deploy keys and the pools of Stations a member made, after an id, in id order, at most
-// limit. unrecorded says that the Organization has some whose maker was not recorded, which may be theirs.
-func MadeBy(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, member, after uuid.UUID, limit int32) (made []Made, unrecorded bool, err error) {
+// MadeBy lists the active service accounts, the live tokens of service accounts, the deploy keys, the pools of Stations and the connections
+// to identity providers a member made, after an id, in id order, at most limit. unrecorded says that the Organization has some whose maker was not recorded, which may be theirs.
+func (s *Service) MadeBy(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, member, after uuid.UUID, limit int32) (made []Made, unrecorded bool, err error) {
 	org, tq, sq := scope.Organization().ID(), tokendb.New(tx), stationdb.New(tx)
-	accounts, err := tq.ListServiceAccountsMadeBy(ctx, tokendb.ListServiceAccountsMadeByParams{OrgID: org, CreatedBy: member, After: after, RowLimit: limit})
-	if err != nil {
-		return nil, false, err
+	for _, list := range []func() ([]Made, error){
+		func() ([]Made, error) {
+			rows, rerr := tq.ListServiceAccountsMadeBy(ctx, tokendb.ListServiceAccountsMadeByParams{OrgID: org, CreatedBy: member, After: after, RowLimit: limit})
+			return madeOf(MadeServiceAccount, rows, func(r tokendb.ListServiceAccountsMadeByRow) Made {
+				return Made{ID: r.ID, Name: r.Name, CreatedAt: r.CreatedAt}
+			}), rerr
+		},
+		func() ([]Made, error) {
+			rows, rerr := tq.ListServiceAuthsMadeBy(ctx, tokendb.ListServiceAuthsMadeByParams{OrgID: org, CreatedBy: member, Now: s.clock.Now(), After: after, RowLimit: limit})
+			return madeOf(MadeServiceToken, rows, func(r tokendb.ListServiceAuthsMadeByRow) Made {
+				return Made{ID: r.ID, Name: r.Name, CreatedAt: r.CreatedAt}
+			}), rerr
+		},
+		func() ([]Made, error) {
+			rows, rerr := accessdb.New(tx).ListDeployKeysMadeBy(ctx, accessdb.ListDeployKeysMadeByParams{OrganizationID: org, CreatedBy: member, After: after, RowLimit: limit})
+			return madeOf(MadeDeployKey, rows, func(r accessdb.ListDeployKeysMadeByRow) Made {
+				return Made{ID: r.ID, Name: r.Name, CreatedAt: r.CreatedAt}
+			}), rerr
+		},
+		func() ([]Made, error) {
+			rows, rerr := sq.ListPoolsMadeBy(ctx, stationdb.ListPoolsMadeByParams{OrgID: org, CreatedBy: member, After: after, RowLimit: limit})
+			return madeOf(MadeStationPool, rows, func(r stationdb.ListPoolsMadeByRow) Made { return Made{ID: r.ID, Name: r.Name, CreatedAt: r.CreatedAt} }), rerr
+		},
+		func() ([]Made, error) {
+			rows, rerr := memberdb.New(tx).ListIdentityConnectionsMadeBy(ctx, memberdb.ListIdentityConnectionsMadeByParams{OrgID: org, CreatedBy: member, After: after, RowLimit: limit})
+			return madeOf(MadeConnection, rows, func(r memberdb.ListIdentityConnectionsMadeByRow) Made {
+				return Made{ID: r.ID, Name: r.Name, CreatedAt: r.CreatedAt}
+			}), rerr
+		},
+	} {
+		some, lerr := list()
+		if lerr != nil {
+			return nil, false, lerr
+		}
+		made = append(made, some...)
 	}
-	keys, err := accessdb.New(tx).ListDeployKeysMadeBy(ctx, accessdb.ListDeployKeysMadeByParams{OrganizationID: org, CreatedBy: member, After: after, RowLimit: limit})
-	if err != nil {
-		return nil, false, err
-	}
-	pools, err := sq.ListPoolsMadeBy(ctx, stationdb.ListPoolsMadeByParams{OrgID: org, CreatedBy: member, After: after, RowLimit: limit})
-	if err != nil {
-		return nil, false, err
-	}
-	made = make([]Made, 0, len(accounts)+len(keys)+len(pools))
-	for _, r := range accounts {
-		made = append(made, Made{ID: r.ID, Kind: MadeServiceAccount, Name: r.Name, CreatedAt: r.CreatedAt})
-	}
-	for _, r := range keys {
-		made = append(made, Made{ID: r.ID, Kind: MadeDeployKey, Name: r.Name, CreatedAt: r.CreatedAt})
-	}
-	for _, r := range pools {
-		made = append(made, Made{ID: r.ID, Kind: MadeStationPool, Name: r.Name, CreatedAt: r.CreatedAt})
-	}
-	// Each list is the start of its own order, so the start of the three together is within them.
+	// Each list is the start of its own order, so the start of them all together is within them.
 	slices.SortFunc(made, func(a, b Made) int { return cmp.Compare(a.ID.String(), b.ID.String()) })
 	made = made[:min(len(made), int(limit))]
 	if unrecorded, err = tq.AnyServiceAccountWithoutMaker(ctx, org); err != nil || unrecorded {
@@ -242,6 +262,42 @@ func MadeBy(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, member, aft
 	}
 	unrecorded, err = sq.AnyPoolWithoutMaker(ctx, org)
 	return made, unrecorded, err
+}
+
+// madeOf is the rows of a list as things of the kind.
+func madeOf[R any](kind string, rows []R, of func(R) Made) []Made {
+	out := make([]Made, 0, len(rows))
+	for _, r := range rows {
+		m := of(r)
+		m.Kind = kind
+		out = append(out, m)
+	}
+	return out
+}
+
+// voidJoinCodesBy voids and records the open join codes a member issued, for Stations and for the Organization's own role servers, and says
+// how many: who is no longer trusted knows their secrets.
+func (s *Service) voidJoinCodesBy(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, member uuid.UUID) (int64, error) {
+	org, now := scope.Organization().ID(), s.clock.Now()
+	codes, err := stationdb.New(tx).VoidJoinCodesMadeBy(ctx, stationdb.VoidJoinCodesMadeByParams{OrgID: org, CreatedBy: member, Now: now})
+	if err != nil {
+		return 0, err
+	}
+	for _, id := range codes {
+		if err = s.recordIn(ctx, tx, scope, stationCodeVoided(id)); err != nil {
+			return 0, err
+		}
+	}
+	ofServers, err := roledb.New(tx).VoidRoleJoinCodesMadeBy(ctx, roledb.VoidRoleJoinCodesMadeByParams{OfOrg: org, IssuedBy: member, Now: now})
+	if err != nil {
+		return 0, err
+	}
+	for _, c := range ofServers {
+		if err = s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindRoleCodeVoided, Target: entry.Ref{Kind: "code", ID: c.ID}, Facts: map[string]any{"code": c.ID, "server": c.ServerID}}); err != nil {
+			return 0, err
+		}
+	}
+	return int64(len(codes) + len(ofServers)), nil
 }
 
 // makerFrom is the member who acts in the context, for the record of who made a thing; nil when no member does.

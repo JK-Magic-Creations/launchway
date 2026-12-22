@@ -134,8 +134,8 @@ func (s *Service) startTrip(ctx context.Context, t trip) (ProviderTrip, error) {
 }
 
 // fresh says the person must prove who they are at the provider during the trip: a session someone left open there is no proof for a step-up,
-// and would link the account of whoever used the browser last.
-func (t trip) fresh() bool { return t.kind == tripStepUp || t.kind == tripLink }
+// and would link the account of whoever used the browser last, or make them the member an invitation was for.
+func (t trip) fresh() bool { return t.kind != tripSignIn }
 
 // exchangeSecrets makes the nonce and the PKCE verifier of a trip: 256 random bits each, as 43 characters.
 func exchangeSecrets() (nonce, pkce string, err error) {
@@ -644,6 +644,9 @@ func (s *Service) stepUpByProvider(ctx context.Context, tx tenancy.Tx, scope ten
 // acceptByProvider uses the invitation and makes the person, the member with the invitation's role, the link of their account and their
 // session, in one transaction. The person has no passkey yet.
 func (s *Service) acceptByProvider(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, e tripEnd) (tripResult, error) {
+	if err := e.proveFresh(); err != nil {
+		return tripResult{}, err
+	}
 	person, err := uuid.NewRandom()
 	if err != nil {
 		return tripResult{}, err

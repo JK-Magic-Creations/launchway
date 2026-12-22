@@ -28,10 +28,6 @@ const (
 	PersonCookie = "__Host-lw_session"
 	// InvitationLife is how long an invitation can be accepted.
 	InvitationLife = 72 * time.Hour
-	// InvitationTries is how many wrong tries an invitation takes in all, from any address: past them it is refused uncompared,
-	// even with its secret, and the operator issues a new one. With a 256-bit secret no guess comes near; the cap bounds the work
-	// one link costs.
-	InvitationTries = 50
 )
 
 // The built-in roles a member can hold today. The contract names the others (BuiltInRoles); they are held by nobody until the
@@ -328,12 +324,7 @@ func (s *Service) checkIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 		return checkedInvitation{}, nil, err
 	}
 	right := sameVerifier(verifier(purposeInvitation, secret), plain)
-	if !right && row.Live.Valid && row.Attempts < InvitationTries {
-		if err = q.CountInvitationAttempt(ctx, memberdb.CountInvitationAttemptParams{OrgID: org, ID: row.ID}); err != nil {
-			return checkedInvitation{}, nil, err
-		}
-	}
-	if !right || !row.Live.Valid || row.Attempts >= InvitationTries || !s.clock.Now().Before(row.ExpiresAt) {
+	if !right || !row.Live.Valid || !s.clock.Now().Before(row.ExpiresAt) {
 		return checkedInvitation{}, errRefused, nil
 	}
 	if row.Purpose == purposeFirstOwner {
@@ -361,12 +352,7 @@ func (s *Service) checkMemberIn(ctx context.Context, tx tenancy.Tx, scope tenanc
 		return checkedInvitation{}, nil, err
 	}
 	right := sameVerifier(verifier(purposeInvitation, secret), plain)
-	if !right && row.Attempts < InvitationTries {
-		if err = q.CountMemberInvitationAttempt(ctx, memberdb.CountMemberInvitationAttemptParams{OrgID: org, ID: row.ID}); err != nil {
-			return checkedInvitation{}, nil, err
-		}
-	}
-	if !right || row.Attempts >= InvitationTries || !s.clock.Now().Before(row.ExpiresAt) {
+	if !right || !s.clock.Now().Before(row.ExpiresAt) {
 		return checkedInvitation{}, errRefused, nil
 	}
 	name, err := s.openName(ctx, tx, scope, s.cols.memberInvitationName, row.ID, row.NameSealed)
@@ -453,8 +439,9 @@ func (s *Service) acceptIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Sco
 	if err = accessdb.New(tx).InsertPerson(ctx, accessdb.InsertPersonParams{ID: person, HandleSealed: handle}); err != nil {
 		return nil, err
 	}
-	added, err := addPersonPasskey(ctx, tx, person, cred)
-	if err != nil {
+	// The Organization is not told that the passkey is new: an acceptance with one the person had, who is somebody in another Organization
+	// then, leaves the same entries.
+	if _, err = addPersonPasskey(ctx, tx, person, cred); err != nil {
 		return nil, err
 	}
 	entries, err := s.admit(ctx, tx, scope, adm, person, member, c.invitation, operator)
@@ -464,7 +451,7 @@ func (s *Service) acceptIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Sco
 	if *st, err = s.startPersonSession(ctx, tx, person, c.org, member, s.clock.Now(), old); err != nil {
 		return nil, err
 	}
-	return append(append(entries, withTarget(added, memberRef(member))), st.entries...), nil
+	return append(entries, st.entries...), nil
 }
 
 // useFirstInvitation uses a first Owner's invitation, once, for the member, while the Organization has no member.

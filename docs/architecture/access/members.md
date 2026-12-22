@@ -30,10 +30,12 @@ Terms used exactly. A **person** has passkeys and SSH keys. A **member** is a pe
 | IAM-73 | Inviting, withdrawing, changing a role, removing and forgetting need `member.manage`, a session of a person, and a passkey used in the last 300 seconds. A provider's word is not a passkey, an API token is not a session, and an agent never decides | Contract (`x-launchway-step-up`, safety `decision`); code (`managesMembers`) | `TestOnlyAnOwnersPasskeyManagesInvitations`, `TestAProvidersWordInvitesNobody`, `TestWhoMayNotRemoveOrDemoteAMember` |
 | IAM-74 | Nobody acts beyond their own role: the caller's role, read under the lock, must hold every right of the role they give, take or remove. The permission alone lets nobody make, demote or remove an Owner. Only an Owner has a former member's name forgotten | Code (`mayChange`, `inviter`) | `TestManagingMembersDoesNotReachBeyondTheCallersOwnRole` |
 | IAM-75 | The last Owner is never removed, nor an Owner without whom no Owner could sign in. Two removals in one Organization run one after the other, and the second reads what the first left | Code (`RemoveMember`, `ownersKeepWayIn`); database (`LockOwners`, `FOR UPDATE`) | `TestTwoOwnersWhoRemoveEachOtherLeaveOne`, `TestAnOwnerIsNotRemovedWhenNobodyElseCouldSignIn` |
-| IAM-76 | A removal ends, in one transaction, the member's sessions in the Organization, their API tokens, their links to accounts at its providers, the invitations they made, and the membership. Within 2 seconds no server serves them anything of it, and a Git transfer that is running stops, over HTTPS and over SSH | Code (`RemoveMember`, `untie`, `watchAccess`) | `TestARemovedPersonOpensNothingWithinTwoSeconds`, `TestARemovedMemberOpensNothingOnAnyServer`, `TestATransferIsEndedWhenItsCallersAccessEnds` |
+| IAM-76 | A removal ends, in one transaction, the member's sessions in the Organization, their API tokens, their links to accounts at its providers, the invitations they made, the join codes they issued, and the membership. Within 2 seconds no server serves them anything of it, and a Git transfer that is running stops, over HTTPS and over SSH. An open event stream, which carries no data of the Organization, ends within 45 seconds | Code (`RemoveMember`, `untie`, `watchAccess`) | `TestARemovedPersonOpensNothingWithinTwoSeconds`, `TestARemovedMemberOpensNothingOnAnyServer`, `TestATransferIsEndedWhenItsCallersAccessEnds`, `TestJoinCodesEndWithWhoIssuedThem` |
 | IAM-77 | A removal in one Organization changes nothing in another. The person's passkeys and SSH keys are theirs and stay, until they have been in no Organization for 24 hours (IAM-36) | Code (`MarkUnattached`) | `TestARemovedMemberStaysInTheirOtherOrganizations` |
 | IAM-78 | No entry of the audit trail holds a member's name. Names are in `kernel.member_names` alone, sealed. A former member's name goes after 365 days, sooner when an Owner asks, and with the Organization | Code (`SweepMembers`, `ForgetFormerMember`) | `TestAFormerMembersNameIsKeptAYearOrForgottenSooner` |
 | IAM-79 | A member of the origin `host` is changed or removed by the host alone. In everything else they are an Owner like any other, and count as one | Code (`ErrHostMade`); database (`members_host_owner_only`) | `TestAnOwnerTheHostMadeDoesAllAnOwnerDoes` |
+| IAM-80 | Nothing is made beside a removal or a demotion. The member who makes a change is read and held in its transaction, with their session or token, so the removal waits for it and ends what it made, or came first and refuses it | Code (`HoldCaller`, `byMember`); database (`HoldMember`, `FOR KEY SHARE`) | `TestWhatIsMadeBesideARemovalIsNotMade`, `TestTheHoldKnowsADemotionAndARemoval`, `TestTheHoldKnowsTheEndOfASessionAndOfAToken` |
+| IAM-81 | The Organization that invites learns nothing of who the person was before: an acceptance leaves the same entries with a new passkey and with one they had | Code (`acceptIn`, `acceptHeld`) | `TestTheTrailDoesNotSayThatAPersonHadAPasskeyBefore` |
 
 ## Mechanism
 
@@ -43,7 +45,7 @@ Terms used exactly. A **person** has passkeys and SSH keys. A **member** is a pe
 
 1. Lock the Owners, then the member's row. Everything that changes a member, or makes something in their name, takes these locks in this order, so it either ends before the removal or finds no member.
 2. Check the caller's role, the host's mark, the last Owner, and that an Owner who can sign in is left. The last is asked before anything is deleted, because afterward nobody could tell who had a way in.
-3. End the tokens, the invitations and the links.
+3. End the tokens, the invitations, the open join codes and the links. A join code issued before its maker was recorded stays open until it runs out, 7 days at most.
 4. Delete the membership, end the sessions of this Organization, and mark the person if it was their last one. The membership goes before the member: the database lets the application's login untie only a member it can see.
 5. Delete the member, date the name, and record `access.member.removed` with the counts of what ended.
 
@@ -51,11 +53,13 @@ The feed of the identity part tells the other servers, as for a change of role (
 
 **A running transfer.** The Git role asks every 500 milliseconds whether the caller may still do what the transfer does, and ends the transfer when they may not. A read of a public repository uses no right and is not watched.
 
-When the question cannot be answered, because the database is out of reach or too busy, the transfer goes on for 10 questions in a row and is then ended, as if the answer were no. That is 5 seconds when each question fails at once, and at most 15 when each takes its full second. A server that has lost the database trusts its memory for 2 seconds before that. So on a server that cannot read the database, a transfer of a person removed at that moment can go on for up to 17 seconds, not 2.
+When the question cannot be answered, because the database is out of reach or too busy, the transfer goes on for 25 to 30 seconds after the last good answer and is then ended, as if the answer were no. Each transfer draws its own time in that range, so that they do not all end, and start again, at one moment. A clear no ends it at once. A server that has lost the database trusts its memory for 2 seconds first. So on such a server the transfer of a person removed at that moment can go on for up to 33 seconds.
 
-The answer comes from memory for a member's session or SSH key, and for a token this server read less than 30 seconds ago. For an older token, and for a deploy key, each question is one read of the database, so 300 long clones with tokens make about 600 small reads a second.
+The answer comes from memory for a token this server read less than 30 seconds ago. For an older token, an SSH key and a deploy key, each question is one small read of the database, so 300 long clones make about 600 reads a second.
 
-**What stays.** Service accounts, deploy keys and Station pools belong to the Organization and go on working. The question before a removal lists the ones the member made (`listMadeByMember`), because the person may know their secrets. A service account or a pool made before the maker was recorded has none: the list then says so and points to the audit trail. It never guesses.
+**The caller of a change.** The door asks what the caller may do three times: when the request comes in, once its body is read, and in the transaction of the change. The last answer comes from the database, not from memory, and locks the member's row for the length of the transaction. For a change of members or of identity providers it locks the Owners before that, in the order of a removal. A change a person makes to their own account does the same in its own transaction.
+
+**What stays.** Service accounts and their tokens, deploy keys, Station pools and connections to identity providers belong to the Organization and go on working. The question before a removal lists the ones the member made (`listMadeByMember`), because the person may know their secrets. A service account or a pool made before the maker was recorded has none: the list then says so and points to the audit trail. It never guesses.
 
 ## Failure modes
 
@@ -75,6 +79,8 @@ The answer comes from memory for a member's session or SSH key, and for a token 
 | Length of a member's name | 80 characters | contract, `MemberInvite` |
 | Keeping a former member's name | 365 days | `access.FormerNameKept` |
 | Time between two checks of a running transfer | 500 milliseconds | `accessEvery` in `modules/git/role/stream.go` |
+| Time a running transfer goes on without an answer | 25 to 30 seconds | `accessKept`, `accessSpread` in `modules/git/role/stream.go` |
+| End of an open event stream | 30 seconds to the check, and up to 15 to the heartbeat that makes it | `recheck-ms`, `heartbeat-ms` of `watch` |
 
 ## Trade-offs
 
@@ -98,6 +104,5 @@ Integration tests against PostgreSQL: `kernel/access/invitations_test.go`, `kern
 ## Known limits
 
 - A member the host's command made cannot be removed; a command of the host for it is not built.
-- A person who removes only one of their SSH keys, and stays a member, does not stop a transfer that key had already started: the question asks for the member, not the key.
 - A viewer cannot leave by themselves: they ask an Owner.
 - What a removed person copied, a clone or the secret of a deploy key, they still have. Replace the secrets they knew.

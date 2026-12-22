@@ -550,7 +550,7 @@ func (s *Service) FinishMemberStepUp(ctx context.Context, m Member, ceremony uui
 		return "", err
 	}
 	var token string
-	err = s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+	err = s.byMember(ctx, m, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
 		if _, aerr := s.assertPerson(ctx, tx, c.challenge, a, m.Person); aerr != nil {
 			return ctx, nil, aerr
 		}
@@ -609,7 +609,7 @@ func (s *Service) FinishMemberPasskey(ctx context.Context, m Member, ceremony uu
 	if err != nil {
 		return err
 	}
-	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+	return s.byMember(ctx, m, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
 		// The person's lock keeps two first passkeys, and a membership that arrives, from passing the check beside each other.
 		if _, lerr := accessdb.New(tx).LockPerson(ctx, m.Person); lerr != nil {
 			return ctx, nil, lerr
@@ -632,7 +632,7 @@ func (s *Service) RemoveMemberPasskey(ctx context.Context, m Member, passkey uui
 	if err := m.provedByPasskey(); err != nil {
 		return err
 	}
-	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+	return s.byMember(ctx, m, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
 		q := accessdb.New(tx)
 		if _, err := q.LockPerson(ctx, m.Person); tenancy.IsNoRows(err) {
 			return ctx, nil, ErrNotFound
@@ -730,13 +730,16 @@ func (s *Service) ChangeRole(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 	return true, s.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindMemberRoleChanged, Target: memberRef(member), Facts: map[string]any{"from": row.Role, "to": role}})
 }
 
-// endBeyondRole ends what a member made under rights their new role does not hold: their API tokens, and the invitations nobody has
-// accepted. A token's use is its grant within the member's role as it is, so a promotion widens none and ends none.
+// endBeyondRole ends what a member made under rights their new role does not hold: their API tokens, the invitations nobody has
+// accepted and the join codes that are open. A token's use is its grant within the member's role as it is, so a promotion widens none and ends none.
 func (s *Service) endBeyondRole(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, member uuid.UUID, from, to string) error {
 	if s.roleWithin(from, to) {
 		return nil
 	}
 	if _, err := s.withdrawInvitationsBy(ctx, tx, scope, member, invitationRoleChanged); err != nil {
+		return err
+	}
+	if _, err := s.voidJoinCodesBy(ctx, tx, scope, member); err != nil {
 		return err
 	}
 	_, err := s.EndHolderTokens(ctx, tx, scope, TokenHolder{Kind: HolderMember, ID: member}, RevokedRoleChanged)

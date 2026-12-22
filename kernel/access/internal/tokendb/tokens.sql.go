@@ -408,6 +408,28 @@ func (q *Queries) GetServiceAccount(ctx context.Context, arg GetServiceAccountPa
 	return i, err
 }
 
+const holdServiceAccount = `-- name: HoldServiceAccount :one
+SELECT role, state FROM kernel.service_accounts WHERE org_id = $1 AND id = $2 FOR SHARE
+`
+
+type HoldServiceAccountParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type HoldServiceAccountRow struct {
+	Role  string
+	State string
+}
+
+// The service account that makes a change, held against a disabling until the end of the transaction (FOR SHARE).
+func (q *Queries) HoldServiceAccount(ctx context.Context, arg HoldServiceAccountParams) (HoldServiceAccountRow, error) {
+	row := q.db.QueryRow(ctx, holdServiceAccount, arg.OrgID, arg.ID)
+	var i HoldServiceAccountRow
+	err := row.Scan(&i.Role, &i.State)
+	return i, err
+}
+
 const insertAuth = `-- name: InsertAuth :exec
 INSERT INTO kernel.tokens (org_id, id, holder_kind, holder_id, scheme, name, role, verifier_sealed, created_at, expires_at, created_by_kind, created_by, connection_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10, $11, $12, $13)
@@ -660,6 +682,53 @@ func (q *Queries) ListServiceAccountsMadeBy(ctx context.Context, arg ListService
 	items := []ListServiceAccountsMadeByRow{}
 	for rows.Next() {
 		var i ListServiceAccountsMadeByRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listServiceAuthsMadeBy = `-- name: ListServiceAuthsMadeBy :many
+SELECT id, name, created_at FROM kernel.tokens
+WHERE org_id = $1 AND holder_kind = 'service' AND created_by = $2::uuid AND revoked_at IS NULL AND expires_at > $3::timestamptz AND id > $4
+ORDER BY id LIMIT $5
+`
+
+type ListServiceAuthsMadeByParams struct {
+	OrgID     uuid.UUID
+	CreatedBy uuid.UUID
+	Now       time.Time
+	After     uuid.UUID
+	RowLimit  int32
+}
+
+type ListServiceAuthsMadeByRow struct {
+	ID        uuid.UUID
+	Name      string
+	CreatedAt time.Time
+}
+
+// The live tokens of service accounts of the Organization a member made, after a token id, in id order: at most row_limit.
+func (q *Queries) ListServiceAuthsMadeBy(ctx context.Context, arg ListServiceAuthsMadeByParams) ([]ListServiceAuthsMadeByRow, error) {
+	rows, err := q.db.Query(ctx, listServiceAuthsMadeBy,
+		arg.OrgID,
+		arg.CreatedBy,
+		arg.Now,
+		arg.After,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListServiceAuthsMadeByRow{}
+	for rows.Next() {
+		var i ListServiceAuthsMadeByRow
 		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
 			return nil, err
 		}

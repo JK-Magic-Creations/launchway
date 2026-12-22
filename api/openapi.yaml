@@ -13802,7 +13802,7 @@ paths:
         - access
       operationId: listMadeByMember
       summary: List what a member made for an Organization
-      description: Returns a page of the active service accounts, the deploy keys and the pools of Stations a member made, which stay when the member is removed. unrecorded says that the Organization has some whose maker was not recorded; the audit trail has the entries of their making.
+      description: Returns a page of the active service accounts, the tokens of service accounts that still work, the deploy keys, the pools of Stations and the connections to identity providers a member made, which stay when the member is removed. unrecorded says that the Organization has some whose maker was not recorded; the audit trail has the entries of their making.
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/Member'
@@ -25621,8 +25621,10 @@ components:
           type: string
           enum:
             - service_account
+            - service_token
             - deploy_key
             - station_pool
+            - identity_connection
     MadePage:
       description: A page of what a member made.
       required:
@@ -25791,7 +25793,6 @@ components:
       description: 'An invitation a member made: never its link.'
       required:
         - id
-        - name
         - role
         - invited_by
         - created_at
@@ -25800,7 +25801,7 @@ components:
       additionalProperties: false
       properties:
         name:
-          description: The name the new member starts with.
+          description: 'The name the new member starts with. Only the answer to a retry of the request that made the invitation leaves it out: no retry record holds a name.'
           type: string
           maxLength: 80
         created_at:

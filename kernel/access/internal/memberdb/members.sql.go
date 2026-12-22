@@ -15,36 +15,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
-const countInvitationAttempt = `-- name: CountInvitationAttempt :exec
-UPDATE kernel.invitations SET attempts = attempts + 1 WHERE org_id = $1 AND id = $2 AND live = 1
-`
-
-type CountInvitationAttemptParams struct {
-	OrgID uuid.UUID
-	ID    uuid.UUID
-}
-
-// A wrong try of an invitation's link, from any address. Wrong tries never void it: past a cap they are refused uncompared.
-func (q *Queries) CountInvitationAttempt(ctx context.Context, arg CountInvitationAttemptParams) error {
-	_, err := q.db.Exec(ctx, countInvitationAttempt, arg.OrgID, arg.ID)
-	return err
-}
-
-const countMemberInvitationAttempt = `-- name: CountMemberInvitationAttempt :exec
-UPDATE kernel.member_invitations SET attempts = attempts + 1 WHERE org_id = $1 AND id = $2
-`
-
-type CountMemberInvitationAttemptParams struct {
-	OrgID uuid.UUID
-	ID    uuid.UUID
-}
-
-// A wrong try of an invitation's link, from any address. Past a cap they are refused uncompared.
-func (q *Queries) CountMemberInvitationAttempt(ctx context.Context, arg CountMemberInvitationAttemptParams) error {
-	_, err := q.db.Exec(ctx, countMemberInvitationAttempt, arg.OrgID, arg.ID)
-	return err
-}
-
 const countMemberInvitations = `-- name: CountMemberInvitations :one
 SELECT count(*) FROM kernel.member_invitations WHERE org_id = $1
 `
@@ -224,6 +194,29 @@ func (q *Queries) GetMemberName(ctx context.Context, arg GetMemberNameParams) (c
 	var name_sealed crypt.Sealed
 	err := row.Scan(&name_sealed)
 	return name_sealed, err
+}
+
+const holdMember = `-- name: HoldMember :one
+SELECT role, state FROM kernel.members WHERE org_id = $1 AND id = $2 FOR KEY SHARE
+`
+
+type HoldMemberParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type HoldMemberRow struct {
+	Role  string
+	State string
+}
+
+// The caller of a change, held against a removal and a loss of rights until the end of the transaction (FOR KEY SHARE, which both of them,
+// taking the row FOR UPDATE, wait for, and which other changes of the same member do not).
+func (q *Queries) HoldMember(ctx context.Context, arg HoldMemberParams) (HoldMemberRow, error) {
+	row := q.db.QueryRow(ctx, holdMember, arg.OrgID, arg.ID)
+	var i HoldMemberRow
+	err := row.Scan(&i.Role, &i.State)
+	return i, err
 }
 
 const insertInvitation = `-- name: InsertInvitation :exec
@@ -617,7 +610,7 @@ func (q *Queries) MarkFormerName(ctx context.Context, arg MarkFormerNameParams) 
 }
 
 const readInvitation = `-- name: ReadInvitation :one
-SELECT id, purpose, role, verifier_sealed, live, expires_at, attempts FROM kernel.invitations WHERE org_id = $1 AND id = $2
+SELECT id, purpose, role, verifier_sealed, live, expires_at FROM kernel.invitations WHERE org_id = $1 AND id = $2
 `
 
 type ReadInvitationParams struct {
@@ -632,7 +625,6 @@ type ReadInvitationRow struct {
 	VerifierSealed crypt.Sealed
 	Live           pgtype.Int2
 	ExpiresAt      time.Time
-	Attempts       int32
 }
 
 // An invitation of the Organization, for the check of its link before the acceptance starts.
@@ -646,13 +638,12 @@ func (q *Queries) ReadInvitation(ctx context.Context, arg ReadInvitationParams) 
 		&i.VerifierSealed,
 		&i.Live,
 		&i.ExpiresAt,
-		&i.Attempts,
 	)
 	return i, err
 }
 
 const readMemberInvitation = `-- name: ReadMemberInvitation :one
-SELECT id, role, name_sealed, verifier_sealed, invited_by, expires_at, attempts FROM kernel.member_invitations WHERE org_id = $1 AND id = $2
+SELECT id, role, name_sealed, verifier_sealed, invited_by, expires_at FROM kernel.member_invitations WHERE org_id = $1 AND id = $2
 `
 
 type ReadMemberInvitationParams struct {
@@ -667,7 +658,6 @@ type ReadMemberInvitationRow struct {
 	VerifierSealed crypt.Sealed
 	InvitedBy      uuid.UUID
 	ExpiresAt      time.Time
-	Attempts       int32
 }
 
 // An invitation, for the check of its link before the acceptance starts.
@@ -681,7 +671,6 @@ func (q *Queries) ReadMemberInvitation(ctx context.Context, arg ReadMemberInvita
 		&i.VerifierSealed,
 		&i.InvitedBy,
 		&i.ExpiresAt,
-		&i.Attempts,
 	)
 	return i, err
 }

@@ -2303,7 +2303,7 @@ export interface Schemas {
     /** The thing's id. */
     readonly id: string;
     /** What it is. */
-    readonly kind: "service_account" | "deploy_key" | "station_pool";
+    readonly kind: "service_account" | "service_token" | "deploy_key" | "station_pool" | "identity_connection";
   };
   /** A page of what a member made. */
   readonly MadePage: {
@@ -2371,8 +2371,8 @@ export interface Schemas {
   };
   /** An invitation a member made: never its link. */
   readonly MemberInvitation: {
-    /** The name the new member starts with. */
-    readonly name: string;
+    /** The name the new member starts with. Only the answer to a retry of the request that made the invitation leaves it out: no retry record holds a name. */
+    readonly name?: string;
     /** When it was made. */
     readonly created_at: string;
     /** When its link stops working, or stopped. */

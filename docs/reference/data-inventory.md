@@ -881,7 +881,6 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.member_invitations` | `name_sealed` | personal | sealed | telling the open invitations of an Organization apart, and the name the new member starts with | `row-lifetime` | what the inviter typed |
 | `kernel.member_invitations` | `verifier_sealed` | secret | sealed | checking the secret of an invitation link | `row-lifetime` | the SHA-256 of the secret, sealed under the Organization key with the row id as the row |
 | `kernel.member_invitations` | `invited_by` | operational | clear | - | - | the member who made the invitation, a random id |
-| `kernel.member_invitations` | `attempts` | operational | clear | - | - | the wrong tries of the link from every address together |
 | `kernel.member_invitations` | `created_at` | operational | clear | - | - | - |
 | `kernel.member_invitations` | `expires_at` | operational | clear | - | - | - |
 | `kernel.member_names` | `org_id` | operational | clear | - | - | - |
@@ -1202,6 +1201,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_join_codes` | `expires_at` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `voided_at` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `created_at` | operational | clear | - | - | - |
+| `kernel.station_join_codes` | `created_by` | operational | clear | - | - | the member who issued the code, a random id, unset when that was not recorded |
 | `kernel.station_objects` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_objects` | `id` | operational | clear | - | - | the id of the stored object: the growing object or the upload |
 | `kernel.station_objects` | `item_id` | operational | clear | - | - | - |

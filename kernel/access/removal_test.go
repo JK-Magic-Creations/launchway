@@ -350,7 +350,10 @@ func TestWhatAMemberMadeStaysAndIsListed(t *testing.T) {
 	scope, owner, _ := s.owner("acme", webauthntest.New(origin, "launchway.test"))
 	sam, a, key, me := s.invited(owner, "Sam Example", "owner")
 	s.memberStepUp(sam, a, key)
-	must(t, s.do(sam, "POST", "/v1/organizations/acme/service-accounts", map[string]string{"name": "deployer", "kind": "service", "role": "viewer"}), http.StatusCreated)
+	account := read[access.ServiceAccountJSON](t, must(t, s.do(sam, "POST", "/v1/organizations/acme/service-accounts", map[string]string{"name": "deployer", "kind": "service", "role": "viewer"}), http.StatusCreated))
+	must(t, s.do(sam, "POST", "/v1/organizations/acme/service-accounts/"+account.ID.String()+"/tokens", map[string]any{"name": "nightly", "role": "viewer"}), http.StatusCreated)
+	must(t, s.do(sam, "POST", "/v1/organizations/acme/tokens", map[string]any{"name": "their own", "role": "viewer"}), http.StatusCreated)
+	must(t, s.do(sam, "POST", connections, map[string]string{"name": "Example ID", "issuer": "https://id.example.com", "client_id": "launchway", "client_secret": "a-sample-secret"}), http.StatusCreated)
 	must(t, s.do(sam, "POST", "/v1/organizations/acme/station-pools", map[string]string{"name": "builders"}), http.StatusCreated)
 	must(t, s.do(owner, "POST", "/v1/organizations/acme/station-pools", map[string]string{"name": "others"}), http.StatusCreated)
 	at := members + "/" + me.Member.String() + "/made"
@@ -361,7 +364,7 @@ func TestWhatAMemberMadeStaysAndIsListed(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
-	want := []string{"service_account deployer", "station_pool builders"}
+	want := []string{"identity_connection Example ID", "service_account deployer", "service_token nightly", "station_pool builders"}
 	made := read[access.MadePage](t, must(t, s.do(owner, "GET", at, nil), http.StatusOK))
 	if !slices.Equal(names(made), want) || made.Unrecorded {
 		t.Errorf("made %+v", made)
@@ -370,7 +373,7 @@ func TestWhatAMemberMadeStaysAndIsListed(t *testing.T) {
 	if len(one.Items) != 1 || one.NextCursor == nil {
 		t.Fatalf("a page of one: %+v", one)
 	}
-	rest := read[access.MadePage](t, must(t, s.do(owner, "GET", at+"?limit=1&cursor="+*one.NextCursor, nil), http.StatusOK))
+	rest := read[access.MadePage](t, must(t, s.do(owner, "GET", at+"?limit=3&cursor="+*one.NextCursor, nil), http.StatusOK))
 	if both := (access.MadePage{Items: append(one.Items, rest.Items...)}); !slices.Equal(names(both), want) || rest.NextCursor != nil {
 		t.Errorf("page by page %+v", both)
 	}

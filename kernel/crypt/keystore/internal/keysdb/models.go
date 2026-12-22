@@ -1467,8 +1467,6 @@ type KernelMemberInvitation struct {
 	VerifierSealed crypt.Sealed
 	// class=operational; note=the member who made the invitation, a random id
 	InvitedBy uuid.UUID
-	// class=operational; note=the wrong tries of the link from every address together
-	Attempts int32
 	// class=operational
 	CreatedAt time.Time
 	// class=operational
@@ -3657,6 +3655,8 @@ type KernelStationJoinCode struct {
 	VoidedAt *time.Time
 	// class=operational
 	CreatedAt time.Time
+	// class=operational; note=the member who issued the code, a random id, unset when that was not recorded
+	CreatedBy pgtype.UUID
 }
 
 // class=operational; about=the stored objects a Station wrote for an item it held, by the item, the name the module declared and the fence

@@ -6,6 +6,11 @@ INSERT INTO kernel.members (org_id, id, role, origin) VALUES (@org_id, @id, @rol
 -- A member of the Organization, for the rights a request is decided by.
 SELECT id, role, state FROM kernel.members WHERE org_id = @org_id AND id = @id;
 
+-- name: HoldMember :one
+-- The caller of a change, held against a removal and a loss of rights until the end of the transaction (FOR KEY SHARE, which both of them,
+-- taking the row FOR UPDATE, wait for, and which other changes of the same member do not).
+SELECT role, state FROM kernel.members WHERE org_id = @org_id AND id = @id FOR KEY SHARE;
+
 -- name: LockMember :one
 -- A member of the Organization, locked against a change until the end of the transaction (FOR NO KEY UPDATE): a token made for the
 -- member is written while the lock is held, so a removal or a change of role that comes beside it waits for the token and ends it,
@@ -39,11 +44,7 @@ SELECT id, purpose, role, verifier_sealed, live, expires_at FROM kernel.invitati
 
 -- name: ReadInvitation :one
 -- An invitation of the Organization, for the check of its link before the acceptance starts.
-SELECT id, purpose, role, verifier_sealed, live, expires_at, attempts FROM kernel.invitations WHERE org_id = @org_id AND id = @id;
-
--- name: CountInvitationAttempt :exec
--- A wrong try of an invitation's link, from any address. Wrong tries never void it: past a cap they are refused uncompared.
-UPDATE kernel.invitations SET attempts = attempts + 1 WHERE org_id = @org_id AND id = @id AND live = 1;
+SELECT id, purpose, role, verifier_sealed, live, expires_at FROM kernel.invitations WHERE org_id = @org_id AND id = @id;
 
 -- name: UseInvitation :execrows
 -- Uses an invitation: it must still be live and not expired.
@@ -97,11 +98,7 @@ SELECT pg_advisory_xact_lock(hashtextextended('launchway.member-invitations:' ||
 
 -- name: ReadMemberInvitation :one
 -- An invitation, for the check of its link before the acceptance starts.
-SELECT id, role, name_sealed, verifier_sealed, invited_by, expires_at, attempts FROM kernel.member_invitations WHERE org_id = @org_id AND id = @id;
-
--- name: CountMemberInvitationAttempt :exec
--- A wrong try of an invitation's link, from any address. Past a cap they are refused uncompared.
-UPDATE kernel.member_invitations SET attempts = attempts + 1 WHERE org_id = @org_id AND id = @id;
+SELECT id, role, name_sealed, verifier_sealed, invited_by, expires_at FROM kernel.member_invitations WHERE org_id = @org_id AND id = @id;
 
 -- name: UseMemberInvitation :one
 -- Uses an invitation that has not run out: its row goes, so it is used once. Two acceptances at once are taken one after the other.

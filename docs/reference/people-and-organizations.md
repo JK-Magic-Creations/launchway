@@ -148,7 +148,7 @@ A service account is a principal of an Organization that is no member: a **servi
 | `access.member.identity_linked` | A member links their account at a provider; never which account | `kernel/access/identity.go` |
 | `access.member.identity_signed_in` | A member signs in or steps up through a provider | `kernel/access/identity.go` |
 | `access.member.identity_unlinked` | A link is removed, by the member or by a recovery | `kernel/access/identity.go` |
-| `access.member.passkey_added` | A person registers a passkey | `kernel/access/people.go` |
+| `access.member.passkey_added` | A person registers a passkey, except with the one they join with: that is not told apart from joining with one they had | `kernel/access/people.go` |
 | `access.member.passkey_removed` | A person removes a passkey, or a recovery removes them | `kernel/access/people.go` |
 | `access.member.recovered` | A person recovery code is used, in every Organization of the person | `kernel/access/people.go` |
 | `access.member.renamed` | A member changes the name they go by; never the name | `kernel/access/invitations.go` |
@@ -188,7 +188,6 @@ A service account is a principal of an Organization that is no member: a **servi
 | Constant | Value | Source |
 |---|---|---|
 | `InvitationLife` | 72 hours | `kernel/access/people.go` |
-| `InvitationTries` | 50 wrong tries in all | `kernel/access/people.go` |
 | `UnattachedFor` | 24 hours | `kernel/access/feed.go` |
 | `RightsBudget` | 4 MiB | `kernel/access/rights.go` |
 | `eraseBatch` | 500 sessions | `kernel/access/participant.go` |

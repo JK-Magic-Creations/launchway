@@ -184,7 +184,7 @@ Each limit has a default (`DefaultLimits`) and a highest value (`MaxLimits`) in 
 | Keeping the name of a member who left | 365 days | `kernel/access/members_sweep.go`, `FormerNameKept` | `main` |
 | Keeping the passkeys and SSH keys of a person in no Organization | 24 hours | `kernel/access/feed.go`, `UnattachedFor` | `main` |
 | Time between two checks of a running Git transfer | 500 ms | `modules/git/role/stream.go`, `accessEvery` | `main` |
-| Checks without an answer that end a transfer | 10 | `modules/git/role/stream.go`, `accessUnanswered` | `main` |
+| Time a running Git transfer goes on after the last good answer when none comes | 25 to 30 seconds, drawn for each | `modules/git/role/stream.go`, `accessKept`, `accessSpread` | `main` |
 
 ### Projects
 

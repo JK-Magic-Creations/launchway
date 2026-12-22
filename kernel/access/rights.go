@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/memberdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
@@ -293,7 +294,27 @@ func (s *Service) authorizeMember(ctx context.Context, p api.Principal, req api.
 	if !s.holds[role][req.Permission] {
 		return api.ErrDenied
 	}
+	if req.OperationID == "gitTransport" {
+		return s.sshKeyStands(ctx, p.TokenRef)
+	}
 	return nil
+}
+
+// sshKeyStands refuses (api.ErrDenied) a person's Git transfer over SSH whose key was removed since: over SSH the principal names the key
+// where a session's names the session (SSHPrincipal), and no other transfer comes in as one. Each question is a read of the database.
+func (s *Service) sshKeyStands(ctx context.Context, key uuid.UUID) error {
+	release, ok := s.fallback.take(ctx)
+	if !ok {
+		return ErrBusy
+	}
+	defer release()
+	return s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := accessdb.New(tx).GetSSHKeyPerson(ctx, key)
+		if tenancy.IsNoRows(err) {
+			return api.ErrDenied
+		}
+		return err
+	})
 }
 
 // authorizeToken decides for an API token on a route of an Organization: the token is bound to it, is still live, and both the role

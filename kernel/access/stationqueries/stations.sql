@@ -12,8 +12,8 @@ SELECT id, name, created_at, created_by FROM kernel.station_pools WHERE org_id =
 
 -- name: InsertJoinCode :exec
 -- A new join code for a pool.
-INSERT INTO kernel.station_join_codes (org_id, id, pool_id, verifier_sealed, labels, uses_left, expires_at)
-VALUES (@org_id, @id, @pool_id, @verifier_sealed, @labels, @uses_left, @expires_at);
+INSERT INTO kernel.station_join_codes (org_id, id, pool_id, verifier_sealed, labels, uses_left, expires_at, created_by)
+VALUES (@org_id, @id, @pool_id, @verifier_sealed, @labels, @uses_left, @expires_at, sqlc.narg('created_by'));
 
 -- name: ReadJoinCode :one
 -- A join code of the Organization, locked for the rest of the transaction so two Stations joining with its last use are taken
@@ -29,6 +29,12 @@ WHERE org_id = @org_id AND id = @id AND uses_left > 0 AND voided_at IS NULL AND 
 -- name: VoidJoinCode :execrows
 -- Voids a join code that is not yet voided.
 UPDATE kernel.station_join_codes SET voided_at = @now::timestamptz WHERE org_id = @org_id AND id = @id AND voided_at IS NULL;
+
+-- name: VoidJoinCodesMadeBy :many
+-- Voids every join code of the Organization a member issued that a Station could still join with, and names them.
+UPDATE kernel.station_join_codes SET voided_at = @now::timestamptz
+WHERE org_id = @org_id AND created_by = @created_by::uuid AND voided_at IS NULL AND uses_left > 0 AND expires_at > @now::timestamptz
+RETURNING id;
 
 -- name: InsertStation :exec
 -- A Station that joined a pool with a join code and its public key.

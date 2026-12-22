@@ -380,6 +380,17 @@ func TestARetryOfAnInvitationIsAnsweredWithoutItsLink(t *testing.T) {
 	if first.Link == "" || again.Link != "" || again.Note == "" || again.Invitation.ID != first.Invitation.ID || len(s.openInvitations(owner)) != 1 {
 		t.Errorf("first %+v, again %+v", first, again)
 	}
+	// What is kept for a retry outlives the invitation, so it holds no name.
+	if first.Invitation.Name != "Sam" || again.Invitation.Name != "" {
+		t.Errorf("the names: first %q, again %q", first.Invitation.Name, again.Invitation.Name)
+	}
+	anew := func() access.IssuedMemberInvitation {
+		t.Helper()
+		return read[access.IssuedMemberInvitation](t, must(t, s.do(owner, "POST", invitations+"/"+first.Invitation.ID.String()+"/reissue", map[string]any{}, "Idempotency-Key", "one-person-one-more-link"), http.StatusCreated))
+	}
+	if one, two := anew(), anew(); one.Invitation.Name != "Sam" || two.Invitation.Name != "" || two.Invitation.ID != one.Invitation.ID {
+		t.Errorf("a new link: first %+v, again %+v", one, two)
+	}
 }
 
 // sweepMembers runs the sweep of invitations that ran out and of former members' names once.

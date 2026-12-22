@@ -2464,7 +2464,7 @@ paths:
     get:
       operationId: listMadeByMember
       summary: List what a member made for an Organization
-      description: "Returns a page of the active service accounts, the deploy keys and the pools of Stations a member made, which stay when the member is removed. unrecorded says that the Organization has some whose maker was not recorded; the audit trail has the entries of their making."
+      description: "Returns a page of the active service accounts, the tokens of service accounts that still work, the deploy keys, the pools of Stations and the connections to identity providers a member made, which stay when the member is removed. unrecorded says that the Organization has some whose maker was not recorded; the audit trail has the entries of their making."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -6179,7 +6179,7 @@ components:
       required: [id, kind, name, created_at]
       properties:
         id: {type: string, format: uuid, description: "The thing's id."}
-        kind: {type: string, description: "What it is.", enum: [service_account, deploy_key, station_pool]}
+        kind: {type: string, description: "What it is.", enum: [service_account, service_token, deploy_key, station_pool, identity_connection]}
         name: {type: string, description: "Its name.", maxLength: 60}
         created_at: {type: string, format: date-time, description: "When it was made."}
     MadePage:
@@ -6234,10 +6234,10 @@ components:
       type: object
       description: "An invitation a member made: never its link."
       additionalProperties: false
-      required: [id, name, role, invited_by, created_at, expires_at]
+      required: [id, role, invited_by, created_at, expires_at]
       properties:
         id: {type: string, format: uuid, description: "The invitation."}
-        name: {type: string, maxLength: 80, description: "The name the new member starts with."}
+        name: {type: string, maxLength: 80, description: "The name the new member starts with. Only the answer to a retry of the request that made the invitation leaves it out: no retry record holds a name."}
         role: {type: string, description: "The role it gives.", enum: [owner, viewer]}
         invited_by: {type: string, format: uuid, description: "The member who made it."}
         created_at: {type: string, format: date-time, description: "When it was made."}

@@ -12,12 +12,10 @@ CREATE TABLE kernel.member_invitations (
     name_sealed bytea NOT NULL,
     verifier_sealed bytea NOT NULL,
     invited_by uuid NOT NULL,
-    attempts int4 NOT NULL DEFAULT 0,
     created_at timestamptz NOT NULL,
     expires_at timestamptz NOT NULL,
     CONSTRAINT member_invitations_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT member_invitations_role_check CHECK (role IN ('owner', 'viewer')),
-    CONSTRAINT member_invitations_attempts_check CHECK (attempts >= 0),
     CONSTRAINT member_invitations_name_sealed_check CHECK (octet_length(name_sealed) >= 62 AND get_byte(name_sealed, 0) = 1),
     CONSTRAINT member_invitations_verifier_sealed_check CHECK (octet_length(verifier_sealed) >= 62 AND get_byte(verifier_sealed, 0) = 1)
 );
@@ -33,6 +31,5 @@ COMMENT ON COLUMN kernel.member_invitations.role IS 'class=operational';
 COMMENT ON COLUMN kernel.member_invitations.name_sealed IS 'class=personal; enc=sealed; purpose=telling the open invitations of an Organization apart, and the name the new member starts with; retention=row-lifetime; note=what the inviter typed';
 COMMENT ON COLUMN kernel.member_invitations.verifier_sealed IS 'class=secret; enc=sealed; purpose=checking the secret of an invitation link; retention=row-lifetime; note=the SHA-256 of the secret, sealed under the Organization key with the row id as the row';
 COMMENT ON COLUMN kernel.member_invitations.invited_by IS 'class=operational; note=the member who made the invitation, a random id';
-COMMENT ON COLUMN kernel.member_invitations.attempts IS 'class=operational; note=the wrong tries of the link from every address together';
 COMMENT ON COLUMN kernel.member_invitations.created_at IS 'class=operational';
 COMMENT ON COLUMN kernel.member_invitations.expires_at IS 'class=operational';

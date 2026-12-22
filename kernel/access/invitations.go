@@ -318,14 +318,12 @@ type OpenInvitation struct {
 	Providers    []SignInProvider
 }
 
-// ReadInvitation checks an invitation's text as StartAcceptance does, and says what it is. A try that finds one is given back to its
-// address, which is about to accept it.
+// ReadInvitation checks an invitation's text as StartAcceptance does, and says what it is.
 func (s *Service) ReadInvitation(ctx context.Context, address, text string) (OpenInvitation, error) {
 	inv, err := s.triedInvitation(ctx, address, text, "invitation_read")
 	if err != nil {
 		return OpenInvitation{}, err
 	}
-	s.inviteTries.give(address, s.clock.Now())
 	if s.orgByID == nil {
 		return OpenInvitation{}, ErrConfig
 	}
@@ -338,7 +336,9 @@ func (s *Service) ReadInvitation(ctx context.Context, address, text string) (Ope
 	return out, err
 }
 
-// triedInvitation spends a try of the address and checks the invitation; a refusal is counted in the installation's trail.
+// triedInvitation spends a try of the address and checks the invitation; a refusal is counted in the installation's trail. Only a wrong
+// try stays spent, and only against the address: it says nothing against the link, whose secret of 256 bits nobody guesses, so nobody who
+// knows a link's id can spoil it for the person it was made for.
 func (s *Service) triedInvitation(ctx context.Context, address, text, step string) (checkedInvitation, error) {
 	if !s.inviteTries.take(address, s.clock.Now()) {
 		s.refuse(ctx, step)
@@ -347,6 +347,9 @@ func (s *Service) triedInvitation(ctx context.Context, address, text, step strin
 	inv, err := s.checkInvitation(ctx, text)
 	if isRefusal(err) {
 		s.refuse(ctx, step)
+	}
+	if err == nil {
+		s.inviteTries.give(address, s.clock.Now())
 	}
 	return inv, err
 }
@@ -427,13 +430,8 @@ func (s *Service) RenameMember(ctx context.Context, m Member, typed string) erro
 	if err != nil {
 		return err
 	}
-	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (context.Context, []entry.Entry, error) {
-		// The member's row is held, so a removal beside this waits, and a name is never given to someone who has left.
-		if _, serr := memberdb.New(tx).LockMember(ctx, memberdb.LockMemberParams{OrgID: m.Org, ID: m.Member}); tenancy.IsNoRows(serr) {
-			return ctx, nil, ErrNotFound
-		} else if serr != nil {
-			return ctx, nil, serr
-		}
+	return s.byMember(ctx, m, func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (context.Context, []entry.Entry, error) {
+		// The member is held, so a removal beside this waits, and a name is never given to someone who has left.
 		if serr := s.setName(ctx, tx, scope, m.Member, name); serr != nil {
 			return ctx, nil, serr
 		}

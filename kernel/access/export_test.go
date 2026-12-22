@@ -277,6 +277,12 @@ func WrongSecretFor(code string) string {
 	return personCodeText(id, make([]byte, codeBytes))
 }
 
+// SessionIDForTest is the id of the session a cookie carries.
+func SessionIDForTest(cookie string) uuid.UUID {
+	id, _, _ := parseToken(cookie)
+	return id
+}
+
 // WrongInvitationSecret is the text of the same invitation with another secret: a wrong try of it.
 func WrongInvitationSecret(text string) string {
 	org, id, _, ok := parseInvitation(text)

@@ -89,7 +89,7 @@ func (s *Service) forgetFormerMember(ctx context.Context, call *api.PartCall, _ 
 	})
 }
 
-func (*Service) listMadeByMember(ctx context.Context, call *api.PartCall, _ api.None) (MadePage, error) {
+func (s *Service) listMadeByMember(ctx context.Context, call *api.PartCall, _ api.None) (MadePage, error) {
 	member, err := uuid.Parse(call.Path("member"))
 	if err != nil {
 		return MadePage{}, answer(ErrNotFound)
@@ -102,7 +102,7 @@ func (*Service) listMadeByMember(ctx context.Context, call *api.PartCall, _ api.
 	if err != nil {
 		return MadePage{}, err
 	}
-	rows, unrecorded, err := MadeBy(ctx, call.Tx, call.Scope, member, after, page.Fetch())
+	rows, unrecorded, err := s.MadeBy(ctx, call.Tx, call.Scope, member, after, page.Fetch())
 	if err != nil {
 		return MadePage{}, err
 	}

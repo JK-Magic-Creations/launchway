@@ -7,6 +7,10 @@ VALUES (@org_id, @id, @kind, @name, @role, @now::timestamptz);
 -- A service account of the Organization by its id: what makes a token for it, and whether the account is still active.
 SELECT id, kind, name, role, state, created_at, disabled_at, created_by FROM kernel.service_accounts WHERE org_id = @org_id AND id = @id;
 
+-- name: HoldServiceAccount :one
+-- The service account that makes a change, held against a disabling until the end of the transaction (FOR SHARE).
+SELECT role, state FROM kernel.service_accounts WHERE org_id = @org_id AND id = @id FOR SHARE;
+
 -- name: LockServiceAccount :one
 -- A service account of the Organization, locked against a change until the end of the transaction (FOR NO KEY UPDATE): a token made for it
 -- is written while the lock is held, so a disabling that comes beside it waits for the token and ends it, and two tokens made for it
@@ -130,6 +134,12 @@ SELECT count(*)::int8 FROM (
     WHERE org_id = @org_id AND holder_kind = @holder_kind AND holder_id = @holder_id AND role = @role AND revoked_at IS NULL AND expires_at > @now::timestamptz
     LIMIT @row_limit::int8
 ) live;
+
+-- name: ListServiceAuthsMadeBy :many
+-- The live tokens of service accounts of the Organization a member made, after a token id, in id order: at most row_limit.
+SELECT id, name, created_at FROM kernel.tokens
+WHERE org_id = @org_id AND holder_kind = 'service' AND created_by = @created_by::uuid AND revoked_at IS NULL AND expires_at > @now::timestamptz AND id > @after
+ORDER BY id LIMIT @row_limit;
 
 -- name: ListServiceAccountsMadeBy :many
 -- The active service accounts of the Organization a member made, after an account id, in id order: at most row_limit.

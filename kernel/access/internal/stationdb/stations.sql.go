@@ -118,8 +118,8 @@ func (q *Queries) HoldStation(ctx context.Context, arg HoldStationParams) (HoldS
 }
 
 const insertJoinCode = `-- name: InsertJoinCode :exec
-INSERT INTO kernel.station_join_codes (org_id, id, pool_id, verifier_sealed, labels, uses_left, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO kernel.station_join_codes (org_id, id, pool_id, verifier_sealed, labels, uses_left, expires_at, created_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type InsertJoinCodeParams struct {
@@ -130,6 +130,7 @@ type InsertJoinCodeParams struct {
 	Labels         []string
 	UsesLeft       int32
 	ExpiresAt      time.Time
+	CreatedBy      *uuid.UUID
 }
 
 // A new join code for a pool.
@@ -142,6 +143,7 @@ func (q *Queries) InsertJoinCode(ctx context.Context, arg InsertJoinCodeParams) 
 		arg.Labels,
 		arg.UsesLeft,
 		arg.ExpiresAt,
+		arg.CreatedBy,
 	)
 	return err
 }
@@ -526,4 +528,37 @@ func (q *Queries) VoidJoinCode(ctx context.Context, arg VoidJoinCodeParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const voidJoinCodesMadeBy = `-- name: VoidJoinCodesMadeBy :many
+UPDATE kernel.station_join_codes SET voided_at = $1::timestamptz
+WHERE org_id = $2 AND created_by = $3::uuid AND voided_at IS NULL AND uses_left > 0 AND expires_at > $1::timestamptz
+RETURNING id
+`
+
+type VoidJoinCodesMadeByParams struct {
+	Now       time.Time
+	OrgID     uuid.UUID
+	CreatedBy uuid.UUID
+}
+
+// Voids every join code of the Organization a member issued that a Station could still join with, and names them.
+func (q *Queries) VoidJoinCodesMadeBy(ctx context.Context, arg VoidJoinCodesMadeByParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, voidJoinCodesMadeBy, arg.Now, arg.OrgID, arg.CreatedBy)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
