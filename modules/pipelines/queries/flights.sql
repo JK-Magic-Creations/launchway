@@ -101,12 +101,12 @@ FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id A
 WHERE a.org_id = @org_id AND a.id = @source_id
 RETURNING *;
 
--- name: TakeOverArtifacts :execrows
--- The artifacts of an attempt, shown by the attempt that takes it over: the stored files are the same.
+-- name: TakeOverArtifact :execrows
+-- An artifact of an attempt, by its name, shown by the attempt that takes it over: the stored file is the same.
 INSERT INTO pipelines.artifacts (org_id, id, flight_id, attempt_id, step, attempt, name, object_id, files, bytes, manifest, created_at)
-SELECT n.org_id, gen_random_uuid(), n.flight_id, n.id, n.step, n.attempt, x.name, x.object_id, x.files, x.bytes, x.manifest, x.created_at
+SELECT n.org_id, @id, n.flight_id, n.id, n.step, n.attempt, x.name, x.object_id, x.files, x.bytes, x.manifest, x.created_at
 FROM pipelines.artifacts x JOIN pipelines.step_attempts n ON n.org_id = x.org_id AND n.id = @attempt_id
-WHERE x.org_id = @org_id AND x.attempt_id = @source_id;
+WHERE x.org_id = @org_id AND x.attempt_id = @source_id AND x.name = @name;
 
 -- name: PinStepImage :execrows
 -- The digest an attempt that has not begun must run in.

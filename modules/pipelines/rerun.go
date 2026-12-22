@@ -467,8 +467,20 @@ func takeOver(ctx context.Context, u *work.Unit, id, flightID, source uuid.UUID)
 	if _, err := db.TakeOverStep(ctx, pipelinesdb.TakeOverStepParams{OrgID: u.Organization(), ID: id, FlightID: flightID, SourceID: source}); err != nil {
 		return notFound(err)
 	}
-	_, err := db.TakeOverArtifacts(ctx, pipelinesdb.TakeOverArtifactsParams{OrgID: u.Organization(), AttemptID: id, SourceID: source})
-	return err
+	kept, err := db.ArtifactsOfAttempt(ctx, pipelinesdb.ArtifactsOfAttemptParams{OrgID: u.Organization(), AttemptID: source})
+	if err != nil {
+		return err
+	}
+	for _, x := range kept {
+		shown, ierr := uuid.NewV7()
+		if ierr != nil {
+			return ierr
+		}
+		if _, err = db.TakeOverArtifact(ctx, pipelinesdb.TakeOverArtifactParams{OrgID: u.Organization(), ID: shown, AttemptID: id, SourceID: source, Name: x.Name}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RerunsOf names the Flights that repeat a Flight, newest first, at most rerunsShown of them.

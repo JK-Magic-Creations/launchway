@@ -2070,22 +2070,30 @@ func (q *Queries) TakeFlightNumber(ctx context.Context, arg TakeFlightNumberPara
 	return number, err
 }
 
-const takeOverArtifacts = `-- name: TakeOverArtifacts :execrows
+const takeOverArtifact = `-- name: TakeOverArtifact :execrows
 INSERT INTO pipelines.artifacts (org_id, id, flight_id, attempt_id, step, attempt, name, object_id, files, bytes, manifest, created_at)
-SELECT n.org_id, gen_random_uuid(), n.flight_id, n.id, n.step, n.attempt, x.name, x.object_id, x.files, x.bytes, x.manifest, x.created_at
-FROM pipelines.artifacts x JOIN pipelines.step_attempts n ON n.org_id = x.org_id AND n.id = $1
-WHERE x.org_id = $2 AND x.attempt_id = $3
+SELECT n.org_id, $1, n.flight_id, n.id, n.step, n.attempt, x.name, x.object_id, x.files, x.bytes, x.manifest, x.created_at
+FROM pipelines.artifacts x JOIN pipelines.step_attempts n ON n.org_id = x.org_id AND n.id = $2
+WHERE x.org_id = $3 AND x.attempt_id = $4 AND x.name = $5
 `
 
-type TakeOverArtifactsParams struct {
+type TakeOverArtifactParams struct {
+	ID        uuid.UUID
 	AttemptID uuid.UUID
 	OrgID     uuid.UUID
 	SourceID  uuid.UUID
+	Name      string
 }
 
-// The artifacts of an attempt, shown by the attempt that takes it over: the stored files are the same.
-func (q *Queries) TakeOverArtifacts(ctx context.Context, arg TakeOverArtifactsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, takeOverArtifacts, arg.AttemptID, arg.OrgID, arg.SourceID)
+// An artifact of an attempt, by its name, shown by the attempt that takes it over: the stored file is the same.
+func (q *Queries) TakeOverArtifact(ctx context.Context, arg TakeOverArtifactParams) (int64, error) {
+	result, err := q.db.Exec(ctx, takeOverArtifact,
+		arg.ID,
+		arg.AttemptID,
+		arg.OrgID,
+		arg.SourceID,
+		arg.Name,
+	)
 	if err != nil {
 		return 0, err
 	}
