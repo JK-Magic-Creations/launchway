@@ -147,6 +147,8 @@ Every limit and interval of growing objects is a setting. The part's settings ar
 | The placement moved while appending | No segment becomes durable at the store left; its bytes are deleted. | `ErrForbiddenStore` | `TestAStoreThePlacementNoLongerAllowsGetsNoDurablePart` |
 | A segment's bytes were moved or changed at the store | The read fails. | `ErrIntegrity` | `TestAPartOpensOnlyAtItsOwnPlace` |
 | A committed object can never be made | It is quarantined, kept and named by each sweep; the sweep goes on with the others. | `ErrQuarantined` | `TestAnObjectThatCannotBeMadeIsQuarantinedAndTheSweepGoesOnWithTheOthers` |
+| A read of a part fails at the store | The object stays committed and is made later. | the store's error | `TestAFailedReadAtTheStoreDoesNotQuarantineAGrowingObject` |
+| A quarantined object's parts read right again | `blob.release` returns it to committed and it is made. | none | `TestAQuarantinedGrowingObjectIsPutBackWhenItReadsRightAgain` |
 | Two parts of one object sent to a server at once | The second is refused; the writer sends again. | `ErrBusy` | `TestAServerTakesOnePartOfAnObjectAtATime` |
 | A platform hold | Appends are refused; reads go on. | `ErrSuspended` | `TestAPlatformHoldStopsAppends` |
 

@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"hash"
 	"io"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
@@ -197,7 +199,7 @@ func (s *Service) openHostedWhole(ctx context.Context, spec StoreSpec, o Object,
 	}
 	var hdr [HeaderSize]byte
 	if _, err = io.ReadFull(checked, hdr[:]); err != nil {
-		return nil, errCloseWith(checked, fmt.Errorf("%w: reading the header: %w", ErrIntegrity, err))
+		return nil, errCloseWith(checked, readFailed(err, "reading the header"))
 	}
 	if err = sl.checkHeader(hdr[:]); err != nil {
 		return nil, errCloseWith(checked, err)
@@ -212,9 +214,12 @@ func (s *Service) openAtStore(ctx context.Context, spec StoreSpec, key string, o
 	r, err := spec.Store.Open(rctx, key, offset, length)
 	if err != nil {
 		cancel()
+		if errors.Is(err, store.ErrNotFound) {
+			err = &missingAt{key: key, error: fmt.Errorf("%w: %w", errContentMissing, err)}
+		}
 		return nil, fmt.Errorf("opening the object at the store: %w", err)
 	}
-	return &cancelCloser{ReadCloser: r, cancel: cancel}, nil
+	return &cancelCloser{ReadCloser: storeReader{r}, cancel: cancel}, nil
 }
 
 // cancelCloser ends the deadline of a read when the read is closed.
