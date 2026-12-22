@@ -96,6 +96,9 @@ func newServer(t *testing.T) *server {
 	deps := moduletest.Deps()
 	deps.Projects = svc.Units()
 	deps.Authorizer, deps.Organizations = roles{}, api.CellOrganizations(cell)
+	if deps.Graph, err = moduletest.GraphFor(set); err != nil {
+		t.Fatal(err)
+	}
 	started, err := set.Start(t.Context(), deps)
 	if err != nil {
 		t.Fatal(err)

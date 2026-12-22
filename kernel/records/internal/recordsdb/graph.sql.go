@@ -143,6 +143,53 @@ func (q *Queries) DeleteNodesBegunHere(ctx context.Context, arg DeleteNodesBegun
 	return result.RowsAffected(), nil
 }
 
+const edgeAtTheCap = `-- name: EdgeAtTheCap :many
+SELECT h.kind_name FROM (SELECT unnest($1::uuid[]) AS from_id, unnest($2::text[]) AS kind, unnest($3::uuid[]) AS to_id) AS w
+CROSS JOIN LATERAL (
+    SELECT x.kind_name, x.ended_at, x.spans FROM kernel.graph_edges AS x
+    WHERE x.org_id = $4 AND x.from_id = w.from_id AND x.kind_name = w.kind AND x.to_id = w.to_id
+    ORDER BY x.ended_at DESC
+    LIMIT 1
+) AS h
+WHERE h.ended_at < 'infinity'::timestamptz AND h.spans >= $5::int
+LIMIT 1
+`
+
+type EdgeAtTheCapParams struct {
+	FromIds []uuid.UUID
+	Kinds   []string
+	ToIds   []uuid.UUID
+	OrgID   uuid.UUID
+	Most    int32
+}
+
+// The kind of an edge among those given that holds no span and whose last span is the most it may have: a next span is refused.
+func (q *Queries) EdgeAtTheCap(ctx context.Context, arg EdgeAtTheCapParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, edgeAtTheCap,
+		arg.FromIds,
+		arg.Kinds,
+		arg.ToIds,
+		arg.OrgID,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var kind_name string
+		if err := rows.Scan(&kind_name); err != nil {
+			return nil, err
+		}
+		items = append(items, kind_name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const endChangedEdges = `-- name: EndChangedEdges :execrows
 UPDATE kernel.graph_edges AS e SET ended_at = now(), ended_request = $1::text
 WHERE e.org_id = $2 AND e.ended_at = 'infinity'::timestamptz AND e.id = ANY (ARRAY(
@@ -416,18 +463,19 @@ func (q *Queries) GraphEdgesEnded(ctx context.Context, arg GraphEdgesEndedParams
 
 const graphFrontierIn = `-- name: GraphFrontierIn :many
 SELECT e.id, e.kind_name, e.from_id, e.to_id, e.props::text AS props, e.how, e.writer, e.operation, e.request, e.begun_at, LEAST(e.ended_at, '9999-12-31T00:00:00Z'::timestamptz)::timestamptz AS ends_at, e.ended_request,
-    n.kind_name AS end_kind, n.key AS end_key
+    n.kind_name AS end_kind, n.key AS end_key, n.gone AS end_gone
 FROM (SELECT unnest($1::uuid[]) AS node_id) AS f
 CROSS JOIN (SELECT unnest($2::text[]) AS kind) AS k
 JOIN LATERAL (
-    SELECT x.org_id, x.id, x.kind_name, x.from_id, x.to_id, x.props, x.how, x.writer, x.operation, x.request, x.begun_at, x.ended_at, x.ended_request FROM kernel.graph_edges AS x
+    SELECT x.org_id, x.id, x.kind_name, x.from_id, x.to_id, x.props, x.how, x.writer, x.operation, x.request, x.begun_at, x.ended_at, x.ended_request, x.spans FROM kernel.graph_edges AS x
     WHERE x.org_id = $3 AND x.to_id = f.node_id AND x.kind_name = k.kind AND x.ended_at > $4::timestamptz
-    LIMIT $5::int
+        AND (coalesce(cardinality($5::text[]), 0) = 0 OR EXISTS (SELECT 1 FROM kernel.graph_nodes AS a WHERE a.org_id = $3 AND a.node_id = x.from_id AND a.kind_name = ANY ($5::text[])))
+    LIMIT $6::int
 ) AS e ON true
 JOIN LATERAL (
-    SELECT m.kind_name, m.key FROM kernel.graph_nodes AS m WHERE m.org_id = $3 AND m.node_id = e.from_id LIMIT 1
+    SELECT m.kind_name, m.key, m.ended_at < 'infinity'::timestamptz AS gone FROM kernel.graph_nodes AS m WHERE m.org_id = $3 AND m.node_id = e.from_id ORDER BY m.ended_at DESC LIMIT 1
 ) AS n ON true
-LIMIT $5::int
+LIMIT $6::int
 `
 
 type GraphFrontierInParams struct {
@@ -435,6 +483,7 @@ type GraphFrontierInParams struct {
 	Kinds   []string
 	OrgID   uuid.UUID
 	At      time.Time
+	Allowed []string
 	Most    int32
 }
 
@@ -453,6 +502,7 @@ type GraphFrontierInRow struct {
 	EndedRequest *string
 	EndKind      string
 	EndKey       string
+	EndGone      bool
 }
 
 // One step of a walk against the direction of the edges (graph_edges_org_id_to_id_kind_name_ended_at_from_id_idx).
@@ -462,6 +512,7 @@ func (q *Queries) GraphFrontierIn(ctx context.Context, arg GraphFrontierInParams
 		arg.Kinds,
 		arg.OrgID,
 		arg.At,
+		arg.Allowed,
 		arg.Most,
 	)
 	if err != nil {
@@ -486,6 +537,7 @@ func (q *Queries) GraphFrontierIn(ctx context.Context, arg GraphFrontierInParams
 			&i.EndedRequest,
 			&i.EndKind,
 			&i.EndKey,
+			&i.EndGone,
 		); err != nil {
 			return nil, err
 		}
@@ -499,18 +551,19 @@ func (q *Queries) GraphFrontierIn(ctx context.Context, arg GraphFrontierInParams
 
 const graphFrontierOut = `-- name: GraphFrontierOut :many
 SELECT e.id, e.kind_name, e.from_id, e.to_id, e.props::text AS props, e.how, e.writer, e.operation, e.request, e.begun_at, LEAST(e.ended_at, '9999-12-31T00:00:00Z'::timestamptz)::timestamptz AS ends_at, e.ended_request,
-    n.kind_name AS end_kind, n.key AS end_key
+    n.kind_name AS end_kind, n.key AS end_key, n.gone AS end_gone
 FROM (SELECT unnest($1::uuid[]) AS node_id) AS f
 CROSS JOIN (SELECT unnest($2::text[]) AS kind) AS k
 JOIN LATERAL (
-    SELECT x.org_id, x.id, x.kind_name, x.from_id, x.to_id, x.props, x.how, x.writer, x.operation, x.request, x.begun_at, x.ended_at, x.ended_request FROM kernel.graph_edges AS x
+    SELECT x.org_id, x.id, x.kind_name, x.from_id, x.to_id, x.props, x.how, x.writer, x.operation, x.request, x.begun_at, x.ended_at, x.ended_request, x.spans FROM kernel.graph_edges AS x
     WHERE x.org_id = $3 AND x.from_id = f.node_id AND x.kind_name = k.kind AND x.ended_at > $4::timestamptz
-    LIMIT $5::int
+        AND (coalesce(cardinality($5::text[]), 0) = 0 OR EXISTS (SELECT 1 FROM kernel.graph_nodes AS a WHERE a.org_id = $3 AND a.node_id = x.to_id AND a.kind_name = ANY ($5::text[])))
+    LIMIT $6::int
 ) AS e ON true
 JOIN LATERAL (
-    SELECT m.kind_name, m.key FROM kernel.graph_nodes AS m WHERE m.org_id = $3 AND m.node_id = e.to_id LIMIT 1
+    SELECT m.kind_name, m.key, m.ended_at < 'infinity'::timestamptz AS gone FROM kernel.graph_nodes AS m WHERE m.org_id = $3 AND m.node_id = e.to_id ORDER BY m.ended_at DESC LIMIT 1
 ) AS n ON true
-LIMIT $5::int
+LIMIT $6::int
 `
 
 type GraphFrontierOutParams struct {
@@ -518,6 +571,7 @@ type GraphFrontierOutParams struct {
 	Kinds   []string
 	OrgID   uuid.UUID
 	At      time.Time
+	Allowed []string
 	Most    int32
 }
 
@@ -536,16 +590,19 @@ type GraphFrontierOutRow struct {
 	EndedRequest *string
 	EndKind      string
 	EndKey       string
+	EndGone      bool
 }
 
 // One step of a walk: the edges of the kinds given out of the nodes given that end after a time (hold now, with the time far
-// ahead), at most @most of them (the program drops those begun after the time and counts them against the walk's budget), each pair of node and kind a walk of graph_edges_org_id_from_id_kind_name_ended_at_to_id_key.
+// ahead), at most @most of them (when @allowed is not empty, only the edges whose far node is of one of those kinds: the others are
+// left out before the limit, so a node the reader may not see takes none of its budget) (the program drops those begun after the time and counts them against the walk's budget), each pair of node and kind a walk of graph_edges_org_id_from_id_kind_name_ended_at_to_id_key.
 func (q *Queries) GraphFrontierOut(ctx context.Context, arg GraphFrontierOutParams) ([]GraphFrontierOutRow, error) {
 	rows, err := q.db.Query(ctx, graphFrontierOut,
 		arg.NodeIds,
 		arg.Kinds,
 		arg.OrgID,
 		arg.At,
+		arg.Allowed,
 		arg.Most,
 	)
 	if err != nil {
@@ -570,6 +627,7 @@ func (q *Queries) GraphFrontierOut(ctx context.Context, arg GraphFrontierOutPara
 			&i.EndedRequest,
 			&i.EndKind,
 			&i.EndKey,
+			&i.EndGone,
 		); err != nil {
 			return nil, err
 		}
@@ -583,15 +641,16 @@ func (q *Queries) GraphFrontierOut(ctx context.Context, arg GraphFrontierOutPara
 
 const graphInEndedAfter = `-- name: GraphInEndedAfter :many
 SELECT e.id, e.kind_name, e.from_id, e.to_id, e.props::text AS props, e.how, e.writer, e.operation, e.request, e.begun_at, LEAST(e.ended_at, '9999-12-31T00:00:00Z'::timestamptz)::timestamptz AS ends_at, e.ended_request,
-    n.kind_name AS end_kind, n.key AS end_key
+    n.kind_name AS end_kind, n.key AS end_key, n.gone AS end_gone
 FROM kernel.graph_edges AS e
 JOIN LATERAL (
-    SELECT m.kind_name, m.key FROM kernel.graph_nodes AS m WHERE m.org_id = $1 AND m.node_id = e.from_id LIMIT 1
+    SELECT m.kind_name, m.key, m.ended_at < 'infinity'::timestamptz AS gone FROM kernel.graph_nodes AS m WHERE m.org_id = $1 AND m.node_id = e.from_id ORDER BY m.ended_at DESC LIMIT 1
 ) AS n ON true
 WHERE e.org_id = $1 AND e.to_id = $2 AND e.kind_name = $3 AND e.ended_at > $4::timestamptz AND e.ended_at < 'infinity'::timestamptz
     AND (e.ended_at, e.from_id) > ($5::timestamptz, $6::uuid)
+    AND (coalesce(cardinality($7::text[]), 0) = 0 OR n.kind_name = ANY ($7::text[]))
 ORDER BY e.ended_at, e.from_id
-LIMIT $7::int
+LIMIT $8::int
 `
 
 type GraphInEndedAfterParams struct {
@@ -601,6 +660,7 @@ type GraphInEndedAfterParams struct {
 	At       time.Time
 	AfterAt  time.Time
 	AfterID  uuid.UUID
+	Allowed  []string
 	PageSize int32
 }
 
@@ -619,6 +679,7 @@ type GraphInEndedAfterRow struct {
 	EndedRequest *string
 	EndKind      string
 	EndKey       string
+	EndGone      bool
 }
 
 // The edges of a kind into a node that ended after a time.
@@ -630,6 +691,7 @@ func (q *Queries) GraphInEndedAfter(ctx context.Context, arg GraphInEndedAfterPa
 		arg.At,
 		arg.AfterAt,
 		arg.AfterID,
+		arg.Allowed,
 		arg.PageSize,
 	)
 	if err != nil {
@@ -654,6 +716,7 @@ func (q *Queries) GraphInEndedAfter(ctx context.Context, arg GraphInEndedAfterPa
 			&i.EndedRequest,
 			&i.EndKind,
 			&i.EndKey,
+			&i.EndGone,
 		); err != nil {
 			return nil, err
 		}
@@ -667,15 +730,16 @@ func (q *Queries) GraphInEndedAfter(ctx context.Context, arg GraphInEndedAfterPa
 
 const graphInHolding = `-- name: GraphInHolding :many
 SELECT e.id, e.kind_name, e.from_id, e.to_id, e.props::text AS props, e.how, e.writer, e.operation, e.request, e.begun_at, LEAST(e.ended_at, '9999-12-31T00:00:00Z'::timestamptz)::timestamptz AS ends_at, e.ended_request,
-    n.kind_name AS end_kind, n.key AS end_key
+    n.kind_name AS end_kind, n.key AS end_key, n.gone AS end_gone
 FROM kernel.graph_edges AS e
 JOIN LATERAL (
-    SELECT m.kind_name, m.key FROM kernel.graph_nodes AS m WHERE m.org_id = $1 AND m.node_id = e.from_id LIMIT 1
+    SELECT m.kind_name, m.key, m.ended_at < 'infinity'::timestamptz AS gone FROM kernel.graph_nodes AS m WHERE m.org_id = $1 AND m.node_id = e.from_id ORDER BY m.ended_at DESC LIMIT 1
 ) AS n ON true
 WHERE e.org_id = $1 AND e.to_id = $2 AND e.kind_name = $3 AND e.ended_at = 'infinity'::timestamptz
     AND e.from_id > $4
+    AND (coalesce(cardinality($5::text[]), 0) = 0 OR n.kind_name = ANY ($5::text[]))
 ORDER BY e.from_id
-LIMIT $5::int
+LIMIT $6::int
 `
 
 type GraphInHoldingParams struct {
@@ -683,6 +747,7 @@ type GraphInHoldingParams struct {
 	NodeID   uuid.UUID
 	Kind     string
 	AfterID  uuid.UUID
+	Allowed  []string
 	PageSize int32
 }
 
@@ -701,6 +766,7 @@ type GraphInHoldingRow struct {
 	EndedRequest *string
 	EndKind      string
 	EndKey       string
+	EndGone      bool
 }
 
 // The edges of a kind into a node that hold now (graph_edges_org_id_to_id_kind_name_ended_at_from_id_idx).
@@ -710,6 +776,7 @@ func (q *Queries) GraphInHolding(ctx context.Context, arg GraphInHoldingParams) 
 		arg.NodeID,
 		arg.Kind,
 		arg.AfterID,
+		arg.Allowed,
 		arg.PageSize,
 	)
 	if err != nil {
@@ -734,6 +801,7 @@ func (q *Queries) GraphInHolding(ctx context.Context, arg GraphInHoldingParams) 
 			&i.EndedRequest,
 			&i.EndKind,
 			&i.EndKey,
+			&i.EndGone,
 		); err != nil {
 			return nil, err
 		}
@@ -1011,17 +1079,67 @@ func (q *Queries) GraphNodesEnded(ctx context.Context, arg GraphNodesEndedParams
 	return items, nil
 }
 
+const graphNodesHolding = `-- name: GraphNodesHolding :many
+SELECT h.node_id, h.kind_name, h.key, h.props::text AS props
+FROM unnest($1::uuid[]) AS w (node_id)
+CROSS JOIN LATERAL (
+    SELECT n.node_id, n.kind_name, n.key, n.props FROM kernel.graph_nodes AS n
+    WHERE n.org_id = $2 AND n.node_id = w.node_id AND n.ended_at = 'infinity'::timestamptz
+    LIMIT 1
+) AS h
+`
+
+type GraphNodesHoldingParams struct {
+	NodeIds []uuid.UUID
+	OrgID   uuid.UUID
+}
+
+type GraphNodesHoldingRow struct {
+	NodeID   uuid.UUID
+	KindName string
+	Key      string
+	Props    string
+}
+
+// The spans of the nodes given that hold now, one probe of graph_nodes_org_id_node_id_ended_at_key for each: the batch is bounded by
+// the caller.
+func (q *Queries) GraphNodesHolding(ctx context.Context, arg GraphNodesHoldingParams) ([]GraphNodesHoldingRow, error) {
+	rows, err := q.db.Query(ctx, graphNodesHolding, arg.NodeIds, arg.OrgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GraphNodesHoldingRow{}
+	for rows.Next() {
+		var i GraphNodesHoldingRow
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.KindName,
+			&i.Key,
+			&i.Props,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const graphOutEndedAfter = `-- name: GraphOutEndedAfter :many
 SELECT e.id, e.kind_name, e.from_id, e.to_id, e.props::text AS props, e.how, e.writer, e.operation, e.request, e.begun_at, LEAST(e.ended_at, '9999-12-31T00:00:00Z'::timestamptz)::timestamptz AS ends_at, e.ended_request,
-    n.kind_name AS end_kind, n.key AS end_key
+    n.kind_name AS end_kind, n.key AS end_key, n.gone AS end_gone
 FROM kernel.graph_edges AS e
 JOIN LATERAL (
-    SELECT m.kind_name, m.key FROM kernel.graph_nodes AS m WHERE m.org_id = $1 AND m.node_id = e.to_id LIMIT 1
+    SELECT m.kind_name, m.key, m.ended_at < 'infinity'::timestamptz AS gone FROM kernel.graph_nodes AS m WHERE m.org_id = $1 AND m.node_id = e.to_id ORDER BY m.ended_at DESC LIMIT 1
 ) AS n ON true
 WHERE e.org_id = $1 AND e.from_id = $2 AND e.kind_name = $3 AND e.ended_at > $4::timestamptz AND e.ended_at < 'infinity'::timestamptz
     AND (e.ended_at, e.to_id) > ($5::timestamptz, $6::uuid)
+    AND (coalesce(cardinality($7::text[]), 0) = 0 OR n.kind_name = ANY ($7::text[]))
 ORDER BY e.ended_at, e.to_id
-LIMIT $7::int
+LIMIT $8::int
 `
 
 type GraphOutEndedAfterParams struct {
@@ -1031,6 +1149,7 @@ type GraphOutEndedAfterParams struct {
 	At       time.Time
 	AfterAt  time.Time
 	AfterID  uuid.UUID
+	Allowed  []string
 	PageSize int32
 }
 
@@ -1049,6 +1168,7 @@ type GraphOutEndedAfterRow struct {
 	EndedRequest *string
 	EndKind      string
 	EndKey       string
+	EndGone      bool
 }
 
 // The edges of a kind out of a node that ended after a time, after a cursor, in the order of their end and the other end (the same
@@ -1061,6 +1181,7 @@ func (q *Queries) GraphOutEndedAfter(ctx context.Context, arg GraphOutEndedAfter
 		arg.At,
 		arg.AfterAt,
 		arg.AfterID,
+		arg.Allowed,
 		arg.PageSize,
 	)
 	if err != nil {
@@ -1085,6 +1206,7 @@ func (q *Queries) GraphOutEndedAfter(ctx context.Context, arg GraphOutEndedAfter
 			&i.EndedRequest,
 			&i.EndKind,
 			&i.EndKey,
+			&i.EndGone,
 		); err != nil {
 			return nil, err
 		}
@@ -1098,15 +1220,16 @@ func (q *Queries) GraphOutEndedAfter(ctx context.Context, arg GraphOutEndedAfter
 
 const graphOutHolding = `-- name: GraphOutHolding :many
 SELECT e.id, e.kind_name, e.from_id, e.to_id, e.props::text AS props, e.how, e.writer, e.operation, e.request, e.begun_at, LEAST(e.ended_at, '9999-12-31T00:00:00Z'::timestamptz)::timestamptz AS ends_at, e.ended_request,
-    n.kind_name AS end_kind, n.key AS end_key
+    n.kind_name AS end_kind, n.key AS end_key, n.gone AS end_gone
 FROM kernel.graph_edges AS e
 JOIN LATERAL (
-    SELECT m.kind_name, m.key FROM kernel.graph_nodes AS m WHERE m.org_id = $1 AND m.node_id = e.to_id LIMIT 1
+    SELECT m.kind_name, m.key, m.ended_at < 'infinity'::timestamptz AS gone FROM kernel.graph_nodes AS m WHERE m.org_id = $1 AND m.node_id = e.to_id ORDER BY m.ended_at DESC LIMIT 1
 ) AS n ON true
 WHERE e.org_id = $1 AND e.from_id = $2 AND e.kind_name = $3 AND e.ended_at = 'infinity'::timestamptz
     AND e.to_id > $4
+    AND (coalesce(cardinality($5::text[]), 0) = 0 OR n.kind_name = ANY ($5::text[]))
 ORDER BY e.to_id
-LIMIT $5::int
+LIMIT $6::int
 `
 
 type GraphOutHoldingParams struct {
@@ -1114,6 +1237,7 @@ type GraphOutHoldingParams struct {
 	NodeID   uuid.UUID
 	Kind     string
 	AfterID  uuid.UUID
+	Allowed  []string
 	PageSize int32
 }
 
@@ -1132,6 +1256,7 @@ type GraphOutHoldingRow struct {
 	EndedRequest *string
 	EndKind      string
 	EndKey       string
+	EndGone      bool
 }
 
 // The edges of a kind out of a node that hold now, after a cursor, in the order of the other end
@@ -1143,6 +1268,7 @@ func (q *Queries) GraphOutHolding(ctx context.Context, arg GraphOutHoldingParams
 		arg.NodeID,
 		arg.Kind,
 		arg.AfterID,
+		arg.Allowed,
 		arg.PageSize,
 	)
 	if err != nil {
@@ -1167,6 +1293,7 @@ func (q *Queries) GraphOutHolding(ctx context.Context, arg GraphOutHoldingParams
 			&i.EndedRequest,
 			&i.EndKind,
 			&i.EndKey,
+			&i.EndGone,
 		); err != nil {
 			return nil, err
 		}
@@ -1179,15 +1306,16 @@ func (q *Queries) GraphOutHolding(ctx context.Context, arg GraphOutHoldingParams
 }
 
 const insertEdges = `-- name: InsertEdges :execrows
-INSERT INTO kernel.graph_edges (org_id, id, kind_name, from_id, to_id, props, how, writer, operation, request, ended_at)
-SELECT $1, w.id, w.kind, w.from_id, w.to_id, w.props, w.how, $2, $3, $4, 'infinity'::timestamptz
+INSERT INTO kernel.graph_edges (org_id, id, kind_name, from_id, to_id, props, how, writer, operation, request, ended_at, spans)
+SELECT $1, w.id, w.kind, w.from_id, w.to_id, w.props, w.how, $2, $3, $4, 'infinity'::timestamptz, coalesce(p.spans, 0) + 1
 FROM (SELECT unnest($5::uuid[]) AS id, unnest($6::uuid[]) AS from_id, unnest($7::text[]) AS kind, unnest($8::uuid[]) AS to_id, unnest($9::jsonb[]) AS props, unnest($10::text[]) AS how) AS w
 LEFT JOIN LATERAL (
-    SELECT e.id FROM kernel.graph_edges AS e
-    WHERE e.org_id = $1 AND e.from_id = w.from_id AND e.kind_name = w.kind AND e.ended_at = 'infinity'::timestamptz AND e.to_id = w.to_id
+    SELECT x.id, x.ended_at, x.spans FROM kernel.graph_edges AS x
+    WHERE x.org_id = $1 AND x.from_id = w.from_id AND x.kind_name = w.kind AND x.to_id = w.to_id
+    ORDER BY x.ended_at DESC
     LIMIT 1
-) AS h ON true
-WHERE h.id IS NULL
+) AS p ON true
+WHERE p.id IS NULL OR p.ended_at < 'infinity'::timestamptz
 `
 
 type InsertEdgesParams struct {
@@ -1203,7 +1331,7 @@ type InsertEdgesParams struct {
 	Hows      []string
 }
 
-// Begins a span for each edge given that has none holding.
+// Begins a span for each edge given that has none holding, counting the spans of the edge: one more than its last.
 func (q *Queries) InsertEdges(ctx context.Context, arg InsertEdgesParams) (int64, error) {
 	result, err := q.db.Exec(ctx, insertEdges,
 		arg.OrgID,
@@ -1439,4 +1567,82 @@ func (q *Queries) MissingNodes(ctx context.Context, arg MissingNodesParams) ([]u
 		return nil, err
 	}
 	return items, nil
+}
+
+const recreatedNodes = `-- name: RecreatedNodes :many
+SELECT w.node_id::uuid AS node_id
+FROM unnest($1::uuid[]) AS w (node_id)
+WHERE NOT EXISTS (SELECT 1 FROM kernel.graph_nodes AS n WHERE n.org_id = $2 AND n.node_id = w.node_id AND n.ended_at = 'infinity'::timestamptz)
+    AND EXISTS (SELECT 1 FROM kernel.graph_nodes AS n WHERE n.org_id = $2 AND n.node_id = w.node_id AND n.ended_at < 'infinity'::timestamptz)
+`
+
+type RecreatedNodesParams struct {
+	NodeIds []uuid.UUID
+	OrgID   uuid.UUID
+}
+
+// Of the nodes given, those that hold no span now but had one: a write is about to begin the node again. Each is two probes of
+// graph_nodes_org_id_node_id_ended_at_key.
+func (q *Queries) RecreatedNodes(ctx context.Context, arg RecreatedNodesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, recreatedNodes, arg.NodeIds, arg.OrgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var node_id uuid.UUID
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reopenEdges = `-- name: ReopenEdges :execrows
+UPDATE kernel.graph_edges AS e SET ended_at = 'infinity'::timestamptz, ended_request = NULL
+WHERE e.org_id = $1 AND e.ended_at < 'infinity'::timestamptz AND e.id = ANY (ARRAY(
+    SELECT h.id
+    FROM (SELECT unnest($2::uuid[]) AS from_id, unnest($3::text[]) AS kind, unnest($4::uuid[]) AS to_id, unnest($5::jsonb[]) AS props, unnest($6::text[]) AS how) AS w
+    CROSS JOIN LATERAL (
+        SELECT x.id, x.ended_at, x.props, x.how FROM kernel.graph_edges AS x
+        WHERE x.org_id = $1 AND x.from_id = w.from_id AND x.kind_name = w.kind AND x.to_id = w.to_id
+        ORDER BY x.ended_at DESC
+        LIMIT 1
+    ) AS h
+    WHERE h.ended_at < 'infinity'::timestamptz AND h.ended_at >= now() - make_interval(secs => $7::float8) AND h.props = w.props AND h.how = w.how
+))
+`
+
+type ReopenEdgesParams struct {
+	OrgID      uuid.UUID
+	FromIds    []uuid.UUID
+	Kinds      []string
+	ToIds      []uuid.UUID
+	Props      [][]byte
+	Hows       []string
+	GapSeconds float64
+}
+
+// An edge whose last span ended within the gap and whose properties and how are those now given is reopened: the span holds again
+// and no row is added, so an edge that comes and goes does not grow the table by a row each time. The last span of an edge is one
+// probe of graph_edges_org_id_from_id_to_id_ended_at_idx (the kind of the edge is a filter: the scan starts at the newest span between the two nodes and stops at the first of the kind, so it reads past only the spans of other kinds between the same two nodes, never the many spans of the edge itself). An edge that holds is left as it is.
+func (q *Queries) ReopenEdges(ctx context.Context, arg ReopenEdgesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reopenEdges,
+		arg.OrgID,
+		arg.FromIds,
+		arg.Kinds,
+		arg.ToIds,
+		arg.Props,
+		arg.Hows,
+		arg.GapSeconds,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

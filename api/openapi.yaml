@@ -13381,6 +13381,142 @@ paths:
         - projects.project.restored
       x-launchway-safety: change
       x-launchway-scope: organization
+  /v1/organizations/{organization}/projects/{project}/resources:
+    get:
+      tags:
+        - projects
+      operationId: listProjectResources
+      summary: List what a Project holds
+      description: Returns a page of the resources placed in the Project, those of every module, in the order of their kind and id, or only those of one kind. Each says its kind, its id, the name its module gave it in the software graph (left out when the module has written none) and when it was placed there.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/ProjectID'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most resources a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 200
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - kind
+        - description: 'Only the resources of this kind: the module''s name, a dot and the kind''s name.'
+          name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 72
+            pattern: ^[a-z][a-z0-9]{1,30}\.[a-z][a-z0-9_]{0,39}$
+      responses:
+        "200":
+          description: A page of resources.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectResourcePage'
+              example:
+                items:
+                  - name: api-server
+                    id: 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
+                    kind: git.repository
+                    placed_at: "2026-12-13T09:00:00Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+        - unprocessable
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: kind
+        max-limit: 200
+        sorts:
+          - kind
+      x-launchway-permission: project.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/projects/{project}/resources/{resource}/move:
+    post:
+      tags:
+        - projects
+      operationId: moveProjectResource
+      summary: Move a resource to another Project
+      description: 'Moves a resource that lives in the Project to the Project named by to, whatever module it belongs to: from then on it takes what is granted there. Neither Project may be archived. Moving it to the Project it is in changes nothing.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/ProjectID'
+        - $ref: '#/components/parameters/ResourceID'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectResourceMove'
+            example:
+              to: 0193b9e1-1f00-7a2b-8c3d-4e5f60718292
+      responses:
+        "200":
+          description: The resource as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectResource'
+              example:
+                name: api-server
+                id: 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
+                kind: git.repository
+                placed_at: "2026-12-13T09:00:00Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - unprocessable
+        - not_found
+        - project_archived
+        - conflict
+        - organization_suspended
+        - idempotency_key_reuse
+      x-launchway-idempotency: optional
+      x-launchway-permission: project.manage
+      x-launchway-records:
+        - projects.resource.moved
+      x-launchway-safety: change
+      x-launchway-scope: organization
   /v1/organizations/{organization}/role-join-codes/{code}:
     delete:
       tags:
@@ -17597,6 +17733,15 @@ components:
     ProjectID:
       description: The id of the Project.
       name: project
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+    ResourceID:
+      description: The id of the resource, which its module gave it.
+      name: resource
       in: path
       required: true
       schema:
@@ -23842,6 +23987,59 @@ components:
         next_cursor:
           description: The cursor of the next page; left out on the last page.
           type: string
+    ProjectResource:
+      description: A resource of a module, as the Project that holds it lists it.
+      required:
+        - kind
+        - id
+        - placed_at
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name the module gave it in the software graph; left out when it has written none.
+          type: string
+          maxLength: 1024
+        id:
+          description: The id the module gave the resource.
+          type: string
+          format: uuid
+        kind:
+          description: 'The kind: the module''s name, a dot and the kind''s name.'
+          type: string
+          maxLength: 72
+        placed_at:
+          description: When it was placed in the Project it is in now.
+          type: string
+          format: date-time
+    ProjectResourceMove:
+      description: Where a resource goes.
+      required:
+        - to
+      type: object
+      additionalProperties: false
+      properties:
+        to:
+          description: The id of the Project it moves to.
+          type: string
+          format: uuid
+    ProjectResourcePage:
+      description: A page of resources of a Project.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The resources of the page, in the order of their kinds and ids.
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectResource'
+          maxItems: 200
+        next_cursor:
+          description: Where the next page starts; left out on the last page.
+          type: string
+          maxLength: 1024
     ProjectSettings:
       description: The Organization's settings of its Projects.
       required:

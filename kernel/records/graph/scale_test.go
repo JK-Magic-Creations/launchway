@@ -1,3 +1,5 @@
+//go:build scale
+
 package graph_test
 
 import (
@@ -178,12 +180,13 @@ func TestAtFiveMillionEdgesEveryReadWalksOnlyItsIndexes(t *testing.T) {
 	}
 	cases := []planCase{
 		{"a node now", "graphNodeHolding", []string{uid(org), uid(hub)}, []string{nodesKey}, 1},
+		{"the nodes of a batch now", "graphNodesHolding", []string{uids(hub, plain), uid(org)}, []string{nodesKey}, 2},
 		{"a node at a time", "graphNodeAt", []string{uid(org), uid(id(scaleKey(1))), ts(before)}, []string{nodesKey}, 1},
-		{"out of the hub now", "graphOutHolding", []string{uid(org), uid(hub), dependsOnKind, uid(uuid.Nil), fmt.Sprint(page)}, []string{edgesFrom, nodesKey}, 2 * page},
-		{"into a node now", "graphInHolding", []string{uid(org), uid(plain), dependsOnKind, uid(uuid.Nil), fmt.Sprint(page)}, []string{edgesTo, nodesKey}, 2 * page},
-		{"out of the hub at a time", "graphOutHolding", []string{uid(org), uid(hub), dependsOnKind, uid(uuid.Nil), fmt.Sprint(page)}, []string{edgesFrom, nodesKey}, 2 * page},
-		{"out of the hub, ended since a time", "graphOutEndedAfter", []string{uid(org), uid(hub), dependsOnKind, ts(before), ts(before), uid(uuid.Nil), fmt.Sprint(page)}, []string{edgesFrom, nodesKey}, 2 * page},
-		{"into a node, ended since a time", "graphInEndedAfter", []string{uid(org), uid(plain), dependsOnKind, ts(before), ts(before), uid(uuid.Nil), fmt.Sprint(page)}, []string{edgesTo, nodesKey}, 2 * page},
+		{"out of the hub now", "graphOutHolding", []string{uid(org), uid(hub), dependsOnKind, uid(uuid.Nil), "ARRAY[]::text[]", fmt.Sprint(page)}, []string{edgesFrom, nodesKey}, 2 * page},
+		{"into a node now", "graphInHolding", []string{uid(org), uid(plain), dependsOnKind, uid(uuid.Nil), "ARRAY[]::text[]", fmt.Sprint(page)}, []string{edgesTo, nodesKey}, 2 * page},
+		{"out of the hub at a time", "graphOutHolding", []string{uid(org), uid(hub), dependsOnKind, uid(uuid.Nil), "ARRAY[]::text[]", fmt.Sprint(page)}, []string{edgesFrom, nodesKey}, 2 * page},
+		{"out of the hub, ended since a time", "graphOutEndedAfter", []string{uid(org), uid(hub), dependsOnKind, ts(before), ts(before), uid(uuid.Nil), "ARRAY[]::text[]", fmt.Sprint(page)}, []string{edgesFrom, nodesKey}, 2 * page},
+		{"into a node, ended since a time", "graphInEndedAfter", []string{uid(org), uid(plain), dependsOnKind, ts(before), ts(before), uid(uuid.Nil), "ARRAY[]::text[]", fmt.Sprint(page)}, []string{edgesTo, nodesKey}, 2 * page},
 		{"a step of a walk out", "graphFrontierOut", []string{uids(frontier...), texts("notes.depends_on"), uid(org), ts(far), "2001"}, []string{edgesFrom, nodesKey}, 2 * 2001},
 		{"a step of a walk in", "graphFrontierIn", []string{uids(frontier...), texts("notes.depends_on"), uid(org), ts(far), "2001"}, []string{edgesTo, nodesKey}, 2 * 2001},
 		{"nodes begun", "graphNodesBegun", []string{uid(org), ts(far), ts(before), uid(uuid.Nil), fmt.Sprint(page)}, []string{nodesBegun}, page},
@@ -219,6 +222,7 @@ func writeCases(org uuid.UUID, id func(string) uuid.UUID) []planCase {
 		nodesBegun = "graph_nodes_org_id_begun_at_id_idx"
 		edgesFrom  = "graph_edges_org_id_from_id_kind_name_ended_at_to_id_key"
 		edgesTo    = "graph_edges_org_id_to_id_kind_name_ended_at_from_id_idx"
+		edgesNew   = "graph_edges_org_id_from_id_to_id_ended_at_idx"
 		edgesPkey  = "graph_edges_pkey"
 		edgesBegun = "graph_edges_org_id_begun_at_id_idx"
 		nodesEnded = "graph_nodes_org_id_ended_at_id_idx"
@@ -227,7 +231,7 @@ func writeCases(org uuid.UUID, id func(string) uuid.UUID) []planCase {
 	)
 	// A probe of an edge by both its ends, its kind and the end of its span is a probe of either index of the edges: each holds
 	// all five columns. A span named by its id and the end of its span is a probe of the primary key or of the index of the ends.
-	edgeProbe, nodeByID, edgeByID := []string{edgesFrom, edgesTo}, []string{nodesPkey, nodesEnded}, []string{edgesPkey, edgesEnded}
+	edgeProbe, nodeByID, edgeByID := []string{edgesFrom, edgesTo, edgesNew}, []string{nodesPkey, nodesEnded}, []string{edgesPkey, edgesEnded}
 	var nodes, fresh, from, to, edgeIDs []uuid.UUID
 	var keys, nodeKinds, nodeProps, edgeKinds, edgeProps, hows []string
 	for i := range scaleBatch {
@@ -248,6 +252,9 @@ func writeCases(org uuid.UUID, id func(string) uuid.UUID) []planCase {
 		{"a batch of edges changed here", "changeEdgesBegunHere", []string{uid(org), writer, request, uids(from...), texts(edgeKinds...), uids(to...), jsons(edgeProps), texts(hows...)}, append([]string{edgesBegun}, edgeProbe...), most},
 		{"a batch of edges ended", "endChangedEdges", []string{request, uid(org), uids(from...), texts(edgeKinds...), uids(to...), jsons(edgeProps), texts(hows...), writer}, append(edgeProbe, edgeByID...), most},
 		{"a batch of edges begun", "insertEdges", []string{uid(org), writer, op, request, uids(edgeIDs...), uids(from...), texts(edgeKinds...), uids(to...), jsons(edgeProps), texts(hows...)}, edgeProbe, most},
+		{"a batch of edges reopened", "reopenEdges", []string{uid(org), uids(from...), texts(edgeKinds...), uids(to...), jsons(edgeProps), texts(hows...), "60"}, append([]string{edgesNew}, edgeByID...), most},
+		{"the edges at their most spans", "edgeAtTheCap", []string{uids(from...), texts(edgeKinds...), uids(to...), uid(org), "1000"}, []string{edgesNew}, most},
+		{"the nodes begun again", "recreatedNodes", []string{uids(nodes...), uid(org)}, []string{nodesKey}, 2 * most},
 		{"the edges between ends", "liveEdgeIDs", []string{uids(from...), texts(edgeKinds...), uids(to...), uid(org)}, edgeProbe, most},
 		{"the edges out of removed nodes", "liveEdgesFrom", []string{uids(nodes...), texts(edgeKinds...), uid(org), fmt.Sprint(most)}, []string{edgesFrom}, most},
 		{"the edges into removed nodes", "liveEdgesTo", []string{uids(nodes...), texts(edgeKinds...), uid(org), fmt.Sprint(most)}, []string{edgesTo}, most},

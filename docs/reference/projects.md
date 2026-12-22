@@ -25,6 +25,8 @@ Every operation is an Organization operation under `/v1/organizations/{organizat
 | `updateProject` | `PATCH /projects/{project}` | `project.manage` | Any of `name`, `parent` (a Project) or `top: true`, and `archived`. Requires `If-Match`. A restore is made first, then the move, then an archive. |
 | `deleteProject` | `DELETE /projects/{project}` | `project.delete` | `recursive=true` deletes the empty Projects below as well. Requires `If-Match`. |
 | `resolveProjectPath` | `GET /project-path?path=` | `project.read` | The Project at a path, or the one an old path leads to. |
+| `listProjectResources` | `GET /projects/{project}/resources` | `project.read` | What the Project holds (a private resource only for a caller who holds `project.manage`; per-resource grants will refine this), of every module or of one `kind`, in the order of kind and id, with the name each module gave it in the software graph. A page of at most 200. |
+| `moveProjectResource` | `POST /projects/{project}/resources/{resource}/move` | `project.manage` | Body `to`, a Project. Moves a resource of any module out of the Project the route names. Neither Project may be archived; to the Project it is in changes nothing. `Idempotency-Key` optional. |
 | `getProjectSettings` | `GET /project-settings` | `project.read` | The Organization's depth, the installation's ceiling and whether public resources are allowed. |
 | `updateProjectSettings` | `PUT /project-settings` | `project_settings.manage` | Requires `If-Match`. |
 
@@ -102,3 +104,5 @@ Every entry's thing is the Project (or the resource, or the Organization for a s
 | `projects.resource.moved` | A resource was moved to another Project. |
 | `projects.resource.removed` | A module removed a resource. |
 | `projects.resource.visibility_changed` | A resource's visibility was changed. |
+| `projects.hooks.caught_up` | A module whose hooks were new was told of a page of the Projects that were there before them, or of the Projects made while it was being told (`module`, `projects`); one for each page. |
+| `projects.graph.backfilled` | A page of the Projects that were there before the software graph, or made while they were being written, was written into it (`projects`); one for each page. |

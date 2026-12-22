@@ -319,3 +319,26 @@ type KernelSchema = core.KernelSchema
 
 // KernelSchemaOf is data.KernelSchemaOf.
 func KernelSchemaOf(recorded []int32) (KernelSchema, error) { return core.KernelSchemaOf(recorded) }
+
+// HoldToIndexesBriefly is HoldToIndexes for a transaction whose later statements are not the reader's: the hold lasts until the
+// function it returns is called, which puts the planner's settings back and keeps the transaction alive past a statement that
+// failed (data.HoldToIndexesBriefly).
+func HoldToIndexesBriefly(ctx context.Context, tx Tx, timeout time.Duration) (time.Time, func(context.Context) error, error) {
+	return core.HoldToIndexesBriefly(ctx, tx, timeout)
+}
+
+// Cleanup is the context of a clean-up that must run when the caller's context has ended (the release of a savepoint a read took):
+// the caller's values, none of its cancellation, and a short deadline of its own. The caller stops it when the clean-up is done.
+func Cleanup(ctx context.Context) (context.Context, context.CancelFunc) { return core.Cleanup(ctx) }
+
+// Lend runs a call with the transaction lent to it for that call alone, each statement and the call bounded by the timeout: see
+// data.Lend.
+func Lend(ctx context.Context, tx Tx, timeout time.Duration, call func(context.Context, Tx) error) error {
+	return core.Lend(ctx, tx, timeout, call)
+}
+
+// ErrLentClosed means a transaction lent for one call was used after the call.
+const ErrLentClosed = core.ErrLentClosed
+
+// StatementTimedOut says whether a statement was ended by the statement timeout, as the driver reported it mid-transaction.
+func StatementTimedOut(err error) bool { return core.StatementTimedOut(err) }

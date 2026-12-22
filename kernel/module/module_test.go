@@ -20,6 +20,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -46,6 +47,11 @@ func with(name string, change func(m *module.Manifest)) plain {
 	p := named(name)
 	change(&p.man)
 	return p
+}
+
+// noteGraph is the node kind a module that declares the kind of resource "note" must also declare.
+func noteGraph() graph.Decl {
+	return graph.Decl{Nodes: []graph.NodeKind{{Name: "notes.note", Explain: "A note."}}}
 }
 
 type noErase struct{}
@@ -193,6 +199,7 @@ func TestStartRefusesWhatWasDeclaredAndNotBoundAndTheOtherWayRound(t *testing.T)
 		"a start that fails":          {man: named("notes").man, start: func(context.Context, *module.Kit) error { return errors.New("no") }},
 		"resources and no register of them": {man: with("notes", func(m *module.Manifest) {
 			m.Resources = []projects.KindDecl{{Name: "note", Explain: "A note."}}
+			m.Graph = noteGraph()
 		}).man},
 		"a start that runs out of time": {man: named("notes").man, start: func(ctx context.Context, _ *module.Kit) error {
 			<-ctx.Done()
@@ -256,6 +263,7 @@ func TestAModuleCannotServeAnotherModulesOperation(t *testing.T) {
 func TestTheSetGivesTheKernelWhatTheModulesDeclare(t *testing.T) {
 	set, err := module.Load(examplemodule.Module{}, with("notes", func(m *module.Manifest) {
 		m.Resources = []projects.KindDecl{{Name: "note", Explain: "A note."}}
+		m.Graph = noteGraph()
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -295,7 +303,10 @@ func TestAModuleWithResourcesIsGivenTheRegister(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got *projects.Units
-	m := plain{man: with("notes", func(m *module.Manifest) { m.Resources = []projects.KindDecl{{Name: "note", Explain: "A note."}} }).man,
+	m := plain{man: with("notes", func(m *module.Manifest) {
+		m.Resources = []projects.KindDecl{{Name: "note", Explain: "A note."}}
+		m.Graph = noteGraph()
+	}).man,
 		start: func(_ context.Context, k *module.Kit) error {
 			got = k.Projects()
 			return nil
@@ -306,6 +317,7 @@ func TestAModuleWithResourcesIsGivenTheRegister(t *testing.T) {
 	}
 	d := deps()
 	d.Projects = svc.Units()
+	d.Graph = graphOf(t, set)
 	if _, err = set.Start(t.Context(), d); err != nil {
 		t.Fatal(err)
 	}

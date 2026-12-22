@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-122 tables and 1162 columns.
+123 tables and 1171 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 12 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 1121 |
+| operational | 1130 |
 | public | 6 |
 
 ## Tables
@@ -110,6 +110,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.person_sessions` | secret | the sessions of the people, each bound to one Organization |
 | `kernel.person_ssh_keys` | operational | the SSH public keys of the people, by which a person reaches Git over SSH |
 | `kernel.project_aliases` | operational | the old paths of renamed or moved Projects, which still lead to them |
+| `kernel.project_hook_marks` | operational | how far the hooks of each module on Projects have been told of the Projects an Organization already had |
 | `kernel.project_settings` | operational | how deep the Organization lets its Projects nest, and whether its resources may be public |
 | `kernel.projects` | operational | the folders of an Organization: where each is, by id and by path, and whether it is archived |
 | `kernel.record_entries` | personal | the ledger of each Organization, one entry for each fact recorded in the transaction of the change |
@@ -668,6 +669,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.graph_edges` | `begun_at` | operational | clear | - | - | - |
 | `kernel.graph_edges` | `ended_at` | operational | clear | - | - | - |
 | `kernel.graph_edges` | `ended_request` | operational | clear | - | - | the id of the request or job, made by the server |
+| `kernel.graph_edges` | `spans` | operational | clear | - | - | how many spans this edge has had, this one included, and a span with none counts one |
 | `kernel.graph_nodes` | `org_id` | operational | clear | - | - | - |
 | `kernel.graph_nodes` | `id` | operational | clear | - | - | - |
 | `kernel.graph_nodes` | `node_id` | operational | clear | - | - | derived from the Organization, the kind and the key |
@@ -934,6 +936,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.project_aliases` | `path` | operational | clear | - | - | an old address, as the bytes of its text |
 | `kernel.project_aliases` | `project_id` | operational | clear | - | - | - |
 | `kernel.project_aliases` | `created_at` | operational | clear | - | - | - |
+| `kernel.project_hook_marks` | `org_id` | operational | clear | - | - | - |
+| `kernel.project_hook_marks` | `id` | operational | clear | - | - | derived from the Organization and the module |
+| `kernel.project_hook_marks` | `module` | operational | clear | - | - | the name of a module |
+| `kernel.project_hook_marks` | `after_id` | operational | clear | - | - | the id of the last Project the module was told of, in the order of ids |
+| `kernel.project_hook_marks` | `is_done` | operational | clear | - | - | - |
+| `kernel.project_hook_marks` | `began_at` | operational | clear | - | - | when the catch-up of the module began: the second look reads the Projects made since |
+| `kernel.project_hook_marks` | `settled_at` | operational | clear | - | - | when the second look at the Projects made since the catch-up began was done |
+| `kernel.project_hook_marks` | `updated_at` | operational | clear | - | - | - |
 | `kernel.project_settings` | `org_id` | operational | clear | - | - | - |
 | `kernel.project_settings` | `id` | operational | clear | - | - | - |
 | `kernel.project_settings` | `max_depth` | operational | clear | - | - | - |
