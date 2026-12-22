@@ -73,6 +73,8 @@ func TestTheListFormIsChecked(t *testing.T) {
 	}{
 		{"a step without a name", listFile("  - image: " + okImage + "\n    run: x\n"), CodeRequired, "steps[0].name", "needs a name"},
 		{"a name twice", listFile(lstep("a", "") + lstep("a", "")), CodeDuplicateKey, "steps.a", "used twice"},
+		{"the key name twice in one step", listFile(lstep("a", "    name: b\n")), CodeDuplicateKey, "steps[0].name", "written twice in one step"},
+		{"the key name twice in a step of a block", listFile(block(sub("a") + "        name: c\n" + sub("b"))), CodeDuplicateKey, "steps[0].parallel[0].name", "written twice in one step"},
 		{"a name twice across a block", listFile(lstep("a", "") + block(sub("a")+sub("b"))), CodeDuplicateKey, "steps.a", "used twice"},
 		{"a block of one", listFile(block(sub("a"))), CodeValue, "steps[0].parallel", "at least two"},
 		{"a block that is not a list", listFile("  - parallel: x\n"), CodeValue, "steps[0].parallel", "at least two"},

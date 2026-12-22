@@ -104,6 +104,10 @@ func (w *listWalk) step(item *yaml.Node, ip string, implicit []string) *stepRead
 	filtered.Content = nil
 	for i := 0; i+1 < len(item.Content); i += 2 {
 		if item.Content[i].Value == "name" && item.Content[i].Tag != "!!merge" {
+			if nameNode != nil {
+				p.fail(item.Content[i], join(ip, "name"), CodeDuplicateKey, fmt.Sprintf("the key \"name\" is written twice in one step (the first is on line %d)", nameNode.Line), "keep one name")
+				continue
+			}
 			nameNode = item.Content[i+1]
 			continue
 		}
