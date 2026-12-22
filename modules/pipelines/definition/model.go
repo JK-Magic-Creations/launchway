@@ -19,9 +19,9 @@ import (
 // grows. A reader that meets a higher version refuses the definition and leaves it alone (PIPE-14).
 //
 // Version 2 added retry, on_failure and if_disconnected: a reader of version 1 would run such a step once, fail the Flight, and let a step
-// that has to end with its connection run on. Version 3 added when: failed and always, services and resources: a reader of version 2 would run
-// such a step at the wrong time, or without the database or the memory it needs. A key that a released reader does not run is of a new
-// version, also when that reader has a field for it, which it would leave out.
+// that has to end with its connection run on. Version 3 added when: failed and always, services, resources and the test results of reports: a
+// reader of version 2 would run such a step at the wrong time, or without the database or the memory it needs, and read no tests. A key that a
+// released reader does not run is of a new version, also when that reader has a field for it, which it would leave out.
 const SchemaVersion = 3
 
 // heldSchema is the version of a definition that holds a setting written ahead of what runs it. Parse gives no
@@ -338,7 +338,7 @@ func schemaMember(data []byte) (int, error) {
 }
 
 // schemaRequired is the lowest version of the format that can read the definition. A setting that is not run yet
-// (station, workspace, cache, reports, a kind of step) raises it past what any reader knows, for the
+// (station, workspace, cache, reports other than the paths of tests, a kind of step) raises it past what any reader knows, for the
 // definitions that hold it and no others.
 func schemaRequired(d *Definition) int {
 	version := 1
@@ -357,9 +357,9 @@ func schemaRequired(d *Definition) int {
 // schemaRequired is the lowest version of the format that can read the step.
 func (s Step) schemaRequired() int {
 	switch {
-	case s.Station != nil || len(s.Cache) > 0 || s.Reports != nil || s.Kind != "":
+	case s.Station != nil || len(s.Cache) > 0 || s.Reports.held() || s.Kind != "":
 		return heldSchema
-	case s.After != "" || s.Resources != nil:
+	case s.After != "" || s.Resources != nil || s.Reports != nil:
 		return 3
 	case s.Retry != nil || s.OnFailure != "" || s.IfDisconnected != "":
 		return 2

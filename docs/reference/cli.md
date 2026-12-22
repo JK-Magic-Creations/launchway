@@ -221,14 +221,18 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `pipelines cancel-flight <flight>` | `pipelinesCancelFlight` | Cancel a Flight | `pipelines.run` |
 | `pipelines create-pipeline` | `pipelinesCreatePipeline` | Make a pipeline | `pipelines.create` |
 | `pipelines download-artifact <flight> <artifact>` | `pipelinesDownloadArtifact` | Download an artifact | `pipelines.read` |
+| `pipelines download-tests <flight> <report>` | `pipelinesDownloadTests` | Download the list of the tests of a step | `pipelines.read` |
 | `pipelines get-flight <flight>` | `pipelinesGetFlight` | Read a Flight | `pipelines.read` |
 | `pipelines get-flight-by-number <pipeline> <number>` | `pipelinesGetFlightByNumber` | Read a Flight of a pipeline by its number | `pipelines.read` |
 | `pipelines get-pipeline <pipeline>` | `pipelinesGetPipeline` | Read a pipeline | `pipelines.read` |
 | `pipelines list-flight-artifacts <flight>` | `pipelinesListFlightArtifacts` | List the artifacts of a Flight | `pipelines.read` |
 | `pipelines list-flight-steps <flight>` | `pipelinesListFlightSteps` | List the steps of a Flight | `pipelines.read` |
+| `pipelines list-flight-test-failures <flight>` | `pipelinesListFlightTestFailures` | List the tests of a Flight that failed | `pipelines.read` |
+| `pipelines list-flight-tests <flight>` | `pipelinesListFlightTests` | List the test reports of a Flight | `pipelines.read` |
 | `pipelines list-flights <pipeline>` | `pipelinesListFlights` | List the Flights of a pipeline | `pipelines.read` |
 | `pipelines list-pipelines` | `pipelinesListPipelines` | List the pipelines of an Organization | `pipelines.read` |
 | `pipelines list-secret-grants` | `pipelinesListSecretGrants` | List the grants of secrets | `secrets.grant` |
+| `pipelines list-test-failures <pipeline>` | `pipelinesListTestFailures` | List the tests of a pipeline that failed | `pipelines.read` |
 | `pipelines list-trash` | `pipelinesListTrash` | List the trash of pipelines | `pipelines.admin` |
 | `pipelines plan-rerun <flight>` | `pipelinesPlanRerun` | Say what running a Flight again would do | `pipelines.run` |
 | `pipelines read-step-log <flight> <step>` | `pipelinesReadStepLog` | Read the log of a step | `pipelines.read` |

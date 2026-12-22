@@ -135,6 +135,8 @@ type stepWork struct {
 	// Outputs are what the step hands to the steps that need it, sorted by name as the artifacts are, and Inputs what those it needs handed on.
 	Outputs []outputWork `json:"outputs,omitempty"`
 	Inputs  []inputWork  `json:"inputs,omitempty"`
+	// Reports are the files of results the step writes, which the Station reads when it ends.
+	Reports reportsWork `json:"reports"`
 	// SecretsWithheld says why the server gave the step none of the secrets it names (unlinked, ref_not_allowed, no_grant), Withheld lists
 	// them, GrantHint says what grant is missing, and CredentialWithheld says why the clone credential was not given. Names and hints
 	// only: the Station shows them in the step's log line.
@@ -156,6 +158,8 @@ type stepResult struct {
 	// Outputs are the outputs the Station sent. Output is the one a step failed for.
 	Outputs []outputResult `json:"outputs,omitempty"`
 	Output  string         `json:"output,omitempty"`
+	// Tests is what the test result files of the step say, for a step that names some.
+	Tests *testsResult `json:"tests,omitempty"`
 	// LogUnfinished says the server did not take all of the step's log, so it is not kept.
 	LogUnfinished bool `json:"log_unfinished,omitempty"`
 }

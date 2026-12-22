@@ -36,6 +36,15 @@ func (f *Flights) UseByteStore(s ByteStore) *Flights {
 	return f
 }
 
+// MessageSealer is what seals and opens the messages of tests.
+type MessageSealer = messageSealer
+
+// UseSealer gives the work on Flights what seals the messages of tests, as the kit does.
+func (f *Flights) UseSealer(s MessageSealer) *Flights {
+	f.sealer = s
+	return f
+}
+
 // SetReleaseBatch sets how many objects one step of a removal lets go of.
 func (r *Records) SetReleaseBatch(n int) { r.releaseBatch = n }
 

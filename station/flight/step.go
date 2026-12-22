@@ -152,6 +152,7 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 		out = resultOf(inner, herr)
 		out = h.handOn(ctx, w, stream, workspace, work, &step, out)
 		out.Artifacts, out.LogUnfinished = h.sendBytes(ctx, w, stream, workspace, &step, work.Artifacts)
+		out.Tests = h.readTests(ctx, w, workspace, work, &step)
 	}
 	// Nothing of the step runs any more: from here a lease that cannot be renewed does not end the report. The item may have been lost before.
 	if w.IsLost() || (w.Ended != nil && !w.Ended()) {

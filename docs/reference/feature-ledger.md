@@ -22,7 +22,7 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 <!-- status:areas -->
 | Area | Rows | Built | Building | Planned |
 |---|---|---|---|---|
-| [Image build, scanning and signing](features/build-scan-and-sign.md) | 24 | 0 | 0 | 24 |
+| [Image build, scanning and signing](features/build-scan-and-sign.md) | 26 | 2 | 0 | 24 |
 | [Command line, MCP server and skills](features/command-line-mcp-and-skills.md) | 23 | 9 | 0 | 14 |
 | [Delivery](features/delivery.md) | 30 | 4 | 3 | 23 |
 | [Device management](features/devices.md) | 19 | 3 | 0 | 16 |
@@ -42,7 +42,7 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 | [Triggers and schedules](features/triggers-and-schedules.md) | 15 | 3 | 0 | 12 |
 | [Vault and secret connectors](features/vault.md) | 15 | 2 | 5 | 8 |
 | [Work tracking and dashboards](features/work-tracking-and-dashboards.md) | 16 | 0 | 0 | 16 |
-| **All areas** | **548** | **134** | **69** | **345** |
+| **All areas** | **550** | **136** | **69** | **345** |
 <!-- /status:areas -->
 
 There are no rows yet for extensions or for machines and images. Their design is on the [Architecture](../architecture/index.md) pages.

@@ -238,7 +238,7 @@ func (f *Flights) OutputFile(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	if err != nil {
 		return api.File{}, noOutput(err)
 	}
-	return tarFile(rd, needed[i].Name, ErrNoOutput), nil
+	return streamed(rd, needed[i].Name+".tar", ErrNoOutput), nil
 }
 
 // noOutput is ErrNoOutput for what is not there, and any other error as it is.
@@ -249,8 +249,8 @@ func noOutput(err error) error {
 	return err
 }
 
-// tarFile is a stored tar file as the server streams it, whole or in the part a Range names. gone is the answer when it was removed meanwhile.
-func tarFile(rd objectRead, name string, gone error) api.File {
+// streamed is a stored object as the server streams it, saved under the name and never shown, whole or in the part a Range names. gone is the answer when it was removed meanwhile.
+func streamed(rd objectRead, name string, gone error) api.File {
 	return api.File{Open: func(ctx context.Context, want api.ByteRange) (io.ReadCloser, api.FileInfo, error) {
 		total := rd.State().Size
 		start, length, ok := want.Resolve(total)
@@ -264,7 +264,7 @@ func tarFile(rd objectRead, name string, gone error) api.File {
 			}
 			return nil, api.FileInfo{}, err
 		}
-		return body, api.FileInfo{Media: "application/octet-stream", Name: name + ".tar", Total: total, Start: start, Length: length}, nil
+		return body, api.FileInfo{Media: "application/octet-stream", Name: name, Total: total, Start: start, Length: length}, nil
 	}}
 }
 

@@ -60,7 +60,7 @@ func (f *Flights) whyUnreadable(ctx context.Context, u *work.Unit, pipelineID uu
 	return why, nil
 }
 
-// noteProblems keeps on the Flight what a Station could not do for a step that ended: read its repository, or keep its log.
+// noteProblems keeps on the Flight what a Station could not do for a step that ended: read its repository, keep its log, or read its tests.
 func (f *Flights) noteProblems(ctx context.Context, u *work.Unit, s stepOf, in StepResult) error {
 	var problems []definition.Problem
 	if in.Code == CodeAccessRefused || in.Code == CodeUnreachable {
@@ -77,6 +77,9 @@ func (f *Flights) noteProblems(ctx context.Context, u *work.Unit, s stepOf, in S
 	}
 	if why, ok := outputProblem(s, in); ok {
 		problems = append(problems, why)
+	}
+	if p, ok := testsNotRead(s, in); ok {
+		problems = append(problems, p)
 	}
 	return noteFlight(ctx, u, s.flight.ID, problems)
 }

@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in image build, scanning
 
 # Feature ledger: Image build, scanning and signing
 
-**In short.** 24 capabilities in this area. Every row is planned: no step kind builds or scans an image yet. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 26 capabilities in this area. Test results are read and flaky tests are marked; no step kind builds or scans an image yet. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -55,7 +55,9 @@ question: "Which capabilities does the platform specify in image build, scanning
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| A step uploads test results in a common format, and the Flight shows each test with its history | - | [Delivery: Test reports](../../architecture/pipelines/delivery.md#test-reports) | Planned |
+| A step names test results in a common format, and the Flight gives how its tests ended, the ones that failed with their history, and the full list | - | [Delivery: Test reports](../../architecture/pipelines/delivery.md#test-reports) | Built |
+| Each test has a history of every run, with those that passed | - | [Delivery: Test reports](../../architecture/pipelines/delivery.md#test-reports) | Planned |
 | Coverage is read from a report and shown as a trend, with a threshold a pipeline can enforce | - | [Delivery: Test reports](../../architecture/pipelines/delivery.md#test-reports) | Planned |
-| A test that fails and passes on the same commit is marked flaky and can be quarantined with an expiry | - | [Delivery: Test reports](../../architecture/pipelines/delivery.md#test-reports) | Planned |
+| A test that fails and passes on the same commit is marked flaky | - | [Delivery: Test reports](../../architecture/pipelines/delivery.md#test-reports) | Built |
+| A flaky test can be quarantined with an expiry | - | [Delivery: Test reports](../../architecture/pipelines/delivery.md#test-reports) | Planned |
 | A failed test links to the log lines of its attempt | - | [Delivery: Test reports](../../architecture/pipelines/delivery.md#test-reports) | Planned |

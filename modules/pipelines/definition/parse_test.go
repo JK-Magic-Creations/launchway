@@ -55,7 +55,7 @@ func TestKeysAreClosed(t *testing.T) {
 		{"unknown top key", "pipeline: a\n‹stepz: {}\nsteps: { s: { image: " + okImage + ", run: x } }\n",
 			[]want{{code: CodeUnknownKey, path: "stepz", msg: `did you mean "steps"?`}}},
 		{"unknown step key with a near name", step("‹colour: blue\nimage: " + okImage + "\nrun: x"),
-			[]want{{code: CodeUnknownKey, path: "steps.s.colour", msg: "the keys of a step are artifacts, description, env, if_disconnected, image, kind, needs, on_failure, outputs, resources, retry, run, secrets, services, timeout, when"}}},
+			[]want{{code: CodeUnknownKey, path: "steps.s.colour", msg: "the keys of a step are artifacts, description, env, if_disconnected, image, kind, needs, on_failure, outputs, reports, resources, retry, run, secrets, services, timeout, when"}}},
 		{"a slip of the keys", step("image: " + okImage + "\nrun: x\n‹timout: 5m"),
 			[]want{{code: CodeUnknownKey, path: "steps.s.timout", msg: `did you mean "timeout"?`}}},
 		{"hyphen for underscore", "pipeline: a\non:\n  push:\n    branches: [main]\n    ‹paths-ignore: [docs/**]\nsteps: { s: { image: " + okImage + ", run: x } }\n",

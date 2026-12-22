@@ -55,7 +55,7 @@ In scope: triggers, event sources, schedules, status back to Git hosts, Clearanc
 | Event sources | `modules/pipelines/sources` | Schedules, inbound webhooks, queues and streams read by a Station. |
 | Git connection | `modules/gitconnect` | Webhooks from outside hosts, status and comment write-back through a Station. |
 | Launches | `modules/launches` | Environments, locks, windows, Launches, verification, rollback, releases, change records. |
-| Test reports | `modules/tests` | Parsed reports, coverage, flaky tests, shards, the debrief. |
+| Test reports | `modules/pipelines` | Test results, flaky tests (built); coverage, shards, the debrief (planned). They belong to a step attempt and go with it, so they are not a module of their own. |
 | Findings | `modules/findings` | Scan results, bills of materials, provenance, policies, standing checks. |
 | Change control | `kernel/records` | Risk tier, Clearance, separation of duties, freeze, evaluated by the core. |
 
@@ -163,6 +163,12 @@ The platform stores infrastructure-as-code state with locks and fencing over the
 
 `reports.tests` reads the common XML test report formats and structured test output; `reports.coverage` reads the common coverage formats, with a floor that fails the step. The platform keeps each test's history, detects flaky tests by a rule, keeps a quarantine file with owner and expiry (DLV-11), plans shards by recorded timings, offers failed-tests-only re-runs, exports results, and keeps one pull-request comment up to date. Attachments are kept as artifacts.
 
+What is built: `reports.tests` names files of the workspace. When the commands of the step have ended, passed or failed, the Station reads them itself, outside the step's container: JUnit XML in its dialects, `go test -json`, Cucumber, Karate, Playwright, mochawesome, TestNG, NUnit, xUnit.net, TRX, TAP, Robot Framework and CTRF, told apart by their content. It hides the values of the step's secrets, sends the counts and at most 500 tests that did not simply pass with the result of the step, and writes the list of every test as one stored object. What a report says never changes the outcome of the step: its commands decide that. A file that cannot be read is a problem of the report, and a step that names results and wrote none says so on the Flight.
+
+The server counts nothing again and trusts nothing: counts that do not add up are refused, and text is cut and cleaned. It keeps one row of counts for each attempt and one row for each test that failed, could not run, or passed only when its tool tried it again, so the rows grow with what goes wrong and not with every run. The message of a test is the output of the customer's code and is sealed under the Organization's key. A test that failed is **flaky** when another run of the same step at the same commit says that it did not fail there, whichever came first. Such a run has to name every test that did not succeed, to have run at least as many tests and to have skipped no more: a test that was merely left out proves nothing.
+
+Four reads show them: the reports of a Flight, its tests that failed, the failures of a pipeline (all, one test by its key, by a text, or only the flaky ones), and the download of the full list, which the ledger records. Not built: coverage, quarantine, shards, running only the failed tests again, the comment on the pull request, attachments, and counting how often a test ran without failing.
+
 ### Security scans and findings
 
 `reports.findings` reads the standard static-analysis result format; `reports.sbom` reads a standard bill-of-materials format; the `image` step scans before push. Findings are deduplicated across Flights, shown on the diff of a pull request, assigned and tracked to a fix. Provenance and signatures are made with no setup and verified at Launch. The scanner images and their databases are pulled in, scanned and stored by the platform (STN-14).
@@ -201,7 +207,7 @@ erDiagram
 |---|---|
 | `launches` | `environments`, `environment_locks`, `windows`, `launches`, `verifications`, `change_records`, `releases`, `toggles` |
 | `pipelines` | `events`, `event_dedupe`, `schedules` (with `next_fire_at`), `result_triggers` |
-| `tests` | `test_results`, `test_history`, `quarantine`, `coverage` |
+| `pipelines`, for tests | `quarantine`, `coverage` (`test_reports` and `test_failures` are built) |
 | `findings` | `findings`, `sboms`, `policies`, `policy_decisions` |
 
 ## Failure modes

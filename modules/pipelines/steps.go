@@ -86,6 +86,8 @@ type StepWork struct {
 	Secrets        map[string]keys.SecretRef
 	TimeoutSeconds int
 	Artifacts      []definition.Artifact
+	// Tests are the patterns of the test result files the Station reads when the step ends.
+	Tests []string
 	// Outputs are what the step hands on, and Inputs what the steps it needs handed on.
 	Outputs []definition.Output
 	Inputs  []StepOutput
@@ -123,9 +125,14 @@ type StepResult struct {
 	Output  string
 	// LogUnfinished says the Station could not end the step's log, so none of it is kept.
 	LogUnfinished bool
+	// Tests is what the test result files of the step say, from a Station that read them.
+	Tests *TestsResult
 }
 
 func (r StepResult) check() error {
+	if err := r.Tests.check(); err != nil {
+		return err
+	}
 	switch r.Outcome {
 	case stations.OutcomeSucceeded:
 		if r.Code != CodeStepOk || !digestPattern.MatchString(r.ImageDigest) || (r.ExitCode != nil && *r.ExitCode != 0) {
@@ -412,7 +419,7 @@ func stepWorkOf(s stepOf, gitDefault string, grants []Grant, org string) (StepWo
 		FlightID: s.flight.ID, Step: step.Name, Attempt: int(s.attempt.Attempt), RepositoryURL: s.pipe.RepositoryUrl, Commit: deref(s.flight.Revision),
 		Ref: fullRefOf(s.flight), RefKind: refKindOf(s.flight), Event: eventOf(s.flight), SecretRefs: secretRefPatterns(s.pipe, gitDefault),
 		Checkout: s.def.Checkout, Image: pinnedImage(step.Image, s.attempt.ImagePin), Run: step.Run, Env: step.Env, Secrets: step.Secrets, TimeoutSeconds: step.TimeoutSeconds, Artifacts: step.Artifacts, Outputs: step.Outputs,
-		Services: servicesOf(s.def, step), Resources: step.Resources,
+		Services: servicesOf(s.def, step), Resources: step.Resources, Tests: s.tests(),
 	}
 	if len(out.Secrets) > 0 {
 		out.Secrets, out.SecretsWithheld, out.Withheld = secretsGiven(s, gitDefault, grants, step.Secrets)
@@ -446,6 +453,11 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	}
 	if st.Kind != KindStepItem {
 		return false, ErrNotHeld
+	}
+	if in.Tests != nil && len(in.Tests.Unsuccessful) > 0 && f.sealer != nil {
+		if err = f.sealer.WarmIn(ctx, u); err != nil { // before the lock: the messages of the tests are sealed under it
+			return false, err
+		}
 	}
 	// The Flight is locked before the item, as a cancel does: the two never wait for each other.
 	s, err := loadStep(ctx, u, st.Subject)

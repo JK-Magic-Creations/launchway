@@ -467,7 +467,7 @@ func (f *Flights) beginRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.P
 	return f.GetFlight(ctx, u, id)
 }
 
-// takeOver makes the attempt of a repeat that shows how a step ended in an earlier Flight, with its log and its artifacts.
+// takeOver makes the attempt of a repeat that shows how a step ended in an earlier Flight, with its log, its artifacts and its tests.
 func takeOver(ctx context.Context, u *work.Unit, id, flightID, source uuid.UUID) error {
 	db := pipelinesdb.New(u.Tx())
 	if _, err := db.TakeOverStep(ctx, pipelinesdb.TakeOverStepParams{OrgID: u.Organization(), ID: id, FlightID: flightID, SourceID: source}); err != nil {
@@ -486,7 +486,15 @@ func takeOver(ctx context.Context, u *work.Unit, id, flightID, source uuid.UUID)
 			return err
 		}
 	}
-	return takeOverOutputs(ctx, u, id, source)
+	if err := takeOverOutputs(ctx, u, id, source); err != nil {
+		return err
+	}
+	shown, err := uuid.NewV7()
+	if err != nil {
+		return err
+	}
+	_, err = db.TakeOverTests(ctx, pipelinesdb.TakeOverTestsParams{OrgID: u.Organization(), ID: shown, AttemptID: id, SourceID: source})
+	return err
 }
 
 // RerunsOf names the Flights that repeat a Flight, newest first, at most rerunsShown of them.

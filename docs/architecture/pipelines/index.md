@@ -71,7 +71,7 @@ Every invariant is planned, but for what its row says is built. The "Will be hel
 | Secret references | `kernel/keys` | A reference type with no value field. |
 | Partition upkeep | `kernel/data` | A job that adds and drops the monthly partitions of module tables. |
 | The Station | `cmd/station` | The program on the customer's side. |
-| Delivery modules | `modules/launches`, `modules/tests`, `modules/findings` | Clearances, environments and Launches; test reports; scans and policies. See [Delivery](delivery.md). |
+| Delivery modules | `modules/launches`, `modules/findings` | Clearances, environments and Launches; scans and policies. Test reports are part of `modules/pipelines`. See [Delivery](delivery.md). |
 
 ```mermaid
 %% alt: The pipelines module plans and stores Flights through kernel parts, and the Station claims work and sends results back over its own signed session.
@@ -300,6 +300,8 @@ erDiagram
 | `pipelines.step_attempts` | `org_id`, `id`, `flight_id`, `step`, `attempt`, `status`, `needs`, `image_reference`, `exit_code`, `cause`, `skip_kind`, `log_object_id` | no | Built. Current state is the latest attempt. One row for each step of a Flight when it is planned (the clone step is not a row); a queued row names its queue item. |
 | `pipelines.flight_counters` | `org_id`, `pipeline_id`, `next_number` | no | Built. One row lock per pipeline. |
 | `pipelines.outputs` | `org_id`, `flight_id`, `attempt_id`, `step`, `name`, `object_id`, `sha256` | none | Built. What a step handed to the steps that need it. |
+| `pipelines.test_reports` | `org_id`, `attempt_id`, `ran_attempt_id`, `revision`, the counts, `object_id`, `is_complete`, `problems` | no | Built. One row for each attempt whose step names test results. |
+| `pipelines.test_failures` | `org_id`, `attempt_id`, `test_key`, `suite`, `name`, `status`, `message_sealed`, `is_flaky` | no | Built. One row for each test that did not simply pass. |
 | `pipelines.artifacts` | `org_id`, `flight_id`, `name`, `object_id` | monthly | Planned. Bytes are blob objects. |
 
 The pipeline, definition, Flight, step attempt and Flight number tables are built; the artifact table is planned. A pipeline also names the pool of Stations that run its Flights, in `pool_id`.

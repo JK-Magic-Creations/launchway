@@ -166,24 +166,26 @@ func reportsObject() object {
 	return object{id: "reports", title: "reports", keys: []keySpec{
 		{name: "tests", doc: "Test results in JUnit XML, go test -json and other formats: files, or { paths, attachments }.",
 			shape: pathsOrMapping("reports_tests"), example: "reports/junit.xml"},
-		{name: "findings", doc: "Security scanner results in SARIF 2.1.0.", shape: pathList(), example: "reports/findings.sarif"},
-		{name: "sbom", doc: "Software bills of materials in CycloneDX JSON, kept as the step's artifacts.", shape: pathList(), example: "reports/sbom.json"},
-		{name: "coverage", doc: "Coverage reports (Cobertura, JaCoCo, LCOV, Go coverprofile): files, or { paths, fail_under }.",
-			shape: pathsOrMapping("reports_coverage"), example: "coverage.out"},
-		{name: "html", doc: "Directories of HTML reports, hosted sandboxed: { name, path, index } or a list of them. At most 10.",
+		held("reading security findings is not supported yet",
+			keySpec{name: "findings", doc: "Security scanner results in SARIF 2.1.0.", shape: pathList(), example: "reports/findings.sarif"}),
+		held("reading software bills of materials is not supported yet; keep the file with artifacts",
+			keySpec{name: "sbom", doc: "Software bills of materials in CycloneDX JSON, kept as the step's artifacts.", shape: pathList(), example: "reports/sbom.json"}),
+		held("reading coverage is not supported yet", keySpec{name: "coverage", doc: "Coverage reports (Cobertura, JaCoCo, LCOV, Go coverprofile): files, or { paths, fail_under }.",
+			shape: pathsOrMapping("reports_coverage"), example: "coverage.out"}),
+		held("hosting HTML reports is not supported yet; keep the directory with artifacts", keySpec{name: "html", doc: "Directories of HTML reports, hosted sandboxed: { name, path, index } or a list of them. At most 10.",
 			shape: func(l Limits) map[string]any {
 				return map[string]any{"oneOf": []any{ref("reports_html")(l), map[string]any{"type": "array", "maxItems": maxHTMLReports, "items": ref("reports_html")(l)}}}
-			}, example: "{ path: playwright-report }"},
+			}, example: "{ path: playwright-report }"}),
 	}}
 }
 
 func reportsTestsObject() object {
 	return object{id: "reports_tests", title: "tests reports", keys: []keySpec{
 		{name: "paths", doc: "The test result files.", shape: pathList(), example: "[reports/junit.xml]"},
-		{name: "attachments", doc: "A directory below the workspace holding the screenshots, videos and traces the reports name.",
+		held("keeping the files a test report names is not supported yet; keep the directory with artifacts", keySpec{name: "attachments", doc: "A directory below the workspace holding the screenshots, videos and traces the reports name.",
 			shape: func(l Limits) map[string]any {
 				return map[string]any{"type": "string", "minLength": 1, "maxLength": l.PatternBytes}
-			}, example: "reports/media"},
+			}, example: "reports/media"}),
 	}}
 }
 

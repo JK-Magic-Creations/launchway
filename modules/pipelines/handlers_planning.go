@@ -120,6 +120,8 @@ type StepWorkBody struct {
 	Resources      *ResourcesBody `json:"resources,omitempty"`
 	TimeoutSeconds int            `json:"timeout_seconds"`
 	Artifacts      []ArtifactBody `json:"artifacts"`
+	// Reports are the files of results the Station reads when the step ends; absent for a step that names none.
+	Reports *ReportsBody `json:"reports,omitempty"`
 	// Outputs are what the step hands on, and Inputs what the steps it needs handed on.
 	Outputs []OutputBody `json:"outputs,omitempty"`
 	Inputs  []InputBody  `json:"inputs,omitempty"`
@@ -212,6 +214,11 @@ type ImageBody struct {
 	Digest string `json:"digest,omitempty"`
 }
 
+// ReportsBody are the patterns of the files of results a step writes, by what they hold.
+type ReportsBody struct {
+	Tests []string `json:"tests,omitempty"`
+}
+
 // ArtifactBody is a set of files a step keeps.
 type ArtifactBody struct {
 	Name  string   `json:"name"`
@@ -232,6 +239,8 @@ type StepResultBody struct {
 	Output  string         `json:"output,omitempty"`
 	// LogUnfinished says the Station could not end the step's log.
 	LogUnfinished bool `json:"log_unfinished,omitempty"`
+	// Tests is what the test result files of the step say.
+	Tests *TestsResult `json:"tests,omitempty"`
 }
 
 func (h *handlers) heldStep(ctx context.Context, call *api.OrgCall, in PlanFence) (StepWorkBody, error) {
@@ -285,6 +294,9 @@ func stepWorkBodyOf(w StepWork) StepWorkBody {
 	}
 	for _, o := range w.Inputs {
 		out.Inputs = append(out.Inputs, InputBody{ID: o.ID.String(), Step: o.Step, Name: o.Name, Type: o.Type, Path: o.Path, Files: o.Files, Bytes: o.Bytes, SHA256: o.SHA256})
+	}
+	if len(w.Tests) > 0 {
+		out.Reports = &ReportsBody{Tests: w.Tests}
 	}
 	return out
 }

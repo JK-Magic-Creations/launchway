@@ -352,7 +352,7 @@ func TestTheTarFilesOfAKilledStationGoWhenItStarts(t *testing.T) {
 	if err := r.h.Recover(t.Context()); err != nil {
 		t.Fatalf("a Station that has no directory yet: %v", err)
 	}
-	writeWorkspace(t, r.dirs.logs, map[string]string{"input-1.tar": "a", "packed-2.tar": "b", "an-item.log": "c"})
+	writeWorkspace(t, r.dirs.logs, map[string]string{"input-1.tar": "a", "packed-2.tar": "b", "tests-3.jsonl": "d", "an-item.log": "c"})
 	if err := r.h.Recover(t.Context()); err != nil {
 		t.Fatal(err)
 	}

@@ -718,7 +718,11 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | top level | `workspace` | Choosing what travels between steps is not supported yet |
 | `defaults` | `cache` | Caches are not supported yet |
 | step | `cache` | Caches are not supported yet |
-| step | `reports` | Test, coverage and finding reports are not supported yet |
+| `reports` | `findings` | Reading security findings is not supported yet |
+| `reports` | `sbom` | Reading software bills of materials is not supported yet; keep the file with artifacts |
+| `reports` | `coverage` | Reading coverage is not supported yet |
+| `reports` | `html` | Hosting HTML reports is not supported yet; keep the directory with artifacts |
+| `reports.tests` | `attachments` | Keeping the files a test report names is not supported yet; keep the directory with artifacts |
 | step | `station` | Choosing a Station for one step is not supported yet |
 
 ## Keys written another way
@@ -852,7 +856,7 @@ Source: the types of `modules/pipelines/definition/model.go`. The JSON form is t
 
 | Field | Meaning |
 |---|---|
-| `schema` | The lowest version of the format that can read the definition. `Decode` refuses a higher one than `SchemaVersion`, which is 3. A definition needs 3 when it has `services`, or a step has `after` or `resources`, otherwise 2 when a step has `retry`, `on_failure` or `if_disconnected`, and 1 without. A key that a released version does not run raises the number, so that a server of that version refuses the definition and does not run it without the key. One that holds a setting [written ahead](#checked-ahead-and-refused) would need 4; the parser gives no such definition. |
+| `schema` | The lowest version of the format that can read the definition. `Decode` refuses a higher one than `SchemaVersion`, which is 3. A definition needs 3 when it has `services`, or a step has `after`, `resources` or `reports`, otherwise 2 when a step has `retry`, `on_failure` or `if_disconnected`, and 1 without. A key that a released version does not run raises the number, so that a server of that version refuses the definition and does not run it without the key. One that holds a setting [written ahead](#checked-ahead-and-refused) would need 4; the parser gives no such definition. |
 | `name` | The pipeline name. |
 | `on` | An object, always present. `push` and `pull_request` are members only when the file writes them. A `push` has `all_branches` (true when the file lists no branch and no tag: every branch, and no tag), `branches`, `tags`, `paths` and `paths_ignore`, each list present and empty when not written. A `pull_request` has `into`, `paths` and `paths_ignore`. |
 | `checkout` | `enabled`, `depth`, `sparse`, `submodules` (`off`, `on` or `recursive`), `large_files`. |

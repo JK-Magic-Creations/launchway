@@ -4,7 +4,6 @@ import (
 	"context"
 	"embed"
 	"errors"
-	"fmt"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
@@ -65,7 +64,8 @@ func (Module) Manifest() module.Manifest {
 			{Kind: JobPurge, Explain: "Removes a pipeline that is being purged a page at a time: lets go of the stored logs and artifacts of a page of its attempts, removes them and then their Flight, and queues itself until nothing is left."},
 			{Kind: JobStepLost, Explain: "Fails a step attempt as lost, once the queue has lost the item that ran it: the attempt ends failed with the cause station_lost and the Flight goes on from there."},
 		},
-		Blobs: blobKinds(),
+		Blobs:  blobKinds(),
+		Sealed: []module.SealedColumn{{Table: testFailuresTable, Column: testMessageColumn}},
 		Items: []module.ItemKind{{
 			Kind: KindPlanItem, Explain: "Reading the definition of a Flight at its ref: a Station of the pipeline's pool reads the file and reports what it found to the module's own route, which finishes the item.",
 			OnLost: JobPlanLost,
@@ -95,8 +95,11 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	if m.store != nil {
 		flights.blobs = m.store
 	}
+	if s := kit.Sealer(); s != nil {
+		flights.sealer = s
+	}
 	if kit.Blobs() != nil && queue == nil {
-		return fmt.Errorf("pipelines: a server with bytes and no queue of jobs cannot remove a pipeline for good a page at a time")
+		return ErrNoJobs
 	}
 	records.WithBytes(flights.blobs, queue)
 	h := &handlers{Records: records, Flights: flights, check: m.check}
@@ -152,6 +155,10 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "pipelinesReadStepLogText", h.readStepLogText),
 		api.HandleOrg(r, "pipelinesListFlightArtifacts", h.listFlightArtifacts),
 		api.HandleOrgFile(r, "pipelinesDownloadArtifact", h.downloadArtifact),
+		api.HandleOrg(r, "pipelinesListFlightTests", h.listFlightTests),
+		api.HandleOrg(r, "pipelinesListFlightTestFailures", h.listFlightTestFailures),
+		api.HandleOrgFile(r, "pipelinesDownloadTests", h.downloadTests),
+		api.HandleOrg(r, "pipelinesListTestFailures", h.listTestFailures),
 		asksWhoMayRun(r),
 	)
 }

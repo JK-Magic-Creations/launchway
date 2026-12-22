@@ -34,6 +34,8 @@ var (
 	ErrNoPool = errors.New("pipelines: the pipeline names no pool of Stations")
 	// ErrNoQueue means the server has no queue of Station work, so a Flight could not be given to a Station.
 	ErrNoQueue = errors.New("pipelines: the server has no queue of Station work")
+	// ErrNoJobs says the server keeps bytes and has no queue of jobs, so it could not remove a pipeline for good a page at a time.
+	ErrNoJobs = errors.New("pipelines: the server keeps bytes and has no queue of jobs")
 	// ErrFlightLimit means the pipeline already has as many Flights that have not ended as the Organization's setting allows.
 	ErrFlightLimit = errors.New("pipelines: the pipeline holds its limit of open Flights")
 	// ErrWaitingLimit: the pipelines of a repository hold the most Flights that wait for their definition to be read.
@@ -176,6 +178,8 @@ type Flights struct {
 	log *slog.Logger
 	// ledger says whether the servers of an older build are gone (olderBuildsGone).
 	ledger ledger
+	// sealer seals the messages of tests; nil on a server that gives no key service.
+	sealer messageSealer
 }
 
 // NewFlights makes the module's work on Flights from the records of its pipelines and the queue of Station work the kernel hands the

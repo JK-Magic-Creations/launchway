@@ -184,6 +184,9 @@ func TestEachNewKeyAloneRaisesTheSchema(t *testing.T) {
 		"when failed":    {withTop("", "  after:\n    image: "+okImage+"\n    run: x\n    when: failed\n"), 3},
 		"defaults retry": {withTop("defaults: { retry: 1 }\n", ""), 2},
 		"both kinds":     {withTop("", "    resources: { cpu: 1 }\n    station: { pool: p }\n"), heldSchema},
+		"test results":   {withTop("", "    reports: { tests: a.xml }\n"), 3},
+		"attachments":    {withTop("", "    reports: { tests: { paths: a.xml, attachments: m } }\n"), heldSchema},
+		"coverage":       {withTop("", "    reports: { coverage: c.out }\n"), heldSchema},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := openText(c.src)

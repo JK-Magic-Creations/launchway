@@ -127,8 +127,8 @@ func buildGrammar() grammar {
 		defaults: defaultsObject(), step: stepObject(), when: whenObject(), secret: secretObject(), artifact: artifactObject(), output: outputObject(),
 		service: serviceObject(), ready: readyObject(), readyHTTP: readyHTTPObject(), workspace: ahead(workspaceObject()),
 		retry: retryObject(), resources: resourcesObject(), station: ahead(stationObject()),
-		cache: ahead(cacheObject()), cacheKey: ahead(cacheKeyObject()), cacheVersion: ahead(cacheVersionObject()), reports: ahead(reportsObject()),
-		reportsTests: ahead(reportsTestsObject()), reportsCoverage: ahead(reportsCoverageObject()), reportsFailUnder: ahead(reportsFailUnderObject()),
+		cache: ahead(cacheObject()), cacheKey: ahead(cacheKeyObject()), cacheVersion: ahead(cacheVersionObject()), reports: reportsObject(),
+		reportsTests: reportsTestsObject(), reportsCoverage: ahead(reportsCoverageObject()), reportsFailUnder: ahead(reportsFailUnderObject()),
 		reportsHTML: ahead(reportsHTMLObject()), kinds: aheadKinds(attachChecks(kindObjects())),
 	}
 }
@@ -330,9 +330,8 @@ func supportedStepKeys() []keySpec {
 		held("caches are not supported yet",
 			keySpec{name: "cache", doc: "Directories kept between Flights: restored before the commands and saved after them. At most 10.", shape: cachesShape(),
 				example: "[{ name: go, paths: [.cache/go], key: { files: [go.sum] } }]"}),
-		held("test, coverage and finding reports are not supported yet",
-			keySpec{name: "reports", doc: "Files the step writes that the platform reads once it ends, passed or failed: tests, findings, sbom, coverage, html.",
-				shape: ref("reports"), example: "{ tests: reports/junit.xml }"}),
+		{name: "reports", doc: "Files the step writes that the platform reads once it ends, passed or failed: tests, findings, sbom, coverage, html.",
+			shape: ref("reports"), example: "{ tests: reports/junit.xml }"},
 		{name: "on_failure", doc: "stop (default): a failure that is not retried fails the Flight. continue: the step ends failed (allowed), what needs it runs, and the Flight can still succeed.",
 			shape: func(Limits) map[string]any { return map[string]any{"enum": []any{"stop", "continue"}} }, example: "continue"},
 		{name: "if_disconnected", doc: "continue (default): the step runs on when its Station cannot reach the server, and its result is taken when it can again. stop: the Station ends the step.",

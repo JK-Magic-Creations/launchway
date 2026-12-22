@@ -118,6 +118,19 @@ sequenceDiagram
 
    To have a newer push to a branch stop the runs of older ones, write `supersede: true` in the pipeline file.
 
+### See which tests failed
+
+Name the files your test tool writes, and the platform reads them when the step ends:
+
+```yaml
+  test:
+    image: registry.example/tools/go@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    run: go test -json ./... > tests.json
+    reports: { tests: tests.json }
+```
+
+JUnit XML, which most tools can write, `go test -json` and a dozen other formats are read. The step still fails or succeeds by its commands. `launchway pipelines list-flight-test-failures <flight>` prints the tests that failed with their messages, and `launchway pipelines list-test-failures <pipeline> --flaky true` the ones that also passed at the same commit. The values of the step's secrets are hidden in what is kept.
+
 ## What you should see
 
 - The Flight ends `succeeded`, with both steps `succeeded`.

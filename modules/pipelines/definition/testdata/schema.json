@@ -474,6 +474,76 @@
       },
       "type": "object"
     },
+    "reports": {
+      "additionalProperties": false,
+      "description": "reports",
+      "properties": {
+        "tests": {
+          "description": "Test results in JUnit XML, go test -json and other formats: files, or { paths, attachments }.",
+          "oneOf": [
+            {
+              "oneOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 100,
+                  "minItems": 1,
+                  "type": "array"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/reports_tests"
+            }
+          ]
+        }
+      },
+      "type": "object",
+      "x-not-yet-supported": {
+        "coverage": "reading coverage is not supported yet",
+        "findings": "reading security findings is not supported yet",
+        "html": "hosting HTML reports is not supported yet; keep the directory with artifacts",
+        "sbom": "reading software bills of materials is not supported yet; keep the file with artifacts"
+      }
+    },
+    "reports_tests": {
+      "additionalProperties": false,
+      "description": "tests reports",
+      "properties": {
+        "paths": {
+          "description": "The test result files.",
+          "oneOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            }
+          ]
+        }
+      },
+      "type": "object",
+      "x-not-yet-supported": {
+        "attachments": "keeping the files a test report names is not supported yet; keep the directory with artifacts"
+      }
+    },
     "resources": {
       "additionalProperties": false,
       "description": "resources",
@@ -713,6 +783,10 @@
           },
           "type": "object"
         },
+        "reports": {
+          "$ref": "#/$defs/reports",
+          "description": "Files the step writes that the platform reads once it ends, passed or failed: tests, findings, sbom, coverage, html."
+        },
         "resources": {
           "$ref": "#/$defs/resources",
           "description": "CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit)."
@@ -798,7 +872,6 @@
         "max_parallel": "repeating a step over lists is not supported yet",
         "message": "approval steps are not supported yet",
         "reads": "lookup steps are not supported yet",
-        "reports": "test, coverage and finding reports are not supported yet",
         "serial": "repeating a step over lists is not supported yet",
         "split": "splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: \"tests/**/test_*.py\" }, is not supported yet",
         "station": "choosing a Station for one step is not supported yet",
@@ -896,6 +969,10 @@
           },
           "type": "object"
         },
+        "reports": {
+          "$ref": "#/$defs/reports",
+          "description": "Files the step writes that the platform reads once it ends, passed or failed: tests, findings, sbom, coverage, html."
+        },
         "resources": {
           "$ref": "#/$defs/resources",
           "description": "CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit)."
@@ -982,7 +1059,6 @@
         "max_parallel": "repeating a step over lists is not supported yet",
         "message": "approval steps are not supported yet",
         "reads": "lookup steps are not supported yet",
-        "reports": "test, coverage and finding reports are not supported yet",
         "serial": "repeating a step over lists is not supported yet",
         "split": "splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: \"tests/**/test_*.py\" }, is not supported yet",
         "station": "choosing a Station for one step is not supported yet",

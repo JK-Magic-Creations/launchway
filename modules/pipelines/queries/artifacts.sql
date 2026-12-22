@@ -49,18 +49,23 @@ SELECT id, number FROM pipelines.flights WHERE org_id = @org_id AND pipeline_id 
 
 -- name: AttemptsOfFlightAfter :many
 -- A page of the attempts of a Flight that a purge lets go of, by step and attempt after the place given (no step for the first page), each
--- with what it holds: its stored log, how many artifacts it kept (empty when it was never noted) and how many outputs.
-SELECT id, step, attempt, log_object_id, artifact_count, taken_from,
-  (SELECT count(*) FROM pipelines.outputs o WHERE o.org_id = @org_id AND o.attempt_id = t.id)::int AS output_count
-FROM pipelines.step_attempts t WHERE t.org_id = @org_id AND t.flight_id = @flight_id
-  AND (@after_step::text = '' OR (step, attempt) > (@after_step::text, @after_attempt::int))
-ORDER BY step, attempt
+-- with what it holds: its stored log, whether it has a stored list of tests, how many artifacts it kept (empty when it was never noted) and how
+-- many outputs.
+SELECT s.id, s.step, s.attempt, s.log_object_id, s.artifact_count, s.taken_from,
+  (SELECT count(*) FROM pipelines.outputs o WHERE o.org_id = @org_id AND o.attempt_id = s.id)::int AS output_count,
+  EXISTS (SELECT 1 FROM pipelines.test_reports r WHERE r.org_id = @org_id AND r.attempt_id = s.id AND r.object_id IS NOT NULL) AS has_tests
+FROM pipelines.step_attempts s WHERE s.org_id = @org_id AND s.flight_id = @flight_id
+  AND (@after_step::text = '' OR (s.step, s.attempt) > (@after_step::text, @after_attempt::int))
+ORDER BY s.step, s.attempt
 LIMIT @page_size::int;
 
 -- name: ArtifactObjectsOfAttempts :many
--- The stored objects the artifacts of some attempts hold, each with its attempt. An attempt that was taken over holds none: the one that ran does.
+-- The stored objects the artifacts and the test reports of some attempts hold, each with its attempt. An attempt that was taken over holds none: the one that ran does.
 SELECT x.attempt_id, x.object_id FROM pipelines.artifacts x JOIN pipelines.step_attempts a ON a.org_id = x.org_id AND a.id = x.attempt_id
-WHERE x.org_id = @org_id AND x.attempt_id = ANY(@attempt_ids::uuid[]) AND a.taken_from IS NULL;
+WHERE x.org_id = @org_id AND x.attempt_id = ANY(@attempt_ids::uuid[]) AND a.taken_from IS NULL
+UNION ALL
+SELECT r.attempt_id, r.object_id::uuid FROM pipelines.test_reports r
+WHERE r.org_id = @org_id AND r.attempt_id = ANY(@attempt_ids::uuid[]) AND r.ran_attempt_id = r.attempt_id AND r.object_id IS NOT NULL;
 
 -- name: ArtifactsOfAttempt :many
 -- The artifacts of one attempt, by name: a step keeps at most the ten its definition names.
