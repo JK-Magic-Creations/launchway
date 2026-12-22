@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -325,6 +326,71 @@ func TestAStepThatIsStoppedGetsTermAndIsCanceled(t *testing.T) {
 	out, err := e.Run(t.Context(), io.Discard, io.Discard, s)
 	if err != nil || !out.Canceled || out.TimedOut || out.OOM || len(got) != 1 || got[0] != "TERM" {
 		t.Errorf("outcome %+v, %v, signals %v: want canceled after TERM alone", out, err, got)
+	}
+}
+
+// stopsWith runs a step that is stopped as soon as its script runs. The script ends with the status given: at once when the stop is known, or
+// when it was sent a signal.
+func stopsWith(t *testing.T, status int, onSignal bool, command int, log io.Writer) (out agent.Outcome) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		host := newFakeHost(t)
+		host.signalStatus = command
+		e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, func(cfg *Config) { cfg.Log = slog.New(slog.NewTextHandler(log, nil)) })
+		stop := make(chan struct{})
+		host.script = func(ctx context.Context, _ io.Writer, _ io.Writer) (int, error) {
+			close(stop)
+			if !onSignal {
+				synctest.Wait()
+				return status, nil
+			}
+			select {
+			case <-host.signals:
+				return status, nil
+			case <-ctx.Done():
+				return oomStatus, nil
+			}
+		}
+		s := stepOf(t, "deploy")
+		s.Stop = stop
+		var err error
+		if out, err = e.Run(t.Context(), io.Discard, io.Discard, s); err != nil {
+			t.Error(err)
+		}
+	})
+	return out
+}
+
+// A step that ended before the TERM could reach it keeps its own result, whatever was asked for meanwhile. One that ended after it is
+// canceled, with the status it ended with, also when that is zero.
+func TestAStepIsCanceledOnlyWhenItEndedAfterItWasAsked(t *testing.T) {
+	for name, c := range map[string]struct {
+		status   int
+		onSignal bool
+		command  int
+		want     agent.Outcome
+	}{
+		"ended with 0 before":            {0, false, nobodyLeft, agent.Outcome{}},
+		"ended with 2 before":            {2, false, nobodyLeft, agent.Outcome{Exit: 2}},
+		"ended with 0 after it was told": {0, true, 0, agent.Outcome{Canceled: true}},
+		"ended with 2 after it was told": {2, true, 0, agent.Outcome{Exit: 2, Canceled: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if out := stopsWith(t, c.status, c.onSignal, c.command, io.Discard); out != c.want {
+				t.Errorf("outcome %+v, want %+v", out, c.want)
+			}
+		})
+	}
+}
+
+// A signal whose command fails in the pod is told in the Station's log, with what it said.
+func TestAStepThatCouldNotBeAskedToEndIsToldInTheLog(t *testing.T) {
+	var log bytes.Buffer
+	if out := stopsWith(t, 0, true, 2, &log); !out.Canceled {
+		t.Errorf("outcome %+v, want canceled", out)
+	}
+	if got := log.String(); !strings.Contains(got, "could not be asked to end") || !strings.Contains(got, "kill: a refusal") {
+		t.Errorf("the Station's log: %q", got)
 	}
 }
 

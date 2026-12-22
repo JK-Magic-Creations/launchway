@@ -80,10 +80,13 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 
 // settle is the outcome of a step whose script ran: what it exited with, whether the executor stopped it, and whether the kernel killed it
 // for memory. What the step was told decides its outcome: a Cancel, or the step's end. A step that was stopped is never a success, whatever
-// its exit status says.
+// its exit status says; one that had ended before it was asked to is not stopped.
 func (e *Executor) settle(ctx context.Context, name string, s agent.Step, st *stepRun, stderr io.Writer, code int, stopped bool, err error) (agent.Outcome, error) {
 	var out agent.Outcome
 	canceled := e.cancelled(st) != ""
+	// A step that was killed while its Cancel was under way (its pod removed) was stopped, though this run did not ask it to end.
+	stopped = stopped || canceled && (err != nil || code == oomStatus)
+	canceled = canceled && stopped
 	timedOut := stopped && !canceled
 	// The container's recorded state is read on both paths: a stream that broke after the kernel killed the step is still a kill for memory.
 	oom, note := e.killedForMemory(ctx, name)
@@ -139,12 +142,11 @@ func (e *Executor) stoppedBeforeStart(ctx, rctx context.Context, st *stepRun, ou
 
 // execute runs the step's script in the step container and returns its exit status. The exec runs as a task of its own, so that a stop
 // can outlive the step's context: when rctx ends first, the script is asked to stop with TERM, then killed with KILL after the stop grace,
-// and stopped is then true. A stream that failed without an exit status is an error.
+// and stopped is then true, unless the script had ended before the TERM reached it. A stream that failed without an exit status is an error.
 func (e *Executor) execute(ctx, rctx context.Context, pod string, stdout, stderr io.Writer) (code int, stopped bool, err error) {
 	var mu sync.Mutex
 	lo, le := &lockedWriter{mu: &mu, w: stdout}, &lockedWriter{mu: &mu, w: stderr}
-	script := fmt.Sprintf("echo $$ > %[1]s/pid; cd %[2]s; . %[1]s/env; exec sh -e %[1]s/script", stepDir, workspaceDir)
-	cmd := []string{"sh", "-c", script}
+	cmd := []string{"sh", "-c", stepShell}
 	streamCtx, stop := context.WithCancel(ctx)
 	stream := spawn.Go(streamCtx, "step output", func(c context.Context) error {
 		return e.exec(c, pod, stepContainer, cmd, nil, lo, le)
@@ -160,13 +162,13 @@ func (e *Executor) execute(ctx, rctx context.Context, pod string, stdout, stderr
 		}
 	}()
 	if ended, werr := endedBefore(rctx, stream); ended {
-		// A script that ends after the step's context has ended ran past its deadline, or was stopped, whatever its exit status.
+		// It ended before it was asked to: what it ended with is its own result, whatever was asked for meanwhile.
 		code, err = exitStatus(werr)
-		return code, rctx.Err() != nil, err
+		return code, false, err
 	}
-	e.signal(ctx, pod, "TERM")
+	asked := e.signal(ctx, pod, "TERM")
 	if code, ok, err := awaitEnd(ctx, stream, e.stopGrace); ok {
-		return code, true, err
+		return code, asked, err
 	}
 	e.signal(ctx, pod, "KILL")
 	if code, ok, err := awaitEnd(ctx, stream, e.stopGrace); ok {
@@ -215,15 +217,44 @@ func exitStatus(err error) (int, error) {
 	return -1, err
 }
 
-// signal sends TERM or KILL to the step's process group, or to the process when it is not a group leader. The request runs under the
-// step's context for at most signalWithin, so a stop that starts when the step's context has ended cannot be made.
-func (e *Executor) signal(ctx context.Context, pod, sig string) {
+// stepShell is the first process of the step's exec, and the leader of its process group: it runs the step's script in a process of its own and
+// passes its exit status on. The exec ends with it and the pod soon after, so once it had the TERM of a stop it waits until no other process
+// of the group is left: a tool that cleans up after the TERM outlives the shell that started it. Processes that have ended and were not yet
+// collected (Z) do not count. A step that ends by itself waits for nothing it left behind.
+const stepShell = `echo $$ > ` + stepDir + `/pid; cd ` + workspaceDir + `; . ` + stepDir + `/env
+LAUNCHWAY_STOPPING=; LAUNCHWAY_EXIT=143; trap 'LAUNCHWAY_STOPPING=1' TERM
+[ -n "$LAUNCHWAY_STOPPING" ] || { sh -e ` + stepDir + `/script; LAUNCHWAY_EXIT=$?; }
+launchway_others() {
+	for LAUNCHWAY_STAT in /proc/[0-9]*/stat; do
+		[ "$LAUNCHWAY_STAT" != "/proc/$$/stat" ] || continue
+		{ read -r LAUNCHWAY_LINE < "$LAUNCHWAY_STAT"; } 2>/dev/null || continue
+		set -- ${LAUNCHWAY_LINE##*) }
+		[ "$3" != "$$" ] || [ "$1" = Z ] || return 0
+	done
+	return 1
+}
+while [ -n "$LAUNCHWAY_STOPPING" ] && launchway_others; do sleep 0.2 2>/dev/null || sleep 1 2>/dev/null || break; done
+exit $LAUNCHWAY_EXIT`
+
+// nobodyLeft is the exit status of a signal's command when the step had ended by itself.
+const nobodyLeft = 3
+
+// signal sends TERM or KILL to the step's process group. The request runs under the step's context for at most signalWithin, so a stop that
+// starts when the step's context has ended cannot be made. It is false when the step had ended before the signal could reach it. A request
+// that failed is told in the Station's log: the step may then not have been asked.
+func (e *Executor) signal(ctx context.Context, pod, sig string) (asked bool) {
 	sctx, cancel := context.WithTimeout(ctx, signalWithin)
 	defer cancel()
-	cmd := fmt.Sprintf(`p=$(cat %[1]s/pid 2>/dev/null) || exit 0; kill -%[2]s -"$p" 2>/dev/null || kill -%[2]s "$p" 2>/dev/null; true`, stepDir, sig)
-	if err := e.exec(sctx, pod, stepContainer, []string{"sh", "-c", cmd}, nil, io.Discard, io.Discard); err != nil {
-		e.log.Debug("signalling a step", "signal", sig, "error", err)
+	cmd := fmt.Sprintf(`p=$(cat %[1]s/pid 2>/dev/null) || exit %[3]d; kill -%[2]s -"$p" || { kill -0 -"$p" 2>/dev/null && exit 4; exit %[3]d; }`, stepDir, sig, nobodyLeft)
+	var said bytes.Buffer
+	err := e.exec(sctx, pod, stepContainer, []string{"sh", "-c", cmd}, nil, io.Discard, &said)
+	if code, serr := exitStatus(err); serr == nil && code == nobodyLeft {
+		return false
 	}
+	if err != nil {
+		e.log.Warn("a step could not be asked to end; it is killed when its time to end is over", "pod", pod, "signal", sig, "error", err, "said", strings.TrimSpace(said.String()))
+	}
+	return true
 }
 
 // copyIn fills the pod: the step's environment, script and home directory in the shared volumes, then the workspace.
