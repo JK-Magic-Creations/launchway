@@ -76,6 +76,7 @@
 
 .toolbar .field.grow {
   flex: 1 1 26rem;
+  max-width: none;
 }
 
 /* The label of the search stands beside it, on the line of the buttons, and the field ends where the list ends. */
