@@ -57,6 +57,7 @@ const knownSchemaKeys = new Set([
   "x-launchway-open",
   "minItems",
   "maxItems",
+  "writeOnly",
 ]);
 
 function refName(ref: string, where: string): string {
@@ -174,9 +175,29 @@ function paramGroup(params: Param[], where: Param["where"]): string {
   return `{\n${fields.join("")}    }`;
 }
 
+// refuseWriteOnly stops at a value an answer would carry although the contract says it is only ever sent (writeOnly): the generated
+// type would promise the page a secret. It looks through the schemas an answer refers to.
+function refuseWriteOnly(schema: Obj, schemas: Obj, where: string, seen: ReadonlySet<string> = new Set()): void {
+  if (schema.writeOnly === true) {
+    throw new Error(`contract: ${where} is writeOnly and is in an answer`);
+  }
+  if (typeof schema.$ref === "string") {
+    const name = refName(schema.$ref, where);
+    if (!seen.has(name)) {
+      refuseWriteOnly(obj(schemas[name], `components.schemas.${name}`), schemas, name, new Set([...seen, name]));
+    }
+  }
+  if (isObj(schema.items)) {
+    refuseWriteOnly(schema.items, schemas, `${where}.items`, seen);
+  }
+  for (const [name, prop] of Object.entries(isObj(schema.properties) ? schema.properties : {})) {
+    refuseWriteOnly(obj(prop, `${where}.${name}`), schemas, `${where}.${name}`, seen);
+  }
+}
+
 type Answer = { status: number; kind: "json" | "stream" | "bytes" | "none"; type: string };
 
-function answer(op: Obj, where: string): Answer {
+function answer(op: Obj, schemas: Obj, where: string): Answer {
   const responses = obj(op.responses, `${where}.responses`);
   const ok = Object.keys(responses)
     .map(Number)
@@ -192,6 +213,7 @@ function answer(op: Obj, where: string): Answer {
   const content = obj(response.content, `${where}.responses.${ok}.content`);
   if (isObj(content["application/json"])) {
     const schema = obj(content["application/json"].schema, `${where}.responses.${ok}.schema`);
+    refuseWriteOnly(schema, schemas, `${where}.responses.${ok}`);
     return { status: ok, kind: "json", type: typeOf(schema, `${where}.responses.${ok}`, "    ") };
   }
   if (isObj(content["text/event-stream"])) {
@@ -256,7 +278,7 @@ export function render(yamlText: string): string {
       seen.add(id);
       const where = `${id} (${method.toUpperCase()} ${route})`;
       const params = parameters(op, components, where);
-      const ans = answer(op, where);
+      const ans = answer(op, schemas, where);
       const cls = obj(classes[str(op["x-launchway-class"], `${where}.x-launchway-class`)], `${where} class`);
       const timeout = cls["timeout-ms"];
       if (typeof timeout !== "number") {
