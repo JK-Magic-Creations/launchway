@@ -73,11 +73,12 @@ type world struct {
 	keys    *crypt.Service
 }
 
-func newWorld(t *testing.T) *world {
+func newWorld(t *testing.T, more ...tenancy.Participant) *world {
 	t.Helper()
 	started := moduletest.Start(t, examplemodule.Module{})
 	keys := crypttest.New(t)
 	participants := append([]tenancy.Participant{keys.Participant()}, started.Set.Participants(clock.NewFake(time.Now()))...)
+	participants = append(participants, more...)
 	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: participants}, wall.SourceOf(example.Name, example.Migrations()))
 	scope := wall.NewOrganization(t, cell, "acme")
 	crypttest.Provision(t, keys, scope)
