@@ -24993,11 +24993,12 @@ components:
           type: string
           format: date-time
         origin:
-          description: 'How it became a member: by the invitation of its Organization''s first Owner, or made by the host''s command.'
+          description: 'How it became a member: by the invitation of its Organization''s first Owner, made by the host''s command, or by another member''s invitation.'
           type: string
           enum:
             - first_owner
             - host
+            - invited
         role:
           description: Its role.
           type: string
