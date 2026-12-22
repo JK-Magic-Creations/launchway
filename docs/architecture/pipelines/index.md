@@ -212,6 +212,8 @@ A Flight that ended can be run again by anyone who may start one. The repeat is 
 
 A repeat counts as an open Flight of its pipeline.
 
+**After an upgrade.** Running a Flight again is offered once no server of a release without it is left: such a server would answer the Stations too, and it would give a repeat the secrets it must not get and run its steps in whatever image a tag names now. Until the operator has run the [removing migrations](../../reference/run-the-server.md) after the rollout (`0024_contract_reruns.sql` and `0025_contract_validate_reruns.sql`), the plan and the start of a repeat answer 409 and say so; everything else works. Before that run, going back to the earlier release needs nothing: there are no repeats. After it, the earlier release refuses to start on the database, so going back means restoring the backup made before that run.
+
 #### Replacing older Flights
 
 With `supersede: true` in the pipeline file, the Flight of a newer push to a branch cancels the Flights that older pushes to that branch started and that are still open, once its own definition was read and wanted the push. They end with the cause `replaced` and name the Flight that took their place. The default branch is left alone unless the file says `supersede: { default_branch: true }`, and tags always are. It is off unless the file says it, because a Flight that is stopped halfway may have been deploying. Flights that a person started or ran again are never replaced. Which push is newer is decided by the order in which the pushes were recorded, so a start that had to wait and comes after a newer one is replaced at once, when the file of the newer push says `supersede` too: the newer push decides.

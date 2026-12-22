@@ -12,8 +12,11 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
@@ -596,5 +599,47 @@ func TestAStepOfARepeatIsGivenSecretsOnlyWhileItsCommitIsStillOnItsRef(t *testin
 	}
 	if rows := w.entriesOf(pipelines.KindSecretWithheld); len(rows) != 1 {
 		t.Errorf("%d entries of secrets withheld, want 1", len(rows))
+	}
+}
+
+// ownLedger answers what the kit of the module answers (module.Kit.Migrated), from the database of the test.
+type ownLedger struct{}
+
+func (ownLedger) Migrated(ctx context.Context, u *work.Unit, name string) (bool, error) {
+	return work.Migrated(ctx, u, pipelines.Name, name)
+}
+
+// No Flight is run again, and no plan of it is given, while servers of the older build may run: until the operator has run the removing
+// migrations. The answer says what to wait for and what to do meanwhile.
+func TestNoFlightIsRunAgainBeforeTheOlderBuildIsGone(t *testing.T) {
+	man := pipelines.Module{}.Manifest()
+	source := wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir})
+	for _, held := range []string{"contract_reruns", "contract_validate_reruns", ""} {
+		size := wall.Pool{}
+		if held != "" {
+			size.Database = testlib.DatabaseURLBeforeNamed(t, man.Name, held, source)
+		}
+		s := newFlightServerOn(t, pipelines.Module{}, size, func(tenancy.Scope) api.Authorizer { return flightRoles })
+		s.pipeline(t, "payments", s.pool)
+		started, _ := s.send(t, "owner", "POST", "/pipelines/payments/flights", `{"ref":"`+testCommit+`"}`)
+		at := "/flights/" + field(started.body, "id")
+		s.send(t, "owner", "POST", at+"/cancel", `{}`)
+		plan, _ := s.send(t, "owner", "GET", at+"/rerun-plan", "")
+		made, _ := s.send(t, "owner", "POST", at+"/rerun", `{}`)
+		if held == "" {
+			if plan.status != 200 || made.status != 201 {
+				t.Errorf("nothing held: the plan %d %v, the repeat %d %v", plan.status, plan.body, made.status, made.body)
+			}
+			continue
+		}
+		for what, got := range map[string]answer{"the plan": plan, "the repeat": made} {
+			if says := field(got.body, "detail"); got.status != 409 || !strings.Contains(says, "removing migrations") || !strings.Contains(says, "start a new Flight") {
+				t.Errorf("%s held: %s: %d %v", held, what, got.status, got.body)
+			}
+		}
+		all, _ := s.send(t, "owner", "GET", "/pipelines/payments/flights", "")
+		if items, is := all.body["items"].([]any); !is || len(items) != 1 {
+			t.Errorf("%s held: the Flights are %v, want the first alone", held, all.body)
+		}
 	}
 }

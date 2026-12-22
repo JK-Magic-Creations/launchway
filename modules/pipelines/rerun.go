@@ -34,6 +34,37 @@ var ErrCannotRerun = errors.New("pipelines: the Flight cannot run again so")
 // ErrGitSilent means the Git module could not say whether the commit is still on the ref, which decides about the secrets.
 var ErrGitSilent = errors.New("pipelines: the Git server did not say whether the commit is still on the ref")
 
+// ErrUpgrading means that servers of an older release may still run, which would give a repeat what this one keeps from it.
+var ErrUpgrading = errors.New("pipelines: the upgrade of this installation is not finished")
+
+// RerunsReady is the last removing migration of running a Flight again. Until it is recorded a server of the older build may answer the
+// Stations, and that one does not know that a repeat can be kept from its secrets, nor the image a step must run in.
+const RerunsReady = "contract_validate_reruns"
+
+// ledger says which migrations of the module the database has had (module.Kit.Migrated).
+type ledger interface {
+	Migrated(ctx context.Context, u *work.Unit, name string) (bool, error)
+}
+
+// WithLedger gives the work on Flights its way to the ledger of the module's migrations and answers it. Without one no Flight is repeated.
+func (f *Flights) WithLedger(l ledger) *Flights {
+	f.ledger = l
+	return f
+}
+
+// olderBuildsGone refuses until the removing migrations of running a Flight again are recorded, which run once the servers of the older build
+// have stopped.
+func (f *Flights) olderBuildsGone(ctx context.Context, u *work.Unit) error {
+	gone, err := false, error(nil)
+	if f.ledger != nil {
+		gone, err = f.ledger.Migrated(ctx, u, RerunsReady)
+	}
+	if err == nil && !gone {
+		return refuse(ErrUpgrading, "the upgrade of this installation is not finished: a Flight can be run again once every server of the older release has stopped and the operator has run the removing migrations; until then start a new Flight on the ref")
+	}
+	return err
+}
+
 // LookupCommitOnRef is the lookup of the Git module that says whether a ref holds a commit now. Its key is the id of the repository, the
 // commit and the full name of the ref, with a space between them.
 const LookupCommitOnRef = "git.commit_on_ref"
@@ -91,6 +122,9 @@ type rerun struct {
 
 // PlanRerun says what Rerun would do with the same selection, or refuses as it would. It changes nothing.
 func (f *Flights) PlanRerun(ctx context.Context, u *work.Unit, id uuid.UUID, sel RerunSelection) (RerunPlan, error) {
+	if err := f.olderBuildsGone(ctx, u); err != nil {
+		return RerunPlan{}, err
+	}
 	first, pr, err := firstOf(ctx, u, id, false)
 	if err != nil {
 		return RerunPlan{}, err
@@ -103,6 +137,9 @@ func (f *Flights) PlanRerun(ctx context.Context, u *work.Unit, id uuid.UUID, sel
 func (f *Flights) Rerun(ctx context.Context, u *work.Unit, id uuid.UUID, sel RerunSelection) (Flight, error) {
 	if !mayStart(u.Actor().Kind) {
 		return Flight{}, refuse(ErrInvalid, "only a person, a service account, an agent, the system or an operator starts a Flight")
+	}
+	if err := f.olderBuildsGone(ctx, u); err != nil {
+		return Flight{}, err
 	}
 	first, pr, err := firstOf(ctx, u, id, true)
 	if err != nil {

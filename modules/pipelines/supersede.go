@@ -92,9 +92,9 @@ func (f *Flights) newerReplacing(ctx context.Context, u *work.Unit, fl pipelines
 		return nil, err
 	}
 	for _, n := range rows {
-		on, err := f.replacesHere(ctx, u, n)
-		if err != nil {
-			return nil, err
+		on, rerr := f.replacesHere(ctx, u, n)
+		if rerr != nil {
+			return nil, rerr
 		}
 		if on {
 			return &FlightRef{ID: n.ID, Number: n.Number}, nil

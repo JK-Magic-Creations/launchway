@@ -62,10 +62,16 @@ func TestTheBuildStartsWhileEachRemovingMigrationIsHeld(t *testing.T) {
 			}
 		})
 	}
-	// No module the server serves has a removing migration yet, so the files held at once are those of one source. When one does,
-	// a case that holds a removing migration of two sources together belongs here.
 	if removing == 0 {
 		t.Error("the build has no removing migration: the rule is not tried")
+	}
+	// The removing migrations at the end of every source are held together, as the run before a rollout of a release with several does.
+	url := testlib.DatabaseURLBetweenBuilds(t, sources...)
+	if res := heldBack(t, url, files); len(res.Done) != 0 || len(res.Held) == 0 {
+		t.Errorf("the run before the rollout applied %d files and held back %d", len(res.Done), len(res.Held))
+	}
+	if out, err := startWith(t, setupOn(t, url), "-check"); err != nil {
+		t.Errorf("the check of a build whose last removing migrations are all held: %v\n%s", err, out)
 	}
 }
 
