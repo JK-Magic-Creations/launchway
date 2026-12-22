@@ -20,6 +20,9 @@ var orderTables embed.FS
 //go:embed testdata/rings
 var circleTables embed.FS
 
+//go:embed testdata/restrict
+var restrictTables embed.FS
+
 func orderCell(t *testing.T, name string, fsys embed.FS) (*Cell, string) {
 	t.Helper()
 	url := testlib.DatabaseURL(t, fixture.Source(), data.Source{Name: name, FS: fsys, Dir: "testdata/" + name})
@@ -79,6 +82,15 @@ func TestADeletionThatCannotFinishDestroysNothing(t *testing.T) {
 	got, gerr := w.cell.GetByID(t.Context(), w.b.ID())
 	if !errors.Is(err, ErrCannotSweep) || gerr != nil || got.State() != Active || len(calls) != 0 {
 		t.Errorf("beginning a deletion with a circle: %v; then %v, %v; the participants were asked %v", err, got.State(), gerr, calls)
+	}
+}
+
+// PostgreSQL checks ON DELETE RESTRICT at once even in a key that says it is deferred, so a circle with one is refused.
+func TestACircleWithARestrictingKeyIsRefused(t *testing.T) {
+	c, _ := orderCell(t, "restrict", restrictTables)
+	o := mustCreate(t, c, "stuck")
+	if _, err := c.BeginDeletion(t.Context(), o.ID()); !errors.Is(err, ErrCannotSweep) {
+		t.Errorf("beginning a deletion with a restricting circle: %v", err)
 	}
 }
 
