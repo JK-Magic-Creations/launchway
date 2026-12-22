@@ -80,6 +80,17 @@ describe("inviting a person", () => {
     expect(screen.getByRole("button", { name: "Invite someone" })).toBeTruthy();
   });
 
+  it("says what became of the link when the answer is to a retry, which holds neither link nor name", async () => {
+    const { name: _, ...unnamed } = invitation(id, "Sam Example");
+    openMembers({
+      [list]: invitations(),
+      [invite]: { status: 201, body: { invitation: unnamed, note: "The link is shown once." } },
+    });
+    await fillIn("Sam Example");
+    expect(await screen.findByRole("heading", { name: "Give the link to them" })).toBeTruthy();
+    expect(screen.getByText("The link is shown once.")).toBeTruthy();
+  });
+
   it("asks for a name before sending anything, and is put away on request", async () => {
     const sent = openMembers();
     await fillIn("  ");
