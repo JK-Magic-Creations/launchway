@@ -37,10 +37,15 @@ function runRow(pipeline: string, f: Flight): ListRow {
     detail: (
       <Listed>
         {flightWords[f.status]}
-        <Name>{startedBy(f).replace("S", "s")}</Name>
+        <Name>
+          {startedBy(f)
+            .replace(/^Started/, "started")
+            .replace(/^Run/, "run")}
+        </Name>
         <Name>{f.ref}</Name>
         {f.commit === undefined ? null : <Name>{shortCommit(f.commit)}</Name>}
         {flightTook(f)}
+        {f.replaced_by === undefined ? null : `replaced by run ${f.replaced_by.number}`}
       </Listed>
     ),
     end: <Time at={f.created_at} relative={true} />,
