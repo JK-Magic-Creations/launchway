@@ -94,6 +94,17 @@ func (p *Pool) CheckSchema(ctx context.Context, sources ...Source) (SchemaState,
 	return judgeSchema(files, rows)
 }
 
+// Migrated says whether the ledger of migrations holds the migration of the source with the name (without its number). A part whose work
+// must wait for a removing migration asks it, because the removing ones run when the servers of the older build have stopped.
+func (p *Pool) Migrated(ctx context.Context, source, name string) (found bool, err error) {
+	err = p.InTx(ctx, TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx DBTX) error {
+		rows, rerr := readLedger(ctx, dbq.New(tx))
+		found = slices.ContainsFunc(rows, func(r applied) bool { return r.Source == source && r.Name == name })
+		return rerr
+	})
+	return found, err
+}
+
 // judgeSchema compares the files of the build with the ledger; see CheckSchema.
 func judgeSchema(files []Migration, rows []applied) (SchemaState, error) {
 	state := SchemaState{Versions: versions(files, rows)}

@@ -42,6 +42,7 @@ const (
 	KindTrashed              entry.Kind = "git.repository_trashed"
 	KindRestored             entry.Kind = "git.repository_restored"
 	KindPurged               entry.Kind = "git.repository_purged"
+	KindPurging              entry.Kind = "git.repository_purging"
 	KindOldNameReleased      entry.Kind = "git.repository_old_name_released"
 	KindOldNameExpired       entry.Kind = "git.repository_old_name_expired"
 	KindServerRegistered     entry.Kind = "git.server_registered"
@@ -71,7 +72,8 @@ func kinds() []entry.Spec {
 		{Kind: KindTrashed, Explain: "A repository was moved to the trash.", Fields: []entry.Field{name}},
 		{Kind: KindRestored, Explain: "A repository was restored from the trash, under the name given.",
 			Fields: []entry.Field{name, from(nameBound)}},
-		{Kind: KindPurged, Explain: "A repository of the trash was removed for good.", Fields: []entry.Field{name}},
+		{Kind: KindPurging, Explain: "A repository of the trash is being purged: one batch of its pull requests was erased, how many so far, and the next is queued.", Fields: []entry.Field{name, {Name: "pulls", Type: entry.FieldInt}}},
+		{Kind: KindPurged, Explain: "A repository of the trash was removed for good, with its pull requests: how many.", Fields: []entry.Field{name, {Name: "pulls", Type: entry.FieldInt}}},
 		{Kind: KindOldNameReleased, Explain: "An old name of a repository was released: it leads nowhere and is free to take.",
 			Fields: []entry.Field{name}},
 		{Kind: KindOldNameExpired, Explain: "An old name of a repository ended after the days set, when another repository took it.",
@@ -132,18 +134,27 @@ type Module struct {
 // of an Organization.
 func (m Module) Manifest() module.Manifest {
 	return module.Manifest{
-		Name:       Name,
-		Explain:    "Hosts the Git repositories of an Organization: their names, settings, trash and the Git servers that hold them.",
-		Migrations: &module.Migrations{FS: migrations},
-		Contract:   contractYAML,
-		Records:    kinds(),
-		Lookups:    []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}},
-		Signals:    []module.SignalKind{{Kind: SignalRemoved, Explain: "A repository was removed for good: its id, so that what is linked to it can let go."}, {Kind: SignalRefUpdated, Explain: "A push moved a ref of a repository: the repository, the full ref, the commits it moved from and to and the paths the move changed (or that they are unknown)."}},
+		Name:          Name,
+		Explain:       "Hosts the Git repositories of an Organization: their names, settings, trash and the Git servers that hold them.",
+		Migrations:    &module.Migrations{FS: migrations},
+		Contract:      contractYAML,
+		Records:       append(kinds(), pullKinds()...),
+		Sealed:        []module.SealedColumn{{Table: "git.pull_requests", Column: "body_sealed"}},
+		Lookups:       []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}},
+		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: KindPullFollow}},
+		Signals:       []module.SignalKind{{Kind: SignalRemoved, Explain: "A repository was removed for good: its id, so that what is linked to it can let go."}, {Kind: SignalRefUpdated, Explain: "A push moved a ref of a repository: the repository, the full ref, the commits it moved from and to and the paths the move changed (or that they are unknown)."}},
 		Jobs: []module.JobKind{
 			{Kind: KindDiskSync, Long: true,
 				Explain: "Brings one repository on disk to what its record says: makes it for a new repository, removes it for a purged one."},
 			{Kind: KindReconcile, Long: true,
 				Explain: "Compares one Organization's repository records with its disk, a page at a time: queues the making of a repository that is missing, reports directories with no record, removes nothing."},
+			{Kind: KindPullFollow, Explain: "Gives the live pull requests that name the branch a push moved their next revision, in a unit of its own after the push was recorded: the push record touches no pull request. It heeds the push's number, so pushes that arrive late or twice change nothing."},
+			{Kind: KindPullSettle, Explain: "Takes a page of the revisions that pushes gave the pull requests of a repository and queues the read of their history; it reads no Git."},
+			{Kind: KindPullRead, Long: true,
+				Explain: "Reads, for a page of those revisions, whether each push rewrote history and the merge base, with no transaction open and under a time of its own, and writes what it found in one short unit; a revision it cannot read yet stays pending and is tried again."},
+			{Kind: KindRepositoryPurge, Explain: "Erases the next batch of the pull requests of a repository that is being purged and queues the next, and removes the repository after the last."},
+			{Kind: KindPullRetip, Long: true,
+				Explain: "Reads the two branches of a pull request that was just opened or reopened, with no transaction open, and gives it the revision of a push that landed between the read that made it and its commit; it writes nothing when the pull request is closed or has since been moved by a push."},
 			{Kind: KindMirrorRetry, Explain: "Queues the push of a mirror whose backoff after a failed push is over."},
 			{Kind: KindMirrorResync, Explain: "Pushes a mirror again when its interval is over, and queues the next one."},
 			{Kind: KindMirrorLost, Explain: "Fails the push of a mirror whose item the queue lost, so it is tried again after the backoff."},
@@ -157,6 +168,17 @@ func (m Module) Manifest() module.Manifest {
 // Start binds a handler to every operation of the contract.
 func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	return m.start(kit, false, nil)
+}
+
+// pullJobs binds the jobs of pull requests and of the purge of a repository.
+func (h *Hosting) pullJobs(kit *module.Kit) error {
+	return errors.Join(
+		kit.Job(KindPullFollow, h.followPush, jobs.KindOptions{}),
+		kit.Job(KindPullSettle, h.settlePulls, jobs.KindOptions{}),
+		kit.JobLong(KindPullRead, h.readPulls, jobs.KindOptions{Timeout: settleReadTime}),
+		kit.JobLong(KindPullRetip, h.retipPull, jobs.KindOptions{Timeout: settleReadTime}),
+		kit.Job(KindRepositoryPurge, h.purgeJob, jobs.KindOptions{}),
+	)
 }
 
 // start is Start; recordsOnly lets a repository of the platform's Git server be made with no disk, which only the tests of the
@@ -176,8 +198,10 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		}
 		h.disk, h.jobs, h.log = m.Disk, kit.Jobs(), kit.Logger()
 	}
-	h.signals = kit.Signals()
-	h.stations = kit.Stations()
+	h.takeFromKit(kit)
+	if h.maintainer == nil {
+		h.maintainer = func(ctx context.Context, u *work.Unit) (bool, error) { return kit.Authorize(ctx, u, PermissionAdmin) }
+	}
 	if kj := kit.Jobs(); kj != nil && h.jobs == nil {
 		h.jobs, h.log = kj, kit.Logger()
 	}
@@ -186,6 +210,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 	}
 	r := kit.API()
 	return errors.Join(
+		h.pullJobs(kit),
 		kit.Job(KindMirrorRetry, h.retryMirror, jobs.KindOptions{}),
 		kit.Job(KindMirrorLost, h.lostMirror, jobs.KindOptions{}),
 		kit.Job(KindMirrorResync, h.resyncMirror, jobs.KindOptions{}),
@@ -206,8 +231,10 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		api.HandleOrg(r, "gitGetCommit", h.getCommit),
 		api.HandleOrg(r, "gitListTree", h.listTree),
 		api.HandleOrg(r, "gitGetBlob", h.getBlob),
+		api.HandleOrgFile(r, "gitGetRawFile", h.getRaw),
 		api.HandleOrg(r, "gitCompare", h.compare),
 		api.HandleOrg(r, "gitGetBlame", h.blame),
+		h.bindPulls(r),
 		api.HandleOrg(r, "gitListRepositories", h.listRepositories),
 		api.HandleOrg(r, "gitCreateRepository", h.createRepository),
 		api.HandleOrg(r, "gitGetRepository", h.getRepository),
@@ -222,6 +249,33 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		api.HandleOrg(r, "gitRegisterServer", h.registerServer),
 		kit.Transport("/{org}/{name}", []string{"info/refs", "git-upload-pack", "git-receive-pack"}, h.ValidName, h.decideTransport, h.recordTransport),
 		kit.TransportJudge(h.judgePush),
+	)
+}
+
+// takeFromKit takes what the kernel gives the module besides its queue: the signals it sends, the sealer of descriptions and the Stations.
+func (h *Hosting) takeFromKit(kit *module.Kit) {
+	if sig := kit.Signals(); sig != nil {
+		h.signals = sig
+	}
+	if s := kit.Sealer(); s != nil {
+		h.sealer = s
+	}
+	h.stations = kit.Stations()
+}
+
+// bindPulls binds the operations about pull requests.
+func (h *Hosting) bindPulls(r *api.Registry) error {
+	return errors.Join(
+		api.HandleOrg(r, "gitListPullRequests", h.listPulls),
+		api.HandleOrg(r, "gitOpenPullRequest", h.openPull),
+		api.HandleOrg(r, "gitGetPullRequest", h.getPull),
+		api.HandleOrg(r, "gitUpdatePullRequest", h.updatePull),
+		api.HandleOrg(r, "gitClosePullRequest", h.closePull),
+		api.HandleOrg(r, "gitReopenPullRequest", h.reopenPull),
+		api.HandleOrg(r, "gitListPullRevisions", h.listPullRevisions),
+		api.HandleOrg(r, "gitGetPullFiles", h.pullFiles),
+		api.HandleOrg(r, "gitGetPullDiff", h.pullDiff),
+		api.HandleOrg(r, "gitComparePullRevisions", h.comparePullRevisions),
 	)
 }
 
@@ -264,12 +318,29 @@ func (p participant) eraseDisk(ctx context.Context, e *work.Erasure) (bool, erro
 	return p.disk.RemoveOrganization(ctx, e.Organization(), p.diskBatch)
 }
 
+// eraseRows deletes pull requests of every repository of the Organization a batch at a time, with no pull lock of any repository, which
+// every other unit that locks more than one pull request row takes first (the invariant at the top of pullsync.go). That is no breach of it,
+// because the Organization is frozen while it runs and no other unit can hold a pull row or the pull lock then: Participant.Erase is called
+// only for an Organization whose state is deleting (kernel/work/participant.go, Erasure.Do opens the sweep's own door), and the door refuses
+// every other unit on such an Organization, reads and writes (ErrGone: kernel/tenancy/internal/core/door.go:105-121, admit); a unit that
+// began before the deletion held the Organization's lock shared (door.go:197, BindOrganizationForWrite), and the step to deleting took it
+// exclusively and so waited for every one of them to end (kernel/tenancy/internal/core/lifecycle.go:455, LockOrganizationForChange);
+// a push is refused at the transport (kernel/api/transport.go:326), and a job needs the same door. So nothing can wait for these deletes, or
+// be waited for by them.
 func (p participant) eraseRows(ctx context.Context, e *work.Erasure) (done bool, err error) {
 	err = e.Do(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		q := gitdb.New(tx)
 		aliases, aerr := q.EraseAliases(ctx, gitdb.EraseAliasesParams{OrgID: e.Organization(), Batch: p.batch})
 		if aerr != nil {
 			return aerr
+		}
+		// The pull requests go first, a batch of revisions and a batch of pull requests at a time, so that no repository takes thousands of rows
+		// with it in one statement.
+		if revs, verr := q.ErasePullRevisions(ctx, gitdb.ErasePullRevisionsParams{OrgID: e.Organization(), Batch: p.batch}); verr != nil || revs == int64(p.batch) {
+			return verr
+		}
+		if prs, perr := q.ErasePullRequests(ctx, gitdb.ErasePullRequestsParams{OrgID: e.Organization(), Batch: p.batch}); perr != nil || prs == int64(p.batch) {
+			return perr
 		}
 		repos, rerr := q.EraseRepositories(ctx, gitdb.EraseRepositoriesParams{OrgID: e.Organization(), Batch: p.batch})
 		if rerr != nil || repos == int64(p.batch) {

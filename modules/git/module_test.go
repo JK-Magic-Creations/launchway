@@ -2,6 +2,8 @@ package git_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -51,13 +53,20 @@ func TestTheWallSuitePassesTheGitModule(t *testing.T) {
 				return err
 			}
 			for _, name := range []string{tag + "-one", tag + "-two"} {
+				id := uuid.New()
+				if strings.HasSuffix(name, "-one") {
+					id = anchorRepo(org)
+				}
 				r, err := q.CreateRepository(ctx, gitdb.CreateRepositoryParams{
-					OrgID: org, ID: uuid.New(), Name: name, NameKey: []byte(name), Visibility: "private", DefaultBranch: "main", GitServerID: server.ID,
+					OrgID: org, ID: id, Name: name, NameKey: []byte(name), Visibility: "private", DefaultBranch: "main", GitServerID: server.ID,
 				})
 				if err != nil {
 					return err
 				}
 				if err = seedMirror(ctx, q, org, r.ID, strings.HasSuffix(name, "-one")); err != nil {
+					return err
+				}
+				if err = seedPull(ctx, q, org, r.ID, tag); err != nil {
 					return err
 				}
 				if err = seedRefRule(ctx, q, org, &r.ID, "refs/heads/"+name); err != nil {
@@ -76,6 +85,9 @@ func TestTheWallSuitePassesTheGitModule(t *testing.T) {
 
 // tuneGitParams gives the wall suite's parameters the values the tables' checks hold a row to; the suite's own are not ones a row can have.
 func tuneGitParams(params any) {
+	if tunePullParams(params) {
+		return
+	}
 	// The values the table's checks hold a row to; the suite's own values are not ones a repository can have.
 	switch p := params.(type) {
 	case *gitdb.CreateRepositoryParams:
@@ -104,6 +116,42 @@ func tuneGitParams(params any) {
 	}
 }
 
+// tunePullParams tunes the arguments of the queries of pull requests, and says whether it did. The attack names the values of the other
+// Organization (its branches, whose names sort first, and its anchor ids, which sort first among its ids), so a control run and an attack
+// run both reach the rows they are about: a claim finds the one pending revision the seed left, a settle finds the claimed one, an advance
+// finds the branch, and an insert has a pull request to belong to.
+func tunePullParams(params any) bool {
+	switch p := params.(type) {
+	case *gitdb.InsertPullRequestParams:
+		p.RepositoryID, p.Number, p.BodySealed = anchorRepo(p.OrgID), 9000, crypttest.Envelope()
+		p.Title, p.SourceBranch, p.TargetBranch, p.Head, p.Base, p.AuthorActorKind = "tuned", "tuned-source", "tuned-target", sha, sha, "person"
+	case *gitdb.UpdatePullRequestTextParams:
+		p.BodySealed = crypttest.Envelope()
+	case *gitdb.InsertPullRevisionParams:
+		p.RepositoryID, p.PullRequestID, p.Seq = anchorRepo(p.OrgID), anchorPull(p.OrgID), 9000
+		p.Head, p.Base, p.ActorKind = sha, sha, "person"
+	case *gitdb.TakePullNumberParams:
+		p.RepositoryID = anchorRepo(p.OrgID)
+	case *gitdb.InsertPendingPullRevisionsParams:
+		p.RepositoryID, p.ActorKind, p.Actor = anchorRepo(p.OrgID), "person", uuid.New()
+		p.Ids, p.PullRequestIds, p.Seqs = []uuid.UUID{uuid.New()}, []uuid.UUID{anchorPull(p.OrgID)}, []int32{pendingSeq + 1}
+		p.Heads, p.Bases, p.Sides = []string{sha}, []string{sha}, []string{"source"}
+	case *gitdb.ClaimPendingPullRevisionsParams:
+		p.RepositoryID, p.PageSize, p.LeaseBefore, p.Now = anchorRepo(p.OrgID), 50, claimTime.Add(time.Hour), claimTime.Add(2*time.Hour)
+	case *gitdb.SettlePullRevisionParams:
+		p.ClaimedAt = claimTime
+	case *gitdb.FollowPushOnPullsParams:
+		p.NewID, p.PushOrder = "f"+sha[1:], 1<<40
+	case *gitdb.PullsToFollowParams:
+		p.PushOrder = 1 << 40
+	case *gitdb.SetPullRequestTipsParams:
+		p.Head, p.Base = "e"+sha[1:], "e"+sha[1:]
+	default:
+		return false
+	}
+	return true
+}
+
 // serverWorld is the module loaded and started as the server does it, in a cell with its tables and one Organization, served
 // over HTTP by the API part.
 type serverWorld struct {
@@ -112,6 +160,14 @@ type serverWorld struct {
 	rec   *recordtest.MemoryRecorder
 	units *work.Checker
 	ts    *httptest.Server
+	// clk is the server's clock, which a test moves.
+	clk *clock.Fake
+	// appURL is the address of the database the world runs on, to watch what the other sessions of it do.
+	appURL string
+	// keyClk is the clock of the key service, which a test moves to empty the cache of keys (a cold cache calls the key service); keyHold stops
+	// the first call to the key service after it is armed, as a key service that answers slowly does.
+	keyClk  *clock.Fake
+	keyHold *holds
 }
 
 type anyone struct{}
@@ -138,11 +194,14 @@ func newServerWorldTuned(t *testing.T, tune ...func(*api.Config)) *serverWorld {
 // newServerWorldWith is newServerWorld with the module given, for the tests that start it another way.
 func newServerWorldWith(t *testing.T, mod module.Module, tune ...func(*api.Config)) *serverWorld {
 	t.Helper()
-	started := moduletest.Start(t, mod)
-	keys := crypttest.New(t)
+	// The key service's provider can be held (the first call after the test arms it waits until the test lets it go) and its cache emptied by
+	// moving its clock, so that a call that needs the keys of the Organization reaches the provider.
+	keyHold := newHolds()
+	keys, keyClk := crypttest.NewHeld(t, keyHold.holdFirst)
+	started := moduletest.StartWith(t, keys, mod)
 	participants := append([]tenancy.Participant{keys.Participant()}, started.Set.Participants(clock.NewFake(time.Now()))...)
 	man := git.Module{}.Manifest()
-	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: participants},
+	cell, appURL := wall.NewCellWith(t, wall.Pool{Participants: participants},
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	scope := wall.NewOrganization(t, cell, "acme")
 	crypttest.Provision(t, keys, scope)
@@ -151,9 +210,10 @@ func newServerWorldWith(t *testing.T, mod module.Module, tune ...func(*api.Confi
 		t.Fatal(err)
 	}
 	units := wall.Checker(t, cell)
+	clk := clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	cfg := api.Config{
 		Modules: started.API(), Units: units, Organizations: api.CellOrganizations(cell), Authenticator: anyone{}, Authorizer: everything{},
-		Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Clock: clk, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)}, Recorder: rec, Crypt: keys, Ready: started.Ready(),
 	}
 	withStationPermission(&cfg)
@@ -166,7 +226,7 @@ func newServerWorldWith(t *testing.T, mod module.Module, tune ...func(*api.Confi
 	}
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	return &serverWorld{cell: cell, scope: scope, rec: rec, units: units, ts: ts}
+	return &serverWorld{cell: cell, scope: scope, rec: rec, units: units, ts: ts, clk: clk, appURL: appURL, keyClk: keyClk, keyHold: keyHold}
 }
 
 type answer struct {
@@ -442,6 +502,11 @@ func TestTheModuleErasesWhatItKeepsOfADeletedOrganization(t *testing.T) {
 			if err == nil && i%2 == 0 {
 				_, err = h.Update(ctx, u, r.ID, r.Version, git.Change{Name: ptr(fmt.Sprintf("renamed%d", i))})
 			}
+			if err == nil && i < 50 {
+				// A pull request with a revision on the first fifty: with steps of 20 their erasure takes several, a batch of revisions and a
+				// batch of pull requests at a time, and no repository takes them all with it in one cascade.
+				err = seedPull(ctx, gitdb.New(u.Tx()), u.Organization(), r.ID, "erase")
+			}
 			if err != nil {
 				return err
 			}
@@ -502,6 +567,75 @@ func seedMirror(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID, pend
 
 // stateless is the id of the mirror of an Organization that the wall suite's seed leaves without a state.
 func stateless(org uuid.UUID) uuid.UUID { return uuid.NewSHA1(org, []byte("stateless")) }
+
+// sha is a commit id the tables' checks accept.
+const sha = "0123456789abcdef0123456789abcdef01234567"
+
+// claimTime is when the seed's pending revision was claimed, and pendingSeq the number of that revision.
+var claimTime = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+const pendingSeq = 2
+
+// seedPull gives a repository a pull request with a revision of its own, and the anchor repository also a pending revision that a job has
+// claimed. Every Organization has different branches, titles and commits, so what the attack names of the other's is not the attacker's own;
+// the branches begin with "0-", which sorts before any other text, so the attack's arguments reach them.
+func seedPull(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID, tag string) error {
+	n, err := q.TakePullNumber(ctx, gitdb.TakePullNumberParams{OrgID: org, ID: uuid.New(), RepositoryID: repo})
+	if err != nil {
+		return err
+	}
+	id := uuid.New()
+	anchor := repo == anchorRepo(org)
+	if anchor {
+		id = anchorPull(org)
+	}
+	head, base := orgSha(org, "head"), orgSha(org, "base")
+	if _, err = q.InsertPullRequest(ctx, gitdb.InsertPullRequestParams{
+		OrgID: org, ID: id, RepositoryID: repo, Number: n, Title: "0-title-" + tag, BodySealed: crypttest.Envelope(),
+		SourceBranch: "0-source-" + tag, TargetBranch: "0-target-" + tag,
+		Head: head, Base: base, MergeBase: base, AuthorActorKind: "person", AuthorPrincipal: uuid.New(), Now: time.Now(),
+	}); err != nil {
+		return err
+	}
+	if err = q.InsertPullRevision(ctx, gitdb.InsertPullRevisionParams{
+		OrgID: org, ID: uuid.New(), RepositoryID: repo, PullRequestID: id, Seq: 1, Head: head, Base: base, ActorKind: "person", Actor: uuid.New(), Now: time.Now(),
+	}); err != nil || !anchor {
+		return err
+	}
+	if err = q.InsertPendingPullRevisions(ctx, gitdb.InsertPendingPullRevisionsParams{
+		OrgID: org, RepositoryID: repo, ActorKind: "person", Actor: uuid.New(), Now: time.Now(),
+		Ids: []uuid.UUID{anchorRevision(org)}, PullRequestIds: []uuid.UUID{id}, Seqs: []int32{pendingSeq}, Heads: []string{head}, Bases: []string{base}, Sides: []string{"source"},
+	}); err != nil {
+		return err
+	}
+	claimed, err := q.ClaimPendingPullRevisions(ctx, gitdb.ClaimPendingPullRevisionsParams{OrgID: org, RepositoryID: repo, LeaseBefore: claimTime, PageSize: 10, Now: claimTime})
+	if err != nil {
+		return err
+	}
+	if len(claimed) != 1 {
+		return fmt.Errorf("the seed claimed %d pending revisions, want 1", len(claimed))
+	}
+	return nil
+}
+
+// orgSha is a commit id that is the Organization's own, different for each Organization and each purpose.
+func orgSha(org uuid.UUID, purpose string) string {
+	sum := sha256.Sum256([]byte(org.String() + "/" + purpose))
+	return fmt.Sprintf("%x", sum[:20])
+}
+
+// The ids the wall suite's calls point at. They begin with zeros, so that among the ids of an Organization they sort first and the attack, which
+// takes the other Organization's ids in their order, names them.
+func anchorOf(org uuid.UUID, what string) uuid.UUID {
+	sum := sha256.Sum256([]byte(org.String() + "/" + what))
+	var id uuid.UUID
+	copy(id[8:], sum[:8])
+	return id
+}
+
+func anchorRepo(org uuid.UUID) uuid.UUID     { return anchorOf(org, "pull-repository") }
+func anchorPull(org uuid.UUID) uuid.UUID     { return anchorOf(org, "pull-request") }
+func anchorRevision(org uuid.UUID) uuid.UUID { return anchorOf(org, "pull-revision") }
 
 // seedRefRule makes a rule of a repository (or of the Organization, for none) for the wall suite.
 func seedRefRule(ctx context.Context, q *gitdb.Queries, org uuid.UUID, repository *uuid.UUID, pattern string) error {

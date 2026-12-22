@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
@@ -26,7 +28,13 @@ type Started struct {
 // Start loads the modules and starts them, and fails the test when either is refused.
 func Start(t testing.TB, mods ...module.Module) Started {
 	t.Helper()
-	started, err := Try(t.Context(), mods...)
+	return StartWith(t, crypttest.New(t), mods...)
+}
+
+// StartWith is Start with the key service the modules are given, for a test whose Organizations are provisioned in it.
+func StartWith(t testing.TB, keys *crypt.Service, mods ...module.Module) Started {
+	t.Helper()
+	started, err := try(t.Context(), keys, mods)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,14 +43,16 @@ func Start(t testing.TB, mods ...module.Module) Started {
 
 // Try loads the modules and starts them as the server does, with the software graph of their kinds, and returns the error when
 // either is refused: for a test of what the kernel refuses.
-func Try(ctx context.Context, mods ...module.Module) (Started, error) {
+func Try(ctx context.Context, mods ...module.Module) (Started, error) { return try(ctx, nil, mods) }
+
+func try(ctx context.Context, keys *crypt.Service, mods []module.Module) (Started, error) {
 	set, err := module.Load(mods...)
 	if err != nil {
 		return Started{}, err
 	}
 	reg := operate.NewRegistry()
 	deps := Deps()
-	deps.Jobs = jobs.RegistryOf(reg)
+	deps.Jobs, deps.Crypt = jobs.RegistryOf(reg), keys
 	if deps.Graph, err = set.NewGraph(graph.Settings{}); err != nil {
 		return Started{}, err
 	}

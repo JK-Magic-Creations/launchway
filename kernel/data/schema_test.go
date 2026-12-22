@@ -142,7 +142,7 @@ func TestTheRunBeforeARolloutHoldsRemovingMigrationsBack(t *testing.T) {
 	}
 }
 
-// The graph's release adds its spans column, its hook marks and its indexes of the last span of an edge and of the nodes of a kind (0075 to 0078). A server of
+// The graph's release adds its spans column, its hook marks and its indexes of the last span of an edge and of the nodes of Projects (0075 to 0078). A server of
 // the release before it (everything before 0075 applied, removing files included) is rolled out as the job before the rollout runs
 // with HoldRemoving: none of them may be held back, or the new build would stop at its start (ErrBehind) until an operator
 // ran the removing job with the older builds stopped, which is downtime.

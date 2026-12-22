@@ -406,10 +406,10 @@ WHERE org_id = @org_id AND ended_at <= @until_at::timestamptz AND (ended_at, id)
 ORDER BY ended_at, id
 LIMIT @page_size::int;
 
--- name: GraphKeysHolding :many
--- The keys of the nodes of a kind that hold now, after a node id, in the order of ids
--- (graph_nodes_org_id_kind_name_node_id_idx, which holds only the spans that hold).
+-- name: GraphProjectsHolding :many
+-- The keys of the nodes of Projects that hold now, after a node id, in the order of ids (graph_nodes_org_id_node_id_ended_at_idx, which
+-- holds only the spans of those: the kind is written here, since a plan made for any kind could not use the index).
 SELECT node_id, key FROM kernel.graph_nodes
-WHERE org_id = @org_id AND kind_name = @kind AND ended_at = 'infinity'::timestamptz AND node_id > @after_id
+WHERE org_id = @org_id AND kind_name = 'projects.project' AND ended_at = 'infinity'::timestamptz AND node_id > @after_id
 ORDER BY node_id
 LIMIT @page_size::int;

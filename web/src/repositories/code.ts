@@ -1,5 +1,6 @@
 import { memberCall } from "../access/operatorCall.ts";
-import type { Schemas } from "../api/contract.gen.ts";
+import { operations, type Schemas } from "../api/contract.gen.ts";
+import { address } from "../api/http.ts";
 import type { BranchCore } from "./model.ts";
 import type { CodeSource } from "./source.ts";
 
@@ -66,7 +67,17 @@ export function serverCode(organization: string, repository: string): CodeSource
           signal,
         )
       ).data,
-    commit: async (id, signal) => (await memberCall("gitGetCommit", { path: { ...path, commit: id } }, signal)).data,
+    commit: async (id, signal, file) =>
+      (
+        await memberCall(
+          "gitGetCommit",
+          { path: { ...path, commit: id }, query: file === undefined ? {} : { path: file } },
+          signal,
+        )
+      ).data,
+    // The browser sends its session cookie to its own origin; nothing that authorizes the download is put in the address.
+    rawAddress: (ref, file) => address(operations.gitGetRawFile.path, { path, query: { ref, path: file } }),
+    compare: async (query, signal) => (await memberCall("gitCompare", { path, query }, signal)).data,
   };
 }
 

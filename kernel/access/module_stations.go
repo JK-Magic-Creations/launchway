@@ -225,6 +225,10 @@ type StationJoinCodeAnswer struct {
 const joinCodeRetryNote = "The code is shown once, in the first answer to this request, and is not kept anywhere it could be shown again. Issue another if it was lost."
 
 func (s *Service) issueJoinCodeCall(ctx context.Context, call *api.PartCall, in StationJoinCodeNew) (StationJoinCodeAnswer, error) {
+	// What joins outlives every session, so a provider's word is not enough (IAM-68).
+	if err := provedByPasskeyCaller(call.Principal); err != nil {
+		return StationJoinCodeAnswer{}, stationAnswer(err)
+	}
 	pool, err := uuid.Parse(call.Path("pool"))
 	if err != nil {
 		return StationJoinCodeAnswer{}, stationAnswer(ErrNotFound)

@@ -67,6 +67,9 @@ const (
 	RevokedByReplacing = "replaced"
 	// RevokedRoleChanged: the holder's role changed to one that holds less than the one it had.
 	RevokedRoleChanged = "role_changed"
+	// RevokedConnection is what the ledger says of a token made on the word of an identity provider when the maker's link to it ended; the
+	// row of one that ended with a link or a connection says RevokedByMaker.
+	RevokedConnection = "connection_ended"
 )
 
 // MaxLiveTokens is the most live tokens (neither expired nor revoked) one holder may have at once.
@@ -85,9 +88,9 @@ func tokenSpecs() []entry.Spec {
 	text := func(n string) entry.Field { return entry.Field{Name: n, Type: entry.FieldString, Max: 40} }
 	return []entry.Spec{
 		{Kind: KindTokenIssued, Explain: "An API token was made for a member or a service account, with the role it may use and the time it ends; the text of the token is never recorded.", Fields: []entry.Field{
-			id("token"), text("holder_kind"), id("holder"), text("role"), text("prefix"), {Name: "expires_at", Type: entry.FieldTime}, text("created_by_kind"),
+			id("token"), text("holder_kind"), id("holder"), text("role"), text("prefix"), {Name: "expires_at", Type: entry.FieldTime}, text("created_by_kind"), id("connection"),
 		}},
-		{Kind: KindTokenRevoked, Explain: "An API token ended before its expiry: revoked by its maker, or ended with its holder.", Fields: []entry.Field{
+		{Kind: KindTokenRevoked, Explain: "An API token ended before its expiry: revoked by its maker, or ended with its holder or with the provider connection it was made through.", Fields: []entry.Field{
 			id("token"), text("holder_kind"), id("holder"), text("reason"),
 		}},
 		{Kind: KindTokenUsed, Explain: "What a server counted of the use of an API token in one hour: how many requests were made with it and from how many networks; counts only, never an address.", Fields: []entry.Field{
@@ -259,13 +262,16 @@ type TokenHolder struct {
 }
 
 // NewToken is what makes a token. Life is how long it lives: within the bounds of its holder's kind, with no default here (the
-// operation that makes the token chooses it). CreatedBy is the member who made it, and nil for a token the host made.
+// operation that makes the token chooses it). CreatedBy is the member who made it, and nil for a token the host made. Provider is the
+// connection whose word that member's last proof was, and the zero id for a passkey: the token then ends with their link and with the
+// connection.
 type NewToken struct {
 	Holder        TokenHolder
 	Name, Role    string
 	Life          time.Duration
 	CreatedByKind string
 	CreatedBy     uuid.UUID
+	Provider      uuid.UUID
 }
 
 // Minted is a token that was made. Text is the token itself, shown once: it is never logged and never kept.
@@ -286,6 +292,9 @@ func validNewToken(n NewToken) bool {
 		return false
 	}
 	if n.CreatedByKind != MadeByMember && n.CreatedByKind != MadeByHost {
+		return false
+	}
+	if n.Provider != uuid.Nil && n.CreatedByKind != MadeByMember {
 		return false
 	}
 	return (n.CreatedByKind == MadeByMember) == (n.CreatedBy != uuid.Nil)
@@ -309,6 +318,9 @@ func (s *Service) MintToken(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 	if err != nil {
 		return Minted{}, err
 	}
+	if err = holdLink(ctx, tx, org, n.Provider, n.CreatedBy); err != nil {
+		return Minted{}, err
+	}
 	id, secret, _, err := newToken()
 	if err != nil {
 		return Minted{}, err
@@ -324,13 +336,9 @@ func (s *Service) MintToken(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 	}
 	now := s.clock.Now()
 	expires := now.Add(n.Life)
-	var by *uuid.UUID
-	if n.CreatedBy != uuid.Nil {
-		by = &n.CreatedBy
-	}
 	err = tokendb.New(tx).InsertAuth(ctx, tokendb.InsertAuthParams{
 		OrgID: org, ID: id, HolderKind: n.Holder.Kind, HolderID: n.Holder.ID, Scheme: scheme(prefix), Name: n.Name, Role: n.Role,
-		VerifierSealed: sealed, Now: now, ExpiresAt: expires, CreatedByKind: n.CreatedByKind, CreatedBy: by,
+		VerifierSealed: sealed, Now: now, ExpiresAt: expires, CreatedByKind: n.CreatedByKind, CreatedBy: idOrNone(n.CreatedBy), ConnectionID: idOrNone(n.Provider),
 	})
 	if err != nil {
 		return Minted{}, err
@@ -340,6 +348,14 @@ func (s *Service) MintToken(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 		return Minted{}, err
 	}
 	return Minted{ID: id, Text: text, ExpiresAt: expires}, nil
+}
+
+// idOrNone is the id as a column that may be unset holds it.
+func idOrNone(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
 }
 
 // mintBounds takes the holder's lock and holds the token to what the holder is under it: its role (the grant is no more than the
@@ -368,10 +384,14 @@ func (s *Service) mintBounds(ctx context.Context, tx tenancy.Tx, org uuid.UUID, 
 
 // issuedEntry is the ledger entry of a token that was made: ids and the grant, never the text.
 func issuedEntry(id uuid.UUID, n NewToken, prefix string, expires time.Time) entry.Entry {
-	return entry.Entry{Kind: KindTokenIssued, Target: entry.Ref{Kind: "api_token", ID: id}, Facts: map[string]any{
+	facts := map[string]any{
 		"token": id, "holder_kind": n.Holder.Kind, "holder": n.Holder.ID, "role": n.Role, "prefix": scheme(prefix),
 		"expires_at": expires, "created_by_kind": n.CreatedByKind,
-	}}
+	}
+	if n.Provider != uuid.Nil {
+		facts["connection"] = n.Provider
+	}
+	return entry.Entry{Kind: KindTokenIssued, Target: entry.Ref{Kind: "api_token", ID: id}, Facts: facts}
 }
 
 // ServiceRoles are the roles a service account or an agent, and so a token of one, can hold: every built-in role but Owner and the one
@@ -435,9 +455,14 @@ func (s *Service) RevokeToken(ctx context.Context, tx tenancy.Tx, scope tenancy.
 		return err
 	}
 	s.cache.markTokenEnded(id)
-	return s.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindTokenRevoked, Target: entry.Ref{Kind: "api_token", ID: id}, Facts: map[string]any{
-		"token": id, "holder_kind": row.HolderKind, "holder": row.HolderID, "reason": reason,
-	}})
+	return s.rec.Record(ctx, tx, scope, revokedEntry(id, TokenHolder{Kind: row.HolderKind, ID: row.HolderID}, reason))
+}
+
+// revokedEntry is the ledger entry of a token that ended before its expiry.
+func revokedEntry(id uuid.UUID, h TokenHolder, reason string) entry.Entry {
+	return entry.Entry{Kind: KindTokenRevoked, Target: entry.Ref{Kind: "api_token", ID: id}, Facts: map[string]any{
+		"token": id, "holder_kind": h.Kind, "holder": h.ID, "reason": reason,
+	}}
 }
 
 // EndHolderTokens revokes every live token of a member or a service account of the Organization, in the transaction given, and says
@@ -463,10 +488,7 @@ func (s *Service) EndHolderTokens(ctx context.Context, tx tenancy.Tx, scope tena
 		s.cache.markTokenEnded(t.ID)
 	}
 	for _, t := range ended {
-		err = s.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindTokenRevoked, Target: entry.Ref{Kind: "api_token", ID: t.ID}, Facts: map[string]any{
-			"token": t.ID, "holder_kind": h.Kind, "holder": h.ID, "reason": reason,
-		}})
-		if err != nil {
+		if err = s.rec.Record(ctx, tx, scope, revokedEntry(t.ID, h, reason)); err != nil {
 			return 0, err
 		}
 	}

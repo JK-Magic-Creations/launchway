@@ -29,6 +29,7 @@ networkPolicy:
   egress:
     database: [{namespace: databases, podLabels: {cnpg.io/cluster: launchway}}]
     objectStore: [{cidr: 198.51.100.20/32}]
+    identityProviders: [{namespace: identity, podLabels: {app: identity}}]
 station:
   enabled: true
   helperImage: registry.internal.example/launchway/helper:v0.1.0@sha256:5555555555555555555555555555555555555555555555555555555555555555

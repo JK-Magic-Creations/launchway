@@ -1,0 +1,48 @@
+openapi: 3.1.0
+info: {title: A contract that takes a secret, version: "1"}
+x-launchway-classes:
+  default: {timeout-ms: 1000}
+x-launchway-errors:
+  unauthenticated: {title: Not signed in, status: 401, description: No session.}
+components:
+  schemas:
+    Connection:
+      type: object
+      additionalProperties: false
+      required: [name, client_secret]
+      properties:
+        name: {type: string}
+        client_secret: {type: string, writeOnly: true, description: The secret of the client.}
+    Connections:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Connection"}}
+    Done:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string}
+paths:
+  /v1/connect:
+    post:
+      operationId: connect
+      x-launchway-class: default
+      x-launchway-idempotency: none
+      parameters:
+        - name: X-Example
+          in: header
+          required: true
+          schema: {type: string, enum: ["1"]}
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Connection"}
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Done"}

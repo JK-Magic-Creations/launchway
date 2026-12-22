@@ -1,8 +1,8 @@
 // What the pages of one pipeline and one run read: each is one operation of the server, for one Organization. The ids that come from
 // an address are checked against the contract's own patterns before anything is asked (a test keeps these the same as the contract's).
-import { memberCall, csrf } from "../access/operatorCall.ts";
+import { csrf, memberCall } from "../access/operatorCall.ts";
+import { operations, type Schemas } from "../api/contract.gen.ts";
 import { address } from "../api/http.ts";
-import { type Schemas, operations } from "../api/contract.gen.ts";
 
 export type Pipeline = Schemas["Pipeline"];
 export type Flight = Schemas["Flight"];

@@ -867,52 +867,6 @@ func (q *Queries) GraphInHolding(ctx context.Context, arg GraphInHoldingParams) 
 	return items, nil
 }
 
-const graphKeysHolding = `-- name: GraphKeysHolding :many
-SELECT node_id, key FROM kernel.graph_nodes
-WHERE org_id = $1 AND kind_name = $2 AND ended_at = 'infinity'::timestamptz AND node_id > $3
-ORDER BY node_id
-LIMIT $4::int
-`
-
-type GraphKeysHoldingParams struct {
-	OrgID    uuid.UUID
-	Kind     string
-	AfterID  uuid.UUID
-	PageSize int32
-}
-
-type GraphKeysHoldingRow struct {
-	NodeID uuid.UUID
-	Key    string
-}
-
-// The keys of the nodes of a kind that hold now, after a node id, in the order of ids
-// (graph_nodes_org_id_kind_name_node_id_idx, which holds only the spans that hold).
-func (q *Queries) GraphKeysHolding(ctx context.Context, arg GraphKeysHoldingParams) ([]GraphKeysHoldingRow, error) {
-	rows, err := q.db.Query(ctx, graphKeysHolding,
-		arg.OrgID,
-		arg.Kind,
-		arg.AfterID,
-		arg.PageSize,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []GraphKeysHoldingRow{}
-	for rows.Next() {
-		var i GraphKeysHoldingRow
-		if err := rows.Scan(&i.NodeID, &i.Key); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const graphNodeAt = `-- name: GraphNodeAt :many
 SELECT node_id, kind_name, key, props::text AS props, how, writer, operation, request, begun_at, LEAST(ended_at, '9999-12-31T00:00:00Z'::timestamptz)::timestamptz AS ends_at, ended_request
 FROM kernel.graph_nodes
@@ -1398,6 +1352,46 @@ func (q *Queries) GraphOutHolding(ctx context.Context, arg GraphOutHoldingParams
 			&i.EndKey,
 			&i.EndGone,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const graphProjectsHolding = `-- name: GraphProjectsHolding :many
+SELECT node_id, key FROM kernel.graph_nodes
+WHERE org_id = $1 AND kind_name = 'projects.project' AND ended_at = 'infinity'::timestamptz AND node_id > $2
+ORDER BY node_id
+LIMIT $3::int
+`
+
+type GraphProjectsHoldingParams struct {
+	OrgID    uuid.UUID
+	AfterID  uuid.UUID
+	PageSize int32
+}
+
+type GraphProjectsHoldingRow struct {
+	NodeID uuid.UUID
+	Key    string
+}
+
+// The keys of the nodes of Projects that hold now, after a node id, in the order of ids (graph_nodes_org_id_node_id_ended_at_idx, which
+// holds only the spans of those: the kind is written here, since a plan made for any kind could not use the index).
+func (q *Queries) GraphProjectsHolding(ctx context.Context, arg GraphProjectsHoldingParams) ([]GraphProjectsHoldingRow, error) {
+	rows, err := q.db.Query(ctx, graphProjectsHolding, arg.OrgID, arg.AfterID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GraphProjectsHoldingRow{}
+	for rows.Next() {
+		var i GraphProjectsHoldingRow
+		if err := rows.Scan(&i.NodeID, &i.Key); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -185,7 +185,7 @@ func (s *Service) tellers() []teller {
 // id to go on from and whether there may be more.
 func (s *Service) gone(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, after uuid.UUID) (refs []graph.Ref, next uuid.UUID, more bool, err error) {
 	size := min(backfillPage, s.graph.Settings().MaxPage, s.graph.Settings().MaxBatch)
-	held, err := s.graph.HoldingOf(ctx, tx, scope, kernelViewer{}, projectKind, after, size)
+	held, err := s.graph.HoldingProjects(ctx, tx, scope, kernelViewer{}, after, size)
 	if err != nil || len(held) == 0 {
 		return nil, after, false, err
 	}

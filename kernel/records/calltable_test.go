@@ -17,7 +17,7 @@ import (
 // recordsCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/records/internal/recordsdb.
 func recordsCalls() call.Table[recordsdb.Queries] {
 	return call.Table[recordsdb.Queries]{
-		Names: []string{"ChangeEdgesBegunHere", "ChangeNodesBegunHere", "DeleteEdgesBegunHere", "DeleteNodesBegunHere", "EdgesNotAsGiven", "EdgeAtTheCap", "EndChangedEdges", "EndChangedNodes", "EndEdges", "EndNodes", "GetEntry", "GetPrivate", "GraphEdgesBegun", "GraphEdgesEnded", "GraphFrontierIn", "GraphFrontierOut", "GraphInEndedAfter", "GraphInHolding", "GraphKeysHolding", "GraphNodeAt", "GraphNodeHolding", "GraphNodesBegun", "GraphNodesEnded", "GraphNodesHolding", "GraphOutEndedAfter", "GraphOutHolding", "InsertEdges", "InsertEntry", "InsertNodes", "ListEntries", "ListEntriesOfActor", "ListEntriesOfKind", "ListEntriesOfRequest", "ListEntriesOfTarget", "LiveEdgeIDs", "LiveEdgesFrom", "LiveEdgesTo", "LockNodes", "MissingNodes", "MonthsEnd", "NodesNotAsGiven", "RecreatedNodes", "ReopenEdges", "ValidIndexes"},
+		Names: []string{"ChangeEdgesBegunHere", "ChangeNodesBegunHere", "DeleteEdgesBegunHere", "DeleteNodesBegunHere", "EdgesNotAsGiven", "EdgeAtTheCap", "EndChangedEdges", "EndChangedNodes", "EndEdges", "EndNodes", "GetEntry", "GetPrivate", "GraphEdgesBegun", "GraphEdgesEnded", "GraphFrontierIn", "GraphFrontierOut", "GraphInEndedAfter", "GraphInHolding", "GraphProjectsHolding", "GraphNodeAt", "GraphNodeHolding", "GraphNodesBegun", "GraphNodesEnded", "GraphNodesHolding", "GraphOutEndedAfter", "GraphOutHolding", "InsertEdges", "InsertEntry", "InsertNodes", "ListEntries", "ListEntriesOfActor", "ListEntriesOfKind", "ListEntriesOfRequest", "ListEntriesOfTarget", "LiveEdgeIDs", "LiveEdgesFrom", "LiveEdgesTo", "LockNodes", "MissingNodes", "MonthsEnd", "NodesNotAsGiven", "RecreatedNodes", "ReopenEdges", "ValidIndexes"},
 		Calls: []call.Call[recordsdb.Queries]{
 			{Name: "ChangeEdgesBegunHere", Run: runChangeEdgesBegunHere},
 			{Name: "ChangeNodesBegunHere", Run: runChangeNodesBegunHere},
@@ -37,7 +37,7 @@ func recordsCalls() call.Table[recordsdb.Queries] {
 			{Name: "GraphFrontierOut", Run: runGraphFrontierOut},
 			{Name: "GraphInEndedAfter", Run: runGraphInEndedAfter},
 			{Name: "GraphInHolding", Run: runGraphInHolding},
-			{Name: "GraphKeysHolding", Run: runGraphKeysHolding},
+			{Name: "GraphProjectsHolding", Run: runGraphProjectsHolding},
 			{Name: "GraphNodeAt", Run: runGraphNodeAt},
 			{Name: "GraphNodeHolding", Run: runGraphNodeHolding},
 			{Name: "GraphNodesBegun", Run: runGraphNodesBegun},
@@ -1122,14 +1122,13 @@ func runEdgesNotAsGiven(ctx context.Context, qr *recordsdb.Queries, v call.Value
 	return out
 }
 
-func runGraphKeysHolding(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runGraphProjectsHolding(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := recordsdb.GraphKeysHoldingParams{OrgID: v.OrgID(), AfterID: uuid.Nil, PageSize: 100} // the kind is the Tune function's
-	call.Tune(tune, "GraphKeysHolding", &a1)
-	call.Texts(&out.Given, []string{a1.Kind})
-	r0, err := qr.GraphKeysHolding(ctx, a1)
+	a1 := recordsdb.GraphProjectsHoldingParams{OrgID: v.OrgID(), AfterID: uuid.Nil, PageSize: 100}
+	call.Tune(tune, "GraphProjectsHolding", &a1)
+	r0, err := qr.GraphProjectsHolding(ctx, a1)
 	out.Err = err
-	call.Each(&out.Returned, r0, func(dst *[]string, r recordsdb.GraphKeysHoldingRow) {
+	call.Each(&out.Returned, r0, func(dst *[]string, r recordsdb.GraphProjectsHoldingRow) {
 		call.IDs(dst, []uuid.UUID{r.NodeID})
 		call.Texts(dst, []string{r.Key})
 	})

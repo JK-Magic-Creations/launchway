@@ -339,14 +339,33 @@ func (s *Service) Warm(ctx context.Context, scope tenancy.Scope) error {
 	if org == uuid.Nil {
 		return ErrInvalid
 	}
+	return s.warm(ctx, org, func() (e *orgKeys, err error) {
+		err = tenancy.InOrg(ctx, scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+			e, err = s.entry(ctx, tx, org)
+			return err
+		})
+		return e, err
+	})
+}
+
+// WarmIn is Warm for a caller that is already in a transaction, which it reads the keys with when they are not in memory (as Seal does; the
+// transaction must read what is committed, or the keys must be in memory already). A unit of work that is going to seal or open values
+// under a lock calls it before it takes the lock, so that the call to the key service is made there and never under the lock.
+func (s *Service) WarmIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
+	org := scopeOrg(scope)
+	if org == uuid.Nil {
+		return ErrInvalid
+	}
+	return s.warm(ctx, org, func() (*orgKeys, error) { return s.entry(ctx, tx, org) })
+}
+
+// warm leaves the entry of the Organization, read with load when it is not in memory, and its active keys with at least the margin to live.
+func (s *Service) warm(ctx context.Context, org uuid.UUID, load func() (*orgKeys, error)) error {
 	if e, fresh := s.cache.get(org); fresh && !s.cache.lasts(e, s.cache.margin(), nil) {
 		s.cache.expire(org)
 	}
-	var e *orgKeys
-	if err := tenancy.InOrg(ctx, scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		e, err = s.entry(ctx, tx, org)
-		return err
-	}); err != nil {
+	e, err := load()
+	if err != nil {
 		return err
 	}
 	for _, id := range e.activeIDs() {

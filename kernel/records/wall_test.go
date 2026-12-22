@@ -163,8 +163,6 @@ func tuneGraphReads(params any) {
 		p.NodeID = seedNode(p.OrgID, 0)
 	case *recordsdb.GraphNodesHoldingParams:
 		p.NodeIds = []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}
-	case *recordsdb.GraphKeysHoldingParams:
-		p.Kind = "wall.node"
 	case *recordsdb.GraphNodeAtParams:
 		p.NodeID, p.At = seedNode(p.OrgID, 0), wallFrom
 	case *recordsdb.GraphOutHoldingParams:

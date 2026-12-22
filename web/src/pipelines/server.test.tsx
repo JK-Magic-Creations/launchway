@@ -1,6 +1,6 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { memberSession } from "../access/memberSession.ts";
 import { fakeServer, problem, type Reply } from "../api/testing.server.ts";
@@ -10,8 +10,8 @@ import { Params } from "../app/router.ts";
 import { asMember } from "../pages/testing.member.ts";
 import { pipelineAddress, runAddress } from "./addresses.ts";
 import { type Chunk, joined, trimmed } from "./log.ts";
-import { pipelineListPages, pipelineSamplePages, pipelineServerPages } from "./pages.ts";
 import { PipelinesList } from "./PipelinesList.tsx";
+import { pipelineListPages, pipelineSamplePages, pipelineServerPages } from "./pages.ts";
 import { usePoller } from "./poll.ts";
 import {
   artifactAddress,

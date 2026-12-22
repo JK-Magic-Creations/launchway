@@ -112,7 +112,7 @@ type partitioned struct {
 // index of the partitioned table exists gets its own index from PostgreSQL). A step already done is skipped only when the index
 // there is verified to be the same as the file's; one of the same name and another definition is ErrIndexMismatch. An invalid
 // index left on a partition by a build that stopped half way is dropped concurrently and built again. A run that waited too
-// long for a lock is tried again from the start, every step it finished being skipped.
+// long for a lock, or was ended to break a deadlock, is tried again from the start, every step it finished being skipped.
 func applyPartitioned(ctx context.Context, conn *pgx.Conn, m Migration, sc *scripts, retries int) error {
 	ix, err := parsePartitionedIndex(m.SQL)
 	if err != nil {
@@ -125,7 +125,7 @@ func applyPartitioned(ctx context.Context, conn *pgx.Conn, m Migration, sc *scri
 	p := &partitioned{conn: conn, q: dbq.New(conn), ix: ix, step: sc.step, lockTimeout: sc.lockTimeout}
 	for attempt := 1; ; attempt++ {
 		err = p.build(ctx)
-		if sqlState(err) != codeLockTimeout || attempt > retries {
+		if !lockLost(err) || attempt > retries {
 			break
 		}
 		if werr := wait.For(ctx, "a lock held by another transaction to be released", wait.Jitter(wait.Backoff(attempt, 100*time.Millisecond, 2*time.Second))); werr != nil {

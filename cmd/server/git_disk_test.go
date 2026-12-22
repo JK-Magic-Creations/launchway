@@ -198,13 +198,13 @@ func newDiskWorld(t *testing.T, o diskOptions) *diskWorld {
 		t.Fatal(err)
 	}
 	reg, late := operate.NewRegistry(), &jobs.Late{}
+	keys := crypttest.New(t)
 	deps := moduletest.Deps()
-	deps.Jobs, deps.Queue = jobs.RegistryOf(reg), late.Units()
+	deps.Jobs, deps.Queue, deps.Crypt = jobs.RegistryOf(reg), late.Units(), keys
 	started, err := set.Start(t.Context(), deps)
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys := crypttest.New(t)
 	participants := append([]tenancy.Participant{keys.Participant()}, set.Participants(clock.NewFake(time.Now()))...)
 	man := gitmodule.Module{}.Manifest()
 	cell, url := wall.NewCellWith(t, wall.Pool{Participants: participants, Erase: true},
@@ -590,7 +590,9 @@ func TestAModuleWithADiskDoesNotStartWithoutAJobQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = set.Start(t.Context(), moduletest.Deps()); !errors.Is(err, module.ErrStart) {
+	deps := moduletest.Deps()
+	deps.Crypt = crypttest.New(t)
+	if _, err = set.Start(t.Context(), deps); !errors.Is(err, module.ErrStart) {
 		t.Errorf("start with no queue: %v", err)
 	}
 }

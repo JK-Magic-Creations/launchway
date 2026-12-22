@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { type Browser, chromium, type Page } from "playwright-core";
-import { type Brief, briefs, frontBrief } from "../src/pages/briefs.ts";
+import { type Brief, briefs, frontBrief, trashBrief } from "../src/pages/briefs.ts";
 import { type Baseline, compare, type Snapshot, snapshotOf } from "./layout.ts";
 
 const axeSource = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
@@ -59,6 +59,7 @@ export const shippedTargets: readonly Target[] = [
   "/learn",
   "/settings",
   "/account/ssh-keys",
+  "/account/tokens",
   "/deploy-keys",
   "/stations",
 ]
@@ -81,6 +82,25 @@ export const shippedTargets: readonly Target[] = [
       from: "/",
       expected: ["/v1/access/me"],
     },
+    // The other screens of a repository on real data, and the trash: each has a baseline of its own.
+    ...[
+      [
+        "/repositories/:repository",
+        "/repositories/payments?tab=commits&commit=0123456789abcdef0123456789abcdef01234567",
+        "commit",
+      ],
+      ["/repositories/:repository", "/repositories/payments?tab=compare", "compare"],
+      ["/repositories/:repository", "/repositories/payments?tab=settings", "settings"],
+      ["/repositories", "/repositories?view=trash", "trash"],
+    ].map(([path, address, screen]) => ({
+      path: path as string,
+      address: address as string,
+      baseline: `shipped ${path} ${screen}`,
+      ...(screen === "trash" ? { brief: trashBrief } : {}),
+      counted: true,
+      from: "/",
+      expected: ["/v1/access/me"],
+    })),
     // A pipeline's page and a run's page on real data: the pipeline "payments" and its run 7, as the contract's own examples give them.
     {
       path: "/pipelines/:pipeline",
@@ -119,7 +139,9 @@ export function targets(organization: string): readonly Target[] {
     same("/settings"),
     same("/account"),
     same("/account/ssh-keys"),
+    same("/account/tokens"),
     same("/deploy-keys"),
+    same("/identity-providers"),
     same("/stations"),
     same("/installation"),
     same("/api-explorer"),
@@ -142,7 +164,17 @@ export const signedOutTargets: readonly Target[] = [
   "/organization/sign-in",
   "/join",
   "/recover",
-].map((p) => ({ path: p, address: p, expected: ["/v1/access/me", "/v1/access/member/me"], counted: true }));
+]
+  .map((p) => ({ path: p, address: p, expected: ["/v1/access/me", "/v1/access/member/me"], counted: true }))
+  .concat([
+    // Opened by hand, with nothing a provider sent: the page says so, and what to do.
+    {
+      path: "/sign-in/return/:organization/:connection",
+      address: "/sign-in/return/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1",
+      expected: ["/v1/access/me", "/v1/access/member/me"],
+      counted: true,
+    },
+  ]);
 
 /** The front page: what a visitor gets at "/", which has its own brief and its own baseline beside Home's. */
 export const frontTarget: Target = {

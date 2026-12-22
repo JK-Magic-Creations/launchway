@@ -99,7 +99,7 @@ func (w *world) provePlans(t *testing.T, s shape) {
 		{"into a node, ended, from some kinds", "graphInEndedAfter", []string{uid(org), uid(plain), dependsOnKind, ts(before), ts(before), uid(uuid.Nil), allowed, fmt.Sprint(page)}, []string{edgesTo, nodesKey}, 2 * page},
 		{"a step of a walk out, to some kinds", "graphFrontierOut", []string{uids(frontier...), texts("notes.depends_on"), uid(org), ts(far), allowed, "2001"}, []string{edgesFrom, nodesKey}, 3 * 2001},
 		{"a step of a walk in, from some kinds", "graphFrontierIn", []string{uids(frontier...), texts("notes.depends_on"), uid(org), ts(far), allowed, "2001"}, []string{edgesTo, nodesKey}, 3 * 2001},
-		{"the nodes of a kind that hold", "graphKeysHolding", []string{uid(org), "'notes.image'", uid(uuid.Nil), fmt.Sprint(page)}, []string{"graph_nodes_org_id_kind_name_node_id_idx"}, page},
+		{"the nodes of Projects that hold", "graphProjectsHolding", []string{uid(org), uid(uuid.Nil), fmt.Sprint(page)}, []string{"graph_nodes_org_id_node_id_ended_at_idx"}, page},
 		{"nodes begun", "graphNodesBegun", []string{uid(org), ts(far), ts(before), uid(uuid.Nil), fmt.Sprint(page)}, []string{nodesBegun}, page},
 		{"nodes ended", "graphNodesEnded", []string{uid(org), ts(far), ts(before), uid(uuid.Nil), fmt.Sprint(page)}, []string{nodesEnded}, page},
 		{"edges begun", "graphEdgesBegun", []string{uid(org), ts(far), ts(before), uid(uuid.Nil), fmt.Sprint(page)}, []string{edgesBegun}, page},

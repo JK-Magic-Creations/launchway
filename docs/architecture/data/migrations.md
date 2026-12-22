@@ -82,7 +82,7 @@ stateDiagram-v2
 2. `Migrate` connects as the owner login with `statement_timeout` and `idle_in_transaction_session_timeout` at 0 and `lock_timeout` set to `MigrateConfig.LockTimeout`.
 3. It takes the advisory lock, reads the ledger and calls `plan` in strict mode.
 4. For each pending file it runs the schema script, the file and the grants script in one transaction, checks for invalid indexes, inserts the ledger row, and commits. A file named `.notx.sql` runs outside a transaction and its ledger row follows. A file named `.partitioned.sql` holds one `CREATE INDEX` on a partitioned table, which the runner builds as an index on the table made with `ONLY`, an index built `CONCURRENTLY` on each partition and attached to it, and its ledger row follows once the index is valid ([Migration runner](../../internals/data/migration-runner.md#algorithm)).
-5. A statement that waits longer than the lock timeout fails with `55P03`; the file is tried again up to `LockRetries` times after a growing wait. The concurrent steps of a `.partitioned.sql` file are the exception: they run with no lock timeout, because they wait for older transactions by design and block no one while they wait.
+5. A statement that waits longer than the lock timeout fails with `55P03`; the file is tried again up to `LockRetries` times after a growing wait. So is a file whose transaction the database ended to break a deadlock (`40P01`). The concurrent steps of a `.partitioned.sql` file are the exception: they run with no lock timeout, because they wait for older transactions by design and block no one while they wait.
 
 ### Rules for a migration
 
@@ -144,6 +144,7 @@ The constraints on `kernel.schema_migrations` are `schema_migrations_source_vers
 | A file was added below the ledger's highest number | Nothing changes | `ErrOutOfOrder` | `TestPlanRefusesAMigrationAddedBehindTheLedger` |
 | A file breaks the naming or numbering rules | Nothing changes | `ErrInvalidMigration` | `TestMigrateRefusesFilesThatBreakTheRules` |
 | A statement waits for a lock past `LockTimeout` | The file is tried again with back-off | `ErrLockTimeout` after `LockRetries` | `TestAMigrationWaitsForALockAndTriesAgain`, `TestAMigrationGivesUpWhenTheLockIsNeverFree` |
+| The database ends a file's transaction to break a deadlock | The file is tried again with back-off, within the same retries | The database's error after `LockRetries` | `TestAMigrationThatADeadlockEndedIsTriedAgain` |
 | A concurrent index build fails and leaves an invalid index | The next run drops it and builds again; a file that leaves one behind fails | `ErrInvalidIndex` | `TestAFailedConcurrentIndexIsDroppedAndBuiltAgainOnTheNextRun` |
 | A `.partitioned.sql` run stops after a step, or gives up on a lock | Nothing is recorded; the next run skips the steps done, after checking them, and drops and builds again a partition's invalid index | `ErrLockTimeout`, or the error that stopped it | `TestARunStoppedAfterAnyStepIsFinishedByTheNextRun`, `TestAStepGivesUpOnALockAndTheNextRunRebuildsWhatWasLeft` |
 | An index of the name a `.partitioned.sql` file builds exists with another definition | Nothing more is built | `ErrIndexMismatch` | `TestAnIndexOfTheSameNameAndAnotherDefinitionIsRefused` |
@@ -157,7 +158,7 @@ The constraints on `kernel.schema_migrations` are `schema_migrations_source_vers
 | Limit | Value | Source |
 |---|---|---|
 | Lock timeout of one migration statement | 2 s | `DefaultMigrateLockTimeout` |
-| Retries of a file that waited too long for a lock | 10 | `DefaultMigrateLockRetries` |
+| Retries of a file that waited too long for a lock, or that a deadlock ended | 10 | `DefaultMigrateLockRetries` |
 | Wait between retries | 100 ms doubling to 2 s, jittered | `applyMigration` |
 | Poll for the runner lock | 200 ms | `lockPoll` |
 | Source name | `^[a-z][a-z0-9_]{0,39}$` | `sourceName` in `kernel/data/source.go` |

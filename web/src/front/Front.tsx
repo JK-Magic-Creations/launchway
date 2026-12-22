@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Icon } from "../kit/Icon.tsx";
-import { Cell, Grid, Split } from "../kit/layout.tsx";
 import { Link } from "../kit/Link.tsx";
+import { Cell, Grid, Split } from "../kit/layout.tsx";
 import { Pill } from "../kit/Pill.tsx";
 import { ResultPill } from "../pipelines/parts.tsx";
 import "./front.css";

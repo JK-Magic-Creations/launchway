@@ -82,6 +82,16 @@ func sqlState(err error) string {
 	return ""
 }
 
+// lockLost says whether a migration ended because it could not have a lock: it waited too long for one, or the database ended it to break
+// a deadlock with another transaction. Its transaction has rolled back whole either way, so it can be run again.
+func lockLost(err error) bool {
+	switch sqlState(err) {
+	case codeLockTimeout, codeDeadlock:
+		return true
+	}
+	return false
+}
+
 // retryable says whether the database asks the caller to run the whole transaction again.
 func retryable(err error) bool {
 	switch sqlState(err) {

@@ -3,6 +3,7 @@ package git_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -30,6 +31,7 @@ type fakeBrowser struct {
 	commit  gitview.Commit
 	tree    gitview.Tree
 	blob    gitview.Blob
+	raw     []byte
 	compare gitview.Compare
 	blame   gitview.Blame
 	lastRef gitview.RefQuery
@@ -39,6 +41,15 @@ type fakeBrowser struct {
 	lastBl  gitview.BlameQuery
 	lastRev string
 	lastPth string
+	// tips, when set, are the commits the branches are at, by full ref name: the first commit of a log of a ref that is not in it is not found.
+	tips map[string]string
+	// blobErr is what a read of a file answers when it is set, whatever else can be read; absent are the full ref names that a read of a
+	// single commit does not find.
+	blobErr, compareErr error
+	absent              map[string]bool
+	// afterTips, when set, is called after each read of a tip with how many there were, so that a test moves a branch between two reads.
+	afterTips func(n int)
+	tipReads  int
 }
 
 func (f *fakeBrowser) note(name string, c gitview.Caller) {
@@ -57,12 +68,45 @@ func (f *fakeBrowser) Refs(_ context.Context, c gitview.Caller, q gitview.RefQue
 func (f *fakeBrowser) Commits(_ context.Context, c gitview.Caller, q gitview.CommitQuery) (gitview.CommitPage, error) {
 	f.note("commits", c)
 	f.lastLog = q
+	if f.tips != nil {
+		f.mu.Lock()
+		tip, ok := f.tips[q.Rev]
+		f.tipReads++
+		reads, after := f.tipReads, f.afterTips
+		f.mu.Unlock()
+		if after != nil {
+			defer after(reads)
+		}
+		if !ok {
+			return gitview.CommitPage{}, gitview.Missing("there is no branch, tag or commit %q", q.Rev)
+		}
+		return gitview.CommitPage{Tip: tip, Items: []gitview.CommitEntry{{CommitSummary: summary(tip)}}}, f.err
+	}
 	return f.commits, f.err
 }
 
-func (f *fakeBrowser) Commit(_ context.Context, c gitview.Caller, rev string) (gitview.Commit, error) {
+// setTip moves a branch of the fake's repository.
+func (f *fakeBrowser) setTip(branch, commit string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tips[branchRef+branch] = commit
+}
+
+// dropTip makes a branch of the fake's repository gone.
+func (f *fakeBrowser) dropTip(branch string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.tips, branchRef+branch)
+}
+
+const branchRef = "refs/heads/"
+
+func (f *fakeBrowser) Commit(_ context.Context, c gitview.Caller, rev, path string) (gitview.Commit, error) {
 	f.note("commit", c)
-	f.lastRev = rev
+	f.lastRev, f.lastPth = rev, path
+	if f.absent[rev] {
+		return gitview.Commit{}, gitview.Missing("there is no branch, tag or commit %q", rev)
+	}
 	return f.commit, f.err
 }
 
@@ -75,12 +119,24 @@ func (f *fakeBrowser) Tree(_ context.Context, c gitview.Caller, q gitview.TreeQu
 func (f *fakeBrowser) Blob(_ context.Context, c gitview.Caller, rev, path string) (gitview.Blob, error) {
 	f.note("blob", c)
 	f.lastRev, f.lastPth = rev, path
+	if f.blobErr != nil {
+		return gitview.Blob{}, f.blobErr
+	}
 	return f.blob, f.err
+}
+
+func (f *fakeBrowser) Raw(_ context.Context, c gitview.Caller, rev, path string) ([]byte, error) {
+	f.note("raw", c)
+	f.lastRev, f.lastPth = rev, path
+	return f.raw, f.err
 }
 
 func (f *fakeBrowser) Compare(_ context.Context, c gitview.Caller, q gitview.CompareQuery) (gitview.Compare, error) {
 	f.note("compare", c)
 	f.lastCmp = q
+	if f.compareErr != nil {
+		return gitview.Compare{}, f.compareErr
+	}
 	return f.compare, f.err
 }
 
@@ -259,7 +315,7 @@ func TestEveryReadNeedsGitRead(t *testing.T) {
 			return nil
 		})
 	})
-	for _, p := range []string{"/refs", "/commits", "/commits/main", "/tree", "/blob?path=a", "/compare?head=a", "/blame?path=a"} {
+	for _, p := range []string{"/refs", "/commits", "/commits/main", "/tree", "/blob?path=a", "/compare?head=a", "/blame?path=a", "/raw?path=a"} {
 		a := w.call(t, "GET", "/repositories/payments"+p, "")
 		if a.status != 403 && a.status != 404 {
 			t.Errorf("%s with the permission refused: %d", p, a.status)
@@ -270,7 +326,7 @@ func TestEveryReadNeedsGitRead(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	for _, op := range []string{"gitListRefs", "gitListCommits", "gitGetCommit", "gitListTree", "gitGetBlob", "gitCompare", "gitGetBlame"} {
+	for _, op := range []string{"gitListRefs", "gitListCommits", "gitGetCommit", "gitListTree", "gitGetBlob", "gitCompare", "gitGetBlame", "gitGetRawFile"} {
 		if asked[op] != "git.read/read" {
 			t.Errorf("%s asks for %q, want git.read/read", op, asked[op])
 		}
@@ -282,7 +338,7 @@ type authorizerFunc func(context.Context, api.AuthzRequest) error
 
 func (f authorizerFunc) Authorize(ctx context.Context, r api.AuthzRequest) error { return f(ctx, r) }
 
-var browseOps = map[string]bool{"gitListRefs": true, "gitListCommits": true, "gitGetCommit": true, "gitListTree": true, "gitGetBlob": true, "gitCompare": true, "gitGetBlame": true}
+var browseOps = map[string]bool{"gitListRefs": true, "gitListCommits": true, "gitGetCommit": true, "gitListTree": true, "gitGetBlob": true, "gitCompare": true, "gitGetBlame": true, "gitGetRawFile": true}
 
 // limitable is an authenticator whose callers are people until a limit is set, and then deploy keys limited to the repositories of the
 // limit: the credential a repository limit is for.
@@ -326,4 +382,40 @@ func TestACredentialLimitedToOtherRepositoriesBrowsesNone(t *testing.T) {
 	if a := w.call(t, "GET", "/repositories/ledger/refs", ""); a.status != 200 {
 		t.Errorf("a repository the credential names: %d, want 200", a.status)
 	}
+}
+
+// A file is downloaded as an attachment of a type no browser shows, under a name a header may hold, whatever the repository calls it.
+func TestAFileIsDownloadedAndNeverShown(t *testing.T) {
+	w, fb := browseWorld(t)
+	fb.raw = []byte("<script>alert(1)</script>")
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, w.ts.URL+"/v1/organizations/acme/git/repositories/payments/raw?path=web%2F.%22odd%22%20page.html&ref=v1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer x")
+	res, err := w.ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if cerr := res.Body.Close(); cerr != nil {
+			t.Error(cerr)
+		}
+	}()
+	body, err := io.ReadAll(res.Body)
+	if err != nil || res.StatusCode != http.StatusOK || string(body) != string(fb.raw) {
+		t.Fatalf("%d %q %v", res.StatusCode, body, err)
+	}
+	for name, want := range map[string]string{
+		"Content-Type": "application/octet-stream", "X-Content-Type-Options": "nosniff", "Content-Disposition": "attachment; filename=odd__page.html",
+	} {
+		if got := res.Header.Get(name); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+	if fb.lastRev != "v1" || fb.lastPth != `web/."odd" page.html` {
+		t.Errorf("the file asked for: %q %q", fb.lastRev, fb.lastPth)
+	}
+	fb.err = gitview.ErrTooLarge
+	expect(t, "a file over the bound", w.call(t, "GET", "/repositories/payments/raw?path=a", ""), 422)
 }

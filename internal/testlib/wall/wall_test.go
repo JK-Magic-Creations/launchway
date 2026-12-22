@@ -2,6 +2,8 @@ package wall
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdb"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/example/notesdbcalls"
@@ -307,4 +310,88 @@ func TestDeleteOrganizationSweepsTheOrganizationAwayAndOnlyIt(t *testing.T) {
 			t.Errorf("%s: state %v, want %v (%v)", c.scope.Organization().ID(), o.State(), c.want, err)
 		}
 	}
+}
+
+// failing stands in for a test that a helper ends: it keeps what the helper said. The helper goes on after it, which a real test does not.
+type failing struct {
+	testing.TB
+	said string
+}
+
+func (*failing) Helper() {}
+
+func (f *failing) Fatalf(format string, args ...any) {
+	f.said = fmt.Sprintf(format, args...)
+}
+
+// LocksHeld names the tables a transaction touched, a read as much as a write, only those of the schema whose names begin with the prefix, and
+// the advisory locks; it fails the test when it cannot look.
+func TestLocksHeldListsWhatTheTransactionTouchedAndNothingElse(t *testing.T) {
+	cell, _ := NewCellAt(t, SourceOf(example.Name, example.Migrations()))
+	scope := NewOrganization(t, cell, "locks")
+	org := scope.Organization().ID()
+	relations := func(held []string) []string {
+		return slices.DeleteFunc(held, func(l string) bool { return l == "advisory" })
+	}
+	if err := InOrg(t.Context(), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		begun := LocksHeld(ctx, t, tx, "example", "")
+		if !slices.Contains(begun, "advisory") {
+			t.Errorf("a transaction that may write holds the lock of its Organization, and it is not listed: %q", begun)
+		}
+		if got := relations(begun); len(got) != 0 {
+			t.Errorf("a transaction that has touched nothing holds %q", got)
+		}
+		if _, err := notesdb.New(tx).GetNote(ctx, notesdb.GetNoteParams{OrgID: org, ID: newV7(t)}); !tenancy.IsNoRows(err) {
+			t.Errorf("a note that is not there: %v", err)
+		}
+		if got := LocksHeld(ctx, t, tx, "example", ""); !slices.Contains(got, "relation notes") || slices.Contains(got, "relation tags") {
+			t.Errorf("after a read of the notes and of no tag it holds %q", got)
+		}
+		if got := relations(LocksHeld(ctx, t, tx, "example", "tag")); len(got) != 0 {
+			t.Errorf("of the tables whose names begin with tag, which it did not touch, it holds %q", got)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stub := &failing{TB: t}
+	looked := errors.New("the unit of work ends here")
+	if err := InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+		if got := LocksHeld(ctx, stub, tx, "no_such_schema", ""); len(got) != 0 {
+			t.Errorf("of a schema that is not there it lists %q", got)
+		}
+		return looked
+	}); !errors.Is(err, looked) {
+		t.Errorf("the unit of work ended with %v, want its own error", err)
+	}
+	if !strings.HasPrefix(stub.said, "wall: read the locks of the session: ") {
+		t.Errorf("of a schema that is not there it said %q", stub.said)
+	}
+}
+
+// ScopeOf finds an Organization that was made before, and says so when there is none; SweepBatches runs no more than it is given and says
+// whether the Organization is gone.
+func TestAnOrganizationIsFoundByItsIDAndSweptABatchAtATime(t *testing.T) {
+	cell, _ := NewCellAt(t, SourceOf(example.Name, example.Migrations()))
+	id := NewOrganization(t, cell, "found").Organization().ID()
+	if scope, err := ScopeOf(t.Context(), cell, id); err != nil || scope.Organization().ID() != id {
+		t.Errorf("found %v, %v", scope.Organization().ID(), err)
+	}
+	if _, err := ScopeOf(t.Context(), cell, uuid.New()); !errors.Is(err, tenancy.ErrNotFound) {
+		t.Errorf("an Organization that is not there: %v, want ErrNotFound", err)
+	}
+	op := actortest.Operator(t.Context(), uuid.New(), uuid.New())
+	if _, err := cell.BeginDeletion(op, id); err != nil {
+		t.Fatal(err)
+	}
+	for range 50 {
+		done, err := SweepBatches(op, cell, id, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if done {
+			return
+		}
+	}
+	t.Error("the sweep did not end in 50 batches")
 }

@@ -45,7 +45,7 @@ func TestASubjectWithEveryRecordSeparatorForgesNoCommit(t *testing.T) {
 	if err != nil || len(cmp.Commits) != 2 {
 		t.Errorf("the comparison has %d commits, want 2: %v", len(cmp.Commits), err)
 	}
-	one, err := hs.h.srv.Commit(t.Context(), hs.caller, page.Items[1].ID)
+	one, err := hs.h.srv.Commit(t.Context(), hs.caller, page.Items[1].ID, "")
 	if err != nil || one.ID != page.Items[1].ID || one.Author != "Ann" {
 		t.Errorf("the commit: %+v %v", one, err)
 	}
@@ -167,19 +167,19 @@ func TestACommitNoRefReachesIsNotReadableByItsIDAndAPrefixIsNoRev(t *testing.T) 
 	hs.git("checkout", "--quiet", "feature")
 	secret := hs.git("rev-parse", "HEAD")
 	hs.git("checkout", "--quiet", "main")
-	if _, err := hs.h.srv.Commit(t.Context(), hs.caller, secret); err != nil {
+	if _, err := hs.h.srv.Commit(t.Context(), hs.caller, secret, ""); err != nil {
 		t.Fatalf("a commit of a branch: %v", err)
 	}
 	hs.git("branch", "-D", "feature")
 	hs.push()
 	hs.h.srv.lasts = newLastCache() // the short memory of the answers that were yes
-	if _, err := hs.h.srv.Commit(t.Context(), hs.caller, secret); !errors.Is(err, gitview.ErrNotFound) {
+	if _, err := hs.h.srv.Commit(t.Context(), hs.caller, secret, ""); !errors.Is(err, gitview.ErrNotFound) {
 		t.Errorf("a commit that no ref reaches: %v, want not found", err)
 	}
-	if _, err := hs.h.srv.Commit(t.Context(), hs.caller, third[:10]); !errors.Is(err, gitview.ErrNotFound) {
+	if _, err := hs.h.srv.Commit(t.Context(), hs.caller, third[:10], ""); !errors.Is(err, gitview.ErrNotFound) {
 		t.Errorf("an abbreviated id: %v, want not found", err)
 	}
-	if _, err := hs.h.srv.Commit(t.Context(), hs.caller, third); err != nil {
+	if _, err := hs.h.srv.Commit(t.Context(), hs.caller, third, ""); err != nil {
 		t.Errorf("a whole id of a commit of main: %v", err)
 	}
 	if _, err := hs.h.srv.Tree(t.Context(), hs.caller, gitview.TreeQuery{Rev: secret}); !errors.Is(err, gitview.ErrNotFound) {
@@ -190,7 +190,7 @@ func TestACommitNoRefReachesIsNotReadableByItsIDAndAPrefixIsNoRev(t *testing.T) 
 func TestAWholeReadHasOneDeadline(t *testing.T) {
 	hs := newHistory(t, func(c *Config) { c.Limits.Browse.Total = time.Nanosecond })
 	hs.standard()
-	if _, err := hs.h.srv.Commit(t.Context(), hs.caller, "main"); err == nil {
+	if _, err := hs.h.srv.Commit(t.Context(), hs.caller, "main", ""); err == nil {
 		t.Error("a read past its total time succeeded")
 	}
 }
@@ -213,7 +213,7 @@ func TestOneOrganizationHasAShareOfTheReads(t *testing.T) {
 	<-slow.started
 	other := hs.caller
 	other.Key = "bob"
-	if _, err := hs.h.srv.Commit(t.Context(), other, "main"); !errors.Is(err, gitview.ErrBusy) {
+	if _, err := hs.h.srv.Commit(t.Context(), other, "main", ""); !errors.Is(err, gitview.ErrBusy) {
 		t.Errorf("a second caller of an Organization at its share: %v, want ErrBusy", err)
 	}
 	close(slow.release)
@@ -230,7 +230,7 @@ func TestReadsWaitingAreBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer leave()
-	if _, err := hs.h.srv.Commit(t.Context(), hs.caller, "main"); !errors.Is(err, gitview.ErrBusy) {
+	if _, err := hs.h.srv.Commit(t.Context(), hs.caller, "main", ""); !errors.Is(err, gitview.ErrBusy) {
 		t.Errorf("a read when as many wait as may: %v, want ErrBusy", err)
 	}
 }
@@ -264,11 +264,11 @@ func TestAPushThatScrubsACommitMakesItUnreadableByItsIDAtOnce(t *testing.T) {
 	secret := alice.commit(work, "key", "hunter2", "a secret")
 	alice.must(work, "push", "--quiet", "origin", "secret")
 	caller := gitview.Caller{Key: "ann", Organization: org, Repository: repo}
-	if _, err := h.srv.Commit(t.Context(), caller, secret); err != nil {
+	if _, err := h.srv.Commit(t.Context(), caller, secret, ""); err != nil {
 		t.Fatalf("a commit of a branch: %v", err)
 	}
 	alice.must(work, "push", "--quiet", "origin", ":secret")
-	if _, err := h.srv.Commit(t.Context(), caller, secret); !errors.Is(err, gitview.ErrNotFound) {
+	if _, err := h.srv.Commit(t.Context(), caller, secret, ""); !errors.Is(err, gitview.ErrNotFound) {
 		t.Errorf("a commit the last push scrubbed out of every ref: %v, want not found", err)
 	}
 }

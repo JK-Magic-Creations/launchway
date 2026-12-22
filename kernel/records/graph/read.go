@@ -279,9 +279,10 @@ type Holding struct {
 	Key string
 }
 
-// HoldingOf lists the nodes of a kind that hold now, after an id (the zero id is from the start), in the order of ids, at most
-// limit and at most the setting MaxPage. A part that owns a kind uses it to find the nodes it should have ended.
-func (g *Graph) HoldingOf(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v Viewer, kind string, after uuid.UUID, limit int) (out []Holding, err error) {
+// HoldingProjects lists the nodes of Projects (kind projects.project) that hold now, after an id (the zero id is from the start),
+// in the order of ids, at most limit and at most the setting MaxPage. The Projects part uses it to find the nodes it should have
+// ended.
+func (g *Graph) HoldingProjects(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v Viewer, after uuid.UUID, limit int) (out []Holding, err error) {
 	if tx == nil {
 		return nil, ErrNoTransaction
 	}
@@ -295,7 +296,7 @@ func (g *Graph) HoldingOf(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 	if err = g.allowed(ctx, v, scope); err != nil {
 		return nil, err
 	}
-	if _, err = g.own(kind, "", false); err != nil {
+	if _, err = g.own("projects.project", "", false); err != nil {
 		return nil, err
 	}
 	_, release, err := tenancy.HoldToIndexesBriefly(ctx, tx, 0)
@@ -307,7 +308,7 @@ func (g *Graph) HoldingOf(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 		defer stop()
 		err = errors.Join(err, release(rctx))
 	}()
-	rows, err := recordsdb.New(tx).GraphKeysHolding(ctx, recordsdb.GraphKeysHoldingParams{OrgID: id0(scope), Kind: kind, AfterID: after, PageSize: most})
+	rows, err := recordsdb.New(tx).GraphProjectsHolding(ctx, recordsdb.GraphProjectsHoldingParams{OrgID: id0(scope), AfterID: after, PageSize: most})
 	if err != nil {
 		return nil, err
 	}

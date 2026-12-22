@@ -46,6 +46,16 @@ SELECT query_to_xml(
     'SELECT count(*) AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = ''Lock''',
     false, true, '')::text AS document;
 
+-- name: LocksOfThisSession :one
+-- What the session of the calling transaction holds, as the XML of the rows, one for each lock, for a test that asks what a unit of work
+-- touched: a relation lock is taken by every statement that names a table (a read as much as a write) and is held to the end of the
+-- transaction, so a table that is not in the answer was named by no statement; and every advisory lock. Only the relations of the schema
+-- whose names begin with the prefix are listed. Read like the dump, through the XML.
+SELECT query_to_xml(
+    format('SELECT l.locktype::text AS locktype, COALESCE(c.relname, '''')::text AS relation FROM pg_locks l LEFT JOIN pg_class c ON c.oid = l.relation WHERE l.pid = pg_backend_pid() AND l.granted AND (l.locktype = ''advisory'' OR (l.locktype = ''relation'' AND c.relnamespace = %L::regnamespace AND c.relname LIKE %L)) ORDER BY 1, 2',
+        @schema_name::text, @prefix::text || '%'),
+    false, true, '')::text AS document;
+
 -- name: IdleInTransaction :one
 -- The sessions of this database that sit idle inside an open transaction right now, as the XML of one row with one count: what a
 -- test looks at to know that the pool has ended a transaction its holder left idle.

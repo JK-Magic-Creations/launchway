@@ -56,6 +56,7 @@ type TokenInfoJSON struct {
 	ExpiresAt    time.Time  `json:"expires_at"`
 	LastUsedAt   *time.Time `json:"last_used_at,omitempty"`
 	RevokedAt    *time.Time `json:"revoked_at,omitempty"`
+	Connection   *uuid.UUID `json:"connection,omitempty"`
 	RevokeReason string     `json:"revoke_reason,omitempty"`
 }
 
@@ -171,7 +172,7 @@ func (s *Service) createPersonalToken(ctx context.Context, call *api.PartCall, i
 	}
 	m, err := s.MintToken(ctx, call.Tx, call.Scope, NewToken{
 		Holder: TokenHolder{Kind: HolderMember, ID: call.Principal.ID}, Name: in.Name, Role: in.Role, Life: tokenLife(in.ExpiresInDays, PersonalLife),
-		CreatedByKind: MadeByMember, CreatedBy: call.Principal.ID,
+		CreatedByKind: MadeByMember, CreatedBy: call.Principal.ID, Provider: call.Principal.Provider,
 	})
 	if err != nil {
 		return CreatedToken{}, tokenAnswer(err)
@@ -208,7 +209,7 @@ func (s *Service) tokenPage(ctx context.Context, call *api.PartCall, h TokenHold
 			state = "expired"
 		}
 		j := TokenInfoJSON{ID: t.ID, Name: t.Name, Role: t.Role, State: state, CreatedAt: t.CreatedAt.UTC(), ExpiresAt: t.ExpiresAt.UTC(), RevokeReason: t.RevokeReason}
-		j.LastUsedAt, j.RevokedAt = utcOf(t.LastUsedAt), utcOf(t.RevokedAt)
+		j.LastUsedAt, j.RevokedAt, j.Connection = utcOf(t.LastUsedAt), utcOf(t.RevokedAt), t.Connection
 		out.Items = append(out.Items, j)
 	}
 	return out, nil
@@ -340,7 +341,7 @@ func (s *Service) createServiceAccountToken(ctx context.Context, call *api.PartC
 	}
 	m, err := s.MintToken(ctx, call.Tx, call.Scope, NewToken{
 		Holder: TokenHolder{Kind: HolderService, ID: account.ID}, Name: in.Name, Role: role, Life: tokenLife(in.ExpiresInDays, life),
-		CreatedByKind: MadeByMember, CreatedBy: call.Principal.ID,
+		CreatedByKind: MadeByMember, CreatedBy: call.Principal.ID, Provider: call.Principal.Provider,
 	})
 	if err != nil {
 		return CreatedToken{}, tokenAnswer(err)

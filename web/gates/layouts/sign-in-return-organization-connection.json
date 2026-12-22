@@ -1,0 +1,154 @@
+{
+  "light-1440": {
+    "viewport": [1440, 900],
+    "entries": [
+      {
+        "id": "main:Back from your identity provider",
+        "kind": "main",
+        "box": [0, 60, 1440, 840],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.8
+      },
+      {
+        "id": "focal:Back from your identity provider",
+        "kind": "focal",
+        "box": [480, 116, 480, 380],
+        "cols": "4-9",
+        "weight": "focal",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on sheet",
+        "contrast": 17.4
+      },
+      {
+        "id": "page:Back from your identity provider",
+        "kind": "page",
+        "box": [504, 180, 432, 116],
+        "cols": "5-8",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on sheet",
+        "contrast": 17.4
+      }
+    ]
+  },
+  "light-390": {
+    "viewport": [390, 844],
+    "entries": [
+      {
+        "id": "main:Back from your identity provider",
+        "kind": "main",
+        "box": [0, 60, 392, 784],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.8
+      },
+      {
+        "id": "focal:Back from your identity provider",
+        "kind": "focal",
+        "box": [16, 76, 360, 388],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on sheet",
+        "contrast": 17.4
+      },
+      {
+        "id": "page:Back from your identity provider",
+        "kind": "page",
+        "box": [32, 132, 324, 116],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on sheet",
+        "contrast": 17.4
+      }
+    ]
+  },
+  "dark-1440": {
+    "viewport": [1440, 900],
+    "entries": [
+      {
+        "id": "main:Back from your identity provider",
+        "kind": "main",
+        "box": [0, 60, 1440, 840],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.7
+      },
+      {
+        "id": "focal:Back from your identity provider",
+        "kind": "focal",
+        "box": [480, 116, 480, 380],
+        "cols": "4-9",
+        "weight": "focal",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on sheet",
+        "contrast": 14.5
+      },
+      {
+        "id": "page:Back from your identity provider",
+        "kind": "page",
+        "box": [504, 180, 432, 116],
+        "cols": "5-8",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on sheet",
+        "contrast": 14.5
+      }
+    ]
+  },
+  "dark-390": {
+    "viewport": [390, 844],
+    "entries": [
+      {
+        "id": "main:Back from your identity provider",
+        "kind": "main",
+        "box": [0, 60, 392, 784],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 15.7
+      },
+      {
+        "id": "focal:Back from your identity provider",
+        "kind": "focal",
+        "box": [16, 76, 360, 388],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on sheet",
+        "contrast": 14.5
+      },
+      {
+        "id": "page:Back from your identity provider",
+        "kind": "page",
+        "box": [32, 132, 324, 116],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on sheet",
+        "contrast": 14.5
+      }
+    ]
+  }
+}

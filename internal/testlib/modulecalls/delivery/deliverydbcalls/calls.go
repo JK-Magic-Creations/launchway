@@ -5,6 +5,7 @@ package deliverydbcalls
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/modules/delivery/deliverydb"
@@ -46,7 +47,7 @@ func calls1() []call.Call[deliverydb.Queries] {
 		{Name: "GetDefaults", Run: runGetDefaults},
 		{Name: "LiftFreeze", Run: runLiftFreeze},
 		{Name: "ListEnvironments", Run: runListEnvironments},
-		{Name: "ListFreezes", Run: runListFreezes, Unsupported: []string{"deliverydb.ListFreezesParams"}},
+		{Name: "ListFreezes", Run: runListFreezes},
 		{Name: "ListStages", Run: runListStages},
 		{Name: "LockEnvironment", Run: runLockEnvironment},
 		{Name: "LockFreeze", Run: runLockFreeze},
@@ -339,7 +340,7 @@ func runListEnvironments(ctx context.Context, qr *deliverydb.Queries, v call.Val
 
 func runListFreezes(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	var a1 deliverydb.ListFreezesParams
+	a1 := makedeliverydbListFreezesParams(v)
 	call.Tune(tune, "ListFreezes", &a1)
 	collectdeliverydbListFreezesParams(&out.Given, a1)
 	r0, err := qr.ListFreezes(ctx, a1)
@@ -805,6 +806,16 @@ func makedeliverydbListEnvironmentsParams(v call.Values) deliverydb.ListEnvironm
 func collectdeliverydbListEnvironmentsParams(dst *[]string, v deliverydb.ListEnvironmentsParams) {
 	call.ID(dst, v.OrgID)
 	call.Bytes(dst, v.AfterKey)
+}
+
+func makedeliverydbListFreezesParams(v call.Values) deliverydb.ListFreezesParams {
+	var out deliverydb.ListFreezesParams
+	out.OrgID = v.OrgID()
+	out.EnvironmentID = call.Ptr(v.ID())
+	out.CurrentAt = call.Ptr(*new(time.Time))
+	out.AfterID = v.ID()
+	out.PageSize = int32(100)
+	return out
 }
 
 func collectdeliverydbListFreezesParams(dst *[]string, v deliverydb.ListFreezesParams) {

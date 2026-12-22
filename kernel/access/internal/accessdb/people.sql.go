@@ -534,7 +534,7 @@ func (q *Queries) GetPersonKeyByID(ctx context.Context, credential []byte) (GetP
 }
 
 const getPersonSession = `-- name: GetPersonSession :one
-SELECT s.id, s.person_id, s.organization_id, s.member_id, s.verifier_sealed, s.authenticated_at, s.created_at, s.expires_at, s.last_seen_at, s.ended_at, p.state AS person_state
+SELECT s.id, s.person_id, s.organization_id, s.member_id, s.verifier_sealed, s.authenticated_at, s.created_at, s.expires_at, s.last_seen_at, s.ended_at, s.connection_id, coalesce(s.proved_by, '')::text AS proved_by, p.state AS person_state
 FROM kernel.person_sessions s
 JOIN kernel.people p ON p.id = s.person_id
 WHERE s.id = $1
@@ -551,6 +551,8 @@ type GetPersonSessionRow struct {
 	ExpiresAt       time.Time
 	LastSeenAt      time.Time
 	EndedAt         *time.Time
+	ConnectionID    *uuid.UUID
+	ProvedBy        string
 	PersonState     string
 }
 
@@ -569,6 +571,8 @@ func (q *Queries) GetPersonSession(ctx context.Context, id uuid.UUID) (GetPerson
 		&i.ExpiresAt,
 		&i.LastSeenAt,
 		&i.EndedAt,
+		&i.ConnectionID,
+		&i.ProvedBy,
 		&i.PersonState,
 	)
 	return i, err
@@ -793,8 +797,8 @@ func (q *Queries) InsertPersonKey(ctx context.Context, arg InsertPersonKeyParams
 }
 
 const insertPersonSession = `-- name: InsertPersonSession :exec
-INSERT INTO kernel.person_sessions (id, person_id, organization_id, member_id, verifier_sealed, authenticated_at, created_at, expires_at, last_seen_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $7)
+INSERT INTO kernel.person_sessions (id, person_id, organization_id, member_id, verifier_sealed, authenticated_at, created_at, expires_at, last_seen_at, connection_id, proved_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $7, $9, $10::text)
 `
 
 type InsertPersonSessionParams struct {
@@ -806,6 +810,8 @@ type InsertPersonSessionParams struct {
 	AuthenticatedAt time.Time
 	CreatedAt       time.Time
 	ExpiresAt       time.Time
+	ConnectionID    *uuid.UUID
+	ProvedBy        string
 }
 
 // A session of a person that has started, bound to one Organization and member.
@@ -819,6 +825,8 @@ func (q *Queries) InsertPersonSession(ctx context.Context, arg InsertPersonSessi
 		arg.AuthenticatedAt,
 		arg.CreatedAt,
 		arg.ExpiresAt,
+		arg.ConnectionID,
+		arg.ProvedBy,
 	)
 	return err
 }

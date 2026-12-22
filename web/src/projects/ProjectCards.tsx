@@ -1,15 +1,15 @@
 import { useState } from "react";
+import { useMayChange } from "../app/viewer.ts";
 import { Button } from "../kit/Button.tsx";
 import { Card } from "../kit/Card.tsx";
 import { Facts } from "../kit/Facts.tsx";
 import { Graph } from "../kit/Graph.tsx";
-import { Cell, Grid, Toolbar } from "../kit/layout.tsx";
 import type { GraphEdge, GraphNode } from "../kit/graphLayout.ts";
+import { Cell, Grid, Toolbar } from "../kit/layout.tsx";
 import { Pill } from "../kit/Pill.tsx";
 import { type ListRow, RowList } from "../kit/RowList.tsx";
 import { type Choice, SelectField } from "../kit/SelectField.tsx";
 import { Time } from "../kit/Time.tsx";
-import { useMayChange } from "../app/viewer.ts";
 import { projectAddress } from "./addresses.ts";
 import type { Component, Portfolio, Project, Relationship, Severity } from "./model.ts";
 import { ResultPill } from "./parts.tsx";
