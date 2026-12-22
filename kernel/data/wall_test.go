@@ -80,7 +80,8 @@ func TestADatabaseThatHoldsARemovingMigrationBackMayLackWhatItAddsAndNothingElse
 		"contract_person_ssh_keys_recorded":      {"person_ssh_keys_recorded"},
 		"contract_deploy_keys_recorded":          {"deploy_keys_recorded"},
 		"contract_storage_roots_owner_only":      {"storage_roots_owner_only"},
-		"contract_identity_recorded":             {"identity_connections_recorded", "external_identities_recorded"},
+		"contract_identity_connections_recorded": {"identity_connections_recorded"},
+		"contract_external_identities_recorded":  {"external_identities_recorded"},
 	} {
 		schema, err := schemaWithout(t, held)
 		if err != nil {
