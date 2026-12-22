@@ -297,7 +297,7 @@ export function CommitPanel({
           onTake={onTake}
         />
       ) : null}
-      <div className="actions">
+      <div className="actions foot">
         {state.at === "conflict" ? null : (
           <Button kind="primary" onClick={() => void commit.send(choices)} busy={sending} disabled={!ready(choices)}>
             {label}
