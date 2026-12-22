@@ -77,5 +77,7 @@ function ServerHome() {
 
 /** Home is the first page. A person signed in to an Organization sees that Organization; anyone else sees the state of the server. */
 export function Home() {
-  return memberSession.useSession().state === "signed-in" ? <MemberHome /> : <ServerHome />;
+  const session = memberSession.useSession();
+  // Keyed by the person, so what was read and drawn for one is never shown to the next.
+  return session.state === "signed-in" ? <MemberHome key={session.me.member} /> : <ServerHome />;
 }

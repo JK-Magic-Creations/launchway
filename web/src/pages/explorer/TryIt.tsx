@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Failure } from "../../access/Failure.tsx";
-import { memberSession, useOrganizationSlug } from "../../access/memberSession.ts";
+import { memberSession, useMemberId, useOrganizationSlug } from "../../access/memberSession.ts";
 import { signInAddress } from "../../access/returnPath.ts";
 import { useSession } from "../../access/session.ts";
 import { ApiError } from "../../api/http.ts";
@@ -309,6 +309,15 @@ function Form({ op, reference }: { readonly op: Operation; readonly reference: R
   const [confirming, setConfirming] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const action = useAction();
+  const member = useMemberId();
+  // A question asked, and an answer read, for one person are not left for the next: the address the question names changes with
+  // the session, so it would be sent for an Organization it was not asked about.
+  const [askedBy, setAskedBy] = useState(member);
+  if (askedBy !== member) {
+    setAskedBy(member);
+    setConfirming(false);
+    setOutcome(null);
+  }
   const access = useSendAs(op);
   const built = build(op, fields, values);
   const placed = outcome?.error instanceof ApiError ? placeViolations(fields, outcome.error.violations) : null;
