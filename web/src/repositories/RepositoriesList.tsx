@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useState } from "react";
 import { useOrganizationSlug } from "../access/memberSession.ts";
 import { memberCall } from "../access/operatorCall.ts";
 import type { Schemas } from "../api/contract.gen.ts";
+import { part } from "../app/lazyPart.tsx";
 import { useQueryString } from "../app/router.ts";
 import { useKeyset } from "../app/useKeyset.ts";
 import { useRead } from "../app/useRead.ts";
@@ -22,8 +23,8 @@ import type { Repository } from "./model.ts";
 import { repositoriesSource } from "./source.ts";
 
 // The form of a new repository is loaded when it is asked for.
-const NewRepository = lazy(() => import("./NewRepository.tsx").then((m) => ({ default: m.NewRepository })));
-const Trash = lazy(() => import("./Manage.tsx").then((m) => ({ default: m.Trash })));
+const NewRepository = lazy(() => part(import("./NewRepository.tsx")).then((m) => ({ default: m.NewRepository })));
+const Trash = lazy(() => part(import("./Manage.tsx")).then((m) => ({ default: m.Trash })));
 
 type Listed = Schemas["GitRepository"];
 type Tab = "all" | "private" | "archived";
