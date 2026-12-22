@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback } from "react";
+import { lazy, type ReactNode, Suspense, useCallback } from "react";
 import type { Schemas } from "../api/contract.gen.ts";
 import { useRead } from "../app/useRead.ts";
 import { Card } from "../kit/Card.tsx";
@@ -13,10 +13,13 @@ import { type RepositoryView, viewAddress } from "./addresses.ts";
 import { type CloneAddresses, CloneCard, CopyText } from "./Clone.tsx";
 import { hasHidden, orEmpty, shellWord, sizeWords } from "./code.ts";
 import { Failed } from "./Failed.tsx";
-import { FileView } from "./FileView.tsx";
 import { HiddenNote, Name } from "./Name.tsx";
 import { RefPicker } from "./RefPicker.tsx";
 import type { CodeSource } from "./source.ts";
+
+// How a file and a read-me are shown is loaded when the first of them is opened.
+const RepoFile = lazy(() => import("./RepoFile.tsx").then((m) => ({ default: m.RepoFile })));
+const Readme = lazy(() => import("./Readme.tsx").then((m) => ({ default: m.Readme })));
 
 type Repo = Schemas["GitRepository"];
 type Entry = Schemas["GitTreeEntry"];
@@ -87,32 +90,28 @@ function RootLink({ name, view }: { readonly name: string; readonly view: Reposi
   );
 }
 
-function Directory({
-  source,
+/** readmeOf is the read-me of a folder: the Markdown one before a plain one. */
+function readmeOf(entries: readonly Entry[]): Entry | undefined {
+  const found = entries.filter((e) => e.kind === "file" && /^readme(\.(md|markdown|txt))?$/i.test(e.name));
+  return found.find((e) => /\.(md|markdown)$/i.test(e.name)) ?? found[0];
+}
+
+/** foldersOf are the folders of a list, which a link of the read-me opens as folders. */
+function foldersOf(entries: readonly Entry[]): ReadonlySet<string> {
+  return new Set(entries.filter((e) => e.kind === "dir").map((e) => e.path));
+}
+
+function Files({
+  tree,
   name,
   view,
+  dir,
 }: {
-  readonly source: CodeSource;
+  readonly tree: Schemas["GitTree"];
   readonly name: string;
   readonly view: RepositoryView;
+  readonly dir: string;
 }) {
-  const dir = view.path ?? "";
-  const read = useRead(
-    useCallback((signal: AbortSignal) => source.tree(view.ref, dir, signal), [source, view.ref, dir]),
-  );
-  if (read.state === "loading") {
-    return <Loading what="the files" />;
-  }
-  if (read.state === "failed") {
-    return (
-      <Failed
-        error={read.error}
-        what={dir === "" ? "The repository's file list" : "This folder"}
-        {...(dir === "" ? {} : { action: <RootLink name={name} view={view} /> })}
-      />
-    );
-  }
-  const tree = read.value;
   const rows = tree.entries.map((e) => rowOf(e, name, view.ref));
   return (
     <>
@@ -137,17 +136,52 @@ function Directory({
   );
 }
 
-function File({
-  source,
-  name,
-  view,
-  file,
-}: {
+type At = {
   readonly source: CodeSource;
   readonly name: string;
   readonly view: RepositoryView;
-  readonly file: string;
-}) {
+  /** The heading of the card. */
+  readonly title: string;
+};
+
+function Directory({ source, name, view, title }: At) {
+  const dir = view.path ?? "";
+  const read = useRead(
+    useCallback((signal: AbortSignal) => source.tree(view.ref, dir, signal), [source, view.ref, dir]),
+  );
+  const readme = read.state === "done" ? readmeOf(read.value.entries) : undefined;
+  return (
+    <Stack>
+      <Card title={title} focal={true}>
+        {read.state === "loading" ? <Loading what="the files" /> : null}
+        {read.state === "failed" ? (
+          <Failed
+            error={read.error}
+            what={dir === "" ? "The repository's file list" : "This folder"}
+            {...(dir === "" ? {} : { action: <RootLink name={name} view={view} /> })}
+          />
+        ) : null}
+        {read.state === "done" ? <Files tree={read.value} name={name} view={view} dir={dir} /> : null}
+      </Card>
+      {readme === undefined || read.state !== "done" ? null : (
+        <Suspense fallback={<Loading what="the read-me" />}>
+          <Readme
+            source={source}
+            path={readme.path}
+            place={{
+              repository: name,
+              ...(view.ref === undefined ? {} : { ref: view.ref }),
+              folder: dir,
+              folders: foldersOf(read.value.entries),
+            }}
+          />
+        </Suspense>
+      )}
+    </Stack>
+  );
+}
+
+function File({ source, name, view, title, file }: At & { readonly file: string }) {
   const read = useRead(
     useCallback((signal: AbortSignal) => source.blob(view.ref, file, signal), [source, view.ref, file]),
   );
@@ -157,7 +191,7 @@ function File({
     path: file,
   });
   return (
-    <>
+    <Card title={title} focal={true}>
       <Path name={name} view={view} path={file} isFile={true} />
       {read.state === "loading" ? <Loading what="the file" /> : null}
       {read.state === "failed" ? (
@@ -165,14 +199,14 @@ function File({
       ) : null}
       {hasHidden(file) ? <HiddenNote what="name" /> : null}
       {read.state === "done" ? (
-        <>
-          <FileView blob={read.value} />
+        <Suspense fallback={<Loading what="the file" />}>
+          <RepoFile blob={read.value} where={{ source, repository: name, view }} />
           <p>
             <Link to={history}>History of this file</Link>
           </p>
-        </>
+        </Suspense>
       ) : null}
-    </>
+    </Card>
   );
 }
 
@@ -333,13 +367,24 @@ export function ServerCode({
         />
       </Toolbar>
       <Split ratio="2:1">
-        <Card title={file === undefined ? `Files on ${shown}` : `File on ${shown}`} focal={true}>
-          {file === undefined ? (
-            <Directory key={`${shown}:${view.path ?? ""}`} source={source} name={repo.name} view={view} />
-          ) : (
-            <File key={`${shown}:${file}`} source={source} name={repo.name} view={view} file={file} />
-          )}
-        </Card>
+        {file === undefined ? (
+          <Directory
+            key={`${shown}:${view.path ?? ""}`}
+            source={source}
+            name={repo.name}
+            view={view}
+            title={`Files on ${shown}`}
+          />
+        ) : (
+          <File
+            key={`${shown}:${file}`}
+            source={source}
+            name={repo.name}
+            view={view}
+            title={`File on ${shown}`}
+            file={file}
+          />
+        )}
         {side}
       </Split>
     </Stack>

@@ -25,7 +25,12 @@ export type RepositoryView = {
   readonly path?: string;
   readonly file?: string;
   readonly commit?: string;
+  /** How a file is shown, when not as the file's kind is shown by itself. */
+  readonly as?: FileMode;
 };
+
+export type FileMode = "preview" | "code" | "blame" | "raw";
+const fileModes: readonly string[] = ["preview", "code", "blame", "raw"];
 
 /** viewAddress is the address of a repository's screen on real data. */
 export function viewAddress(name: string, view: RepositoryView = {}): string {
@@ -37,6 +42,7 @@ export function viewAddress(name: string, view: RepositoryView = {}): string {
     ["path", view.path],
     ["file", view.file],
     ["commit", view.commit],
+    ["as", view.as],
   ] as const) {
     if (value !== undefined && value !== "") {
       query.set(key, value);
@@ -54,11 +60,13 @@ export function viewOf(query: URLSearchParams): RepositoryView {
   const path = part("path");
   const file = part("file");
   const commit = part("commit");
+  const as = part("as");
   return {
     tab: tab === "branches" || tab === "commits" ? tab : "code",
     ...(ref === undefined ? {} : { ref }),
     ...(path === undefined ? {} : { path }),
     ...(file === undefined ? {} : { file }),
     ...(commit === undefined ? {} : { commit }),
+    ...(as !== undefined && fileModes.includes(as) ? { as: as as FileMode } : {}),
   };
 }

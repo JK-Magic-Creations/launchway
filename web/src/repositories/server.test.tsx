@@ -83,6 +83,9 @@ const blob = (path: string, extra: object = {}) => ({
   ...extra,
 });
 
+// A line's text, without its number.
+const textOf = (line: HTMLElement) => (line.textContent ?? "").slice(line.querySelector("a")?.textContent?.length ?? 0);
+
 const root = tree([entry("src", "dir"), entry("README.md", "file")]);
 const common: Readonly<Record<string, Reply>> = {
   [`GET ${base}`]: { status: 200, body: repository() },
@@ -192,7 +195,7 @@ describe("the files", () => {
     fireEvent.click(within(inner).getByRole("link", { name: /a\.go/ }));
     const code = await screen.findByRole("region", { name: "Contents of src/a.go" });
     const lines = within(code).getAllByRole("listitem");
-    expect(lines.map((l) => l.textContent)).toEqual(["package a", "", "func F() {}"]);
+    expect(lines.map(textOf)).toEqual(["package a", "", "func F() {}"]);
     expect(screen.getByRole("link", { name: "History of this file" }).getAttribute("href")).toBe(
       "/repositories/payments?tab=commits&path=src%2Fa.go",
     );
@@ -215,7 +218,7 @@ describe("the files", () => {
       [`GET ${base}/blob?path=evil.html`]: { status: 200, body: blob("evil.html", { content: hostile }) },
     });
     const code = await screen.findByRole("region", { name: "Contents of evil.html" });
-    expect(code.textContent).toBe(hostile);
+    expect(within(code).getAllByRole("listitem").map(textOf)).toEqual([hostile]);
     expect(code.querySelector("img, script")).toBeNull();
   });
 

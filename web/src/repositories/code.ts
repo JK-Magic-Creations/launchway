@@ -58,6 +58,14 @@ export function serverCode(organization: string, repository: string): CodeSource
       );
       return { items: data.items, next: data.next_cursor };
     },
+    blame: async (ref, file, from, signal) =>
+      (
+        await memberCall(
+          "gitGetBlame",
+          { path, query: { ...(ref === undefined ? {} : { ref }), path: file, from } },
+          signal,
+        )
+      ).data,
     commit: async (id, signal) => (await memberCall("gitGetCommit", { path: { ...path, commit: id } }, signal)).data,
   };
 }
