@@ -888,6 +888,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: pipelines.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -957,6 +958,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: pipelines.run
       x-launchway-idempotency: required
       x-launchway-concurrency: none
@@ -1014,6 +1016,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: pipelines.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -1054,6 +1057,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: pipelines.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
