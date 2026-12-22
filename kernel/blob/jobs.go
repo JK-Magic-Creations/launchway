@@ -38,6 +38,7 @@ func (s *Service) Register(reg *jobs.Registry) error {
 		{jobRecheck, s.runRecheck, 5 * time.Minute},
 		{jobReconcile, s.runReconcile, 10 * time.Minute},
 		{jobVerify, s.runVerify, 30 * time.Minute},
+		{jobRelease, s.runRelease, 30 * time.Minute},
 		{jobCompose, s.runCompose, s.cfg.Grow.ComposeTimeout},
 		{jobRemoveGrowing, s.runRemoveGrowing, s.cfg.Grow.RemoveTimeout},
 	} {
@@ -90,6 +91,14 @@ func (s *Service) runReconcile(ctx context.Context, ref work.Ref, payload []byte
 
 func (s *Service) runVerify(ctx context.Context, ref work.Ref, _ []byte) (jobs.Record, error) {
 	return nil, s.verifyJob(ctx, work.RefScope(ref))
+}
+
+func (s *Service) runRelease(ctx context.Context, ref work.Ref, payload []byte) (jobs.Record, error) {
+	var p idPayload
+	if err := json.Unmarshal(payload, &p); err != nil {
+		return nil, fmt.Errorf("reading the payload: %w", err)
+	}
+	return nil, s.releaseQuarantine(ctx, work.RefScope(ref), p.ID)
 }
 
 func (s *Service) runRecheck(ctx context.Context, ref work.Ref, payload []byte) (jobs.Record, error) {

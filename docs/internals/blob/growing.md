@@ -56,7 +56,7 @@ question: "How do the append, the lease, the reads, the composition and the remo
 
 ### The sweep's round and the erasure
 
-`growSweep` runs in `sweep`: `NextIdleGrowing` (abandoned by `AbandonGrowing` with no token, then removed), `NextCommittedGrowing` older than `SweepInterval` (composed by `composeOrQuarantine`), `NextEndedGrowing` (abandoned, or composed past the grace: removed), then `NextQuarantinedGrowing`, each named in an error-level log line. Each object is worked on alone: a failure is logged with the object and the step and left to the next sweep. `composeOrQuarantine`, in the sweep and in `blob.compose`, turns `ErrIntegrity` (a segment does not open) and `ErrSealMode` (the kind is now sealed by the uploader) into `QuarantineGrowing` and a `blob.object.quarantined` entry with the reason; the segments and the room stay. `AbandonGrowing` without a token needs only `written_at` older than `IdleAfter`: a renewal moves the lease, not `written_at`. The erasure's `eraseBatchOnce` reads `NextGrowing` after sessions and objects, and `eraseGrowing` deletes the segments' keys before their rows; no quota is given back, since the Organization's quota goes with it. The reconciliation counts a segment's id as named (`ExistingIDs`).
+`growSweep` runs in `sweep`: `NextIdleGrowing` (abandoned by `AbandonGrowing` with no token, then removed), `NextCommittedGrowing` older than `SweepInterval` (composed by `composeOrQuarantine`), `NextEndedGrowing` (abandoned, or composed past the grace: removed), then `NextQuarantinedGrowing`, each named in an error-level log line. Each object is worked on alone: a failure is logged with the object and the step and left to the next sweep. `composeOrQuarantine`, in the sweep and in `blob.compose`, turns `ErrIntegrity` (a segment does not open, or is lost: `missingIsLost`) and `ErrSealMode` (the kind is now sealed by the uploader) into `QuarantineGrowing` and a `blob.object.quarantined` entry with the reason; the segments and the room stay. `AbandonGrowing` without a token needs only `written_at` older than `IdleAfter`: a renewal moves the lease, not `written_at`. The erasure's `eraseBatchOnce` reads `NextGrowing` after sessions and objects, and `eraseGrowing` deletes the segments' keys before their rows; no quota is given back, since the Organization's quota goes with it. The reconciliation counts a segment's id as named (`ExistingIDs`).
 
 ## State machine
 
@@ -69,11 +69,12 @@ stateDiagram-v2
   growing --> abandoned: "AbandonGrowing, or idle past IdleAfter"
   committed --> composed: "blob.compose"
   committed --> quarantined: "a segment does not open, or the kind is sealed by the uploader"
+  quarantined --> committed: "blob.release: the segments read right"
   composed --> [*]: "after ComposeGrace, segments removed"
   abandoned --> [*]: "segments removed, room given back"
 ```
 
-*Figure: a growing object grows, is committed and composed, or is abandoned; the row goes with its segments. A quarantined one stays.*
+*Figure: a growing object grows, is committed and composed, or is abandoned; the row goes with its segments. A quarantined one stays until it reads right.*
 
 ## Transactions and locks
 
@@ -127,7 +128,7 @@ Every limit and interval of growing objects is in [the settings](../../architect
 | `ErrFenced` | The token is not the lease's; or a lease that runs is taken. | Stops writing; a takeover goes on from `TakeLease`'s answer. |
 | `ErrNotGrowing` | An append to a committed, composed, abandoned or quarantined object. | Nothing more to write. |
 | `ErrBusy` | Another append of the object is under way on this server; or another run is making the object. | Sends again; the job runs again. |
-| `ErrQuarantined` | A read of an object that can never be made. | An operator acts on it. |
+| `ErrQuarantined` | A read of an object that can not be made. | `blob.release` tries again; a damaged one needs an operator. |
 | `*OffsetError` (`ErrNotAtEnd`) | A part that does not start where the object ends, or other content at a place it holds. | Sends again from `Received`. |
 | `ErrQuotaExceeded` | A step does not fit the limit. | Commits what it has, or waits for room. |
 | `ErrForbiddenStore` | The placement no longer allows the object's store. | Commits what it has; a new object follows the new placement. |

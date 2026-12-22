@@ -302,7 +302,7 @@ func (s *Service) openSegmentWhole(ctx context.Context, spec StoreSpec, key stri
 	checked := &checkedReader{src: raw, want: seg.Checksum, size: seg.Size, sum: sha256.New()}
 	var hdr [HeaderSize]byte
 	if _, err = io.ReadFull(checked, hdr[:]); err != nil {
-		return nil, errCloseWith(checked, fmt.Errorf("%w: reading the header of a part: %w", ErrIntegrity, err))
+		return nil, errCloseWith(checked, readFailed(err, "reading the header of a part"))
 	}
 	if err = sl.checkHeader(hdr[:]); err != nil {
 		return nil, errCloseWith(checked, err)

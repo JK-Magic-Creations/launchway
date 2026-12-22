@@ -278,7 +278,7 @@ func (s *Service) streamParts(ctx context.Context, scope tenancy.Scope, src io.R
 	for n := 1; n <= lay.parts(); n++ {
 		part := buf[:lay.partPlain(n)]
 		if _, err := io.ReadFull(src, part); err != nil {
-			return nil, fmt.Errorf("%w: reading the parts for part %d of the object: %w", ErrIntegrity, n, err)
+			return nil, readFailed(err, fmt.Sprintf("reading the parts for part %d of the object", n))
 		}
 		whole.Write(part)
 		if done[n] {
@@ -295,8 +295,11 @@ func (s *Service) streamParts(ctx context.Context, scope tenancy.Scope, src io.R
 // endOf checks the parts end where the object ends.
 func endOf(src io.Reader) error {
 	var one [1]byte
-	if n, err := src.Read(one[:]); n != 0 || !errors.Is(err, io.EOF) {
+	switch n, err := src.Read(one[:]); {
+	case n != 0 || err == nil:
 		return fmt.Errorf("%w: the parts hold more than the object's size: %w", ErrIntegrity, errors.Join(err, errMoreBytes(n)))
+	case !errors.Is(err, io.EOF):
+		return readFailed(err, "reading the end of the parts")
 	}
 	return nil
 }
@@ -532,6 +535,12 @@ func (s *Service) composeOrQuarantine(ctx context.Context, scope tenancy.Scope, 
 		why = reasonDoesNotOpen
 	case errors.Is(err, ErrSealMode):
 		why = reasonSealedByUploader
+	case errors.Is(err, errContentMissing):
+		lost, lerr := s.lostPart(ctx, scope, id)
+		if lerr != nil || !lost {
+			return errors.Join(err, lerr)
+		}
+		why = reasonDoesNotOpen
 	default:
 		return err
 	}
@@ -541,6 +550,15 @@ func (s *Service) composeOrQuarantine(ctx context.Context, scope tenancy.Scope, 
 	return s.quarantineGrowing(ctx, scope, id, why)
 }
 
+// lostPart says whether bytes a making of the object did not find at its store are lost, and not a store that is not there.
+func (s *Service) lostPart(ctx context.Context, scope tenancy.Scope, id uuid.UUID) (bool, error) {
+	g, f, err := s.composable(ctx, scope, id)
+	if err != nil || g == nil {
+		return false, err
+	}
+	return s.missingIsLost(ctx, scope, f.store, f.kind, id)
+}
+
 // quarantineGrowing sets a committed growing object apart and records why.
 func (s *Service) quarantineGrowing(ctx context.Context, scope tenancy.Scope, id uuid.UUID, why string) error {
 	return s.tx(ctx, scope, false, func(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx) error {
@@ -548,12 +566,16 @@ func (s *Service) quarantineGrowing(ctx context.Context, scope tenancy.Scope, id
 		if err != nil || n == 0 {
 			return err
 		}
+		if err = s.releaseLater(ctx, tx, scope, id, releaseFirst); err != nil {
+			return err
+		}
 		return s.record(ctx, tx, scope, event{kind: KindObjectQuarantined, object: id, reason: why})
 	})
 }
 
 // nameQuarantined logs, at the error level, the quarantined growing objects of the Organization: they hold their room and their
-// parts until an operator acts, so each sweep says so again.
+// parts until they read right again or an operator acts, so each sweep says so again. It also makes sure that everything
+// quarantined is going to be read again.
 func (s *Service) nameQuarantined(ctx context.Context, scope tenancy.Scope) error {
 	var rows []blobdb.NextQuarantinedGrowingRow
 	err := s.tx(ctx, scope, true, func(ctx context.Context, q *blobdb.Queries, _ tenancy.Tx) error {
@@ -561,12 +583,34 @@ func (s *Service) nameQuarantined(ctx context.Context, scope tenancy.Scope) erro
 		rows, qerr = q.NextQuarantinedGrowing(ctx, blobdb.NextQuarantinedGrowingParams{OrgID: scope.Organization().ID(), Batch: sweepBatch})
 		return qerr
 	})
+	if err == nil {
+		err = s.releaseQuarantined(ctx, scope, rows)
+	}
 	for _, r := range rows {
 		s.cfg.Logger.LogAttrs(ctx, slog.LevelError, "blob: a growing object is quarantined: it could not be made an object and is kept until an operator acts",
 			slog.String("organization", scope.Organization().ID().String()), slog.String("object", r.ID.String()),
 			slog.Time("quarantined_at", *r.QuarantinedAt))
 	}
 	return err
+}
+
+// releaseQuarantined asks for the quarantined growing and ordinary objects to be read again; one already asked for is left.
+func (s *Service) releaseQuarantined(ctx context.Context, scope tenancy.Scope, growing []blobdb.NextQuarantinedGrowingRow) error {
+	return s.tx(ctx, scope, false, func(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx) error {
+		ids, err := q.NextQuarantinedObjects(ctx, blobdb.NextQuarantinedObjectsParams{OrgID: scope.Organization().ID(), Batch: sweepBatch})
+		if err != nil {
+			return err
+		}
+		for _, g := range growing {
+			ids = append(ids, g.ID)
+		}
+		for _, id := range ids {
+			if err := s.releaseLater(ctx, tx, scope, id, releaseEvery); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // eraseGrowing is the erasure of one growing object of an Organization being deleted: its parts' bytes, then its rows. Nothing is
