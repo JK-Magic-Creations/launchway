@@ -61,7 +61,7 @@ Before this version only an Owner could push. From it on, the roles **developer*
 3. **Deploy keys that may write** lose the default branch. They push every other branch. A tool that writes to the default branch needs an Owner to open that branch, or a service account with the role maintainer.
 4. **Refs that a pipeline names for its secrets** (`secret_refs`) are made and moved by maintainers and Owners only. A deploy key or a developer's token that pushes such a ref today is refused.
 5. **Pipelines whose address changed after their credential was named** keep it. From this version on, a new address takes the credential off, and a person names it again.
-6. **What decides where a secret or a repository goes needs a passkey**: a push mirror, the credential of a pipeline, a grant, an entry of the vault and another default branch. A token and a sign-in through an identity provider are not enough. Whoever signs in only through a provider adds a passkey first. An administrator should review the existing push mirrors once.
+6. **What decides where a secret or a repository goes needs a passkey**: a push mirror, the credential of a pipeline, a grant, an entry of the vault, another default branch, who may push to the default one, the rules of refs, and the choice of an identity provider. A token and a sign-in through an identity provider are not enough. Whoever signs in only through a provider adds a passkey first. An administrator should review the existing push mirrors once.
 
 To see whom and what this touches, run the report of the new version on the server, before the upgrade. It only reads:
 
