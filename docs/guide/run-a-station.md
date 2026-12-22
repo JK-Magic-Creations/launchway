@@ -175,7 +175,7 @@ The one setting that is not a restriction is that SELinux labelling is turned of
 |---|---|---|---|---|
 | `--step-memory-mib` | `executor.kubernetes.stepMemoryMiB` | 2048 | 128 | The memory request and limit of the step's container. `/tmp` (at most 768 MiB) is part of this memory. |
 | `--step-cpus` | `executor.kubernetes.stepCPUs` | 2 | 0.25 | The CPU limit of the step's container. A step asks the cluster for 0.25 of a CPU. |
-| `--step-disk-mib` | `executor.kubernetes.stepDiskMiB` | 20480 | 1024 | The ephemeral storage limit: the workspace, the home directory and the caches. |
+| `--step-disk-mib` | `executor.kubernetes.stepDiskMiB` (passed only when set) | 20480 | 1024 | The ephemeral storage limit: the workspace, the home directory and the caches. |
 
 The helper container that holds the workspace has fixed sizes of its own (128 MiB of memory, a request of 0.05 and a limit of 1 CPU, 64 MiB of ephemeral storage), added to the step's: a LimitRange or ResourceQuota counts both. A pod the namespace can never admit fails the step and names the limit; one it has no room for yet waits. A step the kernel kills for memory fails with the result `other`, and its log names the setting to raise.
 

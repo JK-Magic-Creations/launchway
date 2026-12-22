@@ -33,6 +33,15 @@ render station-ca-no-stores "$chart/charts/station" "$here/station-ci/ca-no-stor
 helm lint "$chart/charts/station" --strict -f "$here/station-ci/stores-no-join.yaml" >"$work/lint.txt" 2>&1 || { cat "$work/lint.txt"; echo "FAIL lint station stores-no-join"; failed=1; }
 render station-stores-no-join "$chart/charts/station" "$here/station-ci/stores-no-join.yaml"
 
+# --step-disk-mib is passed only when it is set, so that a chart upgraded without its image still starts.
+if grep -q -- '--step-disk-mib' "$work/station-standalone.yaml"; then
+	echo "FAIL the Station chart passes --step-disk-mib when stepDiskMiB is not set"; failed=1
+fi
+if ! helm template lw "$chart/charts/station" --namespace launchway -f "$here/station-ci/standalone.yaml" --set executor.kubernetes.stepDiskMiB=4096 |
+	grep -q -- '"--step-disk-mib=4096"'; then
+	echo "FAIL the Station chart does not pass --step-disk-mib when stepDiskMiB is set"; failed=1
+fi
+
 # The hash of the chart and of what tests it (deploy/chart and deploy/chart-tests, the values files, the refused cases and this script
 # included): the sha256 of every file's sha256 line, in byte order of the paths (cmd/server/chart_test.go computes the same).
 (cd "$here/.." && find chart chart-tests -type f | LC_ALL=C sort | while read -r f; do sha256sum "$f"; done | sha256sum | cut -d' ' -f1) >"$work/chart.sha256"

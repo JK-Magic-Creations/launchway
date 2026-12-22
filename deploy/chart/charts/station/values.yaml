@@ -84,7 +84,9 @@ executor:
     # and ResourceQuotas do not allow fails the step with the limit's name; a pod they have no room for yet waits, for up to 30 minutes.
     stepMemoryMiB: 2048
     stepCPUs: 2
-    stepDiskMiB: 20480
+    # stepDiskMiB is not set here: the Station's own 20480 applies, and the chart passes --step-disk-mib only when you set it, so
+    # that a chart upgraded without its image still starts. An image older than the flag refuses it.
+    # stepDiskMiB: 20480
     # Namespaces that may never be the step namespace: put the platform's own here when this chart is installed alone (installed with
     # the launchway chart its release namespace is refused automatically), and every namespace that holds secrets.
     forbiddenNamespaces: []
