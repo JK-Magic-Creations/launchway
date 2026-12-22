@@ -1,13 +1,18 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { memberSession } from "../access/memberSession.ts";
+import { operatorSession } from "../access/session.ts";
 import { ApiError } from "../api/http.ts";
+import { fakeServer, problem } from "../api/testing.server.ts";
 import { navigationEvent } from "../kit/Link.tsx";
+import { asMember, nobody } from "../pages/testing.member.ts";
 import { pages } from "../pages/core.ts";
 import { App } from "./App.tsx";
 import { definePages, match } from "./define.ts";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { navigation, pageAt, settingsPages } from "./registry.ts";
 import { Params, useParam, usePath } from "./router.ts";
+import { SessionMenu } from "./SessionMenu.tsx";
 import { applyTheme, nextTheme, savedTheme } from "./theme.ts";
 import { useRead } from "./useRead.ts";
 
@@ -129,7 +134,6 @@ describe("the registry", () => {
       "/operator/organizations/:id",
       "/operator/trail",
       "/operator/account",
-      "/organization",
       "/o/:slug/members",
       "/o/:slug/trail",
       "/stations",
@@ -333,10 +337,10 @@ describe("App", () => {
     expect(screen.getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe("page");
   });
 
-  it("moves the focus to the heading of a page reached through a link", () => {
-    quietServer();
+  it("moves the focus to the heading of a page reached through a link", async () => {
+    fakeServer(nobody);
     render(<App />);
-    fireEvent.click(screen.getByRole("link", { name: "Sign in" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Sign in" }));
     const heading = screen.getByRole("heading", { level: 1, name: "Sign in" });
     expect(document.activeElement).toBe(heading);
     expect(document.title).toBe("Sign in · Launchway");
@@ -453,5 +457,54 @@ describe("what the sidebar and the search list", () => {
     expect(within(nav).queryByRole("link", { name: "Repositories" })).toBeNull();
     expect(within(nav).queryByRole("link", { name: "Pipelines" })).toBeNull();
     expect(within(nav).queryByRole("link", { name: "Settings" })).toBeNull();
+  });
+});
+
+describe("the ways to sign in at the foot of the sidebar", () => {
+  const offered = () => ({
+    operator: screen.queryByRole("link", { name: "Sign in" }) !== null,
+    member: screen.queryByRole("link", { name: "Sign in to an Organization" }) !== null,
+  });
+  const none = { operator: false, member: false };
+
+  it("are not drawn while the server has not said who is signed in", () => {
+    quietServer();
+    operatorSession.forget();
+    memberSession.forget();
+    render(<SessionMenu path="/" />);
+    expect(offered()).toEqual(none);
+  });
+
+  it("wait for the person's session when the operator is known to be signed out", () => {
+    quietServer();
+    operatorSession.signedOut();
+    memberSession.forget();
+    render(<SessionMenu path="/" />);
+    expect(offered()).toEqual(none);
+  });
+
+  it("are not drawn for a person's session the server failed to answer about", async () => {
+    fakeServer({ ...nobody, "GET /v1/access/member/me": problem(503, "unavailable") });
+    operatorSession.signedOut();
+    memberSession.forget();
+    await memberSession.read();
+    render(<SessionMenu path="/" />);
+    expect(offered()).toEqual(none);
+  });
+
+  it("are both drawn once both sessions are signed out", async () => {
+    fakeServer(nobody);
+    await operatorSession.read();
+    await memberSession.read();
+    render(<SessionMenu path="/" />);
+    expect(offered()).toEqual({ operator: true, member: true });
+  });
+
+  it("offer a signed-in member no way to sign in", async () => {
+    fakeServer(asMember);
+    await operatorSession.read();
+    await memberSession.read();
+    render(<SessionMenu path="/" />);
+    expect(offered()).toEqual(none);
   });
 });

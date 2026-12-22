@@ -58,6 +58,17 @@ export function sessionStore<Me>(
     return channel;
   };
 
+  // Questions about the session are numbered as they are asked, and what this page did to the session takes a number too: an
+  // answer to a question older than what was last recorded says how things were, and is dropped.
+  let asked = 0;
+  let recorded = 0;
+  const answered = (question: number, next: Session<Me>): void => {
+    if (question >= recorded) {
+      recorded = question;
+      set(next);
+    }
+  };
+
   // Signed out keeps why: ended under it when it was signed in, else what was known.
   const signedOutBecause = (): Session<Me> => {
     if (current.state === "signed-out") {
@@ -86,26 +97,30 @@ export function sessionStore<Me>(
   };
 
   const read = async (signal?: AbortSignal): Promise<Session<Me>> => {
+    const question = ++asked;
     try {
-      set({ state: "signed-in", me: await ask(signal) });
+      answered(question, { state: "signed-in", me: await ask(signal) });
     } catch (err) {
       if (!(err instanceof ApiError) || signal?.aborted === true) {
         throw err;
       }
-      set(err.kind === "unauthenticated" ? signedOutBecause() : { state: "failed", error: err });
+      answered(question, err.kind === "unauthenticated" ? signedOutBecause() : { state: "failed", error: err });
     }
     return current;
   };
 
   const recheck = async (): Promise<void> => {
+    const question = ++asked;
     try {
-      set({ state: "signed-in", me: await ask() });
+      answered(question, { state: "signed-in", me: await ask() });
     } catch (err) {
       if (err instanceof ApiError && err.kind === "unauthenticated") {
-        set(signedOutBecause());
+        answered(question, signedOutBecause());
       }
     }
   };
+
+  const done = (next: Session<Me>): void => answered(++asked, next);
 
   const watch = (): (() => void) => {
     const again = () => void recheck();
@@ -136,8 +151,8 @@ export function sessionStore<Me>(
     read,
     recheck,
     watch,
-    forget: () => set({ state: "unknown" }),
-    ended: () => set({ state: "signed-out", why: "ended" }),
-    signedOut: () => set({ state: "signed-out", why: "signed_out" }),
+    forget: () => done({ state: "unknown" }),
+    ended: () => done({ state: "signed-out", why: "ended" }),
+    signedOut: () => done({ state: "signed-out", why: "signed_out" }),
   };
 }

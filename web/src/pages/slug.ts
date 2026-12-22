@@ -14,3 +14,17 @@ export function slugError(slug: string): string | null {
   }
   return null;
 }
+
+const lastKey = "launchway.last-organization";
+
+/** lastSlug is the slug last signed in with on this device, or an empty text: a convenience for the sign-in page, which is the
+ * one place a slug is typed. It is no secret, and the server never reads it. */
+export function lastSlug(): string {
+  const v = window.localStorage.getItem(lastKey) ?? "";
+  return slugError(v) === null ? v : "";
+}
+
+/** keepSlug remembers the slug signed in with, so the sign-in page offers it next time. */
+export function keepSlug(slug: string): void {
+  window.localStorage.setItem(lastKey, slug);
+}

@@ -5,15 +5,14 @@ import type { Schemas } from "../api/contract.gen.ts";
 import { useKeyset } from "../app/useKeyset.ts";
 import { useRead } from "../app/useRead.ts";
 import { Button } from "../kit/Button.tsx";
-import { ShowMore } from "../kit/ShowMore.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
 import { ErrorState } from "../kit/ErrorState.tsx";
 import { FilterTabs } from "../kit/FilterTabs.tsx";
-import { Link } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
 import { Page, Row, Toolbar } from "../kit/layout.tsx";
 import { Pill } from "../kit/Pill.tsx";
 import { SearchField } from "../kit/SearchField.tsx";
+import { ShowMore } from "../kit/ShowMore.tsx";
 import { Time } from "../kit/Time.tsx";
 import { SampleBadge } from "../projects/parts.tsx";
 import { repositoryAddress } from "./addresses.ts";
@@ -139,19 +138,16 @@ function List({ slug, onRetry }: { readonly slug: string; readonly onRetry: () =
 export function RepositoriesList() {
   const slug = useOrganizationSlug();
   const [round, setRound] = useState(0);
+  if (slug === null) {
+    return null;
+  }
   return (
     <Page
       title="Repositories"
       lead="Every repository of the Organization, with who may read it and when it last changed."
       {...(repositoriesSource() === null ? {} : { badge: <SampleBadge /> })}
     >
-      {slug === null ? (
-        <EmptyState title="Name your Organization first">
-          <Link to="/organization">Open your Organization</Link> to read its repositories.
-        </EmptyState>
-      ) : (
-        <List key={round} slug={slug} onRetry={() => setRound(round + 1)} />
-      )}
+      <List key={round} slug={slug} onRetry={() => setRound(round + 1)} />
     </Page>
   );
 }

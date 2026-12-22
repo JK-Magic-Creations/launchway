@@ -268,13 +268,6 @@ export const briefs: Readonly<Record<string, Brief>> = {
     null,
     ["recovery"],
   ),
-  "/organization": brief(
-    "A member whose page does not know the Organization's slug.",
-    ["Which Organization is this?", "How do I open it?", "Where do I go next?"],
-    leading,
-    null,
-    ["nothing"],
-  ),
   "/o/:slug/members": longer(
     brief("An Owner or a member.", ["Who is a member?", "Who is an Owner?", "How do I change a role?"], leading, null, [
       "a member's details",

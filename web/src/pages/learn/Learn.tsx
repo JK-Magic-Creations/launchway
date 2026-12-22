@@ -1,7 +1,6 @@
-import { memberSession, useOrganizationSlug } from "../../access/memberSession.ts";
+import { memberSession } from "../../access/memberSession.ts";
 import { Bar } from "../../kit/Bar.tsx";
 import { Card } from "../../kit/Card.tsx";
-import { EmptyState } from "../../kit/EmptyState.tsx";
 import { Icon } from "../../kit/Icon.tsx";
 import { Link } from "../../kit/Link.tsx";
 import { Cell, Grid, Page } from "../../kit/layout.tsx";
@@ -81,16 +80,12 @@ function Lessons({ slug }: { readonly slug: string }) {
  * the same for everyone; the progress is read from the server. */
 export function Learn() {
   const session = memberSession.useSession();
-  const slug = useOrganizationSlug();
+  if (session.state !== "signed-in") {
+    return null;
+  }
   return (
     <Page title="Learn" lead="Eight short lessons, in the order most people do them. Each is one task.">
-      {session.state !== "signed-in" || slug === null ? (
-        <EmptyState title="Name your Organization first">
-          <Link to="/organization">Open your Organization</Link> to see how far you are.
-        </EmptyState>
-      ) : (
-        <Lessons slug={slug} />
-      )}
+      <Lessons slug={session.me.organization.slug} />
     </Page>
   );
 }

@@ -4,7 +4,7 @@ import { creation, passkeys, requestOptions, sessions } from "./testing.operator
 
 export const memberMe = {
   member: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64",
-  organization: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+  organization: { id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", slug: "acme" },
   role: "owner",
   session: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61",
   authenticated_at: "2026-01-02T03:04:05Z",
@@ -59,4 +59,11 @@ export const addMemberPasskey: Readonly<Record<string, Reply>> = {
 export const accept: Readonly<Record<string, Reply>> = {
   "POST /v1/access/invitations/start": { status: 200, body: creation },
   "POST /v1/access/invitations/finish": { status: 204 },
+};
+
+/** Another person, in another Organization: what "who am I" answers after the browser's session changed under an open page. */
+export const otherMe = {
+  ...memberMe,
+  member: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab0",
+  organization: { id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab1", slug: "globex" },
 };

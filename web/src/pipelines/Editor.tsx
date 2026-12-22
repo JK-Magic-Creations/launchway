@@ -2,8 +2,10 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useQuery } from "../app/router.ts";
 import { useMayChange } from "../app/viewer.ts";
 import { Button } from "../kit/Button.tsx";
+import { Card } from "../kit/Card.tsx";
 import { Dialog } from "../kit/Dialog.tsx";
 import { warnBeforeLeaving } from "../kit/Link.tsx";
+import { Split, Stack } from "../kit/layout.tsx";
 import { Notice } from "../kit/Notice.tsx";
 import { SelectField } from "../kit/SelectField.tsx";
 import { TextField } from "../kit/TextField.tsx";
@@ -20,12 +22,10 @@ import {
 } from "./definition.ts";
 import { addStep, moveBy, moveStep, type Place, removeStep, setOption } from "./edit.ts";
 import { FileEditor } from "./FileEditor.tsx";
-import { Card } from "../kit/Card.tsx";
-import { Split, Stack } from "../kit/layout.tsx";
 import { Picture } from "./Picture.tsx";
 import { lineDiff, review } from "./review.ts";
-import { schemas } from "./schema.ts";
 import { StepPanel } from "./StepPanel.tsx";
+import { schemas } from "./schema.ts";
 import { useDefinitionText } from "./useDefinitionText.ts";
 
 type View = "runway" | "file" | "both";

@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { useMemberId } from "../../access/memberSession.ts";
 import type { ApiError } from "../../api/http.ts";
 import { useRead } from "../../app/useRead.ts";
 import { refused } from "./data.ts";
@@ -36,7 +37,9 @@ export function useSection<T>(
   load: (slug: string, signal: AbortSignal) => Promise<T>,
 ): Section<T> {
   const [round, setRound] = useState(0);
-  const key = `${slug}/${name}`;
+  const member = useMemberId();
+  // What one person read is not another's: two members of an Organization do not share a read, such as that of their own keys.
+  const key = `${slug}/${member}/${name}`;
   const read = useRead(
     useCallback(
       (signal: AbortSignal) => {

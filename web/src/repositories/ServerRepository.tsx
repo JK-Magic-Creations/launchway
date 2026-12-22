@@ -1,9 +1,9 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useOrganizationSlug } from "../access/memberSession.ts";
+import type { Schemas } from "../api/contract.gen.ts";
 import { useParam, useQueryString } from "../app/router.ts";
 import { useRead } from "../app/useRead.ts";
 import { Button } from "../kit/Button.tsx";
-import { EmptyState } from "../kit/EmptyState.tsx";
 import { Link } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
 import { Page } from "../kit/layout.tsx";
@@ -16,7 +16,6 @@ import { ServerBranches } from "./ServerBranches.tsx";
 import { ServerCode } from "./ServerCode.tsx";
 import { ServerCommits } from "./ServerCommits.tsx";
 import type { CodeSource } from "./source.ts";
-import type { Schemas } from "../api/contract.gen.ts";
 
 const visibilityWords = { private: "Private", internal: "Internal", public: "Public" } as const;
 const tabWords = { code: "Code", branches: "Branches", commits: "Commits" } as const;
@@ -147,13 +146,7 @@ export function ServerRepository() {
   const name = useParam("repository");
   const slug = useOrganizationSlug();
   if (slug === null) {
-    return (
-      <Page title={name}>
-        <EmptyState title="Name your Organization first">
-          <Link to="/organization">Open your Organization</Link> to read its repositories.
-        </EmptyState>
-      </Page>
-    );
+    return null;
   }
   return <Reading key={`${slug}/${name}`} slug={slug} name={name} />;
 }
