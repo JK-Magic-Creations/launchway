@@ -159,6 +159,15 @@ export const briefs: Readonly<Record<string, Brief>> = {
       ["removing a key"],
     ),
   ),
+  "/account/tokens": longer(
+    brief(
+      "A member who pushes over HTTPS or runs a program against the API.",
+      ["How do I make one?", "Which do I have?", "When was each used, and when does it stop?"],
+      leading,
+      null,
+      ["revoking a token"],
+    ),
+  ),
   "/deploy-keys": longer(
     brief(
       "An Owner who connects programs to repositories.",

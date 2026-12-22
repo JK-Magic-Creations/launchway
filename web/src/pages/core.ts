@@ -27,6 +27,7 @@ import { Recover } from "./Recover.tsx";
 import { Settings } from "./Settings.tsx";
 import { Setup } from "./Setup.tsx";
 import { SignIn } from "./SignIn.tsx";
+import { LazyTokens } from "./tokens/LazyTokens.tsx";
 
 /** The pages of the application. The Projects pages are in it only when the build shows sample data: no operation of the server
  * gives their content yet. */
@@ -178,6 +179,19 @@ export const pages = definePages([
       icon: "key",
       description: "The keys you push and pull with over SSH.",
       order: 31,
+    },
+  },
+  {
+    path: "/account/tokens",
+    title: "Access tokens",
+    component: LazyTokens,
+    access: "member",
+    settings: {
+      section: "organization",
+      label: "Access tokens",
+      icon: "key",
+      description: "What Git and your programs sign in with over HTTPS.",
+      order: 32,
     },
   },
   {

@@ -149,6 +149,19 @@ function answer(method: string, path: string): Response | null {
         },
       ],
     },
+    [`${base}/tokens`]: {
+      items: [
+        {
+          id: id(600),
+          name: "laptop",
+          role: "owner",
+          state: "live",
+          created_at: ago(20_000),
+          expires_at: ago(-60_000),
+          last_used_at: ago(90),
+        },
+      ],
+    },
     [`${base}/git/repositories`]: { items: repositories },
     [`${base}/pipelines`]: { items: pipelines },
     [`${base}/members`]: { items: members },

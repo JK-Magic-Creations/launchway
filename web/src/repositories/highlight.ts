@@ -254,16 +254,25 @@ function colored(language: Language, line: string, before: Open): Colored {
   return { runs, open };
 }
 
-/** highlight splits lines into runs. A comment or a long string left open carries to the next line. */
-export function highlight(lines: readonly string[], name: string): readonly (readonly Run[])[] {
+/** How many runs one call makes before the lines after are shown plain: each run of color is an element of the page. */
+const mostRuns = 100_000;
+
+/** highlight splits lines into runs. A comment or a long string left open carries to the next line. colors is how many runs may
+ * still be made, shared by the calls given the same one. */
+export function highlight(
+  lines: readonly string[],
+  name: string,
+  colors: { left: number } = { left: mostRuns },
+): readonly (readonly Run[])[] {
   const language = languages.get(name);
   let open: Open = null;
   return lines.map((line) => {
-    if (language === undefined || line.length > longest) {
+    if (language === undefined || line.length > longest || colors.left <= 0) {
       return [{ kind: "", text: line }];
     }
     const next = colored(language, line, open);
     open = next.open;
+    colors.left -= next.runs.length;
     return next.runs;
   });
 }
