@@ -291,10 +291,10 @@ func (s *Set) asks(name, permission string) bool {
 	return slices.ContainsFunc(s.manifests, func(m Manifest) bool { return m.Name == name && slices.Contains(m.Asks, permission) })
 }
 
-// loaded says whether the permission is, by its name, one of a module of the set. A module may ask for a permission of one that is not here,
-// which nobody holds then.
+// loaded says whether the permission is, by its name, one of a module of the set that has a contract to declare it in. A module may ask for a
+// permission of one that is not here, which nobody holds then.
 func (s *Set) loaded(permission string) bool {
-	return slices.ContainsFunc(s.manifests, func(m Manifest) bool { return strings.HasPrefix(permission, m.Name+".") })
+	return slices.ContainsFunc(s.manifests, func(m Manifest) bool { return len(m.Contract) > 0 && strings.HasPrefix(permission, m.Name+".") })
 }
 
 // checkAsks holds the marks of the operations and the questions of the modules to one answer of what a decision is: an operation that names a
