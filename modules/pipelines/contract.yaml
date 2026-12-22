@@ -1894,7 +1894,7 @@ components:
           $ref: "#/components/schemas/SecretReference"
         default_branch:
           type: string
-          description: The default branch, without refs/heads/. main when not given.
+          description: "The default branch, without refs/heads/: main when not given. A Flight must be able to run at it, so it holds only letters a to z, digits and . _ / @ + { } -, and does not read as a full commit id."
           minLength: 1
           maxLength: 200
         definition_path:
@@ -1926,7 +1926,7 @@ components:
           maxLength: 2048
         default_branch:
           type: string
-          description: The new default branch, without refs/heads/.
+          description: "The new default branch, without refs/heads/, held to what a new pipeline is. The branch the pipeline has is always taken."
           minLength: 1
           maxLength: 200
         definition_path:

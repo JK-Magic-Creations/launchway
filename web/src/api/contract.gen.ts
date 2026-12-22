@@ -2511,7 +2511,7 @@ export interface Schemas {
   };
   /** The changes to make; a field left out is not changed. */
   readonly PipelineChange: {
-    /** The new default branch, without refs/heads/. */
+    /** The new default branch, without refs/heads/, held to what a new pipeline is. The branch the pipeline has is always taken. */
     readonly default_branch?: string;
     /** The new path of the definition file. */
     readonly definition_path?: string;
@@ -2539,7 +2539,7 @@ export interface Schemas {
     /** The name, a slug of letters, digits, dot, dash and underscore, starting with a letter or digit. */
     readonly name: string;
     readonly credential?: Schemas["SecretReference"];
-    /** The default branch, without refs/heads/. main when not given. */
+    /** The default branch, without refs/heads/: main when not given. A Flight must be able to run at it, so it holds only letters a to z, digits and . _ / @ + { } -, and does not read as a full commit id. */
     readonly default_branch?: string;
     /** The path of the definition file in the repository, relative to its root. .launchway/pipeline.yaml when not given. */
     readonly definition_path?: string;

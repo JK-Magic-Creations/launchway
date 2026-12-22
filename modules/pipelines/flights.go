@@ -279,12 +279,25 @@ func validRef(ref string) error {
 	case len(ref) > refBound:
 		return refuse(ErrInvalid, fmt.Sprintf("a ref is at most %d bytes", refBound))
 	case !refPattern.MatchString(ref):
-		return refuse(ErrInvalid, "a ref uses only letters, digits and . _ / @ + { } -, and does not start with . / + or -")
+		if c, held := oddInRef(ref); held {
+			return refuse(ErrInvalid, fmt.Sprintf("a ref uses only letters a to z, digits and . _ / @ + { } -, and %q holds %q", ref, c))
+		}
+		return refuse(ErrInvalid, "a ref is not empty and does not start with . / + or -")
 	case strings.Contains(ref, "..") || strings.Contains(ref, "//") || strings.Contains(ref, "@{") || strings.HasSuffix(ref, "/") ||
 		strings.HasSuffix(ref, ".") || strings.HasSuffix(ref, ".lock"):
 		return refuse(ErrInvalid, "a ref cannot hold '..', '//', '@{' or end with '/', '.' or '.lock'")
 	}
 	return nil
+}
+
+// oddInRef is the first character of a ref that refPattern takes nowhere in one.
+func oddInRef(ref string) (string, bool) {
+	for _, r := range ref {
+		if !refPattern.MatchString("a" + string(r)) {
+			return string(r), true
+		}
+	}
+	return "", false
 }
 
 // Start starts a Flight of the live pipeline of the unit's Organization with the name given, at ref (the pipeline's default branch when

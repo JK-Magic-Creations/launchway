@@ -108,10 +108,16 @@ func (h *Hosting) enterFollow(ctx context.Context, u *work.Unit, ev RefUpdatedSi
 			return false, err
 		}
 	}
-	if err = lockPullRepository(ctx, u, ev.Repository); err != nil {
+	return enterPulls(ctx, u, ev.Repository)
+}
+
+// enterPulls takes the repository's pull lock and says whether its pull requests may be written: not those of a repository that is gone or being
+// purged, whose rows the purge erases a batch at a time.
+func enterPulls(ctx context.Context, u *work.Unit, repository uuid.UUID) (bool, error) {
+	if err := lockPullRepository(ctx, u, repository); err != nil {
 		return false, err
 	}
-	repo, err := q.RepositoryExists(ctx, gitdb.RepositoryExistsParams{OrgID: org, ID: ev.Repository})
+	repo, err := gitdb.New(u.Tx()).RepositoryExists(ctx, gitdb.RepositoryExistsParams{OrgID: u.Organization(), ID: repository})
 	if err != nil {
 		return false, ignoreNoRows(err)
 	}

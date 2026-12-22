@@ -37,7 +37,9 @@ import (
 //
 // The read has no transaction open; the short unit that writes takes the repository's pull lock first. A branch that is gone leaves the pull
 // requests as they are. A read that cannot be made now is tried again as a retip is: after a wait that grows, at no cost of an attempt of the
-// queue, for retipGiveUpAfter in all, and only while a live pull request names the branch.
+// queue, for retipGiveUpAfter in all, and only while a live pull request names the branch. One such read waits for a branch, whatever the
+// number of pushes that could not be read after: it reads after them all when it runs. When it is given up and pull requests followed pushes
+// numbered after its own, those pushes have had no day of their own, so the tries begin again at the last number.
 const KindPullBranch = "git.pull_branch"
 
 // branchReadBudget is the longest one read of a branch may take, with its wait for a place in the Git role: it asks for one commit, so one that
@@ -57,23 +59,23 @@ type branchTask struct {
 }
 
 // branchKey is the deduplication key of the read of a branch: a name may be longer than a key, so the key holds a digest of it. A read that is to
-// run now has one key for the branch, whatever the push. A read that is tried again has a key of its own, with the number of its push: it
-// waits out a delay, and a new push must not be taken for it and wait too.
-func branchKey(repository uuid.UUID, branch string, order int64, retries int32) string {
+// run now has one key for the branch, whatever the push. The read that is tried again has another, one for the branch too: it waits out a
+// delay, and a new push must not be taken for it and wait too.
+func branchKey(repository uuid.UUID, branch string, retries int32) string {
 	key := "pull-branch/" + uuid.NewSHA1(repository, []byte(branch)).String()
 	if retries > 0 {
-		key = fmt.Sprintf("%s/retry/%d", key, order)
+		key += "/retry"
 	}
 	return key
 }
 
-// enqueueBranch queues the read of a branch after the push with the number given. One job that runs now waits for a branch, and one that is
-// tried again for a branch and a number.
+// enqueueBranch queues the read of a branch after the push with the number given. At most one job that runs now and
+// one that is tried again wait for a branch.
 func (h *Hosting) enqueueBranch(ctx context.Context, u *work.Unit, repository uuid.UUID, branch string, order int64, first time.Time, retries int32) error {
 	if h.jobs == nil {
 		return nil
 	}
-	opts := []jobs.Option{jobs.DedupKey(branchKey(repository, branch, order, retries))}
+	opts := []jobs.Option{jobs.DedupKey(branchKey(repository, branch, retries))}
 	if retries > 0 {
 		opts = append(opts, jobs.Delay(backoffAfter(retries, retipBackoff, retipBackoffMax)))
 	}
@@ -117,14 +119,28 @@ func (h *Hosting) settleBranchFor(ctx context.Context, org uuid.UUID, raw []byte
 }
 
 // branchLater is the unit that ends a read that could not be made: it queues the next try, while a live pull request names the branch and the
-// tries have not gone on for retipGiveUpAfter, which is said in the entries.
+// tries have not gone on for retipGiveUpAfter. After that it begins again at the last push when a pull request followed a later one than the
+// push it reads after, and else ends, which is said in the entries.
 func (h *Hosting) branchLater(repository uuid.UUID, t branchTask) jobs.Record {
 	return func(ctx context.Context, u *work.Unit) error {
-		named, err := gitdb.New(u.Tx()).PullsNameBranch(ctx, gitdb.PullsNameBranchParams{OrgID: u.Organization(), RepositoryID: repository, Branch: t.Branch})
+		q := gitdb.New(u.Tx())
+		named, err := q.PullsNameBranch(ctx, gitdb.PullsNameBranchParams{OrgID: u.Organization(), RepositoryID: repository, Branch: t.Branch})
 		if err != nil || !named {
 			return err
 		}
 		if !t.FirstAt.IsZero() && u.Now().Sub(t.FirstAt) >= retipGiveUpAfter {
+			// No commit has an empty id, so this asks whether any followed a later push, whatever it holds.
+			later, lerr := q.PullsPastPushElsewhere(ctx, gitdb.PullsPastPushElsewhereParams{OrgID: u.Organization(), RepositoryID: repository, Branch: t.Branch, PushOrder: t.Order, Tip: ""})
+			if lerr != nil {
+				return lerr
+			}
+			if later {
+				last, ferr := pushFloor(ctx, u)
+				if ferr != nil {
+					return ferr
+				}
+				return h.enqueueBranch(ctx, u, repository, t.Branch, last, u.Now(), 0)
+			}
 			return u.Record(ctx, entry.Entry{Kind: KindPullBranchEnded, Target: target(repository), Facts: map[string]any{"branch": t.Branch, "retries": int64(t.Retries)}})
 		}
 		return h.enqueueBranch(ctx, u, repository, t.Branch, t.Order, t.FirstAt, t.Retries+1)
@@ -132,13 +148,13 @@ func (h *Hosting) branchLater(repository uuid.UUID, t branchTask) jobs.Record {
 }
 
 // writeBranch brings the pull requests to the commit the branch was read at, in one short unit that takes the repository's pull lock first and
-// does database work only.
+// does database work only. A repository whose purge began after the read is left alone, as a push to it is.
 func (h *Hosting) writeBranch(ctx context.Context, u *work.Unit, repository uuid.UUID, t branchTask, tip string) error {
 	// The unit seals the payloads of the jobs it queues under the lock: the keys are in memory before it.
 	if err := h.warmKeys(ctx, u); err != nil {
 		return err
 	}
-	if err := lockPullRepository(ctx, u, repository); err != nil {
+	if there, err := enterPulls(ctx, u, repository); err != nil || !there {
 		return err
 	}
 	q, org := gitdb.New(u.Tx()), u.Organization()

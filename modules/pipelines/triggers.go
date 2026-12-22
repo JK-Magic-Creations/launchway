@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -507,8 +506,7 @@ func truncate(s string, n int) string {
 // decidePush says whether the on.push of a definition wants a push, and why in words. A push of a branch is wanted when the file lists no
 // branch and no tag (any branch), or lists a pattern the branch matches; a push of a tag, when a listed tag pattern matches it. On a branch
 // the paths narrow it: with paths, one changed path must match one of them; with paths_ignore, not every changed path may match one of
-// them. A push whose changed paths are unknown matches every paths filter, and says so. The patterns are the definition's own: * matches
-// within one path segment, ? one character, [a-z] a range.
+// them. A push whose changed paths are unknown matches every paths filter, and says so. The patterns are those of definition.MatchPattern.
 func decidePush(t *definition.PushTrigger, kind, name string, changed []string, known bool) (bool, string) {
 	if t == nil {
 		return false, "the definition has no on.push"
@@ -550,7 +548,7 @@ func decidePush(t *definition.PushTrigger, kind, name string, changed []string, 
 
 func anyMatch(patterns []string, s string) bool {
 	for _, p := range patterns {
-		if ok, err := path.Match(p, s); err == nil && ok {
+		if definition.MatchPattern(p, s) {
 			return true
 		}
 	}

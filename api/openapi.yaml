@@ -25439,7 +25439,7 @@ components:
       additionalProperties: false
       properties:
         default_branch:
-          description: The new default branch, without refs/heads/.
+          description: The new default branch, without refs/heads/, held to what a new pipeline is. The branch the pipeline has is always taken.
           type: string
           maxLength: 200
           minLength: 1
@@ -25505,7 +25505,7 @@ components:
         credential:
           $ref: '#/components/schemas/SecretReference'
         default_branch:
-          description: The default branch, without refs/heads/. main when not given.
+          description: 'The default branch, without refs/heads/: main when not given. A Flight must be able to run at it, so it holds only letters a to z, digits and . _ / @ + { } -, and does not read as a full commit id.'
           type: string
           maxLength: 200
           minLength: 1

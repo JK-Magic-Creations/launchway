@@ -235,6 +235,78 @@ func TestAReadOfABranchThatCannotBeMadeIsTriedAgainForADay(t *testing.T) {
 	}
 }
 
+// waitingRetries is how many reads of a branch wait in the real queue to be tried again after what a test did: one for each key, as the queue takes
+// no second job for a key that waits (kernel/jobs).
+func (w *mirrorWorld) waitingRetries() int {
+	keys := map[string]bool{}
+	for _, k := range w.jobs.dedups(git.KindPullBranch) {
+		if strings.Contains(k, "/retry") {
+			keys[k] = true
+		}
+	}
+	return len(keys)
+}
+
+// Fifty pushes to a branch that cannot be read leave one read that is tried again, not fifty.
+func TestManyPushesToABranchThatCannotBeReadLeaveOneReadThatIsTriedAgain(t *testing.T) {
+	w := newMirrorWorld(t)
+	w.h.SetBrowserForTest(&cmpBrowser{tipErr: gitview.ErrBusy})
+	w.pull(t, 1, "topic", "main", "open")
+	at := hex("1")
+	for i := range 50 {
+		next := fmt.Sprintf("%040x", 0xabc000+i)
+		w.moved(t, "refs/heads/topic", at, next)
+		w.do(t, w.readBranch(t))
+		at = next
+	}
+	if n := w.waitingRetries(); n != 1 {
+		t.Errorf("%d reads wait to be tried again after 50 pushes, want 1", n)
+	}
+}
+
+// The one read that is tried again stands for the pushes that came after it. When its day is over and a pull request followed a later push, the
+// tries begin again, at once and for a day of their own, at the last number, and nothing says they ended; the read then settles the branch.
+func TestAReadThatIsGivenUpBeginsAgainAtTheLastPushWhenThereWasALaterOne(t *testing.T) {
+	w := newMirrorWorld(t)
+	fb := &cmpBrowser{tipErr: gitview.ErrBusy}
+	w.h.SetBrowserForTest(fb)
+	w.pull(t, 1, "topic", "main", "open")
+	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
+	w.do(t, w.readBranch(t))
+	raws := w.branchJobs()
+	first := raws[len(raws)-1]
+	w.clk.Advance(23 * time.Hour)
+	w.moved(t, "refs/heads/topic", hex("5"), hex("4"))
+	w.moved(t, "refs/heads/topic", hex("3"), hex("5"))
+	w.clk.Advance(2 * time.Hour)
+	queued := len(w.branchJobs())
+	write, err := w.h.SettleBranch(t.Context(), w.scope.Organization().ID(), first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.do(t, write)
+	raws = w.branchJobs()
+	if len(raws) != queued+1 {
+		t.Fatalf("the read that was given up queued %d", len(raws)-queued)
+	}
+	if order, retries := orderOf(t, raws[len(raws)-1]); order != w.row(t, 1).SourcePushOrder || retries != 0 {
+		t.Errorf("it began again at push %d with %d retries, want push %d and none", order, retries, w.row(t, 1).SourcePushOrder)
+	}
+	if n := w.entriesOf(git.KindPullBranchEnded); n != 0 {
+		t.Errorf("%d entries say the reads ended", n)
+	}
+	// The day is a new one: a try that fails now is tried again.
+	w.do(t, w.readBranch(t))
+	if raws = w.branchJobs(); len(raws) != queued+2 {
+		t.Errorf("the first try of the new day that failed queued %d", len(raws)-queued-1)
+	}
+	fb.tipErr, fb.tip = nil, hex("4")
+	w.do(t, w.readBranch(t))
+	if got := w.row(t, 1).Head; got != hex("4") {
+		t.Errorf("the pull request is at %s, want the branch's %s", got, hex("4"))
+	}
+}
+
 // The reads of a branch that are to run now are one job to the queue, whatever the push, so a burst of pushes costs one; another branch is another.
 // A read that is tried again has a key of its own, so a new push never waits out its delay. A name as long as a name may be still gives a key
 // the queue takes.

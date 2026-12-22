@@ -125,7 +125,7 @@ func (p *parser) pattern(it listItem, workspace bool) bool {
 			"to leave files out of a trigger use paths_ignore")
 	default:
 		if _, err := pathmatch.Match(it.value, ""); err != nil {
-			p.fail(it.node, it.path, CodeValue, fmt.Sprintf("%q is not a valid pattern: * matches within one path segment, ? one character, [a-z] a range", it.value), "")
+			p.fail(it.node, it.path, CodeValue, fmt.Sprintf("%q is not a valid pattern: * matches within one path segment, ** across segments, ? one character, [a-z] a range", it.value), "")
 			return false
 		}
 		if workspace {
