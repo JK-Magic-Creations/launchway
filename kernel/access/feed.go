@@ -98,6 +98,8 @@ type cache struct {
 	cursor int64
 	read   bool
 	goodAt time.Time
+	// off says the memory never answers (Config.MemoryOff).
+	off bool
 	// epoch counts the times the memory was emptied: a read of the database that started before one is not kept.
 	epoch uint64
 }
@@ -111,7 +113,7 @@ func newCache(clk clock.Clock) *cache {
 
 // trustedLocked says whether the memory may answer: the last good read of the feed started less than trustedFor ago.
 func (c *cache) trustedLocked(now time.Time) bool {
-	return !c.goodAt.IsZero() && !now.Before(c.goodAt) && now.Sub(c.goodAt) < trustedFor
+	return !c.off && !c.goodAt.IsZero() && !now.Before(c.goodAt) && now.Sub(c.goodAt) < trustedFor
 }
 
 // get returns a session the memory holds, while it is trusted and was read less than maxAge ago.

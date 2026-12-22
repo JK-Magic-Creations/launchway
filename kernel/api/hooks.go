@@ -12,6 +12,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // Principal is who a request was made by, as the identity part verified it. ID is the uuid the identity part gives the caller,
@@ -146,6 +147,10 @@ type AuthzRequest struct {
 	// from a header. The principal is still the token's, so an Authorizer judges it as the token's; RefuseAgentDecisions treats it as an
 	// agent's.
 	MCP bool
+	// Within is the unit of work the question is asked inside of, nil when no transaction is open. The Authorizer then reads what it
+	// needs in the unit's own transaction, which is bound to Organization already: a second connection would be asked for while the unit
+	// holds one, and under load the two wait for each other, so the tenancy part refuses it (tenancy.ErrNested).
+	Within *work.Unit
 }
 
 // Authorizer decides whether a principal may do what it asks. It returns nil to allow, ErrDenied (or an error that wraps it)
