@@ -16,7 +16,7 @@ CREATE TABLE git.repository_storage (
 
 SELECT kernel.wall('git.repository_storage');
 
-COMMENT ON TABLE git.repository_storage IS 'class=operational; about=the repositories the platform''s Git server has not made on disk yet, removed when it has';
+COMMENT ON TABLE git.repository_storage IS 'class=operational; about=repositories not yet made on disk by the platform Git server, removed once made';
 COMMENT ON COLUMN git.repository_storage.org_id IS 'class=operational';
 COMMENT ON COLUMN git.repository_storage.id IS 'class=operational; note=the id of the repository';
 COMMENT ON COLUMN git.repository_storage.state IS 'class=operational; note=preparing or failed';
