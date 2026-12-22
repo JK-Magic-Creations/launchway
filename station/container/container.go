@@ -70,7 +70,8 @@ const (
 	labelWorkspace = "launchway.station.workspace"
 	// stopGrace is how long a step that was asked to end has before it is killed, unless the Config says otherwise.
 	stopGrace = 10 * time.Second
-	// stopWait bounds the kill of a container and its exit, and how long the end of one whose output has ended may take to be seen; drainWait bounds the read of its output after it exits.
+	// stopWait bounds the kill of a container and its exit, and how long the end of one whose output has ended may take to be seen;
+	// drainWait bounds the read of its output after it exits.
 	stopWait  = 30 * time.Second
 	drainWait = 30 * time.Second
 	// oomStatus is the exit status of a process the kernel killed for memory, or that was killed with SIGKILL.
@@ -151,17 +152,29 @@ func New(cfg Config) (*Executor, error) {
 	return &Executor{cfg: cfg, streams: streams, http: hc, running: map[*stepRun]struct{}{}}, nil
 }
 
-// Pull pulls the image from its registry and returns its digest, as "sha256:" and the hash. An image given with a digest is pulled as
-// that digest. A tag the runtime holds no digest for is an error: the Station reports what it ran, and a run must name what it ran.
+// Pull gives the image's digest, as "sha256:" and the hash, pulling the image from its registry unless it is named by a digest the runtime
+// holds already: the digest is the image, so a registry that is down or counts its pulls is not asked. The executor sends no registry
+// credential; one that did would have to ask, as a shared machine may hold an image that another's credential pulled. A tag the runtime
+// holds no digest for is an error: the Station reports what it ran, and a run must name what it ran.
 func (e *Executor) Pull(ctx context.Context, image string) (string, error) {
 	name, ref, err := splitImage(image)
 	if err != nil {
 		return "", err
 	}
-	if err := e.pull(ctx, name, ref); err != nil {
-		return "", err
+	byDigest := strings.HasPrefix(ref, "sha256:")
+	if byDigest {
+		held, herr := e.holds(ctx, name, ref)
+		if herr != nil || held {
+			return ref, herr
+		}
 	}
-	if strings.HasPrefix(ref, "sha256:") {
+	if err := e.pull(ctx, name, ref); err != nil {
+		if ctx.Err() != nil {
+			return "", err
+		}
+		return "", notPulled(image, name, err)
+	}
+	if byDigest {
 		return ref, nil
 	}
 	var img struct {
@@ -751,6 +764,29 @@ func demux(r io.Reader, stdout, stderr io.Writer) error {
 	}
 }
 
+// holds says whether the runtime has the image of this name at this digest.
+func (e *Executor) holds(ctx context.Context, name, digest string) (bool, error) {
+	err := e.call(ctx, http.MethodGet, "/images/"+url.PathEscape(name+"@"+digest)+"/json", nil, nil, nil)
+	if isStatus(err, http.StatusNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// notPulled says which registry did not give the image and what it answered. The runtime makes its own attempts before it answers, which
+// for a registry that limits pulls can take some minutes; a request is never held longer than the client's timeout.
+func notPulled(image, name string, err error) error {
+	registry := "docker.io"
+	if host, _, cut := strings.Cut(name, "/"); cut && (strings.ContainsAny(host, ".:") || host == "localhost") {
+		registry = host
+	}
+	var r *refusal
+	if errors.As(err, &r) && (r.code == http.StatusTooManyRequests || strings.Contains(r.message, "toomanyrequests")) {
+		return fmt.Errorf("%w: the registry %s refused %s: its pull limit is used up. Wait until the limit resets, name by digest an image the Station's machine already holds, or name a mirror of it: %w", ErrPull, registry, image, err)
+	}
+	return fmt.Errorf("%w: the registry %s did not give %s: %w", ErrPull, registry, image, err)
+}
+
 // pull asks the runtime to pull the image, reading its progress until it ends. The runtime reports a failed pull in the progress, with
 // its status still 200, so each message is read for an error.
 func (e *Executor) pull(ctx context.Context, name, ref string) error {
@@ -758,11 +794,11 @@ func (e *Executor) pull(ctx context.Context, name, ref string) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(readPull(resp.Body, name), resp.Body.Close())
+	return errors.Join(readPull(resp.Body), resp.Body.Close())
 }
 
 // readPull reads the progress of a pull to its end. A message with an error in it is the pull's failure.
-func readPull(r io.Reader, name string) error {
+func readPull(r io.Reader) error {
 	dec := json.NewDecoder(r)
 	for {
 		var msg struct {
@@ -775,7 +811,7 @@ func readPull(r io.Reader, name string) error {
 			return fmt.Errorf("container: reading the pull: %w", err)
 		}
 		if msg.Error != "" {
-			return fmt.Errorf("%w: %s: %s", ErrPull, name, msg.Error)
+			return &refusal{http.MethodPost, "/images/create", "the pull failed", msg.Error, http.StatusOK}
 		}
 	}
 }

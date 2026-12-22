@@ -114,6 +114,8 @@ func (h *StepHandler) Handle(ctx context.Context, w Work) (res Result, err error
 func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mask.Masker, logf io.Writer, said *slog.Logger) (Result, error) {
 	stopping, end := UntilStopped(ctx, w)
 	defer end()
+	// Said before, not after: a pull can take minutes, and a runtime that holds the image answers at once.
+	said.Info("pulling the image", "image", s.Image)
 	digest, err := h.Exec.Pull(stopping, s.Image)
 	if w.IsStopped() {
 		said.Info("the step was stopped before it started")
