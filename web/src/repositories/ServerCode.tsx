@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { type ReactNode, useCallback } from "react";
 import type { Schemas } from "../api/contract.gen.ts";
 import { useRead } from "../app/useRead.ts";
 import { Card } from "../kit/Card.tsx";
@@ -10,7 +10,7 @@ import { Split, Stack, Toolbar } from "../kit/layout.tsx";
 import { type ListRow, RowList } from "../kit/RowList.tsx";
 import { Time } from "../kit/Time.tsx";
 import { type RepositoryView, viewAddress } from "./addresses.ts";
-import { CloneCard } from "./Clone.tsx";
+import { CloneCard, CopyText } from "./Clone.tsx";
 import { hasHidden, orEmpty, shellWord, sizeWords } from "./code.ts";
 import { Failed } from "./Failed.tsx";
 import { FileView } from "./FileView.tsx";
@@ -191,24 +191,53 @@ function About({ repo }: { readonly repo: Repo }) {
   );
 }
 
-function Empty({ repo, clone }: { readonly repo: Repo; readonly clone: Clone }) {
-  // The default branch and the address go into a shell, so each is written as one word whatever characters it holds.
-  const branch = shellWord(orEmpty(repo.default_branch) || "main");
+/** Push is the commands of a first push to one of the two addresses, with a button that copies them. */
+function Push({
+  way,
+  url,
+  branch,
+  children,
+}: {
+  readonly way: "HTTPS" | "SSH";
+  readonly url: string;
+  readonly branch: string;
+  readonly children: ReactNode;
+}) {
   const text = [
     "git init",
     "git add .",
     'git commit -m "First commit"',
     `git branch -M ${branch}`,
-    `git remote add origin ${shellWord(clone.https)}`,
+    `git remote add origin ${shellWord(url)}`,
     `git push -u origin ${branch}`,
   ].join("\n");
   return (
-    <Card title="This repository is empty" focal={true}>
-      <p>Nothing has been pushed to it yet. From a folder of files, push them here:</p>
+    <section className="push" aria-label={`Push over ${way}`}>
+      <h3>Over {way}</h3>
+      <p className="muted">{children}</p>
       <pre className="command">
         <code>{text}</code>
       </pre>
-      <p className="muted">Or, for a repository you have cloned, push its branch to the address on the right.</p>
+      <CopyText label={`Copy the ${way} commands`} text={text} />
+    </section>
+  );
+}
+
+function Empty({ repo, clone }: { readonly repo: Repo; readonly clone: Clone }) {
+  // The default branch and the address go into a shell, so each is written as one word whatever characters it holds.
+  const branch = shellWord(orEmpty(repo.default_branch) || "main");
+  return (
+    <Card title="This repository is empty" focal={true}>
+      <p>Nothing has been pushed to it yet. In the folder of your code, run one of these:</p>
+      <Push way="SSH" url={clone.ssh} branch={branch}>
+        Needs your public key under <Link to="/account/ssh-keys">SSH keys</Link>.
+      </Push>
+      <Push way="HTTPS" url={clone.https} branch={branch}>
+        When Git asks, give any user name, and a personal access token as the password.
+      </Push>
+      <p className="muted">
+        In a folder that is a Git repository already, run only the last two commands, with your own branch name.
+      </p>
     </Card>
   );
 }

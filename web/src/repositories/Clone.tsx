@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Button } from "../kit/Button.tsx";
 import { Card } from "../kit/Card.tsx";
 
-function Address({ label, text }: { readonly label: string; readonly text: string }) {
+/** CopyText is a button that copies a text to the clipboard and says whether it did. */
+export function CopyText({ label, text }: { readonly label: string; readonly text: string }) {
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
   const copy = () => {
     // A browser that gives the page no clipboard, as on an address that is not secure, is a copy that failed.
@@ -14,15 +15,23 @@ function Address({ label, text }: { readonly label: string; readonly text: strin
       );
   };
   return (
-    <div className="clone-line">
-      <p className="clone-label">{label}</p>
-      <code className="clone-address">{text}</code>
-      <Button kind="quiet" label={`Copy the ${label} address`} onClick={copy}>
+    <>
+      <Button kind="quiet" label={label} onClick={copy}>
         Copy
       </Button>
       <span role="status" className="muted">
-        {copied === "yes" ? "Copied." : copied === "no" ? "Not copied: select the address and copy it." : ""}
+        {copied === "yes" ? "Copied." : copied === "no" ? "Not copied: select the text and copy it." : ""}
       </span>
+    </>
+  );
+}
+
+function Address({ label, text }: { readonly label: string; readonly text: string }) {
+  return (
+    <div className="clone-line">
+      <p className="clone-label">{label}</p>
+      <code className="clone-address">{text}</code>
+      <CopyText label={`Copy the ${label} address`} text={text} />
     </div>
   );
 }

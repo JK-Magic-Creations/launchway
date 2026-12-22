@@ -59,7 +59,7 @@ export const briefs: Readonly<Record<string, Brief>> = {
       "Anyone who works in the Organization's code.",
       ["Which repositories are there?", "Which changed lately?", "How is each one's pipeline doing?"],
       leading,
-      null,
+      primary,
       ["a repository's files, branches and pull requests"],
     ),
   ),

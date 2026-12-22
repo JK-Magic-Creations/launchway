@@ -226,3 +226,11 @@
     content: attr(data-heading);
   }
 }
+
+.push h3 {
+  margin: var(--sp-4) 0 0;
+}
+
+.push .command {
+  overflow-wrap: anywhere;
+}
