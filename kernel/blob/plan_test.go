@@ -372,7 +372,7 @@ func TestEveryStatementIsPlannedOrInsertsOnly(t *testing.T) {
 		planned[c.query] = true
 	}
 	inserts := map[string]bool{"insertPlacement": true, "insertPlacementIfNone": true, "insertSession": true, "insertObject": true, "insertRef": true, "insertCandidate": true, "insertHold": true,
-		"insertSlice": true, "insertTotals": true, "insertChange": true, "claimPart": true, "updatePlacement": true, "tryLockSetup": true, "insertGrowing": true}
+		"insertSlice": true, "insertTotals": true, "insertChange": true, "claimPart": true, "updatePlacement": true, "tryLockSetup": true, "insertGrowing": true, "lockOpenUploads": true}
 	for _, name := range blobCalls().Names {
 		lower := strings.ToLower(name[:1]) + name[1:]
 		if !planned[lower] && !inserts[lower] {

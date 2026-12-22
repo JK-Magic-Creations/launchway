@@ -17,7 +17,7 @@ import (
 // blobCalls is every query of the blob part's generated package.
 func blobCalls() call.Table[blobdb.Queries] {
 	return call.Table[blobdb.Queries]{
-		Names: append([]string{"AnyActiveHold", "ExistingIDs", "ClaimPart", "EraseObject", "HasCacheDependents", "MarkErasing", "NextObjects", "NextSessions", "NextTombstones", "AddToSliceNumbered", "ReserveOneSlice", "SetContentDigest", "SetPartETag", "StoreHoldsOpenSessions", "ApplyTotals", "ClaimRemoval", "ClaimSession", "CommitSession", "CountActiveHolds", "CountOpenGrowing", "AddToSlice", "DebitSlices", "DeleteHoldsOfObject", "DeleteObject", "DeleteRef", "DeleteRefsOfObject", "DeleteSession", "DeleteSessionParts", "FinishSession", "GetObject", "GetPart", "GetPlacement", "GetSession", "HasRef", "InsertCandidate", "InsertChange", "InsertHold", "InsertObject", "InsertPlacement", "InsertPlacementIfNone", "InsertRef", "InsertSession", "InsertSlice", "InsertTotals", "ListObjects", "ListParts", "ListPlacements", "LockObject", "LockObjectShared", "PendingChanges", "QuotaIsSet", "QuotaState", "ReleaseHold", "ReserveQuota", "SetUploadHandle", "StoreHoldsLiveObjects", "TakeCandidates", "TakeChanges", "TombstoneObject", "UpdatePlacement", "ErasureDue", "IsSuspended", "EraseSession", "NextAsserted", "NextExpired", "FindByContent", "VerifyObject", "QuarantineObject", "RestoreObject", "SetExpiry", "TouchObjects", "TouchTotalsForSync"}, growNames...),
+		Names: append([]string{"AnyActiveHold", "ExistingIDs", "ClaimPart", "EraseObject", "HasCacheDependents", "MarkErasing", "NextObjects", "NextSessions", "NextTombstones", "AddToSliceNumbered", "ReserveOneSlice", "SetContentDigest", "SetPartETag", "StoreHoldsOpenSessions", "ApplyTotals", "ClaimRemoval", "ClaimSession", "CommitSession", "CountActiveHolds", "CountOpenGrowing", "AddToSlice", "DebitSlices", "DeleteHoldsOfObject", "DeleteObject", "DeleteRef", "DeleteRefsOfObject", "DeleteSession", "DeleteSessionParts", "FinishSession", "GetObject", "GetPart", "GetPlacement", "GetSession", "HasRef", "InsertCandidate", "InsertChange", "InsertHold", "InsertObject", "InsertPlacement", "InsertPlacementIfNone", "InsertRef", "InsertSession", "InsertSlice", "InsertTotals", "ListObjects", "ListParts", "ListPlacements", "LockObject", "LockObjectShared", "LockOpenUploads", "PendingChanges", "QuotaIsSet", "QuotaState", "ReleaseHold", "ReserveQuota", "SetUploadHandle", "StoreHoldsLiveObjects", "TakeCandidates", "TakeChanges", "TombstoneObject", "UpdatePlacement", "ErasureDue", "IsSuspended", "EraseSession", "NextAsserted", "NextExpired", "FindByContent", "VerifyObject", "QuarantineObject", "RestoreObject", "SetExpiry", "TouchObjects", "TouchTotalsForSync"}, growNames...),
 		Calls: append(moreCalls(), []call.Call[blobdb.Queries]{
 			{Name: "ApplyTotals", Run: runApplyTotals},
 			{Name: "ClaimRemoval", Run: runClaimRemoval},
@@ -54,6 +54,7 @@ func blobCalls() call.Table[blobdb.Queries] {
 			{Name: "ListPlacements", Run: runListPlacements},
 			{Name: "LockObject", Run: runLockObject},
 			{Name: "LockObjectShared", Run: runLockObjectShared},
+			{Name: "LockOpenUploads", Run: runLockOpenUploads},
 			{Name: "PendingChanges", Run: runPendingChanges},
 			{Name: "QuotaIsSet", Run: runQuotaIsSet},
 			{Name: "QuotaState", Run: runQuotaState},
@@ -421,6 +422,15 @@ func runLockObject(ctx context.Context, qr *blobdb.Queries, v call.Values, tune 
 	r0, err := qr.LockObject(ctx, a1)
 	out.Err = err
 	collectblobdbLockObjectRow(&out.Returned, r0)
+	return out
+}
+
+func runLockOpenUploads(ctx context.Context, qr *blobdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.OrgID()
+	call.Tune(tune, "LockOpenUploads", &a1)
+	call.ID(&out.Given, a1)
+	out.Err = qr.LockOpenUploads(ctx, a1)
 	return out
 }
 
