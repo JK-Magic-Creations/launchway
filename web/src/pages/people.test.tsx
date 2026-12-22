@@ -184,6 +184,7 @@ describe("joining an Organization", () => {
     expect(document.documentElement.outerHTML).not.toContain(invitationText);
     fireEvent.click(screen.getByRole("button", { name: "Accept and register a passkey" }));
     await waitFor(() => expect(window.location.pathname).toBe("/account"));
+    expect(window.localStorage.getItem("launchway.last-organization")).toBe("acme");
     expect(sent[0]?.body).toEqual({ invitation: invitationText });
     expect(JSON.stringify({ ...window.localStorage, ...window.sessionStorage })).not.toContain(invitationText);
   });
@@ -249,6 +250,7 @@ describe("recovering access with a host code", () => {
     typeCode("  lwc_abcd-efgh ");
     await waitFor(() => expect(window.location.pathname).toBe("/account"));
     expect(sent[0]?.body).toEqual({ code: "lwc_abcd-efgh" });
+    expect(window.localStorage.getItem("launchway.last-organization")).toBe("acme");
   });
 
   it("asks for a code before sending anything, and moves the focus to the box", async () => {

@@ -10,6 +10,7 @@ import { Link, navigate } from "../kit/Link.tsx";
 import { Page } from "../kit/layout.tsx";
 import { PasskeyError, passkeysAvailable } from "../webauthn/passkeys.ts";
 import { acceptWording, invitationIn } from "./invitation.ts";
+import { keepSlug } from "./slug.ts";
 
 /** takeInvitation reads the invitation from the part of the address after #, once, and takes it out of the address, so it is
  * kept neither in the address bar nor in the history once this page has it. */
@@ -48,6 +49,7 @@ export function Join() {
       held.current = null;
       const s = await memberSession.read(signal);
       if (s.state === "signed-in") {
+        keepSlug(s.me.organization.slug);
         navigate("/account", true);
       } else if (s.state === "signed-out") {
         setNotKept(true);

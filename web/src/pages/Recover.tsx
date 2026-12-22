@@ -10,6 +10,7 @@ import { Link, navigate } from "../kit/Link.tsx";
 import { Page } from "../kit/layout.tsx";
 import { type Secret, SecretField } from "../kit/SecretField.tsx";
 import { PasskeyError, passkeysAvailable } from "../webauthn/passkeys.ts";
+import { keepSlug } from "./slug.ts";
 
 /** The longest code the contract takes. */
 const longest = 80;
@@ -83,6 +84,7 @@ export function Recover() {
       code.current?.clear();
       const s = await memberSession.read(signal);
       if (s.state === "signed-in") {
+        keepSlug(s.me.organization.slug);
         navigate("/account", true);
       } else if (s.state === "signed-out") {
         setNotKept(true);
