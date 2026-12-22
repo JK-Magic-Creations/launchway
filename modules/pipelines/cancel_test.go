@@ -3,6 +3,7 @@ package pipelines_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -382,4 +383,19 @@ func TestAStartEndsAStoppingFlightWhoseStationsAreSilent(t *testing.T) {
 	w.clk.Advance(time.Minute)
 	w.mustStart(t, w.a, "payments", "")
 	w.wantCanceled(t, f.ID, pipelines.CauseCanceled, allCanceled)
+}
+
+// What a silent Station wrote of its step's log is let go of with the step.
+func TestAStepThatEndsWithoutItsStationKeepsNothingItWrote(t *testing.T) {
+	b := newBytesWorld(t, "payments")
+	b.store.put(b.held.item, b.held.fence, "log", newObject("half a log", true))
+	b.mustCancel(t, b.flight.ID, "")
+	b.clk.Advance(2 * time.Minute)
+	b.runSilent(t)
+	if !slices.Equal(b.store.discarded, []int64{0}) {
+		t.Errorf("what the store let go of by fence: %v, want everything", b.store.discarded)
+	}
+	if s := b.stepsOf(t, b.flight.ID)["build"]; s.Status != flight.StepCanceled || s.HasLog {
+		t.Errorf("the step: %+v", s)
+	}
 }
