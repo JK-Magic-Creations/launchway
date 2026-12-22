@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { exchange } from "../../api/http.ts";
-import { type Reading, judgeForwarding } from "./forwarding.ts";
+import { judgeForwarding, type Reading } from "./forwarding.ts";
 
 // An address of the range kept for documentation: no visitor has it.
 const forged = "203.0.113.251";
