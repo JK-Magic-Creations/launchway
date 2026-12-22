@@ -199,7 +199,7 @@ func seedScope(org uuid.UUID) uuid.UUID { return uuid.NewSHA1(org, []byte("scope
 
 func seedEvidence(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, tag string) error {
 	id := seedScope(org)
-	if err := q.OpenScope(ctx, recordsdb.OpenScopeParams{OrgID: org, ID: id, Writer: wallWriter, Source: "wall.source", AboutKindName: "wall.node", AboutKey: "a-" + tag}); err != nil {
+	if err := q.OpenScope(ctx, recordsdb.OpenScopeParams{OrgID: org, ID: id, Writer: wallWriter, Source: "wall.source", AboutKindName: "wall.node", AboutKey: "a-" + tag, AboutID: seedNode(org, 0)}); err != nil {
 		return err
 	}
 	if _, err := q.InsertEvidence(ctx, recordsdb.InsertEvidenceParams{OrgID: org, ScopeID: id, Ids: []uuid.UUID{seedEvidenceID(org)}, Ranks: []int16{0},
@@ -225,6 +225,7 @@ func tuneScopes(params any) {
 	switch p := params.(type) {
 	case *recordsdb.OpenScopeParams:
 		p.ID, p.Writer, p.Source, p.AboutKindName, p.AboutKey = seedScope(p.OrgID), wallWriter, "wall.source", "wall.node", "probe"
+		p.AboutID = seedNode(p.OrgID, 0)
 	case *recordsdb.LockScopeParams:
 		p.ID = seedScope(p.OrgID)
 	case *recordsdb.ReadScopeParams:
@@ -253,6 +254,8 @@ func tuneEvidenceRows(params any) {
 		p.SubjectIds = []uuid.UUID{seedNode(p.OrgID, 0)}
 	case *recordsdb.AddSubjectsParams:
 		p.SubjectIds, p.Deltas = []uuid.UUID{seedNode(p.OrgID, 0)}, []int64{1}
+	case *recordsdb.NodesStillSaidAboutParams:
+		p.Writer, p.NodeIds = wallWriter, []uuid.UUID{seedNode(p.OrgID, 0)}
 	case *recordsdb.DropSubjectsParams:
 		p.SubjectIds = []uuid.UUID{seedNode(p.OrgID, 1)}
 	case *recordsdb.ScopeSaysNodesParams:

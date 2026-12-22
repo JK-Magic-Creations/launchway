@@ -388,3 +388,57 @@ func TestManyScansSideBySideOnSharedNodes(t *testing.T) {
 		t.Errorf("%d packages and %d uses still hold", n, e)
 	}
 }
+
+// A node written directly is not removed while the remover's own evidence speaks of it: a scope about it, or an edge of it that any
+// of its scopes says. Once those are dropped it goes, and nothing of it is left holding.
+func TestANodeThatEvidenceSpeaksOfIsNotRemoved(t *testing.T) {
+	w := newWorld(t, graph.Settings{})
+	w.repos("one", "two")
+	remove := func(name string) error {
+		_, err := w.write(w.a, graph.Batch{Removes: []graph.Ref{repo(name)}})
+		return err
+	}
+	w.mustSay("one", 1, 100, uses("two", "go.mod", "a")) // the scope is about one, its edge is two's
+	for _, name := range []string{"one", "two"} {
+		if err := remove(name); !errors.Is(err, graph.ErrStillHeld) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	w.wantHolding(1, 1)
+	if err := w.drop(w.a, manifests("one")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"one", "two"} {
+		if err := remove(name); err != nil {
+			t.Errorf("%s after the drop: %v", name, err)
+		}
+	}
+	w.wantHolding(0, 0)
+}
+
+// A node that ends in the middle of a run and is said again by another scope takes no edge from the first: what evidence says is not
+// ended when its end is begun again.
+func TestANodeBegunAgainKeepsTheEdgesEvidenceSays(t *testing.T) {
+	w := newWorld(t, graph.Settings{})
+	w.repos("one", "two")
+	w.mustSay("one", 1, 100, uses("one", "go.mod", "a"))
+	// Run 2 of one says no node: its first page takes the node away, and the run stops before it comes to the edges.
+	next := uses("one", "go.mod", "b")
+	if err := w.speak(w.a, func(_ context.Context, u *graph.Units, unit *work.Unit) error { return u.SortEvidence(unit, next) }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.page(w.a, graph.EvidencePage{Scope: manifests("one"), Run: 2, Commit: "c2", Total: len(next), Items: next[:1]}); err != nil {
+		t.Fatal(err)
+	}
+	w.mustSay("two", 1, 100, uses("two", "go.mod", "a"))
+	held := 0
+	for _, s := range w.spans(w.a, true) {
+		if s.kind == "notes.uses" && s.holds() && s.from == graph.NodeID(w.a.Organization().ID(), "notes.repository", "one") &&
+			s.to == graph.NodeID(w.a.Organization().ID(), "notes.package", "a") {
+			held++
+		}
+	}
+	if held != 1 {
+		t.Errorf("one's use of a holds %d times", held)
+	}
+}

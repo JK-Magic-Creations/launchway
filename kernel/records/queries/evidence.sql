@@ -3,8 +3,8 @@
 
 -- name: OpenScope :exec
 -- Makes the row of a scope when it has none; a second writer of the same new scope waits for the first here.
-INSERT INTO kernel.graph_scopes (org_id, id, writer, source, about_kind_name, about_key, run_number, run_commit, cursor_rank, cursor_subject, cursor_file_id, is_running, is_closed, row_count, done_number, done_commit, failed_commit, failure)
-VALUES (@org_id, @id, @writer, @source, @about_kind_name, @about_key, 0, '', -1, '00000000-0000-0000-0000-000000000000'::uuid, '00000000-0000-0000-0000-000000000000'::uuid, false, false, 0, 0, '', '', '')
+INSERT INTO kernel.graph_scopes (org_id, id, writer, source, about_kind_name, about_key, about_id, run_number, run_commit, cursor_rank, cursor_subject, cursor_file_id, is_running, is_closed, row_count, done_number, done_commit, failed_commit, failure)
+VALUES (@org_id, @id, @writer, @source, @about_kind_name, @about_key, @about_id, 0, '', -1, '00000000-0000-0000-0000-000000000000'::uuid, '00000000-0000-0000-0000-000000000000'::uuid, false, false, 0, 0, '', '', '')
 ON CONFLICT DO NOTHING;
 
 -- name: LockScope :one
@@ -82,3 +82,14 @@ CROSS JOIN LATERAL (
 -- name: DropSubjects :execrows
 -- Removes the counts that came to nothing.
 DELETE FROM kernel.graph_subjects WHERE org_id = @org_id AND id = ANY (@subject_ids::uuid[]) AND holds = 0;
+
+-- name: NodesStillSaidAbout :many
+-- Of the nodes given, the first that a scope of the writer still says something about
+-- (graph_scopes_org_id_writer_about_id_idx), one probe for each.
+SELECT w.node_id::uuid AS node_id FROM unnest(@node_ids::uuid[]) AS w (node_id)
+CROSS JOIN LATERAL (
+    SELECT 1 FROM kernel.graph_scopes AS s
+    WHERE s.org_id = @org_id AND s.writer = @writer AND s.about_id = w.node_id AND s.row_count > 0
+    LIMIT 1
+) AS h
+LIMIT 1;

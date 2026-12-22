@@ -46,8 +46,9 @@ const (
 	// ErrTooManySpans means a write would begin a span of an edge that already has the most it may have (the setting MaxEdgeSpans): an
 	// edge that comes and goes too often is refused, never silently kept or dropped.
 	ErrTooManySpans Err = "graph: too many spans of one edge"
-	// ErrStillHeld means a removal of a node that an edge of a kernel part still holds in place: the register of Projects still places the
-	// resource the node stands for. Take the resource out of the register first.
+	// ErrStillHeld means a removal of a node that something still holds in place: an edge of a kernel part (the register of Projects
+	// still places the resource the node stands for: take it out of the register first), or evidence of the remover's own (a scope
+	// about the node, or one that says an edge of it: drop those scopes first, Units.DropIn).
 	ErrStillHeld Err = "graph: node still held"
 	// ErrNoCall means the write has no call (operation and request) to carry: every span names the call that recorded it.
 	ErrNoCall Err = "graph: no call"
@@ -528,10 +529,14 @@ func (g *Graph) endStaleEdges(ctx context.Context, q *recordsdb.Queries, org uui
 	for _, id := range again {
 		out, in := g.reg.touchingAny(kindOf[id])
 		for _, k := range out {
-			outIDs, outK = append(outIDs, id), append(outK, k)
+			if !g.holdsByEvidence(k) { // evidence still says it: it holds to the node that is back
+				outIDs, outK = append(outIDs, id), append(outK, k)
+			}
 		}
 		for _, k := range in {
-			inIDs, inK = append(inIDs, id), append(inK, k)
+			if !g.holdsByEvidence(k) {
+				inIDs, inK = append(inIDs, id), append(inK, k)
+			}
 		}
 	}
 	ids, err := g.liveEdges(ctx, q, org, outIDs, outK, inIDs, inK)
@@ -620,6 +625,9 @@ func (g *Graph) remove(ctx context.Context, q *recordsdb.Queries, org uuid.UUID,
 	if err := g.refuseHeld(ctx, q, org, p.removes); err != nil {
 		return err
 	}
+	if err := g.refuseSaid(ctx, q, org, writer, p); err != nil {
+		return err
+	}
 	ids, err := g.liveEdges(ctx, q, org, p.outIDs, p.outK, p.inIDs, p.inK)
 	if err != nil {
 		return err
@@ -628,6 +636,49 @@ func (g *Graph) remove(ctx context.Context, q *recordsdb.Queries, org uuid.UUID,
 		return err
 	}
 	return endSpans(ctx, q, org, writer, call, p.removes, r)
+}
+
+// refuseSaid refuses the removal of a node that the remover's own evidence still speaks of: a scope about it, or an edge of it that
+// holds by evidence. Ending such an edge would leave its evidence standing, and the edge would never be begun again. What another
+// owner says stays, as its other edges do.
+func (g *Graph) refuseSaid(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, p *prepared) error {
+	said, err := q.NodesStillSaidAbout(ctx, recordsdb.NodesStillSaidAboutParams{OrgID: org, Writer: writer, NodeIds: p.removes})
+	if err != nil {
+		return err
+	}
+	if len(said) > 0 {
+		return fmt.Errorf("%w: a scope still says something about a node of the batch: drop it first", ErrStillHeld)
+	}
+	outIDs, outK := g.evidenced(p.outIDs, p.outK)
+	inIDs, inK := g.evidenced(p.inIDs, p.inK)
+	if len(outK) > 0 {
+		out, err := q.LiveEdgesFrom(ctx, recordsdb.LiveEdgesFromParams{OrgID: org, NodeIds: outIDs, Kinds: outK, Most: 1})
+		if err != nil || len(out) > 0 {
+			return cmp.Or(err, fmt.Errorf("%w: evidence still says an edge out of a node of the batch: drop its scopes first", ErrStillHeld))
+		}
+	}
+	if len(inK) > 0 {
+		in, err := q.LiveEdgesTo(ctx, recordsdb.LiveEdgesToParams{OrgID: org, NodeIds: inIDs, Kinds: inK, Most: 1})
+		if err != nil || len(in) > 0 {
+			return cmp.Or(err, fmt.Errorf("%w: evidence still says an edge into a node of the batch: drop its scopes first", ErrStillHeld))
+		}
+	}
+	return nil
+}
+
+// evidenced are the pairs of node and kind of edge, of those given, whose kind holds by evidence.
+func (g *Graph) evidenced(ids []uuid.UUID, kinds []string) (outIDs []uuid.UUID, outKinds []string) {
+	for i, k := range kinds {
+		if g.holdsByEvidence(k) {
+			outIDs, outKinds = append(outIDs, ids[i]), append(outKinds, k)
+		}
+	}
+	return outIDs, outKinds
+}
+
+func (g *Graph) holdsByEvidence(edgeKind string) bool {
+	d, ok := g.reg.edge(edgeKind)
+	return ok && d.kind.Evidenced
 }
 
 // endNodes ends nodes whose last evidence went, and nothing else: each edge to such a node is evidence of the same scope (a scope

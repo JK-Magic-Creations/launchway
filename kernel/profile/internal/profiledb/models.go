@@ -1187,6 +1187,8 @@ type KernelGraphScope struct {
 	AboutKindName string
 	// class=operational; note=the stable external name of a thing of the platform
 	AboutKey string
+	// class=operational; note=the id of the node
+	AboutID uuid.UUID
 	// class=operational
 	RunNumber int64
 	// class=operational

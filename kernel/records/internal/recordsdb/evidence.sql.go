@@ -337,10 +337,48 @@ func (q *Queries) LockSubjects(ctx context.Context, arg LockSubjectsParams) (int
 	return result.RowsAffected(), nil
 }
 
+const nodesStillSaidAbout = `-- name: NodesStillSaidAbout :many
+SELECT w.node_id::uuid AS node_id FROM unnest($1::uuid[]) AS w (node_id)
+CROSS JOIN LATERAL (
+    SELECT 1 FROM kernel.graph_scopes AS s
+    WHERE s.org_id = $2 AND s.writer = $3 AND s.about_id = w.node_id AND s.row_count > 0
+    LIMIT 1
+) AS h
+LIMIT 1
+`
+
+type NodesStillSaidAboutParams struct {
+	NodeIds []uuid.UUID
+	OrgID   uuid.UUID
+	Writer  string
+}
+
+// Of the nodes given, the first that a scope of the writer still says something about
+// (graph_scopes_org_id_writer_about_id_idx), one probe for each.
+func (q *Queries) NodesStillSaidAbout(ctx context.Context, arg NodesStillSaidAboutParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, nodesStillSaidAbout, arg.NodeIds, arg.OrgID, arg.Writer)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var node_id uuid.UUID
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const openScope = `-- name: OpenScope :exec
 
-INSERT INTO kernel.graph_scopes (org_id, id, writer, source, about_kind_name, about_key, run_number, run_commit, cursor_rank, cursor_subject, cursor_file_id, is_running, is_closed, row_count, done_number, done_commit, failed_commit, failure)
-VALUES ($1, $2, $3, $4, $5, $6, 0, '', -1, '00000000-0000-0000-0000-000000000000'::uuid, '00000000-0000-0000-0000-000000000000'::uuid, false, false, 0, 0, '', '', '')
+INSERT INTO kernel.graph_scopes (org_id, id, writer, source, about_kind_name, about_key, about_id, run_number, run_commit, cursor_rank, cursor_subject, cursor_file_id, is_running, is_closed, row_count, done_number, done_commit, failed_commit, failure)
+VALUES ($1, $2, $3, $4, $5, $6, $7, 0, '', -1, '00000000-0000-0000-0000-000000000000'::uuid, '00000000-0000-0000-0000-000000000000'::uuid, false, false, 0, 0, '', '', '')
 ON CONFLICT DO NOTHING
 `
 
@@ -351,6 +389,7 @@ type OpenScopeParams struct {
 	Source        string
 	AboutKindName string
 	AboutKey      string
+	AboutID       uuid.UUID
 }
 
 // The statements of the evidence of the software graph (see 0080). Every one names the Organization, takes a batch as arrays where it
@@ -364,6 +403,7 @@ func (q *Queries) OpenScope(ctx context.Context, arg OpenScopeParams) error {
 		arg.Source,
 		arg.AboutKindName,
 		arg.AboutKey,
+		arg.AboutID,
 	)
 	return err
 }

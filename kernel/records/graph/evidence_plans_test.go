@@ -86,6 +86,7 @@ func (w *world) evidenceCases() []planCase {
 	const (
 		scopesKey   = "graph_scopes_pkey"
 		scopesBy    = "graph_scopes_org_id_writer_source_id_idx"
+		scopesAbout = "graph_scopes_org_id_writer_about_id_idx"
 		evidenceKey = "graph_evidence_pkey"
 		evidenceBy  = "graph_evidence_org_id_scope_id_rank_subject_id_file_id_key"
 		subjectsKey = "graph_subjects_pkey"
@@ -102,6 +103,7 @@ func (w *world) evidenceCases() []planCase {
 		{"the counts locked", "lockSubjects", []string{uid(org), uids(subjects...)}, []string{subjectsKey}, most},
 		{"the counts changed", "addSubjects", []string{uid(org), uids(subjects...), array(ones, "bigint")}, []string{subjectsKey}, most},
 		{"the counts at nothing", "dropSubjects", []string{uid(org), uids(subjects...)}, []string{subjectsKey}, most},
+		{"the nodes still said about", "nodesStillSaidAbout", []string{uids(subjects...), uid(org), "'notes'"}, []string{scopesAbout}, most},
 		{"the nodes a scope says", "scopeSaysNodes", []string{uids(subjects...), uid(org), uid(scope)}, []string{evidenceBy, bySubject}, most},
 	}
 }

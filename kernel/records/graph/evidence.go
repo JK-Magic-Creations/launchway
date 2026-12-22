@@ -266,7 +266,7 @@ func (w evidence) rows(scope uuid.UUID, items []Evidence, after position) ([]evi
 // lockScope makes the row of a scope when it has none and locks it.
 func (w evidence) lockScope(ctx context.Context, s EvidenceScope) (uuid.UUID, recordsdb.LockScopeRow, error) {
 	id := scopeID(w.org, w.writer, s)
-	if err := w.q.OpenScope(ctx, recordsdb.OpenScopeParams{OrgID: w.org, ID: id, Writer: w.writer, Source: s.Source, AboutKindName: s.About.Kind, AboutKey: s.About.Key}); err != nil {
+	if err := w.q.OpenScope(ctx, recordsdb.OpenScopeParams{OrgID: w.org, ID: id, Writer: w.writer, Source: s.Source, AboutKindName: s.About.Kind, AboutKey: s.About.Key, AboutID: NodeID(w.org, s.About.Kind, s.About.Key)}); err != nil {
 		return id, recordsdb.LockScopeRow{}, err
 	}
 	row, err := w.q.LockScope(ctx, recordsdb.LockScopeParams{OrgID: w.org, ID: id})

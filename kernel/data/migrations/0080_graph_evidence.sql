@@ -15,6 +15,7 @@ CREATE TABLE kernel.graph_scopes (
     source text NOT NULL,
     about_kind_name text NOT NULL,
     about_key text NOT NULL,
+    about_id uuid NOT NULL,
     run_number bigint NOT NULL,
     run_commit text NOT NULL,
     cursor_rank int2 NOT NULL,
@@ -38,6 +39,9 @@ CREATE TABLE kernel.graph_scopes (
 );
 
 CREATE INDEX graph_scopes_org_id_writer_source_id_idx ON kernel.graph_scopes (org_id, writer, source, id);
+
+-- A removal of a node asks whether a scope about it still says something.
+CREATE INDEX graph_scopes_org_id_writer_about_id_idx ON kernel.graph_scopes (org_id, writer, about_id);
 
 SELECT kernel.wall('kernel.graph_scopes');
 
@@ -88,6 +92,7 @@ COMMENT ON COLUMN kernel.graph_scopes.writer IS 'class=operational';
 COMMENT ON COLUMN kernel.graph_scopes.source IS 'class=operational';
 COMMENT ON COLUMN kernel.graph_scopes.about_kind_name IS 'class=operational';
 COMMENT ON COLUMN kernel.graph_scopes.about_key IS 'class=operational; note=the stable external name of a thing of the platform';
+COMMENT ON COLUMN kernel.graph_scopes.about_id IS 'class=operational; note=the id of the node';
 COMMENT ON COLUMN kernel.graph_scopes.run_number IS 'class=operational';
 COMMENT ON COLUMN kernel.graph_scopes.run_commit IS 'class=operational';
 COMMENT ON COLUMN kernel.graph_scopes.cursor_rank IS 'class=operational';

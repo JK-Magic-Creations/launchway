@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-133 tables and 1305 columns.
+133 tables and 1306 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 16 |
 | personal | 16 |
 | customer-content | 9 |
-| operational | 1258 |
+| operational | 1259 |
 | public | 6 |
 
 ## Tables
@@ -776,6 +776,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.graph_scopes` | `source` | operational | clear | - | - | - |
 | `kernel.graph_scopes` | `about_kind_name` | operational | clear | - | - | - |
 | `kernel.graph_scopes` | `about_key` | operational | clear | - | - | the stable external name of a thing of the platform |
+| `kernel.graph_scopes` | `about_id` | operational | clear | - | - | the id of the node |
 | `kernel.graph_scopes` | `run_number` | operational | clear | - | - | - |
 | `kernel.graph_scopes` | `run_commit` | operational | clear | - | - | - |
 | `kernel.graph_scopes` | `cursor_rank` | operational | clear | - | - | - |
