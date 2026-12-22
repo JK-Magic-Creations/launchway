@@ -69,41 +69,50 @@ func tlsRelay(t *testing.T, target *atomic.Pointer[string]) (address string, cer
 		t.Fatal(err)
 	}
 	front := tls.NewListener(raw, config)
-	ctx, stop := context.WithCancel(context.WithoutCancel(t.Context()))
-	served := spawn.Go(ctx, "tls relay", func(ctx context.Context) error {
+	served := spawn.Go(context.WithoutCancel(t.Context()), "tls relay", func(ctx context.Context) error {
+		var open []net.Conn
+		var carried []*spawn.Task
 		for {
 			from, aerr := front.Accept()
 			if aerr != nil {
-				return aerr // the listener is closed when the test ends
+				break // the listener is closed when the test ends
 			}
-			carried := spawn.Go(ctx, "tls relay connection", func(ctx context.Context) error { return carry(ctx, from, *target.Load()) })
-			t.Cleanup(func() { _ = carried.Wait(context.Background()) })
+			open = append(open, from)
+			carried = append(carried, spawn.Go(ctx, "tls relay connection", func(ctx context.Context) error { return carry(ctx, from, *target.Load()) }))
 		}
+		var ended []error
+		for _, c := range open { // one a client keeps open would otherwise never end
+			ended = append(ended, c.Close())
+		}
+		for _, c := range carried {
+			ended = append(ended, c.Wait(ctx))
+		}
+		return errors.Join(ended...)
 	})
 	t.Cleanup(func() {
-		_ = front.Close()
-		stop()
-		_ = served.Wait(context.Background())
+		if err := front.Close(); err != nil {
+			t.Error(err)
+		}
+		// A connection one side has closed already ends with an error, which says nothing about the server.
+		if err := served.Wait(context.WithoutCancel(t.Context())); err != nil {
+			t.Logf("the relay's connections ended with: %v", err)
+		}
 	})
 	return "https://" + raw.Addr().String(), certificate
 }
 
-// carry copies the bytes of one connection to the server and back, until either side is done or ctx ends.
+// carry copies the bytes of one connection to the server and back, closing each side when the bytes for it end.
 func carry(ctx context.Context, from net.Conn, address string) error {
 	to, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
 	if err != nil {
 		return errors.Join(err, from.Close())
 	}
-	closeBoth := func() { _, _ = from.Close(), to.Close() }
 	back := spawn.Go(ctx, "tls relay answer", func(context.Context) error {
-		defer closeBoth()
 		_, cerr := io.Copy(from, to)
-		return cerr
+		return errors.Join(cerr, from.Close())
 	})
 	_, err = io.Copy(to, from)
-	closeBoth()
-	_ = back.Wait(ctx)
-	return err
+	return errors.Join(err, to.Close(), back.Wait(ctx))
 }
 
 // hosted makes a private repository that holds the pipeline file and a file beside it, pushed with the Owner's token.
