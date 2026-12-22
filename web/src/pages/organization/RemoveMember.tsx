@@ -198,7 +198,7 @@ export function RemoveMember(props: Asked) {
   }
   return (
     <div ref={opener}>
-      <Button kind="danger" onClick={ask} label={`Remove member ${called(props.member)}`}>
+      <Button kind="remove" onClick={ask} label={`Remove member ${called(props.member)}`}>
         Remove
       </Button>
     </div>

@@ -1,13 +1,17 @@
 import { useCallback, useState } from "react";
 import { memberSession, useOrganizationSlug } from "../access/memberSession.ts";
 import { useRead } from "../app/useRead.ts";
+import { useMayChange } from "../app/viewer.ts";
+import { Button } from "../kit/Button.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
 import { ErrorState } from "../kit/ErrorState.tsx";
 import { FilterTabs } from "../kit/FilterTabs.tsx";
+import { navigate } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
 import { Page, Toolbar } from "../kit/layout.tsx";
 import { SearchField } from "../kit/SearchField.tsx";
 import { SampleBadge } from "../projects/parts.tsx";
+import { newPipelineAddress } from "./addresses.ts";
 import type { PipelineRow, Result } from "./model.ts";
 import { RealList } from "./RealList.tsx";
 import { PipelineLine } from "./Row.tsx";
@@ -116,6 +120,7 @@ function Reader({ slug }: { readonly slug: string }) {
  * production build shows; with sample data on, the rows also name their project and what starts them, and open the pipeline's page. */
 export function PipelinesList() {
   const slug = useOrganizationSlug();
+  const may = useMayChange();
   if (slug === null) {
     return null;
   }
@@ -123,6 +128,15 @@ export function PipelinesList() {
     <Page
       title="Pipelines"
       lead="Each pipeline is a file in one of your repositories."
+      {...(may
+        ? {
+            actions: (
+              <Button kind="primary" onClick={() => navigate(newPipelineAddress)}>
+                + New pipeline
+              </Button>
+            ),
+          }
+        : {})}
       {...(pipelinesSource() === null ? {} : { badge: <SampleBadge /> })}
     >
       <Reader slug={slug} />

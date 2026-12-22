@@ -16,7 +16,7 @@
       {
         "id": "main:checkout-build",
         "kind": "main",
-        "box": [248, 60, 1192, 900],
+        "box": [248, 60, 1192, 1140],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -27,7 +27,7 @@
       {
         "id": "page:checkout-build",
         "kind": "page",
-        "box": [284, 84, 1120, 812],
+        "box": [284, 84, 1120, 1052],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -49,7 +49,29 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 240, 1120, 660],
+        "box": [1148, 116, 256, 68],
+        "cols": "10-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [284, 264, 1120, 868],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #3",
+        "kind": "stack",
+        "box": [284, 300, 1120, 832],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -60,7 +82,7 @@
       {
         "id": "nav:checkout-build sections",
         "kind": "nav",
-        "box": [284, 240, 1120, 44],
+        "box": [284, 300, 1120, 44],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -71,7 +93,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 380, 1120, 520],
+        "box": [284, 432, 1120, 588],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -80,10 +102,10 @@
         "contrast": 0
       },
       {
-        "id": "split #2",
-        "kind": "split",
-        "box": [284, 380, 1120, 520],
-        "cols": "1-12",
+        "id": "stack #4",
+        "kind": "stack",
+        "box": [284, 432, 724, 588],
+        "cols": "1-8",
         "weight": "",
         "level": 0,
         "size": "",
@@ -91,9 +113,9 @@
         "contrast": 0
       },
       {
-        "id": "focal:Runway of checkout build and test",
+        "id": "focal:Runway of default",
         "kind": "focal",
-        "box": [284, 380, 724, 520],
+        "box": [284, 432, 724, 588],
         "cols": "1-8",
         "weight": "focal",
         "level": 0,
@@ -104,7 +126,7 @@
       {
         "id": "card:Step options",
         "kind": "card",
-        "box": [1040, 380, 364, 112],
+        "box": [1040, 432, 364, 112],
         "cols": "9-12",
         "weight": "quiet",
         "level": 2,
@@ -131,7 +153,7 @@
       {
         "id": "main:checkout-build",
         "kind": "main",
-        "box": [0, 60, 392, 1216],
+        "box": [0, 60, 392, 1500],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -142,7 +164,7 @@
       {
         "id": "page:checkout-build",
         "kind": "page",
-        "box": [16, 76, 360, 1184],
+        "box": [16, 76, 360, 1468],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -164,7 +186,29 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 392, 360, 868],
+        "box": [16, 196, 256, 68],
+        "cols": "1-9",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [16, 368, 360, 1172],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #3",
+        "kind": "stack",
+        "box": [16, 404, 360, 1136],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -175,7 +219,7 @@
       {
         "id": "nav:checkout-build sections",
         "kind": "nav",
-        "box": [16, 392, 360, 44],
+        "box": [16, 404, 360, 44],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -186,7 +230,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 532, 360, 728],
+        "box": [16, 588, 360, 776],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -195,9 +239,9 @@
         "contrast": 0
       },
       {
-        "id": "split #2",
-        "kind": "split",
-        "box": [16, 532, 360, 728],
+        "id": "stack #4",
+        "kind": "stack",
+        "box": [16, 588, 360, 640],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -206,9 +250,9 @@
         "contrast": 0
       },
       {
-        "id": "focal:Runway of checkout build and test",
+        "id": "focal:Runway of default",
         "kind": "focal",
-        "box": [16, 532, 360, 592],
+        "box": [16, 588, 360, 640],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
@@ -219,7 +263,7 @@
       {
         "id": "card:Step options",
         "kind": "card",
-        "box": [16, 1148, 360, 112],
+        "box": [16, 1248, 360, 112],
         "cols": "1-12",
         "weight": "quiet",
         "level": 2,
@@ -246,7 +290,7 @@
       {
         "id": "main:checkout-build",
         "kind": "main",
-        "box": [248, 60, 1192, 900],
+        "box": [248, 60, 1192, 1140],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -257,7 +301,7 @@
       {
         "id": "page:checkout-build",
         "kind": "page",
-        "box": [284, 84, 1120, 812],
+        "box": [284, 84, 1120, 1052],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -279,7 +323,29 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 240, 1120, 660],
+        "box": [1148, 116, 256, 68],
+        "cols": "10-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [284, 264, 1120, 868],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #3",
+        "kind": "stack",
+        "box": [284, 300, 1120, 832],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -290,7 +356,7 @@
       {
         "id": "nav:checkout-build sections",
         "kind": "nav",
-        "box": [284, 240, 1120, 44],
+        "box": [284, 300, 1120, 44],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -301,7 +367,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 380, 1120, 520],
+        "box": [284, 432, 1120, 588],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -310,10 +376,10 @@
         "contrast": 0
       },
       {
-        "id": "split #2",
-        "kind": "split",
-        "box": [284, 380, 1120, 520],
-        "cols": "1-12",
+        "id": "stack #4",
+        "kind": "stack",
+        "box": [284, 432, 724, 588],
+        "cols": "1-8",
         "weight": "",
         "level": 0,
         "size": "",
@@ -321,9 +387,9 @@
         "contrast": 0
       },
       {
-        "id": "focal:Runway of checkout build and test",
+        "id": "focal:Runway of default",
         "kind": "focal",
-        "box": [284, 380, 724, 520],
+        "box": [284, 432, 724, 588],
         "cols": "1-8",
         "weight": "focal",
         "level": 0,
@@ -334,7 +400,7 @@
       {
         "id": "card:Step options",
         "kind": "card",
-        "box": [1040, 380, 364, 112],
+        "box": [1040, 432, 364, 112],
         "cols": "9-12",
         "weight": "quiet",
         "level": 2,
@@ -361,7 +427,7 @@
       {
         "id": "main:checkout-build",
         "kind": "main",
-        "box": [0, 60, 392, 1216],
+        "box": [0, 60, 392, 1500],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -372,7 +438,7 @@
       {
         "id": "page:checkout-build",
         "kind": "page",
-        "box": [16, 76, 360, 1184],
+        "box": [16, 76, 360, 1468],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -394,7 +460,29 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 392, 360, 868],
+        "box": [16, 196, 256, 68],
+        "cols": "1-9",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [16, 368, 360, 1172],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #3",
+        "kind": "stack",
+        "box": [16, 404, 360, 1136],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -405,7 +493,7 @@
       {
         "id": "nav:checkout-build sections",
         "kind": "nav",
-        "box": [16, 392, 360, 44],
+        "box": [16, 404, 360, 44],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -416,7 +504,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 532, 360, 728],
+        "box": [16, 588, 360, 776],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -425,9 +513,9 @@
         "contrast": 0
       },
       {
-        "id": "split #2",
-        "kind": "split",
-        "box": [16, 532, 360, 728],
+        "id": "stack #4",
+        "kind": "stack",
+        "box": [16, 588, 360, 640],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -436,9 +524,9 @@
         "contrast": 0
       },
       {
-        "id": "focal:Runway of checkout build and test",
+        "id": "focal:Runway of default",
         "kind": "focal",
-        "box": [16, 532, 360, 592],
+        "box": [16, 588, 360, 640],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
@@ -449,7 +537,7 @@
       {
         "id": "card:Step options",
         "kind": "card",
-        "box": [16, 1148, 360, 112],
+        "box": [16, 1248, 360, 112],
         "cols": "1-12",
         "weight": "quiet",
         "level": 2,

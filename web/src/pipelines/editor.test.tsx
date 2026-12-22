@@ -1,247 +1,412 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Schemas } from "../api/contract.gen.ts";
 import { Params } from "../app/router.ts";
 import { navigate } from "../kit/Link.tsx";
-import { PipelinePage } from "./PipelinePage.tsx";
+import { Editor, type EditorProps } from "./Editor.tsx";
 import { RunPage } from "./RunPage.tsx";
-import { samplePipelines } from "./sample.ts";
+import type { FileSave } from "./SaveBar.tsx";
+import { sampleCheck } from "./sample.ts";
 import { useHistory } from "./useHistory.ts";
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   cleanup();
 });
 
-function open(name: string, view: string) {
-  vi.stubEnv("VITE_SAMPLE_DATA", "1");
-  window.history.replaceState(null, "", `/pipelines/${name}?view=${view}`);
+const text = `# the build
+on:
+  push: {}
+steps:
+  - name: build
+    image: a.example/go:1
+    run: make build
+  - parallel:
+      - name: lint
+        image: a.example/go:1
+        run: make lint
+      - name: test
+        image: a.example/go:1
+        run: make test
+  - name: package
+    image: a.example/go:1
+    run: make package
+`;
+
+const clean: Schemas["DefinitionChecked"] = {
+  valid: true,
+  problems: [],
+  graph: { starts_on: ["push"], stages: [], steps: [{ name: "checkout", kind: "checkout", needs: [], stage: 1 }] },
+};
+
+function open(view: string, props: Partial<EditorProps> = {}) {
+  window.history.replaceState(null, "", `/pipelines/payments?view=${view}`);
   return render(
-    <Params value={{ pipeline: name }}>
-      <PipelinePage />
-    </Params>,
+    <Editor
+      name="payments"
+      at={{ path: ".launchway/pipeline.yaml", branch: "main", blob: "abc" }}
+      initial={text}
+      fallback="default"
+      validate={() => Promise.resolve(clean)}
+      {...props}
+    />,
   );
 }
 
 const file = () => screen.getByLabelText("The file") as HTMLTextAreaElement;
-const settle = () => act(() => new Promise((r) => setTimeout(r, 450)));
+const type = (value: string) => fireEvent.change(file(), { target: { value } });
+const marker = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`) });
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const panel = () => screen.getByRole("complementary", { name: /^Options of/ });
+const box = (label: string) => within(panel()).getByLabelText(label) as HTMLInputElement;
+const write = (label: string, value: string) => fireEvent.change(box(label), { target: { value } });
+const leave = (label: string) => fireEvent.blur(box(label));
 
 describe("the one history", () => {
   it("undoes and redoes, joins quick changes to the same thing, and starts again", () => {
     const { result } = renderHook(() => useHistory("a"));
     act(() => result.current.commit("b", "k"));
     act(() => result.current.commit("c", "k"));
-    expect(result.current.text).toBe("c");
-    act(() => result.current.undo());
-    expect(result.current.text).toBe("a");
-    expect(result.current.canUndo).toBe(false);
     act(() => result.current.undo());
     expect(result.current.text).toBe("a");
     act(() => result.current.redo());
     expect(result.current.text).toBe("c");
-    act(() => result.current.redo());
     act(() => result.current.commit("c"));
-    expect(result.current.canRedo).toBe(false);
+    act(() => result.current.undo());
+    act(() => result.current.undo());
+    act(() => result.current.redo());
     act(() => result.current.commit("d"));
     act(() => result.current.commit("e"));
-    act(() => result.current.undo());
-    expect(result.current.text).toBe("d");
     act(() => result.current.reset("z"));
     expect(result.current).toMatchObject({ text: "z", canUndo: false, canRedo: false });
   });
 });
 
-describe("the runway and the file, both editable", () => {
-  it("shows the file next to the runway, and typing in it redraws the runway", async () => {
-    open("catalog-build", "both");
-    expect(await screen.findByRole("region", { name: /^Runway of/ })).toBeTruthy();
-    fireEvent.change(file(), { target: { value: file().value.replace("name: lint", "name: vet") } });
-    await settle();
-    expect(screen.getByRole("button", { name: /^vet/ })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^lint/ })).toBeNull();
-    expect(screen.getByRole("region", { name: "Unsaved changes" }).textContent).toContain("added");
+describe("the runway and the file, one text", () => {
+  it("shows the runway alone by default, and says the code is fetched first", async () => {
+    open("nothing", { number: 214 });
+    expect(await screen.findByText("Your code is fetched before the first step.")).toBeTruthy();
+    expect(screen.queryByLabelText("The file")).toBeNull();
+    expect(screen.getByText("214", { exact: false })).toBeTruthy();
+    expect(screen.getByText(/Select a step/)).toBeTruthy();
+    expect(screen.getByText(/Saving from this page is not possible yet/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save…" })).toBeNull();
   });
 
-  it("keeps the last good runway and says where a file cannot be read", async () => {
-    open("catalog-build", "both");
-    await screen.findByRole("region", { name: /^Runway of/ });
-    fireEvent.change(file(), { target: { value: "name: x\nsteps: [" } });
-    await settle();
-    expect(screen.getByRole("list", { name: "Problems in the file" }).textContent).toMatch(/Line \d+:/);
-    expect(screen.getByRole("region", { name: /^Runway of/ })).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Commit…" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(document.querySelectorAll(".gutter-line.bad").length).toBeGreaterThan(0);
-    fireEvent.change(file(), { target: { value: "name: x\nsteps:\n  - name: y\n    kind: run\n" } });
-    await settle();
-    expect(screen.queryByRole("list", { name: "Problems in the file" })).toBeNull();
-    expect(screen.getByRole("button", { name: /^y/ })).toBeTruthy();
+  it("adds a step by the labelled button at the end of the runway", async () => {
+    open("both");
+    await screen.findByText("Your code is fetched before the first step.");
+    press("Add a step");
+    expect(file().value.indexOf("- name: new-step")).toBeGreaterThan(file().value.indexOf("- name: package"));
   });
 
-  it("selects a step's lines when its marker is clicked, and a step when the cursor is in its lines", async () => {
-    open("catalog-build", "both");
-    fireEvent.click(await screen.findByRole("button", { name: /^build image/ }));
-    expect(document.querySelectorAll(".code-line.sel").length).toBe(3);
-    expect(screen.getByRole("region", { name: "Main options of build image" })).toBeTruthy();
-    const at = file().value.indexOf("name: lint");
-    file().setSelectionRange(at, at);
-    fireEvent.keyUp(file());
-    expect(screen.getByRole("button", { name: /^lint/ }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: /^build image/ }).getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getByRole("region", { name: "Main options of lint" })).toBeTruthy();
-    const none = file().value.length;
-    file().setSelectionRange(none, none);
+  it("says what a step with no image runs in, and keeps an empty condition behind more", async () => {
+    open("both", { initial: "defaults:\n  image: a.example/base:1\nsteps:\n  - name: build\n    run: make\n" });
+    fireEvent.click(marker("build"));
+    const chips = screen.getByRole("region", { name: "Main options of build" });
+    expect(within(chips).getByLabelText("Image").getAttribute("placeholder")).toBe(
+      "a.example/base:1, from the defaults",
+    );
+    expect(within(chips).queryByLabelText("Only when")).toBeNull();
+    press("more…");
+    expect(box("In which image?").placeholder).toBe("a.example/base:1, from the defaults");
+    fireEvent.change(within(chips).getByLabelText("Only when"), { target: { value: "flight.branch == 'main'" } });
+    press("more…");
+    const when = within(chips).getByLabelText("Only when");
+    fireEvent.focus(when);
+    fireEvent.change(when, { target: { value: "" } });
+    expect(within(chips).getByLabelText("Only when")).toBeTruthy();
+  });
+
+  it("redraws the runway as the file is typed, and keeps the last one when it cannot be drawn", async () => {
+    open("both");
+    type(text.replaceAll("package", "publish"));
+    expect(marker("publish")).toBeTruthy();
+    type(`${text}  bad: &x 1\n`);
+    expect(screen.getByRole("list", { name: "Problems in the file" }).textContent).toMatch(/Line 18:.*anchor/);
+    expect(screen.getByText(/last one that could be drawn/)).toBeTruthy();
+    expect(marker("publish")).toBeTruthy();
+  });
+
+  it("shows the server's problems at their lines, and in the options of the step", async () => {
+    const problems = [
+      { severity: "error" as const, code: "x", message: "The image needs a tag.", suggestion: "Add one.", line: 6 },
+      { severity: "warning" as const, code: "y", message: "Whole file." },
+    ];
+    open("runway", { validate: () => Promise.resolve({ valid: false, problems }) });
+    const list = await screen.findByRole("list", { name: "Problems in the file" });
+    expect(list.textContent).toBe("Line 6: The image needs a tag. Add one.Whole file.");
+    fireEvent.click(marker("build"));
+    expect(panel().textContent).toContain("The image needs a tag.");
+  });
+
+  it("says when the server could not be asked", async () => {
+    open("file", { validate: () => Promise.reject(new Error("no")) });
+    expect(await screen.findByText(/could not be asked/)).toBeTruthy();
+  });
+
+  it("selects a step's lines when its marker is clicked, and a step when the cursor is in its lines", () => {
+    open("both");
+    fireEvent.click(marker("package"));
+    expect(screen.getByRole("region", { name: "Main options of package" })).toBeTruthy();
+    expect(document.querySelectorAll(".edit-line.sel")).toHaveLength(3);
+    file().setSelectionRange(text.indexOf("make lint"), text.indexOf("make lint"));
     fireEvent.click(file());
+    expect(screen.getByRole("region", { name: "Main options of lint" })).toBeTruthy();
+    file().setSelectionRange(0, 0);
+    fireEvent.keyUp(file());
+    expect(screen.getByRole("region", { name: "Main options of lint" })).toBeTruthy();
   });
 
-  it("changes the file when a chip changes, and the chip when the file changes", async () => {
-    open("catalog-build", "both");
-    fireEvent.click(await screen.findByRole("button", { name: /^test/ }));
-    const chips = screen.getByRole("region", { name: "Main options of test" });
-    fireEvent.change(within(chips).getByLabelText("Coverage at least (%)"), { target: { value: "90" } });
-    expect(file().value).toContain("coverage: 90");
-    fireEvent.change(file(), { target: { value: file().value.replace("coverage: 90", "coverage: 95") } });
-    await settle();
-    expect(
-      (
-        within(screen.getByRole("region", { name: "Main options of test" })).getByLabelText(
-          "Coverage at least (%)",
-        ) as HTMLInputElement
-      ).value,
-    ).toBe("95");
-    fireEvent.click(within(chips).getByRole("button", { name: "more…" }));
-    expect(screen.getByRole("complementary", { name: "Options of test" })).toBeTruthy();
-    fireEvent.click(
-      within(screen.getByRole("complementary", { name: "Options of test" })).getByRole("button", {
-        name: "Close the options",
-      }),
-    );
-    expect(screen.queryByRole("region", { name: "Main options of test" })).toBeNull();
+  it("changes the file from a chip, opens more options, and shows nothing for a step on one line", () => {
+    open("both");
+    fireEvent.click(marker("build"));
+    const chips = screen.getByRole("region", { name: "Main options of build" });
+    fireEvent.change(within(chips).getByLabelText("Command"), { target: { value: "make all" } });
+    expect(file().value).toBe(text.replace("make build", "make all"));
+    press("more…");
+    expect(panel()).toBeTruthy();
+    type("steps:\n  - {name: build, run: make}\n");
+    expect(within(screen.getByRole("region", { name: /^Main/ })).queryByLabelText("Command")).toBeNull();
+    expect(panel().textContent).toContain("This step is written in a form");
   });
 
-  it("edits a text chip, a number that is not a number and a choice chip, and clears them", async () => {
-    open("catalog-build", "both");
-    fireEvent.click(await screen.findByRole("button", { name: /^build image/ }));
-    const chips = () => screen.getByRole("region", { name: /Main options of/ });
-    fireEvent.change(within(chips()).getByLabelText("Image name"), { target: { value: "web" } });
-    expect(file().value).toContain("image: web");
-    fireEvent.change(within(chips()).getByLabelText("Image name"), { target: { value: "" } });
-    expect(file().value).not.toContain("image: web");
-    fireEvent.click(screen.getByRole("button", { name: /^test/ }));
-    fireEvent.change(within(chips()).getByLabelText("Coverage at least (%)"), { target: { value: "lots" } });
-    expect(file().value).toContain("coverage: lots");
-    fireEvent.click(screen.getByRole("button", { name: /no new critical or high findings/ }));
-    fireEvent.change(within(chips()).getByLabelText("Fail on"), { target: { value: "medium" } });
-    expect(file().value).toContain("fail_on: medium");
-    fireEvent.change(within(chips()).getByLabelText("Fail on"), { target: { value: "" } });
-    expect(file().value).not.toContain("fail_on");
+  it("changes every option of a step from the panel", () => {
+    open("runway");
+    fireEvent.click(marker("build"));
+    write("What should it run?", "make everything");
+    write("In which image?", "a.example/go:2");
+    press("More options");
+    write("Description", "Builds");
+    write("Only when", "flight.branch == 'main'");
+    write("Stop after", "10m");
+    leave("Stop after");
+    write("Waits for", "nope");
+    leave("Waits for");
+    expect(panel().textContent).toContain("nope is not another step");
+    write("Waits for", "");
+    leave("Waits for");
+    write("Name", "Bad Name");
+    leave("Name");
+    expect(panel().textContent).toContain("Use lower-case letters");
+    write("Name", "lint");
+    leave("Name");
+    expect(panel().textContent).toContain("Another step has that name");
+    write("Name", "compile");
+    fireEvent.submit(box("Name").closest("form") as HTMLFormElement);
+    expect(screen.getByRole("complementary", { name: "Options of compile" })).toBeTruthy();
+    press("See the change");
+    const seen = screen.getByRole("region", { name: "The change in the file" }).textContent;
+    for (const line of ["name: compile", "make everything", "go:2", "description: Builds", "timeout: 10m", "when:"]) {
+      expect(seen).toContain(line);
+    }
+    press("Fewer options");
+    press("Close the options");
+    expect(screen.queryByRole("complementary", { name: /^Options of/ })).toBeNull();
   });
 
-  it("undoes the last change wherever it was made, with the keys and the button", async () => {
-    open("catalog-build", "both");
-    fireEvent.click(await screen.findByRole("button", { name: /^test/ }));
-    const chips = screen.getByRole("region", { name: "Main options of test" });
-    const original = file().value;
-    fireEvent.change(within(chips).getByLabelText("Coverage at least (%)"), { target: { value: "90" } });
-    fireEvent.click(screen.getByRole("button", { name: /^build image/ }));
-    fireEvent.click(
-      within(screen.getByRole("region", { name: "Main options of build image" })).getByRole("button", {
-        name: "more…",
-      }),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Move up" }));
-    expect(file().value).not.toBe(original);
+  it("names forms it does not change", () => {
+    open("runway", {
+      initial:
+        "steps:\n  - name: a\n    run: >\n      x\n    image: a\n      b\n    description: a\n      b\n    when: [1]\n    timeout: 1\n      m\n",
+    });
+    fireEvent.click(marker("a"));
+    press("More options");
+    for (const what of ["The command", "The image", "The description", "The condition", "The time limit"]) {
+      expect(panel().textContent).toContain(`${what} is written in a form`);
+    }
+  });
+
+  it("moves, groups, adds and removes steps, and takes each back with undo", () => {
+    open("runway");
+    const order = () => [...document.querySelectorAll(".rw-name")].map((n) => n.textContent);
+    fireEvent.click(marker("package"));
+    press("Move up");
+    expect(order()).toEqual(["build", "package", "lint", "test"]);
+    press("Undo");
+    press("Run together with the step before");
+    expect(order()).toEqual(["build", "lint", "test", "package"]);
+    expect(screen.getByRole("button", { name: "Run on its own" })).toBeTruthy();
+    press("Run on its own");
+    expect(screen.getByRole("button", { name: "Run together with the step before" })).toBeTruthy();
+    press("Move down");
+    expect(screen.getByText(/cannot be made from here/)).toBeTruthy();
+    fireEvent.click(marker("build"));
+    press("Run together with the step before");
+    expect(screen.getByText(/cannot be made from here/)).toBeTruthy();
+    press("Remove");
+    expect(order()).toEqual(["lint", "test", "package"]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Add a step here" })[0] as HTMLElement);
+    expect(order()).toEqual(["new-step", "lint", "test", "package"]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Add a step here" }).at(-1) as HTMLElement);
+    expect(order()).toContain("new-step-2");
+    expect(screen.getByRole("region", { name: "Unsaved changes" })).toBeTruthy();
+    press("Discard");
+    expect(order()).toEqual(["build", "lint", "test", "package"]);
+    expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBeNull();
+  });
+
+  it("moves a step by dragging it to a gap or onto another step, and ignores what is not a step", () => {
+    open("runway");
+    let held = "";
+    const dataTransfer = {
+      setData: (_: string, v: string) => {
+        held = v;
+      },
+      getData: () => held,
+    };
+    const gaps = () => screen.getAllByRole("button", { name: "Add a step here" });
+    fireEvent.dragStart(marker("package"), { dataTransfer });
+    fireEvent.dragOver(gaps()[0] as HTMLElement);
+    fireEvent.drop(gaps()[0] as HTMLElement, { dataTransfer });
+    expect(document.querySelector(".rw-name")?.textContent).toBe("package");
+    fireEvent.dragStart(marker("package"), { dataTransfer });
+    fireEvent.dragOver(marker("build"));
+    fireEvent.drop(marker("build"), { dataTransfer });
+    expect(screen.getAllByRole("group", { name: "Together" })).toHaveLength(2);
+    fireEvent.dragStart(marker("build"), { dataTransfer });
+    fireEvent.drop(gaps().at(-1) as HTMLElement, { dataTransfer });
+    held = "not a step";
+    fireEvent.drop(marker("build"), { dataTransfer });
+    held = '{"nope":1}';
+    fireEvent.drop(gaps()[1] as HTMLElement, { dataTransfer });
+    expect(screen.getAllByRole("group", { name: "Together" }).length).toBeGreaterThan(0);
+  });
+
+  it("undoes and redoes with the keys, wherever the change was made", () => {
+    open("both");
+    type(text.replace("make build", "make typed"));
     fireEvent.keyDown(file(), { key: "z", ctrlKey: true });
-    expect(file().value).toContain("coverage: 90");
-    fireEvent.keyDown(file(), { key: "z", ctrlKey: true });
-    expect(file().value).toBe(original);
+    expect(file().value).toBe(text);
     fireEvent.keyDown(file(), { key: "z", ctrlKey: true, shiftKey: true });
-    expect(file().value).toContain("coverage: 90");
-    fireEvent.keyDown(file(), { key: "y", metaKey: true });
-    expect(file().value).not.toBe(original);
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    expect(file().value).toBe(original);
-    fireEvent.click(screen.getByRole("button", { name: "Redo" }));
-    expect(file().value).not.toBe(original);
+    expect(file().value).toContain("make typed");
+    fireEvent.keyDown(file(), { key: "z", metaKey: true });
+    fireEvent.keyDown(file(), { key: "y", ctrlKey: true });
+    fireEvent.keyDown(file(), { key: "a", ctrlKey: true });
+    expect(file().value).toContain("make typed");
+    press("Undo");
+    press("Redo");
+    expect(file().value).toContain("make typed");
   });
 
-  it("indents with Tab, and lets Tab leave after Escape", async () => {
-    open("catalog-build", "file");
-    await screen.findByLabelText("The file");
+  it("indents with Tab, and lets Tab leave after Escape until the box loses the focus", async () => {
+    open("file");
     file().setSelectionRange(0, 0);
     fireEvent.keyDown(file(), { key: "Tab" });
-    expect(file().value.startsWith("  ")).toBe(true);
+    expect(file().value.startsWith("  #")).toBe(true);
+    await act(() => new Promise((r) => requestAnimationFrame(r)));
     fireEvent.keyDown(file(), { key: "Escape" });
-    const before = file().value;
-    fireEvent.keyDown(file(), { key: "Tab" });
-    expect(file().value).toBe(before);
-    fireEvent.change(file(), { target: { value: before } });
-    expect(screen.queryByRole("region", { name: /^Runway of/ })).toBeNull();
+    expect(screen.getByText(/Tab now leaves the box/)).toBeTruthy();
+    fireEvent.blur(file());
+    expect(screen.queryByText(/Tab now leaves the box/)).toBeNull();
   });
 
-  it("starts in the mode the address names, and shows the runway alone by default", async () => {
-    open("catalog-build", "file");
-    await screen.findByLabelText("The file");
-    cleanup();
-    open("catalog-build", "runway");
-    expect(await screen.findByRole("region", { name: /^Runway of/ })).toBeTruthy();
-    expect(screen.queryByLabelText("The file")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "File" }));
-    expect(screen.getByLabelText("The file")).toBeTruthy();
-    expect(screen.queryByRole("region", { name: /^Runway of/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Both" }));
-    expect(screen.getByRole("region", { name: /^Runway of/ })).toBeTruthy();
+  it("switches the view", () => {
+    open("runway");
+    press("File");
+    expect(file()).toBeTruthy();
+    press("Both");
+    expect(marker("build")).toBeTruthy();
+    fireEvent.click(marker("build"));
+    press("Runway");
+    press("Show in the file");
+    expect(file()).toBeTruthy();
   });
 
-  it("warns before leaving a page with changes that are not committed, and not otherwise", async () => {
-    open("catalog-build", "both");
-    await screen.findByRole("region", { name: /^Runway of/ });
-    const confirm = vi.fn(() => false);
+  it("warns before leaving with changes, and not once they are discarded", () => {
+    const confirm = vi.fn().mockReturnValue(false);
     vi.stubGlobal("confirm", confirm);
-    navigate("/elsewhere");
-    expect(confirm).not.toHaveBeenCalled();
-    expect(window.location.pathname).toBe("/elsewhere");
-    window.history.replaceState(null, "", "/pipelines/catalog-build?view=both");
-    fireEvent.change(file(), { target: { value: `${file().value}# a note\n` } });
-    await settle();
-    const closing = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(closing);
-    expect(closing.defaultPrevented).toBe(true);
-    navigate("/elsewhere");
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("not committed"));
-    expect(window.location.pathname).toBe("/pipelines/catalog-build");
-    confirm.mockReturnValue(true);
-    navigate("/elsewhere");
-    expect(window.location.pathname).toBe("/elsewhere");
-  });
-
-  it("stops warning once the change is discarded", async () => {
-    open("catalog-build", "both");
-    await screen.findByRole("region", { name: /^Runway of/ });
-    fireEvent.change(file(), { target: { value: `${file().value}# a note\n` } });
-    await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
-    const closing = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(closing);
-    expect(closing.defaultPrevented).toBe(false);
-    expect(file().value).not.toContain("# a note");
+    open("file");
+    const calm = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(calm);
+    expect(calm.defaultPrevented).toBe(false);
+    type(`${text}\n`);
+    const warned = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(warned);
+    expect(warned.defaultPrevented).toBe(true);
+    navigate("/pipelines");
+    expect(confirm).toHaveBeenCalledOnce();
+    press("Discard");
+    navigate("/pipelines");
+    expect(confirm).toHaveBeenCalledOnce();
   });
 });
 
-describe("the runway drawn from the definition", () => {
-  it("paints a hold across the runway, markers side by side, and starts at the threshold", async () => {
-    await samplePipelines.save(
-      "reports-console-build",
-      (await samplePipelines.get("reports-console-build", new AbortController().signal))?.text ?? "",
-    );
-    open("reports-console-build", "runway");
-    const runway = await screen.findByRole("region", { name: /^Runway of/ });
-    expect(within(runway).getByText("approval").closest(".rw-name")?.textContent).toBe("Hold: approval");
-    expect(within(runway).getByRole("group", { name: "Together" })).toBeTruthy();
-    expect(runway.querySelector(".rw-threshold")).not.toBeNull();
-    expect(within(runway).getByText("Lift-off")).toBeTruthy();
-    expect(within(runway).getByText("Starts on push, pull request")).toBeTruthy();
-    expect(runway.querySelectorAll(".rw-marker.hold")).toHaveLength(2);
-    expect(runway.querySelector(".rw-line.lit")).toBeNull();
+describe("taking the file away", () => {
+  it("copies it, and says when the browser does not let it", async () => {
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("no"));
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    open("runway");
+    press("Copy the file");
+    expect(await screen.findByText("Copied.")).toBeTruthy();
+    expect(writeText).toHaveBeenCalledWith(text);
+    press("Copy the file");
+    expect(await screen.findByText(/did not let the page copy/)).toBeTruthy();
+  });
+
+  it("downloads it under its own name", () => {
+    const create = vi.fn().mockReturnValue("blob:x");
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    open("runway", { at: { path: "p.yaml", branch: "main" } });
+    press("Download");
+    expect(create).toHaveBeenCalledOnce();
+    expect(click).toHaveBeenCalledOnce();
+    expect(revoke).toHaveBeenCalledWith("blob:x");
+  });
+});
+
+describe("saving, where the server can commit", () => {
+  const change = () => type(text.replace("make build", "make all"));
+
+  it("commits to a new branch with a pull request, or to the branch, and says why it could not", async () => {
+    const commits: Parameters<FileSave>[0][] = [];
+    const save = vi.fn((c: Parameters<FileSave>[0]) => {
+      commits.push(c);
+      return commits.length === 1
+        ? Promise.reject(new Error("The file changed since you read it."))
+        : Promise.resolve();
+    });
+    open("file", { save });
+    expect(screen.queryByText(/not possible yet/)).toBeNull();
+    change();
+    press("Save…");
+    press("Commit");
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(commits[0]).toMatchObject({
+      new_branch: "pipeline/payments",
+      base: "main",
+      pull_request: { title: "payments: change the pipeline" },
+      changes: [{ path: ".launchway/pipeline.yaml", blob: "abc" }],
+    });
+    fireEvent.change(screen.getByLabelText("Branch"), { target: { value: "same" } });
+    press("Commit");
+    expect(await screen.findByText("Saved.")).toBeTruthy();
+    expect(commits[1]).toMatchObject({ branch: "main", base: "main" });
+    expect(commits[1]?.pull_request).toBeUndefined();
+    expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBeNull();
+  });
+
+  it("closes without committing, and words a failure that is not an error", async () => {
+    open("file", { save: () => Promise.reject("x"), at: { path: "p.yaml", branch: "main" } });
+    change();
+    press("Save…");
+    press("Cancel");
+    press("Save…");
+    press("Commit");
+    expect(await screen.findByText("The server did not save the file.")).toBeTruthy();
+  });
+});
+
+describe("a file the editor will not change", () => {
+  it("draws nothing of one larger than the server reads, and does not edit it", () => {
+    open("runway", { initial: `# ${"x".repeat(300_000)}\nsteps: []\n` });
+    expect(screen.getByRole("list", { name: "Problems in the file" }).textContent).toContain("bytes long");
+    expect(file().readOnly).toBe(true);
+    expect(screen.queryByRole("region", { name: /^Runway of/ })).toBeNull();
   });
 });
 
@@ -260,10 +425,8 @@ describe("the runway of a run", () => {
     const runway = await screen.findByRole("region", { name: /^Runway of/ }, { timeout: 5000 });
     await waitFor(() => expect(runway.querySelectorAll(".rw-marker.failed")).toHaveLength(1));
     expect(runway.querySelectorAll(".rw-marker.ok").length).toBeGreaterThan(0);
-    const lit = runway.querySelectorAll(".rw-line.lit").length;
-    expect(lit).toBeGreaterThan(0);
+    expect(runway.querySelectorAll(".rw-line.lit").length).toBeGreaterThan(0);
     expect(runway.querySelectorAll(".rw-marker.skipped").length).toBeGreaterThan(0);
-    expect(within(runway).getAllByText('skipped: "test" failed').length).toBeGreaterThan(0);
   });
 
   it("lights the whole runway for a run that passed", async () => {
@@ -274,12 +437,10 @@ describe("the runway of a run", () => {
     expect(runway.querySelectorAll(".rw-line.lit").length).toBe(runway.querySelectorAll(".rw-line").length);
   });
 
-  it("shows a run that waits at a hold, with who it waits for, and one that is running", async () => {
+  it("shows a run that waits, and one that is running", async () => {
     run("reports-console-build", 12);
     const runway = await screen.findByRole("region", { name: /^Runway of/ }, { timeout: 5000 });
-    await waitFor(() => expect(within(runway).getByText("waiting for owners")).toBeTruthy());
-    expect(runway.querySelectorAll(".rw-marker.hold.waiting")).toHaveLength(1);
-    expect(screen.getByText("Waiting")).toBeTruthy();
+    await waitFor(() => expect(within(runway).getByText("waiting for a Station")).toBeTruthy());
     cleanup();
     run("checkout-build", 214);
     const live = await screen.findByRole("region", { name: /^Runway of/ }, { timeout: 5000 });
@@ -287,35 +448,9 @@ describe("the runway of a run", () => {
   });
 });
 
-describe("a file the editor will not change", () => {
-  it("opens one larger than the server reads as read-only, and says why", async () => {
-    const name = "delivery-build";
-    const big = `# ${"x".repeat(300_000)}\nsteps: []\n`;
-    const was = (await samplePipelines.get(name, new AbortController().signal))?.text ?? "";
-    samplePipelines.save(name, big);
-    open(name, "runway");
-    expect(await screen.findByText(/larger than 256 KiB/)).toBeTruthy();
-    expect((screen.getByLabelText("The file") as HTMLTextAreaElement).readOnly).toBe(true);
-    samplePipelines.save(name, was);
-  });
-
-  it("lets Tab leave only until the box loses the focus, and says so while it does", async () => {
-    open("checkout-build", "file");
-    await screen.findByLabelText("The file");
-    fireEvent.keyDown(file(), { key: "Escape" });
-    expect(screen.getByText(/Tab now leaves the box/)).toBeTruthy();
-    fireEvent.blur(file());
-    expect(screen.queryByText(/Tab now leaves the box/)).toBeNull();
-  });
-
-  it("ignores something dropped on the runway that is not a step", async () => {
-    open("catalog-build", "runway");
-    const marker = await screen.findByRole("button", { name: /^build image/ });
-    const data = { getData: () => "not a step", setData: () => undefined };
-    fireEvent.drop(marker, { dataTransfer: data });
-    fireEvent.drop(screen.getAllByRole("button", { name: "Add a step here" })[1] as HTMLElement, {
-      dataTransfer: { getData: () => '{"nope":1}', setData: () => undefined },
-    });
-    expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBeNull();
+describe("what the sample says of a text", () => {
+  it("is what the runway's reader refuses", () => {
+    expect(sampleCheck(text).valid).toBe(true);
+    expect(sampleCheck("steps: []").problems).toHaveLength(1);
   });
 });

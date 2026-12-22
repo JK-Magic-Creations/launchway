@@ -14,7 +14,7 @@ export function ConfirmRevoke({
   const [asking, setAsking] = useState(false);
   if (!asking) {
     return (
-      <Button kind="danger" label={`Revoke Station ${station}`} onClick={() => setAsking(true)}>
+      <Button kind="remove" label={`Revoke Station ${station}`} onClick={() => setAsking(true)}>
         Revoke
       </Button>
     );

@@ -254,6 +254,16 @@ tbody tr:last-child td {
   border-bottom: 0;
 }
 
+.button.remove {
+  border-color: transparent;
+  background: transparent;
+  color: var(--bad-ink);
+}
+
+.button.remove:hover {
+  border-color: var(--bad-ink);
+}
+
 .button.danger {
   background: var(--bad);
   border-color: var(--bad);
