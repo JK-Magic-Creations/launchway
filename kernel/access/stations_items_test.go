@@ -76,7 +76,7 @@ func TestALostItemIsHandedToItsJobOnceAndAnotherKindIsNot(t *testing.T) {
 	enq := &lostEnqueuer{}
 	run(map[string]string{"test.step": "notes.lost"}, enq)
 	run(map[string]string{"test.step": "notes.lost"}, enq)
-	want := access.LostPayload{Version: access.LostPayloadVersion, Kind: "test.step", Subject: lostState.Subject, Attempt: lostState.Attempts, Fence: lostState.Fence, Item: item}
+	want := access.LostPayload{Version: access.LostPayloadVersion, Kind: "test.step", Subject: lostState.Subject, Attempt: lostState.Attempts, Fence: lostState.Fence, Item: item, Until: f.w.clk.Now().Add(-time.Second).UTC()} // the end of the last lease
 	if len(enq.kinds) != 1 || enq.kinds[0] != "notes.lost" || enq.payloads[0] != want {
 		t.Fatalf("the jobs queued: %v %+v, want one of notes.lost with %+v", enq.kinds, enq.payloads, want)
 	}
