@@ -10,7 +10,7 @@ CREATE TABLE kernel.identity_connections (
     id uuid NOT NULL,
     name text NOT NULL,
     issuer text NOT NULL,
-    client_id text NOT NULL,
+    client_name text NOT NULL,
     client_secret_sealed bytea NOT NULL,
     state text NOT NULL DEFAULT 'off',
     created_by uuid NOT NULL,
@@ -20,10 +20,10 @@ CREATE TABLE kernel.identity_connections (
     CONSTRAINT identity_connections_name_key UNIQUE (org_id, name),
     CONSTRAINT identity_connections_name_check CHECK (length(name) BETWEEN 1 AND 60),
     CONSTRAINT identity_connections_issuer_check CHECK (issuer ~ '^https://' AND length(issuer) <= 256),
-    CONSTRAINT identity_connections_client_id_check CHECK (length(client_id) BETWEEN 1 AND 255),
+    CONSTRAINT identity_connections_client_name_check CHECK (length(client_name) BETWEEN 1 AND 255),
     CONSTRAINT identity_connections_state_check CHECK (state IN ('off', 'on')),
     CONSTRAINT identity_connections_checked_at_check CHECK (state = 'off' OR checked_at IS NOT NULL),
-    CONSTRAINT identity_connections_client_secret_sealed_check CHECK (octet_length(client_secret_sealed) >= 30 AND get_byte(client_secret_sealed, 0) = 1)
+    CONSTRAINT identity_connections_client_secret_sealed_check CHECK (octet_length(client_secret_sealed) >= 62 AND get_byte(client_secret_sealed, 0) = 1)
 );
 
 SELECT kernel.wall('kernel.identity_connections');
@@ -33,7 +33,7 @@ COMMENT ON COLUMN kernel.identity_connections.org_id IS 'class=operational';
 COMMENT ON COLUMN kernel.identity_connections.id IS 'class=operational';
 COMMENT ON COLUMN kernel.identity_connections.name IS 'class=operational; note=what the Organization called the provider, shown on its sign-in page';
 COMMENT ON COLUMN kernel.identity_connections.issuer IS 'class=operational; note=the address that names the provider, which never changes: another issuer is another connection';
-COMMENT ON COLUMN kernel.identity_connections.client_id IS 'class=operational; note=the public name the provider gave this installation';
+COMMENT ON COLUMN kernel.identity_connections.client_name IS 'class=operational; note=the client id the provider gave this installation, which is public';
 COMMENT ON COLUMN kernel.identity_connections.client_secret_sealed IS 'class=secret; enc=sealed; purpose=proving to the provider that a code is traded by this installation; retention=row-lifetime; note=never shown again once it is given';
 COMMENT ON COLUMN kernel.identity_connections.state IS 'class=operational';
 COMMENT ON COLUMN kernel.identity_connections.created_by IS 'class=operational; note=the member who made the connection, a random id';
@@ -53,8 +53,8 @@ CREATE TABLE kernel.external_identities (
     CONSTRAINT external_identities_subject_key UNIQUE (org_id, connection_id, subject_bidx),
     CONSTRAINT external_identities_member_key UNIQUE (org_id, connection_id, member_id),
     CONSTRAINT external_identities_connection_id_fkey FOREIGN KEY (org_id, connection_id) REFERENCES kernel.identity_connections (org_id, id),
-    CONSTRAINT external_identities_member_id_fkey FOREIGN KEY (org_id, member_id) REFERENCES kernel.members (org_id, id),
-    CONSTRAINT external_identities_subject_sealed_check CHECK (octet_length(subject_sealed) >= 30 AND get_byte(subject_sealed, 0) = 1),
+    CONSTRAINT external_identities_member_id_fkey FOREIGN KEY (org_id, member_id) REFERENCES kernel.members (org_id, id) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT external_identities_subject_sealed_check CHECK (octet_length(subject_sealed) >= 62 AND get_byte(subject_sealed, 0) = 1),
     CONSTRAINT external_identities_subject_bidx_check CHECK (octet_length(subject_bidx) = 33)
 );
 

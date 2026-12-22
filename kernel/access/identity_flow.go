@@ -182,7 +182,7 @@ func (s *Service) partyIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 	if err != nil {
 		return idprovider.Party{}, false, err
 	}
-	out := idprovider.Party{Issuer: row.Issuer, ClientID: row.ClientID, Return: s.ReturnAddress(org)}
+	out := idprovider.Party{Issuer: row.Issuer, ClientID: row.ClientName, Return: s.ReturnAddress(org)}
 	if withSecret {
 		plain, oerr := s.keys.Open(ctx, tx, scope, s.cols.clientSecret, row.ID, row.ClientSecretSealed)
 		if oerr != nil {
@@ -417,7 +417,7 @@ func sameConnection(ctx context.Context, tx tenancy.Tx, t takenTrip) error {
 	if err != nil && !tenancy.IsNoRows(err) {
 		return err
 	}
-	if err != nil || row.State != connectionOn || row.Issuer != t.party.Issuer || row.ClientID != t.party.ClientID {
+	if err != nil || row.State != connectionOn || row.Issuer != t.party.Issuer || row.ClientName != t.party.ClientID {
 		return errRefused
 	}
 	return nil

@@ -337,14 +337,14 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 		refuse(w, "invalid_client")
 		return
 	}
-	code := r.PostForm.Get("code")
+	code := r.PostFormValue("code")
 	p.mu.Lock()
 	g, found := p.codes[code]
 	delete(p.codes, code) // a code is used at most once, even when the exchange fails
 	useEC := p.useEC
 	p.mu.Unlock()
-	sum := sha256.Sum256([]byte(r.PostForm.Get("code_verifier")))
-	if !found || r.PostForm.Get("redirect_uri") != g.redirect || base64.RawURLEncoding.EncodeToString(sum[:]) != g.challenge {
+	sum := sha256.Sum256([]byte(r.PostFormValue("code_verifier")))
+	if !found || r.PostFormValue("redirect_uri") != g.redirect || base64.RawURLEncoding.EncodeToString(sum[:]) != g.challenge {
 		refuse(w, "invalid_grant")
 		return
 	}

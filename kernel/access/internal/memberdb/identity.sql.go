@@ -169,7 +169,7 @@ func (q *Queries) GetIdentityCeremony(ctx context.Context, arg GetIdentityCeremo
 }
 
 const getIdentityConnection = `-- name: GetIdentityConnection :one
-SELECT id, name, issuer, client_id, client_secret_sealed, state, created_at, checked_at FROM kernel.identity_connections WHERE org_id = $1 AND id = $2
+SELECT id, name, issuer, client_name, client_secret_sealed, state, created_at, checked_at FROM kernel.identity_connections WHERE org_id = $1 AND id = $2
 `
 
 type GetIdentityConnectionParams struct {
@@ -181,7 +181,7 @@ type GetIdentityConnectionRow struct {
 	ID                 uuid.UUID
 	Name               string
 	Issuer             string
-	ClientID           string
+	ClientName         string
 	ClientSecretSealed crypt.Sealed
 	State              string
 	CreatedAt          time.Time
@@ -196,7 +196,7 @@ func (q *Queries) GetIdentityConnection(ctx context.Context, arg GetIdentityConn
 		&i.ID,
 		&i.Name,
 		&i.Issuer,
-		&i.ClientID,
+		&i.ClientName,
 		&i.ClientSecretSealed,
 		&i.State,
 		&i.CreatedAt,
@@ -272,7 +272,7 @@ func (q *Queries) InsertIdentityCeremony(ctx context.Context, arg InsertIdentity
 }
 
 const insertIdentityConnection = `-- name: InsertIdentityConnection :exec
-INSERT INTO kernel.identity_connections (org_id, id, name, issuer, client_id, client_secret_sealed, created_by, created_at)
+INSERT INTO kernel.identity_connections (org_id, id, name, issuer, client_name, client_secret_sealed, created_by, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
@@ -281,7 +281,7 @@ type InsertIdentityConnectionParams struct {
 	ID                 uuid.UUID
 	Name               string
 	Issuer             string
-	ClientID           string
+	ClientName         string
 	ClientSecretSealed crypt.Sealed
 	CreatedBy          uuid.UUID
 	CreatedAt          time.Time
@@ -294,7 +294,7 @@ func (q *Queries) InsertIdentityConnection(ctx context.Context, arg InsertIdenti
 		arg.ID,
 		arg.Name,
 		arg.Issuer,
-		arg.ClientID,
+		arg.ClientName,
 		arg.ClientSecretSealed,
 		arg.CreatedBy,
 		arg.CreatedAt,
@@ -303,17 +303,17 @@ func (q *Queries) InsertIdentityConnection(ctx context.Context, arg InsertIdenti
 }
 
 const listIdentityConnections = `-- name: ListIdentityConnections :many
-SELECT id, name, issuer, client_id, state, created_at, checked_at FROM kernel.identity_connections WHERE org_id = $1 ORDER BY created_at, id LIMIT 100
+SELECT id, name, issuer, client_name, state, created_at, checked_at FROM kernel.identity_connections WHERE org_id = $1 ORDER BY created_at, id LIMIT 100
 `
 
 type ListIdentityConnectionsRow struct {
-	ID        uuid.UUID
-	Name      string
-	Issuer    string
-	ClientID  string
-	State     string
-	CreatedAt time.Time
-	CheckedAt *time.Time
+	ID         uuid.UUID
+	Name       string
+	Issuer     string
+	ClientName string
+	State      string
+	CreatedAt  time.Time
+	CheckedAt  *time.Time
 }
 
 // The connections of the Organization, oldest first, never their secrets: at most 100.
@@ -330,7 +330,7 @@ func (q *Queries) ListIdentityConnections(ctx context.Context, orgID uuid.UUID) 
 			&i.ID,
 			&i.Name,
 			&i.Issuer,
-			&i.ClientID,
+			&i.ClientName,
 			&i.State,
 			&i.CreatedAt,
 			&i.CheckedAt,
@@ -431,7 +431,7 @@ func (q *Queries) ListMemberIdentities(ctx context.Context, arg ListMemberIdenti
 }
 
 const lockIdentityConnection = `-- name: LockIdentityConnection :one
-SELECT id, name, issuer, client_id, state, created_at, checked_at FROM kernel.identity_connections WHERE org_id = $1 AND id = $2 FOR UPDATE
+SELECT id, name, issuer, client_name, state, created_at, checked_at FROM kernel.identity_connections WHERE org_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LockIdentityConnectionParams struct {
@@ -440,13 +440,13 @@ type LockIdentityConnectionParams struct {
 }
 
 type LockIdentityConnectionRow struct {
-	ID        uuid.UUID
-	Name      string
-	Issuer    string
-	ClientID  string
-	State     string
-	CreatedAt time.Time
-	CheckedAt *time.Time
+	ID         uuid.UUID
+	Name       string
+	Issuer     string
+	ClientName string
+	State      string
+	CreatedAt  time.Time
+	CheckedAt  *time.Time
 }
 
 // A connection, locked for a change.
@@ -457,7 +457,7 @@ func (q *Queries) LockIdentityConnection(ctx context.Context, arg LockIdentityCo
 		&i.ID,
 		&i.Name,
 		&i.Issuer,
-		&i.ClientID,
+		&i.ClientName,
 		&i.State,
 		&i.CreatedAt,
 		&i.CheckedAt,
@@ -466,11 +466,11 @@ func (q *Queries) LockIdentityConnection(ctx context.Context, arg LockIdentityCo
 }
 
 const setIdentityConnectionCredentials = `-- name: SetIdentityConnectionCredentials :execrows
-UPDATE kernel.identity_connections SET client_id = $1, client_secret_sealed = $2 WHERE org_id = $3 AND id = $4
+UPDATE kernel.identity_connections SET client_name = $1, client_secret_sealed = $2 WHERE org_id = $3 AND id = $4
 `
 
 type SetIdentityConnectionCredentialsParams struct {
-	ClientID           string
+	ClientName         string
 	ClientSecretSealed crypt.Sealed
 	OrgID              uuid.UUID
 	ID                 uuid.UUID
@@ -479,7 +479,7 @@ type SetIdentityConnectionCredentialsParams struct {
 // Replaces the client id and secret of a connection.
 func (q *Queries) SetIdentityConnectionCredentials(ctx context.Context, arg SetIdentityConnectionCredentialsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setIdentityConnectionCredentials,
-		arg.ClientID,
+		arg.ClientName,
 		arg.ClientSecretSealed,
 		arg.OrgID,
 		arg.ID,
@@ -513,7 +513,7 @@ func (q *Queries) SetIdentityConnectionState(ctx context.Context, arg SetIdentit
 }
 
 const shareIdentityConnection = `-- name: ShareIdentityConnection :one
-SELECT id, issuer, client_id, state FROM kernel.identity_connections WHERE org_id = $1 AND id = $2 FOR SHARE
+SELECT id, issuer, client_name, state FROM kernel.identity_connections WHERE org_id = $1 AND id = $2 FOR SHARE
 `
 
 type ShareIdentityConnectionParams struct {
@@ -522,10 +522,10 @@ type ShareIdentityConnectionParams struct {
 }
 
 type ShareIdentityConnectionRow struct {
-	ID       uuid.UUID
-	Issuer   string
-	ClientID string
-	State    string
+	ID         uuid.UUID
+	Issuer     string
+	ClientName string
+	State      string
 }
 
 // A connection, held against a change until the end of the transaction: a sign-in that ends beside a turning-off is either refused or
@@ -536,7 +536,7 @@ func (q *Queries) ShareIdentityConnection(ctx context.Context, arg ShareIdentity
 	err := row.Scan(
 		&i.ID,
 		&i.Issuer,
-		&i.ClientID,
+		&i.ClientName,
 		&i.State,
 	)
 	return i, err

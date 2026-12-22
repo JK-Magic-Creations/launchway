@@ -94,7 +94,7 @@ func ListIdentityConnections(ctx context.Context, tx tenancy.Tx, org uuid.UUID) 
 	}
 	out := make([]IdentityConnection, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, IdentityConnection{ID: r.ID, Name: r.Name, Issuer: r.Issuer, ClientID: r.ClientID, On: r.State == connectionOn, CreatedAt: r.CreatedAt, CheckedAt: r.CheckedAt})
+		out = append(out, IdentityConnection{ID: r.ID, Name: r.Name, Issuer: r.Issuer, ClientID: r.ClientName, On: r.State == connectionOn, CreatedAt: r.CreatedAt, CheckedAt: r.CheckedAt})
 	}
 	return out, nil
 }
@@ -151,7 +151,7 @@ func (s *Service) AddIdentityConnection(ctx context.Context, tx tenancy.Tx, scop
 		return IdentityConnection{}, err
 	}
 	out := IdentityConnection{ID: id, Name: in.Name, Issuer: in.Issuer, ClientID: in.ClientID, CreatedAt: s.clock.Now().UTC()}
-	if err = q.InsertIdentityConnection(ctx, memberdb.InsertIdentityConnectionParams{OrgID: org, ID: id, Name: in.Name, Issuer: in.Issuer, ClientID: in.ClientID, ClientSecretSealed: sealed, CreatedBy: who, CreatedAt: out.CreatedAt}); err != nil {
+	if err = q.InsertIdentityConnection(ctx, memberdb.InsertIdentityConnectionParams{OrgID: org, ID: id, Name: in.Name, Issuer: in.Issuer, ClientName: in.ClientID, ClientSecretSealed: sealed, CreatedBy: who, CreatedAt: out.CreatedAt}); err != nil {
 		return IdentityConnection{}, err
 	}
 	return out, s.rec.Record(ctx, tx, scope, connectionEntry(KindConnectionMade, id, map[string]any{"issuer": in.Issuer}))
@@ -171,7 +171,7 @@ func (s *Service) ReplaceIdentityCredentials(ctx context.Context, tx tenancy.Tx,
 	if err != nil {
 		return err
 	}
-	n, err := memberdb.New(tx).SetIdentityConnectionCredentials(ctx, memberdb.SetIdentityConnectionCredentialsParams{OrgID: scope.Organization().ID(), ID: id, ClientID: clientID, ClientSecretSealed: sealed})
+	n, err := memberdb.New(tx).SetIdentityConnectionCredentials(ctx, memberdb.SetIdentityConnectionCredentialsParams{OrgID: scope.Organization().ID(), ID: id, ClientName: clientID, ClientSecretSealed: sealed})
 	if err != nil {
 		return err
 	}
@@ -202,7 +202,7 @@ func lockConnection(ctx context.Context, tx tenancy.Tx, org, id uuid.UUID) ([]uu
 	if tenancy.IsNoRows(err) {
 		return nil, IdentityConnection{}, ErrNotFound
 	}
-	return owners, IdentityConnection{ID: row.ID, Name: row.Name, Issuer: row.Issuer, ClientID: row.ClientID, On: row.State == connectionOn, CreatedAt: row.CreatedAt, CheckedAt: row.CheckedAt}, err
+	return owners, IdentityConnection{ID: row.ID, Name: row.Name, Issuer: row.Issuer, ClientID: row.ClientName, On: row.State == connectionOn, CreatedAt: row.CreatedAt, CheckedAt: row.CheckedAt}, err
 }
 
 // TurnOnIdentityConnection asks the provider for its document and keys, in no transaction, and turns the connection on if they are as

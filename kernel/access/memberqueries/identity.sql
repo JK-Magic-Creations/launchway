@@ -1,24 +1,24 @@
 -- name: InsertIdentityConnection :exec
 -- A new connection to a provider, off.
-INSERT INTO kernel.identity_connections (org_id, id, name, issuer, client_id, client_secret_sealed, created_by, created_at)
-VALUES (@org_id, @id, @name, @issuer, @client_id, @client_secret_sealed, @created_by, @created_at);
+INSERT INTO kernel.identity_connections (org_id, id, name, issuer, client_name, client_secret_sealed, created_by, created_at)
+VALUES (@org_id, @id, @name, @issuer, @client_name, @client_secret_sealed, @created_by, @created_at);
 
 -- name: ListIdentityConnections :many
 -- The connections of the Organization, oldest first, never their secrets: at most 100.
-SELECT id, name, issuer, client_id, state, created_at, checked_at FROM kernel.identity_connections WHERE org_id = @org_id ORDER BY created_at, id LIMIT 100;
+SELECT id, name, issuer, client_name, state, created_at, checked_at FROM kernel.identity_connections WHERE org_id = @org_id ORDER BY created_at, id LIMIT 100;
 
 -- name: GetIdentityConnection :one
 -- A connection, with its sealed secret, for a trip to its provider.
-SELECT id, name, issuer, client_id, client_secret_sealed, state, created_at, checked_at FROM kernel.identity_connections WHERE org_id = @org_id AND id = @id;
+SELECT id, name, issuer, client_name, client_secret_sealed, state, created_at, checked_at FROM kernel.identity_connections WHERE org_id = @org_id AND id = @id;
 
 -- name: ShareIdentityConnection :one
 -- A connection, held against a change until the end of the transaction: a sign-in that ends beside a turning-off is either refused or
 -- its session is seen and ended.
-SELECT id, issuer, client_id, state FROM kernel.identity_connections WHERE org_id = @org_id AND id = @id FOR SHARE;
+SELECT id, issuer, client_name, state FROM kernel.identity_connections WHERE org_id = @org_id AND id = @id FOR SHARE;
 
 -- name: LockIdentityConnection :one
 -- A connection, locked for a change.
-SELECT id, name, issuer, client_id, state, created_at, checked_at FROM kernel.identity_connections WHERE org_id = @org_id AND id = @id FOR UPDATE;
+SELECT id, name, issuer, client_name, state, created_at, checked_at FROM kernel.identity_connections WHERE org_id = @org_id AND id = @id FOR UPDATE;
 
 -- name: SetIdentityConnectionState :exec
 -- Turns a connection on or off. The time of the check is kept when there is no new one.
@@ -26,7 +26,7 @@ UPDATE kernel.identity_connections SET state = @state, checked_at = coalesce(sql
 
 -- name: SetIdentityConnectionCredentials :execrows
 -- Replaces the client id and secret of a connection.
-UPDATE kernel.identity_connections SET client_id = @client_id, client_secret_sealed = @client_secret_sealed WHERE org_id = @org_id AND id = @id;
+UPDATE kernel.identity_connections SET client_name = @client_name, client_secret_sealed = @client_secret_sealed WHERE org_id = @org_id AND id = @id;
 
 -- name: DeleteIdentityConnection :execrows
 -- Removes a connection, once its links and ceremonies are gone.

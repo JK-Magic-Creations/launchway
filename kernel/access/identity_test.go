@@ -61,7 +61,7 @@ func (w *world) newConnection(name string) map[string]string {
 func (w *world) connect(s *server, owner *browser, name string) uuid.UUID {
 	w.t.Helper()
 	c := read[access.IdentityConnectionJSON](w.t, must(w.t, s.do(owner, "POST", connections, w.newConnection(name)), 201))
-	on := read[access.IdentityConnectionJSON](w.t, must(w.t, s.do(owner, "PUT", connections+"/"+c.ID.String()+"/turn-on", nil), 200))
+	on := read[access.IdentityConnectionJSON](w.t, must(w.t, s.do(owner, "PUT", connections+"/"+c.ID.String()+"/turn-on", map[string]any{}), 200))
 	if c.State != "off" || on.State != "on" || on.CheckedAt == nil {
 		w.t.Fatalf("connected %+v, turned on %+v", c, on)
 	}
@@ -333,7 +333,7 @@ func TestTurningAConnectionOffEndsItsSessionsOnEveryServer(t *testing.T) {
 	}
 	waiting := newBrowser("192.0.2.33")
 	in := w.signInTrip(s, waiting, c)
-	must(t, s.do(owner, "PUT", connections+"/"+c.String()+"/turn-off", nil), 204)
+	must(t, s.do(owner, "PUT", connections+"/"+c.String()+"/turn-off", map[string]any{}), 204)
 	w.tick(s, second)
 	w.tick(s, second)
 	for _, on := range []*server{s, second} {
@@ -352,7 +352,7 @@ func TestTurningAConnectionOffEndsItsSessionsOnEveryServer(t *testing.T) {
 	if shown := read[access.SignInProviderList](t, s.do(waiting, "GET", "/v1/access/member/sign-in/providers?organization=acme", nil)); len(shown.Providers) != 0 {
 		t.Errorf("the sign-in page shows %+v", shown)
 	}
-	must(t, s.do(owner, "PUT", connections+"/"+c.String()+"/turn-on", nil), 200)
+	must(t, s.do(owner, "PUT", connections+"/"+c.String()+"/turn-on", map[string]any{}), 200)
 	must(t, s.finish(waiting, w.signInTrip(s, waiting, c)), 200) // the link was kept
 }
 
@@ -419,7 +419,7 @@ func TestTheLastWayInIsNeverRemoved(t *testing.T) {
 	refused := func(when string) {
 		t.Helper()
 		for what, r := range map[string]reply{
-			"turn off": s.do(owner, "PUT", connections+"/"+c.String()+"/turn-off", nil),
+			"turn off": s.do(owner, "PUT", connections+"/"+c.String()+"/turn-off", map[string]any{}),
 			"remove":   s.do(owner, "DELETE", connections+"/"+c.String(), nil),
 			"unlink":   s.do(owner, "DELETE", "/v1/access/member/identities/"+link, nil),
 		} {
@@ -471,7 +471,7 @@ func TestTwoConnectionsTurnedOffAtOnceLeaveOne(t *testing.T) {
 	for i, c := range []uuid.UUID{first, second} {
 		b := newBrowser(owner.address)
 		b.cookies[access.PersonCookie] = owner.cookies[access.PersonCookie]
-		both.Go(func() { got[i] = s.do(b, "PUT", connections+"/"+c.String()+"/turn-off", nil).status })
+		both.Go(func() { got[i] = s.do(b, "PUT", connections+"/"+c.String()+"/turn-off", map[string]any{}).status })
 	}
 	both.Wait()
 	list := read[access.SignInProviderList](t, s.do(owner, "GET", "/v1/access/member/sign-in/providers?organization=acme", nil))
@@ -591,7 +591,7 @@ func TestOnlyAnOwnersSessionManagesConnections(t *testing.T) {
 	viewer.cookies[access.PersonCookie] = w.addMember(s, scope, "viewer")
 	at := connections + "/" + c.String()
 	for _, r := range []reply{
-		s.do(viewer, "GET", connections, nil), s.do(viewer, "POST", connections, w.newConnection("Mine")), s.do(viewer, "PUT", at+"/turn-off", nil),
+		s.do(viewer, "GET", connections, nil), s.do(viewer, "POST", connections, w.newConnection("Mine")), s.do(viewer, "PUT", at+"/turn-off", map[string]any{}),
 		s.do(viewer, "DELETE", at, nil), s.do(viewer, "PUT", at+"/credentials", map[string]string{"client_id": "x", "client_secret": "y"}),
 	} {
 		if r.status != 404 {
@@ -609,7 +609,7 @@ func TestOnlyAnOwnersSessionManagesConnections(t *testing.T) {
 	}
 	for _, r := range []reply{
 		s.do(program, "POST", connections, w.newConnection("Mine"), "Authorization", bearer), s.do(program, "DELETE", at, nil, "Authorization", bearer),
-		s.do(program, "PUT", at+"/turn-off", nil, "Authorization", bearer),
+		s.do(program, "PUT", at+"/turn-off", map[string]any{}, "Authorization", bearer),
 	} {
 		if r.status != 401 {
 			t.Errorf("a program: %d %s", r.status, r.body)
@@ -630,7 +630,7 @@ func TestAConnectionThatCannotWorkIsRefusedInWords(t *testing.T) {
 	must(t, s.do(owner, "POST", connections, w.newConnection("Example ID")), 409)
 	at := connections + "/" + read[access.IdentityConnectionJSON](t, must(t, s.do(owner, "POST", connections, w.newConnection("Another")), 201)).ID.String()
 	w.idp.Break(idprovidertest.OnlySharedKeys)
-	if r := s.do(owner, "PUT", at+"/turn-on", nil); r.status != 422 || !strings.Contains(string(r.body), "signing key") {
+	if r := s.do(owner, "PUT", at+"/turn-on", map[string]any{}); r.status != 422 || !strings.Contains(string(r.body), "signing key") {
 		t.Errorf("a provider that signs with the secret: %d %s", r.status, r.body)
 	}
 	w.idp.Break(idprovidertest.None)
@@ -657,7 +657,7 @@ func TestAProviderInsideTheNetworkNeedsTheOperator(t *testing.T) {
 	s := w.server()
 	_, owner, _ := s.owner("acme", webauthntest.New(origin, "launchway.test"))
 	c := read[access.IdentityConnectionJSON](t, must(t, s.do(owner, "POST", connections, w.newConnection("Inside")), 201))
-	if r := s.do(owner, "PUT", connections+"/"+c.ID.String()+"/turn-on", nil); r.status != 422 || !strings.Contains(string(r.body), "operator") {
+	if r := s.do(owner, "PUT", connections+"/"+c.ID.String()+"/turn-on", map[string]any{}); r.status != 422 || !strings.Contains(string(r.body), "operator") {
 		t.Errorf("%d %s", r.status, r.body)
 	}
 	if n := w.idp.Requests("discovery"); n != 0 {

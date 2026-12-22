@@ -1,8 +1,10 @@
 package idprovider
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -23,13 +25,16 @@ type rig struct {
 	party Party
 }
 
+// testTime is what the clock of the client and of the test provider says.
+func testTime() time.Time { return time.Date(2026, 5, 6, 7, 8, 9, 0, time.UTC) }
+
 func inside() map[string][]netip.Prefix {
 	return map[string][]netip.Prefix{"127.0.0.1": {netip.MustParsePrefix("127.0.0.1/32")}}
 }
 
 func newRig(t *testing.T, private map[string][]netip.Prefix) *rig {
 	t.Helper()
-	clk := clock.Real()
+	clk := clock.NewFake(testTime())
 	p, err := idprovidertest.New(clk.Now)
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +86,7 @@ func TestASignInProvesTheSubjectAndWhen(t *testing.T) {
 			r.p.SignWithECDSA()
 		}
 		got, err := r.signIn(ask())
-		if err != nil || got.Subject != "sub-alex" || got.At == nil || time.Since(*got.At) > time.Minute {
+		if err != nil || got.Subject != "sub-alex" || got.At == nil || !got.At.Equal(testTime()) {
 			t.Fatalf("ECDSA %v: %+v %v", useEC, got, err)
 		}
 	}
@@ -277,8 +282,10 @@ func TestNoErrorCarriesWhatTheProviderSaid(t *testing.T) {
 	wrong := r.party
 	wrong.Secret = "wrong"
 	_, err := r.c.Exchange(t.Context(), wrong, Answer{Code: back.Code, Issuer: back.Issuer, Nonce: a.Nonce, Verifier: a.Verifier})
-	if !errors.Is(err, ErrRefused) || strings.Contains(err.Error(), back.Code) || strings.Contains(err.Error(), idprovidertest.ClientSecret) {
-		t.Errorf("%v", err)
+	var log bytes.Buffer
+	slog.New(slog.NewTextHandler(&log, nil)).Error("refused", "error", err)
+	if !errors.Is(err, ErrRefused) || strings.Contains(log.String(), back.Code) || strings.Contains(log.String(), idprovidertest.ClientSecret) {
+		t.Errorf("%s", log.String())
 	}
 	if u, perr := url.Parse(r.party.Issuer); perr != nil || u.Scheme != "https" {
 		t.Error("the test provider is not on https")

@@ -1221,8 +1221,8 @@ type KernelIdentityConnection struct {
 	Name string
 	// class=operational; note=the address that names the provider, which never changes: another issuer is another connection
 	Issuer string
-	// class=operational; note=the public name the provider gave this installation
-	ClientID string
+	// class=operational; note=the client id the provider gave this installation, which is public
+	ClientName string
 	// class=secret; enc=sealed; purpose=proving to the provider that a code is traded by this installation; retention=row-lifetime; note=never shown again once it is given
 	ClientSecretSealed crypt.Sealed
 	// class=operational

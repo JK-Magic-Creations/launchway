@@ -198,7 +198,7 @@ func (s *Service) replaceIdentityConnectionCredentials(ctx context.Context, call
 	})
 }
 
-func (s *Service) turnOffIdentityConnection(ctx context.Context, call *api.PartCall, _ api.None) (api.None, error) {
+func (s *Service) turnOffIdentityConnection(ctx context.Context, call *api.PartCall, _ Empty) (api.None, error) {
 	return onConnection(call, func(id uuid.UUID) error { return s.TurnOffIdentityConnection(ctx, call.Tx, call.Scope, id) })
 }
 
@@ -208,7 +208,7 @@ func (s *Service) removeIdentityConnection(ctx context.Context, call *api.PartCa
 
 // turnOnIdentityConnection finds the connection in the call's transaction and asks the provider after it has ended: no transaction waits
 // for an address someone typed.
-func (s *Service) turnOnIdentityConnection(ctx context.Context, call *api.PartCall, _ api.None) (IdentityConnectionJSON, error) {
+func (s *Service) turnOnIdentityConnection(ctx context.Context, call *api.PartCall, _ Empty) (IdentityConnectionJSON, error) {
 	if err := onlyBySession(call.Principal); err != nil {
 		return IdentityConnectionJSON{}, err
 	}
