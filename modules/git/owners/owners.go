@@ -7,6 +7,7 @@
 package owners
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"slices"
@@ -29,6 +30,15 @@ const (
 	maxPattern = 300
 	maxName    = 100
 )
+
+// workBudget bounds the matching of one answer: the bytes of every pattern times the bytes of every path, which is what matching costs at
+// worst (a pattern is tried against each path, and each byte of the path may meet every part of the pattern). A file of patterns made to be
+// slow is so refused by what it asks for, before any of it is done, and never by a clock. A file of a hundred ordinary lines is far below
+// it for the most files a comparison lists.
+const workBudget = 256 * 1024 * 1024
+
+// anyFolders is the pattern of any number of folders, none included.
+const anyFolders = "**/"
 
 // Rule is one line of the owners file: a path pattern and who owns what it matches. A pattern with no owners makes what it
 // matches unowned again.
@@ -76,8 +86,12 @@ func validPattern(p string) string {
 }
 
 // compile turns a path pattern into a matcher: a pattern with no / in it (but a trailing one) matches at any depth; one with
-// a / is anchored at the root of the repository; a trailing / means a folder and all below it.
+// a / is anchored at the root of the repository; a trailing / means a folder and all below it. Any folders of any folders are any folders:
+// a repeated **/ is one, so repeating it costs nothing.
 func compile(p string) (*regexp.Regexp, error) {
+	for strings.Contains(p, anyFolders+anyFolders) {
+		p = strings.ReplaceAll(p, anyFolders+anyFolders, anyFolders)
+	}
 	dir := strings.HasSuffix(p, "/")
 	p = strings.TrimSuffix(p, "/")
 	anchored := strings.HasPrefix(p, "/") || strings.Contains(p, "/")
@@ -204,21 +218,38 @@ type View struct {
 	Problems []Problem
 	// All are the distinct owners of the changed files, sorted.
 	All []string
+	// OfPath are the owners of each of the changed files, by its path.
+	OfPath map[string][]string
+	// TooMuchWork says the patterns and the files are more than the work budget, so no file was matched: OfPath and All are empty, which
+	// says nothing of who owns the files.
+	TooMuchWork bool
 }
 
-// Resolve says who owns each of the changed files. A file with problems is reported and owns nothing for the rules that
-// parsed; the owner-approval rule refuses to pass while the file is broken. A change of any number of files is resolved for
-// every one of them: the size of a change never skips an owner (GIT-23).
-func Resolve(text string, found bool, files []string) (View, Doc) {
-	v := View{Problems: []Problem{}, All: []string{}}
+// Resolve says who owns each of the changed files, each path matched once. A file with problems is reported and owns nothing for the rules
+// that parsed; the owner-approval rule refuses to pass while the file is broken. A change of any number of files is resolved for every one of
+// them or for none: when the matching would be more than the work budget no file is matched and the view says so (TooMuchWork), so the size
+// of a change never skips an owner (GIT-23). It ends with the context's error when the context ends between two files.
+func Resolve(ctx context.Context, text string, found bool, files []string) (View, error) {
+	v := View{Problems: []Problem{}, All: []string{}, OfPath: map[string][]string{}}
 	if !found {
-		return v, Doc{}
+		return v, nil
 	}
 	doc := Parse(text)
 	v.Present, v.Problems = true, doc.Problems
+	if doc.work(files) > workBudget {
+		v.TooMuchWork = true
+		return v, nil
+	}
 	all := map[string]bool{}
 	for _, f := range files {
-		for _, w := range doc.Of(f) {
+		if err := ctx.Err(); err != nil {
+			return View{}, err
+		}
+		if _, done := v.OfPath[f]; done {
+			continue
+		}
+		v.OfPath[f] = doc.Of(f)
+		for _, w := range v.OfPath[f] {
 			all[w] = true
 		}
 	}
@@ -226,7 +257,19 @@ func Resolve(text string, found bool, files []string) (View, Doc) {
 		v.All = append(v.All, w)
 	}
 	sort.Strings(v.All)
-	return v, doc
+	return v, nil
+}
+
+// work is what matching the files against every rule costs at worst, in the measure of workBudget.
+func (d Doc) work(files []string) int64 {
+	var patterns, paths int64
+	for _, r := range d.Rules {
+		patterns += int64(len(r.Pattern))
+	}
+	for _, f := range files {
+		paths += int64(len(f))
+	}
+	return patterns * paths
 }
 
 // ChangedPaths lists the paths a change touches, sorted and without repeats: the new path of a rename and the old one, since

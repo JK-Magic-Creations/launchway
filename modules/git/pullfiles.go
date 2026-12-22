@@ -32,7 +32,8 @@ type OwnersProblemBody struct {
 }
 
 // PullOwnersBody says who owns what a pull request changed, and whether that can be trusted: Complete is false when the list of files
-// was cut at its bound or the owners file could not be read, and an owner's approval is then never judged met (GIT-23, GIT-25).
+// was cut at its bound, the owners file could not be read or matching it would be too much work, and an owner's approval is then never judged
+// met (GIT-23, GIT-25).
 type PullOwnersBody struct {
 	File     string              `json:"file"`
 	Present  bool                `json:"present"`
@@ -62,18 +63,18 @@ type PullChangesBody struct {
 
 // pullOwners is who owns the files a pull request changed, read from the owners file at the pull request's base commit, never at its
 // own branch. Complete is false when the answer cannot be relied on: the list of files was cut at its bound (a file past it has an owner
-// nobody looked for) or the owners file could not be read. Whatever decides on owner approval refuses to pass an incomplete answer.
+// nobody looked for), the owners file could not be read, or its patterns were too much work to match. Whatever decides on owner approval refuses to pass an incomplete answer.
 type pullOwners struct {
 	View     owners.View
-	Doc      owners.Doc
 	Complete bool
 	Reason   string
 }
 
 // ownersOf reads the owners file at the base commit and resolves the changed files against it. A file that is not there is a repository
 // with no owners; a file that cannot be read (the storage is busy, or the file is too large, not text or not a plain file) is an
-// answer that is not complete, and so is a list of files that was cut.
-func ownersOf(ctx context.Context, b Browser, c gitview.Caller, base string, files []gitview.FileChange, cut bool) pullOwners {
+// answer that is not complete, and so are a list of files that was cut and a file whose patterns are too much work for the files changed. The
+// only error is the end of the context.
+func ownersOf(ctx context.Context, b Browser, c gitview.Caller, base string, files []gitview.FileChange, cut bool) (pullOwners, error) {
 	paths := make([][2]string, 0, len(files))
 	for _, f := range files {
 		paths = append(paths, [2]string{f.Path, f.OldPath})
@@ -81,7 +82,14 @@ func ownersOf(ctx context.Context, b Browser, c gitview.Caller, base string, fil
 	changed := owners.ChangedPaths(paths)
 	text, found, reason := readOwnersFile(ctx, b, c, base)
 	out := pullOwners{Complete: reason == "", Reason: reason}
-	out.View, out.Doc = owners.Resolve(text, found, changed)
+	view, err := owners.Resolve(ctx, text, found, changed)
+	if err != nil {
+		return pullOwners{}, err
+	}
+	out.View = view
+	if view.TooMuchWork {
+		out.Complete, out.Reason = false, "the owners file has too many patterns to match against this many changed files, so who owns them is not known"
+	}
 	if len(out.View.Problems) > 0 && out.Complete {
 		// A line that is not valid owns nothing, which would read as "no owner is needed": whoever decides must not take it as that.
 		out.Complete, out.Reason = false, "the owners file has lines that are not valid, so who owns what is not known"
@@ -89,7 +97,7 @@ func ownersOf(ctx context.Context, b Browser, c gitview.Caller, base string, fil
 	if cut {
 		out.Complete, out.Reason = false, "the pull request changes more files than can be listed, so who owns them all is not known"
 	}
-	return out
+	return out, nil
 }
 
 // readOwnersFile is the text of the owners file at a commit, whether it was there, and, when it could not be read, why.
@@ -117,9 +125,9 @@ func (o pullOwners) body() PullOwnersBody {
 	return out
 }
 
-// ofPath says who owns one path, for a view that was resolved over the paths it was given.
+// ofPath says who owns one path of the change, as it was resolved.
 func (o pullOwners) ofPath(path string) []string {
-	if got := o.Doc.Of(path); got != nil {
+	if got := o.View.OfPath[path]; got != nil {
 		return got
 	}
 	return []string{}
@@ -169,7 +177,10 @@ func (h *Hosting) pullFiles(ctx context.Context, call *api.OrgCall, _ api.None) 
 	if err != nil {
 		return PullChangesBody{}, pullReadProblem(err, row)
 	}
-	o := ownersOf(ctx, b, c, row.Base, cmp.Files, cmp.FilesCut)
+	o, err := ownersOf(ctx, b, c, row.Base, cmp.Files, cmp.FilesCut)
+	if err != nil {
+		return PullChangesBody{}, err
+	}
 	return PullChangesBody{
 		Base: cmp.Base, Head: cmp.Head, MergeBase: cmp.MergeBase, Ahead: cmp.Ahead, Behind: cmp.Behind, CountsBounded: cmp.CountsBounded,
 		Commits: entriesOf(cmp.Commits), CommitsCut: cmp.CommitsCut, Files: pullFilesOf(cmp.Files, o), FilesCut: cmp.FilesCut,

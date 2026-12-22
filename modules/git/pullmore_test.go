@@ -208,6 +208,16 @@ func TestTheOwnersAnswerSaysWhenTheOwnersFileCannotBeRelied(t *testing.T) {
 	if o := owners(); flag(o["complete"]) || !strings.Contains(fmt.Sprint(o["reason"]), "more files") {
 		t.Errorf("a list of files that was cut: %v", o)
 	}
+	// A valid file of patterns made to be slow, against many deep paths: the budget answers, before anything is matched.
+	p.fb.compare.FilesCut = false
+	p.fb.compare.Files = nil
+	for i := range 300 {
+		p.fb.compare.Files = append(p.fb.compare.Files, gitview.FileChange{Path: strings.Repeat("a/", 1000) + fmt.Sprint(i), Status: "M"})
+	}
+	p.fb.blob.Content = strings.Repeat(strings.Repeat("**/a/", 59)+"z @ann\n", 200)
+	if o := owners(); flag(o["complete"]) || !flag(o["present"]) || !strings.Contains(fmt.Sprint(o["reason"]), "too many patterns") {
+		t.Errorf("an owners file that is too much work: %v", o)
+	}
 }
 
 // A pull request is not opened, edited or reopened in an archived repository, as no other change to one is made there, while it can still

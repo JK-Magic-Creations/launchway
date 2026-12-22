@@ -1,6 +1,8 @@
 package owners
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -113,8 +115,8 @@ func TestPatternsMatchTheFilesTheyCover(t *testing.T) {
 }
 
 func TestResolveNeverSkipsAFileWhateverTheSizeOfTheChange(t *testing.T) {
-	v, doc := Resolve("", false, []string{"a"})
-	if v.Present || len(doc.Rules) != 0 || len(v.All) != 0 {
+	v := resolve(t, "", false, []string{"a"})
+	if v.Present || len(v.OfPath) != 0 || len(v.All) != 0 {
 		t.Fatalf("no file: %+v", v)
 	}
 	files := make([]string, 0, 5000)
@@ -122,17 +124,17 @@ func TestResolveNeverSkipsAFileWhateverTheSizeOfTheChange(t *testing.T) {
 		files = append(files, "pkg/f"+strings.Repeat("x", i%7)+".go")
 	}
 	files = append(files, "secret/key.pem")
-	v, doc = Resolve("* @ada\nsecret/ @bob @group:sec\n", true, files)
+	v = resolve(t, "* @ada\nsecret/ @bob @group:sec\n", true, files)
 	if !v.Present {
 		t.Fatalf("the file is present: %+v", v)
 	}
-	if got := doc.Of(files[len(files)-1]); !slices.Equal(got, []string{"bob", "group:sec"}) {
+	if got := v.OfPath[files[len(files)-1]]; !slices.Equal(got, []string{"bob", "group:sec"}) {
 		t.Errorf("the last file of a large change: %v", got)
 	}
 	if !slices.Equal(v.All, []string{"ada", "bob", "group:sec"}) {
 		t.Errorf("All: %v", v.All)
 	}
-	v, _ = Resolve("a @ada\nbad line\n", true, []string{"z"})
+	v = resolve(t, "a @ada\nbad line\n", true, []string{"z"})
 	if len(v.Problems) == 0 || len(v.All) != 0 {
 		t.Errorf("a broken file is reported and an unowned file has no owner: %+v", v)
 	}
@@ -145,5 +147,99 @@ func TestChangedPathsHoldBothSidesOfARenameOnce(t *testing.T) {
 	}
 	if got := ChangedPaths(nil); got == nil || len(got) != 0 {
 		t.Errorf("empty is an empty list: %v", got)
+	}
+}
+
+func resolve(t *testing.T, text string, found bool, files []string) View {
+	t.Helper()
+	v, err := Resolve(t.Context(), text, found, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// hostile is a valid owners file as large as one may be, of the patterns that cost the most to match, and as many deep paths as a comparison
+// lists, none of which any pattern matches: every pattern is tried in full against every path.
+func hostile() (text string, files []string) {
+	line := strings.Repeat("**/a/", (maxPattern-1)/5) + "z @ada\n"
+	for i := range 300 {
+		files = append(files, strings.Repeat("a/", 1000)+strings.Repeat("b", i+1))
+	}
+	return strings.Repeat(line, maxBytes/len(line)), files
+}
+
+// A file whose patterns are too much work for the files changed is not matched at all, and the view says so: the budget is counted before any
+// file is matched, so a context that has already ended is never asked.
+func TestAFileOfPatternsThatAreTooMuchWorkIsNotMatchedAndTheViewSaysSo(t *testing.T) {
+	text, files := hostile()
+	if doc := Parse(text); len(doc.Problems) != 0 || len(doc.Rules) < 200 {
+		t.Fatalf("the file is to be valid: %d rules, problems %+v", len(doc.Rules), doc.Problems)
+	}
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	v, err := Resolve(ended, text, true, files)
+	if err != nil {
+		t.Fatalf("a file was matched before the budget was counted: %v", err)
+	}
+	if !v.TooMuchWork || !v.Present || len(v.OfPath) != 0 || len(v.All) != 0 {
+		t.Errorf("the view of a file that is too much work: present %v, too much %v, %d paths, owners %v", v.Present, v.TooMuchWork, len(v.OfPath), v.All)
+	}
+}
+
+// An ordinary file is far below the budget for the most files a comparison lists.
+func TestAnOrdinaryFileIsWithinTheBudgetForTheMostFilesListed(t *testing.T) {
+	files := make([]string, 0, 300)
+	for i := range 300 {
+		files = append(files, "services/payments/internal/handlers/retry_budget_"+strings.Repeat("x", i%10)+string(rune('a'+i%26))+".go")
+	}
+	if v := resolve(t, strings.Repeat("/services/payments/internal/ @group:payments\n", 200), true, files); v.TooMuchWork || !slices.Equal(v.All, []string{"group:payments"}) {
+		t.Errorf("an ordinary file: too much %v, owners %v", v.TooMuchWork, v.All)
+	}
+}
+
+// endingContext ends after it was asked a number of times whether it has.
+type endingContext struct {
+	context.Context
+	left  int
+	asked int
+}
+
+func (c *endingContext) Err() error {
+	c.asked++
+	if c.asked > c.left {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+func TestResolvingStopsAtTheFileTheContextEndsAt(t *testing.T) {
+	ctx := &endingContext{Context: t.Context(), left: 2}
+	if _, err := Resolve(ctx, "* @ada\n", true, []string{"a", "b", "c", "d", "e"}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a context that ended while the files were matched: %v", err)
+	}
+	if ctx.asked != 3 {
+		t.Errorf("the context was asked %d times, want once for each of the two files matched and once at the file it ended at", ctx.asked)
+	}
+}
+
+func TestARepeatedPatternOfAnyFoldersIsOne(t *testing.T) {
+	for _, c := range []struct{ pat, want string }{
+		{strings.Repeat("**/", 90) + "gen.go", "**/gen.go"}, {"/a/**/**/**/b", "/a/**/b"},
+	} {
+		got, err := compile(c.pat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := compile(c.want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.String() != want.String() {
+			t.Errorf("%s is matched as %s, want as %s", c.pat, got, want)
+		}
+	}
+	if got := Parse("/a/**/**/b @x\n").Of("a/b"); !slices.Equal(got, []string{"x"}) {
+		t.Errorf("no folder is any folders: %v", got)
 	}
 }
