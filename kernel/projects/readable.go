@@ -25,19 +25,18 @@ func (s *Service) readable(call *api.PartCall, kind string) bool {
 	return p == "" || api.Holds(call.Call, p)
 }
 
-// heldFor is Held of the kinds the caller may read: the others are left out before the page is taken, as if the Project held none.
-func (s *Service) heldFor(ctx context.Context, call *api.PartCall, project uuid.UUID, kind, afterKind string, after uuid.UUID, limit int, withPrivate bool) ([]Resource, error) {
-	hidden := false
-	for k := range s.reads {
-		hidden = hidden || !s.readable(call, k)
+// heldFor is Held of what the caller may read. The kind's own read permission is enough for its resources, private ones too, as in
+// the kind's own list; a kind that declares none keeps its private ones for those who manage Projects. A kind the caller may not
+// read is left out before the page is taken, as if the Project held none.
+func (s *Service) heldFor(ctx context.Context, call *api.PartCall, project uuid.UUID, kind, afterKind string, after uuid.UUID, limit int, manage bool) ([]Resource, error) {
+	private := func(k string) bool { return manage || s.reads[k] != "" }
+	if kind != "" {
+		if !s.readable(call, kind) {
+			return nil, nil
+		}
+		return s.Held(ctx, call.Tx, call.Scope, project, kind, "", after, limit, private(kind))
 	}
-	switch {
-	case kind != "" && !s.readable(call, kind):
-		return nil, nil
-	case kind != "" || !hidden:
-		return s.Held(ctx, call.Tx, call.Scope, project, kind, afterKind, after, limit, withPrivate)
-	}
-	// One walk for each kind that may be read, so that the resources of the others are never read, however many they are.
+	// One walk for each kind, so that the resources of the others are never read, however many they are.
 	var out []Resource
 	for _, k := range s.Kinds() {
 		if len(out) >= limit || k < afterKind || !s.readable(call, k) {
@@ -47,7 +46,7 @@ func (s *Service) heldFor(ctx context.Context, call *api.PartCall, project uuid.
 		if k == afterKind {
 			from = after
 		}
-		rows, err := s.Held(ctx, call.Tx, call.Scope, project, k, "", from, limit-len(out), withPrivate)
+		rows, err := s.Held(ctx, call.Tx, call.Scope, project, k, "", from, limit-len(out), private(k))
 		if err != nil {
 			return nil, err
 		}

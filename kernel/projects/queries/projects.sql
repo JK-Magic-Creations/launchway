@@ -191,7 +191,7 @@ DELETE FROM kernel.resources WHERE org_id = @org_id AND id = @id AND kind_name =
 -- name: ListResources :many
 -- The resources of a kind in a Project after an id, in the order of their ids: at most row_limit.
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
-WHERE org_id = @org_id AND project_id = @project_id AND kind_name = @kind_name AND id > @after AND (@with_private::bool OR visibility <> 'private') ORDER BY id LIMIT @row_limit;
+WHERE org_id = @org_id AND project_id = @project_id AND kind_name = @kind_name AND id > @after AND NOT is_hidden AND (@with_private::bool OR visibility <> 'private') ORDER BY id LIMIT @row_limit;
 
 -- name: GetFollows :one
 -- What a resource follows, and whether it goes where that one is moved.
@@ -214,17 +214,21 @@ WHERE org_id = @org_id AND follows_id = @follows_id AND is_following ORDER BY id
 -- Lets go of every resource that followed one that is removed: each stays where it is.
 UPDATE kernel.resources SET follows_id = NULL, is_following = true WHERE org_id = @org_id AND follows_id = @follows_id;
 
--- name: UnplacedResources :many
--- Which of the ids named have no place in the register.
-SELECT w.id::uuid AS id FROM unnest(@ids::uuid[]) AS w (id)
-WHERE NOT EXISTS (SELECT 1 FROM kernel.resources r WHERE r.org_id = @org_id AND r.id = w.id);
+-- name: PlacedResources :many
+-- What the register holds of the ids named: who may read each, and whether it is left out of lists. An id with no place has no row.
+SELECT id, visibility, is_hidden FROM kernel.resources WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: CarryResource :exec
+-- Who may read a resource and whether it is left out of lists, as its module holds them.
+UPDATE kernel.resources SET visibility = @visibility, is_hidden = @is_hidden, updated_at = @now::timestamptz
+WHERE org_id = @org_id AND id = @id AND kind_name = @kind_name;
 
 -- name: ListProjectResources :many
 -- The resources of every kind in a Project after a kind and an id, in the order of kind and id: at most row_limit. The index leads with
 -- the Organization, the Project, the kind and the id, so the walk is one range of it. A private resource is left out before the
 -- page is taken unless with_private says the caller may see them, so the size of a page says nothing of the ones left out.
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
-WHERE org_id = @org_id AND project_id = @project_id AND (kind_name, id) > (@after_kind::text, @after_id::uuid) AND (@with_private::bool OR visibility <> 'private') ORDER BY kind_name, id LIMIT @row_limit;
+WHERE org_id = @org_id AND project_id = @project_id AND (kind_name, id) > (@after_kind::text, @after_id::uuid) AND NOT is_hidden AND (@with_private::bool OR visibility <> 'private') ORDER BY kind_name, id LIMIT @row_limit;
 
 -- name: LockAncestors :many
 -- The Projects named (a Project and those above it), each locked against a change for the rest of the transaction, with their

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"testing"
@@ -196,6 +197,34 @@ func (w *placingWorld) expectHeld(project uuid.UUID, repositories, pipelinesHeld
 	}
 }
 
+// expectVisibility holds the Organization's say over public resources and what the register holds of the repositories named by
+// their number in the seed.
+func (w *placingWorld) expectVisibility(allowed bool, repositories map[int]projects.Listing) {
+	w.t.Helper()
+	if err := wall.InOrg(w.t.Context(), w.scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+		got, err := w.places.AllowsPublic(ctx, tx, w.scope)
+		if err != nil {
+			return err
+		}
+		if got != allowed {
+			w.t.Errorf("public resources allowed: %v, want %v", got, allowed)
+		}
+		for number, want := range repositories {
+			id := uuid.MustParse(fmt.Sprintf("0192a3b4-0001-7000-8000-%012d", number))
+			listed, err := w.places.Listings(ctx, tx, w.scope, []uuid.UUID{id})
+			if err != nil {
+				return err
+			}
+			if listed[id] != want {
+				w.t.Errorf("repository %d is held as %+v, want %+v", number, listed[id], want)
+			}
+		}
+		return nil
+	}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
 func TestWhatAnEarlierBuildMadeIsGivenAPlaceOnceEvenAfterAStop(t *testing.T) {
 	w := newPlacingWorld(t)
 	home := projects.DefaultID(w.scope.Organization().ID())
@@ -216,12 +245,32 @@ func TestWhatAnEarlierBuildMadeIsGivenAPlaceOnceEvenAfterAStop(t *testing.T) {
 	w.start()
 	defer w.stop()
 	w.idle()
-	w.expectHeld(home, 160, 59)
+	w.expectHeld(home, 159, 59) // the one in the trash is listed by no list
 
 	// The pass runs again at the next change of build and changes nothing.
 	w.queueThePass()
 	w.idle()
-	w.expectHeld(home, 160, 59)
+	w.expectHeld(home, 159, 59) // the one in the trash is listed by no list
+
+	// The Organization had public repositories, so it goes on allowing them; each is held with who may read it.
+	w.expectVisibility(true, map[int]projects.Listing{1: {Visibility: projects.VisibilityPrivate}, 2: {Visibility: projects.VisibilityPublic},
+		4: {Visibility: projects.VisibilityOrganization}, 160: {Visibility: projects.VisibilityPrivate, Hidden: true}})
+
+	// A person who turns it off is not undone by the next pass.
+	if err := admin.Operate(actortest.User(t.Context(), uuid.New(), uuid.New()), w.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		cur, err := w.places.Settings(ctx, tx, w.scope)
+		if err != nil {
+			return err
+		}
+		cur.AllowPublic = false
+		_, err = w.places.SetSettings(ctx, tx, w.scope, cur, nil)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.queueThePass()
+	w.idle()
+	w.expectVisibility(false, map[int]projects.Listing{2: {Visibility: projects.VisibilityPublic}})
 
 	// Each has its node of the software graph, and a pipeline follows its repository.
 	var other projects.Project

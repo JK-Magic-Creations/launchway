@@ -79,6 +79,14 @@ func (r *Records) place(ctx context.Context, u *work.Unit, id uuid.UUID, name st
 	return err
 }
 
+// keep writes to the register whether the pipeline is in the trash, which its lists leave out.
+func (r *Records) keep(ctx context.Context, u *work.Unit, id uuid.UUID, trashed bool) error {
+	if r.register.places == nil {
+		return nil
+	}
+	return r.register.places.CarryIn(ctx, u, resourcePipeline, id, projects.Listing{Visibility: projects.VisibilityOrganization, Hidden: trashed})
+}
+
 // follow has a pipeline follow the repository it is linked to now, none included.
 func (r *Records) follow(ctx context.Context, u *work.Unit, id, repository uuid.UUID) error {
 	if r.register.places == nil {
@@ -127,16 +135,21 @@ func (r *Records) PlaceJob(ctx context.Context, u *work.Unit, raw []byte) error 
 	if err != nil || len(rows) == 0 {
 		return err
 	}
-	found, ids := map[uuid.UUID]pipelinesdb.PipelinesToPlaceRow{}, make([]uuid.UUID, 0, len(rows))
+	ids := make([]uuid.UUID, 0, len(rows))
 	for _, row := range rows {
-		found[row.ID], ids = row, append(ids, row.ID)
+		ids = append(ids, row.ID)
 	}
-	unplaced, err := r.register.places.UnplacedIn(ctx, u, ids)
+	placed, err := r.register.places.ListingsIn(ctx, u, ids)
 	if err != nil {
 		return err
 	}
-	for _, id := range unplaced {
-		if err = r.place(ctx, u, id, found[id].Name, uuid.Nil, poolOf(found[id].RepositoryID)); err != nil {
+	for _, row := range rows {
+		if _, ok := placed[row.ID]; !ok {
+			if err = r.place(ctx, u, row.ID, row.Name, uuid.Nil, poolOf(row.RepositoryID)); err != nil {
+				return err
+			}
+		}
+		if err = r.keep(ctx, u, row.ID, row.IsTrashed); err != nil {
 			return err
 		}
 	}

@@ -5,7 +5,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/projects/internal/projectsdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -62,14 +61,46 @@ func (p *Units) FollowIn(ctx context.Context, u *work.Unit, kind string, id, lea
 	return p.s.Follow(ctx, k.Tx, k.Scope, u.Module(), kind, id, leader)
 }
 
-// UnplacedIn says which of the ids have no place in the register, for a module's job that places what was made without one
-// (module.Manifest.PlaceJob).
-func (*Units) UnplacedIn(ctx context.Context, u *work.Unit, ids []uuid.UUID) ([]uuid.UUID, error) {
+// ListingsIn is what the register holds of each of the ids that is placed (see Service.Listings).
+func (p *Units) ListingsIn(ctx context.Context, u *work.Unit, ids []uuid.UUID) (map[uuid.UUID]Listing, error) {
 	ctx, k, err := work.KernelOf(ctx, u)
 	if err != nil {
 		return nil, err
 	}
-	return projectsdb.New(k.Tx).UnplacedResources(ctx, projectsdb.UnplacedResourcesParams{Ids: ids, OrgID: u.Organization()})
+	return p.s.Listings(ctx, k.Tx, k.Scope, ids)
+}
+
+// AllowsPublicIn says whether the unit's Organization lets its resources be read by anyone.
+func (p *Units) AllowsPublicIn(ctx context.Context, u *work.Unit) (bool, error) {
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return false, err
+	}
+	return p.s.AllowsPublic(ctx, k.Tx, k.Scope)
+}
+
+// CarryIn sets what the module holds of a resource of its own in the register (see Service.Carry).
+func (p *Units) CarryIn(ctx context.Context, u *work.Unit, kind string, id uuid.UUID, is Listing) error {
+	if err := writable(u); err != nil {
+		return err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return err
+	}
+	return p.s.Carry(ctx, k.Tx, k.Scope, u.Module(), kind, id, is)
+}
+
+// CarryPublicIn is the upgrade's decision whether the Organization allows public resources (see Service.CarryPublic).
+func (p *Units) CarryPublicIn(ctx context.Context, u *work.Unit, public int64) error {
+	if err := writable(u); err != nil {
+		return err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return err
+	}
+	return p.s.CarryPublic(ctx, k.Tx, k.Scope, public)
 }
 
 // MoveIn moves a resource of the module to another Project, in the unit's transaction (see Service.MoveResource).

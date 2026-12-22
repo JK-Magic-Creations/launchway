@@ -677,7 +677,7 @@ func canonicalJSON(raw json.RawMessage) ([]byte, error) {
 
 // Trash moves a live pipeline of the unit's Organization to the trash, made against version, and records it. Its name is free from
 // then on.
-func (*Records) Trash(ctx context.Context, u *work.Unit, id uuid.UUID, version int64) (Pipeline, error) {
+func (r *Records) Trash(ctx context.Context, u *work.Unit, id uuid.UUID, version int64) (Pipeline, error) {
 	q, org := pipelinesdb.New(u.Tx()), u.Organization()
 	row, err := lockLive(ctx, q, org, id, version)
 	if err != nil {
@@ -685,6 +685,9 @@ func (*Records) Trash(ctx context.Context, u *work.Unit, id uuid.UUID, version i
 	}
 	trashed, err := q.TrashPipeline(ctx, pipelinesdb.TrashPipelineParams{OrgID: org, ID: id, Version: version})
 	if err != nil {
+		return Pipeline{}, err
+	}
+	if err = r.keep(ctx, u, id, true); err != nil {
 		return Pipeline{}, err
 	}
 	return fromRow(trashed), u.Record(ctx, entry.Entry{Kind: KindTrashed, Target: target(id), Facts: map[string]any{"name": row.Name}})
@@ -706,7 +709,7 @@ func lockTrashed(ctx context.Context, q *pipelinesdb.Queries, org, id uuid.UUID,
 
 // Restore makes a pipeline of the trash live again under the name it had, and records it. A name another live pipeline holds is
 // refused.
-func (*Records) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, version int64) (Pipeline, error) {
+func (r *Records) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, version int64) (Pipeline, error) {
 	q, org := pipelinesdb.New(u.Tx()), u.Organization()
 	row, err := lockTrashed(ctx, q, org, id, version)
 	if err != nil {
@@ -722,6 +725,9 @@ func (*Records) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, version
 	}
 	restored, err := q.RestorePipeline(ctx, pipelinesdb.RestorePipelineParams{OrgID: org, ID: id})
 	if err != nil {
+		return Pipeline{}, err
+	}
+	if err = r.keep(ctx, u, id, false); err != nil {
 		return Pipeline{}, err
 	}
 	return fromRow(restored), u.Record(ctx, entry.Entry{Kind: KindRestored, Target: target(id), Facts: map[string]any{"name": row.Name}})

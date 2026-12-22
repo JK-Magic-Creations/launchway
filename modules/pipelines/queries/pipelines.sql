@@ -148,4 +148,4 @@ SELECT definition_path FROM pipelines.pipelines WHERE org_id = @org_id AND repos
 -- name: PipelinesToPlace :many
 -- The pipelines after an id, those in the trash included, locked so that none is removed while it is given a place, at most
 -- row_limit.
-SELECT id, name, repository_id FROM pipelines.pipelines WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit FOR UPDATE;
+SELECT id, name, repository_id, (trashed_at IS NOT NULL)::bool AS is_trashed FROM pipelines.pipelines WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit FOR UPDATE;

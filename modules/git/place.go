@@ -57,6 +57,53 @@ func (h *Hosting) describe(ctx context.Context, u *work.Unit, id uuid.UUID, name
 	return err
 }
 
+// registered is who the register says may read a repository of each visibility. What is missing or not known is private.
+func registered(v Visibility) string {
+	switch v {
+	case Public:
+		return projects.VisibilityPublic
+	case Internal:
+		return projects.VisibilityOrganization
+	}
+	return projects.VisibilityPrivate
+}
+
+// publicAllowed refuses to make a repository anyone may read where the Organization does not allow one.
+func (h *Hosting) publicAllowed(ctx context.Context, u *work.Unit, v Visibility) error {
+	if h.register.places == nil || v != Public {
+		return nil
+	}
+	allowed, err := h.register.places.AllowsPublicIn(ctx, u)
+	if err == nil && !allowed {
+		return refuse(ErrInvalid, "the Organization does not allow public repositories: allow public resources in the Project settings first")
+	}
+	return err
+}
+
+// readableByAnyone says whether a repository may be read with no sign-in: it is public and the Organization allows that. One that
+// has no place yet, made by an earlier build and not reached by the pass, is what its own row says.
+func (h *Hosting) readableByAnyone(ctx context.Context, u *work.Unit, r Repository) (bool, error) {
+	if r.Visibility != Public || h.register.places == nil {
+		return r.Visibility == Public, nil
+	}
+	placed, err := h.register.places.ListingsIn(ctx, u, []uuid.UUID{r.ID})
+	if err != nil {
+		return false, err
+	}
+	if _, ok := placed[r.ID]; !ok {
+		return true, nil
+	}
+	return h.register.places.AllowsPublicIn(ctx, u)
+}
+
+// keep writes to the register what the repository's row now holds.
+func (h *Hosting) keep(ctx context.Context, u *work.Unit, id uuid.UUID, v Visibility, trashed bool) error {
+	if h.register.places == nil {
+		return nil
+	}
+	return h.register.places.CarryIn(ctx, u, resourceRepository, id, projects.Listing{Visibility: registered(v), Hidden: trashed})
+}
+
 // place gives a repository its place: in the Project named, or in the default Project when none is.
 func (h *Hosting) place(ctx context.Context, u *work.Unit, id uuid.UUID, name string, project uuid.UUID) error {
 	if h.register.places == nil {
@@ -79,7 +126,9 @@ func (h *Hosting) place(ctx context.Context, u *work.Unit, id uuid.UUID, name st
 	if err := h.describe(ctx, u, id, name); err != nil {
 		return err
 	}
-	_, err := h.register.places.PlaceIn(ctx, u, resourceRepository, id, home, projects.VisibilityOrganization)
+	// Placed as private, the least anyone is shown, and then told what it is (keep): the register takes a public one only from a
+	// repository that already is.
+	_, err := h.register.places.PlaceIn(ctx, u, resourceRepository, id, home, projects.VisibilityPrivate)
 	if errors.Is(err, projects.ErrNotFound) {
 		return refuse(ErrInvalid, "there is no such Project")
 	}
@@ -105,8 +154,9 @@ type placeTask struct {
 	After uuid.UUID `json:"after"`
 }
 
-// placeJob looks at one page of the repositories, gives those that have no place one, and queues the next page. Repeating it
-// changes nothing.
+// placeJob looks at one page of the repositories, gives those that have no place one, writes to the register what each row holds,
+// and queues the next page. It runs after each change of build, so what an earlier build changed during a rollout is carried over.
+// Repeating it changes nothing.
 func (h *Hosting) placeJob(ctx context.Context, u *work.Unit, raw []byte) error {
 	if h.register.places == nil {
 		return nil
@@ -117,20 +167,35 @@ func (h *Hosting) placeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 			return fmt.Errorf("git: the payload of a step of placing: %w", err)
 		}
 	}
-	rows, err := gitdb.New(u.Tx()).RepositoriesToPlace(ctx, gitdb.RepositoriesToPlaceParams{OrgID: u.Organization(), After: t.After, RowLimit: placePage})
+	q := gitdb.New(u.Tx())
+	if t.After == uuid.Nil {
+		public, err := q.CountPublicRepositories(ctx, u.Organization())
+		if err != nil {
+			return err
+		}
+		if err = h.register.places.CarryPublicIn(ctx, u, public); err != nil {
+			return err
+		}
+	}
+	rows, err := q.RepositoriesToPlace(ctx, gitdb.RepositoriesToPlaceParams{OrgID: u.Organization(), After: t.After, RowLimit: placePage})
 	if err != nil || len(rows) == 0 {
 		return err
 	}
-	names, ids := map[uuid.UUID]string{}, make([]uuid.UUID, 0, len(rows))
+	ids := make([]uuid.UUID, 0, len(rows))
 	for _, row := range rows {
-		names[row.ID], ids = row.Name, append(ids, row.ID)
+		ids = append(ids, row.ID)
 	}
-	unplaced, err := h.register.places.UnplacedIn(ctx, u, ids)
+	placed, err := h.register.places.ListingsIn(ctx, u, ids)
 	if err != nil {
 		return err
 	}
-	for _, id := range unplaced {
-		if err = h.place(ctx, u, id, names[id], uuid.Nil); err != nil {
+	for _, row := range rows {
+		if _, ok := placed[row.ID]; !ok {
+			if err = h.place(ctx, u, row.ID, row.Name, uuid.Nil); err != nil {
+				return err
+			}
+		}
+		if err = h.keep(ctx, u, row.ID, Visibility(row.Visibility), row.State != "live"); err != nil {
 			return err
 		}
 	}

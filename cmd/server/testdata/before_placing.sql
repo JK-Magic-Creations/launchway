@@ -5,7 +5,7 @@ VALUES (current_setting('launchway.org')::uuid, '0192a3b4-9999-7000-8000-0000000
 
 INSERT INTO git.repositories (org_id, id, name, name_key, visibility, default_branch, git_server_id, state, trashed_at)
 SELECT current_setting('launchway.org')::uuid, ('0192a3b4-0001-7000-8000-' || lpad(i::text, 12, '0'))::uuid, 'repository-' || i,
-       convert_to('repository-' || i, 'UTF8'), 'private', 'main', '0192a3b4-9999-7000-8000-000000000001',
+       convert_to('repository-' || i, 'UTF8'), CASE WHEN i IN (2, 3) THEN 'public' WHEN i = 4 THEN 'internal' ELSE 'private' END, 'main', '0192a3b4-9999-7000-8000-000000000001',
        CASE WHEN i = 160 THEN 'trashed' ELSE 'live' END, CASE WHEN i = 160 THEN now() END
 FROM generate_series(1, 160) AS i;
 

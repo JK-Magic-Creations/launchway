@@ -93,6 +93,33 @@ func (q *Queries) ArchivedIn(ctx context.Context, arg ArchivedInParams) ([]uuid.
 	return items, nil
 }
 
+const carryResource = `-- name: CarryResource :exec
+UPDATE kernel.resources SET visibility = $1, is_hidden = $2, updated_at = $3::timestamptz
+WHERE org_id = $4 AND id = $5 AND kind_name = $6
+`
+
+type CarryResourceParams struct {
+	Visibility string
+	IsHidden   bool
+	Now        time.Time
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+	KindName   string
+}
+
+// Who may read a resource and whether it is left out of lists, as its module holds them.
+func (q *Queries) CarryResource(ctx context.Context, arg CarryResourceParams) error {
+	_, err := q.db.Exec(ctx, carryResource,
+		arg.Visibility,
+		arg.IsHidden,
+		arg.Now,
+		arg.OrgID,
+		arg.ID,
+		arg.KindName,
+	)
+	return err
+}
+
 const countAliases = `-- name: CountAliases :one
 SELECT count(*) FROM (SELECT 1 FROM kernel.project_aliases WHERE org_id = $1 ORDER BY org_id, id LIMIT $2) AS counted
 `
@@ -798,7 +825,7 @@ func (q *Queries) ListProjectRange(ctx context.Context, arg ListProjectRangePara
 
 const listProjectResources = `-- name: ListProjectResources :many
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
-WHERE org_id = $1 AND project_id = $2 AND (kind_name, id) > ($3::text, $4::uuid) AND ($5::bool OR visibility <> 'private') ORDER BY kind_name, id LIMIT $6
+WHERE org_id = $1 AND project_id = $2 AND (kind_name, id) > ($3::text, $4::uuid) AND NOT is_hidden AND ($5::bool OR visibility <> 'private') ORDER BY kind_name, id LIMIT $6
 `
 
 type ListProjectResourcesParams struct {
@@ -1133,7 +1160,7 @@ func (q *Queries) ListProjectsSinceAfterID(ctx context.Context, arg ListProjects
 
 const listResources = `-- name: ListResources :many
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
-WHERE org_id = $1 AND project_id = $2 AND kind_name = $3 AND id > $4 AND ($5::bool OR visibility <> 'private') ORDER BY id LIMIT $6
+WHERE org_id = $1 AND project_id = $2 AND kind_name = $3 AND id > $4 AND NOT is_hidden AND ($5::bool OR visibility <> 'private') ORDER BY id LIMIT $6
 `
 
 type ListResourcesParams struct {
@@ -1544,6 +1571,42 @@ func (q *Queries) MoveResource(ctx context.Context, arg MoveResourceParams) (int
 	return result.RowsAffected(), nil
 }
 
+const placedResources = `-- name: PlacedResources :many
+SELECT id, visibility, is_hidden FROM kernel.resources WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type PlacedResourcesParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+type PlacedResourcesRow struct {
+	ID         uuid.UUID
+	Visibility string
+	IsHidden   bool
+}
+
+// What the register holds of the ids named: who may read each, and whether it is left out of lists. An id with no place has no row.
+func (q *Queries) PlacedResources(ctx context.Context, arg PlacedResourcesParams) ([]PlacedResourcesRow, error) {
+	rows, err := q.db.Query(ctx, placedResources, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PlacedResourcesRow{}
+	for rows.Next() {
+		var i PlacedResourcesRow
+		if err := rows.Scan(&i.ID, &i.Visibility, &i.IsHidden); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reopenHookMark = `-- name: ReopenHookMark :exec
 UPDATE kernel.project_hook_marks SET after_id = $1, is_done = $2, settled_at = NULL,
     began_at = updated_at - make_interval(secs => $3::float8), updated_at = $4::timestamptz
@@ -1781,37 +1844,6 @@ type UnfollowParams struct {
 func (q *Queries) Unfollow(ctx context.Context, arg UnfollowParams) error {
 	_, err := q.db.Exec(ctx, unfollow, arg.OrgID, arg.FollowsID)
 	return err
-}
-
-const unplacedResources = `-- name: UnplacedResources :many
-SELECT w.id::uuid AS id FROM unnest($1::uuid[]) AS w (id)
-WHERE NOT EXISTS (SELECT 1 FROM kernel.resources r WHERE r.org_id = $2 AND r.id = w.id)
-`
-
-type UnplacedResourcesParams struct {
-	Ids   []uuid.UUID
-	OrgID uuid.UUID
-}
-
-// Which of the ids named have no place in the register.
-func (q *Queries) UnplacedResources(ctx context.Context, arg UnplacedResourcesParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, unplacedResources, arg.Ids, arg.OrgID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []uuid.UUID{}
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const updateProjectPlace = `-- name: UpdateProjectPlace :execrows

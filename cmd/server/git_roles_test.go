@@ -10,6 +10,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
 // The callers of the Git module's tests, one for each role of the contract's table, and one who holds nothing.
@@ -43,6 +44,7 @@ func (h holds) Authorize(_ context.Context, req api.AuthzRequest) error {
 type gitRoles struct {
 	*running
 	asked *[]string
+	acme  tenancy.Organization
 }
 
 func startGitRoles(t *testing.T) gitRoles {
@@ -51,14 +53,16 @@ func startGitRoles(t *testing.T) gitRoles {
 	// The platform's Git server keeps its repositories on disk, so the server runs with the transport on: it refuses a repository
 	// it could not keep.
 	ctx, stop := context.WithCancel(t.Context())
-	s := prepared(t, "-git-listen", freeAddress(t), "-git-root", privateRoot(t), "-git-binary", testlib.NeedTool(t, "git"))
+	s := newSetup(t)
+	s.args = append(s.args, "-git-listen", freeAddress(t), "-git-root", privateRoot(t), "-git-binary", testlib.NeedTool(t, "git"))
+	_, acme := seedOrganization(t, s, nil)
 	r := launch(ctx, t, s, wiring{gitRunner: versionRunner{}, clock: gitDoorClock{}, authenticator: bearer{}, authorizer: holds{asked: asked, byCaller: map[string][]string{
 		viewer:          {"git.read"},
 		developer:       {"git.read", "git.create"},
 		maintainer:      {"git.read", "git.create", "git.admin"},
 		visibilityOwner: {"git.read", "git.create", "git.admin", "git.visibility"},
 	}}}, stop)
-	g := gitRoles{running: r, asked: asked}
+	g := gitRoles{running: r, asked: asked, acme: acme}
 	if status := g.create(developer, "payments"); status != 201 {
 		t.Fatalf("a developer makes a repository: %d", status)
 	}
@@ -181,6 +185,10 @@ func TestTheVisibilityNeedsItsOwnPermissionAndNeitherCreateNorChangeSetsIt(t *te
 	if status, body, _ := g.call("GET", repos+"/payments", visibilityOwner, ""); status != 200 || !strings.Contains(body, `"visibility":"private"`) {
 		t.Errorf("the repository after the refusal: %d %s", status, body)
 	}
+	if status := visibility(visibilityOwner, "public"); status != 422 {
+		t.Errorf("public where the Organization does not allow it: %d, want 422", status)
+	}
+	testlib.Seed(t, g.setup.url, g.acme.ID(), script(t, "allow_public.sql"))
 	if status := visibility(visibilityOwner, "public"); status != 200 {
 		t.Errorf("visibility set by the one who holds git.visibility: %d", status)
 	}

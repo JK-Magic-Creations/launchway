@@ -195,4 +195,8 @@ DELETE FROM git.commit_intents WHERE org_id = @org_id::uuid;
 -- name: RepositoriesToPlace :many
 -- The repositories after an id, those in the trash included, locked so that none is removed while it is given a place, at most
 -- row_limit.
-SELECT id, name FROM git.repositories WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit FOR UPDATE;
+SELECT id, name, visibility, state FROM git.repositories WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit FOR UPDATE;
+
+-- name: CountPublicRepositories :one
+-- How many live repositories of the Organization anyone may read.
+SELECT count(*) FROM git.repositories WHERE org_id = @org_id AND visibility = 'public' AND state = 'live';

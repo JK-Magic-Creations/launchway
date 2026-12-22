@@ -3519,6 +3519,8 @@ type KernelResource struct {
 	FollowsID pgtype.UUID
 	// class=operational; note=whether it goes where the one it follows is moved, and a person who moved it elsewhere stopped that
 	IsFollowing bool
+	// class=operational; note=whether the module leaves it out of its own lists, and so a Project list leaves it out
+	IsHidden bool
 }
 
 // class=secret; about=join code verifiers for replicas of one server

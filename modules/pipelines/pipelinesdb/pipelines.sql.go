@@ -673,7 +673,7 @@ func (q *Queries) LockPurging(ctx context.Context, arg LockPurgingParams) (Pipel
 }
 
 const pipelinesToPlace = `-- name: PipelinesToPlace :many
-SELECT id, name, repository_id FROM pipelines.pipelines WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3 FOR UPDATE
+SELECT id, name, repository_id, (trashed_at IS NOT NULL)::bool AS is_trashed FROM pipelines.pipelines WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3 FOR UPDATE
 `
 
 type PipelinesToPlaceParams struct {
@@ -686,6 +686,7 @@ type PipelinesToPlaceRow struct {
 	ID           uuid.UUID
 	Name         string
 	RepositoryID *uuid.UUID
+	IsTrashed    bool
 }
 
 // The pipelines after an id, those in the trash included, locked so that none is removed while it is given a place, at most
@@ -699,7 +700,12 @@ func (q *Queries) PipelinesToPlace(ctx context.Context, arg PipelinesToPlacePara
 	items := []PipelinesToPlaceRow{}
 	for rows.Next() {
 		var i PipelinesToPlaceRow
-		if err := rows.Scan(&i.ID, &i.Name, &i.RepositoryID); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.RepositoryID,
+			&i.IsTrashed,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

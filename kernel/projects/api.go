@@ -368,8 +368,7 @@ func (s *Service) listProjectResources(ctx context.Context, call *api.PartCall, 
 			return ResourcePage{}, api.ErrCursor
 		}
 	}
-	// A private resource is the business of those who manage Projects: the others are not shown it, nameless or counted. Per-resource
-	// grants will refine this; until they exist the permission to manage the Organization's Projects is the line.
+	// Who is shown a private resource is heldFor's to say: whoever may read its kind. Per-resource grants will refine this.
 	manage := api.Holds(call.Call, "project.manage")
 	rows, err := s.heldFor(ctx, call, project, kind, afterKind, after, int(page.Fetch()), manage)
 	if err != nil {

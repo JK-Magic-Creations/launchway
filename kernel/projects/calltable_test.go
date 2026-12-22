@@ -19,7 +19,7 @@ import (
 // projectCalls is every query of the Projects part's generated package.
 func projectCalls() call.Table[projectsdb.Queries] {
 	return call.Table[projectsdb.Queries]{
-		Names: []string{"AnyChildOf", "AnyProjectChangedSince", "AnyResourceIn", "ArchivedIn", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteProject", "DeleteResource", "DeleteSweep", "DropOldestAliases", "ExistingProjects", "FindAliases", "GetFollows", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertResource", "LeaderProject", "ListChildProjects", "ListHookMarks", "ListProjectRange", "ListProjectResources", "ListProjectsAfterID", "ListProjectsAmong", "ListProjectsFiltered", "ListProjectsSinceAfterID", "ListResources", "ListTopProjects", "ListWaitingSweeps", "LockAncestors", "LockFollowers", "LockProject", "LockResource", "LockSweep", "MoveDescendants", "MoveResource", "ReopenHookMark", "SaveSweep", "SetFollows", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "Unfollow", "UnplacedResources", "UpdateProjectPlace", "UpsertHookMark", "UpsertSettings"},
+		Names: []string{"AnyChildOf", "AnyProjectChangedSince", "AnyResourceIn", "ArchivedIn", "CarryResource", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteProject", "DeleteResource", "DeleteSweep", "DropOldestAliases", "ExistingProjects", "FindAliases", "GetFollows", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertResource", "LeaderProject", "ListChildProjects", "ListHookMarks", "ListProjectRange", "ListProjectResources", "ListProjectsAfterID", "ListProjectsAmong", "ListProjectsFiltered", "ListProjectsSinceAfterID", "ListResources", "ListTopProjects", "ListWaitingSweeps", "LockAncestors", "LockFollowers", "LockProject", "LockResource", "LockSweep", "MoveDescendants", "MoveResource", "PlacedResources", "ReopenHookMark", "SaveSweep", "SetFollows", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "Unfollow", "UpdateProjectPlace", "UpsertHookMark", "UpsertSettings"},
 		Calls: []call.Call[projectsdb.Queries]{
 			{Name: "AnyChildOf", Run: runAnyChildOf},
 			{Name: "AnyProjectChangedSince", Run: runAnyProjectChangedSince},
@@ -42,7 +42,8 @@ func projectCalls() call.Table[projectsdb.Queries] {
 			{Name: "LockFollowers", Run: runLockFollowers},
 			{Name: "SetFollows", Run: runSetFollows},
 			{Name: "Unfollow", Run: runUnfollow},
-			{Name: "UnplacedResources", Run: runUnplacedResources},
+			{Name: "PlacedResources", Run: runPlacedResources},
+			{Name: "CarryResource", Run: runCarryResource},
 			{Name: "GetSettings", Run: runGetSettings},
 			{Name: "InsertAlias", Run: runInsertAlias},
 			{Name: "InsertDefaultProject", Run: runInsertDefaultProject},
@@ -1260,16 +1261,26 @@ func runUnfollow(ctx context.Context, qr *projectsdb.Queries, v call.Values, tun
 	return out
 }
 
-func runUnplacedResources(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runPlacedResources(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := projectsdb.UnplacedResourcesParams{OrgID: v.OrgID(), Ids: []uuid.UUID{v.ID()}}
-	call.Tune(tune, "UnplacedResources", &a1)
+	a1 := projectsdb.PlacedResourcesParams{OrgID: v.OrgID(), Ids: []uuid.UUID{v.ID()}}
+	call.Tune(tune, "PlacedResources", &a1)
 	call.ID(&out.Given, a1.OrgID)
 	call.IDs(&out.Given, a1.Ids)
-	r0, err := qr.UnplacedResources(ctx, a1)
+	r0, err := qr.PlacedResources(ctx, a1)
 	out.Err = err
-	for _, id := range r0 {
-		call.ID(&out.Returned, id)
+	for _, row := range r0 {
+		call.ID(&out.Returned, row.ID)
 	}
+	return out
+}
+
+func runCarryResource(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.CarryResourceParams{OrgID: v.OrgID(), ID: v.ID(), KindName: "git.repository", Visibility: "private"}
+	call.Tune(tune, "CarryResource", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	out.Err = qr.CarryResource(ctx, a1)
 	return out
 }

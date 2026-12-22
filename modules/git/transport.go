@@ -38,7 +38,12 @@ func (h *Hosting) decideTransport(ctx context.Context, u *work.Unit, name, opera
 	} else if operation != "fetch" {
 		return uuid.Nil, 0, false, fmt.Errorf("git: unknown transport operation %q", operation)
 	}
-	if operation == "fetch" && r.Visibility == Public {
+	// Whether anyone may read it: its own row, and the Organization's say over public resources.
+	open, err := h.readableByAnyone(ctx, u, r)
+	if err != nil {
+		return uuid.Nil, 0, false, err
+	}
+	if operation == "fetch" && open {
 		return r.ID, r.Version, true, nil
 	}
 	if err = authorize(ctx, permission); err != nil {
@@ -47,7 +52,7 @@ func (h *Hosting) decideTransport(ctx context.Context, u *work.Unit, name, opera
 		}
 		if operation == "receive" {
 			// A reader may be told that writing was refused; anyone else gets the missing-repository answer.
-			if r.Visibility == Public {
+			if open {
 				return r.ID, r.Version, false, nil
 			}
 			readErr := authorize(ctx, "git.read")

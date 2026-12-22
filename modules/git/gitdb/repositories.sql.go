@@ -129,6 +129,18 @@ func (q *Queries) CommitIntentOf(ctx context.Context, arg CommitIntentOfParams) 
 	return id, err
 }
 
+const countPublicRepositories = `-- name: CountPublicRepositories :one
+SELECT count(*) FROM git.repositories WHERE org_id = $1 AND visibility = 'public' AND state = 'live'
+`
+
+// How many live repositories of the Organization anyone may read.
+func (q *Queries) CountPublicRepositories(ctx context.Context, orgID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countPublicRepositories, orgID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createRepository = `-- name: CreateRepository :one
 INSERT INTO git.repositories (org_id, id, name, name_key, visibility, default_branch, git_server_id, created_at, updated_at)
 SELECT s.org_id, $1, $2, $3, $4, $5, s.id, now(), now()
@@ -847,7 +859,7 @@ func (q *Queries) ReleaseAlias(ctx context.Context, arg ReleaseAliasParams) (int
 }
 
 const repositoriesToPlace = `-- name: RepositoriesToPlace :many
-SELECT id, name FROM git.repositories WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3 FOR UPDATE
+SELECT id, name, visibility, state FROM git.repositories WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3 FOR UPDATE
 `
 
 type RepositoriesToPlaceParams struct {
@@ -857,8 +869,10 @@ type RepositoriesToPlaceParams struct {
 }
 
 type RepositoriesToPlaceRow struct {
-	ID   uuid.UUID
-	Name string
+	ID         uuid.UUID
+	Name       string
+	Visibility string
+	State      string
 }
 
 // The repositories after an id, those in the trash included, locked so that none is removed while it is given a place, at most
@@ -872,7 +886,12 @@ func (q *Queries) RepositoriesToPlace(ctx context.Context, arg RepositoriesToPla
 	items := []RepositoriesToPlaceRow{}
 	for rows.Next() {
 		var i RepositoriesToPlaceRow
-		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Visibility,
+			&i.State,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
