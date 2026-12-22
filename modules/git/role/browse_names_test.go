@@ -28,3 +28,13 @@ func TestADefaultBranchNamedLikeAnExpressionOrACommitIsReadAsABranch(t *testing.
 		}
 	}
 }
+
+// bare runs Git on the server's repository and gives what it wrote.
+func (hs *history) bare(args ...string) string {
+	hs.t.Helper()
+	path, err := hs.h.storage.path(hs.org, hs.repo)
+	if err != nil {
+		hs.t.Fatal(err)
+	}
+	return hs.git(append([]string{"--git-dir=" + path}, args...)...)
+}
