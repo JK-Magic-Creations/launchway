@@ -78,11 +78,11 @@ type Settings struct {
 	// refused (ErrNotReady).
 	ReopenGap *time.Duration
 	// MaxScopeRows is the most pieces of evidence one scope holds, and MaxScopeBytes the most bytes of their text (ErrScopeFull
-	// past either). MaxScopes is the most open scopes one Organization has (ErrTooManyScopes): a dropped one does not count.
+	// past either). MaxScopes is the most open scopes one Organization has that said something (ErrTooManyScopes).
 	MaxScopeRows  int
 	MaxScopeBytes int64
 	MaxScopes     int
-	// KeepClosedScopes is how long a dropped scope, and the node it is about, have been gone before the scope's row is removed.
+	// KeepClosedScopes is how long a scope that holds nothing, and the node it is about, have been left before the scope's row is removed.
 	KeepClosedScopes time.Duration
 	// MaxEdgeSpans is the most spans one edge (a kind and its two ends) may have; a write past it is refused (ErrTooManySpans).
 	MaxEdgeSpans int

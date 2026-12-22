@@ -17,7 +17,7 @@ import (
 // recordsCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/records/internal/recordsdb.
 func recordsCalls() call.Table[recordsdb.Queries] {
 	return call.Table[recordsdb.Queries]{
-		Names: []string{"ChangeEdgesBegunHere", "ChangeNodesBegunHere", "DeleteEdgesBegunHere", "DeleteNodesBegunHere", "EdgesNotAsGiven", "EdgeAtTheCap", "EndChangedEdges", "EndChangedNodes", "EndEdges", "EndNodes", "GetEntry", "GetPrivate", "GraphEdgesBegun", "GraphEdgesEnded", "GraphFrontierIn", "GraphFrontierOut", "GraphInEndedAfter", "GraphInHolding", "GraphProjectsHolding", "GraphNodeAt", "GraphNodeHolding", "GraphNodesBegun", "GraphNodesEnded", "GraphNodesHolding", "GraphOutEndedAfter", "GraphOutHolding", "InsertEdges", "InsertEntry", "InsertNodes", "ListEntries", "ListEntriesOfActor", "ListEntriesOfKind", "ListEntriesOfRequest", "ListEntriesOfTarget", "LiveEdgeIDs", "LiveEdgesFrom", "LiveEdgesTo", "LockNodes", "MissingNodes", "MonthsEnd", "NodesNotAsGiven", "RecreatedNodes", "ReopenEdges", "ValidIndexes", "OpenScope", "LockScope", "ReadScope", "SaveScope", "ListScopesOfSource", "ListEvidenceRange", "InsertEvidence", "UpdateEvidence", "DeleteEvidence", "LockSubjects", "AddSubjects", "ScopeSaysNodes", "DropSubjects", "NodesStillSaidAbout", "ReopenEdgesAtTheCap", "CountScopes", "ForgetClosedScopes"},
+		Names: []string{"ChangeEdgesBegunHere", "ChangeNodesBegunHere", "DeleteEdgesBegunHere", "DeleteNodesBegunHere", "EdgesNotAsGiven", "EdgeAtTheCap", "EndChangedEdges", "EndChangedNodes", "EndEdges", "EndNodes", "GetEntry", "GetPrivate", "GraphEdgesBegun", "GraphEdgesEnded", "GraphFrontierIn", "GraphFrontierOut", "GraphInEndedAfter", "GraphInHolding", "GraphProjectsHolding", "GraphNodeAt", "GraphNodeHolding", "GraphNodesBegun", "GraphNodesEnded", "GraphNodesHolding", "GraphOutEndedAfter", "GraphOutHolding", "InsertEdges", "InsertEntry", "InsertNodes", "ListEntries", "ListEntriesOfActor", "ListEntriesOfKind", "ListEntriesOfRequest", "ListEntriesOfTarget", "LiveEdgeIDs", "LiveEdgesFrom", "LiveEdgesTo", "LockNodes", "MissingNodes", "MonthsEnd", "NodesNotAsGiven", "RecreatedNodes", "ReopenEdges", "ValidIndexes", "OpenScope", "LockScope", "ReadScope", "SaveScope", "ListScopesOfSource", "ListEvidenceRange", "InsertEvidence", "UpdateEvidence", "DeleteEvidence", "LockSubjects", "AddSubjects", "ScopeSaysNodes", "DropSubjects", "NodesStillSaidAbout", "ReopenEdgesAtTheCap", "CountScopes", "ForgetEmptyScopes"},
 		Calls: []call.Call[recordsdb.Queries]{
 			{Name: "OpenScope", Run: runOpenScope},
 			{Name: "LockScope", Run: runLockScope},
@@ -35,7 +35,7 @@ func recordsCalls() call.Table[recordsdb.Queries] {
 			{Name: "NodesStillSaidAbout", Run: runNodesStillSaidAbout},
 			{Name: "ReopenEdgesAtTheCap", Run: runReopenEdgesAtTheCap},
 			{Name: "CountScopes", Run: runCountScopes},
-			{Name: "ForgetClosedScopes", Run: runForgetClosedScopes},
+			{Name: "ForgetEmptyScopes", Run: runForgetEmptyScopes},
 			{Name: "ChangeEdgesBegunHere", Run: runChangeEdgesBegunHere},
 			{Name: "ChangeNodesBegunHere", Run: runChangeNodesBegunHere},
 			{Name: "DeleteEdgesBegunHere", Run: runDeleteEdgesBegunHere},
@@ -1316,12 +1316,12 @@ func runReopenEdgesAtTheCap(ctx context.Context, qr *recordsdb.Queries, v call.V
 	return out
 }
 
-func runForgetClosedScopes(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runForgetEmptyScopes(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := recordsdb.ForgetClosedScopesParams{OrgID: v.OrgID(), Most: 10}
-	call.Tune(tune, "ForgetClosedScopes", &a1)
+	a1 := recordsdb.ForgetEmptyScopesParams{OrgID: v.OrgID(), Most: 10}
+	call.Tune(tune, "ForgetEmptyScopes", &a1)
 	call.ID(&out.Given, a1.OrgID)
-	out.Err = qr.ForgetClosedScopes(ctx, a1)
+	out.Err = qr.ForgetEmptyScopes(ctx, a1)
 	return out
 }
 

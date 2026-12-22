@@ -46,8 +46,8 @@ CREATE INDEX graph_scopes_org_id_writer_about_id_idx ON kernel.graph_scopes (org
 
 -- The open scopes of an Organization are counted against its limit; the closed ones are looked at, the longest left first, to
 -- remove those of nodes long gone.
-CREATE INDEX graph_scopes_org_id_id_idx ON kernel.graph_scopes (org_id, id) WHERE NOT is_closed;
-CREATE INDEX graph_scopes_org_id_updated_at_id_idx ON kernel.graph_scopes (org_id, updated_at, id) WHERE is_closed;
+CREATE INDEX graph_scopes_org_id_id_idx ON kernel.graph_scopes (org_id, id) WHERE NOT is_closed AND (is_running OR done_number > 0 OR row_count > 0);
+CREATE INDEX graph_scopes_org_id_updated_at_id_idx ON kernel.graph_scopes (org_id, updated_at, id) WHERE row_count = 0;
 
 SELECT kernel.wall('kernel.graph_scopes');
 

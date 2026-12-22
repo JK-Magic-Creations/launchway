@@ -195,7 +195,7 @@ A scope is what one source says about one thing (the manifests of one repository
 |---|---|---|---|
 | Pieces of evidence in one scope | 200,000 | `kernel/records/graph/graph.go`, `Settings.MaxScopeRows` | `graph2` |
 | Bytes of text in the evidence of one scope | 100 MiB | `kernel/records/graph/graph.go`, `Settings.MaxScopeBytes` | `graph2` |
-| Open scopes of one Organization (a dropped one does not count) | 100,000 | `kernel/records/graph/graph.go`, `Settings.MaxScopes` | `graph2` |
+| Open scopes of one Organization (one dropped, or that only failed, does not count) | 100,000 | `kernel/records/graph/graph.go`, `Settings.MaxScopes` | `graph2` |
 | Spans one edge keeps | 1,000 | `kernel/records/graph/graph.go`, `Settings.MaxEdgeSpans` | `main` |
 
 ### Projects
