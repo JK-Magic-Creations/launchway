@@ -52,7 +52,7 @@ func (s *Service) HoldCaller(ctx context.Context, tx tenancy.Tx, req api.AuthzRe
 	}
 	if p.Via != entry.ViaToken {
 		// Asked of one who may not either: a session that has ended is no session, whatever its member may do.
-		if serr := s.holdSession(ctx, tx, org, p.TokenRef); serr != nil {
+		if serr := s.holdPersonAndSession(ctx, tx, org, p, ownersFirst(req.Permission)); serr != nil {
 			return serr
 		}
 	} else if err == nil {
@@ -97,6 +97,30 @@ func heldRole(ctx context.Context, tx tenancy.Tx, k memberKey, owners bool) (str
 		return "", errNotMember
 	}
 	return role, nil
+}
+
+// holdPersonAndSession holds the session a call came with. With person, the caller's own person is locked before it: a caller who removes
+// themselves changes their person after this, and everything that ends a session takes the person first.
+func (s *Service) holdPersonAndSession(ctx context.Context, tx tenancy.Tx, org uuid.UUID, p api.Principal, person bool) error {
+	if person {
+		if err := lockPersonOf(ctx, tx, org, p.ID); err != nil {
+			return err
+		}
+	}
+	return s.holdSession(ctx, tx, org, p.TokenRef)
+}
+
+// lockPersonOf locks the person a member is. A member who is gone has none: their session is refused after this.
+func lockPersonOf(ctx context.Context, tx tenancy.Tx, org, member uuid.UUID) error {
+	q := accessdb.New(tx)
+	person, err := q.GetMember(ctx, accessdb.GetMemberParams{OrganizationID: org, MemberID: member})
+	if err == nil {
+		_, err = q.LockPerson(ctx, person)
+	}
+	if tenancy.IsNoRows(err) {
+		return nil
+	}
+	return err
 }
 
 func noMember(err error) error {

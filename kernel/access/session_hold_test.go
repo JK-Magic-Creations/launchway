@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -377,6 +378,7 @@ func TestSessionsEndBesideChangesWithoutADeadlock(t *testing.T) {
 	scope, owner, connection, _, _ := w.linked(s)
 	admin, oa := newBrowser("192.0.2.30"), webauthntest.New(origin, "launchway.test")
 	operatorKey := s.setup(admin, oa)
+	keeper, ka, keeperKey, _ := s.invited(owner, "Kit Example", "owner")
 	c := &crowd{s: s, done: map[string]int{}}
 	turn := connections + "/" + connection.String()
 	var people [2]uuid.UUID
@@ -420,7 +422,10 @@ func TestSessionsEndBesideChangesWithoutADeadlock(t *testing.T) {
 		}
 	})
 	c.wg.Wait()
-	for _, want := range []string{"person 0: 204", "person 1: 201", "operator: 204", "operator: 201"} {
+	// After the sweep, which goes by the clock of the database, for which a session of the test's clock is long over.
+	must(t, s.memberSignIn(keeper, "acme", ka, keeperKey), http.StatusNoContent)
+	c.removals(t, keeper)
+	for _, want := range []string{"remove another: 204", "remove oneself: 204", "person 0: 204", "person 1: 201", "operator: 204", "operator: 201"} {
 		if c.done[want] == 0 {
 			t.Errorf("nothing was done of %q: %v", want, c.done)
 		}
@@ -435,6 +440,103 @@ type crowd struct {
 	done map[string]int
 }
 
+// removal is a removal of a member, who signs in beside it with the passkey.
+type removal struct {
+	name         string
+	mayBeEnded   bool
+	member       uuid.UUID
+	authenticate *webauthntest.Authenticator
+	passkey      *webauthntest.Passkey
+}
+
+// removals has Owners remove a member, and themselves, while the one who is removed signs in with a browser that holds the session the removal
+// is made with. A sign-in may be refused, as its member is gone. It never fails: the database may end it for a deadlock, and it is run again.
+// A removal of another may be the one that is ended, which is a conflict that changed nothing; a removal of oneself has no such pair.
+func (c *crowd) removals(t *testing.T, owner *browser) {
+	for range 6 {
+		boss, a, key, me := c.s.invited(owner, "Lee Example", "owner")
+		_, other, otherKey, gone := c.s.invited(owner, "Kim Example", "viewer")
+		for _, turn := range []removal{{"remove another", true, gone.Member, other, otherKey}, {"remove oneself", false, me.Member, a, key}} {
+			beside := newBrowser("192.0.2.89")
+			maps.Copy(beside.cookies, boss.cookies)
+			var both sync.WaitGroup
+			both.Go(func() {
+				if r := c.s.memberSignIn(beside, "acme", turn.authenticate, turn.passkey); r.status >= 500 || r.status == http.StatusNotFound || strings.Contains(string(r.body), "concurrent change") {
+					t.Errorf("%s: the sign-in beside it: %d %s", turn.name, r.status, r.body)
+				}
+			})
+			both.Go(func() {
+				r := c.s.remove(boss, turn.member)
+				ended := strings.Contains(string(r.body), "concurrent change")
+				if r.status >= 500 || ended && !turn.mayBeEnded {
+					t.Errorf("%s: %d %s", turn.name, r.status, r.body)
+				}
+				c.mu.Lock()
+				c.done[fmt.Sprintf("%s: %d", turn.name, r.status)]++
+				c.mu.Unlock()
+			})
+			both.Wait()
+			if turn.mayBeEnded { // the sign-in ended the session of the one who removes
+				must(t, c.s.memberSignIn(boss, "acme", a, key), http.StatusNoContent)
+			}
+		}
+	}
+}
+
+// An Owner who removes themselves takes their person before their session, as everything that ends a session does: beside the end of all their
+// sessions the removal waits with nothing in its hands that the end needs, and is then refused.
+func TestARemovalOfOneselfTakesThePersonBeforeTheSession(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	scope, owner, _ := s.owner("acme", webauthntest.New(origin, "launchway.test"))
+	sam, _, _, me := s.invited(owner, "Sam Example", "owner")
+	person, err := s.svc.PersonOf(t.Context(), scope.Organization().ID(), me.Member)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var blocked bool
+	var answer func() reply
+	ask := func() { blocked, answer = w.whileWaiting(func() reply { return s.remove(sam, me.Member) }) }
+	write(t, scope, func(ctx context.Context, tx tenancy.Tx) error {
+		if lerr := access.LockPersonForTest(ctx, tx, person); lerr != nil {
+			return lerr
+		}
+		ask()
+		return s.svc.EndAllForTest(ctx, tx, person)
+	})
+	if r := answer(); !blocked || r.status != http.StatusUnauthorized {
+		t.Errorf("waited %v, %d %s", blocked, r.status, r.body)
+	}
+}
+
+// Whoever uses up what a member may do, a program on a lost laptop say, cannot keep the member from ending that session or signing out: these
+// have a limit of their own, which holds them too.
+func TestASessionIsEndedWhenItsMembersRequestsAreUsedUp(t *testing.T) {
+	s := newWorld(t).server()
+	_, owner, _ := s.owner("acme", webauthntest.New(origin, "launchway.test"))
+	sam, a, key, _ := s.invited(owner, "Sam Example", "owner")
+	phone := newBrowser("192.0.2.31")
+	must(t, s.memberSignIn(phone, "acme", a, key), http.StatusNoContent)
+	lost := access.SessionIDForTest(sam.cookies[access.PersonCookie])
+	used := false
+	for range 2 * api.DefaultBuckets().Caller.Burst {
+		if used = s.do(sam, "GET", "/v1/access/member/me", nil).status == http.StatusTooManyRequests; used {
+			break
+		}
+	}
+	if !used {
+		t.Fatal("the member's requests were not used up")
+	}
+	must(t, s.do(phone, "DELETE", "/v1/access/member/sessions/"+lost.String(), nil), http.StatusNoContent)
+	limited := false
+	for range 2 * api.DefaultBuckets().Ending.Burst {
+		limited = limited || s.do(phone, "DELETE", "/v1/access/member/sessions/"+uuid.NewString(), nil).status == http.StatusTooManyRequests
+	}
+	if !limited {
+		t.Error("the requests that end a session have no limit")
+	}
+}
+
 // join has a browser sign in, do the steps and end the other sessions of its person or operator, twelve times. A session may end at any
 // moment, so a step may be refused; none may fail, or be ended by the database for a deadlock, which is answered as a conflict with a concurrent change.
 func (c *crowd) join(name, account string, b *browser, signIn func(b *browser) reply, steps ...change) {
@@ -442,7 +544,7 @@ func (c *crowd) join(name, account string, b *browser, signIn func(b *browser) r
 		c.mu.Lock()
 		c.done[fmt.Sprintf("%s: %d", name, r.status)]++
 		c.mu.Unlock()
-		if r.status >= 500 || strings.Contains(string(r.body), "concurrent change") {
+		if r.status >= 500 || what == "sign in" && r.status == http.StatusNotFound || strings.Contains(string(r.body), "concurrent change") {
 			c.s.t.Errorf("%s, %s: %d %s", name, what, r.status, r.body)
 		}
 	}

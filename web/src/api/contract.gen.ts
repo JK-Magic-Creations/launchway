@@ -9231,7 +9231,7 @@ export const operations = {
     answer: "none",
     status: 204,
     idempotency: "none",
-    timeoutMs: 5000,
+    timeoutMs: 15000,
   },
   finishMemberSignIn: {
     method: "POST",
@@ -9418,7 +9418,7 @@ export const operations = {
     answer: "none",
     status: 204,
     idempotency: "none",
-    timeoutMs: 5000,
+    timeoutMs: 15000,
   },
   finishOperatorSetup: {
     method: "POST",

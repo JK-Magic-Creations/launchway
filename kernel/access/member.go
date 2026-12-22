@@ -317,7 +317,7 @@ func (s *Service) recoverMember(ctx context.Context, c personCeremonyRow, reg Re
 		member, st, entries, rerr := s.recoverIn(ctx, tx, c, cred, old)
 		token = st.token
 		return asMember(ctx, member, st.session), entries, rerr
-	})
+	}, sessionStart())
 	return token, gone(err)
 }
 

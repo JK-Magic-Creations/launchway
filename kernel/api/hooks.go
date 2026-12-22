@@ -202,6 +202,9 @@ type RateKey struct {
 	Credential string
 	// Token is the id of an API token: with it the key counts the requests made with that one token, apart from its holder's.
 	Token string
+	// Ending says, with a Caller, that the request ends a session (the route class ending): it is counted apart from the caller's others, so
+	// that whoever uses up what a caller may do cannot keep them from ending the session it is done with.
+	Ending bool
 	// Peek asks without spending: the answer is what a request would get, and nothing is counted.
 	Peek bool
 }

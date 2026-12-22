@@ -411,7 +411,7 @@ func (s *Service) finishTrip(ctx context.Context, cookie string, back ProviderRe
 		r, eerr := end(ctx, tx, scope, tripEnd{takenTrip: t, proof: proof, old: old})
 		done.Token = r.token
 		return asMember(ctx, r.member, r.session), r.entries, eerr
-	}))
+	}, sessionStart()))
 	if err != nil {
 		return ProviderDone{}, err
 	}

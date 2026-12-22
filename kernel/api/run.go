@@ -178,9 +178,15 @@ func (p *pipe) stepUp(_ context.Context) *Error {
 	return nil
 }
 
+// classEnding is the class of the routes that end a session, which have a limit of their own.
+const classEnding = "ending"
+
 func (p *pipe) limitCaller(ctx context.Context) *Error {
 	if p.principal.IsZero() {
 		return nil
+	}
+	if p.rt.op.Class == classEnding {
+		return p.limit(ctx, RateKey{Caller: p.principal.ID.String(), Ending: true})
 	}
 	if p.principal.Via == entry.ViaToken && p.principal.TokenRef != uuid.Nil && !p.mcp {
 		// A token has a limit of its own, asked first: a request it refuses spends nothing of its holder's, so one program that loops
