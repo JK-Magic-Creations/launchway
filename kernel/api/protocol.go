@@ -106,7 +106,8 @@ type ProtocolRoute struct {
 	Name string
 	// Pattern is the address after the prefix (see protocolPattern): "{org}/{name...}/blobs/{digest}".
 	Pattern string
-	// Methods are the methods the route answers; another is a refusal with Allow.
+	// Methods are the methods the route answers, HEAD wherever GET is. Routes may share addresses only with methods of their own, each
+	// with its permission. A method none of them answers is refused with Allow, to a caller who passes what the reading route asks.
 	Methods []string
 	// Anonymous says a request with no credential reaches the handler, with a call that says so, and the route's units are reads. It is
 	// for a route that is public to read. Every route declares exactly one of Anonymous and Permission: a declaration with neither,
@@ -218,7 +219,7 @@ func ambiguous(before []protocolRoute, p protocolPattern, r ProtocolRoute) error
 }
 
 // routeProblem says why a route cannot be served: its name, methods, limits, who may reach it, or its address.
-func routeProblem(r ProtocolRoute, p protocolPattern, names, shapes map[string]bool) error {
+func routeProblem(r ProtocolRoute, p protocolPattern, names map[string]bool) error {
 	switch {
 	case !protocolName(r.Name) || names[r.Name]:
 		return fmt.Errorf("%w: the route name %q is not a lower-case code or is used twice", ErrProtocolRoute, r.Name)
@@ -236,30 +237,38 @@ func routeProblem(r ProtocolRoute, p protocolPattern, names, shapes map[string]b
 		return fmt.Errorf("%w: route %s needs a permission and names no Organization to hold it in; such a route is Anonymous", ErrProtocolRoute, r.Name)
 	case !permissionsClean(r):
 		return fmt.Errorf("%w: route %s names a permission that is not a lower-case code, or twice", ErrProtocolRoute, r.Name)
-	case shapes[p.shape()]:
-		return fmt.Errorf("%w: route %s answers the addresses another route does", ErrProtocolRoute, r.Name)
 	}
 	return nil
 }
 
 func compileRoutes(routes []ProtocolRoute) ([]protocolRoute, error) {
-	names, shapes := map[string]bool{}, map[string]bool{}
+	names := map[string]bool{}
 	out := make([]protocolRoute, 0, len(routes))
 	for _, r := range routes {
 		p, err := parsePattern(r.Pattern)
 		if err != nil {
 			return nil, err
 		}
-		if err = routeProblem(r, p, names, shapes); err != nil {
+		if err = routeProblem(r, p, names); err != nil {
 			return nil, err
 		}
+		r.Methods = withHead(r.Methods)
 		if err = ambiguous(out, p, r); err != nil {
 			return nil, err
 		}
-		names[r.Name], shapes[p.shape()] = true, true
+		names[r.Name] = true
 		out = append(out, protocolRoute{ProtocolRoute: r, pattern: p})
 	}
 	return out, nil
+}
+
+// withHead is a route's methods with HEAD wherever GET is: a HEAD asks what a GET would answer, so the route that answers one answers
+// the other, and no other route of those addresses can take it.
+func withHead(methods []string) []string {
+	if !slices.Contains(methods, http.MethodGet) || slices.Contains(methods, http.MethodHead) {
+		return methods
+	}
+	return append(slices.Clone(methods), http.MethodHead)
 }
 
 // permissionsClean says the permissions of a route are codes, each once: the route's own (when it has one) and the further ones.
@@ -429,6 +438,7 @@ type request struct {
 	route  *protocolRoute
 	params map[string]string
 	anon   bool
+	allow  []string // the methods the address answers, when the request's is none of them
 }
 
 func (d *protocolDoor) refuse(w http.ResponseWriter, r *http.Request, rq request, kind ProtocolRefusalKind, retry time.Duration, allow []string) {
@@ -484,6 +494,10 @@ func (d *protocolDoor) ServeHTTP(raw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !d.permitted(w, r, &rq, call) {
+		return
+	}
+	if rq.allow != nil {
+		d.refuse(w, r, rq, RefusedMethod, 0, rq.allow)
 		return
 	}
 	release, ok := d.slots.take(d.slotKey(r, who), call.org.Slug(), who.IsZero())
@@ -580,6 +594,8 @@ func (d *protocolDoor) route(w http.ResponseWriter, r *http.Request, rq *request
 		d.refuse(w, r, *rq, RefusedBadRequest, 0, nil)
 		return false
 	}
+	// A method that no route of the address answers is refused only after the caller has passed what the address's reading route asks, so
+	// the refusal tells nobody more than a read would.
 	var allow []string
 	for i := range d.routes {
 		params, ok := d.routes[i].pattern.match(rest)
@@ -587,18 +603,21 @@ func (d *protocolDoor) route(w http.ResponseWriter, r *http.Request, rq *request
 			continue
 		}
 		if slices.Contains(d.routes[i].Methods, r.Method) {
-			rq.route, rq.params = &d.routes[i], params
+			rq.route, rq.params, rq.allow = &d.routes[i], params, nil
 			return true
+		}
+		if rq.route == nil || slices.Contains(d.routes[i].Methods, http.MethodGet) {
+			rq.route, rq.params = &d.routes[i], params
 		}
 		allow = append(allow, d.routes[i].Methods...)
 	}
-	if len(allow) == 0 {
+	if rq.route == nil {
 		d.refuse(w, r, *rq, RefusedNotFound, 0, nil)
 		return false
 	}
 	slices.Sort(allow)
-	d.refuse(w, r, *rq, RefusedMethod, 0, slices.Compact(allow))
-	return false
+	rq.allow = slices.Compact(allow)
+	return true
 }
 
 // identify limits the address, reads the one credential and counts the request against the credential's own limit. A request with no
@@ -667,7 +686,10 @@ func (d *protocolDoor) limited(ctx context.Context, key RateKey) (time.Duration,
 // away from in the same way, which is the way a repository the caller may not know is answered.
 func (d *protocolDoor) resolve(w http.ResponseWriter, r *http.Request, rq *request, who Principal) (*ProtocolCall, bool) {
 	call := &ProtocolCall{door: d, route: rq.route, params: rq.params, id: rq.id, who: who, bodyLimit: rq.route.MaxBody, method: r.Method, answers: map[string]bool{}}
-	if r.ContentLength > rq.route.MaxBody {
+	if rq.allow != nil {
+		call.method = http.MethodGet
+	}
+	if rq.allow == nil && r.ContentLength > rq.route.MaxBody {
 		d.refuse(w, r, *rq, RefusedTooLarge, 0, nil)
 		return nil, false
 	}

@@ -78,25 +78,6 @@ func protocolWordByte(c byte, notFirst bool) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || (notFirst && (c == '-' || c == '.'))
 }
 
-// shape is what two patterns that answer the same addresses have in common: the literals and where the parameters stand.
-func (p protocolPattern) shape() string {
-	var b strings.Builder
-	for i, s := range p.segments {
-		if s.literal != "" {
-			b.WriteString(s.literal)
-		} else if i == p.multi {
-			b.WriteString("{...}")
-		} else {
-			b.WriteString("{}")
-		}
-		b.WriteByte('/')
-	}
-	if p.trailing {
-		b.WriteByte('/')
-	}
-	return b.String()
-}
-
 // match reads the part of an address after the prefix: its parameters, and whether the pattern answers it.
 func (p protocolPattern) match(rest string) (map[string]string, bool) {
 	if strings.HasSuffix(rest, "/") != p.trailing && rest != "" {
