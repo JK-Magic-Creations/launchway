@@ -37,6 +37,8 @@ type pipe struct {
 	// mcp says the request was made in process by the tools endpoint for a tool: the way in the ledger names is MCP, and the
 	// token's own limit was spent by the endpoint's call, not by this one.
 	mcp bool
+	// may is the answer to each question the route's operation asks (AlsoAsks).
+	may map[string]bool
 }
 
 // pipeline runs the steps in their fixed order, inside the task that respond runs under the class's timeout. A step that
@@ -47,7 +49,7 @@ func (s *Server) pipeline(ctx context.Context, r *http.Request, rq *reqState, pa
 		p.values["path:"+k] = v
 	}
 	steps := []func(context.Context) *Error{
-		p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.readBody, p.bindBody, p.checkBody,
+		p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.readBody, p.bindBody, p.checkBody, p.asked,
 	}
 	if rq.route.stream != nil {
 		steps = []func(context.Context) *Error{p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.noBody, p.bindBody, p.slots}

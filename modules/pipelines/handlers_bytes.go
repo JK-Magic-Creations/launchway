@@ -99,7 +99,7 @@ func (h *handlers) readStepLogText(ctx context.Context, call *api.OrgCall, _ api
 	}
 	call.SetReadTarget(TargetFlight, id)
 	asked := logAsked(call)
-	read, err := h.LogTextOf(ctx, call.Unit, id, call.Path("step"), asked.Attempt, asked.Offset, asked.Length, asked.Tail)
+	read, err := h.LogTextOf(ctx, call.Unit, id, call.Path("step"), asked)
 	if err != nil {
 		return LogTextBody{}, flightProblem(err)
 	}
