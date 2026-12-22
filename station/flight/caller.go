@@ -18,6 +18,8 @@ import (
 // Caller makes the Station's signed requests to a module's routes. *client.Client is one.
 type Caller interface {
 	Module(ctx context.Context, method, tail string, body []byte) ([]byte, error)
+	// ModulePart reads length bytes, from first on, of a file a module's route gives for the item held under the fence.
+	ModulePart(ctx context.Context, tail string, fence, first, length int64) ([]byte, error)
 }
 
 // CallerOf says which Caller an item's calls go to. The default is the client the agent hands the item in its Work.

@@ -53,10 +53,13 @@ Every row names the file and the identifier that define the value. The column "W
 | Body of one part sent by a Station, or of any request of the class `bytes` | 16 MiB, within 120 s | `kernel/api/core.yaml`, `x-launchway-classes` | `main` |
 | Part of a log a Station sends | 1 MiB, at every beat of 2 s and at the step's end | `station/flight/logs.go`, `LogChunk`, `logBeat` | `main` |
 | Log of one step | 100 MiB by default, 1 MiB to 1 GiB, an Organization's own value where it is set | `modules/pipelines/bytes.go`, setting `log_max_bytes` | `main`; refused by the server past it, and the Station says so in the log's last line |
-| One named artifact | 1 GiB by default, 1 MiB to 4 GiB | `modules/pipelines/bytes.go`, setting `artifact_max_bytes` | `main`; refused at the start of the upload |
-| Artifacts of one Flight, the latest attempt of each step | 4 GiB by default, 1 MiB to 64 GiB | `modules/pipelines/bytes.go`, setting `artifact_max_flight_bytes` | `main`; the first artifacts are kept. What earlier attempts of a step sent is stored too and not counted, so a step with `retry: 10` can store up to eleven times its share |
-| Files one artifact lists | 10,000 by default, 1 to 100,000; a manifest of at most 1 MiB; a path of at most 1,024 bytes | `modules/pipelines/bytes.go`, setting `artifact_max_files`, `manifestPathBound`, `maxManifestBytes` | `main` |
+| One named artifact, or one output | 1 GiB by default, 1 MiB to 4 GiB | `modules/pipelines/bytes.go`, setting `artifact_max_bytes` | `main`; refused at the start of the upload. A step whose output is refused has failed. A Station packs at most 1 GiB, whatever the setting |
+| Artifacts and outputs of one Flight, the latest attempt of each step | 4 GiB by default, 1 MiB to 64 GiB | `modules/pipelines/bytes.go`, setting `artifact_max_flight_bytes` | `main`; the first artifacts are kept, and a step whose output would pass it has failed. What earlier attempts of a step sent is stored too and not counted, so a step with `retry: 10` can store up to eleven times its share |
+| Files one artifact, or one output, holds | 10,000 by default, 1 to 100,000; a manifest of at most 1 MiB; a path of at most 1,024 bytes | `modules/pipelines/bytes.go`, setting `artifact_max_files`, `manifestPathBound`, `maxManifestBytes` | `main` |
 | Sets of files one step keeps | 10 | `modules/pipelines/definition/limits.go`, `Artifacts`; `bytes.go`, `artifactSlots` | `main` |
+| Outputs one step hands on | 10 | `modules/pipelines/definition/outputs.go`, `maxOutputs` | `main` |
+| One request for the files of a step before | 8 MiB, sent again while the server does not answer | `station/flight/outputs.go`, `inputPart` | `main` |
+| How long an output is kept | 7 days; a deleted one cannot be taken back | `modules/pipelines/outputs.go`, `outputDays` | `main` |
 | One read of a log | 16 MiB; 64 KiB as text; a wait of at most 20 s | `modules/pipelines/bytes.go`, `MaxLogRead`, `MaxLogText`, `MaxLogWait` | `main` |
 | Objects an item lists under one fence | 100 | `kernel/access/stations/objects.go`, `ObjectsConfig.ListLimit` | `main` |
 | How long a log or an artifact is kept | 90 days; a deleted log can be taken back for 1 hour, an artifact for 7 days | `modules/pipelines/bytes.go`, `blobKinds`; an Organization's placement of the kind says otherwise | `main` |

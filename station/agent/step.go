@@ -36,6 +36,9 @@ type StepHandler struct {
 	Waiting func(w Work, why error)
 	// Left, when set, is told that something of a step that ended was not removed, and why. It does not change the step's result.
 	Left func(w Work, why error)
+	// Lost, when set, is told that some of a step's output is missing from its log, and why. The log says so too, unless it is the log that
+	// could not be written.
+	Lost func(w Work, why error)
 
 	mu      sync.Mutex
 	running map[uuid.UUID]Step
@@ -162,13 +165,20 @@ func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mas
 	if cleanErr := h.Exec.Cleanup(ctx, s); cleanErr != nil && ctx.Err() == nil && h.Left != nil {
 		h.Left(w, masker.Hide(cleanErr))
 	}
-	res, err := resultFrom(ctx, w, masker, said, run, runErr, flushErr, stdout.Dropped()+stderr.Dropped() > 0)
+	res, missing, err := resultFrom(ctx, w, masker, said, run, runErr, flushErr, stdout.Dropped()+stderr.Dropped() > 0)
+	if missing != nil && h.Lost != nil {
+		h.Lost(w, masker.Hide(missing))
+	}
 	res.Digest = digest
 	return res, err
 }
 
+// errLate is output that came after the log of its step was closed.
+var errLate = errors.New("agent: some output came after the log was closed")
+
 // resultFrom is the result of a step whose executor returned, from how it ended, what went wrong and whether output came too late for the log.
-func resultFrom(ctx context.Context, w Work, masker *mask.Masker, said *slog.Logger, run Outcome, runErr, flushErr error, dropped bool) (Result, error) {
+// missing is why some of the output is not in the log, when that is so.
+func resultFrom(ctx context.Context, w Work, masker *mask.Masker, said *slog.Logger, run Outcome, runErr, flushErr error, dropped bool) (res Result, missing, err error) {
 	if runErr != nil && w.IsStopped() && ctx.Err() == nil {
 		// It was stopped before it ran: while it waited for room, or while its container was made.
 		said.Info("the step was stopped before it ran", "reason", masker.Hide(runErr))
@@ -177,22 +187,25 @@ func resultFrom(ctx context.Context, w Work, masker *mask.Masker, said *slog.Log
 	// A value found after part of it was written may have left a piece of a secret in the log: the step fails with a reason of its own, whatever
 	// else happened, so that somebody looks.
 	if errors.Is(flushErr, mask.ErrLateMatch) {
-		return Result{Outcome: "failed", Code: CodeOutputLost}, nil
+		return Result{Outcome: "failed", Code: CodeOutputLost}, flushErr, nil
 	}
 	if runErr != nil && !errors.Is(runErr, ErrOutput) {
-		return Result{}, runErr
+		return Result{}, nil, runErr
 	}
 	// The commands ended, and how they did is the step's result: output that was lost is said in the log and changes nothing, as repeating the
 	// commands would repeat what they did.
-	if runErr != nil || flushErr != nil || dropped {
-		said.Warn("some of the step's output is missing from this log", "reason", masker.Hide(errors.Join(runErr, flushErr)))
+	if missing = errors.Join(runErr, flushErr); missing == nil && dropped {
+		missing = errLate
+	}
+	if missing != nil {
+		said.Warn("some of the step's output is missing from this log", "reason", masker.Hide(missing))
 	}
 	outcome, code := resultOf(run)
-	res := Result{Outcome: outcome, Code: code}
+	res = Result{Outcome: outcome, Code: code}
 	if run.Exit >= 0 && run.Exit <= maxExit {
 		res.Exit = &run.Exit
 	}
-	return res, nil
+	return res, missing, nil
 }
 
 // maxExit is the highest exit status of a process.
