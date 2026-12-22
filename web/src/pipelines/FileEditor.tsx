@@ -108,12 +108,12 @@ export function FileEditor({
           ))}
         </div>
         <div className="code-inner">
-          <pre className="code-lines" aria-hidden="true">
+          <pre className="edit-lines" aria-hidden="true">
             {lines.map((l) => (
               <span
                 key={l.n}
                 className={[
-                  "code-line",
+                  "edit-line",
                   lineIsIn(l.n, highlight) ? "sel" : "",
                   bad.has(l.n) ? "err" : "",
                   was.has(l.text) ? "" : "changed",

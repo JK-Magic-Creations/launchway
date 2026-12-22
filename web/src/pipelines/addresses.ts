@@ -12,3 +12,6 @@ export function runAddress(name: string, number: number, flight?: string): strin
   const base = `/pipelines/${encodeURIComponent(name)}/runs/${number}`;
   return flight === undefined ? base : `${base}?flight=${encodeURIComponent(flight)}`;
 }
+
+/** Where a new pipeline is written. */
+export const newPipelineAddress = "/new-pipeline";

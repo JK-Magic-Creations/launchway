@@ -575,6 +575,11 @@ function Followed({
       {...(again ? { actions: <Again source={source} pipeline={name} flight={flight} action={action} /> } : {})}
     >
       {action.error === null ? null : <StartFailed error={action.error} />}
+      {again ? (
+        <p className="muted">
+          A new run at <Name>{flight.ref}</Name> takes the newest commit there, which may not be this run's.
+        </p>
+      ) : null}
       <Body source={source} slug={slug} pipeline={name} run={run} />
     </Page>
   );

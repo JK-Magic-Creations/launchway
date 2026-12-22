@@ -1,126 +1,172 @@
 import { useState } from "react";
 import { Button } from "../kit/Button.tsx";
 import { Icon } from "../kit/Icon.tsx";
-import { type Choice, SelectField } from "../kit/SelectField.tsx";
+import { TextAreaField } from "../kit/TextAreaField.tsx";
 import { TextField } from "../kit/TextField.tsx";
-import type { OptionValue, Step } from "./definition.ts";
-import { type OptionField, schemas } from "./schema.ts";
+import type { Key, StepText } from "./outline.ts";
+import { DraftField } from "./StepFields.tsx";
 import "./editor.surface.css";
 
-function Field({
-  field,
-  value,
-  onChange,
-}: {
-  readonly field: OptionField;
-  readonly value: OptionValue | undefined;
-  readonly onChange: (v: OptionValue | undefined) => void;
-}) {
-  const hint = field.help;
-  if (field.type === "choice") {
-    const choices: readonly Choice<string>[] = [
-      { value: "", label: "Not set" },
-      ...(field.choices ?? []).map((c) => ({ value: c, label: c })),
-    ];
-    return (
-      <SelectField
-        label={field.label}
-        value={value === undefined ? "" : String(value)}
-        choices={choices}
-        onChange={(v) => onChange(v === "" ? undefined : v)}
-        {...(hint === undefined ? {} : { hint })}
-      />
-    );
-  }
-  const label = field.unit === undefined ? field.label : `${field.label} (${field.unit})`;
+/** What the panel and the chips do to the chosen step. Each gives nothing when the file was changed, else why it was not. */
+export type StepEdits = {
+  readonly set: (key: Key, value: string | readonly string[]) => void;
+  readonly rename: (next: string) => string | null;
+  readonly waitFor: (names: string) => string | null;
+  readonly move: (delta: -1 | 1) => void;
+  /** Runs together with the step before it, or, when it already runs with others, on its own after them. */
+  readonly together: () => void;
+  readonly remove: () => void;
+  readonly showInFile: () => void;
+  readonly close: () => void;
+};
+
+function Fixed({ label }: { readonly label: string }) {
+  return <p className="panel-note">{label} is written in a form this page does not change. Change it in the file.</p>;
+}
+
+function Moves({ step, list, edits }: { readonly step: StepText; readonly list: boolean; readonly edits: StepEdits }) {
   return (
-    <TextField
-      label={label}
-      value={value === undefined ? "" : String(value)}
-      onChange={(v) =>
-        onChange(v === "" ? undefined : field.type === "number" && !Number.isNaN(Number(v)) ? Number(v) : v)
-      }
-      maxLength={200}
-      {...(hint === undefined ? {} : { hint })}
-    />
+    <fieldset className="panel-moves">
+      <legend className="visually-hidden">Move this step</legend>
+      {list ? (
+        <>
+          <Button onClick={() => edits.move(-1)}>Move up</Button>
+          <Button onClick={() => edits.move(1)}>Move down</Button>
+          <Button onClick={edits.together}>
+            {step.together ? "Run on its own" : "Run together with the step before"}
+          </Button>
+        </>
+      ) : null}
+      <Button kind="danger" onClick={edits.remove}>
+        Remove
+      </Button>
+    </fieldset>
   );
 }
 
-/** StepPanel opens beside the picture for the step clicked: its main options, from what its module publishes, and More options for
- * the rest. Moving the step with the buttons does what dragging does, for the keyboard. */
+function More({ step, edits }: { readonly step: StepText; readonly edits: StepEdits }) {
+  return (
+    <>
+      {step.fixed.has("description") ? (
+        <Fixed label="The description" />
+      ) : (
+        <TextField
+          label="Description"
+          value={step.description}
+          onChange={(v) => edits.set("description", v)}
+          maxLength={200}
+          hint="One line saying what the step is for."
+        />
+      )}
+      {step.fixed.has("when") ? (
+        <Fixed label="The condition" />
+      ) : (
+        <TextField
+          label="Only when"
+          value={step.when}
+          onChange={(v) => edits.set("when", v)}
+          maxLength={200}
+          hint="For example: flight.branch == 'main'"
+        />
+      )}
+      {step.fixed.has("timeout") ? (
+        <Fixed label="The time limit" />
+      ) : (
+        <DraftField
+          label="Stop after"
+          value={step.timeout}
+          onCommit={(v) => {
+            edits.set("timeout", v.trim());
+            return null;
+          }}
+          hint="For example: 10m or 2h. One hour when empty."
+        />
+      )}
+      {step.fixed.has("needs") ? (
+        <Fixed label="What it waits for" />
+      ) : (
+        <DraftField
+          label="Waits for"
+          value={(step.needs ?? []).join(", ")}
+          onCommit={edits.waitFor}
+          hint="Names of steps, with commas. Empty keeps the file's order."
+        />
+      )}
+    </>
+  );
+}
+
+/** StepPanel opens beside the runway for the step chosen: its name, what it runs and the image it runs in, and More options for the
+ * rest. Moving the step with the buttons does what dragging does, for the keyboard. */
 export function StepPanel({
   step,
-  canUp,
-  canDown,
-  canTogether,
-  onChange,
-  onMove,
-  onTogether,
-  onRemove,
-  onShowInFile,
-  onClose,
+  list,
+  images,
+  problems,
+  edits,
 }: {
-  readonly step: Step;
-  readonly canUp: boolean;
-  readonly canDown: boolean;
-  readonly canTogether: boolean;
-  readonly onChange: (key: string, value: OptionValue | undefined) => void;
-  readonly onMove: (delta: -1 | 1) => void;
-  readonly onTogether: () => void;
-  readonly onRemove: () => void;
-  readonly onShowInFile: () => void;
-  readonly onClose: () => void;
+  readonly step: StepText;
+  /** The file writes its steps as a list, so they have an order to change. */
+  readonly list: boolean;
+  /** The images the file already uses. */
+  readonly images: readonly string[];
+  /** What the server says is wrong with this step. */
+  readonly problems: readonly string[];
+  readonly edits: StepEdits;
 }) {
   const [more, setMore] = useState(false);
-  const schema = schemas[step.kind];
-  const shown = schema.fields.filter((f) => f.main || more);
   return (
     <aside className="step-panel" aria-label={`Options of ${step.name}`}>
       <div className="panel-head">
         <h3>{step.name}</h3>
-        <Button kind="quiet" label="Close the options" onClick={onClose}>
+        <Button kind="quiet" label="Close the options" onClick={edits.close}>
           <Icon name="cross" />
         </Button>
       </div>
-      {step.fromProject ? <p className="panel-note">This step comes from the project. Its owner changes it.</p> : null}
-      <TextField label="Name" value={step.name} onChange={(v) => onChange("name", v)} maxLength={80} />
-      {shown.map((f) => (
-        <Field key={f.key} field={f} value={step.options[f.key]} onChange={(v) => onChange(f.key, v)} />
+      {problems.map((p) => (
+        <p key={p} className="panel-problem">
+          {p}
+        </p>
       ))}
-      {more ? (
-        <TextField
-          label="Only when"
-          value={step.when ?? ""}
-          onChange={(v) => onChange("when", v === "" ? undefined : v)}
-          maxLength={80}
-          hint="For example: only on main."
-        />
-      ) : null}
-      <p className="panel-links">
-        <Button kind="quiet" onClick={() => setMore(!more)} expanded={more}>
-          {more ? "Fewer options" : "More options"}
-        </Button>
-        <Button kind="quiet" onClick={onShowInFile}>
-          Show in the file
-        </Button>
-      </p>
-      <fieldset className="panel-moves">
-        <legend className="visually-hidden">Move this step</legend>
-        <Button onClick={() => onMove(-1)} disabled={!canUp}>
-          Move up
-        </Button>
-        <Button onClick={() => onMove(1)} disabled={!canDown}>
-          Move down
-        </Button>
-        <Button onClick={onTogether} disabled={!canTogether}>
-          Run together with the step before
-        </Button>
-        {step.fromProject ? null : (
-          <Button kind="danger" onClick={onRemove}>
-            Remove
-          </Button>
-        )}
-      </fieldset>
+      {step.oneLine ? (
+        <Fixed label="This step" />
+      ) : (
+        <>
+          <DraftField label="Name" value={step.name} onCommit={edits.rename} />
+          {step.fixed.has("run") ? (
+            <Fixed label="The command" />
+          ) : (
+            <TextAreaField
+              label="What should it run?"
+              value={step.run}
+              onChange={(v) => edits.set("run", v)}
+              rows={3}
+              hint="Shell commands, for example: make test"
+            />
+          )}
+          {step.fixed.has("image") ? (
+            <Fixed label="The image" />
+          ) : (
+            <TextField
+              label="In which image?"
+              value={step.image}
+              onChange={(v) => edits.set("image", v)}
+              maxLength={300}
+              hint={images.length === 0 ? "A registry address with a tag." : `Used in this file: ${images.join(", ")}`}
+            />
+          )}
+          {more ? <More step={step} edits={edits} /> : null}
+          <p className="panel-links">
+            <Button kind="quiet" onClick={() => setMore(!more)} expanded={more}>
+              {more ? "Fewer options" : "More options"}
+            </Button>
+            <Button kind="quiet" onClick={edits.showInFile}>
+              Show in the file
+            </Button>
+          </p>
+        </>
+      )}
+      <Moves step={step} list={list} edits={edits} />
     </aside>
   );
 }

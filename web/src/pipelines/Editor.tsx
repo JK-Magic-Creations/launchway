@@ -3,30 +3,31 @@ import { useQuery } from "../app/router.ts";
 import { useMayChange } from "../app/viewer.ts";
 import { Button } from "../kit/Button.tsx";
 import { Card } from "../kit/Card.tsx";
-import { Dialog } from "../kit/Dialog.tsx";
 import { warnBeforeLeaving } from "../kit/Link.tsx";
 import { Split, Stack } from "../kit/layout.tsx";
-import { Notice } from "../kit/Notice.tsx";
-import { SelectField } from "../kit/SelectField.tsx";
-import { TextField } from "../kit/TextField.tsx";
 import { Chips } from "./Chips.tsx";
-import {
-  type Definition,
-  type Located,
-  parseDefinition,
-  type Span,
-  type Step,
-  type StepKind,
-  type StepRef,
-  stepAt,
-} from "./definition.ts";
-import { addStep, moveBy, moveStep, type Place, removeStep, setOption } from "./edit.ts";
+import { type Definition, type Located, type StepRef, stepAt } from "./definition.ts";
+import { FileActions } from "./FileActions.tsx";
 import { FileEditor } from "./FileEditor.tsx";
-import { Picture } from "./Picture.tsx";
-import { lineDiff, review } from "./review.ts";
-import { StepPanel } from "./StepPanel.tsx";
-import { schemas } from "./schema.ts";
-import { useDefinitionText } from "./useDefinitionText.ts";
+import {
+  addStep,
+  moveBefore,
+  moveBy,
+  moveTogether,
+  type Outline,
+  outlineOf,
+  removeStep,
+  renameStep,
+  type StepText,
+  setField,
+  stepName,
+} from "./outline.ts";
+import { Picture, type Place } from "./Picture.tsx";
+import { readRunway, tooLong } from "./runway.ts";
+import { type FileAt, type FileSave, SaveBar } from "./SaveBar.tsx";
+import { type StepEdits, StepPanel } from "./StepPanel.tsx";
+import { useChecked, type Validate } from "./useChecked.ts";
+import { useHistory } from "./useHistory.ts";
 import "./editor.surface.css";
 
 type View = "runway" | "file" | "both";
@@ -35,126 +36,6 @@ const views: readonly { readonly id: View; readonly label: string }[] = [
   { id: "file", label: "File" },
   { id: "both", label: "Both" },
 ];
-
-function ChangeView({
-  before,
-  after,
-  saved,
-  text,
-}: {
-  readonly before: Definition;
-  readonly after: Definition;
-  readonly saved: string;
-  readonly text: string;
-}) {
-  const r = review(before, after);
-  const lines = lineDiff(saved, text)
-    .map((l, n) => ({ ...l, id: `diff-${n}` }))
-    .filter((l) => l.kind !== "same");
-  return (
-    <section aria-label="The change">
-      <Stack>
-        {r.flags.length === 0 ? null : (
-          <ul className="flags" aria-label="Look at these first">
-            {r.flags.map((f) => (
-              <li key={f.id}>{f.words}</li>
-            ))}
-          </ul>
-        )}
-        <ul className="change-list">
-          {r.changes.map((c) => (
-            <li key={c}>{c}</li>
-          ))}
-        </ul>
-        <section aria-label="The change in the file">
-          <pre className="file-view">
-            {lines.map((l) => (
-              <span key={l.id} className={l.kind === "add" ? "line add" : "line del"}>
-                {l.kind === "add" ? "+ " : "- "}
-                {l.text}
-                {"\n"}
-              </span>
-            ))}
-          </pre>
-        </section>
-      </Stack>
-    </section>
-  );
-}
-
-function Commit({
-  name,
-  onCommit,
-  onClose,
-}: {
-  readonly name: string;
-  readonly onCommit: () => void;
-  readonly onClose: () => void;
-}) {
-  const [branch, setBranch] = useState("pipeline-change");
-  const [message, setMessage] = useState(`${name}: change the pipeline`);
-  return (
-    <Dialog title="Commit the change" onClose={onClose}>
-      <SelectField
-        label="Branch"
-        value={branch}
-        onChange={setBranch}
-        choices={[
-          { value: "pipeline-change", label: "A new branch, with a pull request (main is protected)" },
-          { value: "main", label: "main" },
-        ]}
-        hint="main is protected: a change to it goes through a pull request."
-      />
-      <TextField label="Message" value={message} onChange={setMessage} maxLength={120} />
-      <div className="actions">
-        <Button kind="primary" onClick={onCommit} disabled={message.trim() === ""}>
-          Commit
-        </Button>
-        <Button onClick={onClose}>Cancel</Button>
-      </div>
-    </Dialog>
-  );
-}
-
-function SaveBar({
-  before,
-  after,
-  seeing,
-  onSee,
-  onDiscard,
-  onCommit,
-  blocked,
-}: {
-  readonly blocked: boolean;
-  readonly before: Definition;
-  readonly after: Definition;
-  readonly seeing: boolean;
-  readonly onSee: () => void;
-  readonly onDiscard: () => void;
-  readonly onCommit: () => void;
-}) {
-  const changes = review(before, after).changes;
-  const summary = changes.slice(0, 2).join(", ") + (changes.length > 2 ? `, and ${changes.length - 2} more` : "");
-  return (
-    <section className="savebar" aria-label="Unsaved changes">
-      <strong>
-        {changes.length === 0 ? "Changed" : `${changes.length} ${changes.length === 1 ? "change" : "changes"}`}
-      </strong>
-      <span className="savebar-summary">{summary}</span>
-      <span className="savebar-end">
-        <Button onClick={onSee} expanded={seeing}>
-          See the change
-        </Button>
-        <Button kind="quiet" onClick={onDiscard}>
-          Discard
-        </Button>
-        <Button kind="primary" onClick={onCommit} disabled={blocked}>
-          Commit…
-        </Button>
-      </span>
-    </section>
-  );
-}
 
 function ViewToggle({ view, onView }: { readonly view: View; readonly onView: (v: View) => void }) {
   return (
@@ -175,328 +56,124 @@ function ViewToggle({ view, onView }: { readonly view: View; readonly onView: (v
   );
 }
 
-/** where finds the same step again after a move: the first step with its name. */
-function again(text: string, name: string): StepRef | null {
-  const parsed = parseDefinition(text);
-  return parsed.ok
-    ? (parsed.spans.map((s) => s.ref).find((r) => stepAt(parsed.definition, r)?.name === name) ?? null)
-    : null;
-}
+/** The name of the step a place in the runway holds. */
+const nameAt = (d: Definition, ref: StepRef): string => stepAt(d, ref)?.name ?? "";
 
-type Ok = Extract<ReturnType<typeof parseDefinition>, { ok: true }>;
-
-/** What changes the file, wherever the change is made: the runway, a chip, the panel or the keyboard. Each makes the new text and hands
- * it over; the one history, the draft in the file and the picture all follow. */
-type Change = (next: string, key?: string, keep?: string) => void;
-
-function Inspector({
-  step,
-  selected,
-  text,
-  change,
-  view,
-  onClose,
-  onShowInFile,
-}: {
-  readonly step: Step;
-  readonly selected: StepRef;
-  readonly text: string;
-  readonly change: Change;
-  readonly view: View;
-  readonly onClose: () => void;
-  readonly onShowInFile: () => void;
-}) {
-  const [more, setMore] = useState(false);
-  const blocks = parseDefinition(text);
-  const count = blocks.ok ? blocks.definition.blocks.length : 0;
-  const set = (k: string, v: string | number | boolean | undefined) =>
-    change(setOption(text, selected, k, v), `${selected.block}.${selected.sub}.${k}`);
-  const panel = (
-    <StepPanel
-      step={step}
-      canUp={selected.block > 0 || selected.sub !== undefined}
-      canDown={selected.block < count - 1 || selected.sub !== undefined}
-      canTogether={selected.sub === undefined && selected.block > 0}
-      onChange={set}
-      onMove={(d) => change(moveBy(text, selected, d, count), "", step.name)}
-      onTogether={() => change(moveStep(text, selected, { into: selected.block - 1 }), "", step.name)}
-      onRemove={() => change(removeStep(text, selected))}
-      onShowInFile={onShowInFile}
-      onClose={onClose}
-    />
-  );
-  if (view === "runway") {
-    return panel;
+function refOf(d: Definition, name: string | null): StepRef | null {
+  for (const [block, b] of d.blocks.entries()) {
+    const sub = b.steps.findIndex((s) => s.name === name);
+    if (sub !== -1) {
+      return b.together ? { block, sub } : { block };
+    }
   }
-  return (
-    <>
-      <Chips step={step} onChange={set} onMore={() => setMore(!more)} />
-      {more ? panel : null}
-    </>
-  );
+  return null;
 }
 
-function RunwayArea({
-  parsed,
-  text,
-  change,
-  selected,
-  onSelect,
-  wasNames,
-  view,
-  onClose,
-  onShowInFile,
-}: {
-  readonly onShowInFile: () => void;
-  readonly parsed: Ok;
-  readonly text: string;
-  readonly change: Change;
-  readonly selected: StepRef | null;
-  readonly onSelect: (r: StepRef) => void;
-  readonly wasNames: ReadonlySet<string>;
-  readonly view: View;
-  readonly onClose: () => void;
-}) {
-  const def = parsed.definition;
-  const step = selected === null ? undefined : stepAt(def, selected);
-  const may = useMayChange();
-  const editing = may
-    ? {
-        onMove: (from: StepRef, to: Place) => change(moveStep(text, from, to)),
-        onAdd: (kind: StepKind, to: Place) => {
-          const s = schemas[kind];
-          change(addStep(text, { name: s.defaultName, kind, options: s.defaults }, to), "", s.defaultName);
-        },
+/** A name no step of the file has yet. */
+function freshName(outline: Outline): string {
+  const taken = new Set(outline.steps.map((s) => s.name));
+  let n = 1;
+  let name = "new-step";
+  while (taken.has(name)) {
+    n += 1;
+    name = `new-step-${n}`;
+  }
+  return name;
+}
+
+const cannot =
+  "That change cannot be made from here: the file would no longer read, as when a step would wait for one below it. Make it in the file.";
+
+type Made = (next: string | null, keep?: string | null, key?: string) => string | null;
+
+/** editsOf is what the panel and the chips do to the chosen step, each as a change to the file's lines. */
+function editsOf(
+  text: string,
+  step: StepText,
+  outline: Outline,
+  made: Made,
+  close: () => void,
+  showInFile: () => void,
+  removed: () => void,
+): StepEdits {
+  const { name } = step;
+  const before = outline.steps[outline.steps.indexOf(step) - 1]?.name;
+  return {
+    set: (key, value) => void made(setField(text, name, key, value), name, `${name}.${key}`),
+    rename: (next) => {
+      if (!stepName.test(next)) {
+        return "Use lower-case letters, digits, hyphens and underscores.";
       }
-    : undefined;
-  const picture = (
-    <Picture
-      definition={def}
-      selected={selected}
-      isNew={(s) => !wasNames.has(s.name)}
-      onSelect={onSelect}
-      {...(editing === undefined ? {} : { editing })}
-    />
-  );
-  const inspecting = may && view === "runway" && step !== undefined && selected !== null;
-  const side = inspecting ? (
-    <Inspector
-      step={step}
-      selected={selected}
-      text={text}
-      change={change}
-      view={view}
-      onClose={onClose}
-      onShowInFile={onShowInFile}
-    />
-  ) : view === "runway" ? (
-    <Card title="Step options" weight="quiet">
-      <p className="muted">Select a step on the runway to change its options here.</p>
-    </Card>
-  ) : null;
-  return (
-    <Split ratio="2:1" single={side === null}>
-      {picture}
-      {side}
-    </Split>
-  );
+      return outline.steps.some((s) => s.name === next)
+        ? "Another step has that name."
+        : made(renameStep(text, name, next), next);
+    },
+    waitFor: (said) => {
+      const names = said
+        .split(",")
+        .map((n) => n.trim())
+        .filter((n) => n !== "");
+      const unknown = names.find((n) => n === name || !outline.steps.some((s) => s.name === n));
+      return unknown === undefined
+        ? made(setField(text, name, "needs", names), name)
+        : `${unknown} is not another step of this file.`;
+    },
+    move: (delta) => void made(moveBy(text, name, delta), name),
+    together: () => {
+      if (step.together) {
+        // Out of its parallel block: past the block's last step.
+        const later = outline.steps.slice(outline.steps.indexOf(step) + 1).find((s) => !s.together);
+        void made(moveBefore(text, name, later?.name ?? null), name);
+      } else {
+        void made(before === undefined ? null : moveTogether(text, name, before), name);
+      }
+    },
+    remove: () => {
+      if (made(removeStep(text, name), null) === null) {
+        removed();
+      }
+    },
+    showInFile,
+    close,
+  };
 }
 
-function spanFor(parsed: Ok | null, ref: StepRef | null): Span | null {
-  if (parsed === null || ref === null) {
-    return null;
+/** canvasEdits is what dragging and the plus on the runway do. */
+function canvasEdits(text: string, outline: Outline, definition: Definition, made: Made) {
+  const first = (block: number): string | null =>
+    block < definition.blocks.length ? nameAt(definition, { block }) : null;
+  return {
+    onMove: (from: StepRef, to: Place) => {
+      const name = nameAt(definition, from);
+      const next =
+        "before" in to ? moveBefore(text, name, first(to.before)) : moveTogether(text, name, first(to.into) ?? "");
+      void made(next, name);
+    },
+    onAdd: (to: Place) => {
+      const at = "before" in to ? to.before : to.into;
+      const name = freshName(outline);
+      const image = /^defaults:/m.test(text) ? "" : (outline.steps.find((s) => s.image !== "")?.image ?? "");
+      const needs = definition.blocks[at - 1]?.steps.map((s) => s.name) ?? [];
+      void made(addStep(text, { name, image, run: "make", needs }, first(at)), name);
+    },
+  };
+}
+
+/** The last reading of the file that could be drawn, and why the text as it stands cannot be, when it cannot. */
+function useDrawn(text: string, fallback: string) {
+  const long = tooLong(new TextEncoder().encode(text).length);
+  const read = long === null ? readRunway(text, fallback) : ({ ok: false, message: long } as const);
+  const last = useRef<Definition | null>(null);
+  if (read.ok) {
+    last.current = read.definition;
   }
-  return parsed.spans.find((s) => s.ref.block === ref.block && s.ref.sub === ref.sub)?.span ?? null;
-}
-
-function ErrorList({ errors }: { readonly errors: readonly Located[] }) {
-  const keyed = errors.map((e, n) => ({ ...e, id: `error-${n}` }));
-  return (
-    <ul className="file-errors" aria-label="Problems in the file">
-      {keyed.map((e) => (
-        <li key={e.id}>{e.line > 0 ? `Line ${e.line}: ${e.message}` : e.message}</li>
-      ))}
-    </ul>
-  );
-}
-
-/** Editor is the definition of one pipeline, as a runway, as the file, or as both at once. The file's text is the one thing edited: the
- * runway, a chip, the panel and the file itself each make a change to it, in place so its comments and layout stay as written, and every
- * other view reads it again. Typing is read again a moment after you stop, and a file that cannot be read keeps the last runway it
- * could. One history serves them all: Ctrl Z undoes the last change wherever it was made. */
-type Doc = ReturnType<typeof useDefinitionText>;
-
-function FileSide({
-  doc,
-  saved,
-  highlight,
-  reveal,
-  onCaret,
-  inspector,
-}: {
-  readonly doc: Doc;
-  readonly saved: string;
-  readonly highlight: Span | null;
-  readonly reveal: number;
-  readonly onCaret: (line: number) => void;
-  readonly inspector: ReactNode;
-}) {
-  const may = useMayChange();
-  return (
-    <Stack>
-      {inspector}
-      <FileEditor
-        value={doc.draft}
-        saved={saved}
-        errors={doc.errors}
-        highlight={highlight}
-        reveal={reveal}
-        onChange={doc.type}
-        onCaret={onCaret}
-        readOnly={!may}
-      />
-      <p className="hint">
-        Tab indents. Escape, then Tab, leaves the box. Ctrl Z undoes the last change, wherever it was made.
-      </p>
-    </Stack>
-  );
-}
-
-/** Foot is what stands under the editor while there is something to commit: the unsaved-changes bar, the change itself, and the dialog
- * that commits it. */
-function Foot({
-  name,
-  doc,
-  saved,
-  dirty,
-  before,
-  after,
-  onSaved,
-  onDiscard,
-}: {
-  readonly name: string;
-  readonly doc: Doc;
-  readonly saved: string;
-  readonly dirty: boolean;
-  readonly before: Definition | null;
-  readonly after: Definition | null;
-  readonly onSaved: (text: string) => void;
-  readonly onDiscard: () => void;
-}) {
-  const [seeing, setSeeing] = useState(false);
-  const [committing, setCommitting] = useState(false);
-  const readable = dirty && before !== null && after !== null;
-  return (
-    <>
-      {readable ? (
-        <SaveBar
-          before={before}
-          after={after}
-          seeing={seeing}
-          blocked={doc.errors.length > 0}
-          onSee={() => setSeeing(!seeing)}
-          onDiscard={() => {
-            doc.reset(saved);
-            onDiscard();
-          }}
-          onCommit={() => setCommitting(true)}
-        />
-      ) : null}
-      {readable && seeing ? <ChangeView before={before} after={after} saved={saved} text={doc.text} /> : null}
-      {committing ? (
-        <Commit
-          name={name}
-          onClose={() => setCommitting(false)}
-          onCommit={() => {
-            onSaved(doc.text);
-            setCommitting(false);
-            setSeeing(false);
-          }}
-        />
-      ) : null}
-    </>
-  );
-}
-
-/** Workspace is the runway, the file or both side by side, each reading the one text and each able to change it. */
-function Workspace({
-  view,
-  doc,
-  saved,
-  parsed,
-  selected,
-  reveal,
-  wasNames,
-  change,
-  onSelect,
-  onCaret,
-  onClose,
-  onView,
-}: {
-  readonly view: View;
-  readonly doc: Doc;
-  readonly saved: string;
-  readonly parsed: ReturnType<typeof parseDefinition>;
-  readonly selected: StepRef | null;
-  readonly reveal: number;
-  readonly wasNames: ReadonlySet<string>;
-  readonly change: Change;
-  readonly onSelect: (r: StepRef) => void;
-  readonly onCaret: (line: number) => void;
-  readonly onClose: () => void;
-  readonly onView: (v: View) => void;
-}) {
-  const step = parsed.ok && selected !== null ? stepAt(parsed.definition, selected) : undefined;
-  const showRunway = view !== "file" && parsed.ok;
-  const inspector =
-    view !== "runway" && step !== undefined && selected !== null ? (
-      <Inspector
-        step={step}
-        selected={selected}
-        text={doc.text}
-        change={change}
-        view={view}
-        onClose={onClose}
-        onShowInFile={() => onView("both")}
-      />
-    ) : null;
-  const runwayArea =
-    parsed.ok && showRunway ? (
-      <RunwayArea
-        parsed={parsed}
-        text={doc.text}
-        change={change}
-        selected={selected}
-        onSelect={onSelect}
-        wasNames={wasNames}
-        view={view}
-        onClose={onClose}
-        onShowInFile={() => onView("both")}
-      />
-    ) : null;
-  const fileArea =
-    view !== "runway" || !parsed.ok ? (
-      <FileSide
-        doc={doc}
-        saved={saved}
-        highlight={spanFor(parsed.ok ? parsed : null, selected)}
-        reveal={reveal}
-        onCaret={onCaret}
-        inspector={inspector}
-      />
-    ) : null;
-  return (
-    <Split ratio="1:1" single={runwayArea === null || fileArea === null}>
-      {runwayArea}
-      {fileArea}
-    </Split>
-  );
+  return { definition: last.current, refused: read.ok ? null : read.message, long: long !== null };
 }
 
 function useLeaveWarning(dirty: boolean) {
   useEffect(() => {
-    // Changes that are not committed are not lost by a stray click or a closed tab.
-    warnBeforeLeaving(dirty ? "You have changes that are not committed. Leave this page and lose them?" : null);
+    // Changes that are not saved are not lost by a stray click or a closed tab.
+    warnBeforeLeaving(dirty ? "You have changes that are not saved. Leave this page and lose them?" : null);
     const before = (e: BeforeUnloadEvent) => {
       if (dirty) {
         e.preventDefault();
@@ -533,125 +210,384 @@ function useHistoryKeys(undo: () => void, redo: () => void) {
   return frame;
 }
 
-/** Editor is the definition of one pipeline, as a runway, as the file, or as both at once. The file's text is the one thing edited: the
- * runway, a chip, the panel and the file itself each make a change to it, in place so its comments and layout stay as written, and every
- * other view reads it again. Typing is read again a moment after you stop, and a file that cannot be read keeps the last runway it
- * could. One history serves them all: Ctrl Z undoes the last change wherever it was made. */
-function DefinitionEditor({
-  name,
-  saved: initial,
-  onSave,
-}: {
-  readonly name: string;
-  readonly saved: string;
-  readonly onSave: (text: string) => void;
-}) {
-  const asked = useQuery().get("view");
-  const [view, setView] = useState<View>(views.find((v) => v.id === asked)?.id ?? "runway");
-  const [saved, setSaved] = useState(initial);
-  const doc = useDefinitionText(initial);
-  const [selected, setSelected] = useState<StepRef | null>(null);
-  const [reveal, setReveal] = useState(0);
-  const [notice, setNotice] = useState<string | null>(null);
-  const frame = useHistoryKeys(doc.undo, doc.redo);
-  const parsed = parseDefinition(doc.text);
-  const base = parseDefinition(saved);
-  const dirty = doc.text !== saved || doc.draft !== saved;
-  useLeaveWarning(dirty);
+type Problem = Located & { readonly path: string };
 
-  const change: Change = (next, key, keep) => {
-    doc.change(next, key);
-    setSelected(keep === undefined ? selected : again(next, keep));
-  };
-  const caret = (line: number) => {
-    const at = parsed.ok ? parsed.spans.find((s) => line >= s.span.start && line <= s.span.end)?.ref : undefined;
-    if (at !== undefined && (selected === null || at.block !== selected.block || at.sub !== selected.sub)) {
-      setSelected(at);
-    }
-  };
-  const wasNames = new Set(base.ok ? base.definition.blocks.flatMap((b) => b.steps.map((s) => s.name)) : []);
+/** The problems to show for the text as it stands: the server's, and, when it names none, why the runway cannot be drawn. */
+function problemsOf(checked: ReturnType<typeof useChecked>, refused: string | null): readonly Problem[] {
+  const server =
+    checked.state === "done"
+      ? checked.answer.problems.map((p) => ({
+          line: p.line ?? 0,
+          path: p.path ?? "",
+          message: [p.message, p.suggestion].filter((w) => w !== undefined && w !== "").join(" "),
+        }))
+      : [];
+  if (server.length > 0 || refused === null) {
+    return server;
+  }
+  const line = Number(/^line (\d+)/.exec(refused)?.[1] ?? 0);
+  return [{ line, path: "", message: `The runway cannot show this file: ${refused}.` }];
+}
+
+function Problems({ problems, failed }: { readonly problems: readonly Problem[]; readonly failed: boolean }) {
   return (
-    <section className="editor" aria-label="Definition" ref={frame}>
-      <div className="editor-top">
-        <ViewToggle view={view} onView={setView} />
-        <span className="editor-undo">
-          <Button kind="quiet" onClick={doc.undo} disabled={!doc.canUndo}>
-            Undo
-          </Button>
-          <Button kind="quiet" onClick={doc.redo} disabled={!doc.canRedo}>
-            Redo
-          </Button>
-        </span>
-      </div>
-      {notice === null ? null : (
-        <Notice tone="ok" onDismiss={() => setNotice(null)}>
-          {notice}
-        </Notice>
+    <>
+      {failed ? (
+        <p className="muted" role="status">
+          The server could not be asked to check the file just now.
+        </p>
+      ) : null}
+      {problems.length === 0 ? null : (
+        <ul className="file-errors" aria-label="Problems in the file">
+          {problems.map((e) => (
+            <li key={`${e.line}:${e.path}:${e.message}`}>{e.line > 0 ? `Line ${e.line}: ${e.message}` : e.message}</li>
+          ))}
+        </ul>
       )}
-      {doc.errors.length === 0 ? null : <ErrorList errors={doc.errors} />}
-      <Workspace
-        view={view}
-        doc={doc}
-        saved={saved}
-        parsed={parsed}
-        selected={selected}
-        reveal={reveal}
-        wasNames={wasNames}
-        change={change}
-        onSelect={(r) => {
-          setSelected(r);
-          setReveal(reveal + 1);
-        }}
-        onCaret={caret}
-        onClose={() => setSelected(null)}
-        onView={setView}
-      />
-      <Foot
-        name={name}
-        doc={doc}
-        saved={saved}
-        dirty={dirty}
-        before={base.ok ? base.definition : null}
-        after={parsed.ok ? parsed.definition : null}
-        onSaved={(text) => {
-          onSave(text);
-          setSaved(text);
-          setNotice("Saved to the sample repository on this page only: the server cannot write a pipeline's file yet.");
-        }}
-        onDiscard={() => setSelected(null)}
-      />
-    </section>
+    </>
   );
 }
 
-/** The most the server reads as a pipeline definition: a larger file is shown as it is, and cannot be changed here. */
-const largest = 256 * 1024;
+/** What the runway and the file share: the text, the step chosen, and how a change is made. */
+type Shared = {
+  readonly text: string;
+  readonly outline: Outline | null;
+  readonly step: StepText | undefined;
+  readonly edits: StepEdits | null;
+  readonly panel: ReactNode;
+};
 
-/** Editor opens a definition for editing, unless the file is larger than the server reads: then it is shown read-only, with why. */
-export function Editor(props: {
-  readonly name: string;
-  readonly saved: string;
-  readonly onSave: (text: string) => void;
+function Runway({
+  definition,
+  before,
+  outline,
+  text,
+  selected,
+  editable,
+  refused,
+  number,
+  clones,
+  made,
+  onSelect,
+}: {
+  readonly definition: Definition;
+  readonly before: Outline | null;
+  readonly outline: Outline | null;
+  readonly text: string;
+  readonly selected: string | null;
+  readonly editable: boolean;
+  readonly refused: boolean;
+  readonly number: number | undefined;
+  readonly clones: boolean;
+  readonly made: Made;
+  readonly onSelect: (name: string) => void;
 }) {
-  if (new TextEncoder().encode(props.saved).length > largest) {
-    return (
-      <section className="editor" aria-label="Definition">
-        <p className="file-errors" role="status">
-          This file is larger than 256 KiB, the most the server reads as a pipeline definition. It is shown as it is,
-          and cannot be changed here.
+  const wasNames = new Set(before?.steps.map((s) => s.name));
+  const editing = editable && outline !== null && !refused ? canvasEdits(text, outline, definition, made) : undefined;
+  return (
+    <Stack>
+      <Picture
+        definition={definition}
+        selected={refOf(definition, selected)}
+        isNew={(s) => before !== null && !wasNames.has(s.name)}
+        onSelect={(r) => onSelect(nameAt(definition, r))}
+        {...(number === undefined ? {} : { number })}
+        {...(editing === undefined ? {} : { editing })}
+      />
+      {clones ? <p className="muted">The server fetches the repository first; the file does not say so.</p> : null}
+      {refused ? (
+        <p className="muted" role="note">
+          This runway is the last one that could be drawn. The file as it stands is in File.
         </p>
-        <FileEditor
-          value={props.saved}
-          saved={props.saved}
-          errors={[]}
-          highlight={null}
-          reveal={0}
-          readOnly={true}
-          onChange={() => undefined}
-          onCaret={() => undefined}
-        />
-      </section>
+      ) : null}
+    </Stack>
+  );
+}
+
+function FileSide({
+  shared: { text, outline, step, edits, panel },
+  saved,
+  problems,
+  reveal,
+  readOnly,
+  onType,
+  onStep,
+}: {
+  readonly shared: Shared;
+  readonly saved: string;
+  readonly problems: readonly Problem[];
+  readonly reveal: number;
+  readonly readOnly: boolean;
+  readonly onType: (text: string) => void;
+  readonly onStep: (name: string) => void;
+}) {
+  const [more, setMore] = useState(false);
+  return (
+    <Stack>
+      {step === undefined || edits === null ? null : (
+        <>
+          <Chips step={step} onChange={edits.set} more={more} onMore={() => setMore(!more)} />
+          {more ? panel : null}
+        </>
+      )}
+      <FileEditor
+        value={text}
+        saved={saved}
+        errors={problems}
+        highlight={step?.span ?? null}
+        reveal={reveal}
+        onChange={onType}
+        onCaret={(line) => {
+          const on = outline?.steps.find((s) => line >= s.span.start && line <= s.span.end);
+          if (on !== undefined) {
+            onStep(on.name);
+          }
+        }}
+        readOnly={readOnly}
+      />
+      <p className="hint">
+        Tab indents. Escape, then Tab, leaves the box. Ctrl Z undoes the last change, wherever it was made.
+      </p>
+    </Stack>
+  );
+}
+
+/** The runway, the file, or both. A file that cannot be drawn is shown as text, whichever view is asked for. */
+function Views({
+  view,
+  picture,
+  file,
+  panel,
+  refused,
+  editable,
+}: {
+  readonly view: View;
+  readonly picture: ReactNode;
+  readonly file: ReactNode;
+  readonly panel: ReactNode;
+  readonly refused: boolean;
+  readonly editable: boolean;
+}) {
+  const runwayShown = view !== "file" && picture !== null;
+  const fileShown = view !== "runway" || picture === null || refused;
+  if (!fileShown) {
+    return (
+      <Split ratio="2:1">
+        {picture}
+        {panel ?? (
+          <Card title="Step options" weight="quiet">
+            <p className="muted">
+              {editable ? "Select a step on the runway to change its options here." : "You can read this pipeline."}
+            </p>
+          </Card>
+        )}
+      </Split>
     );
   }
-  return <DefinitionEditor {...props} />;
+  return (
+    <Split ratio="1:1" single={!runwayShown}>
+      {runwayShown ? picture : null}
+      {file}
+    </Split>
+  );
+}
+
+function TopBar({
+  view,
+  onView,
+  history,
+  path,
+  said,
+}: {
+  readonly view: View;
+  readonly onView: (v: View) => void;
+  readonly history: ReturnType<typeof useHistory>;
+  readonly path: string;
+  readonly said: string | null;
+}) {
+  return (
+    <>
+      <div className="editor-top">
+        <ViewToggle view={view} onView={onView} />
+        <span className="editor-undo">
+          <Button kind="quiet" onClick={history.undo} disabled={!history.canUndo}>
+            Undo
+          </Button>
+          <Button kind="quiet" onClick={history.redo} disabled={!history.canRedo}>
+            Redo
+          </Button>
+        </span>
+        <FileActions path={path} text={history.text} />
+      </div>
+      {said === null ? null : (
+        <p className="file-errors" role="status">
+          {said}
+        </p>
+      )}
+    </>
+  );
+}
+
+export type EditorProps = {
+  /** The pipeline's name, and where its file is. */
+  readonly name: string;
+  readonly at: FileAt;
+  readonly initial: string;
+  readonly fallback: string;
+  readonly validate: Validate;
+  /** The number painted on the runway: the latest run's. */
+  readonly number?: number | undefined;
+  /** Commits the file. Without it nothing on the page says it saves. */
+  readonly save?: FileSave | undefined;
+};
+
+/** Editor is the definition of one pipeline, as a runway, as the file, or as both at once. The file's text is the one thing edited: the
+ * runway, a chip, the panel and the file itself each change its lines in place, so comments and order stay as written, and every other
+ * view reads it again. A file the runway cannot show keeps the last runway it could, and is edited as text, with the line and why.
+ * The server checks each text. One history serves them all: Ctrl Z undoes the last change wherever it was made. */
+export function Editor({ name, at, initial, fallback, validate, number, save }: EditorProps) {
+  const asked = useQuery().get("view");
+  const [view, setView] = useState<View>(views.find((v) => v.id === asked)?.id ?? "runway");
+  const history = useHistory(initial);
+  const { text } = history;
+  const [saved, setSaved] = useState(initial);
+  const [selected, setSelected] = useState<string | null>(null);
+  // Counts the steps a person chose, so the panel starts fresh for another step and stays, with its focus, when this one moves or is renamed.
+  const [choice, setChoice] = useState(0);
+  const pick = (name: string) => {
+    if (name !== selected) {
+      setChoice((n) => n + 1);
+    }
+    setSelected(name);
+  };
+  const [reveal, setReveal] = useState(0);
+  const [said, setSaid] = useState<string | null>(null);
+  const may = useMayChange();
+  const frame = useHistoryKeys(history.undo, history.redo);
+  const dirty = text !== saved;
+  useLeaveWarning(dirty);
+
+  const checked = useChecked(validate, text);
+  const drawn = useDrawn(text, fallback);
+  const outline = outlineOf(text);
+  const before = outlineOf(saved);
+  const problems = problemsOf(checked, drawn.refused);
+  const step = outline?.steps.find((s) => s.name === selected);
+  const editable = may && !drawn.long;
+
+  const made: Made = (next, keep, key) => {
+    setSaid(next === null ? cannot : null);
+    if (next === null) {
+      return cannot;
+    }
+    history.commit(next, key);
+    if (keep !== undefined) {
+      setSelected(keep);
+    }
+    return null;
+  };
+  const chosen = editable && step !== undefined && outline !== null ? { step, outline } : null;
+  const edits =
+    chosen === null
+      ? null
+      : editsOf(
+          text,
+          chosen.step,
+          chosen.outline,
+          made,
+          () => setSelected(null),
+          () => setView("both"),
+          () => {
+            setSelected(null);
+            // The button that was pressed is gone with its step: the cursor goes where the step can be brought back.
+            requestAnimationFrame(() =>
+              frame.current?.querySelector<HTMLButtonElement>(".editor-undo button")?.focus(),
+            );
+          },
+        );
+  const panel =
+    chosen === null || edits === null ? null : (
+      <StepPanel
+        key={choice}
+        step={chosen.step}
+        list={chosen.outline.list}
+        images={[...new Set(chosen.outline.steps.map((s) => s.image).filter((i) => i !== ""))]}
+        problems={problems
+          .filter((p) => p.line >= chosen.step.span.start && p.line <= chosen.step.span.end)
+          .map((p) => p.message)}
+        edits={edits}
+      />
+    );
+  const refused = drawn.refused !== null;
+  const picture =
+    drawn.definition === null ? null : (
+      <Runway
+        definition={drawn.definition}
+        before={before}
+        outline={outline}
+        text={text}
+        selected={selected}
+        editable={editable}
+        refused={refused}
+        number={number}
+        clones={checked.state === "done" && checked.answer.graph?.steps.some((s) => s.kind === "checkout") === true}
+        made={made}
+        onSelect={(n) => {
+          pick(n);
+          setReveal(reveal + 1);
+        }}
+      />
+    );
+
+  return (
+    <section className="editor" aria-label="Definition" ref={frame}>
+      <TopBar view={view} onView={setView} history={history} path={at.path} said={said} />
+      <Problems problems={problems} failed={checked.state === "failed"} />
+      <Views
+        view={view}
+        picture={picture}
+        panel={panel}
+        refused={refused}
+        editable={editable}
+        file={
+          <FileSide
+            shared={{ text, outline, step, edits, panel }}
+            saved={saved}
+            problems={problems}
+            reveal={reveal}
+            readOnly={!editable}
+            onType={(v) => {
+              setSaid(null);
+              history.commit(v, "typing");
+            }}
+            onStep={pick}
+          />
+        }
+      />
+      {save === undefined ? (
+        <p className="muted">
+          Saving from this page is not possible yet: copy or download the file and commit it as <code>{at.path}</code>.
+        </p>
+      ) : null}
+      {dirty ? (
+        <SaveBar
+          name={name}
+          at={at}
+          saved={saved}
+          text={text}
+          before={before}
+          after={outline}
+          save={save}
+          onSaved={(t) => {
+            setSaved(t);
+            setSaid("Saved.");
+          }}
+          onDiscard={() => {
+            history.reset(saved);
+            setSelected(null);
+          }}
+        />
+      ) : null}
+    </section>
+  );
 }

@@ -8,6 +8,7 @@ export function TextField({
   label,
   value,
   onChange,
+  onBlur,
   hint,
   error,
   maxLength,
@@ -19,6 +20,7 @@ export function TextField({
   readonly label: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
+  readonly onBlur?: () => void;
   readonly hint?: string;
   readonly error?: string;
   readonly maxLength?: number;
@@ -48,6 +50,7 @@ export function TextField({
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
+        onBlur={onBlur}
         aria-describedby={described.length === 0 ? undefined : described.join(" ")}
         aria-invalid={error === undefined ? undefined : true}
         maxLength={maxLength}

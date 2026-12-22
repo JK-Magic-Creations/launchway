@@ -39,6 +39,17 @@
   font-weight: 600;
 }
 
+.rw-number {
+  position: absolute;
+  top: 20px;
+  left: 0;
+  width: 36px;
+  color: var(--way-dash);
+  font-size: var(--fs-s);
+  font-weight: 700;
+  text-align: center;
+}
+
 .rw-end {
   min-height: 24px;
   padding-top: 0;
@@ -114,38 +125,6 @@
 .rw-plus .icon {
   width: 14px;
   height: 14px;
-}
-
-.rw-kinds {
-  position: absolute;
-  top: 100%;
-  left: 40px;
-  z-index: 5;
-  margin: 0;
-  padding: var(--sp-2);
-  border-radius: var(--r-sheet);
-  background: var(--sheet);
-  box-shadow: var(--shadow);
-  list-style: none;
-}
-
-.rw-kinds button {
-  display: block;
-  width: 100%;
-  padding: var(--sp-2) var(--sp-3);
-  border: 0;
-  border-radius: var(--r1);
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  text-align: start;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.rw-kinds button:hover {
-  background: var(--signal-wash);
-  color: var(--signal-ink);
 }
 
 .rw-marker {
@@ -380,6 +359,18 @@ button.rw-marker.sel:hover {
   margin: var(--sp-3) 0;
 }
 
+.panel-problem {
+  margin: var(--sp-2) 0;
+  color: var(--bad-ink);
+}
+
+.editor-take {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
 .panel-links {
   display: flex;
   flex-wrap: wrap;
@@ -391,6 +382,9 @@ button.rw-marker.sel:hover {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .file-view {
@@ -600,7 +594,7 @@ button.rw-marker.sel:hover {
   min-width: max-content;
 }
 
-.code-lines,
+.edit-lines,
 .code-input {
   margin: 0;
   padding: var(--sp-3) var(--sp-4);
@@ -611,24 +605,24 @@ button.rw-marker.sel:hover {
   tab-size: 2;
 }
 
-.code-lines {
+.edit-lines {
   color: var(--ink);
   pointer-events: none;
 }
 
-.code-line {
+.edit-line {
   display: block;
 }
 
-.code-line.sel {
+.edit-line.sel {
   background: var(--signal-wash);
 }
 
-.code-line.changed {
+.edit-line.changed {
   box-shadow: var(--changed-mark);
 }
 
-.code-line.err {
+.edit-line.err {
   background: var(--bad-wash);
 }
 

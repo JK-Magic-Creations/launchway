@@ -95,8 +95,17 @@ export const briefs: Readonly<Record<string, Brief>> = {
       "Anyone who ships from the Organization.",
       ["Which pipelines are failing?", "What ran last, and when?", "Which is mine?"],
       leading,
-      null,
+      primary,
       ["a pipeline's definition and its runs"],
+    ),
+  ),
+  "/new-pipeline": longer(
+    brief(
+      "Someone adding a pipeline to a repository.",
+      ["Which repository is it for?", "What will it do?", "How do I add it?"],
+      leading,
+      null,
+      ["the two steps to finish", "the file text"],
     ),
   ),
   "/pipelines/:pipeline": longer(

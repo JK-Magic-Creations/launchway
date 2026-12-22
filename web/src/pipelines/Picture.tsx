@@ -1,14 +1,10 @@
-import { type DragEvent, Fragment, type ReactNode, useState } from "react";
+import { type DragEvent, Fragment, type ReactNode } from "react";
 import { Icon } from "../kit/Icon.tsx";
 import { Light, type LightState, Runway } from "../kit/Runway.tsx";
 import { Listed, Name } from "../repositories/Name.tsx";
-import type { Block, Definition, Step, StepKind, StepRef } from "./definition.ts";
-import type { Place } from "./edit.ts";
+import type { Block, Definition, Step, StepRef } from "./definition.ts";
 import type { StepResult } from "./model.ts";
-import { schemas } from "./schema.ts";
 import "./editor.surface.css";
-
-const kinds = Object.values(schemas);
 
 const stateWords: Readonly<Record<StepResult["state"], string>> = {
   ok: "Passed",
@@ -18,9 +14,12 @@ const stateWords: Readonly<Record<StepResult["state"], string>> = {
   waiting: "Waiting",
 };
 
+/** Where a moved or added step goes: before the row at an index (the number of rows means the end), or together with that row. */
+export type Place = { readonly before: number } | { readonly into: number };
+
 type Editing = {
   readonly onMove: (from: StepRef, to: Place) => void;
-  readonly onAdd: (kind: StepKind, to: Place) => void;
+  readonly onAdd: (to: Place) => void;
 };
 
 /** A hold is a step that stops the runway until something allows it: an approval, or a gate the project put there. */
@@ -79,7 +78,6 @@ function Gap({
   readonly lit: boolean;
   readonly editing: Editing | undefined;
 }) {
-  const [open, setOpen] = useState(false);
   const line = <span className={lit ? "rw-line lit" : "rw-line"} aria-hidden="true" />;
   if (editing === undefined) {
     return <div className="rw-gap">{line}</div>;
@@ -98,30 +96,12 @@ function Gap({
         type="button"
         className="rw-plus"
         aria-label="Add a step here"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => editing.onAdd({ before: at })}
         onDragOver={(e) => e.preventDefault()}
         onDrop={drop}
       >
         <Icon name="plus" />
       </button>
-      {open ? (
-        <ul className="rw-kinds" aria-label="Kinds of step">
-          {kinds.map((k) => (
-            <li key={k.kind}>
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  editing.onAdd(k.kind, { before: at });
-                }}
-              >
-                {k.title}
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
     </div>
   );
 }
@@ -277,7 +257,10 @@ export function Picture({
   focal = true,
   across = false,
   start,
+  number,
 }: {
+  /** The number painted on the threshold: the latest run's. */
+  readonly number?: number;
   readonly focal?: boolean;
   readonly across?: boolean;
   /** What the first line says in place of what starts the pipeline: a run says what it ran at. */
@@ -303,6 +286,12 @@ export function Picture({
     >
       <span className={results === undefined ? "rw-threshold" : "rw-threshold lit"} aria-hidden="true" />
       <p className="rw-start">
+        {number === undefined ? null : (
+          <span className="rw-number">
+            <span className="visually-hidden">Latest run </span>
+            {number}
+          </span>
+        )}
         {start ??
           (definition.starts.length === 0
             ? "Starts when asked"
