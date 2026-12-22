@@ -183,10 +183,21 @@ make_index() {
 	rm -f "${work:?}/index.all" "${work:?}/index.unsummed" "${work:?}/index.sums"
 }
 
-# previous_index NAME prints the index NAME of the newest earlier set of this format, or /dev/null.
+# The newest earlier set's sums are taken over only when its files are still the ones its passphrase authenticated; otherwise every
+# file is read again, so a sum that changed on the volume is never carried into a new set.
+trusted=
+if [ -n "$last" ]; then
+	if check_set_files "$last"; then
+		trusted=$last
+	else
+		say "the set $(basename "$last") no longer matches its checksums: every file of the copies is read again"
+	fi
+fi
+
+# previous_index NAME prints the index NAME of that set, or /dev/null.
 previous_index() {
-	if [ -n "$last" ] && [ "$(json_get "$last/manifest.json" format)" = "$SET_FORMAT" ] && [ -f "$last/$1" ]; then
-		printf '%s\n' "$last/$1"
+	if [ -n "$trusted" ] && [ "$(json_get "$trusted/manifest.json" format)" = "$SET_FORMAT" ] && [ -f "$trusted/$1" ]; then
+		printf '%s\n' "$trusted/$1"
 	else
 		echo /dev/null
 	fi

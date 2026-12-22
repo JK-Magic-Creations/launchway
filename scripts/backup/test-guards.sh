@@ -17,3 +17,11 @@ check "and it leaves no half-made set" sh_in '! ls /backup/daily | grep -q parti
 sh_in 'rmdir /backup/status.new'
 
 check "the guide says how a restored login is let in" grep -qF 'LOGIN PASSWORD' "$root/docs/guide/backup-and-restore.md"
+
+# The sums of an earlier set are reused only while that set is whole: one that changed on the volume is not carried forward.
+check "a backup to tamper with succeeds" backup
+tampered=$(newest)
+sh_in "sed -i 's|^\(./org2/source/src1\t[0-9]*\t\).*|\10000000000000000000000000000000000000000000000000000000000000000|' $tampered/blob.index && grep -q 00000000000000000000 $tampered/blob.index"
+check "the next backup succeeds" backup
+check "and it reads the object again and records its true sum" sh_in "grep org2/source/src1 $(newest)/blob.index | grep -qF \$(sha256sum /blobs/objects/org2/source/src1 | cut -c1-64)"
+sh_in "rm -rf $tampered"
