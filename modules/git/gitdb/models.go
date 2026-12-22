@@ -132,7 +132,7 @@ type GitPullRevision struct {
 	SettleAttempts int32
 	// class=operational; note=how many times the read was put off for a cause that is not the revision own, which makes the wait before the next try grow
 	SettleDeferrals int32
-	// class=operational; note=no job takes the revision before this time (the wait after a read that was put off)
+	// class=operational; note=no job takes the revision before this time (the wait after a read that was put off or that failed)
 	SettleRetryAt *time.Time
 	// class=operational; note=when a job took the revision to read its facts, which is also the name of that claim: only the job that holds it releases or settles the revision, and another job leaves it alone until a lease has passed
 	SettleClaimedAt *time.Time

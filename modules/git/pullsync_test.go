@@ -554,7 +554,8 @@ func (w *mirrorWorld) readUntilGivenUp(t *testing.T, id uuid.UUID) {
 	w.readUntilGivenUpFor(t, id, "too_large")
 }
 
-// readUntilGivenUpFor is readUntilGivenUp for reads that fail for the reason given.
+// readUntilGivenUpFor is readUntilGivenUp for reads that fail for the reason given. After each failure the revision waits before it is taken again:
+// five seconds, then twice as long each time, and never more than five minutes.
 func (w *mirrorWorld) readUntilGivenUpFor(t *testing.T, id uuid.UUID, reason string) {
 	t.Helper()
 	for i := range 8 {
@@ -562,6 +563,12 @@ func (w *mirrorWorld) readUntilGivenUpFor(t *testing.T, id uuid.UUID, reason str
 		if got := w.revisions(t, id)[1].SettleAttempts; got != int32(i+1) {
 			t.Fatalf("after %d reads that failed (%s): %d attempts", i+1, reason, got)
 		}
+		wait := min(5*time.Second<<i, 5*time.Minute)
+		w.clk.Advance(wait - time.Second)
+		if got := w.claimReads(t); got != 0 {
+			t.Fatalf("after %d reads that failed (%s) the revision was taken again before its wait of %s was over", i+1, reason, wait)
+		}
+		w.clk.Advance(time.Second)
 	}
 	rev := w.revisions(t, id)[1]
 	if rev.IsPending || !rev.IsUnread || rev.UnreadReason != reason || rev.IsForced || rev.IsUnknown {
@@ -607,7 +614,7 @@ func TestAReopeningTriesAgainTheRevisionsThatWereGivenUpOn(t *testing.T) {
 	id := w.pull(t, 1, "topic", "main", "open")
 	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
 	for range 8 {
-		w.settle(t)
+		w.settleLater(t)
 	}
 	if rev := w.revisions(t, id)[1]; !rev.IsUnread {
 		t.Fatalf("the revision was not given up on: %+v", rev)

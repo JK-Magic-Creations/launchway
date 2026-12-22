@@ -15,14 +15,15 @@ import (
 )
 
 const chargePullRevisions = `-- name: ChargePullRevisions :many
-UPDATE git.pull_revisions SET settle_claimed_at = NULL, settle_attempts = settle_attempts + 1,
-    is_unread = settle_attempts + 1 >= $1::int, is_pending = settle_attempts + 1 < $1::int,
-    unread_reason = CASE WHEN settle_attempts + 1 >= $1::int THEN $2::text ELSE '' END
-WHERE org_id = $3 AND is_pending AND settle_claimed_at = $4::timestamptz AND id = ANY($5::uuid[])
+UPDATE git.pull_revisions SET settle_claimed_at = NULL, settle_attempts = settle_attempts + 1, settle_retry_at = $1::timestamptz,
+    is_unread = settle_attempts + 1 >= $2::int, is_pending = settle_attempts + 1 < $2::int,
+    unread_reason = CASE WHEN settle_attempts + 1 >= $2::int THEN $3::text ELSE '' END
+WHERE org_id = $4 AND is_pending AND settle_claimed_at = $5::timestamptz AND id = ANY($6::uuid[])
 RETURNING id, is_unread
 `
 
 type ChargePullRevisionsParams struct {
+	After       time.Time
 	MaxAttempts int32
 	Reason      string
 	OrgID       uuid.UUID
@@ -36,10 +37,11 @@ type ChargePullRevisionsRow struct {
 }
 
 // Revisions whose read failed for a cause that is their own (an answer too large, a read that took longer than a read may): each costs an
-// attempt and is freed, and one that has now been tried as many times as a revision is becomes unread, with the reason, and is pending no more.
+// attempt and is freed, to be taken again after the time given, and one that has now been tried as many times as a revision is becomes unread, with the reason, and is pending no more.
 // Only the revisions of the claim named are touched. It answers the ones that became unread.
 func (q *Queries) ChargePullRevisions(ctx context.Context, arg ChargePullRevisionsParams) ([]ChargePullRevisionsRow, error) {
 	rows, err := q.db.Query(ctx, chargePullRevisions,
+		arg.After,
 		arg.MaxAttempts,
 		arg.Reason,
 		arg.OrgID,

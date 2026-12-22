@@ -1,6 +1,7 @@
 package git
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -85,7 +86,8 @@ func addPendingRevision(p *gitdb.InsertPendingPullRevisionsParams, pull uuid.UUI
 // put off with a wait that doubles from settleBackoff to settleBackoffMax and costs no attempt, for at most settleGiveUpAfter in all: a
 // revision whose read could not be made for that long is given up on, unread, with the reason unavailable, and a push, a reopening or a
 // retip tries it again. The revision a run ran out of time on is left alone for settleReleaseBackoff, so the run that follows takes the
-// others first.
+// others first. A read that failed for a cause of the revision's own is tried again after a wait that doubles from settleChargeBackoff to
+// settleBackoffMax, so the attempts of a revision that cannot be read are spread and not spent one after the other at once.
 const (
 	settlePage           = 20
 	settleAttempts       = 8
@@ -95,6 +97,7 @@ const (
 	settleReadTime       = 2 * time.Minute
 	settleGiveUpAfter    = 24 * time.Hour
 	settleReleaseBackoff = 5 * time.Second
+	settleChargeBackoff  = 5 * time.Second
 )
 
 // The reasons a revision is given up on, which a person sees: the read of it was too large, took longer than a read may, or a Git command of
@@ -286,7 +289,7 @@ func (h *Hosting) readPullsFor(ctx context.Context, org uuid.UUID, raw []byte) (
 }
 
 // writeRead writes what a read found, in one short unit that does database work only: each revision that is still pending under the claim
-// is settled, the revisions whose read failed for their own cause are charged an attempt (and given up on at the cap), those that could not
+// is settled, the revisions whose read failed for their own cause are charged an attempt and wait (and are given up on at the cap), those that could not
 // be read for another cause are put off, and those that were not reached are freed. It takes the repository's pull lock first, as every
 // unit that writes several pull requests does (the invariant at the top of this file), after it warmed the keys, which seal the next job it
 // queues, and writes the pull requests in the order of their ids.
@@ -348,19 +351,29 @@ func giveBack(ctx context.Context, u *work.Unit, repository uuid.UUID, claimed t
 }
 
 // chargeItems charges each revision whose read failed for a cause of its own an attempt, and gives up on the ones that reach the cap, one
-// statement for each reason.
+// statement for each reason and number of attempts, which says how long the revision then waits.
 func chargeItems(ctx context.Context, u *work.Unit, claimed time.Time, items []readResult) error {
-	byReason := map[string][]readResult{}
-	for _, r := range items {
-		byReason[r.reason] = append(byReason[r.reason], r)
+	type charge struct {
+		reason   string
+		attempts int32
 	}
-	for _, reason := range slices.Sorted(maps.Keys(byReason)) {
-		group := byReason[reason]
+	groups := map[charge][]readResult{}
+	for _, r := range items {
+		key := charge{r.reason, r.item.Attempts}
+		groups[key] = append(groups[key], r)
+	}
+	for _, key := range slices.SortedFunc(maps.Keys(groups), func(a, b charge) int {
+		return cmp.Or(strings.Compare(a.reason, b.reason), cmp.Compare(a.attempts, b.attempts))
+	}) {
+		group, reason := groups[key], key.reason
 		ids, err := resultIDs(group)
 		if err != nil {
 			return err
 		}
-		rows, err := gitdb.New(u.Tx()).ChargePullRevisions(ctx, gitdb.ChargePullRevisionsParams{OrgID: u.Organization(), MaxAttempts: settleAttempts, Reason: reason, ClaimedAt: claimed, Ids: ids})
+		rows, err := gitdb.New(u.Tx()).ChargePullRevisions(ctx, gitdb.ChargePullRevisionsParams{
+			OrgID: u.Organization(), MaxAttempts: settleAttempts, Reason: reason, ClaimedAt: claimed, Ids: ids,
+			After: u.Now().Add(backoffAfter(key.attempts, settleChargeBackoff, settleBackoffMax)),
+		})
 		if err != nil {
 			return err
 		}

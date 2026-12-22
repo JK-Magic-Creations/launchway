@@ -245,9 +245,9 @@ WHERE org_id = @org_id AND id = @id AND is_pending AND settle_claimed_at = @clai
 
 -- name: ChargePullRevisions :many
 -- Revisions whose read failed for a cause that is their own (an answer too large, a read that took longer than a read may): each costs an
--- attempt and is freed, and one that has now been tried as many times as a revision is becomes unread, with the reason, and is pending no more.
+-- attempt and is freed, to be taken again after the time given, and one that has now been tried as many times as a revision is becomes unread, with the reason, and is pending no more.
 -- Only the revisions of the claim named are touched. It answers the ones that became unread.
-UPDATE git.pull_revisions SET settle_claimed_at = NULL, settle_attempts = settle_attempts + 1,
+UPDATE git.pull_revisions SET settle_claimed_at = NULL, settle_attempts = settle_attempts + 1, settle_retry_at = @after::timestamptz,
     is_unread = settle_attempts + 1 >= @max_attempts::int, is_pending = settle_attempts + 1 < @max_attempts::int,
     unread_reason = CASE WHEN settle_attempts + 1 >= @max_attempts::int THEN @reason::text ELSE '' END
 WHERE org_id = @org_id AND is_pending AND settle_claimed_at = @claimed_at::timestamptz AND id = ANY(@ids::uuid[])
