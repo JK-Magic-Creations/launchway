@@ -341,8 +341,11 @@ func (f *Flights) takeable(ctx context.Context, u *work.Unit, number int64, a pi
 		}
 		return refuse(ErrCannotRerun, fmt.Sprintf("the step %q %s in Flight %d and is not among the steps to run again: add it, or run the failed steps", a.Step, how, number))
 	}
-	if f.blobs == nil || a.ArtifactCount.Int32 == 0 {
+	if f.blobs == nil {
 		return nil
+	}
+	if err := f.outputsKept(ctx, u, a); err != nil || a.ArtifactCount.Int32 == 0 {
+		return err
 	}
 	kept, err := pipelinesdb.New(u.Tx()).ArtifactsOfAttempt(ctx, pipelinesdb.ArtifactsOfAttemptParams{OrgID: u.Organization(), AttemptID: a.ID})
 	if err != nil {
@@ -484,7 +487,7 @@ func takeOver(ctx context.Context, u *work.Unit, id, flightID, source uuid.UUID)
 			return err
 		}
 	}
-	return nil
+	return takeOverOutputs(ctx, u, id, source)
 }
 
 // RerunsOf names the Flights that repeat a Flight, newest first, at most rerunsShown of them.

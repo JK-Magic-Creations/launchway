@@ -78,60 +78,69 @@ func uploadArtifacts(ctx context.Context, obj Objects, w agent.Work, workspace, 
 // slotName is the name of the object the server declares for the artifact at a place in the step's sorted list.
 func slotName(i int) string { return fmt.Sprintf("artifact-%d", i+1) }
 
-func packAndSend(ctx context.Context, obj Objects, w agent.Work, workspace, dir string, slot int, a artifactWork, lim artifactLimits) (_ []manifestEntry, err error) {
-	tmp, err := os.CreateTemp(dir, "artifact-*.tar")
+func packAndSend(ctx context.Context, obj Objects, w agent.Work, workspace, dir string, slot int, a artifactWork, lim artifactLimits) (manifest []manifestEntry, err error) {
+	_, err = sendPacked(ctx, obj, w, dir, slotName(slot), "an artifact", func(dst io.Writer) error {
+		var perr error
+		manifest, perr = pack(workspace, a.Paths, dst, lim)
+		return perr
+	})
 	if err != nil {
 		return nil, err
+	}
+	return manifest, nil
+}
+
+// sendPacked has a tar file made in dir and sends it to the slot of the item with the name, and answers its SHA-256. what is the word for it
+// in the Station's log.
+func sendPacked(ctx context.Context, obj Objects, w agent.Work, dir, name, what string, fill func(dst io.Writer) error) (sum string, err error) {
+	tmp, err := os.CreateTemp(dir, "packed-*.tar")
+	if err != nil {
+		return "", err
 	}
 	defer func() {
 		err = errors.Join(err, tmp.Close(), os.Remove(tmp.Name()))
 	}()
-	manifest, err := pack(workspace, a.Paths, tmp, lim)
-	if err != nil {
-		return nil, err
+	if err = fill(tmp); err != nil {
+		return "", err
 	}
 	size, sum, err := rewound(tmp)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	name := slotName(slot)
-	partSize, parts, err := startRetried(ctx, obj, w, name, size)
+	partSize, parts, err := startRetried(ctx, obj, w, name, what, size)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	buf := make([]byte, partSize)
 	for n := 1; n <= parts; n++ {
 		got, rerr := io.ReadFull(tmp, buf)
 		if rerr != nil && !errors.Is(rerr, io.ErrUnexpectedEOF) && !errors.Is(rerr, io.EOF) {
-			return nil, rerr
+			return "", rerr
 		}
 		part := buf[:got]
 		send := func(ctx context.Context) error { return obj.UploadObjectPart(ctx, w.Item, name, w.Fence, n, part) }
-		if err = retried(ctx, w, "an artifact to reach the server", send); err != nil {
-			return nil, err
+		if err = retried(ctx, w, what+" to reach the server", send); err != nil {
+			return "", err
 		}
 	}
 	commit := func(ctx context.Context) error {
 		_, cerr := obj.CommitObject(ctx, w.Item, name, w.Fence, size, sum)
 		return cerr
 	}
-	if err = retried(ctx, w, "an artifact to be kept", commit); err != nil {
-		return nil, err
-	}
-	return manifest, nil
+	return sum, retried(ctx, w, what+" to be kept", commit)
 }
 
-func startRetried(ctx context.Context, obj Objects, w agent.Work, name string, size int64) (partSize int64, parts int, err error) {
+func startRetried(ctx context.Context, obj Objects, w agent.Work, name, what string, size int64) (partSize int64, parts int, err error) {
 	start := func(ctx context.Context) error {
 		var serr error
 		partSize, parts, serr = obj.StartObject(ctx, w.Item, name, w.Fence, size)
 		return serr
 	}
-	if err = retried(ctx, w, "an artifact to start", start); err != nil {
+	if err = retried(ctx, w, what+" to start", start); err != nil {
 		return 0, 0, err
 	}
 	if partSize < 1 || parts < 1 || int64(parts)*partSize < size {
-		return 0, 0, errors.New("the server's parts do not hold the artifact")
+		return 0, 0, fmt.Errorf("the server's parts do not hold %s", what)
 	}
 	return partSize, parts, nil
 }

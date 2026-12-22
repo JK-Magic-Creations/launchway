@@ -142,6 +142,27 @@ func (x *Units) HeldIn(ctx context.Context, u *work.Unit, station, item uuid.UUI
 	if err != nil {
 		return Held{}, err
 	}
+	return x.heldRow(ctx, u, k, station, item, fence)
+}
+
+// HoldsIn is HeldIn for a unit that only reads: the Station is not held in it, so what is decided on the answer must be no more than what the
+// Station may read at this moment. A revoked Station is refused before, where it is authenticated.
+func (x *Units) HoldsIn(ctx context.Context, u *work.Unit, station, item uuid.UUID, fence int64) (Held, error) {
+	if err := x.ready(); err != nil {
+		return Held{}, err
+	}
+	if a := u.Actor(); a.Kind != entry.ActorStation || a.Ref != station {
+		return Held{}, ErrFence
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return Held{}, err
+	}
+	return x.heldRow(ctx, u, k, station, item, fence)
+}
+
+// heldRow reads the item and says whether the Station holds it now under the fence.
+func (x *Units) heldRow(ctx context.Context, u *work.Unit, k work.Kernel, station, item uuid.UUID, fence int64) (Held, error) {
 	row, err := itemdb.New(k.Tx).GetItem(ctx, itemdb.GetItemParams{OrgID: k.Scope.Organization().ID(), ID: item})
 	if tenancy.IsNoRows(err) {
 		return Held{}, ErrFence

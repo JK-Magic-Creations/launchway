@@ -102,6 +102,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `env` | mapping of name to text | none | Variables of the step. Names starting LAUNCHWAY_ are reserved. |
 | `secrets` | mapping of name to secret reference | none | Variable name to a reference (store, key, field) resolved on the Station. Never a value. |
 | `artifacts` | list of artifacts | none | Files to keep from the workspace, by name. |
+| `outputs` | mapping of name to output | none | Files and directories handed to the steps that need this one, by name: each finds them at the same path, on whichever Station it runs. A step that did not write one has failed. [More below](#an-output-outputs-name). |
 | `retry` | whole number or mapping | none | Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried. |
 | `on_failure` | `stop` or `continue` | `stop` | stop (default): a failure that is not retried fails the Flight. continue: the step ends failed (allowed), what needs it runs, and the Flight can still succeed. |
 | `if_disconnected` | `continue` or `stop` | `continue` | What the step does while its Station cannot reach the server. [More below](#if_disconnected). |
@@ -119,15 +120,15 @@ A whole number is the same as `{ times: N }`. A step without `retry` runs once.
 
 | Cause | What it covers |
 |---|---|
-| `exit` | The commands ended with a status other than 0, or were killed for using more memory than their limit. |
+| `exit` | The commands ended with a status other than 0, or were killed for using more memory than their limit, or an output was not written or is over a limit. |
 | `timeout` | The attempt ran longer than `timeout`. |
-| `infrastructure` | Nothing the commands did: the image or the repository could not be read, a secret could not be read, or the Station that ran the attempt was lost. |
+| `infrastructure` | Nothing the commands did: the image or the repository could not be read, a secret could not be read, the files of a step before could not be fetched, or the Station that ran the attempt was lost. |
 
 **What is repeated only when you name its cause.** Leaving out `on`, as `retry: 2` does, repeats a step that is known to have ended or not to have begun. It does not repeat one of these, because the step may have done part of its work, or would fail the same way:
 
 | Name in `on` | To repeat also |
 |---|---|
-| `infrastructure` | a step whose Station was lost or revoked while it ran, a step the Station refused, and a repository that refused the credential |
+| `infrastructure` | a step whose Station was lost or revoked while it ran, a step the Station refused, a repository that refused the credential, and a step that ended with 0 and whose output did not reach the server |
 | `exit` | a step that was killed for memory, and one whose commands had begun and whose end the Station did not see |
 
 Name them for a step that may run twice without harm, such as a build or a test: `retry: { times: 2, on: [exit, timeout, infrastructure] }`.
@@ -165,6 +166,33 @@ Two kinds of step are ended by their Station about 70 seconds after it last reac
 |---|---|---|---|
 | `name` | text | required | The name later steps and people fetch the files by. Unique in the step. |
 | `paths` | text or list of patterns | required | Files and directories of the workspace, relative to its root. At least one. |
+
+### An output (`outputs.<name>`)
+
+Every step starts with a workspace of its own, and two steps of one Flight can run on different Stations. An output hands a file or a directory from one step to the steps that need it:
+
+```yaml
+steps:
+  build:
+    run: make dist
+    outputs:
+      dist: { type: directory, path: dist }
+  deploy:
+    needs: build
+    run: ./deploy.sh dist
+```
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `type` | `file` or `directory` | required | What is at the path. A value, such as `string`, is not supported yet: write it to a file. |
+| `path` | path | required | One place in the workspace, relative to its root, with no pattern. Not the whole workspace and nothing in `.git`. |
+
+- **Who gets it.** A step that names the other in `needs`, in the same Flight, and no other step. A step further down names it in its own `needs` too. In a list, `needs` is the step above.
+- **Where it is.** At the same path. What the checkout has at that path is replaced. For that reason two outputs of one file cannot have the same path, nor one inside the other. The modes of files, their times, and links that stay inside the output are kept.
+- **All or nothing.** A step that ends with 0 and did not write its output has failed (`output_missing`), and so has one whose output is over a [limit](limits.md#bytes-of-a-step-logs-and-artifacts), holds a link that leads out of it, or holds a socket or a device (`output_too_large`). A step that failed hands nothing on, so with `on_failure: continue` the steps after it start without the files.
+- **Checked on arrival.** The Station that needs the files compares them with the SHA-256 kept by the server before it starts the step. When they cannot be fetched the step does not run (`input_unavailable`).
+- **Kept for 7 days**, for a [repeat](../architecture/pipelines/index.md#running-a-flight-again) of the steps that failed. After that the repeat is refused and names the step to run again as well. An output is not listed or offered for download: files for people are `artifacts`.
+- **Secrets.** The log is masked and the files are not: a step that writes a secret into its output hands the secret to the steps that need it, and it stays in the store, encrypted, for the 7 days. Do not write one there. Give the later step its own `secrets`.
 
 ## Steps as a list
 
@@ -614,7 +642,6 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | `checkout` | `ref` | Cloning a ref other than the Flight's commit is not supported yet; the clone is always the Flight's commit |
 | `defaults` | `container` | Named containers are not supported yet |
 | step | `container` | Named containers are not supported yet; write the image with image: |
-| step | `outputs` | Outputs are not supported yet: neither typed values nor files or directories handed to later steps, as outputs: { dist: { type: directory, path: dist } } |
 | step | `interpreter` | Choosing the interpreter of the commands, as interpreter: python3, is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py |
 | step | `split` | Splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: "tests/**/test_*.py" }, is not supported yet |
 | step | `uses` | Using a template or a custom step is not supported yet; write run: and image: here |
@@ -703,7 +730,7 @@ Source: the constants of `modules/pipelines/definition/keys.go`.
 |---|---|
 | Pipeline name | `^[a-z0-9][a-z0-9-]{0,62}$` |
 | Step name | `^[a-z0-9][a-z0-9_-]{0,62}$`; `gate` is reserved |
-| Artifact name | `^[a-z0-9][a-z0-9._-]{0,62}$` |
+| Artifact name, output name | `^[a-z0-9][a-z0-9._-]{0,62}$` |
 | Variable name | `^[A-Za-z_][A-Za-z0-9_]*$`; names starting `LAUNCHWAY_` are reserved |
 | Secret store name | `^[a-z][a-z0-9_-]{0,62}$` |
 | Pattern (branches, tags, paths) | Valid for `path.Match`; no backslash; no leading `!`. A path pattern of an artifact or of `checkout.sparse` stays inside the workspace: no `..`, no leading `/`. |
@@ -731,6 +758,7 @@ Source: `DefaultLimits` in `modules/pipelines/definition/limits.go`. Each is a f
 | `problems` | `Problems` | 100 problems listed; the rest are counted |
 | none (a suggestion is left out) | `SuggestionSearches` | 50 "did you mean" searches in a file |
 | `artifacts` | `Artifacts` | 10 |
+| `outputs` | the constant `maxOutputs` of `outputs.go` | 10 |
 | none (a warning, `inline_code_long`) | `InlineLines` | 10 lines of commands in a step |
 | `patterns` | `Patterns` | 100 |
 | `pattern_bytes` | `PatternBytes` | 256 |
@@ -801,6 +829,7 @@ Source: the types of `modules/pipelines/definition/model.go`. The JSON form is t
 | `steps[].secrets` | Variable name to `store`, `key` and `field`: where to find the value, never the value. |
 | `steps[].when` | `if` and `language`, the version of the expression language it was checked under. |
 | `steps[].artifacts` | `name` and `paths`, sorted by name. |
+| `steps[].outputs` | `name`, `type` and `path`, sorted by name. |
 
 ## JSON Schema
 

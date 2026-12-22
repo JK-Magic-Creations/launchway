@@ -106,11 +106,13 @@ func retried(on []string, code string) bool {
 	switch code {
 	case CodeOther:
 		return slices.Contains(on, retryExit)
-	case CodeScriptExit:
+	case CodeOutputNotKept:
+		return slices.Contains(on, retryInfrastructure) // the commands ran
+	case CodeScriptExit, CodeOutputMissing, CodeOutputTooLarge:
 		return len(on) == 0 || slices.Contains(on, retryExit)
 	case CodeTimeout:
 		return len(on) == 0 || slices.Contains(on, retryTimeout)
-	case CodeCouldNotRun, CodeUnreachable, CodeSecretAbsent:
+	case CodeCouldNotRun, CodeUnreachable, CodeSecretAbsent, CodeInputUnavailable:
 		return len(on) == 0 || slices.Contains(on, retryInfrastructure)
 	case CodeRefused, CodeAccessRefused, CauseStationLost, CauseStationRevoked:
 		return slices.Contains(on, retryInfrastructure)

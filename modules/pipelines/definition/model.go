@@ -120,6 +120,8 @@ type Step struct {
 	Env            map[string]string         `json:"env"`
 	Secrets        map[string]keys.SecretRef `json:"secrets"`
 	Artifacts      []Artifact                `json:"artifacts"`
+	// Outputs are the files and directories the step hands to the steps that need it, sorted by name.
+	Outputs []Output `json:"outputs,omitempty"`
 	// Services are the names of the services the step starts, sorted. Empty when the pipeline has none or the
 	// step wrote services: []; a step that wrote no services starts every service, and lists them all here.
 	Services []string `json:"services,omitempty"`
@@ -419,6 +421,9 @@ func (n *textSize) step(s Step) {
 	for _, a := range s.Artifacts {
 		n.add(a.Name)
 		n.add(a.Paths...)
+	}
+	for _, o := range s.Outputs {
+		n.add(o.Name, o.Type, o.Path)
 	}
 	n.add(s.Services...)
 	for _, c := range s.Cache {

@@ -372,6 +372,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `pipelinesHeldPlan` | route of a Station, which signs its own requests |
 | `pipelinesHeldStep` | route of a Station, which signs its own requests |
 | `pipelinesPurgePipeline` | the route does not take a bearer token |
+| `pipelinesReadInput` | route of a Station, which signs its own requests |
 | `pipelinesSetCredential` | the route does not take a bearer token |
 | `pipelinesSetSecretRefs` | the route does not take a bearer token |
 | `readInvitation` | open route: it needs no credential and is not an operation of a signed-in caller |

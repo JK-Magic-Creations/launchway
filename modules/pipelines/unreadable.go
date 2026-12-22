@@ -75,6 +75,9 @@ func (f *Flights) noteProblems(ctx context.Context, u *work.Unit, s stepOf, in S
 		problems = append(problems, definition.Problem{Severity: definition.SeverityWarning, Code: codeLogNotKept,
 			Message: fmt.Sprintf("The log of step %q was not kept: the server did not store it. The Station that ran the step has it in its work directory.", s.attempt.Step)})
 	}
+	if why, ok := outputProblem(s, in); ok {
+		problems = append(problems, why)
+	}
 	return noteFlight(ctx, u, s.flight.ID, problems)
 }
 

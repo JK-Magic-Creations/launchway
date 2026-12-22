@@ -140,6 +140,7 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 			h.sayWhy(work, &step, herr)
 		}
 		out = resultOf(inner, herr)
+		out = h.handOn(ctx, w, stream, workspace, work, out)
 		out.Artifacts, out.LogUnfinished = h.sendBytes(ctx, w, stream, workspace, work.Artifacts)
 	}
 	// Nothing of the step runs any more: from here a lease that cannot be renewed does not end the report. The item may have been lost before.
@@ -239,8 +240,44 @@ func (h *StepHandler) sendBytes(ctx context.Context, w agent.Work, stream *runni
 	if len(set) == 0 {
 		return nil, unfinished
 	}
-	lim := artifactLimits{files: orDefault(h.ArtifactFiles, DefaultArtifactFiles), fileBytes: orDefault(h.ArtifactFileBytes, DefaultArtifactFileBytes), bytes: orDefault(h.ArtifactMax, DefaultArtifactBytes)}
-	return uploadArtifacts(ctx, stream.obj, limited(w, h.SendLimit), workspace, h.logDir, set, lim, log), unfinished
+	return uploadArtifacts(ctx, stream.obj, limited(w, h.SendLimit), workspace, h.logDir, set, h.packLimits(), log), unfinished
+}
+
+// packLimits are the bounds of one artifact and of one output.
+func (h *StepHandler) packLimits() artifactLimits {
+	return artifactLimits{files: orDefault(h.ArtifactFiles, DefaultArtifactFiles), fileBytes: orDefault(h.ArtifactFileBytes, DefaultArtifactFileBytes), bytes: orDefault(h.ArtifactMax, DefaultArtifactBytes)}
+}
+
+// handOn sends the outputs of a step that ended well. One that cannot be handed on makes the step a failed one, and its log says which and why:
+// the steps that need it would fail for it later and not know the reason. It comes before the log is ended.
+func (h *StepHandler) handOn(ctx context.Context, w agent.Work, stream *running, workspace string, work stepWork, out stepResult) stepResult {
+	if out.Outcome != outcomeSucceeded || len(work.Outputs) == 0 {
+		return out
+	}
+	code, failed, why := stepOutputNotKept, work.Outputs[0].Name, errors.New("the Station has no way to send it")
+	if stream.logStream != nil {
+		out.Outputs, code, failed, why = sendOutputs(ctx, stream.obj, limited(w, h.SendLimit), workspace, h.logDir, work.Outputs, h.packLimits())
+	}
+	if code == "" {
+		return out
+	}
+	h.logger().Warn("an output of the step was not handed on", "item", w.Item.String(), "output", failed, "code", code, "error", why)
+	if err := addNote(filepath.Join(h.logDir, w.Item.String()+".log"), fmt.Sprintf("the step failed: its output %s was not handed on (%s)", failed, why)); err != nil {
+		h.logger().Warn("the log of the step does not say why its output was not handed on", "error", err)
+	}
+	out.Outcome, out.Code, out.Output, out.Outputs = outcomeFailed, code, failed, nil
+	return out
+}
+
+// addNote writes a line of the Station's own at the end of the log of a step that has ended.
+func addNote(file, note string) (err error) {
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	_, err = f.WriteString("\n" + oneLine(note) + "\n")
+	return err
 }
 
 func orDefault(v, def int64) int64 {
@@ -300,7 +337,22 @@ func (h *StepHandler) prepare(ctx context.Context, w agent.Work, work stepWork, 
 	if code := h.checkout(ctx, work, workspace, run); code != "" {
 		return agent.Step{}, code
 	}
+	if len(work.Inputs) > 0 {
+		if err := h.fetchInputs(ctx, w, work, workspace); err != nil {
+			h.logger().Warn("a step does not start without the files of the steps it needs", "flight", work.Flight, "step", work.Step, "error", err)
+			return agent.Step{}, stepInputUnavailable
+		}
+	}
 	return step, ""
+}
+
+// fetchInputs puts what the steps before handed on into the workspace.
+func (h *StepHandler) fetchInputs(ctx context.Context, w agent.Work, work stepWork, workspace string) error {
+	c, err := callerOf(h.Caller, w)
+	if err != nil {
+		return err
+	}
+	return placeInputs(ctx, c, limited(w, h.SendLimit), workspace, h.logDir, work.Inputs)
 }
 
 // refAllowed says whether a secret may be used at the ref: the step has a full ref that is not a commit, and one of the secret's patterns
