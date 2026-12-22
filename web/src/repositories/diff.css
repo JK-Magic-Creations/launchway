@@ -12,6 +12,10 @@
   overflow-wrap: anywhere;
 }
 
+.diff-file:last-child {
+  margin-block-end: 0;
+}
+
 .diff-head {
   padding: var(--sp-2) var(--sp-4);
   background: var(--sheet-2);

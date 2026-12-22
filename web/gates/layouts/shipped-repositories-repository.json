@@ -16,7 +16,7 @@
       {
         "id": "main:payments",
         "kind": "main",
-        "box": [248, 60, 1192, 904],
+        "box": [248, 60, 1192, 896],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -27,7 +27,7 @@
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [284, 84, 1120, 816],
+        "box": [284, 84, 1120, 808],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -49,7 +49,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 212, 1120, 688],
+        "box": [284, 212, 1120, 680],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -71,7 +71,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 296, 1120, 604],
+        "box": [284, 296, 1120, 596],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -93,7 +93,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 352, 1120, 548],
+        "box": [284, 352, 1120, 540],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -137,7 +137,7 @@
       {
         "id": "stack #4",
         "kind": "stack",
-        "box": [1040, 352, 364, 548],
+        "box": [1040, 352, 364, 540],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -159,7 +159,7 @@
       {
         "id": "card:About",
         "kind": "card",
-        "box": [1040, 740, 364, 160],
+        "box": [1040, 740, 364, 152],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -186,7 +186,7 @@
       {
         "id": "main:payments",
         "kind": "main",
-        "box": [0, 60, 392, 1108],
+        "box": [0, 60, 392, 1100],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -197,7 +197,7 @@
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [16, 76, 360, 1076],
+        "box": [16, 76, 360, 1068],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -219,7 +219,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 204, 360, 948],
+        "box": [16, 204, 360, 940],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -241,7 +241,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 288, 360, 864],
+        "box": [16, 288, 360, 856],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -263,7 +263,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 344, 360, 808],
+        "box": [16, 344, 360, 800],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -307,7 +307,7 @@
       {
         "id": "stack #4",
         "kind": "stack",
-        "box": [16, 536, 360, 616],
+        "box": [16, 536, 360, 608],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -329,7 +329,7 @@
       {
         "id": "card:About",
         "kind": "card",
-        "box": [16, 924, 360, 228],
+        "box": [16, 924, 360, 220],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -356,7 +356,7 @@
       {
         "id": "main:payments",
         "kind": "main",
-        "box": [248, 60, 1192, 904],
+        "box": [248, 60, 1192, 896],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -367,7 +367,7 @@
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [284, 84, 1120, 816],
+        "box": [284, 84, 1120, 808],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -389,7 +389,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 212, 1120, 688],
+        "box": [284, 212, 1120, 680],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -411,7 +411,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 296, 1120, 604],
+        "box": [284, 296, 1120, 596],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -433,7 +433,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 352, 1120, 548],
+        "box": [284, 352, 1120, 540],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -477,7 +477,7 @@
       {
         "id": "stack #4",
         "kind": "stack",
-        "box": [1040, 352, 364, 548],
+        "box": [1040, 352, 364, 540],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -499,7 +499,7 @@
       {
         "id": "card:About",
         "kind": "card",
-        "box": [1040, 740, 364, 160],
+        "box": [1040, 740, 364, 152],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -526,7 +526,7 @@
       {
         "id": "main:payments",
         "kind": "main",
-        "box": [0, 60, 392, 1108],
+        "box": [0, 60, 392, 1100],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -537,7 +537,7 @@
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [16, 76, 360, 1076],
+        "box": [16, 76, 360, 1068],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -559,7 +559,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 204, 360, 948],
+        "box": [16, 204, 360, 940],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -581,7 +581,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 288, 360, 864],
+        "box": [16, 288, 360, 856],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -603,7 +603,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 344, 360, 808],
+        "box": [16, 344, 360, 800],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -647,7 +647,7 @@
       {
         "id": "stack #4",
         "kind": "stack",
-        "box": [16, 536, 360, 616],
+        "box": [16, 536, 360, 608],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -669,7 +669,7 @@
       {
         "id": "card:About",
         "kind": "card",
-        "box": [16, 924, 360, 228],
+        "box": [16, 924, 360, 220],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,

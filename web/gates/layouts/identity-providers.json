@@ -5,40 +5,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [0, 60, 248, 1480],
+        "box": [0, 60, 248, 840],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:Identity providers",
         "kind": "main",
-        "box": [248, 60, 1192, 1480],
+        "box": [248, 60, 1192, 1584],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:Identity providers",
         "kind": "page",
-        "box": [284, 92, 1120, 1384],
+        "box": [284, 84, 1120, 1496],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 176, 1120, 1300],
+        "box": [284, 208, 1120, 1376],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -49,24 +49,24 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [284, 176, 1120, 476],
+        "box": [284, 208, 1120, 480],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "card:Connect a provider",
         "kind": "card",
-        "box": [284, 668, 1120, 620],
+        "box": [284, 700, 1120, 660],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       }
     ]
   },
@@ -76,40 +76,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:Identity providers",
         "kind": "main",
-        "box": [0, 60, 392, 1912],
+        "box": [0, 60, 392, 2112],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:Identity providers",
         "kind": "page",
-        "box": [16, 76, 360, 1880],
+        "box": [16, 76, 360, 2080],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 208, 360, 1744],
+        "box": [16, 224, 360, 1932],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -120,24 +120,24 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [16, 208, 360, 692],
+        "box": [16, 224, 360, 788],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "card:Connect a provider",
         "kind": "card",
-        "box": [16, 916, 360, 704],
+        "box": [16, 1028, 360, 772],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       }
     ]
   },
@@ -147,40 +147,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [0, 60, 248, 1480],
+        "box": [0, 60, 248, 840],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:Identity providers",
         "kind": "main",
-        "box": [248, 60, 1192, 1480],
+        "box": [248, 60, 1192, 1584],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:Identity providers",
         "kind": "page",
-        "box": [284, 92, 1120, 1384],
+        "box": [284, 84, 1120, 1496],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 176, 1120, 1300],
+        "box": [284, 208, 1120, 1376],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -191,24 +191,24 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [284, 176, 1120, 476],
+        "box": [284, 208, 1120, 480],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "card:Connect a provider",
         "kind": "card",
-        "box": [284, 668, 1120, 620],
+        "box": [284, 700, 1120, 660],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       }
     ]
   },
@@ -218,40 +218,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:Identity providers",
         "kind": "main",
-        "box": [0, 60, 392, 1912],
+        "box": [0, 60, 392, 2112],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:Identity providers",
         "kind": "page",
-        "box": [16, 76, 360, 1880],
+        "box": [16, 76, 360, 2080],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 208, 360, 1744],
+        "box": [16, 224, 360, 1932],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -262,24 +262,24 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [16, 208, 360, 692],
+        "box": [16, 224, 360, 788],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "card:Connect a provider",
         "kind": "card",
-        "box": [16, 916, 360, 704],
+        "box": [16, 1028, 360, 772],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       }
     ]
   }
