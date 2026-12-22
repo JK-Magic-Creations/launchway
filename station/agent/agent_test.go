@@ -112,6 +112,27 @@ func until(t *testing.T, what string, cond func() bool) {
 	}
 }
 
+// notedPacer is a FakePacer that keeps the period of the rhythm that began last.
+type notedPacer struct {
+	*wait.FakePacer
+	mu     sync.Mutex
+	period time.Duration
+}
+
+func (p *notedPacer) Beat(period time.Duration) wait.Beat {
+	b := p.FakePacer.Beat(period)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.period = period
+	return b
+}
+
+func (p *notedPacer) last() time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.period
+}
+
 // waits records the waits of the loop and returns at once.
 type waits struct {
 	mu  sync.Mutex
@@ -222,7 +243,7 @@ func TestTheLeaseIsRenewedAsOftenAsTheServerAsks(t *testing.T) {
 	it := item(clk, "test.step")
 	it.RenewInSeconds = 10
 	srv := &fakeServer{script: [][]client.Item{{it}}, lease: client.Lease{RenewInSeconds: 20}}
-	pacer := wait.NewFakePacer()
+	pacer := &notedPacer{FakePacer: wait.NewFakePacer()}
 	a := newAgent(t, srv, clk, Config{Pacer: pacer})
 	a.Register("test.step", handle(func(ctx context.Context, _ Work) (Result, error) {
 		<-ctx.Done()
@@ -233,7 +254,7 @@ func TestTheLeaseIsRenewedAsOftenAsTheServerAsks(t *testing.T) {
 	done := runAgent(ctx, a)
 	renewed := func(after time.Duration, want int, next int) {
 		t.Helper()
-		until(t, "the renewal rhythm to run", func() bool { return pacer.Beats() == 1 })
+		until(t, "a renewal every "+after.String(), func() bool { return pacer.last() == after && pacer.Beats() == 1 })
 		srv.mu.Lock()
 		srv.lease.RenewInSeconds = next
 		srv.mu.Unlock()
@@ -245,7 +266,9 @@ func TestTheLeaseIsRenewedAsOftenAsTheServerAsks(t *testing.T) {
 		until(t, "a renewal", func() bool { r, _, _ := srv.counts(); return r == want })
 	}
 	renewed(10*time.Second, 1, 10)
-	renewed(10*time.Second, 2, 10)
+	renewed(10*time.Second, 2, 20)
+	renewed(20*time.Second, 3, 5) // the server asked for another time in its answer
+	renewed(5*time.Second, 4, 5)
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)

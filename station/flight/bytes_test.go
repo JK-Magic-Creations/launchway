@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -510,6 +511,32 @@ func TestAStepStoppedBeforeItRunsIsNotRun(t *testing.T) {
 	w := work(t, 4)
 	w.Stopped = stop
 	if res, report, err := r.handle(w); err != nil || !res.Reported || report.Outcome != "failed" || report.Code != "canceled" {
+		t.Fatalf("%+v, %+v, %v", res, report, err)
+	}
+}
+
+// A clone that is under way when the step is stopped is ended at once, however long it would have taken.
+func TestACloneIsEndedWhenItsStepIsStopped(t *testing.T) {
+	r := newRig(t, nil, func(io.Writer, agent.Step) (agent.Outcome, error) {
+		t.Error("the step ran")
+		return agent.Outcome{}, nil
+	})
+	stop, limit := make(chan struct{}), 20*time.Second
+	r.g.cloning = func(ctx context.Context) error {
+		close(stop)
+		late, end := context.WithTimeout(t.Context(), limit)
+		defer end()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-late.Done():
+			t.Errorf("the clone was not ended in %s", limit)
+			return late.Err()
+		}
+	}
+	w := work(t, 4)
+	w.Stopped = stop
+	if res, report, err := r.handle(w); err != nil || !res.Reported || report.Code != "canceled" {
 		t.Fatalf("%+v, %+v, %v", res, report, err)
 	}
 }

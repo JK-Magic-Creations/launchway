@@ -109,6 +109,7 @@ type fakeGit struct {
 	ref     git.FileRef
 	fetchEr error
 	cloneEr error
+	cloning func(ctx context.Context) error // when set, what a clone does before it is made
 	sources []git.Source
 	clones  []string
 	co      []git.Checkout
@@ -127,12 +128,17 @@ func (g *fakeGit) FetchFileRef(_ context.Context, src git.Source, _ string, w io
 	return g.ref, nil
 }
 
-func (g *fakeGit) Clone(_ context.Context, src git.Source, dir string, co git.Checkout) (string, error) {
+func (g *fakeGit) Clone(ctx context.Context, src git.Source, dir string, co git.Checkout) (string, error) {
 	g.mu.Lock()
 	g.sources = append(g.sources, src)
 	g.clones = append(g.clones, dir)
 	g.co = append(g.co, co)
 	g.mu.Unlock()
+	if g.cloning != nil {
+		if err := g.cloning(ctx); err != nil {
+			return "", err
+		}
+	}
 	if g.cloneEr != nil {
 		return "", g.cloneEr
 	}
