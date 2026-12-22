@@ -48,6 +48,8 @@ func settingHelpers() map[string]string {
 		"internal/testlib/explainsql/bind.sql":                 "the explain probes' binding of a transaction",
 		"internal/testlib/explainsql/custom.sql":               "the explain probes' plan mode",
 		"internal/testlib/explainsql/generic.sql":              "the explain probes' plan mode",
+		"internal/testlib/orgrows/bind.sql":                    "the owner's session bound to an Organization, to fill and read each of its tables",
+		"internal/testlib/orgrows/defer.sql":                   "the owner's transaction with its checks at the end, to fill tables that refer to each other",
 		"internal/testlib/probe/stored_binding.sql":            "a login made to hold a stored binding, which the login check refuses",
 		"internal/testlib/probe/stored_search_path.sql":        "a login made to hold a stored search path, which the login check refuses",
 		// The data layer's own tests of these settings.
