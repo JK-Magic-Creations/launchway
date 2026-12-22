@@ -312,7 +312,7 @@ func (w *cloneWorld) runStation(t *testing.T, cl *client.Client, g *stationGit, 
 }
 
 // lookUntil looks on a beat, so that a token's rate is not used up, until what is looked for is there.
-func (w *cloneWorld) lookUntil(t *testing.T, what string, is func() bool) {
+func lookUntil(t *testing.T, what string, is func() bool) {
 	t.Helper()
 	within, stop := context.WithTimeout(t.Context(), 40*time.Second)
 	defer stop()

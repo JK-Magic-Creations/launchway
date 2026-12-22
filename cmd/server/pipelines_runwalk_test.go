@@ -133,7 +133,7 @@ func (p *walk) page(method, path string, body any) (int, map[string]any) {
 func (p *walk) until(id, what string, is func(map[string]any) bool) map[string]any {
 	p.t.Helper()
 	var got map[string]any
-	p.w.lookUntil(p.t, what, func() bool {
+	lookUntil(p.t, what, func() bool {
 		var status int
 		status, got = p.w.callAs(p.t, p.w.viewer.Text, "GET", "/v1/organizations/acme/flights/"+id, "", "")
 		return status == 200 && is(got)
@@ -169,7 +169,7 @@ func (p *walk) steps(id string) map[string]map[string]any {
 func (p *walk) runsAgain(first, query string, body map[string]any, runs ...string) string {
 	p.t.Helper()
 	status, plan := p.page("GET", "/flights/"+first+"/rerun-plan"+query, nil)
-	if status != 200 || fmt.Sprint(plan["runs"]) != fmt.Sprint(runs) || plan["reads_definition"] != false {
+	if status != 200 || fmt.Sprint(plan["runs"]) != fmt.Sprint(runs) || saidYes(plan, "reads_definition") {
 		p.t.Fatalf("the plan of %q: %d %v, want to run %v", query, status, plan, runs)
 	}
 	status, made := p.page("POST", "/flights/"+first+"/rerun", body)
@@ -181,7 +181,7 @@ func (p *walk) runsAgain(first, query string, body map[string]any, runs ...strin
 	if got["status"] != "succeeded" {
 		p.t.Fatalf("the repeat of %q: %v", query, got)
 	}
-	if from, ok := got["rerun_of"].(map[string]any); !ok || from["id"] != first {
+	if mapAt(got, "rerun_of")["id"] != first {
 		p.t.Errorf("the repeat of %q names %v", query, got["rerun_of"])
 	}
 	taken := 0
@@ -199,12 +199,27 @@ func (p *walk) runsAgain(first, query string, body map[string]any, runs ...strin
 	return id
 }
 
+// mapAt is the object at a key of an answer, empty when there is none.
+func mapAt(got map[string]any, key string) map[string]any {
+	m, ok := got[key].(map[string]any)
+	if !ok {
+		return map[string]any{}
+	}
+	return m
+}
+
+// saidYes says whether an answer says true at a key.
+func saidYes(got map[string]any, key string) bool {
+	said, ok := got[key].(bool)
+	return ok && said
+}
+
 func TestTheRunPagesControlsOnTheRealServerWithAStation(t *testing.T) {
 	w := newCloneWorldOn(t, newSetup(t), "-station-renew-every", "1s")
 	// The repository, with a working copy kept, so that a later push can be made.
 	w.repository(t, "payments", "private")
 	dir, _ := w.local(t)
-	push := func(path, text, say string) {
+	push := func(path, text, say string) string {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(path)), 0o700); err != nil {
 			t.Fatal(err)
@@ -215,6 +230,7 @@ func TestTheRunPagesControlsOnTheRealServerWithAStation(t *testing.T) {
 		w.must(t, dir, "", "add", "-A")
 		w.must(t, dir, "", "commit", "-q", "-m", say)
 		w.must(t, dir, w.owner.Text, "push", "-q", w.url("acme", "payments"), "HEAD:refs/heads/main")
+		return w.must(t, dir, "", "rev-parse", "HEAD")
 	}
 	push(".launchway/pipeline.yaml", walkDefinition, "pipeline")
 	status, repo := w.callAs(t, w.owner.Text, "GET", "/v1/organizations/acme/git/repositories/payments", "", "")
@@ -227,75 +243,92 @@ func TestTheRunPagesControlsOnTheRealServerWithAStation(t *testing.T) {
 	walkStation(t, w, cl, steps)
 	t.Cleanup(func() { close(steps.release) }) // before the Station is stopped
 	p := &walk{t: t, w: w}
-	// Run again: what failed, every step, and from one step.
+
+	p.runAgain(steps)
+	steps.hold.Store(true)
+	p.cancelARunningStep()
+	p.replacedByAPush(push)
+}
+
+// runAgain runs a run again: what failed, every step, and from one step.
+func (p *walk) runAgain(steps *walkSteps) {
+	p.t.Helper()
 	steps.failTest.Store(true)
-	first := w.start(t)
+	first := p.w.start(p.t)
 	if got := p.until(first, "the first Flight to end", over); got["status"] != "failed" || got["commit"] == nil {
-		t.Fatalf("the first Flight: %v", got)
+		p.t.Fatalf("the first Flight: %v", got)
 	}
 	steps.failTest.Store(false)
 	p.runsAgain(first, "?failed=true", map[string]any{"failed": true}, "test", "publish")
 	all := p.runsAgain(first, "", map[string]any{}, "build", "test", "publish")
 	p.runsAgain(first, "?steps=test", map[string]any{"steps": []string{"test"}}, "test", "publish")
 	// From a step after the one that failed is refused, and the dialog shows why; from the same step of a run that passed it runs.
-	if status, plan := p.page("GET", "/flights/"+first+"/rerun-plan?steps=publish", nil); status != 409 || !strings.Contains(fmt.Sprint(plan["detail"]), `the step "test" failed`) {
-		t.Errorf("the plan from a step past the failure: %d %v", status, plan)
+	status, plan := p.page("GET", "/flights/"+first+"/rerun-plan?steps=publish", nil)
+	if status != 409 || !strings.Contains(fmt.Sprint(plan["detail"]), `the step "test" failed`) {
+		p.t.Errorf("the plan from a step past the failure: %d %v", status, plan)
 	}
 	p.runsAgain(all, "?steps=publish", map[string]any{"steps": []string{"publish"}}, "publish")
+}
 
-	// Cancel a running step, with a reason.
-	steps.hold.Store(true)
+// cancelARunningStep starts a run, cancels it while its first step runs, with a reason, and reads what the page then shows.
+func (p *walk) cancelARunningStep() {
+	p.t.Helper()
 	status, started := p.page("POST", "/pipelines/payments/flights", map[string]any{})
 	if status != 201 {
-		t.Fatalf("start: %d %v", status, started)
+		p.t.Fatalf("start: %d %v", status, started)
 	}
-	open := textOf(t, started, "id")
-	w.lookUntil(t, "the step to run", func() bool { return p.steps(open)["build"]["status"] == "running" })
+	open := textOf(p.t, started, "id")
+	lookUntil(p.t, "the step to run", func() bool { return p.steps(open)["build"]["status"] == "running" })
 	status, asked := p.page("POST", "/flights/"+open+"/cancel", map[string]any{"reason": "wrong branch"})
-	if status != 200 || asked["cancel_requested"] != true {
-		t.Fatalf("cancel: %d %v", status, asked)
+	if status != 200 || !saidYes(asked, "cancel_requested") {
+		p.t.Fatalf("cancel: %d %v", status, asked)
 	}
 	ended := p.until(open, "the canceled Flight to end", over)
-	by, _ := ended["canceled_by"].(map[string]any)
-	if ended["status"] != "canceled" || ended["cancel_reason"] != "wrong branch" || ended["cancel_cause"] != "canceled" || by["kind"] != "person" || ended["cancel_requested_at"] == nil {
-		t.Errorf("the canceled Flight: %v", ended)
+	said := fmt.Sprint(ended["status"], ", ", ended["cancel_reason"], ", ", ended["cancel_cause"], ", by a ", mapAt(ended, "canceled_by")["kind"])
+	if said != "canceled, wrong branch, canceled, by a person" || ended["cancel_requested_at"] == nil {
+		p.t.Errorf("the canceled Flight: %v", ended)
 	}
 	if build := p.steps(open)["build"]; build["status"] != "canceled" || build["exit_code"] != float64(143) {
-		t.Errorf("the step that was stopped: %v", build)
+		p.t.Errorf("the step that was stopped: %v", build)
 	}
+}
 
-	// A newer push to the branch replaces the Flight of an older one.
-	push("hello.txt", "one\n", "one")
-	older := p.pushed(w.must(t, dir, "", "rev-parse", "HEAD"))
-	w.lookUntil(t, "the older push's step to run", func() bool { return p.steps(older)["build"]["status"] == "running" })
-	push("hello.txt", "two\n", "two")
-	newer := p.pushed(w.must(t, dir, "", "rev-parse", "HEAD"))
+// replacedByAPush pushes twice to the branch, so that the newer push replaces the Flight of the older one, and then archives the
+// pipeline while the newer one is open.
+func (p *walk) replacedByAPush(push func(path, text, say string) string) {
+	p.t.Helper()
+	older := p.pushed(push("hello.txt", "one\n", "one"))
+	lookUntil(p.t, "the older push's step to run", func() bool { return p.steps(older)["build"]["status"] == "running" })
+	newer := p.pushed(push("hello.txt", "two\n", "two"))
 	replaced := p.until(older, "the older Flight to be replaced", over)
-	with, _ := replaced["replaced_by"].(map[string]any)
-	if replaced["status"] != "canceled" || replaced["cancel_cause"] != "replaced" || with["id"] != newer {
-		t.Errorf("the replaced Flight: %v", replaced)
+	if replaced["status"] != "canceled" || replaced["cancel_cause"] != "replaced" || mapAt(replaced, "replaced_by")["id"] != newer {
+		p.t.Errorf("the replaced Flight: %v", replaced)
 	}
+	p.cancelOfAnArchivedPipeline(newer)
+}
 
-	// The pipeline is archived while a run of it is open: the run can still be canceled, though can.run says no and the answer has
-	// no word of its own for canceling.
+// cancelOfAnArchivedPipeline archives the pipeline while a run of it is open: the run can still be canceled, though can.run says
+// no and the answer has no word of its own for canceling.
+func (p *walk) cancelOfAnArchivedPipeline(open string) {
+	p.t.Helper()
 	tag := p.etag("/v1/organizations/acme/pipelines/payments")
 	status, archived := p.page("POST", "/pipelines/payments/archive", nil)
 	if status == 428 || status == 412 {
 		status, archived = p.ifMatch("/pipelines/payments/archive", tag)
 	}
 	if status != 200 {
-		t.Fatalf("archive: %d %v", status, archived)
+		p.t.Fatalf("archive: %d %v", status, archived)
 	}
-	if can, _ := archived["can"].(map[string]any); can["run"] != false || len(can) != 1 {
-		t.Errorf("what an archived pipeline may be asked: %v", archived["can"])
+	if can := mapAt(archived, "can"); saidYes(can, "run") || len(can) != 1 {
+		p.t.Errorf("what an archived pipeline may be asked: %v", archived["can"])
 	}
-	if status, got := p.page("GET", "/flights/"+newer, nil); status != 200 || over(got) {
-		t.Fatalf("the newer Flight is not open after the pipeline was archived: %d %v", status, got)
+	if status, got := p.page("GET", "/flights/"+open, nil); status != 200 || over(got) {
+		p.t.Fatalf("the newer Flight is not open after the pipeline was archived: %d %v", status, got)
 	}
-	if status, got := p.page("POST", "/flights/"+newer+"/cancel", map[string]any{}); status != 200 || got["cancel_requested"] != true {
-		t.Errorf("cancel a run of an archived pipeline: %d %v", status, got)
+	if status, got := p.page("POST", "/flights/"+open+"/cancel", map[string]any{}); status != 200 || !saidYes(got, "cancel_requested") {
+		p.t.Errorf("cancel a run of an archived pipeline: %d %v", status, got)
 	}
-	p.until(newer, "the run of the archived pipeline to end", over)
+	p.until(open, "the run of the archived pipeline to end", over)
 }
 
 // pushed waits for the Flight the push of a commit started and returns its id. It is found by the commit: the push that put the
@@ -303,9 +336,12 @@ func TestTheRunPagesControlsOnTheRealServerWithAStation(t *testing.T) {
 func (p *walk) pushed(commit string) string {
 	p.t.Helper()
 	var id string
-	p.w.lookUntil(p.t, "the Flight of the push of "+commit, func() bool {
+	lookUntil(p.t, "the Flight of the push of "+commit, func() bool {
 		status, got := p.w.callAs(p.t, p.w.viewer.Text, "GET", paymentsFlights, "", "")
-		items, _ := got["items"].([]any)
+		items, listed := got["items"].([]any)
+		if !listed {
+			return false
+		}
 		for _, item := range items {
 			if f, ok := item.(map[string]any); ok && f["trigger"] == "push" && f["commit"] == commit {
 				id = fmt.Sprint(f["id"])
