@@ -27,6 +27,18 @@ func SweepDeletions(reg *Registry, cell *admin.Cell, period time.Duration) error
 	return reg.Every(SweepName, period, func(ctx context.Context, _ Lease) error { return sweepDeleting(ctx, cell) })
 }
 
+// stuckDeletion is why the deletion of an Organization did not go on in a run.
+type stuckDeletion struct {
+	org uuid.UUID
+	err error
+}
+
+func (s *stuckDeletion) Error() string {
+	return "the deletion of Organization " + s.org.String() + " is stuck: " + s.err.Error()
+}
+
+func (s *stuckDeletion) Unwrap() error { return s.err }
+
 // sweepDeleting sweeps every Organization that is being deleted, one page of them at a time.
 func sweepDeleting(ctx context.Context, cell *admin.Cell) error {
 	var after uuid.UUID
@@ -46,7 +58,8 @@ func sweepDeleting(ctx context.Context, cell *admin.Cell) error {
 			}
 			if err != nil && !errors.Is(err, tenancy.ErrNotFound) {
 				// One Organization that cannot be swept does not hold back the others.
-				failed = errors.Join(failed, err)
+				// The run's error is logged by the queue's observer, and the next period's run goes on from what is left.
+				failed = errors.Join(failed, &stuckDeletion{o.ID(), err})
 			}
 		}
 		if page.Next == uuid.Nil {
