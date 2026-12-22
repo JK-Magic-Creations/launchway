@@ -138,7 +138,7 @@ type Font = { readonly sha256: string; readonly limit: number };
 // fontFindings holds the font of a build to the one that was reviewed: one file, with the recorded bytes, under its own limit.
 function fontFindings(dist: string, want: Font): string[] {
   const found = files(dist).filter((f) => fontOutput.test(path.relative(dist, f)));
-  const out = found.length > 1 ? [`the build holds ${found.length} font files: one is allowed`] : [];
+  const out = found.length === 1 ? [] : [`the build holds ${found.length} font files: exactly one is wanted`];
   for (const f of found) {
     const rel = path.relative(dist, f);
     const bytes = readFileSync(f);
@@ -283,7 +283,7 @@ async function judged(built: Built, root: string): Promise<string[]> {
     ...(root === webRoot ? imageFindings(readFileSync(imageFile, "utf8")) : []),
     ...foreign(built.modules, root, shipped()),
     ...shippedText(built.dist, forbidden),
-    ...fontFindings(built.dist, font),
+    ...(root === webRoot ? fontFindings(built.dist, font) : []),
   ];
 }
 
@@ -375,7 +375,12 @@ await gate(
           fontBuild(["cantarell-extrabold-a1.woff2", "cantarell-extrabold-b2.woff2"], "font"),
           fontOf("font", 100),
         ),
-      want: /2 font files: one is allowed/,
+      want: /2 font files: exactly one is wanted/,
+    },
+    {
+      name: "a build that lost its font",
+      findings: () => fontFindings(fontBuild([], ""), fontOf("font", 100)),
+      want: /0 font files: exactly one is wanted/,
     },
     {
       name: "a font over its limit",

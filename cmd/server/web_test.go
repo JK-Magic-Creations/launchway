@@ -114,7 +114,7 @@ func get(t *testing.T, h http.Handler, method, target string, header map[string]
 
 func TestTheWebApplicationIsServedWithExactlyTheHeadersOfTheFile(t *testing.T) {
 	s := testSite(t)
-	for target, cacheKey := range map[string]string{"/": "index.html", "/index.html": "index.html", "/assets/index-T3stH4sh.js": "assets/", "/icon.svg": "other"} {
+	for target, cacheKey := range map[string]string{"/": "index.html", "/index.html": "index.html", "/assets/index-T3stH4sh.js": "assets/", "/assets/title-T3stF0nt.woff2": "assets/", "/icon.svg": "other"} {
 		w := get(t, s, http.MethodGet, target, nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("%s: %d", target, w.Code)
@@ -136,10 +136,11 @@ func TestThePageIsNeverStoredAndHashedAssetsAreKeptForGood(t *testing.T) {
 func TestEachFileHasAFixedContentType(t *testing.T) {
 	s := testSite(t)
 	for target, want := range map[string]string{
-		"/":                          "text/html; charset=utf-8",
-		"/assets/index-T3stH4sh.js":  "text/javascript; charset=utf-8",
-		"/assets/index-T3stC5ss.css": "text/css; charset=utf-8",
-		"/icon.svg":                  "image/svg+xml",
+		"/":                            "text/html; charset=utf-8",
+		"/assets/index-T3stH4sh.js":    "text/javascript; charset=utf-8",
+		"/assets/index-T3stC5ss.css":   "text/css; charset=utf-8",
+		"/assets/title-T3stF0nt.woff2": "font/woff2",
+		"/icon.svg":                    "image/svg+xml",
 	} {
 		if got := get(t, s, http.MethodGet, target, nil).Header().Get("Content-Type"); got != want {
 			t.Errorf("%s: %q", target, got)
