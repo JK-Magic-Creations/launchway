@@ -1045,7 +1045,7 @@ describe("a run page that was not all read", () => {
       },
     });
     expect(await screen.findByRole("list", { name: "Why the repository could not be read" })).toBeTruthy();
-    expect(screen.queryByRole("list", { name: "Problems with the pipeline file" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Problems with this run" })).toBeNull();
   });
 });
 

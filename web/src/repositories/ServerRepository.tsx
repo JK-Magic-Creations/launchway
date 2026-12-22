@@ -10,7 +10,7 @@ import { Page } from "../kit/layout.tsx";
 import { Pill } from "../kit/Pill.tsx";
 import { Tabs } from "../kit/Tabs.tsx";
 import { repositoriesAddress, viewAddress, viewOf } from "./addresses.ts";
-import { cloneAddresses, orEmpty, serverCode } from "./code.ts";
+import { orEmpty, serverCode } from "./code.ts";
 import { Failed } from "./Failed.tsx";
 import { ServerBranches } from "./ServerBranches.tsx";
 import { ServerCode } from "./ServerCode.tsx";
@@ -47,19 +47,11 @@ function Landing({
   );
 }
 
-function Sections({
-  source,
-  repo,
-  slug,
-}: {
-  readonly source: CodeSource;
-  readonly repo: Schemas["GitRepository"];
-  readonly slug: string;
-}) {
+function Sections({ source, repo }: { readonly source: CodeSource; readonly repo: Schemas["GitRepository"] }) {
   const search = useQueryString();
   const view = useMemo(() => viewOf(new URLSearchParams(search)), [search]);
   const tab = view.tab ?? "code";
-  const clone = cloneAddresses(window.location, slug, repo.name);
+  const clone = { https: repo.clone_https, ssh: repo.clone_ssh };
   return (
     <>
       <Tabs
@@ -85,12 +77,10 @@ function Sections({
 /** Loaded draws the one page the whole time the repository is read, so that its heading, where the frame has put the focus, is the same
  * heading when the repository has arrived. */
 function Loaded({
-  slug,
   name,
   source,
   onRetry,
 }: {
-  readonly slug: string;
   readonly name: string;
   readonly source: CodeSource;
   readonly onRetry: () => void;
@@ -129,7 +119,7 @@ function Loaded({
           }
         />
       ) : null}
-      {repo === null ? null : <Sections source={source} repo={repo} slug={slug} />}
+      {repo === null ? null : <Sections source={source} repo={repo} />}
     </Page>
   );
 }
@@ -137,7 +127,7 @@ function Loaded({
 function Reading({ slug, name }: { readonly slug: string; readonly name: string }) {
   const [round, setRound] = useState(0);
   const source = useMemo(() => serverCode(slug, name), [slug, name]);
-  return <Loaded key={round} slug={slug} name={name} source={source} onRetry={() => setRound(round + 1)} />;
+  return <Loaded key={round} name={name} source={source} onRetry={() => setRound(round + 1)} />;
 }
 
 /** ServerRepository is one repository on real data: its name, who may read it and where to clone it, and its code, its branches and

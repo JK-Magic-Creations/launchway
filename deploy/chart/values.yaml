@@ -232,6 +232,9 @@ git:
   # to it, and the host key comes from a Secret you made.
   ssh:
     enabled: false
+    # The host people reach Git over SSH at (-git-ssh-public-address), with a port when it is not 22: git.example.com or
+    # ssh.example.com:2222. A repository's SSH clone address is made of it; empty (the default) shows none.
+    publicAddress: ""
     servicePort: 22
     containerPort: 2222
     # The server's SSH host key: the private key file, by reference. Keep it as it is across restarts and upgrades, and give a new

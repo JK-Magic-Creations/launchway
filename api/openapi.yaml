@@ -8047,6 +8047,8 @@ paths:
               example:
                 name: payments
                 archived: false
+                clone_https: https://git.example.com/acme/payments.git
+                clone_ssh: git@git.example.com:acme/payments.git
                 created_at: "2026-01-02T03:04:05Z"
                 default_branch: main
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
@@ -21544,6 +21546,12 @@ components:
         archived:
           description: Whether the repository is archived.
           type: boolean
+        clone_https:
+          description: The address to clone the repository from over HTTPS. Left out when the server has not been told its own address.
+          type: string
+        clone_ssh:
+          description: The address to clone the repository from over SSH. Left out when the server offers no Git over SSH, or has not been told the name people reach it by.
+          type: string
         created_at:
           description: When the repository was made.
           type: string
