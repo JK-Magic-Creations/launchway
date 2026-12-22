@@ -17,8 +17,8 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/pulls"
 )
 
-// KindPullRetip is the job that brings a pull request to the tips its branches are at now: one that was just made live (opened, or reopened), and
-// one that followed a push whose number does not say for sure where the branch is (followPush).
+// KindPullRetip is the job that brings a pull request that was just made live (opened, or reopened) to the tips its branches are at now. A pull
+// request that follows a push is brought to the branch by the read of that branch instead (git.pull_branch).
 //
 // A push that moves a branch gives a revision to the live pull requests that name it. A pull request being opened or reopened reads its
 // branches with no lock, and the push that lands between that read and the commit of the pull request finds no pull request that names the

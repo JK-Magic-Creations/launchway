@@ -56,6 +56,13 @@ SELECT query_to_xml(
         @schema_name::text, @prefix::text || '%'),
     false, true, '')::text AS document;
 
+-- name: StatementsThatWrote :one
+-- How many statements of the calling transaction wrote the rows of a table that stand now, as the XML of one row with one count, for a test
+-- that asks whether the work of a unit grows with its rows: every row a statement writes carries the number of that statement (cmin).
+SELECT query_to_xml(
+    format('SELECT count(DISTINCT cmin::text) AS statements FROM %I.%I WHERE xmin = pg_current_xact_id()::xid', @schema_name::text, @table_name::text),
+    false, true, '')::text AS document;
+
 -- name: IdleInTransaction :one
 -- The sessions of this database that sit idle inside an open transaction right now, as the XML of one row with one count: what a
 -- test looks at to know that the pool has ended a transaction its holder left idle.

@@ -218,3 +218,23 @@ func (q *Queries) ShapeFaults(ctx context.Context, arg ShapeFaultsParams) (strin
 	err := row.Scan(&document)
 	return document, err
 }
+
+const statementsThatWrote = `-- name: StatementsThatWrote :one
+SELECT query_to_xml(
+    format('SELECT count(DISTINCT cmin::text) AS statements FROM %I.%I WHERE xmin = pg_current_xact_id()::xid', $1::text, $2::text),
+    false, true, '')::text AS document
+`
+
+type StatementsThatWroteParams struct {
+	SchemaName string
+	TableName  string
+}
+
+// How many statements of the calling transaction wrote the rows of a table that stand now, as the XML of one row with one count, for a test
+// that asks whether the work of a unit grows with its rows: every row a statement writes carries the number of that statement (cmin).
+func (q *Queries) StatementsThatWrote(ctx context.Context, arg StatementsThatWroteParams) (string, error) {
+	row := q.db.QueryRow(ctx, statementsThatWrote, arg.SchemaName, arg.TableName)
+	var document string
+	err := row.Scan(&document)
+	return document, err
+}

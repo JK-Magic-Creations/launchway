@@ -235,7 +235,7 @@ func (r reader) tree(ctx context.Context, commit, p string) (gitview.Tree, error
 	}
 	kind, err := r.run(ctx, "", "cat-file", "-t", "--end-of-options", spec)
 	if err != nil {
-		return gitview.Tree{}, gitview.Missing("there is no %q at that ref", p)
+		return gitview.Tree{}, gitview.NoPath(p)
 	}
 	if strings.TrimSpace(string(kind)) != "tree" {
 		return gitview.Tree{}, gitview.Invalid("%q is a file, not a directory", p)
@@ -563,7 +563,7 @@ func (r reader) entryOf(ctx context.Context, commit, p string) (mode, kind, id s
 			return f[0], f[1], f[2], n, nil
 		}
 	}
-	return "", "", "", 0, gitview.Missing("there is no %q at that ref", p)
+	return "", "", "", 0, gitview.NoPath(p)
 }
 
 func (r reader) blob(ctx context.Context, commit, p string) (gitview.Blob, error) {
