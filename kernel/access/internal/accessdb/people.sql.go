@@ -1288,7 +1288,7 @@ const sweepPersonCeremonies = `-- name: SweepPersonCeremonies :execrows
 DELETE FROM kernel.person_ceremonies WHERE expires_at < now()
 `
 
-// Removes the ceremonies of people that expired an hour ago or more.
+// Removes the ceremonies of people that have expired.
 func (q *Queries) SweepPersonCeremonies(ctx context.Context) (int64, error) {
 	result, err := q.db.Exec(ctx, sweepPersonCeremonies)
 	if err != nil {

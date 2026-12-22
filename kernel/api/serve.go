@@ -24,6 +24,8 @@ const maxPath = 2048
 
 // reqState is what the server knows about one request while it is served.
 type reqState struct {
+	// reading is how the request's address was read, for the operator who asks.
+	reading forwarded.Reading
 	// id is the server's: it names the request in the answer, the logs, the ledger and the trail.
 	id string
 	// correlation is the X-Request-Id the caller sent, when it is plain: a value of the logs only, never an id of the ledger.
@@ -106,13 +108,35 @@ func correlationID(r *http.Request) string {
 // the handler under the class's timeout and a recover; then the answer is written once, logged, counted and audited.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Web != nil && !apiPath(r.URL.Path) {
-		s.cfg.Web.ServeHTTP(w, r)
+		s.serveWeb(w, r)
 		return
 	}
 	rq := &reqState{id: uuid.NewString(), correlation: correlationID(r), method: r.Method, start: s.cfg.Clock.Now(), hold: &slotHold{}, flight: &slotHold{}}
 	resp := s.respond(w, r, rq)
 	resp.write(w, rq, s.doc.ResponseHeaders())
 	s.after(r, rq, resp)
+}
+
+type originKey struct{}
+
+// serveWeb hands a request to the web application, which writes its own log line: the context says where the request came from.
+func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
+	from := s.network.Read(r)
+	s.warnUnnamed(r)
+	s.cfg.Web.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), originKey{}, from)))
+}
+
+// RequestOrigin is where a request the server handed to Config.Web came from.
+func RequestOrigin(ctx context.Context) (forwarded.Reading, bool) {
+	from, ok := ctx.Value(originKey{}).(forwarded.Reading)
+	return from, ok
+}
+
+// warnUnnamed says, now and then, that requests come through a proxy that was not named.
+func (s *Server) warnUnnamed(r *http.Request) {
+	if s.unnamed.Warn(s.network, r, s.cfg.Clock.Now()) {
+		s.cfg.Logger.LogAttrs(r.Context(), slog.LevelWarn, forwarded.UnnamedWarning)
+	}
 }
 
 // apiPath says a path belongs to the API: /v1 and everything under it.
@@ -160,6 +184,8 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, rq *reqState) *
 // requests being served. A refusal is the answer.
 func (s *Server) admit(rc *http.ResponseController, r *http.Request, rq *reqState) (*route, map[string]string, *response) {
 	rq.from(s.network.Client(r), forwarded.Peer(r))
+	rq.reading = s.network.Read(r)
+	s.warnUnnamed(r)
 	if f, inner := innerFactOf(r.Context()); inner {
 		// A request the endpoint made for a tool is counted against the address of the call that made it.
 		rq.addr = f.address
@@ -193,10 +219,6 @@ func (s *Server) admit(rc *http.ResponseController, r *http.Request, rq *reqStat
 			return nil, nil, s.problem(rq, NewError("unavailable", "The server is busy. Try again.").WithRetryAfter(1))
 		}
 		rq.flight.add(release)
-	} else if rt.op.ID != "getHealth" && rt.op.ID != "getReadiness" {
-		if !s.enterAnonymous(rq) {
-			return nil, nil, s.problem(rq, NewError("unavailable", "The server is busy. Try again.").WithRetryAfter(1))
-		}
 	}
 	return rt, values, nil
 }
@@ -215,6 +237,52 @@ func (s *Server) enterAnonymous(rq *reqState) bool {
 	rq.flight.add(mine)
 	rq.flight.add(all)
 	return true
+}
+
+// The caps on the bodies being read of requests that need no credential, and the longest one waits for a place to run in.
+const (
+	anonymousBodies           = 256
+	anonymousBodiesPerAddress = 32
+	anonymousWait             = 100 * time.Millisecond
+	anonymousWaitStep         = 5 * time.Millisecond
+)
+
+// takesAnonymousSlot says whether a request of the route runs in the places of those that need no credential: all of them but
+// health, readiness and the contract, which are answered from memory.
+func takesAnonymousSlot(rt *route) bool {
+	switch rt.op.ID {
+	case "getHealth", "getReadiness", "getContract":
+		return false
+	}
+	return rt.op.Auth == "none"
+}
+
+// waitAnonymous is enterAnonymous that waits a moment for a place.
+func (s *Server) waitAnonymous(ctx context.Context, rq *reqState) bool {
+	ctx, cancel := context.WithTimeout(ctx, anonymousWait)
+	defer cancel()
+	for !s.enterAnonymous(rq) {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(anonymousWaitStep):
+		}
+	}
+	return true
+}
+
+// holdBody counts a body about to be read against the caps of those of requests that need no credential.
+func (s *Server) holdBody(rq *reqState) (release func(), ok bool) {
+	mine, ok := s.bodies.enter(rq.addr)
+	if !ok {
+		return nil, false
+	}
+	all, ok := s.bodies.enter("")
+	if !ok {
+		mine()
+		return nil, false
+	}
+	return func() { mine(); all() }, true
 }
 
 // from notes where a request came from: the address it is counted against, and for the log the client's own and, when a proxy

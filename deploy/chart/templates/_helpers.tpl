@@ -142,7 +142,7 @@ imagePullSecrets:
 {{- with $v.blobs.region }}
 - {{ printf "-blob-region=%s" . | quote }}
 {{- end }}
-{{- with $v.server.trustedProxies }}
+{{- range $v.server.trustedProxies }}
 - {{ printf "-trusted-proxies=%s" (join "," .) | quote }}
 {{- end }}
 {{- if $v.server.databaseMaxConnections }}

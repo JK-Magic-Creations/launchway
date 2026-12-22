@@ -65,7 +65,7 @@ describe("the account page", () => {
   });
 
   it("counts the operators, and shows an installation that could not be read", async () => {
-    open({ ...account, "GET /v1/access/installation": { status: 200, body: { cell: "cell-1", operators: 2 } } });
+    open({ ...account, "GET /v1/access/installation": { status: 200, body: { cell: "cell-1", operators: 2, request: { client: "203.0.113.5", peer: "10.0.0.1", forwarded_for: ["203.0.113.5"], rule: "one proxy" } } } });
     expect(await screen.findByText("2")).toBeTruthy();
     cleanup();
     open({ ...account, "GET /v1/access/installation": problem(503, "unavailable") });

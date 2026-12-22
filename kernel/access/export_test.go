@@ -26,17 +26,7 @@ import (
 )
 
 // HoldReads takes every place to read sessions from the database, as a flood of requests would, and returns their release.
-func (s *Service) HoldReads() func() {
-	n := cap(s.fallback.places)
-	for range n {
-		s.fallback.places <- struct{}{}
-	}
-	return func() {
-		for range n {
-			<-s.fallback.places
-		}
-	}
-}
+func (s *Service) HoldReads() func() { return holdPlaces(s.fallback) }
 
 // AddOperatorUnrecorded tries to add an operator in a transaction that records nothing, as a change that bypassed the trail would.
 func (s *Service) AddOperatorUnrecorded(ctx context.Context) error {
@@ -180,8 +170,11 @@ func (s *Service) AssertFor(ctx context.Context, challenge []byte, a AssertionJS
 	})
 }
 
-// ParseCode reads a host code as a person typed it.
-var ParseCode = parseCode
+// ParseCode reads a typed code as a person typed it: the id and the secret together.
+func ParseCode(text string) ([]byte, bool) {
+	id, secret, ok := parseTypedCode(text)
+	return append(id[:], secret...), ok
+}
 
 // NewTokenText is the text of a session cookie that names no session.
 func NewTokenText(t *testing.T) string {
@@ -314,11 +307,11 @@ func (s *Service) QueueOnlyForTest(ctx context.Context, n Notice) error {
 
 // WrongSecretFor is the text of a person's recovery code with the id of code and another secret: a wrong try of that code.
 func WrongSecretFor(code string) string {
-	id, _, ok := parsePersonCode(code)
+	id, _, ok := parseTypedCode(code)
 	if !ok {
 		return ""
 	}
-	return personCodeText(id, make([]byte, codeBytes))
+	return typedCodeText(id, make([]byte, codeBytes))
 }
 
 // SessionIDForTest is the id of the session a cookie carries.
@@ -425,17 +418,7 @@ func (s *Service) FailTokenCryptForTest(err error) {
 }
 
 // HoldTokenReads takes every place to read API tokens from the database, as a spray of tokens would, and returns their release.
-func (s *Service) HoldTokenReads() func() {
-	n := cap(s.tokenFallback.places)
-	for range n {
-		s.tokenFallback.places <- struct{}{}
-	}
-	return func() {
-		for range n {
-			<-s.tokenFallback.places
-		}
-	}
-}
+func (s *Service) HoldTokenReads() func() { return holdPlaces(s.tokenFallback) }
 
 // TokenCachedForTest says whether the memory holds the token.
 func (s *Service) TokenCachedForTest(id uuid.UUID) bool {
@@ -860,4 +843,32 @@ func (s *Service) StartSessionForTest(ctx context.Context, person, org, member u
 		return asMember(ctx, member, st.session), st.entries, nil
 	})
 	return token, err
+}
+
+func holdPlaces(f *fallback) func() {
+	lanes := []chan struct{}{f.open, f.kept}
+	for _, lane := range lanes {
+		for range cap(lane) {
+			lane <- struct{}{}
+		}
+	}
+	return func() {
+		for _, lane := range lanes {
+			for range cap(lane) {
+				<-lane
+			}
+		}
+	}
+}
+
+// HoldOpenReads takes the places to read sessions that are open to any id, as a flood of junk would, and returns their release.
+func (s *Service) HoldOpenReads() func() {
+	for range cap(s.fallback.open) {
+		s.fallback.open <- struct{}{}
+	}
+	return func() {
+		for range cap(s.fallback.open) {
+			<-s.fallback.open
+		}
+	}
 }

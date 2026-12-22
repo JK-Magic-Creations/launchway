@@ -113,6 +113,8 @@ type server struct {
 
 // world is an installation of one cell, whose servers share a database and a clock.
 type world struct {
+	// anonymousAtOnce is the server's cap on requests with no credential; zero is its default.
+	anonymousAtOnce int
 	// modules are served besides the identity part: a test's own.
 	modules  []api.Module
 	t        testing.TB
@@ -242,7 +244,7 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 	}
 	srv, err := api.NewServer(w.t.Context(), api.Config{
 		Identity: svc, Modules: w.modules, Units: wall.Checker(w.t, w.cell), Authenticator: svc, Authorizer: authz, Organizations: w.orgs, Platform: w.platform,
-		Recorder: w.rec, Crypt: keys, Clock: w.clk, Logger: log, DenialPacer: wait.NewFakePacer(), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
+		Recorder: w.rec, Crypt: keys, Clock: w.clk, Logger: log, DenialPacer: wait.NewFakePacer(), MaxAnonymousInFlight: w.anonymousAtOnce, Limiter: unhurried(w.clk), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
 		Pause: func(ctx context.Context, _ time.Duration) error {
 			select {
 			case <-pace:
@@ -563,4 +565,13 @@ func (w *world) whileWaiting(call func() reply) (blocked bool, answer func() rep
 		}
 		runtime.Gosched()
 	}
+}
+
+// unhurried is the server's limiter with no small limits on ceremonies, which the API's own tests cover: these tests sign in
+// and try codes far faster than anybody does.
+func unhurried(clk clock.Clock) api.RateLimiter {
+	b := api.DefaultBuckets()
+	b.Start, b.OperatorSignIn = api.Bucket{PerSecond: 1000, Burst: 1000}, api.Bucket{PerSecond: 1000, Burst: 1000}
+	b.StartSite, b.StartAll = b.Start, b.Start
+	return api.NewTokenBucket(clk, b)
 }

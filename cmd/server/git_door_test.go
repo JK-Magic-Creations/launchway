@@ -1268,9 +1268,17 @@ func TestBasicCredentialsPassWhenATrustedProxyEndedTLSAndOnlyThen(t *testing.T) 
 
 func mustNetwork(t *testing.T, proxies []netip.Prefix) forwarded.Network {
 	t.Helper()
-	n, err := forwarded.New(proxies)
+	n, err := forwarded.New(chain(proxies))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return n
+}
+
+// chain is one proxy of the given networks, or none.
+func chain(networks []netip.Prefix) [][]netip.Prefix {
+	if len(networks) == 0 {
+		return nil
+	}
+	return [][]netip.Prefix{networks}
 }

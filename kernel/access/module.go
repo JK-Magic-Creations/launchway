@@ -81,8 +81,17 @@ type Me struct {
 
 // InstallationState is the answer of the state of the installation.
 type InstallationState struct {
-	Cell      string `json:"cell"`
-	Operators int64  `json:"operators"`
+	Cell      string         `json:"cell"`
+	Operators int64          `json:"operators"`
+	Request   RequestReading `json:"request"`
+}
+
+// RequestReading is how the caller's own request was read.
+type RequestReading struct {
+	Client       string   `json:"client"`
+	Peer         string   `json:"peer"`
+	ForwardedFor []string `json:"forwarded_for"`
+	Rule         string   `json:"rule"`
 }
 
 // SessionJSON is a session in an answer.
@@ -274,9 +283,11 @@ func (*Service) me(_ context.Context, call *api.Call, _ api.None) (Me, error) {
 	return Me{Operator: call.Principal.ID, Session: session(call), AuthenticatedAt: call.Principal.AuthTime.UTC()}, nil
 }
 
-func (s *Service) installation(ctx context.Context, _ *api.Call, _ api.None) (InstallationState, error) {
+func (s *Service) installation(ctx context.Context, call *api.Call, _ api.None) (InstallationState, error) {
 	st, err := s.State(ctx)
-	return InstallationState(st), answer(err)
+	from := call.Reading()
+	read := RequestReading{Client: from.Client, Peer: from.Peer, ForwardedFor: from.ForwardedFor, Rule: call.ProxyRule()}
+	return InstallationState{Cell: st.Cell, Operators: st.Operators, Request: read}, answer(err)
 }
 
 func (s *Service) listSessions(ctx context.Context, call *api.Call, _ api.None) (SessionList, error) {

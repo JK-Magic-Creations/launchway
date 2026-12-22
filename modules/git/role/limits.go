@@ -27,6 +27,11 @@ type Limits struct {
 	MaxConcurrent int
 	// MaxPerCaller is one caller's share of them. Default half of MaxConcurrent, at least 1.
 	MaxPerCaller int
+	// MaxAnonymous is how many of them serve callers with no sign-in (public repositories), and MaxPerAnonymous one address's
+	// share of those. Defaults half of MaxConcurrent, at least 1, and 4.
+	MaxAnonymous, MaxPerAnonymous int
+	// AnonymousMaxDuration is the longest a transfer of a caller with no sign-in may take. Default 30 minutes.
+	AnonymousMaxDuration time.Duration
 	// QueueWait is how long a request waits for a free slot before it is refused with a retry hint. Default 30 seconds.
 	QueueWait time.Duration
 	// MaxPending is how many requests may be past their first look and not yet running Git: being authorized, opened or waiting
@@ -57,6 +62,8 @@ const (
 	defaultAdvertiseTimeout = 60 * time.Second
 	defaultIdleTimeout      = 5 * time.Minute
 	defaultMaxDuration      = 6 * time.Hour
+	defaultAnonymousTime    = 30 * time.Minute
+	defaultPerAnonymous     = 4
 	defaultMaxPushBytes     = 2 << 30
 	defaultMaxFetchBytes    = 32 << 20
 	defaultMaxCommandBytes  = 8 << 20
@@ -83,7 +90,7 @@ func (l Limits) withDefaults() (Limits, error) {
 	}{
 		{"AdvertiseTimeout", int64(l.AdvertiseTimeout)}, {"IdleTimeout", int64(l.IdleTimeout)}, {"MaxDuration", int64(l.MaxDuration)},
 		{"MaxPushBytes", l.MaxPushBytes}, {"MaxFetchBytes", l.MaxFetchBytes}, {"MaxCommandBytes", l.MaxCommandBytes},
-		{"MaxConcurrent", int64(l.MaxConcurrent)}, {"MaxPerCaller", int64(l.MaxPerCaller)}, {"QueueWait", int64(l.QueueWait)},
+		{"MaxConcurrent", int64(l.MaxConcurrent)}, {"MaxPerCaller", int64(l.MaxPerCaller)}, {"MaxAnonymous", int64(l.MaxAnonymous)}, {"MaxPerAnonymous", int64(l.MaxPerAnonymous)}, {"AnonymousMaxDuration", int64(l.AnonymousMaxDuration)}, {"QueueWait", int64(l.QueueWait)},
 		{"MaxPending", int64(l.MaxPending)}, {"RatePerCaller", int64(l.RatePerCaller)}, {"RateBurst", int64(l.RateBurst)},
 		{"HeaderTimeout", int64(l.HeaderTimeout)}, {"MaxChangedPaths", int64(l.MaxChangedPaths)}, {"MaxChangedBytes", l.MaxChangedBytes},
 		{"ChangedPathsTimeout", int64(l.ChangedPathsTimeout)}, {"Browse.Timeout", int64(l.Browse.Timeout)}, {"Browse.MaxOutput", l.Browse.MaxOutput},
@@ -109,6 +116,7 @@ func (l Limits) withDefaults() (Limits, error) {
 	if l.MaxPerCaller == 0 {
 		l.MaxPerCaller = max(1, l.MaxConcurrent/2)
 	}
+	l.withAnonymousDefaults()
 	if l.MaxPending == 0 {
 		l.MaxPending = 4 * l.MaxConcurrent
 	}
@@ -126,6 +134,16 @@ func (l Limits) withDefaults() (Limits, error) {
 	}
 	l.Browse = l.Browse.withDefaults(l.MaxConcurrent)
 	return l, nil
+}
+
+func (l *Limits) withAnonymousDefaults() {
+	if l.MaxAnonymous == 0 {
+		l.MaxAnonymous = max(1, l.MaxConcurrent/2)
+	}
+	if l.MaxPerAnonymous == 0 {
+		l.MaxPerAnonymous = defaultPerAnonymous
+	}
+	l.AnonymousMaxDuration = orDuration(l.AnonymousMaxDuration, defaultAnonymousTime)
 }
 
 func orDuration(v, def time.Duration) time.Duration {

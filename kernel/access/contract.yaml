@@ -330,6 +330,11 @@ paths:
               example:
                 cell: cell-1
                 operators: 1
+                request:
+                  client: 203.0.113.5
+                  peer: 10.0.0.1
+                  forwarded_for: [203.0.113.5]
+                  rule: "a connection from [10.0.0.0/8] is read through X-Forwarded-For, from the right; the next entry is the client and everything left of it is ignored. A connection from any other address is its own client"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -5863,10 +5868,25 @@ components:
       type: object
       description: "The state of the installation."
       additionalProperties: false
-      required: [cell, operators]
+      required: [cell, operators, request]
       properties:
         cell: {type: string, description: "The name of the cell that answered.", maxLength: 63}
         operators: {type: integer, description: "How many operators the installation has.", minimum: 0}
+        request: {$ref: "#/components/schemas/RequestReading"}
+    RequestReading:
+      type: object
+      description: "How this request's own address was read, so that a wrong setting of the proxies is seen."
+      additionalProperties: false
+      required: [client, peer, forwarded_for, rule]
+      properties:
+        client: {type: string, description: "The address the server took you to be.", maxLength: 64}
+        peer: {type: string, description: "The address that connected to the server.", maxLength: 64}
+        forwarded_for:
+          type: array
+          description: "The entries of X-Forwarded-For as they arrived, the last sixteen."
+          maxItems: 16
+          items: {type: string, maxLength: 64}
+        rule: {type: string, description: "How the server reads a forwarded request, in words.", maxLength: 8192}
     SessionInfo:
       type: object
       description: "A session, never its secret."

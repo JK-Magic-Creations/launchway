@@ -179,7 +179,7 @@ func (s *Service) IssuePersonRecoveryCode(ctx context.Context, org, member uuid.
 	if err != nil {
 		return "", err
 	}
-	secret, text, err := newPersonCode(id)
+	secret, text, err := newTypedCode(id)
 	if err != nil {
 		return "", err
 	}
@@ -224,7 +224,11 @@ func (s *Service) IssuePersonRecoveryCode(ctx context.Context, org, member uuid.
 // StartMemberRecovery checks a person's recovery code and starts the registration of the person's new passkey, bound to the
 // browser. A try counts against its address and, when wrong, against the code, which it never voids.
 func (s *Service) StartMemberRecovery(ctx context.Context, address, typed string) (Started, error) {
-	if !s.codeTries.take(address, s.clock.Now()) {
+	of := ""
+	if id, _, ok := parseTypedCode(typed); ok {
+		of = id.String()
+	}
+	if !s.codeTries.take(address, of, s.clock.Now()) {
 		s.refuse(ctx, "member_recovery_start")
 		return Started{}, errRefused
 	}
@@ -248,7 +252,7 @@ func (s *Service) StartMemberRecovery(ctx context.Context, address, typed string
 // back apart from the error, with the entry that records it, so the count commits. A right one starts the registration.
 func (s *Service) recoveryIn(ctx context.Context, tx tenancy.Tx, typed string) (st Started, entries []directory.Entry, refused, err error) {
 	q := accessdb.New(tx)
-	codeID, secret, ok := parsePersonCode(typed)
+	codeID, secret, ok := parseTypedCode(typed)
 	if !ok {
 		return Started{}, nil, nil, errRefused
 	}

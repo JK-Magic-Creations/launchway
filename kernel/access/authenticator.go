@@ -132,7 +132,7 @@ func (s *Service) session(ctx context.Context, id uuid.UUID, person bool) (cache
 		}
 		return e, nil
 	}
-	release, ok := s.fallback.take(ctx)
+	release, ok := s.fallback.take(ctx, id)
 	if !ok {
 		return cached{}, ErrBusy
 	}
@@ -173,6 +173,7 @@ func (s *Service) session(ctx context.Context, id uuid.UUID, person bool) (cache
 	if err != nil {
 		return cached{}, err
 	}
+	s.fallback.good(id)
 	s.cache.put(id, e, epoch)
 	return e, nil
 }
@@ -260,4 +261,9 @@ func (s *Service) operatorOf(ctx context.Context, token string) uuid.UUID {
 		return uuid.Nil
 	}
 	return e.operator
+}
+
+// CredentialCookies are the cookies a request's credential may be in: the API tells callers apart by them and no other.
+func (*Service) CredentialCookies() []string {
+	return []string{SessionCookie, PersonCookie}
 }

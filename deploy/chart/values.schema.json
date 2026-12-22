@@ -302,7 +302,11 @@
         "trustedProxies": {
           "type": "array",
           "items": {
-            "type": "string"
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
           }
         },
         "identityProviders": {

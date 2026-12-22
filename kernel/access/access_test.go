@@ -219,9 +219,9 @@ func TestAllAddressesTogetherAreHeldToACapThatNeverVoidsAHostCode(t *testing.T) 
 	}
 }
 
-// wrongCode is another code of the same shape: the first character of the body carries 5 bits of the secret.
+// wrongCode is another secret for the same code: the 29th character of the body is past the id, in the secret.
 func wrongCode(code string) string {
-	first := len("lwc_")
+	first := len("lwc_") + 28 + 7
 	return code[:first] + map[bool]string{true: "b", false: "a"}[code[first] == 'a'] + code[first+1:]
 }
 
@@ -249,7 +249,7 @@ func TestAHostCodeHasOneSpelling(t *testing.T) {
 // A host code is read in its own alphabet only: ASCII letters in either case, the digits 2 to 7, dashes and spaces. A character
 // that only folds to one of them, such as the Kelvin sign for k, and space that is not ASCII are refused.
 func TestAHostCodeIsReadInItsOwnAlphabetOnly(t *testing.T) {
-	const text = "lwc_kkkk-aaaa-bbbb-cccc-dddd-eeee-ee"
+	const text = "lwc_kkkk-aaaa-bbbb-cccc-dddd-eeee-ffff-gggg-kkkk-aaaa-bbbb-cccc-ddda"
 	secret, ok := access.ParseCode(text)
 	if !ok {
 		t.Fatal("the code as printed is not read")

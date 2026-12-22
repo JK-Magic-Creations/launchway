@@ -360,23 +360,12 @@ func (s *Service) StartProviderAcceptance(ctx context.Context, address, invitati
 	return s.startAudited(ctx, "provider_invitation_start", trip{kind: tripAccept, org: inv.org, connection: connection, invitation: inv.id, returnTo: returnTo})
 }
 
-// FinishProviderTrip ends the trip the browser's cookie and the state name, for a request from address: it uses the trip, trades the
-// code for the provider's proof with no transaction open, and does what the trip was for. A refused end spends a try of its address,
-// as a refused sign-in with a passkey does. old is the token of a person's session the browser already holds.
-func (s *Service) FinishProviderTrip(ctx context.Context, address, cookie string, back ProviderReturn, old string) (ProviderDone, error) {
-	if !s.signInTries.take(address, s.clock.Now()) {
-		s.refuse(ctx, "provider_finish")
-		return ProviderDone{}, errRefused
-	}
+// FinishProviderTrip ends the trip the browser's cookie and the state name: it uses the trip, trades the
+// code for the provider's proof with no transaction open, and does what the trip was for. A trip is single-use, as a passkey's
+// ceremony is, so ends are not slowed by address. old is the token of a person's session the browser already holds.
+func (s *Service) FinishProviderTrip(ctx context.Context, cookie string, back ProviderReturn, old string) (ProviderDone, error) {
 	done, err := s.finishTrip(ctx, cookie, back, old)
-	var down *idprovider.Problem
-	switch {
-	case err == nil:
-		s.signInTries.give(address, s.clock.Now())
-	case errors.As(err, &down):
-		// A provider that is down is not the address's doing, and its tries are those of the passkeys too.
-		s.signInTries.give(address, s.clock.Now())
-	case isRefusal(err), errors.Is(err, ErrNotFresh):
+	if isRefusal(err) || errors.Is(err, ErrNotFresh) {
 		s.refuse(ctx, "provider_finish")
 	}
 	return done, err

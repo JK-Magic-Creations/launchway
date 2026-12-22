@@ -400,6 +400,7 @@ func (s *Server) serve(w *respWriter, r *http.Request, c *call) {
 	if !s.authorize(w, r, c) || !s.rateAllowed(w, c, "caller "+c.caller) {
 		return
 	}
+	s.boundAnonymous(c)
 	lease, ok := s.lease(w, c)
 	if !ok {
 		return
@@ -472,6 +473,20 @@ func (s *Server) bindContext(parent context.Context, c *call, total time.Duratio
 		}
 	}
 	return ctx
+}
+
+// boundAnonymous gives a request of a caller with no sign-in the shorter total time.
+func (s *Server) boundAnonymous(c *call) {
+	if c.caller != "" || c.req.advertise || s.limits.AnonymousMaxDuration >= s.limits.MaxDuration {
+		return
+	}
+	whole := c.cancel
+	s.bindContext(c.ctx, c, s.limits.AnonymousMaxDuration)
+	short := c.cancel
+	c.cancel = func() {
+		short()
+		whole()
+	}
 }
 
 // rateAllowed counts a request against the rate of one caller, which is an address before anyone is asked and the caller after.
@@ -770,11 +785,13 @@ func (s *Server) answerNotAllowed(w http.ResponseWriter, c *call, d Decision) {
 // takeSlot waits for one of the server's Git processes, within the caller's share, and answers when there is none. The wait ends
 // when the request's time does, and when the repository is deleted.
 func (s *Server) takeSlot(w *respWriter, c *call, l *lease) (func(), bool) {
-	key := c.caller
-	if key == "" {
-		key = "anonymous " + addressKey(c.client)
+	var release func()
+	var err error
+	if c.caller == "" {
+		release, err = s.slots.acquireAnonymous(c.ctx, "anonymous "+addressKey(c.client), s.limits.QueueWait, l.gone())
+	} else {
+		release, err = s.slots.acquire(c.ctx, c.caller, s.limits.QueueWait, l.gone())
 	}
-	release, err := s.slots.acquire(c.ctx, key, s.limits.QueueWait, l.gone())
 	switch {
 	case err == nil:
 		return release, true

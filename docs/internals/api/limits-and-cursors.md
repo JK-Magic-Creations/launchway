@@ -69,11 +69,11 @@ Two consequences hold and are tested. A key that was never seen is allowed by a 
 
 ### Caps on requests in flight
 
-`flight.enter(org)` is a counter under one mutex with a global and a per-Organization cap. It never waits: past a cap it returns false and the request is answered `unavailable` with `Retry-After: 1`. The returned release is wrapped by `flight.once`, so it can be called from any path and counts once. Routes with `Auth: none` are not counted.
+`flight.enter(org)` is a counter under one mutex with a global and a per-Organization cap. It never waits: past a cap it returns false and the request is answered `unavailable` with `Retry-After: 1`. The returned release is wrapped by `flight.once`, so it can be called from any path and counts once. Routes with `Auth: none` are counted apart, after their body is read (health, readiness and the contract are not).
 
 ### Client address
 
-`forwarded.Network.Client` returns the peer address of the connection. When the peer is in `Config.TrustedProxies`, it reads `X-Forwarded-For` from the right, skips every hop that is itself a trusted proxy, and takes the first other address. A hop that is not an address stops the walk, and the last address read is used. A peer outside the list gives the peer address. IPv6 is cut to its `/64`. An invalid peer is `unknown`.
+`forwarded.Network.Client` returns the peer address of the connection. When the peer is in the first proxy of `Config.TrustedProxies`, it reads `X-Forwarded-For` from the right, reads past one entry for each further proxy when it is in that proxy's networks, and takes the next, whatever it is. A hop that is not an address ends the walk at the peer. IPv6 is cut to its `/64`. An invalid peer is `unknown`.
 
 ### Cursors
 

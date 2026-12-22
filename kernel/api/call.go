@@ -14,6 +14,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
@@ -41,6 +42,8 @@ type Call struct {
 	platform  func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error
 	cookies   []string
 	address   string
+	reading   forwarded.Reading
+	rule      string
 	read      entry.Ref
 	readFacts map[string]any
 	// later, when set (Later), is run after the unit of the call has ended and gives the answer.
@@ -75,6 +78,12 @@ func KeepAnswerAs(c *Call, v any) error {
 // peer is one of Config.TrustedProxies, the client X-Forwarded-For names; an IPv6 address as its /64. A forwarded header from
 // any other peer is ignored.
 func (c *Call) ClientAddress() string { return c.address }
+
+// Reading is how the request's address was read: who connected, what X-Forwarded-For held and who the client was taken to be.
+func (c *Call) Reading() forwarded.Reading { return c.reading }
+
+// ProxyRule says in words how this server reads forwarded requests.
+func (c *Call) ProxyRule() string { return c.rule }
 
 // SetReadTarget names what a recorded read (x-launchway-recorded-read) read, for its entry: the entry the caller opened, say. A read
 // that names nothing is recorded against its Organization. It has no effect on any other operation.

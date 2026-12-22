@@ -269,7 +269,11 @@ type Started struct {
 func (s *Service) StartSetup(ctx context.Context, address, code string) (Started, error) {
 	var out Started
 	var refusedErr error
-	if !s.codeTries.take(address, s.clock.Now()) {
+	of := ""
+	if id, _, ok := parseTypedCode(code); ok {
+		of = id.String()
+	}
+	if !s.codeTries.take(address, of, s.clock.Now()) {
 		// The address has spent its tries: this one is not compared, and is counted, not recorded, as a refused step.
 		s.refuse(ctx, "setup_start")
 		return Started{}, errRefused

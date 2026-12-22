@@ -54,6 +54,12 @@ paths:
               example:
                 cell: cell-1
                 operators: 1
+                request:
+                  client: 203.0.113.5
+                  forwarded_for:
+                    - 203.0.113.5
+                  peer: 10.0.0.1
+                  rule: a connection from [10.0.0.0/8] is read through X-Forwarded-For, from the right; the next entry is the client and everything left of it is ignored. A connection from any other address is its own client
         "401":
           $ref: '#/components/responses/Unauthenticated'
         "403":
@@ -25372,6 +25378,7 @@ components:
       required:
         - cell
         - operators
+        - request
       type: object
       additionalProperties: false
       properties:
@@ -25383,6 +25390,8 @@ components:
           description: How many operators the installation has.
           type: integer
           minimum: 0
+        request:
+          $ref: '#/components/schemas/RequestReading'
     InstallationActor:
       description: Who did the work on the installation.
       required:
@@ -27900,6 +27909,35 @@ components:
           type: string
           enum:
             - required
+    RequestReading:
+      description: How this request's own address was read, so that a wrong setting of the proxies is seen.
+      required:
+        - client
+        - peer
+        - forwarded_for
+        - rule
+      type: object
+      additionalProperties: false
+      properties:
+        client:
+          description: The address the server took you to be.
+          type: string
+          maxLength: 64
+        forwarded_for:
+          description: The entries of X-Forwarded-For as they arrived, the last sixteen.
+          type: array
+          items:
+            type: string
+            maxLength: 64
+          maxItems: 16
+        peer:
+          description: The address that connected to the server.
+          type: string
+          maxLength: 64
+        rule:
+          description: How the server reads a forwarded request, in words.
+          type: string
+          maxLength: 8192
     RoleChange:
       description: A role to give.
       required:
