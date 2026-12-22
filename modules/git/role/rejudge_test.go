@@ -87,12 +87,14 @@ func TestAPushIsJudgedAgainWhileItsPackComesIn(t *testing.T) {
 		}()
 		<-j.asked
 		j.refuses.Store(true)
+		ctx, done := context.WithTimeout(t.Context(), 10*time.Second)
+		defer done()
 		select {
 		case code := <-ended:
 			if code != 1 || !strings.Contains(said.String()+out.String(), nowRefused) {
 				t.Errorf("the push ended with %d: %q %q", code, said.String(), out.String())
 			}
-		case <-time.After(10 * time.Second):
+		case <-ctx.Done():
 			t.Error("the push was not ended")
 		}
 		if err := <-sent; err != nil {

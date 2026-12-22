@@ -382,14 +382,13 @@ func TestTurningAConnectionOffEndsItsSessionsOnEveryServer(t *testing.T) {
 	must(t, s.finish(waiting, w.signInTrip(s, waiting, c)), 200) // the link was kept
 }
 
-// acceptByProvider makes the first Owner of a new Organization, acme, whose only way in is an account at the provider: the acceptance is
-// tested below the API, where an Organization with no member can have a connection.
-func (w *world) acceptByProvider(s *server, subject string) (tenancy.Scope, *browser, uuid.UUID) {
+// connectWithout connects the world's provider and turns it on with no browser: for an Owner who has no passkey to do it with.
+func (w *world) connectWithout(s *server, scope tenancy.Scope, name string) access.IdentityConnection {
 	w.t.Helper()
-	scope, ctx := s.org("acme"), asOperator(w.t)
+	ctx := asOperator(w.t)
 	var c access.IdentityConnection
 	err := wall.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		c, err = s.svc.AddIdentityConnection(ctx, tx, scope, uuid.New(), access.NewIdentityConnection{Name: "Example ID", Issuer: w.idp.Issuer, ClientID: idprovidertest.ClientID, ClientSecret: idprovidertest.ClientSecret})
+		c, err = s.svc.AddIdentityConnection(ctx, tx, scope, uuid.New(), access.NewIdentityConnection{Name: name, Issuer: w.idp.Issuer, ClientID: idprovidertest.ClientID, ClientSecret: idprovidertest.ClientSecret})
 		return err
 	})
 	if err == nil {
@@ -398,6 +397,15 @@ func (w *world) acceptByProvider(s *server, subject string) (tenancy.Scope, *bro
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	return c
+}
+
+// acceptByProvider makes the first Owner of a new Organization, acme, whose only way in is an account at the provider: the acceptance is
+// tested below the API, where an Organization with no member can have a connection.
+func (w *world) acceptByProvider(s *server, subject string) (tenancy.Scope, *browser, uuid.UUID) {
+	w.t.Helper()
+	scope := s.org("acme")
+	c := w.connectWithout(s, scope, "Example ID")
 	link := s.invite(scope)
 	b := newBrowser("192.0.2.34")
 	started, err := s.svc.StartProviderAcceptance(w.t.Context(), b.address, link, c.ID, "/")
@@ -489,8 +497,8 @@ func TestTheLastWayInIsNeverRemoved(t *testing.T) {
 // An Owner with an account at each of two providers, and no passkey, keeps one of them however the two are turned off.
 func TestTwoConnectionsTurnedOffAtOnceLeaveOne(t *testing.T) {
 	w, s := newProviderWorld(t)
-	_, owner, first := w.acceptByProvider(s, "sub-sam")
-	second := w.connect(s, owner, "Second")
+	scope, owner, first := w.acceptByProvider(s, "sub-sam")
+	second := w.connectWithout(s, scope, "Second").ID
 	must(t, w.link(s, owner, second, "sub-sam"), 200)
 	got := make([]int, 2)
 	var both sync.WaitGroup
@@ -513,7 +521,7 @@ func TestAProviderProvesWhoSomeoneIsAgainOnlyIfItSaysWhen(t *testing.T) {
 	must(t, s.finish(b, w.signInTrip(s, b, c)), 200)
 	_, first := s.memberMe(b)
 	w.clk.Advance(20 * time.Minute)
-	if r := s.do(b, "POST", connections, w.newConnection("Stale")); r.code(t) != "step_up_required" {
+	if r := s.do(b, "POST", "/v1/organizations/acme/tokens", map[string]any{"name": "tool", "role": "viewer"}); r.code(t) != "step_up_required" {
 		t.Fatalf("a decision with an old proof: %d %s", r.status, r.body)
 	}
 	up := func() back {
@@ -540,7 +548,7 @@ func TestAProviderProvesWhoSomeoneIsAgainOnlyIfItSaysWhen(t *testing.T) {
 	if status, me := s.memberMe(b); status != 200 || me.Session == first.Session || !me.AuthenticatedAt.After(first.AuthenticatedAt) {
 		t.Errorf("%d %+v", status, me)
 	}
-	must(t, s.do(b, "POST", connections, w.newConnection("Fresh")), 201)
+	s.token(b, "/v1/organizations/acme/tokens")
 	if n := w.ledgerKinds(scope)[access.KindMemberSteppedUp]; n != 1 {
 		t.Errorf("%d proofs recorded", n)
 	}

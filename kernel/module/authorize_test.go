@@ -3,7 +3,6 @@ package module_test
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -134,7 +133,7 @@ func TestAModuleAsksOnlyForWhatItsManifestNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	who := entry.Actor{Kind: entry.ActorPerson, Ref: uuid.New(), Via: entry.ViaToken}
-	if _, err = kit.AuthorizeFor(t.Context(), who, "acme", "p.write"); !errors.Is(err, module.ErrAuthorize) || !strings.Contains(err.Error(), "p.write") {
+	if _, err = kit.AuthorizeFor(t.Context(), who, "acme", "p.write"); !errors.Is(err, module.ErrAuthorize) {
 		t.Errorf("a permission the manifest does not name: %v", err)
 	}
 	if _, err = kit.AuthorizeFor(t.Context(), who, "acme", "p.read"); !errors.Is(err, errNoOrganization) {

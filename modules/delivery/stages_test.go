@@ -184,12 +184,12 @@ func TestRemovingATierLoosensTheNextEnvironmentOfItsKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	like := func(e delivery.Environment) (out string) {
-		if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
+		if derr := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
 			f, _, ferr := w.finder.FindByKey(ctx, u, delivery.LookupEnvironment, e.Name)
 			out = f.Attributes["production_like"]
 			return ferr
-		}); err != nil {
-			t.Fatal(err)
+		}); derr != nil {
+			t.Fatal(derr)
 		}
 		return out
 	}

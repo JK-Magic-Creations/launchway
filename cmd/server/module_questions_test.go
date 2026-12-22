@@ -234,7 +234,8 @@ func questionsThroughTheTools(t *testing.T, memoryOff bool) {
 		}{
 			"git.read, to link a pipeline":                                                {"pipelines_create_pipeline", fmt.Sprintf(`{"idempotency_key":"link-%[1]s-0001","body":{"name":"linked-%[1]s","repository_url":%[2]q,"repository_id":%[3]q,"pool_id":%[4]q}}`, role, publicGitURL+"/acme/payments.git", repo["id"], pool["id"]), true},
 			"pipelines.credentials, to name a credential, which is a decision":            {"pipelines_create_pipeline", fmt.Sprintf(`{"idempotency_key":"outside-%[1]s-0001","body":{"name":"outside-%[1]s","repository_url":"https://git.example.com/acme/shop.git","credential":{"store":"vault","key":"apps/git/robot","field":"token"},"pool_id":%[2]q}}`, role, pool["id"]), false},
-			"git.push after the unit, to commit files":                                    {"git_commit_files", fmt.Sprintf(`{"repository":"payments","body":{"branch":"main","new_branch":"topic-%[1]s","base":%[2]q,"title":"Add n","changes":[{"action":"add","path":"n.txt","text":"n\n"}]}}`, role, first), owner},
+			"git.push after the unit, to commit files":                                    {"git_commit_files", fmt.Sprintf(`{"repository":"payments","body":{"branch":"main","new_branch":"topic-%[1]s","base":%[2]q,"title":"Add n","changes":[{"action":"add","path":"n.txt","text":"n\n"}]}}`, role, first), true},
+			"git.push_default after the unit, to commit on the default branch":            {"git_commit_files", fmt.Sprintf(`{"repository":"payments","body":{"branch":"main","base":%q,"title":"Add m","changes":[{"action":"add","path":"m.txt","text":"m\n"}]}}`, first), owner},
 			"no question: a tier less strict than the name, which is noted and not given": {"delivery_ensure_environment", fmt.Sprintf(`{"idempotency_key":"loosen-%[1]s-0001","body":{"name":"production-%[1]s","tier":"dev"}}`, role), owner},
 			"no question: a decision, which is no tool":                                   {"delivery_create_environment", fmt.Sprintf(`{"idempotency_key":"decide-%[1]s-0001","body":{"name":"live-%[1]s","tier":"production","protection":"open"}}`, role), false},
 		} {
@@ -264,8 +265,9 @@ func (w *gitTokenWorld) loosened(t *testing.T, name string) string {
 	if status != http.StatusOK {
 		t.Fatalf("read the environment %s: %d %v", name, status, e)
 	}
-	if e["tier"] != "production" || !is(e["production_like"], true) || e["protection"] == "open" {
-		return fmt.Sprintf("tier %v, production-like %v, protection %v", e["tier"], e["production_like"], e["protection"])
+	like := obj(e["effective"])["production_like"]
+	if e["tier"] != "production" || !is(like, true) || e["protection"] == "open" {
+		return fmt.Sprintf("tier %v, production-like %v, protection %v", e["tier"], like, e["protection"])
 	}
 	return ""
 }

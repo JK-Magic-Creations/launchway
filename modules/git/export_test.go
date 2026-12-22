@@ -66,6 +66,18 @@ func (m recordsOnlyModule) Start(_ context.Context, kit *module.Kit) error {
 // API, which look at the records and not at the directories.
 func RecordsOnly(m Module) module.Module { return recordsOnlyModule{m} }
 
+type entitledModule struct{ Module }
+
+func (m entitledModule) Start(_ context.Context, kit *module.Kit) error {
+	return m.start(kit, true, func(h *Hosting) {
+		h.may = func(context.Context, *work.Unit, string) (bool, error) { return true, nil }
+	})
+}
+
+// WithEveryRight is RecordsOnly for a caller who holds every permission the module asks for inside its work, which the tests' server has no
+// authorizer to ask.
+func WithEveryRight(m Module) module.Module { return entitledModule{m} }
+
 // SetStations gives the module the queue of Station items, as the server's start does.
 func (h *Hosting) SetStations(u *stations.Units) { h.stations = u }
 

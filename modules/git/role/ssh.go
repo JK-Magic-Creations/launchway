@@ -325,7 +325,7 @@ func (s *Server) interruptSSH(ctx context.Context, c *call, say func(string, ...
 	if !ended {
 		return
 	}
-	limit, done := context.WithTimeout(context.WithoutCancel(ctx), lastWords)
+	limit, done := context.WithTimeout(withRequestValues(s.life, ctx), lastWords)
 	defer done()
 	told := spawn.Go(limit, "git ssh last words", func(context.Context) error {
 		c.sayEnd(say, words)
