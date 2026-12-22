@@ -536,15 +536,16 @@ func TestARetipThatReadBetweenAPushAwayAndAPushBackWritesNothing(t *testing.T) {
 	}
 }
 
-// runRetips runs every retip job that was queued, and the ones those queue, until none is left, as the queue would.
+// runRetips runs every retip job that was queued since it last ran them, and the ones those queue, until none is left, as the queue would: each
+// job once.
 func (s *heldServer) runRetips(t *testing.T) {
 	t.Helper()
 	const most = 20
-	for done := 0; done < len(s.q.rawPayloads(git.KindPullRetip)); done++ {
-		if done == most {
+	for ; s.retipsRun < len(s.q.rawPayloads(git.KindPullRetip)); s.retipsRun++ {
+		if s.retipsRun == most {
 			t.Fatalf("more than %d retips: they queue one another without end", most)
 		}
-		if err := s.retip(t, s.q.rawPayloads(git.KindPullRetip)[done]); err != nil {
+		if err := s.retip(t, s.q.rawPayloads(git.KindPullRetip)[s.retipsRun]); err != nil {
 			t.Fatal(err)
 		}
 	}

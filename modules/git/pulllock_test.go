@@ -94,6 +94,8 @@ type heldServer struct {
 	q    *fakeQueue
 	git  *holds
 	keys *holds
+	// retipsRun is how many of the retips queued runRetips has run.
+	retipsRun int
 }
 
 func newHeldServer(t *testing.T) *heldServer { return newHeldServerWith(t, git.Config{}) }
