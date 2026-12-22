@@ -157,10 +157,17 @@ func newGraph(def *definition.Definition, rows []pipelinesdb.PipelinesStepAttemp
 	return g
 }
 
-// start is where the look begins: the steps that need nothing, or the steps that need the one that ended.
+// start is where the look begins: the steps that need the one that ended, or, for a Flight that was just planned, the steps that need
+// nothing and those that need a step which was taken over from another Flight and so has ended already.
 func (g *graph) start(from string) []string {
 	if from == "" {
-		return slices.Clone(g.roots)
+		todo := slices.Clone(g.roots)
+		for name, s := range g.status {
+			if s.Final() {
+				todo = append(todo, g.dependents[name]...)
+			}
+		}
+		return todo
 	}
 	return slices.Clone(g.dependents[from])
 }

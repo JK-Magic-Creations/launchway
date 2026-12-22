@@ -284,17 +284,24 @@ func (f *Flights) planRead(ctx context.Context, u *work.Unit, fl pipelinesdb.Pip
 	return f.plan(ctx, u, fl, pr, res.Definition, in)
 }
 
-// planRef is the ref a Station reads the definition at: the commit a push moved the ref to when the Flight was started by a push, and
-// otherwise the ref the Flight was asked to run at.
+// planRef is the ref a Station reads the definition at: the commit a push moved the ref to when the Flight was started by a push, the commit
+// of the Flight it repeats, and otherwise the ref the Flight was asked to run at.
 func planRef(fl pipelinesdb.PipelinesFlight) string {
+	if fl.RerunOf != nil && fl.Revision != nil {
+		return *fl.Revision
+	}
 	if fl.TriggerCommit != nil {
 		return *fl.TriggerCommit
 	}
 	return fl.Ref
 }
 
-// forTrigger gives a result the kind of ref a push moved: the Station read a commit, and the Flight runs for the branch or the tag.
+// forTrigger gives a result the kind of ref a push moved, or that the repeated Flight ran for: the Station read a commit, and the Flight
+// runs for the branch or the tag.
 func forTrigger(fl pipelinesdb.PipelinesFlight, in PlanResult) PlanResult {
+	if fl.RerunOf != nil && fl.RefKind != nil {
+		in.RefKind = *fl.RefKind
+	}
 	if fl.TriggerRefKind != nil {
 		in.RefKind = *fl.TriggerRefKind
 	}
@@ -366,33 +373,54 @@ func (f *Flights) plan(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipelin
 	}); err != nil {
 		return notFound(err)
 	}
+	fl.Revision, fl.RefKind = &commit, &refKind
+	if err = f.makeSteps(ctx, u, fl, p, nil, nil); err != nil {
+		return err
+	}
+	return f.advance(ctx, u, fl, pr.PoolID, def, "")
+}
+
+// makeSteps makes the first attempt of each step of a planned Flight and records the plan. Of a Flight that repeats another, taken names
+// the attempts whose end is taken over, by step, and pins the digests the steps that run ran in before.
+func (*Flights) makeSteps(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, p plan.Plan, taken map[string]uuid.UUID, pins map[string]string) error {
 	steps := 0
 	for _, n := range p.Nodes {
 		if n.Step == nil {
 			continue // the clone step is not a row: its options go to every step
 		}
-		id, ierr := uuid.NewV7()
-		if ierr != nil {
-			return ierr
+		id, err := uuid.NewV7()
+		if err != nil {
+			return err
 		}
-		needs, ierr := json.Marshal(n.Step.Needs)
-		if ierr != nil {
-			return ierr
+		if source, ok := taken[n.Name]; ok {
+			err = takeOver(ctx, u, id, fl.ID, source)
+		} else {
+			err = makeStep(ctx, u, id, fl.ID, *n.Step, pins[n.Name])
 		}
-		if _, ierr = db.InsertStepAttempt(ctx, pipelinesdb.InsertStepAttemptParams{
-			OrgID: u.Organization(), ID: id, FlightID: fl.ID, Step: n.Name, Attempt: 1, Status: string(flight.StepPending), Needs: needs,
-		}); ierr != nil {
-			return ierr
+		if err != nil {
+			return err
 		}
 		steps++
 	}
-	if err = u.Record(ctx, entry.Entry{Kind: KindFlightPlanned, Target: flightTarget(fl.ID), Facts: map[string]any{
-		"flight": fl.ID, "commit": commit, "definition": hex.EncodeToString(p.DefinitionDigest[:]), "steps": int64(steps),
-	}}); err != nil {
+	return u.Record(ctx, entry.Entry{Kind: KindFlightPlanned, Target: flightTarget(fl.ID), Facts: map[string]any{
+		"flight": fl.ID, "commit": deref(fl.Revision), "definition": hex.EncodeToString(p.DefinitionDigest[:]), "steps": int64(steps),
+	}})
+}
+
+// makeStep makes the first attempt of a step, which waits to be decided; pin is the digest it must run in, or empty.
+func makeStep(ctx context.Context, u *work.Unit, id, flightID uuid.UUID, step definition.Step, pin string) error {
+	needs, err := json.Marshal(step.Needs)
+	if err != nil {
 		return err
 	}
-	fl.Revision, fl.RefKind = &commit, &refKind
-	return f.advance(ctx, u, fl, pr.PoolID, def, "")
+	db := pipelinesdb.New(u.Tx())
+	if _, err = db.InsertStepAttempt(ctx, pipelinesdb.InsertStepAttemptParams{
+		OrgID: u.Organization(), ID: id, FlightID: flightID, Step: step.Name, Attempt: 1, Status: string(flight.StepPending), Needs: needs,
+	}); err != nil || pin == "" {
+		return err
+	}
+	_, err = db.PinStepImage(ctx, pipelinesdb.PinStepImageParams{OrgID: u.Organization(), ID: id, ImagePin: &pin})
+	return err
 }
 
 // endFlight ends a Flight that has not ended, with the cause and the problems that say why, and records it.

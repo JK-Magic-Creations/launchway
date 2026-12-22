@@ -288,7 +288,7 @@ func (r *Records) letGoOfPage(ctx context.Context, u *work.Unit, q *pipelinesdb.
 		return 0, nil
 	}
 	for _, a := range attempts {
-		if a.LogObjectID == nil {
+		if a.LogObjectID == nil || a.TakenFrom != nil { // the attempt that ran holds what one that took it over shows
 			continue
 		}
 		if err = r.blobs.Release(ctx, u, *a.LogObjectID, a.ID); err != nil {

@@ -296,7 +296,7 @@ func stepWorkOf(s stepOf, gitDefault string, grants []Grant, org string) (StepWo
 	out := StepWork{
 		FlightID: s.flight.ID, Step: step.Name, Attempt: int(s.attempt.Attempt), RepositoryURL: s.pipe.RepositoryUrl, Commit: deref(s.flight.Revision),
 		Ref: fullRefOf(s.flight), RefKind: refKindOf(s.flight), Event: eventOf(s.flight), SecretRefs: secretRefPatterns(s.pipe, gitDefault),
-		Checkout: s.def.Checkout, Image: step.Image, Run: step.Run, Env: step.Env, Secrets: step.Secrets, TimeoutSeconds: step.TimeoutSeconds, Artifacts: step.Artifacts,
+		Checkout: s.def.Checkout, Image: pinnedImage(step.Image, s.attempt.ImagePin), Run: step.Run, Env: step.Env, Secrets: step.Secrets, TimeoutSeconds: step.TimeoutSeconds, Artifacts: step.Artifacts,
 	}
 	if len(out.Secrets) > 0 {
 		out.Secrets, out.SecretsWithheld, out.Withheld = secretsGiven(s, gitDefault, grants, step.Secrets)

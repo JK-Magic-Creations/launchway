@@ -46,6 +46,17 @@ type fakeRepos struct {
 	branch map[uuid.UUID]string
 	// err is what every look-up fails with, when set.
 	err error
+	// gone are the commits a ref holds no more, each as the key of the question; asked are the keys that were asked for.
+	gone  map[string]bool
+	asked []string
+}
+
+func (r *fakeRepos) FindByKey(_ context.Context, _ *work.Unit, kind, key string) (module.Found, bool, error) {
+	if kind != pipelines.LookupCommitOnRef {
+		return module.Found{}, false, errors.New("an unknown lookup")
+	}
+	r.asked = append(r.asked, key)
+	return module.Found{}, r.err == nil && !r.gone[key], r.err
 }
 
 func (r *fakeRepos) Find(_ context.Context, u *work.Unit, kind string, id uuid.UUID) (module.Found, bool, error) {

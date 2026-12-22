@@ -7309,6 +7309,7 @@ paths:
                 cancel_requested: false
                 created_at: "2026-01-02T03:04:05Z"
                 deadline: "2026-01-03T03:04:05Z"
+                event: manual
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 number: 7
                 pipeline_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
@@ -7494,6 +7495,7 @@ paths:
                   kind: person
                 created_at: "2026-01-02T03:04:05Z"
                 deadline: "2026-01-03T03:04:05Z"
+                event: manual
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 number: 7
                 pipeline_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
@@ -7530,6 +7532,157 @@ paths:
       x-launchway-records:
         - pipelines.flight_cancel_requested
       x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/flights/{flight}/rerun:
+    post:
+      tags:
+        - pipelines
+      operationId: pipelinesRerunFlight
+      summary: Run a Flight again
+      description: 'Starts a new Flight that repeats one that ended, for the same ref, commit, definition and event, with a number of its own and the caller as the one who started it. Without a choice every step runs. With failed the steps that failed or were canceled run, with steps the ones named, and in both every step that needs one of them; the others are taken over: the new Flight shows how they ended, with their log and artifacts, and the Flight they ran in. A step runs in the image it ran in before, by its digest. The steps get the secrets the grants of now give them, and none when the commit is no longer in the history of its branch or tag (secrets_withheld says so). A Flight that ended before its definition was read has it read again at the same commit; when the commit was never known, start a new Flight instead. The repeat counts as an open Flight of the pipeline.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/FlightID'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FlightRerun'
+            example:
+              failed: true
+      responses:
+        "201":
+          description: The new Flight.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Flight'
+              example:
+                cancel_requested: false
+                commit: 4f0c9d1e2b3a4c5d6e7f8091a2b3c4d5e6f70819
+                created_at: "2026-01-02T03:14:05Z"
+                deadline: "2026-01-03T03:14:05Z"
+                event: push
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91
+                number: 8
+                pipeline_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                ref: main
+                ref_kind: branch
+                rerun_of:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                  number: 7
+                started_by:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                  kind: person
+                status: queued
+                trigger: rerun
+                wait: The steps are planned and wait for a Station of the pool to claim one.
+                wait_reason: no_station
+          headers:
+            Location:
+              description: The address of the new Flight.
+              schema:
+                type: string
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "503":
+          $ref: '#/components/responses/Unavailable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+        - unavailable
+      x-launchway-idempotency: optional
+      x-launchway-permission: pipelines.run
+      x-launchway-records:
+        - pipelines.flight_started
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/flights/{flight}/rerun-plan:
+    get:
+      tags:
+        - pipelines
+      operationId: pipelinesPlanRerun
+      summary: Say what running a Flight again would do
+      description: 'Answers what pipelinesRerunFlight would do with the same choice, and changes nothing: the steps that would run, the steps whose end would be taken over and the Flight each of those ran in, and why the steps would be given no secrets, if they would not. Without a choice every step runs. A choice that cannot run again is refused as the start would refuse it, with the step named.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/FlightID'
+        - description: Whether to choose the steps that failed or were canceled, with every step that needs one of them.
+          name: failed
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - description: The steps to run again, by name with a comma between them. Every step that needs one of them runs too.
+          name: steps
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 8192
+      responses:
+        "200":
+          description: What the repeat would do.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlightRerunPlan'
+              example:
+                reads_definition: false
+                rerun_of:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                  number: 7
+                runs:
+                  - test
+                  - deploy
+                taken:
+                  - status: succeeded
+                    step: build
+                    taken_from:
+                      id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                      number: 7
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "503":
+          $ref: '#/components/responses/Unavailable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - conflict
+        - unprocessable
+        - unavailable
+      x-launchway-idempotency: none
+      x-launchway-permission: pipelines.run
+      x-launchway-safety: read
       x-launchway-scope: organization
   /v1/organizations/{organization}/flights/{flight}/steps:
     get:
@@ -14096,6 +14249,7 @@ paths:
                   - cancel_requested: false
                     created_at: "2026-01-02T03:04:05Z"
                     deadline: "2026-01-03T03:04:05Z"
+                    event: manual
                     id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                     number: 7
                     pipeline_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
@@ -14158,6 +14312,7 @@ paths:
                 cancel_requested: false
                 created_at: "2026-01-02T03:04:05Z"
                 deadline: "2026-01-03T03:04:05Z"
+                event: manual
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 number: 7
                 pipeline_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
@@ -14214,6 +14369,7 @@ paths:
                 cancel_requested: false
                 created_at: "2026-01-02T03:04:05Z"
                 deadline: "2026-01-03T03:04:05Z"
+                event: manual
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 number: 7
                 pipeline_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
@@ -19536,6 +19692,10 @@ components:
         expired:
           description: True when the stored tar file is gone, its lifetime having ended; the list of files stays.
           type: boolean
+        expires_at:
+          description: When the stored tar file is removed. A repeat that took the step over shows the same file, so it goes at the same time. Absent when it is gone, and shortly after the step ended.
+          type: string
+          format: date-time
         files:
           description: How many files it holds.
           type: integer
@@ -21844,6 +22004,12 @@ components:
           description: The definition the Flight was planned from. Absent before that.
           type: string
           format: uuid
+        event:
+          description: What the conditions of the steps read as flight.event. It is the trigger, and for a repeat what started the first Flight.
+          type: string
+          enum:
+            - push
+            - manual
         finished_at:
           description: When the Flight ended. Absent while it is open.
           type: string
@@ -21876,6 +22042,21 @@ components:
             - branch
             - tag
             - commit
+        rerun_of:
+          $ref: '#/components/schemas/FlightRef'
+        reruns:
+          description: The Flights that repeat this one, newest first. A list of Flights leaves them out.
+          type: array
+          items:
+            $ref: '#/components/schemas/FlightRef'
+          maxItems: 20
+        secrets_withheld:
+          description: Why no step of a repeat is given a secret, decided when it was started. commit_not_on_ref means the commit is no longer in the history of its branch or tag, unlinked that the pipeline is linked to no repository of the server, ref_not_allowed that it ran for no branch or tag. Absent otherwise.
+          type: string
+          enum:
+            - unlinked
+            - ref_not_allowed
+            - commit_not_on_ref
         started_at:
           description: When the first step began. Absent before that.
           type: string
@@ -21895,11 +22076,12 @@ components:
           description: True while a canceled Flight waits for the Stations of its steps to stop them. It is open until then. Absent otherwise.
           type: boolean
         trigger:
-          description: What started the Flight. push is a push to the repository the pipeline is linked to (the one who pushed is started_by); manual is a person, a service account or an agent who asked for it.
+          description: What started the Flight. push is a push to the repository the pipeline is linked to (the one who pushed is started_by); manual is a person, a service account or an agent who asked for it; rerun is one of those who asked for a repeat of another Flight (rerun_of).
           type: string
           enum:
             - push
             - manual
+            - rerun
         wait:
           description: The reason in words. Absent when the Flight does not wait.
           type: string
@@ -21993,6 +22175,72 @@ components:
           description: What to write instead, when that is cheap to know.
           type: string
           maxLength: 2048
+    FlightRef:
+      description: Another Flight of the same pipeline. As rerun_of it is the Flight that was repeated; as taken_from the one a step ran in, whose end, log and artifacts this Flight shows without running the step.
+      required:
+        - id
+        - number
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          description: The id of the Flight.
+          type: string
+          format: uuid
+        number:
+          description: The number of the Flight among those of its pipeline.
+          type: integer
+          format: int64
+    FlightRerun:
+      description: What of a Flight runs again. Every step when it is empty; failed and steps are not given together.
+      type: object
+      additionalProperties: false
+      properties:
+        failed:
+          description: Run the steps that failed or were canceled, and every step that needs one of them.
+          type: boolean
+        steps:
+          description: Run these steps, and every step that needs one of them.
+          type: array
+          items:
+            type: string
+            maxLength: 100
+            minLength: 1
+          maxItems: 1000
+    FlightRerunPlan:
+      description: What a repeat of a Flight would do.
+      required:
+        - rerun_of
+        - runs
+        - taken
+        - reads_definition
+      type: object
+      additionalProperties: false
+      properties:
+        reads_definition:
+          description: Whether a Station would read the definition again, at the same commit, because the Flight ended before it had steps. runs and taken are then empty.
+          type: boolean
+        rerun_of:
+          $ref: '#/components/schemas/FlightRef'
+        runs:
+          description: The steps that would run, in the order of the definition.
+          type: array
+          items:
+            type: string
+          maxItems: 1000
+        secrets_withheld:
+          description: Why no step would be given a secret, as in the Flight. Absent when that would be decided for each step.
+          type: string
+          enum:
+            - unlinked
+            - ref_not_allowed
+            - commit_not_on_ref
+        taken:
+          description: The steps that would be taken over, in the order of the definition.
+          type: array
+          items:
+            $ref: '#/components/schemas/FlightTakenStep'
+          maxItems: 1000
     FlightStart:
       description: What a Flight is started with.
       type: object
@@ -22088,6 +22336,8 @@ components:
         stopping:
           description: True while the Flight is canceled and the attempt still runs, because its Station has not said that it stopped. Absent otherwise.
           type: boolean
+        taken_from:
+          $ref: '#/components/schemas/FlightRef'
     FlightStepList:
       description: A page of the attempts of the steps of a Flight.
       required:
@@ -22103,6 +22353,26 @@ components:
         next_cursor:
           description: The cursor of the next page, absent on the last one.
           type: string
+    FlightTakenStep:
+      description: A step a repeat takes over.
+      required:
+        - step
+        - status
+        - taken_from
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          description: How it ended.
+          type: string
+          enum:
+            - succeeded
+            - skipped
+        step:
+          description: The name of the step.
+          type: string
+        taken_from:
+          $ref: '#/components/schemas/FlightRef'
     GitBlame:
       description: The blame of a range of lines of a file.
       required:
@@ -27876,12 +28146,13 @@ components:
                 maxLength: 128
           maxItems: 50
         secrets_withheld:
-          description: Why the step, which names secrets, was given none or only some. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline; withheld lists those it was given none of. Absent when the step was given its secrets.
+          description: Why the step, which names secrets, was given none or only some. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline, commit_not_on_ref that the Flight repeats another and its commit is no longer in the history of its ref; withheld lists those it was given none of. Absent when the step was given its secrets.
           type: string
           enum:
             - unlinked
             - ref_not_allowed
             - no_grant
+            - commit_not_on_ref
         step:
           description: The name of the step.
           type: string

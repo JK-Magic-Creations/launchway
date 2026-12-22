@@ -108,6 +108,12 @@ type Flight struct {
 	CreatedAt  time.Time
 	StartedAt  *time.Time
 	FinishedAt *time.Time
+	// Event is what started the Flight, push or manual; of a repeat, what started the first one. The conditions of the steps read it.
+	Event string
+	// RerunOf is the Flight this one repeats, nil for one that repeats none. SecretsWithheld is why no step of it is given a secret, when
+	// that was decided at its start.
+	RerunOf         *FlightRef
+	SecretsWithheld string
 	// Trigger is what the push that started the Flight told; nil for a Flight a person or a service started.
 	Trigger *PushTrigger
 }
@@ -131,6 +137,8 @@ type Step struct {
 	Cause       string
 	SkipKind    string
 	StationID   uuid.UUID
+	// TakenFrom is the Flight the step ran in, for one that this Flight took over and did not run; nil otherwise.
+	TakenFrom *FlightRef
 	// Stopping says the Flight was canceled and the Station that runs the attempt has not yet said that it stopped.
 	Stopping   bool
 	CreatedAt  time.Time
@@ -170,13 +178,14 @@ func flightTarget(id uuid.UUID) entry.Ref { return entry.Ref{Kind: TargetFlight,
 
 func flightKinds() []entry.Spec {
 	return []entry.Spec{{
-		Kind: KindFlightStarted, Explain: "A Flight of a pipeline was started at a ref; its number and ref are kept, and the plan work was queued for a Station of the pipeline's pool.",
+		Kind: KindFlightStarted, Explain: "A Flight of a pipeline was started at a ref; its number and ref are kept. Of a repeat, also the Flight it repeats, how many steps it took over and why it is given no secrets, if it is not.",
 		Fields: []entry.Field{
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "pipeline", Type: entry.FieldUUID}, {Name: "number", Type: entry.FieldInt},
 			{Name: "ref", Type: entry.FieldString, Max: refBound},
+			{Name: "rerun_of", Type: entry.FieldUUID}, {Name: "taken_over", Type: entry.FieldInt}, {Name: "secrets_withheld", Type: entry.FieldString, Max: 64},
 		},
 	}, {
-		Kind: KindFlightPlanned, Explain: "The definition of a Flight was read at a commit and checked: its steps were made, and those that need nothing were queued.",
+		Kind: KindFlightPlanned, Explain: "The definition of a Flight was read at a commit, or is that of the Flight it repeats: its steps were made, and those that need nothing were queued.",
 		Fields: []entry.Field{
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "commit", Type: entry.FieldString, Max: 64},
 			{Name: "definition", Type: entry.FieldString, Max: 64}, {Name: "steps", Type: entry.FieldInt},
@@ -236,6 +245,10 @@ func fromFlightRow(r pipelinesdb.PipelinesFlight) Flight {
 		f.DefinitionID = *r.DefinitionID
 	}
 	f.RefKind, f.Cause = deref(r.RefKind), deref(r.Cause)
+	f.Event, f.SecretsWithheld = eventOf(r), deref(r.SecretsWithheld)
+	if r.RerunOf != nil {
+		f.RerunOf = &FlightRef{ID: *r.RerunOf, Number: r.RerunOfNumber.Int64}
+	}
 	if r.TriggerEvent != nil {
 		f.Trigger = &PushTrigger{Event: *r.TriggerEvent, Commit: deref(r.TriggerCommit), RefKind: deref(r.TriggerRefKind), Changed: r.TriggerChanged, ChangedKnown: r.TriggerChanged != nil, Push: deref2(r.TriggerPush), Order: r.TriggerPushOrder.Int64}
 	}
@@ -267,8 +280,9 @@ func fromStepRow(r pipelinesdb.PipelinesStepAttempt) (Step, error) {
 	if r.Cause != nil {
 		s.Cause = *r.Cause
 	}
-	if r.SkipKind != nil {
-		s.SkipKind = *r.SkipKind
+	s.SkipKind = deref(r.SkipKind)
+	if r.TakenFrom != nil {
+		s.TakenFrom = &FlightRef{ID: *r.TakenFrom, Number: r.TakenFromNumber.Int64}
 	}
 	if r.StationID != nil {
 		s.StationID = *r.StationID

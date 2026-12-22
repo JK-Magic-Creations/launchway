@@ -52,6 +52,42 @@ SELECT p.org_id, @id, p.id, @number, 'queued', @wait_reason, @ref, @trigger_ref_
 FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
 RETURNING *;
 
+-- name: InsertRerun :one
+-- A new Flight that repeats one that ended: the same pipeline, ref, commit, definition and event, queued with a number, a starter and a
+-- deadline of its own. It waits for its definition when the first one had none, else for a Station. No row when there is no such Flight.
+INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_reason, ref, ref_kind, revision, definition_id, event, rerun_of, rerun_of_number, secrets_withheld,
+    started_by_kind, started_by, deadline_at, plan_item_id, created_at)
+SELECT f.org_id, @id, f.pipeline_id, @number, 'queued', @wait_reason, f.ref, COALESCE(f.ref_kind, f.trigger_ref_kind), COALESCE(f.revision, f.trigger_commit), f.definition_id,
+    @event::text, f.id, f.number, sqlc.narg('secrets_withheld'), @started_by_kind, @started_by, @deadline_at, sqlc.narg('plan_item_id'), now()
+FROM pipelines.flights f WHERE f.org_id = @org_id AND f.id = @first_id AND f.status IN ('succeeded', 'failed', 'canceled')
+RETURNING *;
+
+-- name: RerunsOf :many
+-- The Flights that repeat a Flight, newest first, at most most of them.
+SELECT id, number FROM pipelines.flights WHERE org_id = @org_id AND rerun_of = @first_id::uuid ORDER BY number DESC LIMIT @most::int;
+
+-- name: TakeOverStep :one
+-- An attempt of a Flight that shows how the step ended in an earlier one, with its log and the count of its artifacts: it does not run. A
+-- step that was taken over before names the Flight it really ran in.
+INSERT INTO pipelines.step_attempts (org_id, id, flight_id, step, attempt, status, needs, image_reference, exit_code, cause, skip_kind, log_object_id, log_bytes,
+    artifact_count, station_id, created_at, started_at, finished_at, taken_from, taken_from_number)
+SELECT a.org_id, @id, @flight_id, a.step, 1, a.status, a.needs, a.image_reference, a.exit_code, a.cause, a.skip_kind, a.log_object_id, a.log_bytes,
+    a.artifact_count, a.station_id, now(), a.started_at, a.finished_at, COALESCE(a.taken_from, a.flight_id), COALESCE(a.taken_from_number, f.number)
+FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
+WHERE a.org_id = @org_id AND a.id = @source_id
+RETURNING *;
+
+-- name: TakeOverArtifacts :execrows
+-- The artifacts of an attempt, shown by the attempt that takes it over: the stored files are the same.
+INSERT INTO pipelines.artifacts (org_id, id, flight_id, attempt_id, step, attempt, name, object_id, files, bytes, manifest, created_at)
+SELECT n.org_id, gen_random_uuid(), n.flight_id, n.id, n.step, n.attempt, x.name, x.object_id, x.files, x.bytes, x.manifest, x.created_at
+FROM pipelines.artifacts x JOIN pipelines.step_attempts n ON n.org_id = x.org_id AND n.id = @attempt_id
+WHERE x.org_id = @org_id AND x.attempt_id = @source_id;
+
+-- name: PinStepImage :execrows
+-- The digest an attempt that has not begun must run in.
+UPDATE pipelines.step_attempts SET image_pin = @image_pin WHERE org_id = @org_id AND id = @id AND status = 'pending';
+
 -- name: TriggeredFlight :one
 -- The Flight a push event started in a pipeline, when it did.
 SELECT id FROM pipelines.flights WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND trigger_event = @trigger_event;
