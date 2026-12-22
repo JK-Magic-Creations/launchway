@@ -146,6 +146,14 @@ type Authorizer interface {
 	Authorize(ctx context.Context, req AuthzRequest) error
 }
 
+// CallerHolder is an Authorizer that decides once more in the transaction of a change. The door asks it first in the transaction of every
+// operation inside an Organization that changes something, before the handler and before a stored answer is given again: it reads what
+// the caller may do in that transaction and holds it until the transaction ends, so a removal, a change of role or a disabling that comes
+// beside the change waits for it, and then ends what it made, and one that came before it refuses it (ErrDenied). No handler can forget it.
+type CallerHolder interface {
+	HoldCaller(ctx context.Context, tx tenancy.Tx, req AuthzRequest) error
+}
+
 // PerOperationAuthorizer is what an Authorizer says of itself when its answer depends on more than the permission and the safety of
 // the operation: on the operation's id or method, or on the thing asked about. The tools list groups the tools by permission and
 // safety and asks once for each group, which is right only for an Authorizer that does not read anything else; one that does must
@@ -316,6 +324,14 @@ func (a agentRule) Authorize(ctx context.Context, req AuthzRequest) error {
 	driven := req.Principal.Kind == entry.ActorAgent || req.Principal.Via == entry.ViaMCP || req.MCP
 	if driven && !slices.Contains(agentSafeties(), req.Safety) {
 		return ErrDenied
+	}
+	return nil
+}
+
+// HoldCaller is the next Authorizer's, when it holds callers.
+func (a agentRule) HoldCaller(ctx context.Context, tx tenancy.Tx, req AuthzRequest) error {
+	if h, ok := a.next.(CallerHolder); ok {
+		return h.HoldCaller(ctx, tx, req)
 	}
 	return nil
 }

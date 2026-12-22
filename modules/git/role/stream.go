@@ -207,23 +207,26 @@ func watchIdle(ctx context.Context, cancel context.CancelCauseFunc, log *slog.Lo
 	}
 }
 
-// How often a running transfer asks whether its caller may still go on, how long one answer may take, and how many times in a row it may
-// go without one before it is ended as if the answer were no.
+// How often a running transfer asks whether its caller may still go on, how long one answer may take, and how long
+// it goes on after the last good answer when none comes, before it is ended as if the answer were no. That end is spread over accessSpread/2,
+// so that the transfers of a server that has lost its database do not all end, and start again, at one moment.
 const (
-	accessEvery      = 500 * time.Millisecond
-	accessTimeout    = time.Second
-	accessUnanswered = 10
+	accessEvery   = 500 * time.Millisecond
+	accessTimeout = time.Second
+	accessKept    = 30 * time.Second
+	accessSpread  = 10 * time.Second
 )
 
 // watchAccess ends a transfer, by cancelling its context with ErrAccessEnded, once its caller may no longer make it: a member who was
 // removed, a token that was revoked. Access is decided before Git starts, and a clone can run for an hour after that. It returns the
 // function that stops the watch.
-func watchAccess(ctx context.Context, cancel context.CancelCauseFunc, log *slog.Logger, pacer wait.Pacer, still func(context.Context) error) (stop func()) {
+func watchAccess(ctx context.Context, cancel context.CancelCauseFunc, log *slog.Logger, clk clock.Clock, pacer wait.Pacer, still func(context.Context) error) (stop func()) {
 	if still == nil {
 		return func() {}
 	}
 	watchCtx, stopWatch := context.WithCancel(ctx)
-	unanswered := 0
+	kept := accessKept - accessSpread + wait.Jitter(accessSpread)
+	good := clk.Now()
 	task := spawn.Go(watchCtx, "git access watch", func(c context.Context) error {
 		return wait.EveryOn(c, pacer, accessEvery, func(c context.Context) {
 			ask, done := context.WithTimeout(c, accessTimeout)
@@ -231,12 +234,12 @@ func watchAccess(ctx context.Context, cancel context.CancelCauseFunc, log *slog.
 			err := still(ask)
 			switch {
 			case err == nil:
-				unanswered = 0
+				good = clk.Now()
 				return
 			case c.Err() != nil:
 				return
 			case !errors.Is(err, ErrAccessEnded):
-				if unanswered++; unanswered < accessUnanswered {
+				if clk.Now().Sub(good) < kept {
 					return
 				}
 				log.Error("a transfer is ended: whether its caller may go on could not be read", "error", err)

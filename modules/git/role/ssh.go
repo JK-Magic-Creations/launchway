@@ -307,7 +307,7 @@ func (s *Server) sshStageEnded(ctx context.Context, c *call, say func(string, ..
 func (s *Server) sshStage(parent context.Context, c *call, l *lease, interrupt func()) (context.Context, func(), func()) {
 	ctx, cancel := context.WithCancelCause(parent)
 	touch, stopIdle := watchIdle(ctx, cancel, s.log, s.clock, s.pacer, s.limits.IdleTimeout)
-	stopAccess := watchAccess(ctx, cancel, s.log, s.pacer, c.still)
+	stopAccess := watchAccess(ctx, cancel, s.log, s.clock, s.pacer, c.still)
 	stopped := make(chan struct{})
 	finished := make(chan struct{})
 	var once sync.Once

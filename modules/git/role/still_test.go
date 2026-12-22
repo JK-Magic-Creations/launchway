@@ -8,7 +8,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
@@ -37,14 +39,15 @@ func TestATransferIsEndedWhenItsCallersAccessEnds(t *testing.T) {
 
 func TestTheAccessWatchForgivesAnAnswerThatDoesNotComeForAWhileOnly(t *testing.T) {
 	unread := errors.New("the database is away")
+	soon := int((accessKept - accessSpread) / accessEvery) // questions before the first transfer may be ended
 	for name, c := range map[string]struct {
 		answers func(ask int) error
 		beats   int
 		ended   bool
 	}{
 		"access goes on":                     {func(int) error { return nil }, 30, false},
-		"no answer for a while":              {func(ask int) error { return map[bool]error{true: nil, false: unread}[ask%accessUnanswered == 0] }, 30, false},
-		"no answer for too long":             {func(int) error { return unread }, accessUnanswered, true},
+		"no answer for a while":              {func(ask int) error { return map[bool]error{true: nil, false: unread}[ask%soon == 0] }, 5 * soon, false},
+		"no answer for too long":             {func(int) error { return unread }, int(accessKept / accessEvery), true},
 		"access ends after it could be read": {func(ask int) error { return map[bool]error{true: ErrAccessEnded}[ask == 3] }, 3, true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -52,10 +55,15 @@ func TestTheAccessWatchForgivesAnAnswerThatDoesNotComeForAWhileOnly(t *testing.T
 			defer cancel(nil)
 			asks := 0
 			asked := make(chan struct{})
-			pacer := wait.NewFakePacer()
-			stop := watchAccess(ctx, cancel, slog.New(slog.DiscardHandler), pacer, func(context.Context) error {
+			pacer, clk := wait.NewFakePacer(), clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
+			stop := watchAccess(ctx, cancel, slog.New(slog.DiscardHandler), clk, pacer, func(context.Context) error {
 				asks++
-				defer func() { asked <- struct{}{} }()
+				defer func() {
+					select {
+					case asked <- struct{}{}:
+					case <-ctx.Done():
+					}
+				}()
 				return c.answers(asks)
 			})
 			for pacer.Beats() == 0 {
@@ -63,10 +71,17 @@ func TestTheAccessWatchForgivesAnAnswerThatDoesNotComeForAWhileOnly(t *testing.T
 			}
 			for beat := 1; beat <= c.beats; beat++ {
 				if ctx.Err() != nil {
-					t.Fatalf("the transfer was ended before answer %d", beat)
+					if !c.ended || c.beats > soon && beat <= soon {
+						t.Fatalf("the transfer was ended before answer %d", beat)
+					}
+					break
 				}
+				clk.Advance(accessEvery)
 				pacer.Advance(accessEvery)
-				<-asked
+				select {
+				case <-asked:
+				case <-ctx.Done():
+				}
 			}
 			if c.ended {
 				<-ctx.Done()

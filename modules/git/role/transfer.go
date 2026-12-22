@@ -40,7 +40,7 @@ func (s *Server) transfer(parent context.Context, w *respWriter, r *http.Request
 func (s *Server) stage(parent context.Context, c *call, l *lease) (context.Context, deadlines, func()) {
 	ctx, cancel := context.WithCancelCause(parent)
 	touch, stopIdle := watchIdle(ctx, cancel, s.log, s.clock, s.pacer, s.limits.IdleTimeout)
-	stopAccess := watchAccess(ctx, cancel, s.log, s.pacer, c.still)
+	stopAccess := watchAccess(ctx, cancel, s.log, s.clock, s.pacer, c.still)
 	stopGuard := guard(ctx, cancel, l.gone(), c.rc, s.clock, s.log)
 	c.stop = func() {
 		stopGuard()
