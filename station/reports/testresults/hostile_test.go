@@ -13,8 +13,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/jk-magic-creations/launchway/internal/testlib"
 )
 
 func parseString(t *testing.T, s string, lim Limits) (*Report, error) {
@@ -142,7 +140,7 @@ func TestDeepNestingStopsPromptly(t *testing.T) {
 	sb.WriteString("</testsuite></testsuites>")
 	start := time.Now()
 	r := mustParse(t, sb.String(), Limits{})
-	if d := time.Since(start); d > testlib.Slow(2*time.Second) {
+	if d := time.Since(start); d > slow(2*time.Second) {
 		t.Errorf("took %s", d)
 	}
 	if r.Counts.Total != 1 || !strings.Contains(r.Warning, "more than 64 deep") {
@@ -176,7 +174,7 @@ func TestBillionLaughsIsNotExpanded(t *testing.T) {
 	sb.WriteString("]>\n<testsuite name=\"&lol9;\"><testcase name=\"boom &lol9;\"><failure message=\"&lol9;\">&lol9;</failure></testcase></testsuite>\n")
 	start := time.Now()
 	r := mustParse(t, sb.String(), Limits{})
-	if d := time.Since(start); d > testlib.Slow(time.Second) {
+	if d := time.Since(start); d > slow(time.Second) {
 		t.Errorf("took %s", d)
 	}
 	c := r.Cases[0]
@@ -542,7 +540,7 @@ func TestTimeoutStopsParsing(t *testing.T) {
 	gj := generateGoJSON(100000)
 	start = time.Now()
 	r, err = Parse(context.Background(), gj, Limits{Timeout: 20 * time.Millisecond})
-	if d := time.Since(start); d > testlib.Slow(time.Second) {
+	if d := time.Since(start); d > slow(time.Second) {
 		t.Errorf("took %s", d)
 	}
 	if err == nil && !strings.HasPrefix(r.Warning, "parsing stopped after 20ms; results after line ") {
@@ -659,19 +657,24 @@ func TestLargeInputsParseInLinearWork(t *testing.T) {
 	}
 }
 
-// With nothing else to slow it down, 10 MB parses in a few seconds. A clock
-// is only fair then: not under the race detector, which is several times
-// slower, and not in a short run on a shared machine.
+// With nothing else to slow it down, 10 MB parses in a few seconds. The clock
+// is only judged then: not under the race detector, which is several times
+// slower. The parse itself must finish whole in either build.
 func TestLargeInputsParseQuickly(t *testing.T) {
-	if raceEnabled || testing.Short() {
-		t.Skip("the wall-clock budget is checked only without the race detector and without -short")
-	}
 	for _, in := range largeInputs {
 		data := in.gen(in.cases)
 		start := time.Now()
 		r, _ := parseMallocs(t, data)
-		if d := time.Since(start); d > testlib.Slow(5*time.Second) || r.Warning != "" {
+		if d := time.Since(start); (!raceEnabled && d > 5*time.Second) || r.Warning != "" {
 			t.Errorf("%s took %s (warning %q)", in.name, d, r.Warning)
 		}
 	}
+}
+
+// slow scales a wall-clock guard for the race detector.
+func slow(d time.Duration) time.Duration {
+	if raceEnabled {
+		return 10 * d
+	}
+	return d
 }

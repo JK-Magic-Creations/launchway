@@ -21,7 +21,6 @@
 package testresults
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -307,54 +306,6 @@ var ErrNotReport = errors.New("not a test report")
 var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
 func isSpace(b byte) bool { return b == ' ' || b == '\t' || b == '\n' || b == '\r' }
-
-// deadline tells a parser when to stop: the context ends or the time limit
-// passes. It only looks at the clock every so often.
-type deadline struct {
-	ctx   context.Context
-	start time.Time
-	at    time.Time
-	limit time.Duration
-	n     int
-}
-
-func newDeadline(ctx context.Context, limit time.Duration) *deadline {
-	now := time.Now()
-	return &deadline{ctx: ctx, start: now, at: now.Add(limit), limit: limit}
-}
-
-// tick is called once per token or line; every 1000 calls it checks the
-// clock and the context.
-func (d *deadline) tick() bool {
-	d.n++
-	if d.n%1000 != 0 {
-		return false
-	}
-	return d.expired()
-}
-
-func (d *deadline) expired() bool {
-	return d.ctx.Err() != nil || !time.Now().Before(d.at)
-}
-
-// what says why parsing stopped, as words that fit after "parsing".
-func (d *deadline) what() string {
-	if errors.Is(d.ctx.Err(), context.Canceled) {
-		return "was cancelled"
-	}
-	if d.ctx.Err() != nil {
-		return "stopped after " + time.Since(d.start).Round(time.Millisecond).String()
-	}
-	return "stopped after " + d.limit.String()
-}
-
-// stopError is returned when the time ran out before any result was read.
-func (d *deadline) stopError() error {
-	if err := d.ctx.Err(); err != nil {
-		return fmt.Errorf("parsing %s before any test results were read: %w", d.what(), err)
-	}
-	return fmt.Errorf("parsing %s before any test results were read", d.what())
-}
 
 // collector gathers cases and counts for one report.
 type collector struct {

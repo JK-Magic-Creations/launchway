@@ -31,11 +31,9 @@ const knownJSON = "Cucumber (an array of features), Karate (scenarioResults), Pl
 // Parse detects the format from the content (never the file name) and
 // parses it.
 func Parse(ctx context.Context, data []byte, lim Limits) (*Report, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	lim = lim.withDefaults()
-	dl := newDeadline(ctx, lim.Timeout)
+	dl, cancel := newDeadline(ctx, lim.Timeout)
+	defer cancel()
 	if dl.expired() {
 		return nil, dl.stopError()
 	}
