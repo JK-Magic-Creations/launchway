@@ -1,8 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Failure } from "../access/Failure.tsx";
-import { ApiError, settled } from "../api/http.ts";
 import { useOrganizationSlug } from "../access/memberSession.ts";
-import { navigate } from "../kit/Link.tsx";
+import { ApiError, settled } from "../api/http.ts";
 import { useParam, useQuery } from "../app/router.ts";
 import { useAction } from "../app/useAction.ts";
 import { useKeyset } from "../app/useKeyset.ts";
@@ -11,7 +10,7 @@ import { Button } from "../kit/Button.tsx";
 import { Card } from "../kit/Card.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
 import { ErrorState } from "../kit/ErrorState.tsx";
-import { Link } from "../kit/Link.tsx";
+import { Link, navigate } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
 import { Page, Split, Stack } from "../kit/layout.tsx";
 import { Pill } from "../kit/Pill.tsx";
@@ -19,15 +18,15 @@ import { type ListRow, RowList } from "../kit/RowList.tsx";
 import { ShowMore } from "../kit/ShowMore.tsx";
 import { Time } from "../kit/Time.tsx";
 import { viewAddress } from "../repositories/addresses.ts";
-import { serverCode } from "../repositories/code.ts";
-import type { CodeSource } from "../repositories/source.ts";
+import { hasHidden, serverCode } from "../repositories/code.ts";
 import { FileView } from "../repositories/FileView.tsx";
 import { Dotted, HiddenNote, Name } from "../repositories/Name.tsx";
 import { RefPicker } from "../repositories/RefPicker.tsx";
-import { hasHidden } from "../repositories/code.ts";
+import type { CodeSource } from "../repositories/source.ts";
 import { pipelineAddress, pipelinesAddress, runAddress } from "./addresses.ts";
 import { Picture } from "./Picture.tsx";
 import { keepShown, listEvery, type Next, usePoller } from "./poll.ts";
+import { Refused } from "./Refused.tsx";
 import {
   type Flight,
   namePattern,
@@ -37,7 +36,6 @@ import {
   repositoryToRead,
   serverPipeline,
 } from "./reads.ts";
-import { Refused } from "./Refused.tsx";
 import { fallbackName, readRunway, tooLong } from "./runway.ts";
 import { flightTook, flightWords, shortCommit, startedBy } from "./words.ts";
 

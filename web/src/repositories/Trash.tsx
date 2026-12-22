@@ -55,7 +55,7 @@ function Row({ slug, item, onDone }: { readonly slug: string; readonly item: Tra
       <Button label={`Restore ${item.name}`} onClick={() => setOpen("restore")}>
         Restore
       </Button>
-      <Button kind="danger" label={`Remove ${item.name} for good`} onClick={() => setOpen("purge")}>
+      <Button kind="danger" label={`Remove for good: ${item.name}`} onClick={() => setOpen("purge")}>
         Remove for good
       </Button>
       {open === "restore" ? (

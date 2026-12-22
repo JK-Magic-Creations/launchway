@@ -23,7 +23,7 @@ import { repositoriesSource } from "./source.ts";
 
 // The form of a new repository is loaded when it is asked for.
 const NewRepository = lazy(() => import("./NewRepository.tsx").then((m) => ({ default: m.NewRepository })));
-const Trash = lazy(() => import("./Trash.tsx").then((m) => ({ default: m.Trash })));
+const Trash = lazy(() => import("./Manage.tsx").then((m) => ({ default: m.Trash })));
 
 type Listed = Schemas["GitRepository"];
 type Tab = "all" | "private" | "archived";

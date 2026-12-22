@@ -110,7 +110,7 @@ function MirrorRow({
         </span>
       </div>
       {mirror.enabled ? (
-        <Button label={`Push to ${mirror.url} now`} onClick={push} busy={action.busy}>
+        <Button label={`Push now: ${mirror.url}`} onClick={push} busy={action.busy}>
           Push now
         </Button>
       ) : null}

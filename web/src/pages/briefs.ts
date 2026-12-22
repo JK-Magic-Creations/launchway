@@ -49,6 +49,17 @@ export const frontBrief: Brief = brief(
   ["how it works", "what is coming"],
 );
 
+/** The brief of the trash, a view of the list of repositories that has no one thing to make. */
+export const trashBrief: Brief = longer(
+  brief(
+    "Someone who moved a repository away, or removes it for good.",
+    ["What is in the trash?", "Can I get it back?", "What goes for good?"],
+    leading,
+    null,
+    ["a repository's code and history"],
+  ),
+);
+
 /** longer marks a brief whose focal element is as long as its data. */
 function longer(b: Brief): Brief {
   return { ...b, tall: true };

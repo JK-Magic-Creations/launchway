@@ -27,7 +27,7 @@ const tabWords = {
 } as const;
 
 const Compare = lazy(() => import("./Compare.tsx").then((m) => ({ default: m.Compare })));
-const Settings = lazy(() => import("./Settings.tsx").then((m) => ({ default: m.Settings })));
+const Settings = lazy(() => import("./Manage.tsx").then((m) => ({ default: m.Settings })));
 
 /** Landing is where the keyboard and a screen reader go when the screen inside a repository changes without the page changing: another
  * folder, ref or tab only changes the address's query, which the frame does not follow. It takes the focus on a change, never when the

@@ -12,8 +12,8 @@ import { SearchField } from "../kit/SearchField.tsx";
 import { ShowMore } from "../kit/ShowMore.tsx";
 import type { PipelineRow, Result } from "./model.ts";
 import { keepShown, listEvery, usePoller } from "./poll.ts";
-import { repositoryNameOf } from "./reads.ts";
 import { PipelineLine } from "./Row.tsx";
+import { repositoryNameOf } from "./reads.ts";
 import { useInView } from "./useInView.ts";
 
 type Pipeline = Schemas["Pipeline"];
