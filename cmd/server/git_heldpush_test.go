@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,6 +17,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 )
 
@@ -22,7 +25,13 @@ import (
 type heldPush struct {
 	in    *io.PipeWriter
 	rest  []byte
-	ended chan string // what the server answered, once it did
+	ended chan pushAnswer
+}
+
+// pushAnswer is what the server said to a push, and how the transfer ended for its client.
+type pushAnswer struct {
+	said string
+	err  error
 }
 
 // finish sends the rest and closes. A server that has ended the push takes no more, which is not a failure of the client.
@@ -38,10 +47,15 @@ func (p *heldPush) finish(t *testing.T) {
 
 func (p *heldPush) answer(t *testing.T) string {
 	t.Helper()
+	ctx, done := context.WithTimeout(t.Context(), 20*time.Second)
+	defer done()
 	select {
-	case said := <-p.ended:
-		return said
-	case <-time.After(20 * time.Second):
+	case a := <-p.ended:
+		if a.err != nil {
+			t.Logf("how the push ended for its client: %v", a.err)
+		}
+		return a.said
+	case <-ctx.Done():
 		t.Error("the server did not end the push")
 		return ""
 	}
@@ -77,7 +91,7 @@ func newHeldWorld(t *testing.T) *heldWorld {
 
 func signerOf(t *testing.T, file string) ssh.Signer {
 	t.Helper()
-	raw, err := os.ReadFile(file) //nolint:gosec // a key the test made
+	raw, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,57 +122,54 @@ func (w *heldWorld) request(t *testing.T, local, ref, old string) []byte {
 	return append(fmt.Appendf(nil, "%04x%s0000", len(line)+4, line), pack...)
 }
 
-func (w *heldWorld) overHTTPS(t *testing.T, by *teammate, name string, in io.Reader) string {
+func (w *heldWorld) overHTTPS(t *testing.T, by *teammate, name string, in io.Reader) pushAnswer {
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, w.url("acme", name)+"/git-receive-pack", in)
 	if err != nil {
-		return err.Error()
+		return pushAnswer{err: err}
 	}
 	req.Header.Set("Authorization", "Bearer "+by.token)
 	req.Header.Set("Content-Type", "application/x-git-receive-pack-request")
 	res, err := w.client.Do(t.Context(), req)
 	if err != nil {
-		return err.Error()
+		return pushAnswer{err: err}
 	}
 	said, err := io.ReadAll(res.Body)
-	if cerr := res.Body.Close(); err != nil || cerr != nil {
-		return fmt.Sprint(string(said), err, cerr)
-	}
-	return string(said)
+	return pushAnswer{said: string(said), err: errors.Join(err, res.Body.Close())}
 }
 
-func (w *heldWorld) overSSH(_ *testing.T, by *teammate, name string, in io.Reader) string {
+func (w *heldWorld) overSSH(_ *testing.T, by *teammate, name string, in io.Reader) pushAnswer {
 	client, err := ssh.Dial("tcp", w.sshAddr, &ssh.ClientConfig{User: "git", Auth: []ssh.AuthMethod{ssh.PublicKeys(w.keys[by])},
 		HostKeyCallback: ssh.FixedHostKey(w.host), Timeout: 10 * time.Second})
 	if err != nil {
-		return err.Error()
+		return pushAnswer{err: err}
 	}
 	session, err := client.NewSession()
 	if err != nil {
-		return fmt.Sprint(err, client.Close())
+		return pushAnswer{err: errors.Join(err, client.Close())}
 	}
 	var out, said bytes.Buffer
 	session.Stdout, session.Stderr = &out, &said
 	stdin, err := session.StdinPipe() // and not Stdin: Run would wait for a client that says nothing
 	if err != nil {
-		return fmt.Sprint(err, client.Close())
+		return pushAnswer{err: errors.Join(err, client.Close())}
 	}
 	if err = session.Start("git-receive-pack 'acme/" + name + ".git'"); err != nil {
-		return fmt.Sprint(err, client.Close())
+		return pushAnswer{err: errors.Join(err, client.Close())}
 	}
 	copied := make(chan error, 1)
 	go func() {
 		_, cerr := io.Copy(stdin, in)
-		copied <- cerr
+		copied <- errors.Join(cerr, stdin.Close())
 	}()
 	err = session.Wait()
-	return fmt.Sprint(out.String(), said.String(), err, client.Close())
+	return pushAnswer{said: out.String() + said.String(), err: errors.Join(err, client.Close())}
 }
 
 // hold starts a push and returns once the server has had the time to judge it, with the end of the pack not sent.
 func (w *heldWorld) hold(t *testing.T, door string, by *teammate, name string, body []byte) *heldPush {
 	t.Helper()
 	r, in := io.Pipe()
-	p := &heldPush{in: in, rest: body[len(body)-10:], ended: make(chan string, 1)}
+	p := &heldPush{in: in, rest: body[len(body)-10:], ended: make(chan pushAnswer, 1)}
 	send := w.overHTTPS
 	if door == "SSH" {
 		send = w.overSSH
@@ -167,7 +178,9 @@ func (w *heldWorld) hold(t *testing.T, door string, by *teammate, name string, b
 	if _, err := in.Write(body[:len(body)-10]); err != nil {
 		t.Fatal(err)
 	}
-	<-time.After(time.Second)
+	if err := wait.For(t.Context(), "the server to judge the push", time.Second); err != nil {
+		t.Fatal(err)
+	}
 	return p
 }
 
@@ -255,7 +268,9 @@ func TestAPushThatIsHeldBackIsJudgedByWhatIsTrueWhenItEnds(t *testing.T) {
 			local, first := w.seeded(t, name)
 			head := w.commitMore(t, local, "second")
 			p := w.hold(t, door, w.dev, name, w.request(t, local, "refs/heads/topic", first))
-			<-time.After(3 * time.Second) // longer than the server goes without judging it again
+			if err := wait.For(t.Context(), "the server to judge the push again", 3*time.Second); err != nil {
+				t.Fatal(err)
+			}
 			p.finish(t)
 			if said := p.answer(t); !strings.Contains(said, "ok refs/heads/topic") {
 				t.Errorf("the answer: %q", said)
@@ -285,13 +300,16 @@ func TestACloneChecksOutTheNewDefaultBranch(t *testing.T) {
 	w.must(t, local, w.owner.Text, "push", remote, "HEAD:refs/heads/main", "HEAD:refs/heads/topic")
 	(&heldWorld{gitTokenWorld: w}).change(t, http.MethodPatch, "payments", "", `{"default_branch":"topic"}`)
 	var on string
-	for until := time.Now().Add(30 * time.Second); time.Now().Before(until) && on != "topic"; <-time.After(200 * time.Millisecond) {
+	for until := time.Now().Add(30 * time.Second); time.Now().Before(until) && on != "topic"; {
 		w.must(t, local, w.owner.Text, "clone", "-q", remote, fmt.Sprintf("clone-%d", time.Now().UnixNano()))
 		clones, err := filepath.Glob(filepath.Join(local, "clone-*"))
 		if err != nil || len(clones) == 0 {
 			t.Fatal(clones, err)
 		}
 		on = w.must(t, clones[len(clones)-1], "", "rev-parse", "--abbrev-ref", "HEAD")
+		if err = wait.For(t.Context(), "the disk to follow", 200*time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if on != "topic" {
 		t.Errorf("a clone is on %q", on)

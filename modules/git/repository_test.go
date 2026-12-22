@@ -771,7 +771,7 @@ func TestARestoredRepositoryComesBackPrivateAndTheChangeIsOnTheTrail(t *testing.
 // The default branch is one the secrets of pipelines may be used on, so another is named only with a passkey, and by no word of a provider;
 // the other changes ask for none.
 func TestAnotherDefaultBranchNeedsAPasskey(t *testing.T) {
-	w := newServerWorldTuned(t, func(c *api.Config) { c.Authenticator = freshWhenAsked{} })
+	w := newServerWorldWith(t, git.WithEveryRight(git.Module{}), func(c *api.Config) { c.Authenticator = freshWhenAsked{} })
 	expect(t, "create", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
 	change := func(body string, h ...string) answer {
 		return w.call(t, "PATCH", "/repositories/payments", body, append([]string{"If-Match", "*", "Idempotency-Key", key()}, h...)...)
