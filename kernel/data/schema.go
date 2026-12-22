@@ -146,7 +146,7 @@ func judgeSchema(files []Migration, rows []applied) (SchemaState, error) {
 			held[m.Source] = true
 			state.Waiting = append(state.Waiting, name)
 		case held[m.Source]:
-			return state, fmt.Errorf("%w: %s is not applied, and it follows a removing migration that waits for the job after a rollout (%s): run `server migrate -removing`, then `server migrate`",
+			return state, fmt.Errorf("%w: %s is not applied, and it follows a removing migration that waits for the job after a rollout (%s): this upgrade skips a release: stop every server of the older build, then run `server migrate -removing -older-builds-stopped`",
 				ErrBehind, name, state.versionsOf(m.Source))
 		default:
 			return state, fmt.Errorf("%w: %s is not applied (%s): run `server migrate` before this build", ErrBehind, name, state.versionsOf(m.Source))
