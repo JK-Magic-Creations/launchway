@@ -2320,7 +2320,7 @@ export interface Schemas {
     /** True when the Organization has service accounts, pools of Stations or Stations whose maker was not recorded. */
     readonly unrecorded: boolean;
     /** True when the Organization has a join code without a recorded maker that a Station can still join with, until it runs out. */
-    readonly unrecorded_join_codes: boolean;
+    readonly unrecorded_joins: boolean;
   };
   /** One file of an artifact, as the Station listed it. */
   readonly ManifestEntry: {
