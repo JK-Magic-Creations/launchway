@@ -9006,7 +9006,7 @@ paths:
         - git
       operationId: gitOpenPullRequest
       summary: Open a pull request
-      description: Opens a pull request that proposes the changes of one branch of the repository for another. The two branches are read now, and the pull request keeps the commits they are at (the first revision). A branch that has nothing the other lacks, and a second pull request between two branches that already have an open one, are refused, and so is an archived repository (conflict). The branches are read before the repository is locked; when one moved meanwhile they are read once more, and a branch that moves again while the pull request is being made is answered with a conflict to be tried again. The description is kept sealed. The caller is recorded as the author; for an agent, the person it acts for is recorded too. Send an Idempotency-Key to make a retry safe.
+      description: Opens a pull request that proposes the changes of one branch of the repository for another. The two branches are read now, and the pull request keeps the commits they are at (the first revision). A branch that has nothing the other lacks, and a second pull request between two branches that already have an open one, are refused, and so is an archived repository (conflict). The branches are read before the pull request is made; when a push moves one of them meanwhile, the pull request is made at the commits that were read, and a moment later it gains a revision at the commit the branch moved to. The description is kept sealed. The caller is recorded as the author; for an agent, the person it acts for is recorded too. Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -9403,7 +9403,7 @@ paths:
         - git
       operationId: gitGetPullFiles
       summary: List what a pull request changes
-      description: The commits of the pull request's head that its base lacks and the files it changes, read at the commits the pull request holds, with who owns each file. Owners are read from the owners file at the base commit, never from the pull request's own branch. The list of files is cut at a bound and says so; the owners then say they are not complete, and an owner's approval is never judged met on an incomplete answer.
+      description: The commits of the pull request's head that its base lacks and the files it changes, read at the commits the pull request holds, with who owns each file. Owners are read from the owners file at the base commit, never from the pull request's own branch. The list of files is cut at a bound and says so; the owners then say they are not complete, as they do when the owners file has too many patterns to match against the files changed, and an owner's approval is never judged met on an incomplete answer.
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/GitRepositoryName'
