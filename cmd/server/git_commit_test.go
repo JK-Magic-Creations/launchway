@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -134,6 +135,46 @@ func TestACommitWhoseBodyIsHeldBackIsHeldToWhatItsCallerMayDoAtItsEnd(t *testing
 	}
 	if got := w.remoteRef(t, dir, "payments", "refs/heads/main"); !strings.HasPrefix(got, text(made["commit"])) {
 		t.Errorf("main moved to %s", got)
+	}
+}
+
+// A session that ends while its commit is under way, once the first unit let go of it, makes no commit: the sign-out was answered before Git was
+// asked, so the branch stays where it was.
+func TestACommitWhoseSessionEndedBeforeGitIsAskedMovesNoBranch(t *testing.T) {
+	w := newGitTokenWorld(t)
+	w.repository(t, "payments", gitmodule.Private)
+	dir, first := w.local(t)
+	p := &pushing{t: t, w: w, dir: dir, url: w.url("acme", "payments")}
+	p.push("main")
+	path := "/v1/organizations/acme/git" + commitsOf
+	save := func(file string) (int, []byte) {
+		body := fmt.Sprintf(`{"branch":"main","base":%q,"title":"Late","changes":[{"action":"add","path":%q,"text":"late\n"}]}`, first, file)
+		return w.r.browse(maps.Clone(w.session.cookies), http.MethodPut, path, json.RawMessage(body), "Idempotency-Key", uuid.NewString())
+	}
+	asked := 0
+	count := func() { asked++ }
+	w.recheck.before.Store(&count)
+	if status, body := save("kept.txt"); status != http.StatusCreated {
+		t.Fatalf("a commit by the session: %d %s", status, body)
+	}
+	if asked != 2 {
+		t.Fatalf("the session was asked for %d times, want once after the body and once before Git", asked)
+	}
+	before, times := w.remoteRef(t, dir, "payments", "refs/heads/main"), 0
+	end := func() {
+		if times++; times == 2 {
+			if status, body := w.r.browse(maps.Clone(w.session.cookies), http.MethodPost, "/v1/access/member/sign-out", map[string]any{}); status != http.StatusNoContent {
+				t.Errorf("sign out: %d %s", status, body)
+			}
+		}
+	}
+	w.recheck.before.Store(&end)
+	if status, body := save("late.txt"); status != http.StatusUnauthorized {
+		t.Errorf("a commit whose session ended: %d %s", status, body)
+	}
+	w.recheck.before.Store(nil)
+	if after := w.remoteRef(t, dir, "payments", "refs/heads/main"); after != before {
+		t.Errorf("main moved from %s to %s", before, after)
 	}
 }
 

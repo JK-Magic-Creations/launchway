@@ -184,6 +184,11 @@ func laterUnits(life context.Context) func(run func(ctx context.Context) error) 
 func (p *pipe) secondUnit(ctx context.Context, call *Call) (*response, error) {
 	away, record := call.away, call.record
 	call.away, call.record = nil, nil
+	// The first unit held the session of the caller, and lets go of it when it commits. A sign-out that waited for it is answered then, and
+	// nothing more may come of the session: the work outside does not start.
+	if e := p.credentialStands(ctx); e != nil {
+		return nil, e
+	}
 	if err := away(ctx); err != nil {
 		return nil, err
 	}

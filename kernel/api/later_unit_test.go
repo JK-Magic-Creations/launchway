@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -94,6 +95,42 @@ func TestTheSecondUnitRunsAfterTheFirstCommittedAndInItsName(t *testing.T) {
 	}
 	if now := w.authz.calls.Load(); now != asked || asked == 0 {
 		t.Errorf("the permission was asked for %d times before the second unit and %d after", asked, now)
+	}
+}
+
+// recheckedAuthn is an Authenticator whose callers' credentials end when gone is set.
+type recheckedAuthn struct {
+	api.Authenticator
+	gone atomic.Bool
+}
+
+func (a *recheckedAuthn) RecheckCredential(context.Context, api.Principal) error {
+	if a.gone.Load() {
+		return api.ErrUnauthenticated
+	}
+	return nil
+}
+
+// A credential that ended once the first unit let go of it starts no work outside: what the first unit wrote stays, for the job of the
+// operation, and the caller is refused.
+func TestNothingRunsAwayForACredentialThatEndedAfterTheFirstUnit(t *testing.T) {
+	var authn *recheckedAuthn
+	m := &filesModule{}
+	ran := false
+	m.put = func(ctx context.Context, call *api.PartCall, _ api.Bytes) (taken, error) {
+		api.LaterUnit(call.OrgCall, func(context.Context) error { ran = true; return nil }, func(context.Context, *api.OrgCall) (any, error) { ran = true; return taken{}, nil })
+		authn.gone.Store(true)
+		return taken{}, recordFile(ctx, call.Unit, fileAsked)
+	}
+	w := newWorld(t, options{modules: []api.Module{m}, tweak: func(w *world, cfg *api.Config) {
+		authn = &recheckedAuthn{Authenticator: cfg.Authenticator}
+		cfg.Authenticator = authn
+		if err := w.rec.Registry().Declare("files", entry.Spec{Kind: fileAsked, Explain: "A file was asked for."}); err != nil {
+			t.Fatal(err)
+		}
+	}})
+	if got := w.putFile(); got.status != http.StatusUnauthorized || ran || len(w.rowsOf(fileAsked)) != 1 {
+		t.Errorf("answered %d %s, ran %v, %d entries", got.status, got.body, ran, len(w.rowsOf(fileAsked)))
 	}
 }
 
