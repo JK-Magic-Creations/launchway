@@ -1317,6 +1317,34 @@ func (q *Queries) LockResource(ctx context.Context, arg LockResourceParams) (Loc
 	return i, err
 }
 
+const lockSweep = `-- name: LockSweep :one
+SELECT build, after_id, is_done, has_failed, began_at, seen_at FROM kernel.graph_sweeps WHERE name = $1 FOR UPDATE
+`
+
+type LockSweepRow struct {
+	Build     string
+	AfterID   uuid.UUID
+	IsDone    bool
+	HasFailed bool
+	BeganAt   time.Time
+	SeenAt    time.Time
+}
+
+// How far a look at every Organization has come, locked until the transaction ends.
+func (q *Queries) LockSweep(ctx context.Context, name string) (LockSweepRow, error) {
+	row := q.db.QueryRow(ctx, lockSweep, name)
+	var i LockSweepRow
+	err := row.Scan(
+		&i.Build,
+		&i.AfterID,
+		&i.IsDone,
+		&i.HasFailed,
+		&i.BeganAt,
+		&i.SeenAt,
+	)
+	return i, err
+}
+
 const moveDescendants = `-- name: MoveDescendants :execrows
 UPDATE kernel.projects AS p SET path = n.path, ancestors = $1::uuid[] || p.ancestors[$2::int4 : 64],
     depth = p.depth + $3::int2, version = p.version + 1, updated_at = $4::timestamptz
@@ -1407,6 +1435,38 @@ func (q *Queries) ReopenHookMark(ctx context.Context, arg ReopenHookMarkParams) 
 		arg.Now,
 		arg.OrgID,
 		arg.Module,
+	)
+	return err
+}
+
+const saveSweep = `-- name: SaveSweep :exec
+INSERT INTO kernel.graph_sweeps (id, name, build, after_id, is_done, has_failed, began_at, seen_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT (name) DO UPDATE SET build = excluded.build, after_id = excluded.after_id, is_done = excluded.is_done,
+    has_failed = excluded.has_failed, began_at = excluded.began_at, seen_at = excluded.seen_at
+`
+
+type SaveSweepParams struct {
+	ID        uuid.UUID
+	Name      string
+	Build     string
+	AfterID   uuid.UUID
+	IsDone    bool
+	HasFailed bool
+	BeganAt   time.Time
+	SeenAt    time.Time
+}
+
+func (q *Queries) SaveSweep(ctx context.Context, arg SaveSweepParams) error {
+	_, err := q.db.Exec(ctx, saveSweep,
+		arg.ID,
+		arg.Name,
+		arg.Build,
+		arg.AfterID,
+		arg.IsDone,
+		arg.HasFailed,
+		arg.BeganAt,
+		arg.SeenAt,
 	)
 	return err
 }

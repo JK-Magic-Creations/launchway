@@ -2,8 +2,13 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -16,67 +21,153 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
-// The look at every Organization after a start: an Organization that nobody changes is filled into the software graph, and what an
-// older build changed while it served (a rollout, a rollback) is found. A server walks the Organizations of its cell once after it
-// has started, a page at a time, after the settle delay that lets the older builds finish; each Organization is one short
-// transaction of its own that reads, and writes only when there is something to do. A walk cut off by a restart is made again from
-// the start by the next one, which changes nothing that was already done.
+// The look at every Organization after a change of build: an Organization that nobody changes is filled into the software graph, and
+// what an older build changed while it served (a rollout, a rollback) is found. It is a singleton of the cell, so one server of
+// however many walks the Organizations, one short transaction each and one at a time (one connection of its pool), resting as long
+// as a page took before the next. Where it has come to is kept in the database: a server that takes over goes on from there.
+//
+// A change of build is a look made by another build than the one recorded, or by the recorded one after no server of it was there
+// for a while (resweepGap: a rollback to a build that does not look, then forward again). It starts once the settle delay has
+// passed, which lets the older servers of a rollout finish. An Organization that fails leaves the look not done, and it is made
+// again from the start an hour later.
 const (
 	resweepName = "projects.graph_resweep"
-	// resweepPage is how many Organizations one page of the walk holds, resweepPages how many pages one run of the job walks.
-	resweepPage  = 100
-	resweepPages = 10
+	// resweepPage is how many Organizations are looked at between two records of where the look has come to.
+	resweepPage = 100
+	// resweepBeat is how often a server with nothing to do records that the build is there, and resweepGap how long without that
+	// record means it was not.
+	resweepBeat = 30 * time.Second
+	resweepGap  = 3 * time.Minute
+	// resweepAgain is how long after a look with a failure the next begins.
+	resweepAgain = time.Hour
 )
 
-// resweeper is the walk of one server: where it has come to.
+// resweeper is this server's part in the look.
 type resweeper struct {
 	cell   *admin.Cell
 	places *projects.Service
 	clock  clock.Clock
 	settle time.Duration
+	build  string
+	// look is what is done for each Organization, in a transaction of it; fenced refuses a server that no longer holds the lease.
+	look   func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error
+	fenced func(ctx context.Context, lease operate.Lease, tx tenancy.Tx) error
 
-	mu      sync.Mutex
-	started time.Time
-	after   uuid.UUID
-	done    bool
+	mu   sync.Mutex
+	next time.Time
 }
 
-func newResweeper(cell *admin.Cell, places *projects.Service, clk clock.Clock, settle time.Duration) *resweeper {
-	return &resweeper{cell: cell, places: places, clock: clk, settle: settle, started: clk.Now()}
+func newResweeper(cell *admin.Cell, places *projects.Service, clk clock.Clock, settle time.Duration, build string) *resweeper {
+	return &resweeper{cell: cell, places: places, clock: clk, settle: settle, build: build, look: places.Resweep,
+		fenced: func(ctx context.Context, lease operate.Lease, tx tenancy.Tx) error { return lease.Fenced(ctx, tx) }}
 }
 
-// run walks the next pages of Organizations. An Organization that cannot be looked at does not hold back the others: its failure is
-// answered at the end of the run, and a server that starts later looks again.
-func (r *resweeper) run(ctx context.Context, _ operate.Lease) error {
+// buildOfThisProgram is a digest of the program file of this server: two builds differ in it.
+func buildOfThisProgram() (string, error) {
+	path, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	f, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	_, err = io.Copy(h, f)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// run looks at the next page of Organizations when there is one to look at.
+func (r *resweeper) run(ctx context.Context, lease operate.Lease) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.done || r.clock.Since(r.started) < r.settle {
+	lease.Progress()
+	now := r.clock.Now().Truncate(time.Microsecond) // as the database keeps a time, so a time read back is the same
+	if now.Before(r.next) {
 		return nil
 	}
-	var failed error
-	for range resweepPages {
-		page, err := r.cell.Walk(ctx, r.after, resweepPage)
-		if err != nil {
-			return errors.Join(failed, fmt.Errorf("list the Organizations: %w", err))
-		}
-		for _, o := range page.Items {
-			scope := admin.OrgScope(o)
-			err = admin.Operate(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-				return r.places.Resweep(ctx, tx, scope)
-			})
-			// One being deleted has nothing to fill, and one that is suspended takes no change: a later start looks again.
-			if err != nil && !errors.Is(err, tenancy.ErrGone) && !errors.Is(err, tenancy.ErrNotFound) && !errors.Is(err, tenancy.ErrSuspended) {
-				failed = errors.Join(failed, fmt.Errorf("organization %s: %w", o.ID(), err))
-			}
-		}
-		if err = ctx.Err(); err != nil {
-			return errors.Join(failed, err)
-		}
-		if page.Next == uuid.Nil {
-			r.done = true
-			return failed
-		}
-		r.after = page.Next
+	sw, err := r.record(ctx, lease, func(sw projects.Sweep, found bool) projects.Sweep { return r.current(sw, found, now) })
+	if err != nil {
+		return err
 	}
-	return failed
+	if sw.Done || now.Before(sw.BeganAt.Add(r.settle)) {
+		r.next = now.Add(min(resweepBeat, max(r.settle, time.Second)))
+		return nil
+	}
+	page, err := r.cell.Walk(ctx, sw.After, resweepPage)
+	if err != nil {
+		return fmt.Errorf("list the Organizations: %w", err)
+	}
+	failed, stopped := r.page(ctx, lease, page.Items)
+	if stopped != nil {
+		return stopped
+	}
+	done := r.clock.Now()
+	_, err = r.record(ctx, lease, func(cur projects.Sweep, _ bool) projects.Sweep {
+		if cur.Build != sw.Build || !cur.BeganAt.Equal(sw.BeganAt) {
+			return cur // another look was begun meanwhile
+		}
+		return r.moved(cur, page.Next, failed != nil, done)
+	})
+	r.next = done.Add(done.Sub(now)) // it rests as long as it worked
+	return errors.Join(failed, err)
+}
+
+// current is the look as this server finds it: the recorded one, or a new one after a change of build.
+func (r *resweeper) current(sw projects.Sweep, found bool, now time.Time) projects.Sweep {
+	if !found || sw.Build != r.build || now.Sub(sw.SeenAt) > resweepGap {
+		sw = projects.Sweep{Build: r.build, BeganAt: now}
+	}
+	sw.SeenAt = now
+	return sw
+}
+
+// moved is the look after a page: at the next one, done, or to be made again because an Organization failed.
+func (r *resweeper) moved(sw projects.Sweep, next uuid.UUID, failed bool, now time.Time) projects.Sweep {
+	sw.After, sw.Failed, sw.SeenAt = next, sw.Failed || failed, now
+	switch {
+	case next != uuid.Nil:
+	case sw.Failed:
+		sw.Failed, sw.BeganAt = false, now.Add(resweepAgain-r.settle)
+	default:
+		sw.Done = true
+	}
+	return sw
+}
+
+// page looks at each Organization of a page, one transaction each. An Organization that fails does not hold back the others: the
+// failures are answered in failed; stopped is the end of the server's run.
+func (r *resweeper) page(ctx context.Context, lease operate.Lease, orgs []tenancy.Organization) (failed, stopped error) {
+	for _, o := range orgs {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		scope := admin.OrgScope(o)
+		err := admin.Operate(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return r.look(ctx, tx, scope) })
+		// One being deleted has nothing to fill, and one that is suspended takes no change.
+		if err != nil && !errors.Is(err, tenancy.ErrGone) && !errors.Is(err, tenancy.ErrNotFound) && !errors.Is(err, tenancy.ErrSuspended) {
+			failed = errors.Join(failed, fmt.Errorf("organization %s: %w", o.ID(), err))
+		}
+		lease.Progress()
+	}
+	return failed, nil
+}
+
+// record changes the record of the look under its lock, for the server that holds the lease, and answers it as written.
+func (r *resweeper) record(ctx context.Context, lease operate.Lease, change func(projects.Sweep, bool) projects.Sweep) (out projects.Sweep, err error) {
+	err = admin.Housekeep(ctx, r.cell, func(ctx context.Context, tx tenancy.Tx) error {
+		if ferr := r.fenced(ctx, lease, tx); ferr != nil {
+			return ferr
+		}
+		sw, found, lerr := r.places.LockSweep(ctx, tx, resweepName)
+		if lerr != nil {
+			return lerr
+		}
+		out = change(sw, found)
+		return r.places.SaveSweep(ctx, tx, resweepName, out)
+	})
+	return out, err
 }

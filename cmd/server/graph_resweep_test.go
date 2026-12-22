@@ -2,85 +2,176 @@ package main
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
-// asked keeps the Organizations the job was asked for.
-type asked []uuid.UUID
+// looked counts the looks at each Organization.
+type looked struct {
+	mu sync.Mutex
+	at map[uuid.UUID]int
+}
 
-func (a *asked) Subscribe(_ context.Context, _ tenancy.Tx, scope tenancy.Scope, _ string) error {
-	*a = append(*a, scope.Organization().ID())
+func (l *looked) look(_ context.Context, _ tenancy.Tx, scope tenancy.Scope) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.at[scope.Organization().ID()]++
 	return nil
 }
 
-// A server that has started walks every Organization once, after the settle delay, and asks for the job of each that has Projects
-// the graph may not hold; one with no Project costs nothing.
-func TestAStartedServerLooksAtEveryOrganizationOnce(t *testing.T) {
+func (l *looked) counts() map[uuid.UUID]int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := map[uuid.UUID]int{}
+	for k, v := range l.at {
+		out[k] = v
+	}
+	return out
+}
+
+type sweepWorld struct {
+	cell   *admin.Cell
+	places *projects.Service
+	orgs   []tenancy.Scope
+	seen   looked
+}
+
+func newSweepWorld(t *testing.T) *sweepWorld {
+	t.Helper()
 	cell, _ := wall.NewCellAt(t)
-	clk := clock.NewFake(time.Now())
-	mem := recordtest.Memory(entry.WithClock(clk))
+	mem := recordtest.Memory()
 	if err := projects.DeclareKinds(mem.Registry()); err != nil {
 		t.Fatal(err)
 	}
-	reg := graph.NewRegistry()
-	if err := reg.Declare("projects", graph.ResolveDecl(projects.GraphDecl(), nil)); err != nil {
-		t.Fatal(err)
-	}
-	if err := reg.Seal(); err != nil {
-		t.Fatal(err)
-	}
-	g, err := graph.New(reg, graph.Settings{})
+	places, err := projects.New(projects.Config{Recorder: mem, Clock: gitDoorClock{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The Projects are made as by a build from before the graph.
-	old, err := projects.New(projects.Config{Recorder: mem, Clock: clk})
-	if err != nil {
-		t.Fatal(err)
+	w := &sweepWorld{cell: cell, places: places, seen: looked{at: map[uuid.UUID]int{}}}
+	for _, name := range []string{"sweep-one", "sweep-two", "sweep-three", "sweep-four", "sweep-five"} {
+		w.orgs = append(w.orgs, wall.NewOrganization(t, cell, name))
 	}
-	places, err := projects.New(projects.Config{Recorder: mem, Clock: clk, Graph: g})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var subscribed asked
-	places.UseQueue(&subscribed)
-	quiet, used := wall.NewOrganization(t, cell, "resweep-quiet"), wall.NewOrganization(t, cell, "resweep-used")
-	err = mem.InOrg(actortest.User(t.Context(), uuid.New(), uuid.New()), used, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		_, cerr := old.Create(ctx, tx, used, uuid.Nil, "folder")
-		return cerr
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := newResweeper(cell, places, clk, time.Minute)
-	ctx := t.Context() // a job of the cell carries no actor
-	run := func() {
-		t.Helper()
-		if rerr := r.run(ctx, operate.Lease{}); rerr != nil {
-			t.Fatal(rerr)
+	return w
+}
+
+// onceEach fails unless every Organization was looked at n times.
+func (w *sweepWorld) onceEach(t *testing.T, n int) {
+	t.Helper()
+	got := w.seen.counts()
+	for _, o := range w.orgs {
+		if got[o.Organization().ID()] != n {
+			t.Fatalf("Organization %s was looked at %d times, want %d (%v)", o.Organization().ID(), got[o.Organization().ID()], n, got)
 		}
 	}
-	run()
-	if len(subscribed) != 0 {
-		t.Fatalf("before the settle delay: %v", subscribed)
+}
+
+// Three server processes that start together look at each Organization once: one holds the lease and walks, and the record says it
+// is done.
+func TestThreeServersStartingTogetherLookAtEachOrganizationOnce(t *testing.T) {
+	w := newSweepWorld(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	looks, ticks := make(chan struct{}, 100), make(chan struct{}, 1)
+	// got waits for one signal.
+	got := func(c chan struct{}, what string) {
+		t.Helper()
+		select {
+		case <-c:
+		case <-ctx.Done():
+			t.Fatalf("waiting for %s: %v", what, ctx.Err())
+		}
 	}
-	clk.Advance(time.Hour)
-	run()
-	run()
-	if len(subscribed) != 1 || subscribed[0] != used.Organization().ID() {
-		t.Fatalf("the job was asked for %v, want only %s once (not %s)", subscribed, used.Organization().ID(), quiet.Organization().ID())
+	for _, name := range []string{"one", "two", "three"} {
+		reg := operate.NewRegistry()
+		r := newResweeper(w.cell, w.places, gitDoorClock{}, 0, "build-a")
+		r.look = func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
+			err := w.seen.look(ctx, tx, scope)
+			looks <- struct{}{}
+			return err
+		}
+		fenced := r.fenced
+		r.fenced = func(ctx context.Context, lease operate.Lease, tx tenancy.Tx) error {
+			select {
+			case ticks <- struct{}{}:
+			default:
+			}
+			return fenced(ctx, lease, tx)
+		}
+		if err := reg.Singleton(resweepName, r.run); err != nil {
+			t.Fatal(err)
+		}
+		q, err := operate.NewQueue(operate.Config{Cell: w.cell, Registry: reg, Crypt: crypttest.New(t), Recorder: recordtest.Memory(entry.WithClock(gitDoorClock{})), Units: wall.Checker(t, w.cell), Clock: gitDoorClock{}, Server: name, Poll: 10 * time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		running, err := q.Start(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if serr := running.Stop(context.Background()); serr != nil {
+				t.Error(serr)
+			}
+		})
 	}
+	for range w.orgs {
+		got(looks, "every Organization to be looked at")
+	}
+	// The servers go on ticking: nothing is looked at again.
+	for range 3 {
+		got(ticks, "the servers to tick some more")
+	}
+	w.onceEach(t, 1)
+}
+
+// The look is made once for each change of build: not again by a server of the same build that starts or takes over, again by
+// another build (a rollback, and the roll forward after it), and again when no server of the build was there for a while.
+func TestTheLookIsMadeOnceForEachChangeOfBuild(t *testing.T) {
+	w := newSweepWorld(t)
+	clk := clock.NewFake(time.Now())
+	server := func(build string) *resweeper {
+		r := newResweeper(w.cell, w.places, clk, time.Minute, build)
+		r.look = w.seen.look
+		r.fenced = func(context.Context, operate.Lease, tenancy.Tx) error { return nil }
+		return r
+	}
+	// ticks runs a server for some minutes, a tick every ten seconds.
+	ticks := func(r *resweeper, minutes int) {
+		t.Helper()
+		for range minutes * 6 {
+			if err := r.run(t.Context(), operate.Lease{}); err != nil {
+				t.Fatal(err)
+			}
+			clk.Advance(10 * time.Second)
+		}
+	}
+	first := server("build-a")
+	if err := first.run(t.Context(), operate.Lease{}); err != nil {
+		t.Fatal(err)
+	}
+	w.onceEach(t, 0) // not before the settle delay
+	ticks(first, 3)
+	w.onceEach(t, 1)
+	ticks(server("build-a"), 3)
+	w.onceEach(t, 1)
+	ticks(server("build-b"), 3)
+	w.onceEach(t, 2)
+	ticks(server("build-a"), 3)
+	w.onceEach(t, 3)
+	clk.Advance(resweepGap + time.Second)
+	ticks(server("build-a"), 3)
+	w.onceEach(t, 4)
 }

@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-129 tables and 1259 columns.
+130 tables and 1267 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 16 |
 | personal | 16 |
 | customer-content | 9 |
-| operational | 1212 |
+| operational | 1220 |
 | public | 6 |
 
 ## Tables
@@ -84,6 +84,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.external_identities` | personal | which account at a provider each member signs in with |
 | `kernel.graph_edges` | operational | the spans of the edges of the software graph of each Organization: which thing related to which, how, from when to when, and who recorded it |
 | `kernel.graph_nodes` | operational | the spans of the nodes of the software graph of each Organization: what thing was known, with which properties, from when to when, and who recorded it |
+| `kernel.graph_sweeps` | operational | how far the look at every Organization of the cell, made once for each change of build, has come |
 | `kernel.host_codes` | secret | the one-time codes the host issues to make the first operator or to recover one |
 | `kernel.idempotency_keys` | personal | the first answer to a request a caller named with a key, kept for a day so a retry gets it |
 | `kernel.identity_ceremonies` | secret | the trips of browsers to a provider under way, each used once |
@@ -751,6 +752,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.graph_nodes` | `begun_at` | operational | clear | - | - | - |
 | `kernel.graph_nodes` | `ended_at` | operational | clear | - | - | - |
 | `kernel.graph_nodes` | `ended_request` | operational | clear | - | - | the id of the request or job, made by the server |
+| `kernel.graph_sweeps` | `id` | operational | clear | - | - | - |
+| `kernel.graph_sweeps` | `name` | operational | clear | - | - | - |
+| `kernel.graph_sweeps` | `build` | operational | clear | - | - | a digest of the server program that looks |
+| `kernel.graph_sweeps` | `after_id` | operational | clear | - | - | - |
+| `kernel.graph_sweeps` | `is_done` | operational | clear | - | - | - |
+| `kernel.graph_sweeps` | `has_failed` | operational | clear | - | - | - |
+| `kernel.graph_sweeps` | `began_at` | operational | clear | - | - | - |
+| `kernel.graph_sweeps` | `seen_at` | operational | clear | - | - | - |
 | `kernel.host_codes` | `id` | operational | clear | - | - | - |
 | `kernel.host_codes` | `purpose` | operational | clear | - | - | - |
 | `kernel.host_codes` | `operator_id` | operational | clear | - | - | - |

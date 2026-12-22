@@ -230,3 +230,13 @@ SELECT id FROM kernel.projects WHERE org_id = @org_id AND id = ANY (@ids::uuid[]
 INSERT INTO kernel.project_hook_marks (org_id, id, module, after_id, is_done, settled_at, began_at, updated_at)
 VALUES (@org_id, @id, @module, @after_id, @is_done, CASE WHEN @is_settled::boolean THEN @now::timestamptz END, @now::timestamptz, @now::timestamptz)
 ON CONFLICT (org_id, module) DO UPDATE SET after_id = excluded.after_id, is_done = excluded.is_done, settled_at = excluded.settled_at, updated_at = excluded.updated_at;
+
+-- name: LockSweep :one
+-- How far a look at every Organization has come, locked until the transaction ends.
+SELECT build, after_id, is_done, has_failed, began_at, seen_at FROM kernel.graph_sweeps WHERE name = @name FOR UPDATE;
+
+-- name: SaveSweep :exec
+INSERT INTO kernel.graph_sweeps (id, name, build, after_id, is_done, has_failed, began_at, seen_at)
+VALUES (@id, @name, @build, @after_id, @is_done, @has_failed, @began_at, @seen_at)
+ON CONFLICT (name) DO UPDATE SET build = excluded.build, after_id = excluded.after_id, is_done = excluded.is_done,
+    has_failed = excluded.has_failed, began_at = excluded.began_at, seen_at = excluded.seen_at;

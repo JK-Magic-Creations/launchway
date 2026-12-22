@@ -1139,6 +1139,26 @@ type KernelGraphNode struct {
 	EndedRequest pgtype.Text
 }
 
+// class=operational; about=how far the look at every Organization of the cell, made once for each change of build, has come
+type KernelGraphSweep struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Name string
+	// class=operational; note=a digest of the server program that looks
+	Build string
+	// class=operational
+	AfterID uuid.UUID
+	// class=operational
+	IsDone bool
+	// class=operational
+	HasFailed bool
+	// class=operational
+	BeganAt time.Time
+	// class=operational
+	SeenAt time.Time
+}
+
 // class=secret; about=the one-time codes the host issues to make the first operator or to recover one
 type KernelHostCode struct {
 	// class=operational
