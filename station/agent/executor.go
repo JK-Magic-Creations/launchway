@@ -21,6 +21,9 @@ type Step struct {
 	// Notes are lines the handler writes at the head of the step's log, for what the reader must know about how the step was made (a
 	// secret that was withheld, and what to grant). They hold names and instructions, never a value.
 	Notes []string
+	// RoomLeft is how much longer the step may wait for room: an executor that waits for a node inside Run gives up, with ErrNoRoom,
+	// once it is over. Zero leaves it to the executor's own wait for a step's start.
+	RoomLeft time.Duration
 }
 
 // Outcome is how a step's container ended. Exit is its exit status; OOM is true when the runtime killed it for memory, and TimedOut
