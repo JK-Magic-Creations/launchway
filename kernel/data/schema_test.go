@@ -179,3 +179,29 @@ func TestTheMigrationsOfTheMembersAndGraphReleaseAreAllExpandingAndTheRunBeforeA
 		t.Fatalf("the run before the rollout: done %v held %v, %v", names(res.Done), names(res.Held), err)
 	}
 }
+
+// graphEvidenceFirst and graphEvidenceLast are the numbers of the first and last file of the release of the graph's evidence.
+const graphEvidenceFirst, graphEvidenceLast = 87, 88
+
+// The release of the graph's evidence adds the record of the look at every Organization and the tables of the evidence
+// (graphEvidenceFirst to graphEvidenceLast): a run before a rollout holds neither back.
+func TestTheMigrationsOfTheGraphEvidenceReleaseAreAllExpanding(t *testing.T) {
+	files, err := data.Load(data.KernelSource())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var release []data.Migration
+	for _, m := range files {
+		if m.Version >= graphEvidenceFirst && m.Version <= graphEvidenceLast {
+			release = append(release, m)
+		}
+	}
+	if len(release) != graphEvidenceLast-graphEvidenceFirst+1 {
+		t.Fatalf("the release is the files %d to %d, got %v", graphEvidenceFirst, graphEvidenceLast, names(release))
+	}
+	for _, m := range release {
+		if m.Removing() {
+			t.Errorf("%s removes or tightens: it would stall a rollout", m.File())
+		}
+	}
+}
