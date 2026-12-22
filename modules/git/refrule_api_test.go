@@ -68,6 +68,14 @@ func TestRulesOfARepositoryAndOfTheOrganizationAreMadeChangedAndRemovedWithAFres
 	if a := w.call(t, "DELETE", path, ""); a.status != 401 || fmt.Sprint(a.body["code"]) != "step_up_required" {
 		t.Errorf("a removal with no fresh passkey: %d %v", a.status, a.body)
 	}
+	provider := []string{"X-Test-Fresh", "yes", "X-Test-Provider", "yes"}
+	for what, a := range map[string]answer{
+		"make":   w.call(t, "POST", "/repositories/payments/ref-rules", whole(`{"pattern":"refs/heads/x"}`), append([]string{"Idempotency-Key", key()}, provider...)...),
+		"change": w.call(t, "PUT", path, change, append([]string{"Idempotency-Key", key()}, provider...)...),
+		"remove": w.call(t, "DELETE", path, "", provider...),
+	} {
+		expect(t, what+" by the word of a provider", a, 401, "code", "step_up_required", "detail~", "add one first")
+	}
 	expect(t, "the rule is as it was", w.call(t, "GET", path, ""), 200, "allow_direct", "false")
 	expect(t, "change", w.call(t, "PUT", path, change, "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 200, "allow_direct", "true", "bypass_reason", "the release manager")
 

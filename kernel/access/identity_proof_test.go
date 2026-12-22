@@ -60,11 +60,14 @@ func TestAProvidersWordMakesNoLastingCredential(t *testing.T) {
 	second := w.connect(s, owner, "Second")
 	attempts := func() map[string]reply {
 		return map[string]reply{
-			"start a passkey":  s.do(b, "POST", "/v1/access/member/passkeys/start", map[string]any{}),
-			"remove a passkey": s.do(b, "DELETE", "/v1/access/member/passkeys/"+held, nil),
-			"add an SSH key":   s.do(b, "POST", "/v1/access/member/ssh-keys", map[string]string{"name": "laptop", "public_key": line}),
-			"link an account":  s.do(b, "POST", "/v1/access/member/identities", map[string]string{"connection": second.String()}),
-			"add a deploy key": s.do(b, "POST", deployKeysPath, map[string]any{"name": "tool", "public_key": line, "repositories": []string{uuid.NewString()}}),
+			"start a passkey":                        s.do(b, "POST", "/v1/access/member/passkeys/start", map[string]any{}),
+			"remove a passkey":                       s.do(b, "DELETE", "/v1/access/member/passkeys/"+held, nil),
+			"add an SSH key":                         s.do(b, "POST", "/v1/access/member/ssh-keys", map[string]string{"name": "laptop", "public_key": line}),
+			"link an account":                        s.do(b, "POST", "/v1/access/member/identities", map[string]string{"connection": second.String()}),
+			"choose a provider":                      s.do(b, "POST", connections, map[string]string{"name": "Third", "issuer": "https://id.example.com/third/", "client_id": "a", "client_secret": "b"}),
+			"replace what a provider is believed by": s.do(b, "PUT", connections+"/"+second.String()+"/credentials", map[string]string{"client_id": "a", "client_secret": "b"}),
+			"turn a provider on":                     s.do(b, "PUT", connections+"/"+second.String()+"/turn-on", map[string]any{}),
+			"add a deploy key":                       s.do(b, "POST", deployKeysPath, map[string]any{"name": "tool", "public_key": line, "repositories": []string{uuid.NewString()}}),
 		}
 	}
 	for what, r := range attempts() {

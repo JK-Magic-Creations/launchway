@@ -2098,7 +2098,7 @@ paths:
     post:
       operationId: addIdentityConnection
       summary: Connect an OpenID Connect provider
-      description: "Connects a provider to the Organization, turned off: nothing is asked of the provider yet. The issuer is https and exactly as the provider shows it, and it never changes: another issuer is another connection. The client secret is kept sealed and never returned. It needs a session and a proof of who the caller is from the last five minutes: a token never connects a provider."
+      description: "Connects a provider to the Organization, turned off: nothing is asked of the provider yet. The issuer is https and exactly as the provider shows it, and it never changes: another issuer is another connection. The client secret is kept sealed and never returned. It needs a session and a passkey of the last five minutes (the word of an identity provider does not choose one): a token never connects a provider."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2187,7 +2187,7 @@ paths:
     put:
       operationId: replaceIdentityConnectionCredentials
       summary: Replace the client id and secret of a connected provider
-      description: "Gives the connection another client id and secret, as when the provider's secret ends. Neither is checked until the next sign-in. It needs a session and a proof of who the caller is from the last five minutes."
+      description: "Gives the connection another client id and secret, as when the provider's secret ends. Neither is checked until the next sign-in. It needs a session and a passkey of the last five minutes (the word of an identity provider does not choose one)."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2229,7 +2229,7 @@ paths:
     put:
       operationId: turnOnIdentityConnection
       summary: Check a connected provider and turn it on
-      description: "Reads the provider's document and signing keys and turns the connection on if they are as they must be: members may then link their accounts and sign in through it. Otherwise it stays as it was and the answer says what is wrong. The client secret is checked by the first sign-in, since a provider offers no other way. It needs a session and a proof of who the caller is from the last five minutes."
+      description: "Reads the provider's document and signing keys and turns the connection on if they are as they must be: members may then link their accounts and sign in through it. Otherwise it stays as it was and the answer says what is wrong. The client secret is checked by the first sign-in, since a provider offers no other way. It needs a session and a passkey of the last five minutes (the word of an identity provider does not choose one)."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: organization

@@ -199,6 +199,9 @@ func (h *Hosting) createRule(ctx context.Context, call *api.OrgCall, in RefRuleS
 	if err != nil {
 		return RefRuleBody{}, problem(err)
 	}
+	if err = api.FreshPasskey(call.Call, stepUpWithin); err != nil {
+		return RefRuleBody{}, err
+	}
 	r, err := h.CreateRefRule(ctx, call.Unit, scope, s)
 	if err != nil {
 		return RefRuleBody{}, ruleProblem(err)
@@ -244,6 +247,9 @@ func (h *Hosting) updateRule(ctx context.Context, call *api.OrgCall, in RefRuleS
 			return RefRuleBody{}, problem(refuse(ErrInvalid, "the rule says what an approval must be, and a change replaces all of a rule: give approvals too, as it is or as you want it"))
 		}
 	}
+	if err = api.FreshPasskey(call.Call, stepUpWithin); err != nil {
+		return RefRuleBody{}, err
+	}
 	r, err := h.UpdateRefRule(ctx, call.Unit, scope, id, s)
 	if err != nil {
 		return RefRuleBody{}, ruleProblem(err)
@@ -258,6 +264,9 @@ func (h *Hosting) deleteRule(ctx context.Context, call *api.OrgCall, inRepositor
 	}
 	id, err := ruleID(call)
 	if err != nil {
+		return RefRuleRemoved{}, err
+	}
+	if err = api.FreshPasskey(call.Call, stepUpWithin); err != nil {
 		return RefRuleRemoved{}, err
 	}
 	if err = h.DeleteRefRule(ctx, call.Unit, scope, id); err != nil {

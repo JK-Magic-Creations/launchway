@@ -260,6 +260,9 @@ func (h *Hosting) setDefaultPush(ctx context.Context, call *api.OrgCall, in Defa
 	if header, _ := call.Header("If-Match"); strings.Contains(header, "*") {
 		return RepositoryBody{}, api.NewError("precondition_failed", "Who may push to the default branch is changed against the version read; If-Match: * is not accepted. Read the repository and send its ETag.")
 	}
+	if err := api.FreshPasskey(call.Call, stepUpWithin); err != nil {
+		return RepositoryBody{}, err
+	}
 	return h.changeRead(ctx, call, func(r Repository) (Repository, error) {
 		return h.SetDefaultPush(ctx, call.Unit, r.ID, r.Version, DefaultPush(in.Push))
 	})
