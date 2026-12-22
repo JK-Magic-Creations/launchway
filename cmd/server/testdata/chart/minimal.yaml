@@ -461,7 +461,7 @@ spec:
 
 ---
 # Source: launchway/templates/backup.yaml
-# The nightly backup: the database into an encrypted file that is proven readable, the blob store copied beside it, and the whole kept as
+# The nightly backup: the database into an encrypted file that is proven readable, the blob store and the Git bundles copied beside it, and the whole kept as
 # one set, moved into place once it is written and checked; one that lacks something says so and fails the job. One at a time; a run that is late by more than an hour is skipped, never stacked.
 apiVersion: batch/v1
 kind: CronJob
@@ -562,6 +562,7 @@ spec:
                 - {name: BACKUP_WEEKLY_DAY, value: "7"}
                 - {name: BACKUP_MIN_FREE_MB, value: "1024"}
                 - {name: BACKUP_BLOB_DIR, value: /var/lib/launchway/blobs}
+                - {name: BACKUP_GIT, value: "off"}
               securityContext:
                 privileged: false
                 allowPrivilegeEscalation: false

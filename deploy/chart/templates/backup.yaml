@@ -22,7 +22,26 @@ spec:
   {{- end }}
 ---
 {{- end }}
-# The nightly backup: the database into an encrypted file that is proven readable, the blob store copied beside it, and the whole kept as
+{{- if and $v.git.enabled (not $v.backup.gitBundles.existingClaim) }}
+# The volume the Git role writes the bundles of the repositories to, beside its own disk and not on it; the backup job reads it.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "launchway.bundleClaim" . }}
+  labels:
+    {{- include "launchway.labels" (dict "root" . "component" "backup") | nindent 4 }}
+spec:
+  accessModes:
+    {{- toYaml $v.backup.gitBundles.accessModes | nindent 4 }}
+  resources:
+    requests:
+      storage: {{ $v.backup.gitBundles.size | quote }}
+  {{- with $v.backup.gitBundles.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+---
+{{- end }}
+# The nightly backup: the database into an encrypted file that is proven readable, the blob store and the Git bundles copied beside it, and the whole kept as
 # one set, moved into place once it is written and checked; one that lacks something says so and fails the job. One at a time; a run that is late by more than an hour is skipped, never stacked.
 apiVersion: batch/v1
 kind: CronJob

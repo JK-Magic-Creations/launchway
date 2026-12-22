@@ -29,7 +29,7 @@ What this release runs
   The blob store is a bucket: the backup does not copy it. Replicate and version the bucket; a restore needs both.
 {{- end }}
 {{- if $v.git.enabled }}
-  The Git role's volume is not covered by this backup (one process owns it): take a snapshot of it with your storage.
+  Git repositories          the Git pod writes their bundles every {{ $v.backup.gitBundles.every }} to the volume {{ include "launchway.bundleClaim" . }}
 {{- end }}
 {{- end }}
 {{- if $v.migrate.enabled }}

@@ -95,7 +95,7 @@ It is set again every Friday: what was finished moves to **Now**, and the scope 
 | [Vault and secrets](concepts/next/vault.md) | Building | Station-side secret resolution from store files, a secret manager and Kubernetes Secrets under a ceiling, a masker for multi-line, base64, hex and percent forms, grants of references to pipelines, and vault entries; bindings and the platform store planned. |
 | [Delivery](concepts/next/delivery.md) | Building | Tiers, environments with protection settings, windows, freezes and the admission check, through the API and the command line. |
 | [Feature toggles](architecture/toggles/index.md) | Building | Toggles of a Project, their state per environment (kept in the clear, not sealed) checked by the evaluator, production-like changes as decisions, and an evaluate operation. |
-| [Install and operations](concepts/next/operations.md) | Building | A Helm chart with network policies, a migrate job, readiness with draining, a Station image and chart on the Kubernetes executor, and backup of the database and blob store with a restore drill; backup of Git repositories, upgrade and offline bundles planned. |
+| [Install and operations](concepts/next/operations.md) | Building | A Helm chart with network policies, a migrate job, readiness with draining, a Station image and chart on the Kubernetes executor, and backup of the database, blob store and Git repositories with a restore drill; upgrade and offline bundles planned. |
 | [Command line, MCP server and skills](concepts/next/interfaces.md) | Building | The launchway command and a tools endpoint, both made from the served contract and held to the same permission check; skills, streams and file transfer planned. |
 <!-- /status:now -->
 

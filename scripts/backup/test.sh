@@ -25,7 +25,7 @@ cleanup
 # job runs a command as the job's user, with the settings a job has. The login is the administrator's unless a check says otherwise.
 job() {
 	"$engine" exec -i -u postgres -e PGHOST=/var/run/postgresql -e PGUSER=postgres -e PGDATABASE=app \
-		-e BACKUP_DIR=/backup -e BACKUP_KEY_FILE=/run/secrets/key \
+		-e BACKUP_DIR=/backup -e BACKUP_KEY_FILE=/run/secrets/key -e BACKUP_GIT=off \
 		-e RESTORE_OWNER_LOGIN=lw_owner -e RESTORE_APP_LOGIN=lw_app -e RESTORE_READ_LOGIN=lw_read -e RESTORE_ERASE_LOGIN=lw_erase \
 		-e RESTORE_BACKUP_LOGIN=lw_backup "$name" "$@"
 }
@@ -232,6 +232,8 @@ check "a backup with a keep count of zero keeps its own new set" sh_in "$as_job 
 sh_in "mkdir -p /blobs/objects/many && cd /blobs/objects/many && i=0 && while [ \$i -lt 20000 ]; do printf x > o\$i; i=\$((i + 1)); done"
 check "the first backup of a store of twenty thousand objects succeeds" backup
 check "the next, which compares every object and reads none again, finishes within forty seconds" sh_in "$as_job timeout 40 sh /opt/backup/backup.sh"
+
+. "$root/scripts/backup/test-git.sh"
 
 # A backup stopped by a signal says so and leaves no half-made set.
 cat > "$out.signal" << 'SIGNAL'

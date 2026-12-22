@@ -82,8 +82,8 @@ migrate:
 # The backup: a nightly job that dumps the database into an encrypted file, proves the file can be read, copies the blob store, and keeps
 # the result as one set on a volume of its own; and a weekly drill that restores the newest set into a throwaway server of its own and
 # checks what came back. the guide "Back up and restore" says what a set holds and how to restore one. Only a blob store that is a
-# volume (blobs.type pvc) is copied: a bucket is yours to replicate and version. The Git role's volume is one process's and cannot be
-# mounted by another pod, so it is not copied: take a snapshot of it with your storage.
+# volume (blobs.type pvc) is copied: a bucket is yours to replicate and version. The Git role's disk belongs to one process, so with
+# git.enabled that process writes a verified bundle of every repository to a volume of its own (gitBundles), which the job copies.
 backup:
   enabled: false
   schedule: "17 2 * * *"
@@ -94,6 +94,13 @@ backup:
   keepWeekly: 5
   weeklyDay: 7
   minFreeMB: 1024
+  # Where the Git role writes the bundles, and how often. The backup calls a set incomplete when the last run is over a day old.
+  gitBundles:
+    every: 6h
+    existingClaim: ""
+    size: 50Gi
+    storageClass: ""
+    accessModes: [ReadWriteOnce]
   persistence:
     # A claim you made. Empty makes one that helm uninstall keeps. It should be on other storage than the database and the blobs.
     existingClaim: ""

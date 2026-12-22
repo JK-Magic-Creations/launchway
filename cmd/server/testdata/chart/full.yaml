@@ -432,6 +432,27 @@ data:
   ceiling.json: "{\n  \"rules\": [\n    {\n      \"hosts\": [\n        \"registry.internal.example\"\n      ],\n      \"keys\": [\n        \"registry-token\"\n      ],\n      \"stores\": [\n        \"deploy\"\n      ],\n      \"uses\": [\n        \"registry\"\n      ]\n    }\n  ]\n}"
 
 ---
+# Source: launchway/templates/backup.yaml
+# The volume the Git role writes the bundles of the repositories to, beside its own disk and not on it; the backup job reads it.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lw-launchway-git-bundles
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: backup
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: "50Gi"
+
+---
 # Source: launchway/charts/station/templates/rbac.yaml
 # What the Kubernetes executor does, and no more: it makes a pod for each step in one namespace, looks at it, runs the step and the copy
 # of the workspace through the exec stream of the pod (a WebSocket opens with GET, the older stream with POST: get and create), lists
@@ -1197,6 +1218,8 @@ spec:
             - "-project-limit=5000"
             - "-git-listen=0.0.0.0:8082"
             - "-git-root=/var/lib/launchway/git/root"
+            - "-git-bundle-dir=/var/lib/launchway/git-bundles"
+            - "-git-bundle-every=6h"
             - "-git-binary=/usr/bin/git"
             - "-git-address-prefix=/git"
             - "-git-ssh-listen=0.0.0.0:2222"
@@ -1260,6 +1283,8 @@ spec:
               mountPath: /tmp
             - name: git-data
               mountPath: /var/lib/launchway/git
+            - name: git-bundles
+              mountPath: /var/lib/launchway/git-bundles
       volumes:
         - name: secrets
           projected:
@@ -1302,6 +1327,9 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
+        - name: git-bundles
+          persistentVolumeClaim:
+            claimName: "lw-launchway-git-bundles"
   volumeClaimTemplates:
     - metadata:
         name: git-data
@@ -1322,7 +1350,7 @@ spec:
 
 ---
 # Source: launchway/templates/backup.yaml
-# The nightly backup: the database into an encrypted file that is proven readable, the blob store copied beside it, and the whole kept as
+# The nightly backup: the database into an encrypted file that is proven readable, the blob store and the Git bundles copied beside it, and the whole kept as
 # one set, moved into place once it is written and checked; one that lacks something says so and fails the job. One at a time; a run that is late by more than an hour is skipped, never stacked.
 apiVersion: batch/v1
 kind: CronJob
@@ -1371,6 +1399,15 @@ spec:
             fsGroupChangePolicy: OnRootMismatch
             seccompProfile:
               type: RuntimeDefault
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: launchway
+                      app.kubernetes.io/instance: lw
+                      app.kubernetes.io/component: git
           initContainers:
             - name: secrets
               image: "registry.internal.example/launchway/helper:v0.1.0@sha256:4444444444444444444444444444444444444444444444444444444444444444"
@@ -1422,6 +1459,7 @@ spec:
                 - {name: BACKUP_KEEP_WEEKLY, value: "5"}
                 - {name: BACKUP_WEEKLY_DAY, value: "7"}
                 - {name: BACKUP_MIN_FREE_MB, value: "1024"}
+                - {name: BACKUP_GIT_BUNDLE_DIR, value: /var/lib/launchway/git-bundles}
               securityContext:
                 privileged: false
                 allowPrivilegeEscalation: false
@@ -1444,6 +1482,9 @@ spec:
                   mountPath: /tmp
                 - name: backup
                   mountPath: /backup
+                - name: git-bundles
+                  mountPath: /var/lib/launchway/git-bundles
+                  readOnly: true
           volumes:
             - name: secrets
               projected:
@@ -1469,6 +1510,10 @@ spec:
             - name: backup
               persistentVolumeClaim:
                 claimName: "launchway-backups"
+            - name: git-bundles
+              persistentVolumeClaim:
+                claimName: "lw-launchway-git-bundles"
+                readOnly: true
 
 ---
 # Source: launchway/templates/backup.yaml

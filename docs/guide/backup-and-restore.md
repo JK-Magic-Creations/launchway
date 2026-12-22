@@ -11,7 +11,7 @@ question: "How do I keep an installation's data safe, prove a backup can be read
 
 **Up:** [Guides](index.md)
 
-A backup is a **set**: an encrypted dump of the database, a copy of the blob store taken after the dump, and a manifest and checksums that say what is in it. A set is moved into place only once it is written and checked. **The Git server's repositories are not in a set yet**: protect their volume with a snapshot of your storage until they are. A weekly **restore drill** restores the newest set into a throwaway server and checks what came back, because a backup nobody has restored is a hope.
+A backup is a **set**: an encrypted dump of the database, a copy of the blob store and of the Git repositories taken after the dump, and a manifest and checksums that say what is in it. A set is moved into place only once it is written and checked. A weekly **restore drill** restores the newest set into a throwaway server and checks what came back, because a backup nobody has restored is a hope.
 
 ## What is kept, and what is not
 
@@ -20,10 +20,16 @@ A backup is a **set**: an encrypted dump of the database, a copy of the blob sto
 | The database | Yes | A `pg_dump` in custom format, encrypted as it is written, so the plain dump never lands on a disk. |
 | The blob store | Yes, when it is a directory or volume | The store never rewrites an object, so each backup copies only what is new and records an index of the objects the set needs. An object is deleted from the copy only when no kept set names it. |
 | The blob store, when it is a bucket | No | A bucket is yours to replicate and version. A restore needs the bucket as it was when the dump was taken. The manifest says the blob store was external. |
-| The Git repositories | No | Planned. Copying the files of a repository that is being pushed to gives a copy that may not open. Take a snapshot of the volume with your storage, and keep it with a set. |
+| The Git repositories | Yes, as bundles | The Git server writes a bundle of every ref of every repository, checked, and a manifest of them; the job encrypts and keeps them. A bundle does not hold where a ref pointed before, nor objects no ref reaches. |
 | The keyring and the cursor key | No | They are secrets you made. Keep your own copy of them where the cluster is not. A restored database that has lost its keyring cannot open what it sealed. |
 
 Two things about what a set holds. **Erasure takes effect on backups only after retention:** the Organization keys a set holds are wrapped, but every set holds them, so a key you erased stays recoverable from the sets that still hold it until the keep counts have removed them. **The backup login reads every database it may connect to** on a shared server. Give the platform a dedicated PostgreSQL server, or revoke `CONNECT` from `PUBLIC` on the other databases so the login's own grant is the only way in.
+
+## How the Git repositories are kept
+
+The disk of the Git server belongs to one process, so that process writes what is backed up: every `-git-bundle-every` (6 hours), a [Git bundle](https://git-scm.com/docs/git-bundle) of each repository that changed, verified by Git, and a manifest that lists every repository with every ref and the object it names. A push is not held up: Git reads the refs once, and a ref is moved only after its objects are there, so a bundle of a repository that is being pushed to is whole and the manifest says exactly what it holds. The chart gives the bundles a volume of their own, which the Git pod writes and the backup job reads.
+
+**A set holds the repositories as the last run saw them**, which is up to the interval older than the database in it. What was pushed after that run is not in the set. A repository made less than two hours before the run (`BACKUP_GIT_BUNDLE_MARGIN_MINUTES`) need not be in it; the set's manifest counts those (`git_too_new`).
 
 ## Before you start
 
@@ -64,11 +70,12 @@ backup:
 ```
 
 3. The backup runs nightly and the drill weekly. Both are schedules in the values (`backup.schedule`, `backup.drill.schedule`). The backup keeps seven daily sets and five weekly ones unless you change `backup.keepDaily` and `backup.keepWeekly`.
+Turning the backup on gives the Git pod its second volume, so that pod restarts once. The first set made before the first run of the bundles has finished is incomplete and says so.
 4. Watch the two jobs. A failed backup job and a failed drill job are the alerts: the backup refuses to start when the volume is short of space (exit status 3), and it never prunes anything when it fails. `status` on the volume says the last result and the last good set; `drill` says the last drill's result.
 
 ## A set that is incomplete
 
-The database names every object the blob store should hold. When an object it calls live is not in the store, or has another size there, the backup keeps the set, because the rest of it is worth keeping, writes `"complete": false` in its manifest and `result=incomplete` with the reason in `status`, removes nothing older, makes no weekly copy and exits with status 4. The drill fails on such a set, and `restore.sh` refuses it unless you give `--accept-incomplete`.
+The database names every object the blob store should hold. When an object it calls live is not in the store, or has another size there, or the Git manifest is missing, not whole, over a day old, lacks a repository the database lists, or says a repository could not be bundled, the backup keeps the set, because the rest of it is worth keeping, writes `"complete": false` in its manifest and `result=incomplete` with the reason in `status`, removes nothing older, makes no weekly copy and exits with status 4. The drill fails on such a set, and `restore.sh` refuses it unless you give `--accept-incomplete`.
 
 ## Verify a set by hand
 
@@ -90,11 +97,24 @@ sh /opt/backup/restore.sh /backup/daily/SET --blobs-to /restored/blobs
 ```
 
    Set `RESTORE_OWNER_LOGIN`, `RESTORE_APP_LOGIN`, `RESTORE_READ_LOGIN` and `RESTORE_ERASE_LOGIN` to the names of the four logins (and `RESTORE_BACKUP_LOGIN` when you use one). The script checks the set's checksums and their HMAC, creates those roles and the roles the dump names that the server lacks (without a login), restores in one transaction that stops at the first error, then applies the database's settings the dump does not carry (who may connect, each login's limits, the guard against schema changes) by running the server program in the image, and puts the blobs the set names into the empty directory. A blob index that names a path outside the store is refused. Each restored blob is compared with the SHA-256 the set recorded. Afterward, give each login a password.
-3. Start the server against the restored database and the restored blob directory, with the keyring and cursor key you kept.
+3. Make the Git disk. Add `--git-bundles-to /restored/bundles` to the command of step 2 (or run it in that step), then, with the Git server stopped and an empty volume for its disk, run the server program of the Git server's image on that volume:
+
+```sh
+server git-restore -git-root /var/lib/launchway/git/root -git-bundle-dir /restored/bundles
+```
+
+   It makes each repository as the server makes any, sets its refs and `HEAD`, and compares them with the manifest. A repository the manifest calls missed is named and not restored.
+4. Tell the database that this disk is its own. A restored disk carries no mark of the installation and the server refuses to start on it until you do:
+
+```sh
+server storage-adopt -owner-database-url-file FILE -owner-login OWNER -git-root /var/lib/launchway/git/root -trust-database -i-have-verified "restored from the backup of SET"
+```
+
+5. Start the server against the restored database, the restored blob directory and the restored Git disk, with the keyring and cursor key you kept. A repository the database lists that the set did not hold (one made after the last run of the bundles) makes the Git server refuse to serve and name the count; restore a newer set, or purge those repositories.
 
 ## What the drill checks
 
-The drill starts a PostgreSQL server of its own inside the job, with no route to your database, and restores the newest set into it. It fails when the newest set is older than `backup.drill.maxAgeHours` (the nightly backup has stopped), when the dump does not decrypt to the bytes the backup recorded, when the restore does not run clean, when the restored database has fewer tables than the dump lists or a different count of applied migrations than the manifest, when the set says it is incomplete, when an object of the set's blob index is missing from the copy or does not have the size and SHA-256 recorded, when the restored database calls an object live that the set does not hold, when the newest set is named for a time well ahead of the clock, and when the restored database is open to everyone, lacks a login's settings, or lacks the guard against schema changes. It reads the volume of the sets and never writes to it.
+The drill starts a PostgreSQL server of its own inside the job, with no route to your database, and restores the newest set into it. It fails when the newest set is older than `backup.drill.maxAgeHours` (the nightly backup has stopped), when the dump does not decrypt to the bytes the backup recorded, when the restore does not run clean, when the restored database has fewer tables than the dump lists or a different count of applied migrations than the manifest, when the set says it is incomplete, when an object of the set's blob index is missing from the copy or does not have the size and SHA-256 recorded, when the restored database calls an object live that the set does not hold, when the newest set is named for a time well ahead of the clock, when a Git bundle of the set does not decrypt, verify or unpack, or does not hold the refs the manifest lists, or the restored database lists a repository the set does not hold, and when the restored database is open to everyone, lacks a login's settings, or lacks the guard against schema changes. It reads the volume of the sets and never writes to it.
 
 ## What can go wrong
 
@@ -104,6 +124,7 @@ The drill starts a PostgreSQL server of its own inside the job, with no route to
 | The backup job exits with status 4 | The set is incomplete: the database lists objects the blob store does not hold. `status` says how many. Find them before the older complete sets age out. |
 | The backup says a table cannot be dumped | The login lacks `BYPASSRLS`. |
 | The drill says a set is stale | The nightly job has not finished a set within the allowed age. Read the last backup job's log. |
+| The set is incomplete because of the Git manifest | Read `git_bundles` on the probe port of the Git pod: the schedule has stopped, or a repository cannot be bundled. A bundle that the copy holds and that fails the drill is removed from `git/bundles` by hand, and the next backup copies it again. |
 | The copy of an object differs in size from the store's | The blob store rewrote an object it must never rewrite. The backup refuses to copy over it. |
 | The restore says the database is not empty | It never restores on top of data. Make an empty database. |
 

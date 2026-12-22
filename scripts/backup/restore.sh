@@ -1,9 +1,12 @@
 #!/bin/sh
-# Restores one set into an empty database, and optionally its blobs into an empty directory. The target database is the one libpq
+# Restores one set into an empty database, and optionally its blobs and its Git bundles into empty directories. The target database is the one libpq
 # names (PGHOST, PGPORT, PGUSER, PGDATABASE, PGPASSFILE). The login must be a superuser: a dump holds an event trigger, which only a
 # superuser can make, and the database's own settings are made by it too.
 #
-#   restore.sh SETDIR [--blobs-to DIR] [--accept-incomplete]
+#   restore.sh SETDIR [--blobs-to DIR] [--git-bundles-to DIR] [--accept-incomplete]
+#
+# --git-bundles-to writes the set's bundles and manifest as the Git server wrote them; `server git-restore` (which runs Git as the
+# server does) makes the Git disk from them, and `server storage-adopt` then tells the database that disk is its own.
 #
 # It never writes over data: it refuses a database that holds a table or that another client is connected to, and a blob directory
 # that holds an object. To replace a live installation, restore beside it and point the server at what was restored. It checks the
@@ -19,17 +22,23 @@
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 . "$(dirname "$0")/lib.sh"
 
-usage="usage: restore.sh SETDIR [--blobs-to DIR] [--accept-incomplete]"
+usage="usage: restore.sh SETDIR [--blobs-to DIR] [--git-bundles-to DIR] [--accept-incomplete]"
 [ "$#" -ge 1 ] || die "$usage" 2
 set_dir=$1
 shift
 blobs_to=
+git_to=
 accept_incomplete=
 while [ "$#" -gt 0 ]; do
 	case "$1" in
 		--blobs-to)
 			[ "$#" -ge 2 ] || die "$usage" 2
 			blobs_to=$2
+			shift 2
+			;;
+		--git-bundles-to)
+			[ "$#" -ge 2 ] || die "$usage" 2
+			git_to=$2
 			shift 2
 			;;
 		--accept-incomplete)
@@ -64,6 +73,16 @@ if [ -n "$blobs_to" ]; then
 	check_index "$set_dir/blob.index" || die "the blob index names a path outside the blob store" 1
 	if [ -d "$blobs_to/objects" ]; then
 		[ -z "$(find "$blobs_to/objects" -type f | head -n 1)" ] || die "$blobs_to/objects is not empty" 2
+	fi
+fi
+
+if [ -n "$git_to" ]; then
+	[ "$(json_get "$set_dir/manifest.json" git_mode)" = bundles ] || die "this set holds no Git bundles" 2
+	git_manifest_ok "$set_dir/git.manifest.tsv" || die "the Git bundle manifest of the set is not whole" 1
+	check_index "$set_dir/git.index" || die "the Git index names a path outside the Git copy" 1
+	[ ! -e "$git_to/manifest.tsv" ] || die "$git_to is not empty" 2
+	if [ -d "$git_to/bundles" ]; then
+		[ -z "$(find "$git_to/bundles" -type f | head -n 1)" ] || die "$git_to is not empty" 2
 	fi
 fi
 
@@ -117,5 +136,18 @@ if [ -n "$blobs_to" ]; then
 			die "a blob of the copy is not the one the set recorded" 1
 	done < "$set_dir/blob.index"
 	say "restored $(wc -l < "$set_dir/blob.index" | tr -d ' ') blobs"
+fi
+if [ -n "$git_to" ]; then
+	umask 027
+	mkdir -p "$git_to/bundles"
+	while IFS="$TAB" read -r rel _ _; do
+		sha=$(basename "$rel" .enc)
+		decrypt "$BACKUP_DIR/git/$rel" > "$git_to/bundles/$sha.bundle" || die "a Git bundle of the set cannot be read from the copy" 1
+		[ "$(sha256_of "$git_to/bundles/$sha.bundle")" = "$sha" ] || die "a Git bundle of the copy is not the one its name says" 1
+	done < "$set_dir/git.index"
+	# The manifest goes last: a directory that has one holds every bundle it names.
+	cp "$set_dir/git.manifest.tsv" "$git_to/manifest.tsv"
+	chmod 0640 "$git_to/manifest.tsv"
+	say "restored the Git bundles of $(git_count "$git_to/manifest.tsv" repo) repositories; make the disk from them with server git-restore"
 fi
 say "restore finished"

@@ -9,6 +9,11 @@
 #   BACKUP_KEY_FILE       the file that holds the passphrase of the encrypted dump, readable by its owner only; required
 #   BACKUP_BLOB_DIR       the blob store's directory (the server's -blob-dir), copied into BACKUP_DIR/blobs; when it is unset the
 #                         blob store is an S3-compatible bucket, which the backup does not copy and the manifest says so
+#   BACKUP_GIT_BUNDLE_DIR the directory the Git server writes its bundles and manifest into (its -git-bundle-dir); the backup checks
+#                         the manifest is fresh and names every repository the database lists, and keeps the bundles, encrypted
+#   BACKUP_GIT            "off" says this installation hosts no Git repositories; one of the two is required by the backup
+#   BACKUP_GIT_BUNDLE_MAX_AGE_HOURS  how old the manifest may be (default 24)
+#   BACKUP_GIT_BUNDLE_MARGIN_MINUTES a repository made less than this before the manifest's run need not be in it (default 120)
 #   BACKUP_SERVER_BIN     the server program (default /opt/backup/server): it authenticates the checksums of a set
 #   BACKUP_KEEP_DAILY     how many daily sets to keep (default 7)
 #   BACKUP_KEEP_WEEKLY    how many weekly sets to keep (default 5)
@@ -63,6 +68,10 @@ keep_weekly=${BACKUP_KEEP_WEEKLY:-5}
 min_free_mb=${BACKUP_MIN_FREE_MB:-1024}
 max_age_hours=${BACKUP_MAX_AGE_HOURS:-30}
 weekly_day=${BACKUP_WEEKLY_DAY:-7}
+git_bundle_dir=${BACKUP_GIT_BUNDLE_DIR:-}
+git_max_age_hours=${BACKUP_GIT_BUNDLE_MAX_AGE_HOURS:-24}
+git_margin_minutes=${BACKUP_GIT_BUNDLE_MARGIN_MINUTES:-120}
+export git_bundle_dir git_max_age_hours git_margin_minutes
 export SET_FORMAT BLOB_STORE TAB keep_daily keep_weekly min_free_mb max_age_hours weekly_day
 
 # encrypt reads the plain bytes on standard input and writes the encrypted bytes to the file named.
@@ -105,6 +114,55 @@ check_blobs() {
 	while IFS="$TAB" read -r rel size sum; do
 		[ -f "$1/$rel" ] && [ "$(file_bytes "$1/$rel")" = "$size" ] && [ "$(sha256_of "$1/$rel")" = "$sum" ] || return 1
 	done < "$2"
+}
+
+# A Git bundle manifest is the file the Git server writes (modules/git/role/bundle_manifest.go says its lines).
+#
+# git_manifest_ok says one is whole: its first two lines and its end line are there, and the end line's counts are the number of
+# repositories, of refs, of carried-over entries and of missed repositories the lines before it hold.
+git_manifest_ok() {
+	awk -F '\t' 'NR == 1 { head = ($1 == "launchway-git-bundles" && $2 == "1"); next }
+		NR == 2 { dated = ($1 == "written" && $2 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/); next }
+		$1 == "repo" { r++; if ($11 == "carried") c++; if (NF != 11) bad = 1; next }
+		$1 == "ref" { f++; if (NF != 5) bad = 1; next }
+		$1 == "missed" { m++; if (NF != 3) bad = 1; next }
+		$1 == "end" { done = NR; bad = bad || NF != 5 || $2 != r + 0 || $3 != f + 0 || $4 != c + 0 || $5 != m + 0; next }
+		{ bad = 1 }
+		END { exit !(head && dated && !bad && done == NR) }' "$1"
+}
+
+# git_manifest_epoch prints when the run that wrote a manifest began, in seconds since the epoch.
+git_manifest_epoch() {
+	at=$(awk -F '\t' 'NR == 2 { sub(/T/, " ", $2); sub(/Z$/, "", $2); print $2 }' "$1")
+	date -u -d "$at" +%s
+}
+
+# git_manifest_repos prints "organization repository" for each repository a manifest holds an entry of, sorted.
+git_manifest_repos() {
+	awk -F '\t' '$1 == "repo" { print $2 " " $3 }' "$1" | sort -u
+}
+
+# git_manifest_files prints "sha256 bytes" for each bundle a manifest names, and refuses a name that is not its checksum.
+git_manifest_files() {
+	awk -F '\t' '$1 == "repo" && $7 != "-" { if ($7 != $8 ".bundle" || $8 !~ /^[0-9a-f]+$/ || length($8) != 64) bad = 1; print $8 " " $9 }
+		END { exit bad }' "$1" > "$1.files" || return 1
+	sort -u "$1.files"
+	rm -f "${1:?}.files"
+}
+
+# git_count prints how many lines of a kind a manifest has, or how many repo entries are carried over.
+git_count() {
+	awk -F '\t' -v k="$2" '(k == "carried" && $1 == "repo" && $11 == "carried") || $1 == k { n++ } END { print n + 0 }' "$1"
+}
+
+# platform_repositories prints "organization repository" for each repository the database lists on the platform's Git server, live or in
+# the trash (both are on its disk), sorted; with a number of seconds since the epoch, only those made before it.
+platform_repositories() {
+	before=
+	[ -z "${1:-}" ] || before="and r.created_at < to_timestamp($1)"
+	sql "select r.org_id || ' ' || r.id from git.repositories r join git.servers s on s.org_id = r.org_id and s.id = r.git_server_id where s.run_by = 'platform' $before" > "$2.unsorted" || return 1
+	sort "$2.unsorted" > "$2"
+	rm -f "${2:?}.unsorted"
 }
 
 # free_mb prints the free space, in MiB, of the volume the directory is on.

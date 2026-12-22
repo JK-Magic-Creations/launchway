@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in install, operations a
 
 # Feature ledger: Install, operations and migration
 
-**In short.** 12 capabilities in this area. The chart, its network policies and readiness with draining and backup of the database and blob store are built; the upgrade path, support and offline bundles, metrics, and the migration tooling are planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 12 capabilities in this area. The chart, its network policies and readiness with draining and backup are built; the upgrade path, support and offline bundles, metrics, and the migration tooling are planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -25,7 +25,7 @@ question: "Which capabilities does the platform specify in install, operations a
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Backup and restore of the database and the blob store together, proven by a restore drill | [Back up and restore](../../guide/backup-and-restore.md) | [Server roles: Single-process mode](../../architecture/server-roles.md#single-process-mode) | Built |
+| Backup and restore of the database, the blob store and the Git repositories, proven by a restore drill | [Back up and restore](../../guide/backup-and-restore.md) | [Server roles: Single-process mode](../../architecture/server-roles.md#single-process-mode) | Built |
 | Metrics in a standard scrape format and alert rules for the parts of the platform | - | [Server roles: Single-process mode](../../architecture/server-roles.md#single-process-mode) | Planned |
 | Readiness and draining, so a server leaves a rotation before it stops | A readiness check that looks at the database, and a drain period before the server stops | [Server roles: Single-process mode](../../architecture/server-roles.md#single-process-mode) | Built |
 

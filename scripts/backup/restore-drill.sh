@@ -6,7 +6,8 @@
 # It checks, in order: the newest set is not stale; its files are the ones the passphrase authenticated; it says it is complete; the
 # dump decrypts to the bytes the backup recorded; the restore runs clean in one transaction; the restored database has as many
 # tables as the dump lists, as many applied migrations as the manifest says, and the settings a dump does not carry; every object of
-# the set's blob index is in the copy with its size and SHA-256; and every object the restored database calls live is in that index.
+# the set's blob index is in the copy with its size and SHA-256; every object the restored database calls live is in that index; and
+# every Git bundle of the set unpacks, holds the refs the set lists, and no repository of the restored database is left out.
 #
 #   restore-drill.sh [SETDIR]       the newest daily set, unless one is named
 #
@@ -107,6 +108,52 @@ if [ -f "$set_dir/blob.index" ]; then
 		cut -f1,2 "$set_dir/blob.index" | comm -23 "$scratch/live" - > "$scratch/lost"
 		[ ! -s "$scratch/lost" ] || fail "the restored database lists $(wc -l < "$scratch/lost" | tr -d ' ') objects the set does not hold"
 	fi
+fi
+
+# The Git bundles. The copy holds what the set's index says; each bundle decrypts to the bytes its name says, verifies, unpacks into a
+# scratch repository, holds every object its refs reach, and holds exactly the refs the set's manifest lists for each repository
+# that names it. Every repository the restored database lists is in the manifest. The image's Git reads the bundles; the server's own
+# git-restore, which needs a newer one, makes a real disk.
+git_repos=0
+if [ "$(json_get "$set_dir/manifest.json" git_mode)" = bundles ]; then
+	need git
+	gm="$set_dir/git.manifest.tsv"
+	[ -f "$gm" ] && [ -f "$set_dir/git.index" ] || fail "the set says it holds Git bundles and its manifest or index is missing"
+	git_manifest_ok "$gm" || fail "the Git bundle manifest of the set is not whole"
+	check_index "$set_dir/git.index" || fail "the Git index names a path outside the Git copy"
+	check_blobs "$BACKUP_DIR/git" "$set_dir/git.index" || fail "a Git bundle of the set is missing from the copy or is not the one recorded"
+	mkdir -p "$scratch/git"
+	awk -F '\t' '$1 == "repo" && $7 != "-" { print $2 " " $3 " " $8 " " $4 }' "$gm" > "$scratch/git/repos"
+	awk '{ print $3 " " $4 }' "$scratch/git/repos" | sort -u > "$scratch/git/bundles"
+	[ "$(wc -l < "$scratch/git/bundles" | tr -d ' ')" = "$(wc -l < "$set_dir/git.index" | tr -d ' ')" ] || fail "the Git index and the manifest disagree on how many bundles the set holds"
+	while read -r sha format <&4; do
+		b="$scratch/git/b.bundle"
+		decrypt "$BACKUP_DIR/git/bundles/$sha.enc" > "$b" || fail "a Git bundle cannot be decrypted"
+		[ "$(sha256_of "$b")" = "$sha" ] || fail "a Git bundle is not the one its name says"
+		rm -rf "${scratch:?}/git/r"
+		git init --bare --quiet --object-format="$format" "$scratch/git/r" || fail "the scratch repository could not be made"
+		git -C "$scratch/git/r" bundle verify "$b" > /dev/null 2>&1 || fail "a Git bundle does not verify"
+		git -C "$scratch/git/r" bundle unbundle "$b" > /dev/null 2>&1 || fail "a Git bundle does not unpack"
+		git -C "$scratch/git/r" bundle list-heads "$b" > "$scratch/git/listed" || fail "a Git bundle's refs cannot be listed"
+		awk '$2 != "HEAD"' "$scratch/git/listed" | sort > "$scratch/git/heads"
+		while read -r hash _; do
+			git -C "$scratch/git/r" rev-list --objects "$hash" > /dev/null 2>&1 || fail "a Git bundle lacks an object a ref of it reaches"
+		done < "$scratch/git/heads"
+		awk -v s="$sha" '$3 == s { print $1 " " $2 }' "$scratch/git/repos" > "$scratch/git/of"
+		while read -r org id <&3; do
+			awk -F '\t' -v o="$org" -v i="$id" '$1 == "ref" && $2 == o && $3 == i { print $4 " " $5 }' "$gm" | sort > "$scratch/git/want"
+			cmp -s "$scratch/git/want" "$scratch/git/heads" || fail "a Git bundle's refs are not the refs the manifest lists for a repository"
+			git_repos=$((git_repos + 1))
+		done 3< "$scratch/git/of"
+	done 4< "$scratch/git/bundles"
+	if [ "$(sql "select to_regclass('git.repositories') is not null")" = t ]; then
+		written_epoch=$(git_manifest_epoch "$gm") || fail "the Git bundle manifest has no time"
+		platform_repositories "$((written_epoch - git_margin_minutes * 60))" "$scratch/git/due" || fail "the restored database's repositories could not be read"
+		git_manifest_repos "$gm" > "$scratch/git/held"
+		left_out=$(comm -23 "$scratch/git/due" "$scratch/git/held" | wc -l | tr -d ' ')
+		[ "$left_out" = 0 ] || fail "the restored database lists $left_out repositories the set does not hold"
+	fi
+	say "the Git bundles hold the refs of $git_repos repositories"
 fi
 
 result passed "the set $stamp restored: $have_tables tables"

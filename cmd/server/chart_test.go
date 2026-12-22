@@ -2105,3 +2105,52 @@ func TestChartTheBackupJobsRunInTheServersGroup(t *testing.T) {
 		t.Fatal("no render has a backup job")
 	}
 }
+
+// wroteBundles says whether a render has a Git role, and whether that role is told to write its bundles.
+func wroteBundles(r chartRender) (git, writes bool) {
+	for _, o := range r.pods() {
+		if o.component() != "git" {
+			continue
+		}
+		git = true
+		for _, c := range o.pod.Containers {
+			writes = writes || slices.Contains(c.Args, "-git-bundle-dir=/var/lib/launchway/git-bundles")
+		}
+	}
+	return git, writes
+}
+
+// gitOfBackup is what is wrong with what a backup job is told of Git.
+func gitOfBackup(o chartObject, git, writes bool) []string {
+	var out []string
+	env := fmt.Sprint(o.pod.Containers[0].Env)
+	reads := false
+	for _, m := range o.pod.Containers[0].Mounts {
+		reads = reads || m.MountPath == "/var/lib/launchway/git-bundles" && m.ReadOnly
+		if m.Name == "git-data" {
+			out = append(out, o.label()+" mounts the disk of the Git role")
+		}
+	}
+	if git && (!writes || !reads || !strings.Contains(env, "BACKUP_GIT_BUNDLE_DIR")) {
+		out = append(out, o.label()+" runs with a Git role and does not read its bundles")
+	}
+	if !git && !strings.Contains(env, "name:BACKUP_GIT value:off") {
+		out = append(out, o.label()+" runs with no Git role and is not told so")
+	}
+	return out
+}
+
+// The Git role writes its bundles to a volume of its own, and the backup job reads that volume and nothing of the role's disk. A
+// job that is not given one is told there is no Git, so a chart that forgot the mount cannot leave the repositories out quietly.
+func TestChartTheBackupReadsTheBundlesOfTheGitRoleAndNotItsDisk(t *testing.T) {
+	eachRender(t, func(r chartRender) []string {
+		git, writes := wroteBundles(r)
+		var out []string
+		for _, o := range backupJobs(r) {
+			if o.component() == "backup" {
+				out = append(out, gitOfBackup(o, git, writes)...)
+			}
+		}
+		return out
+	})
+}

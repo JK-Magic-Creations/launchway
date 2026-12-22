@@ -165,6 +165,10 @@ imagePullSecrets:
 {{- if .git }}
 - {{ printf "-git-listen=0.0.0.0:%d" (int $v.ports.git) | quote }}
 - "-git-root=/var/lib/launchway/git/root"
+{{- if $v.backup.enabled }}
+- "-git-bundle-dir=/var/lib/launchway/git-bundles"
+- {{ printf "-git-bundle-every=%s" $v.backup.gitBundles.every | quote }}
+{{- end }}
 - {{ printf "-git-binary=%s" $v.git.binary | quote }}
 - {{ printf "-git-address-prefix=%s" $v.git.pathPrefix | quote }}
 {{- if $v.git.ssh.enabled }}
@@ -333,6 +337,10 @@ containers:
       {{- if $git }}
       - name: git-data
         mountPath: /var/lib/launchway/git
+      {{- if $v.backup.enabled }}
+      - name: git-bundles
+        mountPath: /var/lib/launchway/git-bundles
+      {{- end }}
       {{- end }}
 volumes:
   - name: secrets
@@ -361,6 +369,16 @@ volumes:
     persistentVolumeClaim:
       claimName: {{ include "launchway.blobClaim" $root | quote }}
   {{- end }}
+  {{- if and $git $v.backup.enabled }}
+  - name: git-bundles
+    persistentVolumeClaim:
+      claimName: {{ include "launchway.bundleClaim" $root | quote }}
+  {{- end }}
+{{- end -}}
+
+{{/* The volume the Git role writes its bundles to, which the backup job reads. */}}
+{{- define "launchway.bundleClaim" -}}
+{{- default (printf "%s-git-bundles" (include "launchway.fullname" .)) .Values.backup.gitBundles.existingClaim -}}
 {{- end -}}
 
 {{/* The volume the backup sets are kept on. */}}
@@ -400,15 +418,23 @@ nodeSelector:
 tolerations:
   {{- toYaml . | nindent 2 }}
 {{- end }}
-{{- if and (not $drill) (eq $v.blobs.type "pvc") (not (include "launchway.blobsShared" $root)) }}
-# A volume only one node can mount is read where the server has it.
+{{- $bundles := and (not $drill) $v.git.enabled }}
+{{- /* A volume only one node can mount is read where the pod that has it runs. The Git role needs a blob store both its pod and the
+       API's see, so at most one of the two is needed. */}}
+{{- $beside := "" }}
+{{- if and $bundles (not (has "ReadWriteMany" $v.backup.gitBundles.accessModes)) }}
+{{- $beside = "git" }}
+{{- else if and (not $drill) (eq $v.blobs.type "pvc") (not (include "launchway.blobsShared" $root)) }}
+{{- $beside = "server" }}
+{{- end }}
+{{- with $beside }}
 affinity:
   podAffinity:
     requiredDuringSchedulingIgnoredDuringExecution:
       - topologyKey: kubernetes.io/hostname
         labelSelector:
           matchLabels:
-            {{- include "launchway.selectorLabels" (dict "root" $root "component" "server") | nindent 12 }}
+            {{- include "launchway.selectorLabels" (dict "root" $root "component" .) | nindent 12 }}
 {{- end }}
 initContainers:
   - name: secrets
@@ -461,6 +487,11 @@ containers:
       {{- if eq $v.blobs.type "pvc" }}
       - {name: BACKUP_BLOB_DIR, value: /var/lib/launchway/blobs}
       {{- end }}
+      {{- if $bundles }}
+      - {name: BACKUP_GIT_BUNDLE_DIR, value: /var/lib/launchway/git-bundles}
+      {{- else }}
+      - {name: BACKUP_GIT, value: "off"}
+      {{- end }}
       {{- end }}
     securityContext:
       {{- include "launchway.containerSecurityContext" $root | nindent 6 }}
@@ -480,6 +511,11 @@ containers:
       {{- if and (not $drill) (eq $v.blobs.type "pvc") }}
       - name: blobs
         mountPath: /var/lib/launchway/blobs
+        readOnly: true
+      {{- end }}
+      {{- if $bundles }}
+      - name: git-bundles
+        mountPath: /var/lib/launchway/git-bundles
         readOnly: true
       {{- end }}
 volumes:
@@ -508,6 +544,12 @@ volumes:
   - name: blobs
     persistentVolumeClaim:
       claimName: {{ include "launchway.blobClaim" $root | quote }}
+      readOnly: true
+  {{- end }}
+  {{- if $bundles }}
+  - name: git-bundles
+    persistentVolumeClaim:
+      claimName: {{ include "launchway.bundleClaim" $root | quote }}
       readOnly: true
   {{- end }}
 {{- end -}}
