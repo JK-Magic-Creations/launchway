@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -9,7 +10,9 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/refrule"
 )
 
@@ -26,9 +29,13 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 	for _, r := range all {
 		rules = append(rules, r.judged())
 	}
-	rules, err = refrule.Prepare(rules)
+	// A rule that is not readable refuses the push, as rules that cannot be read do: it is never one that covers nothing.
+	var held map[string]bool
+	if rules, err = refrule.Prepare(rules); err == nil {
+		held, err = h.secretRefsForAgent(ctx, u, repo, all, rules, changes)
+	}
 	if err != nil {
-		return api.RefPlan{}, err // a rule that is not readable refuses the push, as rules that cannot be read do: it is never one that covers nothing
+		return api.RefPlan{}, err
 	}
 	who := ruleActor(u.Actor())
 	var plan api.RefPlan
@@ -46,6 +53,9 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 			}
 			plan.Bypassed[c.Ref] = append(plan.Bypassed[c.Ref], api.RefBypass{Rule: use.Rule, Kind: use.Kind, Pattern: use.Pattern, Reason: use.Reason})
 		}
+		if held[c.Ref] {
+			v.Refused = append([]refrule.Use{{Scope: refrule.ScopeDefault, Kind: kindSecretRef}}, v.Refused...)
+		}
 		if len(v.Refused) > 0 {
 			lines = append(lines, refusalLine(c.Ref, v.Refused))
 			if first == nil {
@@ -58,6 +68,60 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 			Record: refusalEntry(repo, first, len(lines))}
 	}
 	return plan, nil
+}
+
+// kindSecretRef is what a refusal says was forbidden when an agent would write where secrets are given.
+const kindSecretRef = "secret_ref"
+
+// writtenByAgent is what an agent is told then: what to do instead.
+const writtenByAgent = "runs of it are given secrets and nobody has set a rule for it, so an agent does not write to it: push another branch and open a pull request, or ask a person to set the rule of this ref"
+
+// SecretsReach says which of the full refs of a repository have runs that a granted secret can reach, in the unit given and with the default
+// branch the repository has.
+type SecretsReach func(ctx context.Context, u *work.Unit, repository uuid.UUID, defaultBranch string, refs []string) (map[string]bool, error)
+
+// secretRefsForAgent are the refs of a push that an agent may not make or move: their runs can reach a granted secret, and no rule that a
+// person made covers them. The rule every repository is made with for its default branch is nobody's decision about it, so it does not
+// count until a person changes it. Whoever asks for a deletion writes nothing there. When it cannot be told, the push is refused.
+func (h *Hosting) secretRefsForAgent(ctx context.Context, u *work.Unit, repo uuid.UUID, all []RefRule, rules []refrule.Rule, changes []api.RefChange) (map[string]bool, error) {
+	if !u.Actor().DrivenByAgent() {
+		return nil, nil
+	}
+	made := make([]refrule.Rule, 0, len(rules))
+	for i, r := range all {
+		if !r.Default {
+			made = append(made, rules[i])
+		}
+	}
+	var refs []string
+	for _, c := range changes {
+		covering, err := refrule.Covering(made, c.Ref)
+		if err != nil {
+			return nil, err
+		}
+		if len(covering) == 0 && !isZeroObject(c.New) {
+			refs = append(refs, c.Ref)
+		}
+	}
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	row, err := gitdb.New(u.Tx()).LiveByID(ctx, gitdb.LiveByIDParams{OrgID: u.Organization(), ID: repo})
+	if tenancy.IsNoRows(err) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if h.secretsReach == nil {
+		err = errors.New("git: an agent writes to a ref, and the server gave the module no way to ask whether its runs are given secrets")
+	} else {
+		var reached map[string]bool
+		if reached, err = h.secretsReach(ctx, u, repo, row.DefaultBranch, refs); err == nil {
+			return reached, nil
+		}
+	}
+	return nil, api.NewError("unavailable", "It could not be told whether the runs of this ref are given secrets, so nothing was changed. Try again in a moment.").WithCause(err).WithRetryAfter(5)
 }
 
 // ruleActor is who the rules judge a push by. A rule names people who may create a ref or bypass the rule, and they decide it themselves: an
@@ -106,6 +170,10 @@ func refusalLine(ref string, uses []refrule.Use) string {
 		if i >= MaxRulesNamed {
 			more = len(uses) - MaxRulesNamed
 			break
+		}
+		if use.Kind == kindSecretRef {
+			parts = append(parts, writtenByAgent)
+			continue
 		}
 		if use.Scope == refrule.ScopeDefault {
 			parts = append(parts, fmt.Sprintf("%s (no rule covers this tag, and a tag is not moved or removed unless a rule says it may be)", refusedWords(use.Kind)))
