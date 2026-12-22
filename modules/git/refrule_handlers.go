@@ -8,23 +8,39 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/pulls"
 )
+
+// ApprovalRuleBody is what a rule of refs asks of an approval of a pull request into a branch it covers.
+type ApprovalRuleBody struct {
+	// FreshOnly: an approval counts only for the commit it was given for, so the next push takes it away.
+	FreshOnly bool `json:"fresh_only"`
+	// NotByAuthor: the approval of the one who opened the pull request does not count, nor of the person an agent opened it for.
+	NotByAuthor bool `json:"not_by_author"`
+	// NotByPusher: the approval of the one who pushed the latest commit does not count.
+	NotByPusher bool `json:"not_by_pusher"`
+}
+
+func approvalRuleBody(r pulls.ReviewRule) ApprovalRuleBody {
+	return ApprovalRuleBody{FreshOnly: r.FreshOnly, NotByAuthor: r.NotByAuthor, NotByPusher: r.NotByPusher}
+}
 
 // RefRuleBody is a rule of refs as the API shows it.
 type RefRuleBody struct {
-	ID           string    `json:"id"`
-	Scope        string    `json:"scope"`
-	Pattern      string    `json:"pattern"`
-	AllowDelete  bool      `json:"allow_delete"`
-	AllowForce   bool      `json:"allow_force"`
-	AllowDirect  bool      `json:"allow_direct"`
-	AllowCreate  bool      `json:"allow_create"`
-	Creators     []string  `json:"creators"`
-	Bypass       []string  `json:"bypass"`
-	BypassReason string    `json:"bypass_reason,omitempty"`
-	Default      bool      `json:"default"`
-	CreatedAt    time.Time `json:"created_at"`
-	MadeBy       string    `json:"made_by,omitempty"`
+	ID           string           `json:"id"`
+	Scope        string           `json:"scope"`
+	Pattern      string           `json:"pattern"`
+	AllowDelete  bool             `json:"allow_delete"`
+	AllowForce   bool             `json:"allow_force"`
+	AllowDirect  bool             `json:"allow_direct"`
+	AllowCreate  bool             `json:"allow_create"`
+	Creators     []string         `json:"creators"`
+	Bypass       []string         `json:"bypass"`
+	BypassReason string           `json:"bypass_reason,omitempty"`
+	Approvals    ApprovalRuleBody `json:"approvals"`
+	Default      bool             `json:"default"`
+	CreatedAt    time.Time        `json:"created_at"`
+	MadeBy       string           `json:"made_by,omitempty"`
 }
 
 // RefRulePage is a page of rules of refs.
@@ -36,16 +52,18 @@ type RefRulePage struct {
 // RefRuleSettingsBody is the body of the make and of the replacement of a rule of refs: every field but the two that are not available
 // yet is given, and one that is missing is refused, never taken as a default.
 type RefRuleSettingsBody struct {
-	Pattern              string   `json:"pattern"`
-	AllowDelete          *bool    `json:"allow_delete"`
-	AllowForce           *bool    `json:"allow_force"`
-	AllowDirect          *bool    `json:"allow_direct"`
-	AllowCreate          *bool    `json:"allow_create"`
-	Creators             []string `json:"creators"`
-	Bypass               []string `json:"bypass"`
-	BypassReason         *string  `json:"bypass_reason"`
-	RequireLinearHistory bool     `json:"require_linear_history,omitempty"`
-	RequireSignedCommits bool     `json:"require_signed_commits,omitempty"`
+	Pattern      string   `json:"pattern"`
+	AllowDelete  *bool    `json:"allow_delete"`
+	AllowForce   *bool    `json:"allow_force"`
+	AllowDirect  *bool    `json:"allow_direct"`
+	AllowCreate  *bool    `json:"allow_create"`
+	Creators     []string `json:"creators"`
+	Bypass       []string `json:"bypass"`
+	BypassReason *string  `json:"bypass_reason"`
+	// Approvals may be left out of a new rule, which then asks nothing of an approval, and of a change of a rule that asks nothing.
+	Approvals            *ApprovalRuleBody `json:"approvals,omitempty"`
+	RequireLinearHistory bool              `json:"require_linear_history,omitempty"`
+	RequireSignedCommits bool              `json:"require_signed_commits,omitempty"`
 }
 
 // missingSetting says which field of the body is not given, or nothing when all are.
@@ -97,7 +115,7 @@ func ruleBodyOf(r RefRule) RefRuleBody {
 		scope = "repository"
 	}
 	return RefRuleBody{ID: r.ID.String(), Scope: scope, Pattern: r.Pattern, AllowDelete: r.AllowDelete, AllowForce: r.AllowForce, AllowDirect: r.AllowDirect,
-		AllowCreate: r.AllowCreate, Creators: ids(r.Creators), Bypass: ids(r.Bypass), BypassReason: r.BypassReason, Default: r.Default, CreatedAt: r.CreatedAt.UTC(), MadeBy: madeBy(r.MadeBy)}
+		AllowCreate: r.AllowCreate, Creators: ids(r.Creators), Bypass: ids(r.Bypass), BypassReason: r.BypassReason, Approvals: approvalRuleBody(r.Approvals), Default: r.Default, CreatedAt: r.CreatedAt.UTC(), MadeBy: madeBy(r.MadeBy)}
 }
 
 func parseIDs(in []string) ([]uuid.UUID, error) {
@@ -124,7 +142,11 @@ func ruleSettingsOf(in RefRuleSettingsBody) (RefRuleSettings, error) {
 	if err != nil {
 		return RefRuleSettings{}, err
 	}
-	return RefRuleSettings{Pattern: in.Pattern, AllowDelete: *in.AllowDelete, AllowForce: *in.AllowForce, AllowDirect: *in.AllowDirect, AllowCreate: *in.AllowCreate,
+	var approvals pulls.ReviewRule
+	if a := in.Approvals; a != nil {
+		approvals = pulls.ReviewRule{FreshOnly: a.FreshOnly, NotByAuthor: a.NotByAuthor, NotByPusher: a.NotByPusher}
+	}
+	return RefRuleSettings{Approvals: approvals, Pattern: in.Pattern, AllowDelete: *in.AllowDelete, AllowForce: *in.AllowForce, AllowDirect: *in.AllowDirect, AllowCreate: *in.AllowCreate,
 		Creators: creators, Bypass: bypass, BypassReason: *in.BypassReason, RequireLinearHistory: in.RequireLinearHistory, RequireSignedCommits: in.RequireSignedCommits}, nil
 }
 
@@ -210,6 +232,15 @@ func (h *Hosting) updateRule(ctx context.Context, call *api.OrgCall, in RefRuleS
 	s, err := ruleSettingsOf(in)
 	if err != nil {
 		return RefRuleBody{}, problem(err)
+	}
+	if in.Approvals == nil {
+		old, oerr := h.RefRule(ctx, call.Unit, scope, id)
+		if oerr != nil {
+			return RefRuleBody{}, ruleProblem(oerr)
+		}
+		if old.Approvals != (pulls.ReviewRule{}) {
+			return RefRuleBody{}, problem(refuse(ErrInvalid, "the rule says what an approval must be, and a change replaces all of a rule: give approvals too, as it is or as you want it"))
+		}
 	}
 	r, err := h.UpdateRefRule(ctx, call.Unit, scope, id, s)
 	if err != nil {

@@ -42,6 +42,10 @@ x-launchway-permissions:
     description: "Lets a member open pull requests in the Organization's repositories, and change, close and reopen them."
     held: organization
     roles: [developer, maintainer, owner]
+  git.review:
+    description: "Lets a member review pull requests in the Organization's repositories: comment on them, approve them and ask for changes. An agent or a service account that holds it only comments."
+    held: organization
+    roles: [developer, maintainer, owner]
 paths:
   /v1/organizations/{organization}/git/repositories:
     get:
@@ -1926,6 +1930,10 @@ paths:
                     allow_create: true
                     creators: []
                     bypass: []
+                    approvals:
+                      fresh_only: false
+                      not_by_author: false
+                      not_by_pusher: false
                     default: false
                     created_at: "2026-01-02T03:04:05Z"
 
@@ -1985,6 +1993,10 @@ paths:
                 allow_create: true
                 creators: []
                 bypass: []
+                approvals:
+                  fresh_only: false
+                  not_by_author: false
+                  not_by_pusher: false
                 default: false
                 created_at: "2026-01-02T03:04:05Z"
         "401":
@@ -2032,6 +2044,10 @@ paths:
                 allow_create: true
                 creators: []
                 bypass: []
+                approvals:
+                  fresh_only: false
+                  not_by_author: false
+                  not_by_pusher: false
                 default: false
                 created_at: "2026-01-02T03:04:05Z"
         "404":
@@ -2089,6 +2105,10 @@ paths:
                 allow_create: true
                 creators: []
                 bypass: []
+                approvals:
+                  fresh_only: false
+                  not_by_author: false
+                  not_by_pusher: false
                 default: false
                 created_at: "2026-01-02T03:04:05Z"
         "401":
@@ -2181,6 +2201,10 @@ paths:
                     allow_create: true
                     creators: []
                     bypass: []
+                    approvals:
+                      fresh_only: false
+                      not_by_author: false
+                      not_by_pusher: false
                     default: false
                     created_at: "2026-01-02T03:04:05Z"
 
@@ -2243,6 +2267,10 @@ paths:
                     allow_create: true
                     creators: []
                     bypass: []
+                    approvals:
+                      fresh_only: false
+                      not_by_author: false
+                      not_by_pusher: false
                     default: false
                     created_at: "2026-01-02T03:04:05Z"
 
@@ -2301,6 +2329,10 @@ paths:
                 allow_create: true
                 creators: []
                 bypass: []
+                approvals:
+                  fresh_only: false
+                  not_by_author: false
+                  not_by_pusher: false
                 default: false
                 created_at: "2026-01-02T03:04:05Z"
         "401":
@@ -2347,6 +2379,10 @@ paths:
                 allow_create: true
                 creators: []
                 bypass: []
+                approvals:
+                  fresh_only: false
+                  not_by_author: false
+                  not_by_pusher: false
                 default: false
                 created_at: "2026-01-02T03:04:05Z"
         "404":
@@ -2403,6 +2439,10 @@ paths:
                 allow_create: true
                 creators: []
                 bypass: []
+                approvals:
+                  fresh_only: false
+                  not_by_author: false
+                  not_by_pusher: false
                 default: false
                 created_at: "2026-01-02T03:04:05Z"
         "401":
@@ -2856,6 +2896,359 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "428":
           $ref: "#/components/responses/PreconditionRequired"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/reviews:
+    get:
+      operationId: gitListPullReviews
+      summary: List the reviews of a pull request
+      description: "A page of the reviews of a pull request, oldest first, with what each said, the commit it is of and whether that is the commit the pull request is at. A dismissed review is listed, with who dismissed it and why."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [seq]
+        default-sort: seq
+        default-limit: 50
+        max-limit: 50
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most reviews a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list.
+          schema:
+            type: string
+            enum: [seq]
+      responses:
+        "200":
+          description: The reviews.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullReviews"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c01
+                    seq: 1
+                    verdict: approve
+                    body: Reads well.
+                    revision: 2
+                    head: 0123456789abcdef0123456789abcdef01234567
+                    for_head: true
+                    reviewer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                    reviewer_kind: person
+                    created_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: gitReviewPullRequest
+      summary: Review a pull request
+      description: "Approves a pull request, asks for changes or comments, at the commit that was read: head names it, and when the pull request is at another commit by then the review is refused (conflict), so no one approves code they did not see. Only a person approves or asks for changes; an agent or a service account comments, and its review is marked as one. A later decision of the same reviewer takes the place of the earlier one, and a comment leaves it. Whether an approval counts, by the rules of the target branch, is in gitGetPullReviewStanding."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.review
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [git.pull_reviewed]
+      x-launchway-error-codes: [conflict, unprocessable, forbidden, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitNewPullReview"
+            example:
+              verdict: approve
+              head: 0123456789abcdef0123456789abcdef01234567
+              body: Reads well.
+      responses:
+        "201":
+          description: The review.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullReview"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c01
+                seq: 1
+                verdict: approve
+                body: Reads well.
+                revision: 2
+                head: 0123456789abcdef0123456789abcdef01234567
+                for_head: true
+                reviewer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                reviewer_kind: person
+                created_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/reviews/{review}/dismiss:
+    post:
+      operationId: gitDismissPullReview
+      summary: Dismiss a review
+      description: "Takes the weight from a review: it is still listed, with who dismissed it and the reason, and counts for nothing. A reviewer may take back their own; for the review of someone else it takes a maintainer (git.admin), so the author of a change cannot clear the way for it."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.review
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [git.pull_review_dismissed]
+      x-launchway-error-codes: [conflict, unprocessable, forbidden, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/GitPullReviewID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitPullReviewDismissal"
+            example:
+              reason: The question was answered in the design note.
+      responses:
+        "200":
+          description: The review, dismissed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullReview"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c01
+                seq: 1
+                verdict: approve
+                body: Reads well.
+                revision: 2
+                head: 0123456789abcdef0123456789abcdef01234567
+                for_head: true
+                reviewer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                reviewer_kind: person
+                created_at: "2026-01-02T03:04:05Z"
+                dismissed:
+                  by: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                  at: "2026-01-02T04:04:05Z"
+                  reason: The question was answered in the design note.
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/review-standing:
+    get:
+      operationId: gitGetPullReviewStanding
+      summary: See what the reviewers say now
+      description: "The last decision of each reviewer, whether it is of the commit the pull request is at (for_head), and whether it counts by the rules of the target branch, with why not: stale (given for an earlier commit), author, pusher, or no_longer_a_reviewer. Who was asked for a review and has not given one is in asked. Whatever gives something out for an approval, such as a secret or a deployment, takes only one with for_head true."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+      responses:
+        "200":
+          description: What the reviewers say.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullReviewStanding"
+              example:
+                head: 0123456789abcdef0123456789abcdef01234567
+                approvals: 1
+                changes_requested: 0
+                rule:
+                  fresh_only: true
+                  not_by_author: true
+                  not_by_pusher: false
+                standing:
+                  - review: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c01
+                    reviewer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                    reviewer_kind: person
+                    verdict: approve
+                    head: 0123456789abcdef0123456789abcdef01234567
+                    for_head: true
+                    counts: true
+                    created_at: "2026-01-02T03:04:05Z"
+                asked:
+                  - reviewer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62
+                    asked_by: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                    asked_at: "2026-01-02T03:04:05Z"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/reviewers/{reviewer}:
+    put:
+      operationId: gitAskPullReviewer
+      summary: Ask a member for a review
+      description: "Asks a member who may review for a review of an open pull request. A review they give takes them off the list, and they can be asked again. The one who opened the pull request is not asked to review their own work. Asking someone who is asked already changes nothing."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.pull_write
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.pull_review_asked]
+      x-launchway-error-codes: [conflict, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/GitPullReviewer"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+            example: {}
+      responses:
+        "200":
+          description: What the reviewers say, and who is asked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullReviewStanding"
+              example:
+                head: 0123456789abcdef0123456789abcdef01234567
+                approvals: 1
+                changes_requested: 0
+                rule:
+                  fresh_only: true
+                  not_by_author: true
+                  not_by_pusher: false
+                standing:
+                  - review: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c01
+                    reviewer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                    reviewer_kind: person
+                    verdict: approve
+                    head: 0123456789abcdef0123456789abcdef01234567
+                    for_head: true
+                    counts: true
+                    created_at: "2026-01-02T03:04:05Z"
+                asked:
+                  - reviewer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62
+                    asked_by: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                    asked_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+    delete:
+      operationId: gitUnaskPullReviewer
+      summary: Take back the asking of a review
+      description: "Takes a member off the list of those asked for a review. A review they gave stays. Someone who is not asked stays so, and nothing changes."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.pull_write
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [git.pull_review_unasked]
+      x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/GitPullReviewer"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: What the reviewers say, and who is asked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullReviewStanding"
+              example:
+                head: 0123456789abcdef0123456789abcdef01234567
+                approvals: 1
+                changes_requested: 0
+                rule:
+                  fresh_only: true
+                  not_by_author: true
+                  not_by_pusher: false
+                standing:
+                  - review: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c01
+                    reviewer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                    reviewer_kind: person
+                    verdict: approve
+                    head: 0123456789abcdef0123456789abcdef01234567
+                    for_head: true
+                    counts: true
+                    created_at: "2026-01-02T03:04:05Z"
+                asked:
+                  - reviewer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62
+                    asked_by: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                    asked_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
   /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/revisions:
     get:
       operationId: gitListPullRevisions
@@ -3139,6 +3532,24 @@ components:
         type: string
         maxLength: 9
         pattern: "^[1-9][0-9]{0,8}$"
+    GitPullReviewID:
+      name: review
+      in: path
+      required: true
+      description: The id of the review.
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+    GitPullReviewer:
+      name: reviewer
+      in: path
+      required: true
+      description: The id of the member who is asked.
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
   schemas:
     GitNewRepository:
       type: object
@@ -3485,7 +3896,7 @@ components:
           description: "Lets the address be a name inside a network (a name with no dot, or ending in .internal, .local or .svc) or a private address. It is refused unless this is true, which needs a passkey asserted in the last five minutes (a request without one is answered step_up_required), and the Station that pushes must allow the host too (its --mirror-allow-host). Loopback and link-local addresses are always refused. False when left out."
     GitRefRuleSettings:
       type: object
-      description: "What a rule of refs says, all of it: a rule says every field, and a field that is left out is refused, never taken as a default. Changing a rule replaces all of it."
+      description: "What a rule of refs says, all of it: a rule says every field, and a field that is left out is refused, never taken as a default. Changing a rule replaces all of it. The one exception is approvals, which a new rule may leave out to ask nothing of an approval; a change of a rule that asks something must give it."
       additionalProperties: false
       required: [pattern, allow_delete, allow_force, allow_direct, allow_create, creators, bypass, bypass_reason]
       properties:
@@ -3523,6 +3934,8 @@ components:
           type: string
           description: Why those may bypass the rule, recorded with every use. One to 200 characters when bypass is not empty, and empty when it is.
           maxLength: 200
+        approvals:
+          $ref: "#/components/schemas/GitApprovalRule"
         require_linear_history:
           type: boolean
           description: Not available yet; true is refused.
@@ -3533,7 +3946,7 @@ components:
       type: object
       description: A rule of refs.
       additionalProperties: false
-      required: [id, scope, pattern, allow_delete, allow_force, allow_direct, allow_create, creators, bypass, default, created_at]
+      required: [id, scope, pattern, allow_delete, allow_force, allow_direct, allow_create, creators, bypass, approvals, default, created_at]
       properties:
         id:
           type: string
@@ -3576,6 +3989,8 @@ components:
           type: string
           description: Why those may bypass the rule.
           maxLength: 200
+        approvals:
+          $ref: "#/components/schemas/GitApprovalRule"
         default:
           type: boolean
           description: Whether the rule was made with the repository, for its default branch, and not by a person.
@@ -4647,6 +5062,224 @@ components:
           description: When it was opened.
           type: string
           format: date-time
+    GitApprovalRule:
+      type: object
+      description: What a rule of refs asks of an approval of a pull request into a branch it covers. The strictest of the rules that cover the branch holds.
+      additionalProperties: false
+      required: [fresh_only, not_by_author, not_by_pusher]
+      properties:
+        fresh_only:
+          type: boolean
+          description: An approval counts only for the commit it was given for, so the next push takes it away.
+        not_by_author:
+          type: boolean
+          description: The approval of the one who opened the pull request does not count, nor that of the person an agent opened it for.
+        not_by_pusher:
+          type: boolean
+          description: The approval of the one who pushed the latest commit does not count.
+    GitNewPullReview:
+      type: object
+      description: A review to give.
+      additionalProperties: false
+      required: [verdict, head]
+      properties:
+        verdict:
+          type: string
+          description: What it says.
+          enum: [approve, request_changes, comment]
+        head:
+          type: string
+          description: The commit that was read, the head of the pull request.
+          maxLength: 64
+        body:
+          type: string
+          description: What the reviewer has to say, in Markdown. Needed when the review asks for changes or comments.
+          maxLength: 65536
+    GitPullReviewDismissal:
+      type: object
+      description: Why a review is dismissed.
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          description: The reason, shown beside the review.
+          maxLength: 1000
+    GitPullReview:
+      type: object
+      description: A review of a pull request, of one commit of it.
+      additionalProperties: false
+      required: [id, seq, verdict, body, revision, head, for_head, reviewer, reviewer_kind, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id.
+          maxLength: 36
+        seq:
+          type: integer
+          description: Its number among the reviews of the pull request.
+        verdict:
+          type: string
+          description: What it says.
+          enum: [approve, request_changes, comment]
+        body:
+          type: string
+          description: What the reviewer wrote, in Markdown.
+          maxLength: 65536
+        revision:
+          type: integer
+          description: The revision that was reviewed.
+        head:
+          type: string
+          description: The commit that was reviewed.
+          maxLength: 64
+        for_head:
+          type: boolean
+          description: Whether that is the commit the pull request is at now.
+        reviewer:
+          type: string
+          format: uuid
+          description: The id of the principal that gave it.
+          maxLength: 36
+        reviewer_kind:
+          type: string
+          description: The kind of principal that gave it; agent marks a review an agent wrote.
+          enum: [person, agent, service]
+        on_behalf_of:
+          type: string
+          format: uuid
+          description: For an agent, the id of the person it acts for.
+          maxLength: 36
+        created_at:
+          type: string
+          format: date-time
+          description: When it was given.
+        dismissed:
+          type: object
+          description: Given when the review was dismissed; it then counts for nothing.
+          additionalProperties: false
+          required: [by, at, reason]
+          properties:
+            by:
+              type: string
+              format: uuid
+              description: The id of the principal that dismissed it.
+              maxLength: 36
+            at:
+              type: string
+              format: date-time
+              description: When.
+            reason:
+              type: string
+              description: Why.
+              maxLength: 1000
+    GitPullReviews:
+      type: object
+      description: A page of the reviews of a pull request.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: The items of the page.
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/GitPullReview"
+        next_cursor:
+          type: string
+          description: The cursor of the next page, absent on the last.
+    GitPullReviewDecision:
+      type: object
+      description: The last decision of one reviewer.
+      additionalProperties: false
+      required: [review, reviewer, reviewer_kind, verdict, head, for_head, counts, created_at]
+      properties:
+        review:
+          type: string
+          format: uuid
+          description: The id of the review.
+          maxLength: 36
+        reviewer:
+          type: string
+          format: uuid
+          description: The id of the reviewer.
+          maxLength: 36
+        reviewer_kind:
+          type: string
+          description: The kind of principal; only a person decides.
+          enum: [person]
+        verdict:
+          type: string
+          description: What it says.
+          enum: [approve, request_changes]
+        head:
+          type: string
+          description: The commit that was reviewed.
+          maxLength: 64
+        for_head:
+          type: boolean
+          description: Whether that is the commit the pull request is at now.
+        counts:
+          type: boolean
+          description: Whether it counts by the rules of the target branch. A request for changes counts until its reviewer decides again or it is dismissed.
+        not_counted:
+          type: string
+          description: Why an approval does not count.
+          enum: [stale, author, pusher, no_longer_a_reviewer]
+        created_at:
+          type: string
+          format: date-time
+          description: When it was given.
+    GitPullReviewAsked:
+      type: object
+      description: A member who was asked for a review and has not given one since.
+      additionalProperties: false
+      required: [reviewer, asked_by, asked_at]
+      properties:
+        reviewer:
+          type: string
+          format: uuid
+          description: The id of the member.
+          maxLength: 36
+        asked_by:
+          type: string
+          format: uuid
+          description: The id of the principal that asked.
+          maxLength: 36
+        asked_at:
+          type: string
+          format: date-time
+          description: When.
+    GitPullReviewStanding:
+      type: object
+      description: What the reviewers of a pull request say now.
+      additionalProperties: false
+      required: [head, approvals, changes_requested, rule, standing, asked]
+      properties:
+        head:
+          type: string
+          description: The commit the pull request is at.
+          maxLength: 64
+        approvals:
+          type: integer
+          description: How many approvals count.
+        changes_requested:
+          type: integer
+          description: How many reviewers ask for changes.
+        rule:
+          $ref: "#/components/schemas/GitApprovalRule"
+        standing:
+          type: array
+          description: The last decision of each reviewer that was not dismissed, in the order they were given.
+          items:
+            $ref: "#/components/schemas/GitPullReviewDecision"
+        asked:
+          type: array
+          description: Who is asked for a review.
+          maxItems: 51
+          items:
+            $ref: "#/components/schemas/GitPullReviewAsked"
     GitPullRevisions:
       type: object
       description: The revisions of a pull request.

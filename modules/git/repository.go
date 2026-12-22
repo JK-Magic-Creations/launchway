@@ -566,7 +566,7 @@ func (h *Hosting) purgeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 	return err
 }
 
-// purgeStep erases one batch of the revisions, or when none are left one batch of the pull requests, of a repository being purged. When a
+// purgeStep erases one batch of the reviews and of the revisions, or when none are left one batch of the pull requests, of a repository being purged. When a
 // batch was full there may be more, and the next step is queued; otherwise the repository is removed, with its old names, and the removal
 // is recorded with how many pull requests went with it.
 //
@@ -575,11 +575,15 @@ func (h *Hosting) purgeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 // for it, or it for them, and none holds a row meanwhile.
 func (h *Hosting) purgeStep(ctx context.Context, u *work.Unit, row gitdb.GitRepository, erased int64) (bool, error) {
 	q, org, batch := gitdb.New(u.Tx()), u.Organization(), h.cfg.EraseBatch
+	given, err := q.ErasePullReviewsOfRepository(ctx, gitdb.ErasePullReviewsOfRepositoryParams{OrgID: org, RepositoryID: row.ID, Batch: batch})
+	if err != nil {
+		return false, err
+	}
 	n, err := q.ErasePullRevisionsOfRepository(ctx, gitdb.ErasePullRevisionsOfRepositoryParams{OrgID: org, RepositoryID: row.ID, Batch: batch})
 	if err != nil {
 		return false, err
 	}
-	more := n == int64(batch)
+	more := n == int64(batch) || given == int64(batch)
 	if !more {
 		var prs int64
 		if prs, err = q.ErasePullRequestsOfRepository(ctx, gitdb.ErasePullRequestsOfRepositoryParams{OrgID: org, RepositoryID: row.ID, Batch: batch}); err != nil {

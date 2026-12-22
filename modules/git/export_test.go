@@ -280,3 +280,8 @@ func (h *Hosting) PurgeStep(ctx context.Context, u *work.Unit, payload []byte) e
 func (h *Hosting) DecideTransport(ctx context.Context, u *work.Unit, name, operation string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
 	return h.decideTransport(ctx, u, name, operation, authorize)
 }
+
+// SetMaintainerForTest sets the answer to "is the actor of the unit a maintainer".
+func (h *Hosting) SetMaintainerForTest(f func(ctx context.Context, u *work.Unit) (bool, error)) {
+	h.maintainer = f
+}

@@ -144,22 +144,26 @@ The `launchway` program makes one command of each operation a bearer token can r
 
 | Command | Operation | What it does | Permission |
 |---|---|---|---|
+| `git ask-pull-reviewer <repository> <number> <reviewer>` | `gitAskPullReviewer` | Ask a member for a review | `git.pull_write` |
 | `git close-pull-request <repository> <number>` | `gitClosePullRequest` | Close a pull request | `git.pull_write` |
 | `git commit-files <repository>` | `gitCommitFiles` | Commit files to a branch | `git.push` |
 | `git compare <repository>` | `gitCompare` | Compare two refs | `git.read` |
 | `git compare-pull-revisions <repository> <number>` | `gitComparePullRevisions` | Compare two revisions of a pull request | `git.read` |
 | `git create-repository` | `gitCreateRepository` | Make a repository | `git.create` |
 | `git delete-repository <repository>` | `gitDeleteRepository` | Move a repository to the trash | `git.admin` |
+| `git dismiss-pull-review <repository> <number> <review>` | `gitDismissPullReview` | Dismiss a review | `git.review` |
 | `git get-blame <repository>` | `gitGetBlame` | Blame a file | `git.read` |
 | `git get-blob <repository>` | `gitGetBlob` | Read a file of a repository | `git.read` |
 | `git get-commit <repository> <commit>` | `gitGetCommit` | Read a commit | `git.read` |
 | `git get-pull-diff <repository> <number>` | `gitGetPullDiff` | Read the patch of one file of a pull request | `git.read` |
 | `git get-pull-files <repository> <number>` | `gitGetPullFiles` | List what a pull request changes | `git.read` |
 | `git get-pull-request <repository> <number>` | `gitGetPullRequest` | Read a pull request | `git.read` |
+| `git get-pull-review-standing <repository> <number>` | `gitGetPullReviewStanding` | See what the reviewers say now | `git.read` |
 | `git get-raw-file <repository>` | `gitGetRawFile` | Download a file of a repository | `git.read` |
 | `git get-repository <repository>` | `gitGetRepository` | Read a repository | `git.read` |
 | `git list-commits <repository>` | `gitListCommits` | List the commits of a ref | `git.read` |
 | `git list-pull-requests <repository>` | `gitListPullRequests` | List pull requests | `git.read` |
+| `git list-pull-reviews <repository> <number>` | `gitListPullReviews` | List the reviews of a pull request | `git.read` |
 | `git list-pull-revisions <repository> <number>` | `gitListPullRevisions` | List the revisions of a pull request | `git.read` |
 | `git list-refs <repository>` | `gitListRefs` | List the branches or tags of a repository | `git.read` |
 | `git list-repositories` | `gitListRepositories` | List the repositories of an Organization | `git.read` |
@@ -171,7 +175,9 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `git release-old-name <repository>` | `gitReleaseOldName` | Release an old name of a repository | `git.admin` |
 | `git reopen-pull-request <repository> <number>` | `gitReopenPullRequest` | Reopen a pull request | `git.pull_write` |
 | `git restore-repository <repository-id>` | `gitRestoreRepository` | Restore a repository from the trash | `git.admin` |
+| `git review-pull-request <repository> <number>` | `gitReviewPullRequest` | Review a pull request | `git.review` |
 | `git set-repository-visibility <repository>` | `gitSetRepositoryVisibility` | Set who may read a repository | `git.visibility` |
+| `git unask-pull-reviewer <repository> <number> <reviewer>` | `gitUnaskPullReviewer` | Take back the asking of a review | `git.pull_write` |
 | `git update-pull-request <repository> <number>` | `gitUpdatePullRequest` | Change a pull request | `git.pull_write` |
 | `git update-repository <repository>` | `gitUpdateRepository` | Change a repository | `git.admin` |
 

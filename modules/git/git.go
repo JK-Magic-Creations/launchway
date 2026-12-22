@@ -143,8 +143,8 @@ func (m Module) Manifest() module.Manifest {
 		Explain:       "Hosts the Git repositories of an Organization: their names, settings, trash and the Git servers that hold them.",
 		Migrations:    &module.Migrations{FS: migrations},
 		Contract:      contractYAML,
-		Records:       append(kinds(), pullKinds()...),
-		Sealed:        []module.SealedColumn{{Table: "git.pull_requests", Column: "body_sealed"}},
+		Records:       append(append(kinds(), pullKinds()...), pullReviewKinds()...),
+		Sealed:        []module.SealedColumn{{Table: "git.pull_requests", Column: "body_sealed"}, {Table: "git.pull_reviews", Column: "body_sealed"}, {Table: "git.pull_reviews", Column: "dismissed_reason_sealed"}},
 		Lookups:       []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}},
 		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: KindPullFollow}},
 		Signals:       []module.SignalKind{{Kind: SignalRemoved, Explain: "A repository was removed for good: its id, so that what is linked to it can let go."}, {Kind: SignalRefUpdated, Explain: "A push moved a ref of a repository: the repository, the full ref, the commits it moved from and to and the paths the move changed (or that they are unknown)."}},
@@ -299,6 +299,12 @@ func (h *Hosting) bindPulls(r *api.Registry) error {
 		api.HandleOrg(r, "gitGetPullFiles", h.pullFiles),
 		api.HandleOrg(r, "gitGetPullDiff", h.pullDiff),
 		api.HandleOrg(r, "gitComparePullRevisions", h.comparePullRevisions),
+		api.HandleOrg(r, "gitListPullReviews", h.listPullReviews),
+		api.HandleOrg(r, "gitReviewPullRequest", h.reviewPull),
+		api.HandleOrg(r, "gitDismissPullReview", h.dismissReview),
+		api.HandleOrg(r, "gitGetPullReviewStanding", h.getReviewStanding),
+		api.HandleOrg(r, "gitAskPullReviewer", h.askReviewer),
+		api.HandleOrg(r, "gitUnaskPullReviewer", h.unaskReviewer),
 	)
 }
 
@@ -359,6 +365,9 @@ func (p participant) eraseRows(ctx context.Context, e *work.Erasure) (done bool,
 		}
 		// The pull requests go first, a batch of revisions and a batch of pull requests at a time, so that no repository takes thousands of rows
 		// with it in one statement.
+		if given, gerr := q.ErasePullReviews(ctx, gitdb.ErasePullReviewsParams{OrgID: e.Organization(), Batch: p.batch}); gerr != nil || given == int64(p.batch) {
+			return gerr
+		}
 		if revs, verr := q.ErasePullRevisions(ctx, gitdb.ErasePullRevisionsParams{OrgID: e.Organization(), Batch: p.batch}); verr != nil || revs == int64(p.batch) {
 			return verr
 		}

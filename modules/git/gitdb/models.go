@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
@@ -128,6 +129,58 @@ type GitPullRequest struct {
 	MergedAt *time.Time
 	// class=operational
 	ClosedAt *time.Time
+}
+
+// class=secret; about=the reviews of a pull request: what a reviewer said of one commit of it
+type GitPullReview struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	RepositoryID uuid.UUID
+	// class=operational
+	PullRequestID uuid.UUID
+	// class=operational; note=the number of the review in its pull request, which orders what a reviewer said
+	Seq int32
+	// class=operational; note=the revision that was reviewed
+	Revision int32
+	// class=operational; note=the commit that was reviewed, an approval is bound to it
+	Head string
+	// class=operational
+	Verdict string
+	// class=secret; enc=sealed; purpose=what the reviewer wrote; retention=row-lifetime; note=Markdown, sealed under the Organization key with the row id as the row
+	BodySealed module.Sealed
+	// class=operational; note=the kind of actor that gave it, so a review of an agent is marked (GIT-30)
+	ActorKind string
+	// class=operational; note=the id of the principal that gave it, never a name
+	Actor uuid.UUID
+	// class=operational; note=the id of the person an agent acted for
+	OnBehalfOf *uuid.UUID
+	// class=operational
+	CreatedAt time.Time
+	// class=operational; note=when it was dismissed, a dismissed review counts for nothing
+	DismissedAt *time.Time
+	// class=operational; note=the id of the principal that dismissed it, never a name
+	DismissedBy *uuid.UUID
+	// class=secret; enc=sealed; purpose=why the review was dismissed; retention=row-lifetime; note=a person wrote it
+	DismissedReasonSealed module.Sealed
+}
+
+// class=operational; about=who was asked to review a pull request and has not done so since
+type GitPullReviewer struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	PullRequestID uuid.UUID
+	// class=operational; note=the member id of the one who was asked, never a name
+	Reviewer uuid.UUID
+	// class=operational; note=the id of the principal that asked, never a name
+	AskedBy uuid.UUID
+	// class=operational
+	AskedAt time.Time
 }
 
 // class=operational; about=the head and base of a pull request at each push, kept when a branch is force pushed
@@ -270,6 +323,12 @@ type GitRefRule struct {
 	CreatedAt time.Time
 	// class=operational; note=who made the rule, by id of the person, service account or token that acted
 	MadeBy uuid.UUID
+	// class=operational; note=an approval counts only for the commit it was given for, empty is no
+	ApprovalsFreshOnly pgtype.Bool
+	// class=operational; note=the approval of the one who opened the pull request does not count, empty is no
+	ApprovalsNotByAuthor pgtype.Bool
+	// class=operational; note=the approval of the one who pushed the head does not count, empty is no
+	ApprovalsNotByPusher pgtype.Bool
 }
 
 // class=operational; about=the repositories of an Organization that the platform hosts

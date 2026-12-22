@@ -15,6 +15,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/pulls"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/refrule"
 )
 
@@ -59,6 +60,8 @@ type RefRule struct {
 	AllowDelete, AllowForce, AllowDirect, AllowCreate bool
 	Creators, Bypass                                  []uuid.UUID
 	BypassReason                                      string
+	// Approvals is what the rule asks of an approval of a pull request into a branch it covers.
+	Approvals pulls.ReviewRule
 	// Default says the rule was made with the repository, for its default branch, and not by a person.
 	Default   bool
 	CreatedAt time.Time
@@ -72,6 +75,7 @@ type RefRuleSettings struct {
 	AllowDelete, AllowForce, AllowDirect, AllowCreate bool
 	Creators, Bypass                                  []uuid.UUID
 	BypassReason                                      string
+	Approvals                                         pulls.ReviewRule
 	// RequireLinearHistory and RequireSignedCommits are choices the module cannot hold a push to yet: the objects of a push are not read
 	// before its refs move, and no signature is verified. A rule that asks for either is refused, never taken and then not kept.
 	RequireLinearHistory, RequireSignedCommits bool
@@ -82,7 +86,8 @@ const MaxRefRules = refrule.MaxRules
 
 func ruleOf(r gitdb.GitRefRule) RefRule {
 	out := RefRule{ID: r.ID, Pattern: r.Pattern, AllowDelete: r.AllowDelete, AllowForce: r.AllowForce, AllowDirect: r.AllowDirect, AllowCreate: r.AllowCreate,
-		Creators: r.CreatorIds, Bypass: r.BypassIds, BypassReason: r.BypassReason, Default: r.IsDefault, CreatedAt: r.CreatedAt, MadeBy: r.MadeBy}
+		Creators: r.CreatorIds, Bypass: r.BypassIds, BypassReason: r.BypassReason, Default: r.IsDefault, CreatedAt: r.CreatedAt, MadeBy: r.MadeBy,
+		Approvals: pulls.ReviewRule{FreshOnly: r.ApprovalsFreshOnly.Bool, NotByAuthor: r.ApprovalsNotByAuthor.Bool, NotByPusher: r.ApprovalsNotByPusher.Bool}}
 	if r.RepositoryID != nil {
 		out.Repository = *r.RepositoryID
 	}
@@ -141,7 +146,8 @@ func uniqueIDs(ids []uuid.UUID) []uuid.UUID {
 
 func ruleFacts(r RefRule) map[string]any {
 	facts := map[string]any{"pattern": r.Pattern, "scope": "organization", "allow_delete": r.AllowDelete, "allow_force": r.AllowForce, "allow_direct": r.AllowDirect,
-		"allow_create": r.AllowCreate, "creators": int64(len(r.Creators)), "bypassers": int64(len(r.Bypass)), "default": r.Default}
+		"allow_create": r.AllowCreate, "creators": int64(len(r.Creators)), "bypassers": int64(len(r.Bypass)), "default": r.Default,
+		"approvals_fresh_only": r.Approvals.FreshOnly, "approvals_not_by_author": r.Approvals.NotByAuthor, "approvals_not_by_pusher": r.Approvals.NotByPusher}
 	if r.Repository != uuid.Nil {
 		facts["scope"], facts["repository"] = "repository", r.Repository
 	}
@@ -205,7 +211,8 @@ func (*Hosting) insertRefRule(ctx context.Context, u *work.Unit, q *gitdb.Querie
 	in.Creators, in.Bypass = nonNil(in.Creators), nonNil(in.Bypass)
 	row, err := q.CreateRefRule(ctx, gitdb.CreateRefRuleParams{OrgID: u.Organization(), ID: id, RepositoryID: scopeOf(repo), Pattern: in.Pattern, AllowDelete: in.AllowDelete,
 		AllowForce: in.AllowForce, AllowDirect: in.AllowDirect, AllowCreate: in.AllowCreate, CreatorIds: in.Creators, BypassIds: in.Bypass, BypassReason: in.BypassReason,
-		IsDefault: isDefault, Now: u.Now(), MadeBy: u.Actor().Ref})
+		IsDefault: isDefault, Now: u.Now(), MadeBy: u.Actor().Ref,
+		ApprovalsFreshOnly: in.Approvals.FreshOnly, ApprovalsNotByAuthor: in.Approvals.NotByAuthor, ApprovalsNotByPusher: in.Approvals.NotByPusher})
 	if err != nil {
 		return RefRule{}, taken(err, "a rule of this place already covers that pattern")
 	}
@@ -231,7 +238,7 @@ func (*Hosting) UpdateRefRule(ctx context.Context, u *work.Unit, repo, id uuid.U
 	in.Creators, in.Bypass = nonNil(in.Creators), nonNil(in.Bypass)
 	row, err := gitdb.New(u.Tx()).UpdateRefRule(ctx, gitdb.UpdateRefRuleParams{OrgID: u.Organization(), ID: id, RepositoryID: scopeOf(repo), Pattern: in.Pattern,
 		AllowDelete: in.AllowDelete, AllowForce: in.AllowForce, AllowDirect: in.AllowDirect, AllowCreate: in.AllowCreate, CreatorIds: in.Creators, BypassIds: in.Bypass,
-		BypassReason: in.BypassReason})
+		BypassReason: in.BypassReason, ApprovalsFreshOnly: in.Approvals.FreshOnly, ApprovalsNotByAuthor: in.Approvals.NotByAuthor, ApprovalsNotByPusher: in.Approvals.NotByPusher})
 	if tenancy.IsNoRows(err) {
 		return RefRule{}, ErrRefRuleNotFound
 	}
@@ -342,7 +349,8 @@ func containsPatternSyntax(s string) bool {
 func refRuleFields() []entry.Field {
 	return []entry.Field{{Name: "pattern", Type: entry.FieldString, Max: 200}, {Name: "scope", Type: entry.FieldString, Max: 16}, {Name: "repository", Type: entry.FieldUUID},
 		{Name: "allow_delete", Type: entry.FieldBool}, {Name: "allow_force", Type: entry.FieldBool}, {Name: "allow_direct", Type: entry.FieldBool}, {Name: "allow_create", Type: entry.FieldBool},
-		{Name: "creators", Type: entry.FieldInt}, {Name: "bypassers", Type: entry.FieldInt}, {Name: "default", Type: entry.FieldBool}}
+		{Name: "creators", Type: entry.FieldInt}, {Name: "bypassers", Type: entry.FieldInt}, {Name: "default", Type: entry.FieldBool},
+		{Name: "approvals_fresh_only", Type: entry.FieldBool}, {Name: "approvals_not_by_author", Type: entry.FieldBool}, {Name: "approvals_not_by_pusher", Type: entry.FieldBool}}
 }
 
 // nonNil is the list, or an empty one for none: the columns hold no null.
