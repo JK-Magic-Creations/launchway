@@ -1,12 +1,16 @@
 package pipelines_test
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
 )
 
 // A step whose checkout cannot read the repository says so on the Flight, where an operator looks.
@@ -74,5 +78,62 @@ func TestAStepWhoseLogWasNotKeptSaysSoOnTheFlight(t *testing.T) {
 	got := w.flightOf(t, f.ID)
 	if len(got.Problems) != 1 || got.Problems[0].Code != "log_not_kept" || !strings.Contains(got.Problems[0].Message, `"build"`) {
 		t.Errorf("the problems of the Flight: %+v", got.Problems)
+	}
+}
+
+// What a later step could not do is added to what an earlier one could not: a lost log does not hide a refused credential.
+func TestTheProblemsOfLaterStepsAreAddedToTheFlightOnce(t *testing.T) {
+	w := newFlightWorld(t)
+	f := w.planFlight(t, "p", "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  a: {run: make}\n  b: {run: make}\n  c: {run: make}\n")
+	lost := 0
+	for i := range 3 {
+		h := w.take(t)
+		code := pipelines.CodeAccessRefused
+		if i == 0 {
+			code = pipelines.CodeScriptExit
+		}
+		in := failResult(h, code)
+		if i != 1 {
+			in.LogUnfinished, lost = true, lost+1
+		}
+		w.mustEnd(t, h, in)
+	}
+	got := w.flightOf(t, f.ID)
+	codes := map[string]int{}
+	for _, p := range got.Problems {
+		codes[string(p.Code)]++
+	}
+	if len(got.Problems) != 1+lost || codes[pipelines.CodeAccessRefused] != 1 || codes["log_not_kept"] != lost {
+		t.Errorf("the problems of the Flight: %+v", got.Problems)
+	}
+}
+
+// A Flight holds at most one hundred problems, the first ones: more are left out, and the report that brings them is not refused.
+func TestAFlightHoldsNoMoreThanOneHundredProblems(t *testing.T) {
+	w := newFlightWorld(t)
+	f := w.planFlight(t, "p", "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  a: {run: make}\n  b: {run: make}\n")
+	h := w.take(t)
+	// in the unit of a step's report, which records what it changes: the Flight goes on, for its other step
+	if err := w.asStation(t, func(ctx context.Context, u *work.Unit) error {
+		if _, err := w.flights.FinishStep(ctx, u, h.item, failResult(h, pipelines.CodeScriptExit)); err != nil {
+			return err
+		}
+		for _, r := range [][2]int{{0, 60}, {30, 150}} {
+			var said []string
+			for i := r[0]; i < r[1]; i++ {
+				said = append(said, fmt.Sprintf(`{"severity":"warning","code":"log_not_kept","message":"problem %03d"}`, i))
+			}
+			noted, err := pipelinesdb.New(u.Tx()).NoteFlightProblems(ctx, pipelinesdb.NoteFlightProblemsParams{OrgID: u.Organization(), ID: f.ID, Problems: []byte("[" + strings.Join(said, ",") + "]")})
+			if err != nil || noted != 1 {
+				return fmt.Errorf("noted %d: %w", noted, err)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := w.flightOf(t, f.ID)
+	if len(got.Problems) != 100 || got.Problems[0].Message != "problem 000" || got.Problems[99].Message != "problem 099" {
+		t.Errorf("%d problems: %+v", len(got.Problems), got.Problems)
 	}
 }

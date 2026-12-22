@@ -1176,8 +1176,18 @@ func (q *Queries) LockWaitingPushes(ctx context.Context, arg LockWaitingPushesPa
 }
 
 const noteFlightProblems = `-- name: NoteFlightProblems :execrows
-UPDATE pipelines.flights SET problems = $1::jsonb
-WHERE org_id = $2 AND id = $3 AND status IN ('queued', 'running') AND problems IS NULL
+UPDATE pipelines.flights AS f
+SET problems = (
+    SELECT jsonb_agg(kept.problem ORDER BY kept.at)
+    FROM (
+        SELECT said.problem, min(said.at) AS at
+        FROM jsonb_array_elements(COALESCE(f.problems, '[]'::jsonb) || $1::jsonb) WITH ORDINALITY AS said(problem, at)
+        GROUP BY said.problem
+        ORDER BY min(said.at)
+        LIMIT 100
+    ) AS kept
+)
+WHERE f.org_id = $2 AND f.id = $3 AND f.status IN ('queued', 'running')
 `
 
 type NoteFlightProblemsParams struct {
@@ -1186,7 +1196,8 @@ type NoteFlightProblemsParams struct {
 	ID       uuid.UUID
 }
 
-// The problems of a Flight that has not ended and holds none yet: a step's checkout that could not read the repository says so.
+// Adds to the problems of a Flight that has not ended: what a Station could not do for a step, such as read the repository or keep the
+// step's log. A problem it holds already is not added again, and it holds at most one hundred, the first ones (flights_problems_check).
 func (q *Queries) NoteFlightProblems(ctx context.Context, arg NoteFlightProblemsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, noteFlightProblems, arg.Problems, arg.OrgID, arg.ID)
 	if err != nil {
