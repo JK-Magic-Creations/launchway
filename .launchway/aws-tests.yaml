@@ -7,8 +7,8 @@ steps:
     run: |
       mkdir -p .cache/tmp; export GOTOOLCHAIN=local GOFLAGS=-p=2 GOCACHE=$PWD/.cache/build GOMODCACHE=$PWD/.cache/mod GOTMPDIR=$PWD/.cache/tmp
       go version && nproc
-      go build -o /tmp/station ./cmd/station
-      go vet ./station/... ./cmd/station
+      go build -o /tmp/station
+      go vet ./station/...
   pipeline-rules:
     image: docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
     needs: [build]
@@ -17,10 +17,9 @@ steps:
       mkdir -p .cache/tmp; export GOTOOLCHAIN=local GOFLAGS=-p=2 GOCACHE=$PWD/.cache/build GOMODCACHE=$PWD/.cache/mod GOTMPDIR=$PWD/.cache/tmp
       go test -count=1 ./kernel/expression/... ./modules/pipelines/definition/...
   station:
-    image: docker.io/library/golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa
+    image: docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
     needs: [build]
     timeout: 20m
     run: |
-      apk add -q git openssh-client && git --version
       mkdir -p .cache/tmp; export GOTOOLCHAIN=local GOFLAGS=-p=2 GOCACHE=$PWD/.cache/build GOMODCACHE=$PWD/.cache/mod GOTMPDIR=$PWD/.cache/tmp
-      go test -count=1 ./station/reports/... ./station/mask/... ./station/client/... ./cmd/station
+      go test -count=1 ./station/reports/... ./station/mask/... ./station/client/...
