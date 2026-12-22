@@ -73,11 +73,11 @@ func parseCTRF(dl *deadline, data []byte, lim Limits) (*Report, error) {
 	var ms int64
 	how := jsonOK
 	stop := false
-	jsonFields(data, lim.MaxDepth, func(k string, v []byte, end jsonEnd) bool {
+	jsonFields(data, lim.MaxDepth, func(k string, v []byte, _ jsonEnd) bool {
 		if k != "results" {
 			return true
 		}
-		jsonFields(v, lim.MaxDepth-1, func(k string, v []byte, end jsonEnd) bool {
+		jsonFields(v, lim.MaxDepth-1, func(k string, v []byte, _ jsonEnd) bool {
 			if k != "tests" {
 				return true
 			}

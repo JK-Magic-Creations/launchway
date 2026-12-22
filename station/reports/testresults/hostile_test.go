@@ -3,9 +3,9 @@ package testresults
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
-	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -33,12 +33,27 @@ func mustParse(t *testing.T, s string, lim Limits) *Report {
 	return r
 }
 
-func TestContentThatIsNotAReport(t *testing.T) {
-	random := make([]byte, 4096)
-	rng := rand.New(rand.NewPCG(1, 2))
-	for i := range random {
-		random[i] = byte(rng.UintN(256))
+// scrambled makes n bytes that look random and are the same every run.
+func scrambled(n int) []byte {
+	out := make([]byte, 0, n+sha256.Size)
+	for block := sha256.Sum256(nil); len(out) < n; block = sha256.Sum256(block[:]) {
+		out = append(out, block[:]...)
 	}
+	return out[:n]
+}
+
+// message is the words of a parse's typed error, or "" for any other error
+// and for none.
+func message(err error) string {
+	var pe *Error
+	if errors.As(err, &pe) {
+		return pe.Message
+	}
+	return ""
+}
+
+func TestContentThatIsNotAReport(t *testing.T) {
+	random := scrambled(4096)
 	random[0] = 0x8f // make sure it does not start with < or {
 
 	for _, tc := range []struct {
@@ -62,10 +77,10 @@ func TestContentThatIsNotAReport(t *testing.T) {
 			if !errors.Is(err, ErrNotReport) {
 				t.Fatalf("err = %v, want ErrNotReport", err)
 			}
-			if !strings.HasPrefix(err.Error(), "not a test report: ") || !strings.Contains(err.Error(), tc.want) {
+			if !strings.HasPrefix(message(err), "not a test report: ") || !strings.Contains(message(err), tc.want) {
 				t.Errorf("err = %q, want it to contain %q", err, tc.want)
 			}
-			checkString(t, "error", err.Error(), 400)
+			checkString(t, "error", message(err), 400)
 		})
 	}
 }
@@ -330,7 +345,7 @@ func TestManyTestcasesRespectMaxCases(t *testing.T) {
 	// A guard against quadratic work, not a benchmark: generous, because
 	// the race detector and a busy two-CPU machine slow this many times.
 	limit := 15 * time.Second
-	if raceEnabled {
+	if raceEnabled() {
 		limit = 60 * time.Second
 	}
 	if d > limit {
@@ -471,6 +486,11 @@ func TestGoTestJSONEdgeCases(t *testing.T) {
 			t.Errorf("case = %+v", c)
 		}
 	})
+	checkGoJSONMoreEdgeCases(t)
+}
+
+func checkGoJSONMoreEdgeCases(t *testing.T) {
+	t.Helper()
 	t.Run("a failing test means no package case", func(t *testing.T) {
 		in := `{"Action":"fail","Package":"p","Test":"TestA","Elapsed":0.1}
 {"Action":"fail","Package":"p","Elapsed":0.2}
@@ -530,7 +550,7 @@ func TestTimeoutStopsParsing(t *testing.T) {
 		t.Errorf("took %s", d)
 	}
 	if err != nil {
-		if !strings.HasPrefix(err.Error(), "parsing stopped after 20ms") {
+		if !strings.HasPrefix(message(err), "parsing stopped after 20ms") {
 			t.Errorf("err = %v", err)
 		}
 	} else if !regexp.MustCompile(`^parsing stopped after 20ms; results after line \d+ are missing$`).MatchString(r.Warning) || r.Counts.Total == 0 || r.Counts.Total == 200000 {
@@ -557,13 +577,13 @@ func TestTimeoutStopsParsing(t *testing.T) {
 
 func TestCutsStayWithinLimits(t *testing.T) {
 	s := strings.Repeat("ab€", 100) // 5 bytes per repeat
-	for max := 0; max < 40; max++ {
-		h := cutHead(s, max, false)
-		tl := cutTail(s, max, false)
-		checkString(t, "head", h, max)
-		checkString(t, "tail", tl, max)
-		if max > 4 && (!strings.HasSuffix(h, "…") || !strings.HasPrefix(tl, "…\n")) {
-			t.Errorf("max %d: %q %q", max, h, tl)
+	for limit := 0; limit < 40; limit++ {
+		h := cutHead(s, limit, false)
+		tl := cutTail(s, limit, false)
+		checkString(t, "head", h, limit)
+		checkString(t, "tail", tl, limit)
+		if limit > 4 && (!strings.HasSuffix(h, "…") || !strings.HasPrefix(tl, "…\n")) {
+			t.Errorf("max %d: %q %q", limit, h, tl)
 		}
 	}
 	if got := cutHead("short", 100, true); got != "short…" {
@@ -665,7 +685,7 @@ func TestLargeInputsParseQuickly(t *testing.T) {
 		data := in.gen(in.cases)
 		start := time.Now()
 		r, _ := parseMallocs(t, data)
-		if d := time.Since(start); (!raceEnabled && d > 5*time.Second) || r.Warning != "" {
+		if d := time.Since(start); (!raceEnabled() && d > 5*time.Second) || r.Warning != "" {
 			t.Errorf("%s took %s (warning %q)", in.name, d, r.Warning)
 		}
 	}
@@ -673,7 +693,7 @@ func TestLargeInputsParseQuickly(t *testing.T) {
 
 // slow scales a wall-clock guard for the race detector.
 func slow(d time.Duration) time.Duration {
-	if raceEnabled {
+	if raceEnabled() {
 		return 10 * d
 	}
 	return d

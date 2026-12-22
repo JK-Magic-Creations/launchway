@@ -3,7 +3,6 @@ package testresults
 import (
 	"bytes"
 	"fmt"
-	"hash/fnv"
 	"strings"
 )
 
@@ -151,7 +150,7 @@ func parseKarateEvents(dl *deadline, data []byte, lim Limits) (*Report, error) {
 func (p *karateParser) feature(raw []byte, depth int) jsonEnd {
 	var f karateFeature
 	var scenarios []byte
-	how, _ := jsonFields(raw, depth, func(k string, v []byte, end jsonEnd) bool {
+	how, _ := jsonFields(raw, depth, func(k string, v []byte, _ jsonEnd) bool {
 		switch k {
 		case "name":
 			decodeInto(v, &f.Name)
@@ -174,7 +173,7 @@ func (p *karateParser) feature(raw []byte, depth int) jsonEnd {
 	if suite == "" {
 		suite = string(f.RelativePath)
 	}
-	seen := map[uint64]bool{}
+	seen := nameSet{}
 	h2, _ := jsonElems(scenarios, depth-1, func(e []byte) bool {
 		if p.dl.tick() {
 			return false
@@ -207,36 +206,18 @@ func (p *karateParser) feature(raw []byte, depth int) jsonEnd {
 	return how
 }
 
-func (p *karateParser) scenario(suite, file string, s *karateScenario, seen map[uint64]bool) {
-	rank := 0
-	var worst *karateStepResult
-	for i := range s.StepResults {
-		r := cukeRank(string(s.StepResults[i].Result.Status))
-		if r > rank {
-			rank, worst = r, &s.StepResults[i]
-		}
-	}
-	if s.Failed && rank < 4 {
-		rank = 4
-	}
-	if s.Skipped && rank == 0 {
-		rank = 1
-	}
+func (p *karateParser) scenario(suite, file string, s *karateScenario, seen nameSet) {
+	rank, worst := karateRank(s)
 	st := cukeStatus(rank)
 	ms := msToMs(float64(s.DurationMillis))
 	p.ms = addMs(p.ms, ms)
 
 	name := cleanName(string(s.Name), p.lim.MaxNameBytes)
-	h := fnv.New64a()
-	h.Write([]byte(name))
-	key := h.Sum64()
-	if (s.ExampleIndex != nil && *s.ExampleIndex >= 0) || seen[key] {
+	repeated := seen.add(name)
+	if (s.ExampleIndex != nil && *s.ExampleIndex >= 0) || repeated {
 		if line := int64(s.Line); line > 0 {
 			name = fmt.Sprintf("%s (line %d)", name, line)
 		}
-	}
-	if len(seen) < 100000 {
-		seen[key] = true
 	}
 	p.col.add(st, false, func() Case {
 		cs := Case{
@@ -246,14 +227,7 @@ func (p *karateParser) scenario(suite, file string, s *karateScenario, seen map[
 			DurationMs: ms,
 		}
 		p.col.addTags(&cs, s.Tags...)
-		msg := string(s.Error)
-		if msg == "" && worst != nil {
-			msg = string(worst.Result.ErrorMessage)
-			if rank == 3 || rank == 2 {
-				msg = "step is " + strings.ToLower(string(worst.Result.Status)) + ": " + karateStepName(worst)
-			}
-		}
-		if msg != "" {
+		if msg := karateMessage(s, worst, rank); msg != "" {
 			cs.Message = cleanMessage(firstLine(cleanText(msg)), p.lim.MaxMessageBytes, false)
 			if strings.Contains(strings.TrimSpace(msg), "\n") {
 				cs.Details = cleanBlock(msg, p.lim.MaxDetailsBytes, false)
@@ -264,6 +238,33 @@ func (p *karateParser) scenario(suite, file string, s *karateScenario, seen map[
 		}
 		return cs
 	})
+}
+
+// karateRank returns a scenario's rank and the first step with the worst one.
+func karateRank(s *karateScenario) (rank int, worst *karateStepResult) {
+	for i := range s.StepResults {
+		if r := cukeRank(string(s.StepResults[i].Result.Status)); r > rank {
+			rank, worst = r, &s.StepResults[i]
+		}
+	}
+	if s.Failed && rank < 4 {
+		rank = 4
+	}
+	if s.Skipped && rank == 0 {
+		rank = 1
+	}
+	return rank, worst
+}
+
+func karateMessage(s *karateScenario, worst *karateStepResult, rank int) string {
+	msg := string(s.Error)
+	if msg != "" || worst == nil {
+		return msg
+	}
+	if rank == 3 || rank == 2 {
+		return "step is " + strings.ToLower(string(worst.Result.Status)) + ": " + karateStepName(worst)
+	}
+	return string(worst.Result.ErrorMessage)
 }
 
 func karateStepName(r *karateStepResult) string {
@@ -277,33 +278,14 @@ func (p *karateParser) step(cs *Case, r *karateStepResult, depth int) {
 	if r.Hidden {
 		return
 	}
-	var attach []int
-	for _, e := range r.Embeds {
-		ct := string(e.MimeType)
-		var i int
-		switch {
-		case e.Data != "":
-			kind := inlineBase64
-			if strings.HasPrefix(strings.ToLower(ct), "text/") {
-				kind = inlineMaybe
-			}
-			i = p.col.addAttachmentData(cs, string(e.Name), ct, string(e.Data), kind)
-		case e.File != "":
-			i = p.col.addAttachmentPath(cs, string(e.Name), ct, string(e.File))
-		default:
-			continue
-		}
-		if i >= 0 {
-			attach = append(attach, i)
-		}
-	}
+	attach := p.embeds(cs, r)
 	text := string(r.StepLog)
 	if text == "" {
 		text = string(r.Step.DocString)
 	}
 	var ex *HTTPExchange
 	if looksLikeHTTPLog(text) {
-		ex = parseHTTPLog(text, p.lim)
+		ex = parseHTTPLog(text)
 		text = hideHTTPLogCredentials(text)
 	}
 	rank := cukeRank(string(r.Result.Status))
@@ -328,6 +310,36 @@ func (p *karateParser) step(cs *Case, r *karateStepResult, depth int) {
 	}) {
 		return
 	}
+	p.called(cs, r, depth+1)
+}
+
+// embeds adds a step's attachments and returns their indexes.
+func (p *karateParser) embeds(cs *Case, r *karateStepResult) []int {
+	var attach []int
+	for _, e := range r.Embeds {
+		ct := string(e.MimeType)
+		var i int
+		switch {
+		case e.Data != "":
+			kind := inlineBase64
+			if strings.HasPrefix(strings.ToLower(ct), "text/") {
+				kind = inlineMaybe
+			}
+			i = p.col.addAttachmentData(cs, string(e.Name), ct, string(e.Data), kind)
+		case e.File != "":
+			i = p.col.addAttachmentPath(cs, string(e.Name), ct, string(e.File))
+		default:
+			continue
+		}
+		if i >= 0 {
+			attach = append(attach, i)
+		}
+	}
+	return attach
+}
+
+// called adds the steps of the features a step called.
+func (p *karateParser) called(cs *Case, r *karateStepResult, depth int) {
 	for _, f := range r.CallResults {
 		for i := range f.ScenarioResults {
 			for j := range f.ScenarioResults[i].StepResults {
@@ -335,7 +347,7 @@ func (p *karateParser) step(cs *Case, r *karateStepResult, depth int) {
 					p.col.warnOnce("steps", "some cases have more than %d steps; the rest were left out", p.lim.MaxSteps)
 					return
 				}
-				p.step(cs, &f.ScenarioResults[i].StepResults[j], depth+1)
+				p.step(cs, &f.ScenarioResults[i].StepResults[j], depth)
 			}
 		}
 	}

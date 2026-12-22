@@ -2,8 +2,8 @@ package testresults
 
 import (
 	"encoding/xml"
+	"errors"
 	"io"
-	"strings"
 )
 
 // The XML formats other than JUnit (TestNG, NUnit, xUnit.net, TRX, Robot
@@ -34,18 +34,6 @@ func (n *xnode) attr(name string) string {
 		}
 	}
 	return ""
-}
-
-func (n *xnode) has(name string) bool {
-	if n == nil {
-		return false
-	}
-	for _, a := range n.attrs {
-		if a.Name.Local == name {
-			return true
-		}
-	}
-	return false
 }
 
 // kid returns the first child with this name.
@@ -182,46 +170,54 @@ func (w *xmlWalker) run(root xml.StartElement) {
 		}
 		tok, err := w.d.Token()
 		if err != nil {
-			if err == io.EOF && w.depth == 0 {
-				return
-			}
-			line, msg := xmlErrorText(w.d, err)
-			if strings.Contains(msg, "unexpected EOF") {
-				w.col.warn("the file ends part-way through (XML error at line %d: %s); results after that are missing", line, msg)
-			} else {
-				w.col.warn("the XML is broken at line %d (%s); results after that are missing", line, msg)
+			if !errors.Is(err, io.EOF) || w.depth != 0 {
+				warnXMLError(w.col, w.d, err)
 			}
 			return
 		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			if w.depth >= w.lim.MaxDepth {
-				line, _ := w.d.InputPos()
-				w.col.warn("the XML nests elements more than %d deep at line %d; results after that are missing", w.lim.MaxDepth, line)
-				return
-			}
-			w.open(t)
-		case xml.EndElement:
-			if w.depth == 0 {
-				continue
-			}
-			w.depth--
-			if n := len(w.cap); n > 0 {
-				w.cap = w.cap[:n-1]
-				w.capVital = w.capVital[:n-1]
-				if n == 1 {
-					root := w.root
-					w.root = nil
-					w.h.tree(root)
-				}
-				continue
-			}
-			w.h.end(t.Name.Local)
-		case xml.CharData:
-			if n := len(w.cap); n > 0 && w.cap[n-1] != nil {
-				w.text(w.cap[n-1], t)
-			}
+		if !w.token(tok) {
+			return
 		}
+	}
+}
+
+// token reads one token; it returns false when the XML nests too deep.
+func (w *xmlWalker) token(tok xml.Token) bool {
+	switch t := tok.(type) {
+	case xml.StartElement:
+		if w.depth >= w.lim.MaxDepth {
+			line, _ := w.d.InputPos()
+			w.col.warn("the XML nests elements more than %d deep at line %d; results after that are missing", w.lim.MaxDepth, line)
+			return false
+		}
+		w.open(t)
+	case xml.EndElement:
+		w.close(t.Name.Local)
+	case xml.CharData:
+		if n := len(w.cap); n > 0 && w.cap[n-1] != nil {
+			w.text(w.cap[n-1], t)
+		}
+	}
+	return true
+}
+
+// close ends an element, handing over a captured tree that is complete.
+func (w *xmlWalker) close(name string) {
+	if w.depth == 0 {
+		return
+	}
+	w.depth--
+	n := len(w.cap)
+	if n == 0 {
+		w.h.end(name)
+		return
+	}
+	w.cap = w.cap[:n-1]
+	w.capVital = w.capVital[:n-1]
+	if n == 1 {
+		root := w.root
+		w.root = nil
+		w.h.tree(root)
 	}
 }
 

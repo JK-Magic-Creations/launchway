@@ -203,7 +203,7 @@ func TestEveryFormatParsesLargeInputsQuickly(t *testing.T) {
 	limit := time.Duration(1<<63 - 1)
 	if os.Getenv("LAUNCHWAY_TEST_SPEED") != "" {
 		limit = 5 * time.Second
-		if raceEnabled {
+		if raceEnabled() {
 			limit = 60 * time.Second
 		}
 	}
@@ -229,13 +229,13 @@ func TestEveryFormatStopsAtTheTimeLimit(t *testing.T) {
 		t.Run(format, func(t *testing.T) {
 			data := []byte(gen(50))
 			_, err := Parse(context.Background(), data, Limits{Timeout: time.Nanosecond})
-			if err == nil || err.Error() != "parsing stopped after 1ns before any test results were read" {
+			if message(err) != "parsing stopped after 1ns before any test results were read" {
 				t.Errorf("err = %v", err)
 			}
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
 			_, err = Parse(ctx, data, Limits{})
-			if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), "parsing was cancelled before any test results were read") {
+			if !errors.Is(err, context.Canceled) || !strings.HasPrefix(message(err), "parsing was cancelled before any test results were read") {
 				t.Errorf("err = %v", err)
 			}
 		})
@@ -246,7 +246,7 @@ func TestDeepJSONIsRefused(t *testing.T) {
 	deep := strings.Repeat("[", 100000)
 	for _, in := range []string{deep, "{\"a\":" + deep, `[{"elements":` + deep} {
 		_, err := parseString(t, in, Limits{})
-		if !errors.Is(err, ErrNotReport) || !strings.Contains(err.Error(), "nests more than 64 deep") {
+		if !errors.Is(err, ErrNotReport) || !strings.Contains(message(err), "nests more than 64 deep") {
 			t.Errorf("%.20q: err = %v", in, err)
 		}
 	}
@@ -357,12 +357,17 @@ func TestRichModelIsCutToLimits(t *testing.T) {
 		}
 	}
 
+	checkManyPropertiesAreCut(t)
+}
+
+func checkManyPropertiesAreCut(t *testing.T) {
+	t.Helper()
 	// CTRF: many properties; NUnit: many properties and tags.
 	var p strings.Builder
 	for i := range 50 {
 		fmt.Fprintf(&p, `,"k%02d":"%s"`, i, strings.Repeat("v", 1000))
 	}
-	r = mustParse(t, `{"results":{"tool":{},"tests":[{"name":"t","status":"passed","extra":{"a":1`+p.String()+`}}]}}`, Limits{})
+	r := mustParse(t, `{"results":{"tool":{},"tests":[{"name":"t","status":"passed","extra":{"a":1`+p.String()+`}}]}}`, Limits{})
 	if c := r.Cases[0]; len(c.Properties) != MaxProperties || len(c.Properties[1].Value) != MaxPropertyText || !strings.Contains(r.Warning, "more than 20 properties") {
 		t.Errorf("properties = %d, warning %q", len(c.Properties), r.Warning)
 	}

@@ -1,8 +1,8 @@
 package testresults
 
 import (
+	"crypto/sha256"
 	"fmt"
-	"hash/fnv"
 	"strings"
 )
 
@@ -153,13 +153,38 @@ func parseCucumber(dl *deadline, data []byte, lim Limits) (*Report, error) {
 
 // feature reads one feature; it returns false to stop.
 func (p *cucumberParser) feature(raw []byte) bool {
-	var f cukeFeature
-	var elements []byte
 	if jsonKind(raw) != '{' {
 		p.col.warnOnce("feature", "some features could not be read and were left out")
 		return true
 	}
-	jsonFields(raw, p.lim.MaxDepth-1, func(k string, v []byte, end jsonEnd) bool {
+	f, elements := p.readFeature(raw)
+	if elements == nil {
+		return true
+	}
+	seen := nameSet{}
+	var background []cukeStep
+	stop := false
+	how, _ := jsonElems(elements, p.lim.MaxDepth-2, func(e []byte) bool {
+		if p.dl.tick() {
+			stop = true
+			return false
+		}
+		background = p.element(&f, e, background, seen)
+		return true
+	})
+	if stop {
+		return false
+	}
+	if how != jsonOK {
+		p.col.jsonEndWarning(how, p.lim.MaxDepth)
+		return false
+	}
+	return true
+}
+
+// readFeature reads what a feature says of itself, and finds its elements.
+func (p *cucumberParser) readFeature(raw []byte) (f cukeFeature, elements []byte) {
+	jsonFields(raw, p.lim.MaxDepth-1, func(k string, v []byte, _ jsonEnd) bool {
 		switch k {
 		case "uri":
 			decodeInto(v, &f.URI)
@@ -181,99 +206,69 @@ func (p *cucumberParser) feature(raw []byte) bool {
 			f.Name = jsonText(d)
 		}
 	}
-	if elements == nil {
-		return true
-	}
-	seen := map[uint64]bool{}
-	var background []cukeStep
-	stop := false
-	how, _ := jsonElems(elements, p.lim.MaxDepth-2, func(e []byte) bool {
-		if p.dl.tick() {
-			stop = true
-			return false
-		}
-		if p.col.full() {
-			var s cukeSlim
-			if !decodeInto(e, &s) {
-				return true
-			}
-			if strings.EqualFold(string(s.Type), "background") {
-				return true
-			}
-			rank := 0
-			for _, l := range [][]struct{ Result cukeResult }{s.Before, s.Steps, s.After} {
-				for _, st := range l {
-					rank = max(rank, cukeRank(string(st.Result.Status)))
-				}
-			}
-			p.col.add(cukeStatus(rank), false, nil)
-			return true
-		}
-		var el cukeElement
-		if !decodeInto(e, &el) {
-			p.col.warnOnce("scenario", "some scenarios could not be read and were left out")
-			return true
-		}
-		if strings.EqualFold(string(el.Type), "background") || strings.EqualFold(strings.TrimSpace(string(el.Keyword)), "background") {
-			background = el.Steps
-			return true
-		}
-		p.scenario(&f, &el, background, seen)
-		background = nil
-		return true
-	})
-	if stop {
-		return false
-	}
-	if how != jsonOK {
-		p.col.jsonEndWarning(how, p.lim.MaxDepth)
-		return false
-	}
-	return true
+	return f, elements
 }
 
-func (p *cucumberParser) scenario(f *cukeFeature, el *cukeElement, background []cukeStep, seen map[uint64]bool) {
-	// Every step in order: before hooks, background, steps, after hooks.
-	var all []cukeStep
-	for _, h := range el.Before {
-		h.hook = "Before"
-		all = append(all, h)
+// element reads a scenario or a background, and returns the background steps
+// that go in front of the next scenario.
+func (p *cucumberParser) element(f *cukeFeature, e []byte, background []cukeStep, seen nameSet) []cukeStep {
+	if p.col.full() {
+		p.count(e)
+		return background
 	}
-	all = append(all, background...)
-	all = append(all, el.Steps...)
-	for _, h := range el.After {
-		h.hook = "After"
-		all = append(all, h)
+	var el cukeElement
+	if !decodeInto(e, &el) {
+		p.col.warnOnce("scenario", "some scenarios could not be read and were left out")
+		return background
+	}
+	if strings.EqualFold(string(el.Type), "background") || strings.EqualFold(strings.TrimSpace(string(el.Keyword)), "background") {
+		return el.Steps
+	}
+	p.scenario(f, &el, background, seen)
+	return nil
+}
+
+// count counts a scenario past MaxCases.
+func (p *cucumberParser) count(e []byte) {
+	var s cukeSlim
+	if !decodeInto(e, &s) || strings.EqualFold(string(s.Type), "background") {
+		return
 	}
 	rank := 0
-	var ms int64
-	var worst *cukeStep
-	for i := range all {
-		s := &all[i]
-		r := cukeRank(string(s.Result.Status))
-		for _, h := range append(s.Before, s.After...) {
-			r = max(r, cukeRank(string(h.Result.Status)))
+	for _, l := range [][]struct{ Result cukeResult }{s.Before, s.Steps, s.After} {
+		for _, st := range l {
+			rank = max(rank, cukeRank(string(st.Result.Status)))
 		}
-		if r > rank {
-			rank, worst = r, s
-		}
-		ms = addMs(ms, nsToMs(float64(s.Result.Duration)))
 	}
+	p.col.add(cukeStatus(rank), false, nil)
+}
+
+// nameSet remembers the scenario names of one feature, by their digests.
+type nameSet map[[sha256.Size]byte]bool
+
+// add says whether the name was there already, and remembers it.
+func (s nameSet) add(name string) bool {
+	key := sha256.Sum256([]byte(name))
+	had := s[key]
+	if len(s) < 100000 {
+		s[key] = true
+	}
+	return had
+}
+
+func (p *cucumberParser) scenario(f *cukeFeature, el *cukeElement, background []cukeStep, seen nameSet) {
+	all := allSteps(el, background)
+	rank, worst, ms := judgeSteps(all)
 	p.ms = addMs(p.ms, ms)
 	st := cukeStatus(rank)
 
 	name := cleanName(string(el.Name), p.lim.MaxNameBytes)
-	h := fnv.New64a()
-	h.Write([]byte(name))
-	key := h.Sum64()
 	kw := strings.ToLower(string(el.Keyword))
-	if strings.Contains(kw, "outline") || strings.Contains(kw, "template") || seen[key] {
+	repeated := seen.add(name)
+	if strings.Contains(kw, "outline") || strings.Contains(kw, "template") || repeated {
 		if line := int64(el.Line); line > 0 {
 			name = fmt.Sprintf("%s (line %d)", name, line)
 		}
-	}
-	if len(seen) < 100000 {
-		seen[key] = true
 	}
 
 	p.col.add(st, false, func() Case {
@@ -293,23 +288,7 @@ func (p *cucumberParser) scenario(f *cukeFeature, el *cukeElement, background []
 			p.col.addTags(&cs, string(t.Name))
 		}
 		if worst != nil {
-			label := strings.TrimSpace(string(worst.Keyword)) + " " + strings.TrimSpace(string(worst.Name))
-			if worst.hook != "" {
-				label = worst.hook + " hook " + string(worst.Match.Location)
-			}
-			msg := string(worst.Result.ErrorMessage)
-			switch rank {
-			case 3:
-				msg = "step is " + strings.ToLower(strings.TrimSpace(string(worst.Result.Status))) + ": " + strings.TrimSpace(label)
-			case 2:
-				msg = "step is pending: " + strings.TrimSpace(label)
-			}
-			if msg != "" {
-				cs.Message = cleanMessage(firstLine(cleanText(msg)), p.lim.MaxMessageBytes, false)
-				if d := string(worst.Result.ErrorMessage); strings.Contains(strings.TrimSpace(d), "\n") {
-					cs.Details = cleanBlock(d, p.lim.MaxDetailsBytes, false)
-				}
-			}
+			p.describeFailure(&cs, worst, rank)
 		}
 		var out strings.Builder
 		for i := range all {
@@ -322,81 +301,98 @@ func (p *cucumberParser) scenario(f *cukeFeature, el *cukeElement, background []
 	})
 }
 
+// allSteps puts every step in order: before hooks, background, steps, after
+// hooks.
+func allSteps(el *cukeElement, background []cukeStep) []cukeStep {
+	var all []cukeStep
+	for _, h := range el.Before {
+		h.hook = "Before"
+		all = append(all, h)
+	}
+	all = append(all, background...)
+	all = append(all, el.Steps...)
+	for _, h := range el.After {
+		h.hook = "After"
+		all = append(all, h)
+	}
+	return all
+}
+
+// judgeSteps returns the worst rank, the first step that has it, and the time
+// the steps took.
+func judgeSteps(all []cukeStep) (rank int, worst *cukeStep, ms int64) {
+	for i := range all {
+		s := &all[i]
+		r := cukeRank(string(s.Result.Status))
+		for _, h := range append(s.Before, s.After...) {
+			r = max(r, cukeRank(string(h.Result.Status)))
+		}
+		if r > rank {
+			rank, worst = r, s
+		}
+		ms = addMs(ms, nsToMs(float64(s.Result.Duration)))
+	}
+	return rank, worst, ms
+}
+
+// describeFailure fills the message and details from the worst step.
+func (p *cucumberParser) describeFailure(cs *Case, worst *cukeStep, rank int) {
+	label := strings.TrimSpace(string(worst.Keyword)) + " " + strings.TrimSpace(string(worst.Name))
+	if worst.hook != "" {
+		label = worst.hook + " hook " + string(worst.Match.Location)
+	}
+	msg := string(worst.Result.ErrorMessage)
+	switch rank {
+	case 3:
+		msg = "step is " + strings.ToLower(strings.TrimSpace(string(worst.Result.Status))) + ": " + strings.TrimSpace(label)
+	case 2:
+		msg = "step is pending: " + strings.TrimSpace(label)
+	}
+	if msg == "" {
+		return
+	}
+	cs.Message = cleanMessage(firstLine(cleanText(msg)), p.lim.MaxMessageBytes, false)
+	if d := string(worst.Result.ErrorMessage); strings.Contains(strings.TrimSpace(d), "\n") {
+		cs.Details = cleanBlock(d, p.lim.MaxDetailsBytes, false)
+	}
+}
+
 // step adds one step (or hook) and its attachments to the case.
 func (p *cucumberParser) step(cs *Case, s *cukeStep, depth int, out *strings.Builder) {
-	for i := range s.Before {
-		h := s.Before[i]
-		h.hook = "BeforeStep"
+	p.hooks(cs, s.Before, "BeforeStep", depth, out)
+	p.ownStep(cs, s, depth, out)
+	p.hooks(cs, s.After, "AfterStep", depth, out)
+}
+
+// hooks adds the hooks that ran around a step.
+func (p *cucumberParser) hooks(cs *Case, hooks []cukeStep, kind string, depth int, out *strings.Builder) {
+	for i := range hooks {
+		h := hooks[i]
+		h.hook = kind
 		p.step(cs, &h, depth, out)
 	}
-	defer func() {
-		for i := range s.After {
-			h := s.After[i]
-			h.hook = "AfterStep"
-			p.step(cs, &h, depth, out)
-		}
-	}()
+}
+
+// ownStep adds the step itself, without its hooks.
+func (p *cucumberParser) ownStep(cs *Case, s *cukeStep, depth int, out *strings.Builder) {
 	rank := cukeRank(string(s.Result.Status))
 	if s.hook != "" && rank < 3 && len(s.Embeddings) == 0 {
 		return // a hook that did not fail and attached nothing
 	}
-	var attach []int
-	var httpLog string
-	for _, e := range s.Embeddings {
-		ct := string(e.MimeType)
-		if ct == "" {
-			ct = string(e.Media.Type)
-		}
-		kind := inlineBase64
-		if strings.HasPrefix(strings.ToLower(ct), "text/") {
-			kind = inlineMaybe
-		}
-		i := p.col.addAttachmentData(cs, string(e.Name), ct, string(e.Data), kind)
-		if i >= 0 {
-			attach = append(attach, i)
-			a := cs.Attachments[i]
-			if httpLog == "" && a.Data != nil && strings.HasPrefix(strings.ToLower(ct), "text/") && looksLikeHTTPLog(string(a.Data)) {
-				httpLog = string(a.Data)
-				// The request log can carry credentials: keep it only
-				// with them hidden.
-				// "[hidden]" can be longer than what it hides: never let
-				// the log grow past the size already counted.
-				a.Data = []byte(cutHead(hideHTTPLogCredentials(httpLog), len(a.Data), false))
-				p.col.inlineUsed -= a.Size - int64(len(a.Data))
-				a.Size = int64(len(a.Data))
-				cs.Attachments[i] = a
-			}
-		}
-	}
-	var text strings.Builder
-	if s.DocString != nil {
-		text.WriteString(string(s.DocString.Value))
-	}
-	for i, r := range s.Rows {
-		if i >= 1000 || text.Len() > 4*p.lim.MaxStepTextBytes {
-			break
-		}
-		if text.Len() > 0 {
-			text.WriteByte('\n')
-		}
-		text.WriteString("|")
-		for _, c := range r.Cells {
-			text.WriteString(" " + string(c) + " |")
-		}
-	}
+	attach, httpLog := p.embeddings(cs, s.Embeddings)
+	t := p.stepText(s)
 	for _, o := range s.Output {
 		if out.Len() < 4*p.lim.MaxOutputBytes {
 			out.WriteString(string(o))
 			out.WriteByte('\n')
 		}
 	}
-	t := text.String()
 	if httpLog == "" && looksLikeHTTPLog(t) {
 		httpLog = t
 	}
 	var ex *HTTPExchange
 	if httpLog != "" {
-		ex = parseHTTPLog(httpLog, p.lim)
+		ex = parseHTTPLog(httpLog)
 		t = hideHTTPLogCredentials(t)
 	}
 	kw := strings.TrimSpace(string(s.Keyword))
@@ -419,4 +415,66 @@ func (p *cucumberParser) step(cs *Case, s *cukeStep, depth int, out *strings.Bui
 		http:    ex,
 		attach:  attach,
 	})
+}
+
+// embeddings adds a step's attachments and returns their indexes and the
+// first HTTP log among them.
+func (p *cucumberParser) embeddings(cs *Case, embeds []cukeEmbedding) (attach []int, httpLog string) {
+	for _, e := range embeds {
+		ct := string(e.MimeType)
+		if ct == "" {
+			ct = string(e.Media.Type)
+		}
+		kind := inlineBase64
+		if strings.HasPrefix(strings.ToLower(ct), "text/") {
+			kind = inlineMaybe
+		}
+		i := p.col.addAttachmentData(cs, string(e.Name), ct, string(e.Data), kind)
+		if i < 0 {
+			continue
+		}
+		attach = append(attach, i)
+		if httpLog == "" {
+			httpLog = p.takeHTTPLog(cs, i, ct)
+		}
+	}
+	return attach, httpLog
+}
+
+// takeHTTPLog returns attachment i if it is an HTTP log, and keeps it only
+// with its credentials hidden.
+func (p *cucumberParser) takeHTTPLog(cs *Case, i int, contentType string) string {
+	a := cs.Attachments[i]
+	if a.Data == nil || !strings.HasPrefix(strings.ToLower(contentType), "text/") || !looksLikeHTTPLog(string(a.Data)) {
+		return ""
+	}
+	log := string(a.Data)
+	// "[hidden]" can be longer than what it hides: never let the log grow
+	// past the size already counted.
+	a.Data = []byte(cutHead(hideHTTPLogCredentials(log), len(a.Data), false))
+	p.col.inlineUsed -= a.Size - int64(len(a.Data))
+	a.Size = int64(len(a.Data))
+	cs.Attachments[i] = a
+	return log
+}
+
+// stepText is a step's doc string and data table.
+func (p *cucumberParser) stepText(s *cukeStep) string {
+	var text strings.Builder
+	if s.DocString != nil {
+		text.WriteString(string(s.DocString.Value))
+	}
+	for i, r := range s.Rows {
+		if i >= 1000 || text.Len() > 4*p.lim.MaxStepTextBytes {
+			break
+		}
+		if text.Len() > 0 {
+			text.WriteByte('\n')
+		}
+		text.WriteString("|")
+		for _, c := range r.Cells {
+			text.WriteString(" " + string(c) + " |")
+		}
+	}
+	return text.String()
 }

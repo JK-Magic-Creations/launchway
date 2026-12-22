@@ -24,37 +24,46 @@ func cleanText(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	for i := 0; i < len(s); {
-		c := s[i]
-		if (c >= 0x20 && c < 0x7f) || c == '\t' || c == '\n' {
+		if c := s[i]; isPlainByte(c) {
 			b.WriteByte(c)
 			i++
 			continue
 		}
-		r, size := utf8.DecodeRuneInString(s[i:])
-		switch {
-		case r == utf8.RuneError && size <= 1:
-			b.WriteRune(utf8.RuneError)
-		case r == 0x1b || r == ctrlBase+0x1b:
-			i = skipEscape(s, i+size)
-			continue
-		case r == '\r':
-			if i+1 >= len(s) || s[i+1] != '\n' {
-				b.WriteByte('\n')
-			}
-		case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || (r >= ctrlBase && r < ctrlBase+0x20):
-			// dropped
-		default:
-			b.WriteString(s[i : i+size])
-		}
-		i += size
+		i = cleanSpecial(&b, s, i)
 	}
 	return b.String()
 }
 
+// cleanSpecial writes what is kept of the character at s[i], which is not
+// plain text, and returns where the text resumes.
+func cleanSpecial(b *strings.Builder, s string, i int) int {
+	r, size := utf8.DecodeRuneInString(s[i:])
+	switch {
+	case r == utf8.RuneError && size <= 1:
+		b.WriteRune(utf8.RuneError)
+	case r == 0x1b || r == ctrlBase+0x1b:
+		return skipEscape(s, i+size)
+	case r == '\r':
+		if i+1 >= len(s) || s[i+1] != '\n' {
+			b.WriteByte('\n')
+		}
+	case isControlRune(r):
+		// dropped
+	default:
+		b.WriteString(s[i : i+size])
+	}
+	return i + size
+}
+
+func isControlRune(r rune) bool {
+	return r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || (r >= ctrlBase && r < ctrlBase+0x20)
+}
+
+func isPlainByte(c byte) bool { return (c >= 0x20 && c < 0x7f) || c == '\t' || c == '\n' }
+
 func isPlain(s string) bool {
 	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if (c < 0x20 && c != '\t' && c != '\n') || c >= 0x7f {
+		if !isPlainByte(s[i]) {
 			return false
 		}
 	}
@@ -68,26 +77,10 @@ func skipEscape(s string, i int) int {
 		return i
 	}
 	switch s[i] {
-	case '[': // CSI: ESC [ params intermediates final
-		j := i + 1
-		for j < len(s) && s[j] >= 0x30 && s[j] <= 0x3f {
-			j++
-		}
-		for j < len(s) && s[j] >= 0x20 && s[j] <= 0x2f {
-			j++
-		}
-		if j < len(s) && s[j] >= 0x40 && s[j] <= 0x7e {
-			return j + 1
-		}
-	case ']': // OSC: ends with BEL or ESC \
-		for j := i + 1; j < len(s) && j < i+512; j++ {
-			if s[j] == 0x07 {
-				return j + 1
-			}
-			if s[j] == 0x1b && j+1 < len(s) && s[j+1] == '\\' {
-				return j + 2
-			}
-		}
+	case '[':
+		return skipCSI(s, i)
+	case ']':
+		return skipOSC(s, i)
 	case '(', ')':
 		if i+1 < len(s) {
 			return i + 2
@@ -96,9 +89,41 @@ func skipEscape(s string, i int) int {
 	return i
 }
 
+// skipCSI skips a CSI sequence (ESC [ params intermediates final) whose [ is
+// at i; one with no final byte is left alone.
+func skipCSI(s string, i int) int {
+	j := skipBytes(s, i+1, 0x30, 0x3f)
+	j = skipBytes(s, j, 0x20, 0x2f)
+	if j < len(s) && s[j] >= 0x40 && s[j] <= 0x7e {
+		return j + 1
+	}
+	return i
+}
+
+// skipBytes returns the first index from j whose byte is outside lo..hi.
+func skipBytes(s string, j int, lo, hi byte) int {
+	for j < len(s) && s[j] >= lo && s[j] <= hi {
+		j++
+	}
+	return j
+}
+
+// skipOSC skips an OSC sequence (ends with BEL or ESC \) whose ] is at i.
+func skipOSC(s string, i int) int {
+	for j := i + 1; j < len(s) && j < i+512; j++ {
+		if s[j] == 0x07 {
+			return j + 1
+		}
+		if s[j] == 0x1b && j+1 < len(s) && s[j+1] == '\\' {
+			return j + 2
+		}
+	}
+	return i
+}
+
 // cleanName cleans a suite, test or file name: one line, no surrounding
 // white space, at most max bytes.
-func cleanName(s string, max int) string {
+func cleanName(s string, limit int) string {
 	t := cleanText(s)
 	t = strings.Map(func(r rune) rune {
 		if r == '\n' || r == '\t' {
@@ -106,31 +131,31 @@ func cleanName(s string, max int) string {
 		}
 		return r
 	}, t)
-	return cutHead(strings.TrimSpace(t), max, false)
+	return cutHead(strings.TrimSpace(t), limit, false)
 }
 
 // cleanMessage cleans a short message. cut says the raw text was already
 // shortened while reading.
-func cleanMessage(s string, max int, cut bool) string {
-	return cutHead(strings.TrimSpace(cleanText(s)), max, cut)
+func cleanMessage(s string, limit int, cut bool) string {
+	return cutHead(strings.TrimSpace(cleanText(s)), limit, cut)
 }
 
 // cleanBlock cleans a multi-line body, keeping the start.
-func cleanBlock(s string, max int, cut bool) string {
+func cleanBlock(s string, limit int, cut bool) string {
 	t := trimBlock(cleanText(s))
 	if t == "" {
 		return ""
 	}
-	return cutHead(t, max, cut)
+	return cutHead(t, limit, cut)
 }
 
 // cleanTail cleans captured output, keeping the end.
-func cleanTail(s string, max int, cut bool) string {
+func cleanTail(s string, limit int, cut bool) string {
 	t := trimBlock(cleanText(s))
 	if t == "" {
 		return ""
 	}
-	return cutTail(t, max, cut)
+	return cutTail(t, limit, cut)
 }
 
 // trimBlock drops blank lines at the start and white space at the end.
@@ -156,27 +181,27 @@ const (
 
 // cutHead keeps the start of s within max bytes, marking a cut with "…".
 // force adds the mark even when s fits, because it was cut earlier.
-func cutHead(s string, max int, force bool) string {
-	if len(s) <= max && !force {
+func cutHead(s string, limit int, force bool) string {
+	if len(s) <= limit && !force {
 		return s
 	}
-	if max <= len(headMark) {
-		return s[:runeStartAtOrBefore(s, min(max, len(s)))]
+	if limit <= len(headMark) {
+		return s[:runeStartAtOrBefore(s, min(limit, len(s)))]
 	}
-	keep := min(max-len(headMark), len(s))
+	keep := min(limit-len(headMark), len(s))
 	return s[:runeStartAtOrBefore(s, keep)] + headMark
 }
 
 // cutTail keeps the end of s within max bytes, marking a cut with "…\n" at
 // the start.
-func cutTail(s string, max int, force bool) string {
-	if len(s) <= max && !force {
+func cutTail(s string, limit int, force bool) string {
+	if len(s) <= limit && !force {
 		return s
 	}
-	if max <= len(tailMark) {
-		return s[runeStartAtOrAfter(s, len(s)-min(max, len(s))):]
+	if limit <= len(tailMark) {
+		return s[runeStartAtOrAfter(s, len(s)-min(limit, len(s))):]
 	}
-	keep := min(max-len(tailMark), len(s))
+	keep := min(limit-len(tailMark), len(s))
 	return tailMark + s[runeStartAtOrAfter(s, len(s)-keep):]
 }
 

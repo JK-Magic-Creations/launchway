@@ -1,4 +1,4 @@
-// Package testreport reads the test result files that pipeline steps write
+// Package testresults reads the test result files that pipeline steps write
 // and turns them into a list of test results: JUnit XML in its dialects
 // (Maven Surefire and Failsafe, Gradle, pytest, Jest, Vitest, PHPUnit, RSpec
 // and others), go test -json, Cucumber JSON (Karate writes it too) and
@@ -303,7 +303,33 @@ func (l Limits) withDefaults() Limits {
 // ErrNotReport is wrapped by errors saying the content is not a test report.
 var ErrNotReport = errors.New("not a test report")
 
-var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+// Error is why Parse gave no results. Every error Parse returns is one.
+type Error struct {
+	// Message says what happened, in words for the person who sent the file.
+	Message string
+	// Cause is ErrNotReport, the context's error, or nil when the parse's own
+	// time limit passed.
+	Cause     error
+	showCause bool // the cause's words follow the message
+}
+
+func (e *Error) Error() string {
+	if e.showCause {
+		return e.Message + ": " + e.Cause.Error()
+	}
+	return e.Message
+}
+
+// Unwrap gives the cause.
+func (e *Error) Unwrap() error { return e.Cause }
+
+// notReport says why the content is not a test report. No argument may be an
+// error.
+func notReport(format string, args ...any) error {
+	return &Error{Message: "not a test report: " + fmt.Sprintf(format, args...), Cause: ErrNotReport}
+}
+
+const utf8BOM = "\xEF\xBB\xBF"
 
 func isSpace(b byte) bool { return b == ' ' || b == '\t' || b == '\n' || b == '\r' }
 

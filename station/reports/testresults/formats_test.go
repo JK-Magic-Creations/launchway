@@ -29,11 +29,11 @@ func TestDetectionNearMisses(t *testing.T) {
 		{`{"a":}`, "the JSON could not be read"},
 	} {
 		_, err := parseString(t, tc.in, Limits{})
-		if err == nil || !strings.HasPrefix(err.Error(), "not a test report: ") || !strings.Contains(err.Error(), tc.want) {
+		if !strings.HasPrefix(message(err), "not a test report: ") || !strings.Contains(message(err), tc.want) {
 			t.Errorf("%q: err = %v, want %q", tc.in, err, tc.want)
 		}
 		if err != nil {
-			checkString(t, "error", err.Error(), 320)
+			checkString(t, "error", message(err), 320)
 		}
 	}
 	// Small valid documents of each kind are detected.
@@ -105,10 +105,21 @@ func TestCucumberJVMShapes(t *testing.T) {
 ]}]`
 	r := mustParse(t, in, Limits{})
 	wantCounts(t, r, Counts{Total: 2, Failed: 1, Errored: 1})
+	checkCucumberJVMCases(t, r)
+}
+
+func checkCucumberJVMCases(t *testing.T, r *Report) {
+	t.Helper()
 	c := r.Cases[0]
 	if c.Name != "S" || c.Suite != "F" || c.File != "classpath:f.feature" || strings.Join(c.Tags, ",") != "feat,s" || c.DurationMs != 5 {
 		t.Errorf("case = %+v", c)
 	}
+	checkCucumberJVMSteps(t, c)
+	checkCucumberJVMSecond(t, r)
+}
+
+func checkCucumberJVMSteps(t *testing.T, c Case) {
+	t.Helper()
 	var names []string
 	for _, s := range c.Steps {
 		names = append(names, s.Keyword+":"+s.Name)
@@ -127,8 +138,12 @@ func TestCucumberJVMShapes(t *testing.T) {
 	if len(c.Attachments) != 1 || c.Attachments[0].ContentType != "image/png" || string(c.Attachments[0].Data) != "\x89PNG fake" || c.Steps[5].Attachments[0] != 0 {
 		t.Errorf("attachments = %+v", c.Attachments)
 	}
+}
+
+func checkCucumberJVMSecond(t *testing.T, r *Report) {
+	t.Helper()
 	// A repeated name gets its line; ambiguous is an error.
-	c = r.Cases[1]
+	c := r.Cases[1]
 	if c.Name != "S (line 9)" || c.Status != Errored || c.Message != "step is ambiguous: Given ambiguous" {
 		t.Errorf("second = %+v", c)
 	}
@@ -153,6 +168,11 @@ func TestPlaywrightShapes(t *testing.T) {
 	if c.Message != "Target closed" || c.Output != "out line\nbuffered" {
 		t.Errorf("message %q output %q", c.Message, c.Output)
 	}
+	checkPlaywrightRest(t, c)
+}
+
+func checkPlaywrightRest(t *testing.T, c Case) {
+	t.Helper()
 	var steps []string
 	for _, s := range c.Steps {
 		steps = append(steps, fmt.Sprintf("%d:%s:%s", s.Depth, s.Name, s.Status))
@@ -388,8 +408,7 @@ func TestKarateCredentialsAreHidden(t *testing.T) {
 		"1 < 201\n1 < Set-Cookie: id=" + tok + "\n1 < Location: /v1/items/7\n" +
 		`{"id":7}` + "\n" +
 		"2 > GET https://api.example.com/second\n2 < 200\n"
-	enc := func(s string) string { b, _ := jsonMarshalString(s); return b }
-	in := `{"name":"F","relativePath":"f.feature","scenarioResults":[{"name":"s","stepResults":[{"step":{"prefix":"When","text":"method post"},"result":{"status":"passed","nanos":1},"stepLog":` + enc(log) + `}]}]}`
+	in := `{"name":"F","relativePath":"f.feature","scenarioResults":[{"name":"s","stepResults":[{"step":{"prefix":"When","text":"method post"},"result":{"status":"passed","nanos":1},"stepLog":` + jsonQuote(log) + `}]}]}`
 	r := mustParse(t, in, Limits{})
 	c := r.Cases[0]
 	s := c.Steps[0]
@@ -418,7 +437,7 @@ func TestKarateCredentialsAreHidden(t *testing.T) {
 	}
 }
 
-func jsonMarshalString(s string) (string, error) {
+func jsonQuote(s string) string {
 	var b strings.Builder
 	b.WriteByte('"')
 	for _, r := range s {
@@ -434,7 +453,7 @@ func jsonMarshalString(s string) (string, error) {
 		}
 	}
 	b.WriteByte('"')
-	return b.String(), nil
+	return b.String()
 }
 
 func TestHideCredentials(t *testing.T) {
@@ -454,14 +473,15 @@ func TestHideCredentials(t *testing.T) {
 			t.Errorf("%s: %q", tc[0], got)
 		}
 	}
-	for in, want := range map[string]string{
-		"https://a.example/x?q=1":                       "https://a.example/x?q=1",
-		"https://tok@github.com/o/r.git":                "https://[hidden]@github.com/o/r.git",
-		"http://u:p@h:8080/p?key=1&sig=2&monkey=3#frag": "http://u:[hidden]@h:8080/p?key=[hidden]&sig=[hidden]&monkey=3#frag",
-		"/rel?access_token=a&api_key=b&client_secret=c": "/rel?access_token=[hidden]&api_key=[hidden]&client_secret=[hidden]",
-		"https://h/p?password=&x":                       "https://h/p?password=[hidden]&x",
-		"https://h/a@b/c":                               "https://h/a@b/c",
+	for _, tc := range [][2]string{
+		{"https://a.example/x?q=1", "https://a.example/x?q=1"},
+		{"https://tok@github.com/o/r.git", "https://[hidden]@github.com/o/r.git"},
+		{"http://u:p@h:8080/p?key=1&sig=2&monkey=3#frag", "http://u:[hidden]@h:8080/p?key=[hidden]&sig=[hidden]&monkey=3#frag"},
+		{"/rel?access_token=a&api_key=b&client_secret=c", "/rel?access_token=[hidden]&api_key=[hidden]&client_secret=[hidden]"},
+		{"https://h/p?password=&x", "https://h/p?password=[hidden]&x"},
+		{"https://h/a@b/c", "https://h/a@b/c"},
 	} {
+		in, want := tc[0], tc[1]
 		if got := HideURLCredentials(in); got != want {
 			t.Errorf("%s: %s", in, got)
 		}

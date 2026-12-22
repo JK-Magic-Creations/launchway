@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/xml"
 	"errors"
-	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -39,15 +38,15 @@ func Parse(ctx context.Context, data []byte, lim Limits) (*Report, error) {
 	}
 
 	if len(data) == 0 {
-		return nil, fmt.Errorf("%w: the file is empty", ErrNotReport)
+		return nil, notReport("the file is empty")
 	}
-	body := bytes.TrimPrefix(data, utf8BOM)
+	body := bytes.TrimPrefix(data, []byte(utf8BOM))
 	i := 0
 	for i < len(body) && isSpace(body[i]) {
 		i++
 	}
 	if i == len(body) {
-		return nil, fmt.Errorf("%w: the file holds only white space", ErrNotReport)
+		return nil, notReport("the file holds only white space")
 	}
 	body = body[i:]
 	switch body[0] {
@@ -68,7 +67,7 @@ func Parse(ctx context.Context, data []byte, lim Limits) (*Report, error) {
 			return r, err
 		}
 	}
-	return nil, fmt.Errorf("%w: the content is not XML, JSON or TAP (it starts with %s)", ErrNotReport, snippet(body))
+	return nil, notReport("the content is not XML, JSON or TAP (it starts with %s)", snippet(body))
 }
 
 // jsonLineNearStart says whether a line in the first 64 KiB starts with
@@ -101,25 +100,11 @@ func parseXML(dl *deadline, data []byte, lim Limits) (*Report, error) {
 	d := xml.NewDecoder(bytes.NewReader(clean))
 	d.Strict = true
 	d.CharsetReader = charsetReader
-	var root xml.StartElement
-	for {
-		if dl.tick() {
-			return nil, dl.stopError()
-		}
-		tok, err := d.Token()
-		if err != nil {
-			if err == io.EOF {
-				return nil, fmt.Errorf("%w: the XML has no root element", ErrNotReport)
-			}
-			line, msg := xmlErrorText(d, err)
-			return nil, fmt.Errorf("%w: the XML could not be read (line %d: %s)", ErrNotReport, line, msg)
-		}
-		if t, ok := tok.(xml.StartElement); ok {
-			root = t.Copy()
-			break
-		}
+	root, err := rootElement(dl, d)
+	if err != nil {
+		return nil, err
 	}
-	switch name := root.Name.Local; name {
+	switch root.Name.Local {
 	case "testsuites", "testsuite":
 		return parseJUnit(dl, d, root, lim)
 	case "testng-results":
@@ -135,7 +120,27 @@ func parseXML(dl *deadline, data []byte, lim Limits) (*Report, error) {
 	case "robot":
 		return parseRobot(dl, d, root, lim)
 	}
-	return nil, fmt.Errorf("%w: the XML's root element is <%s>; known roots are %s", ErrNotReport, cleanName(root.Name.Local, 60), knownRoots)
+	return nil, notReport("the XML's root element is <%s>; known roots are %s", cleanName(root.Name.Local, 60), knownRoots)
+}
+
+// rootElement reads up to the root element.
+func rootElement(dl *deadline, d *xml.Decoder) (xml.StartElement, error) {
+	for {
+		if dl.tick() {
+			return xml.StartElement{}, dl.stopError()
+		}
+		tok, err := d.Token()
+		if errors.Is(err, io.EOF) {
+			return xml.StartElement{}, notReport("the XML has no root element")
+		}
+		if err != nil {
+			line, msg := xmlErrorText(d, err)
+			return xml.StartElement{}, notReport("the XML could not be read (line %d: %s)", line, msg)
+		}
+		if t, ok := tok.(xml.StartElement); ok {
+			return t.Copy(), nil
+		}
+	}
 }
 
 // parseJSON tells the JSON formats apart by their shape.
@@ -151,17 +156,23 @@ func parseJSON(dl *deadline, data []byte, lim Limits) (*Report, error) {
 		return parseGoTest(dl, data, lim)
 	}
 	if how == jsonBad {
-		return nil, fmt.Errorf("%w: the JSON could not be read (it starts with %s)", ErrNotReport, snippet(data))
+		return nil, notReport("the JSON could not be read (it starts with %s)", snippet(data))
 	}
 	if how == jsonOK && len(rest) > 0 {
-		return nil, fmt.Errorf("%w: the file holds more than one JSON value", ErrNotReport)
+		return nil, notReport("the file holds more than one JSON value")
 	}
 	if data[0] == '[' {
-		return parseJSONArray(dl, data, lim, how)
+		return parseJSONArray(dl, data, lim)
 	}
+	return parseJSONObject(dl, data, lim)
+}
+
+// parseJSONObject tells the JSON formats that are one object apart by its
+// keys.
+func parseJSONObject(dl *deadline, data []byte, lim Limits) (*Report, error) {
 	keys := map[string][]byte{}
 	var order []string
-	topHow, _ := jsonFields(data, lim.MaxDepth, func(k string, v []byte, end jsonEnd) bool {
+	topHow, _ := jsonFields(data, lim.MaxDepth, func(k string, v []byte, _ jsonEnd) bool {
 		if _, ok := keys[k]; !ok {
 			keys[k] = v
 			order = append(order, k)
@@ -174,31 +185,39 @@ func parseJSON(dl *deadline, data []byte, lim Limits) (*Report, error) {
 		return parseGoTest(dl, data, lim)
 	case has("config") && has("suites"):
 		return parsePlaywright(dl, data, lim)
-	case has("scenarioResults") || (has("featureName") && has("scenarioResults")):
+	case has("scenarioResults"):
 		return parseKarate(dl, data, lim)
 	case has("results"):
-		res := keys["results"]
-		switch jsonKind(res) {
-		case '{':
-			inner := jsonObject(res, lim.MaxDepth-1, true)
-			if _, ok := inner["tool"]; ok {
-				if _, ok := inner["tests"]; ok {
-					return parseCTRF(dl, data, lim)
-				}
-			}
-		case '[':
-			if has("stats") {
-				return parseMochawesome(dl, data, lim)
-			}
+		if parse := resultsParser(keys["results"], has("stats"), lim); parse != nil {
+			return parse(dl, data, lim)
 		}
 	}
 	if topHow == jsonBad {
-		return nil, fmt.Errorf("%w: the JSON could not be read (it starts with %s)", ErrNotReport, snippet(data))
+		return nil, notReport("the JSON could not be read (it starts with %s)", snippet(data))
 	}
 	if topHow == jsonDeep {
 		return nil, jsonEndError(jsonDeep, lim.MaxDepth)
 	}
-	return nil, fmt.Errorf("%w: the JSON object has %s; known JSON reports are %s", ErrNotReport, describeKeys(order), knownJSON)
+	return nil, notReport("the JSON object has %s; known JSON reports are %s", describeKeys(order), knownJSON)
+}
+
+// resultsParser picks the reader of an object with a "results" member: CTRF
+// or mochawesome, or nil for neither.
+func resultsParser(res []byte, hasStats bool, lim Limits) func(*deadline, []byte, Limits) (*Report, error) {
+	switch jsonKind(res) {
+	case '{':
+		inner := jsonObject(res, lim.MaxDepth-1, true)
+		_, tool := inner["tool"]
+		_, tests := inner["tests"]
+		if tool && tests {
+			return parseCTRF
+		}
+	case '[':
+		if hasStats {
+			return parseMochawesome
+		}
+	}
+	return nil
 }
 
 // describeKeys names the first few keys of an object for an error.
@@ -222,21 +241,21 @@ func describeKeys(keys []string) string {
 }
 
 // parseJSONArray handles a JSON document that is an array: Cucumber.
-func parseJSONArray(dl *deadline, data []byte, lim Limits, how jsonEnd) (*Report, error) {
+func parseJSONArray(dl *deadline, data []byte, lim Limits) (*Report, error) {
 	var first []byte
 	firstHow, _ := jsonElemsPartial(data, lim.MaxDepth, func(e []byte) bool {
 		first = e
 		return false
 	})
 	if first == nil {
-		switch {
-		case firstHow == jsonOK:
+		switch firstHow {
+		case jsonOK:
 			// [] is what Cucumber writes when there were no features.
 			return parseCucumber(dl, data, lim)
-		case firstHow == jsonDeep:
+		case jsonDeep:
 			return nil, jsonEndError(jsonDeep, lim.MaxDepth)
 		}
-		return nil, fmt.Errorf("%w: the JSON array ends before its first element", ErrNotReport)
+		return nil, notReport("the JSON array ends before its first element")
 	}
 	if jsonKind(first) == '{' {
 		m := jsonObject(first, lim.MaxDepth-1, true)
@@ -251,7 +270,7 @@ func parseJSONArray(dl *deadline, data []byte, lim Limits, how jsonEnd) (*Report
 			keys = append(keys, k)
 			return len(keys) < 4
 		})
-		return nil, fmt.Errorf("%w: the JSON is an array of objects with %s, not Cucumber features; known JSON reports are %s", ErrNotReport, describeKeys(keys), knownJSON)
+		return nil, notReport("the JSON is an array of objects with %s, not Cucumber features; known JSON reports are %s", describeKeys(keys), knownJSON)
 	}
-	return nil, fmt.Errorf("%w: the JSON is an array, but not of Cucumber features; known JSON reports are %s", ErrNotReport, knownJSON)
+	return nil, notReport("the JSON is an array, but not of Cucumber features; known JSON reports are %s", knownJSON)
 }

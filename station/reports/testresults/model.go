@@ -289,9 +289,9 @@ func base64Size(s string) int64 {
 
 // decodeBase64 decodes standard or URL-alphabet base64, with or without
 // padding and line breaks; it refuses text that would decode to more than
-// max bytes.
-func decodeBase64(s string, max int64) ([]byte, bool) {
-	if base64Size(s) > max {
+// limit bytes.
+func decodeBase64(s string, limit int64) ([]byte, bool) {
+	if base64Size(s) > limit {
 		return nil, false
 	}
 	if strings.ContainsAny(s, " \n\r\t") {

@@ -2,8 +2,8 @@ package testresults
 
 import (
 	"context"
+	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -11,7 +11,7 @@ import (
 
 func readSample(t testing.TB, name string) []byte {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("testdata", name))
+	b, err := fs.ReadFile(os.DirFS("testdata"), name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,25 +47,35 @@ func checkReport(t testing.TB, r *Report, lim Limits) {
 	}
 	checkString(t, "Warning", r.Warning, 2000)
 	for i, c := range r.Cases {
-		checkString(t, "Suite", c.Suite, lim.MaxNameBytes)
-		checkString(t, "Name", c.Name, lim.MaxNameBytes)
-		checkString(t, "File", c.File, maxFileBytes)
-		checkString(t, "Message", c.Message, lim.MaxMessageBytes)
-		checkString(t, "Details", c.Details, lim.MaxDetailsBytes)
-		checkString(t, "Output", c.Output, lim.MaxOutputBytes)
-		switch c.Status {
-		case Passed, Failed, Errored, Skipped:
-		default:
-			t.Errorf("case %d has status %q", i, c.Status)
-		}
-		if c.Output != "" && c.Status != Failed && c.Status != Errored {
-			t.Errorf("case %d (%s) keeps output", i, c.Status)
-		}
-		if c.DurationMs < 0 || c.DurationMs > 1e10 {
-			t.Errorf("case %d duration %d", i, c.DurationMs)
-		}
-		checkRichCase(t, i, c, lim)
+		checkCase(t, i, c, lim)
 	}
+	checkInlineTotal(t, r, lim)
+}
+
+func checkCase(t testing.TB, i int, c Case, lim Limits) {
+	t.Helper()
+	checkString(t, "Suite", c.Suite, lim.MaxNameBytes)
+	checkString(t, "Name", c.Name, lim.MaxNameBytes)
+	checkString(t, "File", c.File, maxFileBytes)
+	checkString(t, "Message", c.Message, lim.MaxMessageBytes)
+	checkString(t, "Details", c.Details, lim.MaxDetailsBytes)
+	checkString(t, "Output", c.Output, lim.MaxOutputBytes)
+	switch c.Status {
+	case Passed, Failed, Errored, Skipped:
+	default:
+		t.Errorf("case %d has status %q", i, c.Status)
+	}
+	if c.Output != "" && c.Status != Failed && c.Status != Errored {
+		t.Errorf("case %d (%s) keeps output", i, c.Status)
+	}
+	if c.DurationMs < 0 || c.DurationMs > 1e10 {
+		t.Errorf("case %d duration %d", i, c.DurationMs)
+	}
+	checkRichCase(t, i, c, lim)
+}
+
+func checkInlineTotal(t testing.TB, r *Report, lim Limits) {
+	t.Helper()
 	var inline int64
 	for _, c := range r.Cases {
 		for _, a := range c.Attachments {
@@ -93,6 +103,14 @@ func checkRichCase(t testing.TB, i int, c Case, lim Limits) {
 	if c.Retries < 0 || c.Retries > maxRetries {
 		t.Errorf("case %d retries %d", i, c.Retries)
 	}
+	checkAttempts(t, i, c, lim)
+	checkProperties(t, i, c)
+	checkAttachments(t, i, c, lim)
+	checkSteps(t, i, c, lim)
+}
+
+func checkAttempts(t testing.TB, i int, c Case, lim Limits) {
+	t.Helper()
 	if len(c.Attempts) > MaxAttempts {
 		t.Errorf("case %d has %d attempts", i, len(c.Attempts))
 	}
@@ -103,6 +121,10 @@ func checkRichCase(t testing.TB, i int, c Case, lim Limits) {
 			t.Errorf("case %d attempt duration %d", i, a.DurationMs)
 		}
 	}
+}
+
+func checkProperties(t testing.TB, i int, c Case) {
+	t.Helper()
 	if len(c.Properties) > MaxProperties {
 		t.Errorf("case %d has %d properties", i, len(c.Properties))
 	}
@@ -113,72 +135,100 @@ func checkRichCase(t testing.TB, i int, c Case, lim Limits) {
 			t.Errorf("case %d has a property with no name", i)
 		}
 	}
+}
+
+func checkAttachments(t testing.TB, i int, c Case, lim Limits) {
+	t.Helper()
 	if len(c.Attachments) > lim.MaxAttachments {
 		t.Errorf("case %d has %d attachments", i, len(c.Attachments))
 	}
 	for _, a := range c.Attachments {
-		checkString(t, "Attachment.Name", a.Name, MaxAttachName)
-		checkString(t, "Attachment.ContentType", a.ContentType, maxContentTypeBytes)
-		checkString(t, "Attachment.Path", a.Path, MaxPathBytes)
-		switch {
-		case a.Path != "":
-			if a.Data != nil || a.Problem != "" {
-				t.Errorf("case %d attachment %q has a path and data or a problem", i, a.Name)
-			}
-		case a.Data != nil:
-			if int64(len(a.Data)) > lim.MaxInlineBytes || a.Size != int64(len(a.Data)) || a.Problem != "" {
-				t.Errorf("case %d attachment %q: %d bytes, size %d, problem %q", i, a.Name, len(a.Data), a.Size, a.Problem)
-			}
-		default:
-			if a.Problem == "" {
-				t.Errorf("case %d attachment %q has neither path, data nor problem", i, a.Name)
-			}
-		}
-		checkString(t, "Attachment.Problem", a.Problem, 300)
+		checkAttachment(t, i, a, lim)
 	}
+}
+
+func checkAttachment(t testing.TB, i int, a Attachment, lim Limits) {
+	t.Helper()
+	checkString(t, "Attachment.Name", a.Name, MaxAttachName)
+	checkString(t, "Attachment.ContentType", a.ContentType, maxContentTypeBytes)
+	checkString(t, "Attachment.Path", a.Path, MaxPathBytes)
+	switch {
+	case a.Path != "":
+		if a.Data != nil || a.Problem != "" {
+			t.Errorf("case %d attachment %q has a path and data or a problem", i, a.Name)
+		}
+	case a.Data != nil:
+		if int64(len(a.Data)) > lim.MaxInlineBytes || a.Size != int64(len(a.Data)) || a.Problem != "" {
+			t.Errorf("case %d attachment %q: %d bytes, size %d, problem %q", i, a.Name, len(a.Data), a.Size, a.Problem)
+		}
+	default:
+		if a.Problem == "" {
+			t.Errorf("case %d attachment %q has neither path, data nor problem", i, a.Name)
+		}
+	}
+	checkString(t, "Attachment.Problem", a.Problem, 300)
+}
+
+func checkSteps(t testing.TB, i int, c Case, lim Limits) {
+	t.Helper()
 	if len(c.Steps) > lim.MaxSteps {
 		t.Errorf("case %d has %d steps", i, len(c.Steps))
 	}
 	for _, s := range c.Steps {
-		if s.Depth < 0 || s.Depth > MaxStepDepth {
-			t.Errorf("case %d step depth %d", i, s.Depth)
+		checkStep(t, i, c, s, lim)
+		if s.HTTP != nil {
+			checkExchange(t, i, s.HTTP)
 		}
-		checkStatus(t, s.Status)
-		checkString(t, "Step.Keyword", s.Keyword, maxKeywordBytes)
-		checkString(t, "Step.Name", s.Name, lim.MaxNameBytes)
-		checkString(t, "Step.Error", s.Error, lim.MaxMessageBytes)
-		checkString(t, "Step.Text", s.Text, lim.MaxStepTextBytes)
-		if s.DurationMs < 0 || s.DurationMs > 1e10 {
-			t.Errorf("case %d step duration %d", i, s.DurationMs)
+	}
+}
+
+func checkStep(t testing.TB, i int, c Case, s Step, lim Limits) {
+	t.Helper()
+	if s.Depth < 0 || s.Depth > MaxStepDepth {
+		t.Errorf("case %d step depth %d", i, s.Depth)
+	}
+	checkStatus(t, s.Status)
+	checkString(t, "Step.Keyword", s.Keyword, maxKeywordBytes)
+	checkString(t, "Step.Name", s.Name, lim.MaxNameBytes)
+	checkString(t, "Step.Error", s.Error, lim.MaxMessageBytes)
+	checkString(t, "Step.Text", s.Text, lim.MaxStepTextBytes)
+	if s.DurationMs < 0 || s.DurationMs > 1e10 {
+		t.Errorf("case %d step duration %d", i, s.DurationMs)
+	}
+	for _, ai := range s.Attachments {
+		if ai < 0 || ai >= len(c.Attachments) {
+			t.Errorf("case %d step refers to attachment %d of %d", i, ai, len(c.Attachments))
 		}
-		for _, ai := range s.Attachments {
-			if ai < 0 || ai >= len(c.Attachments) {
-				t.Errorf("case %d step refers to attachment %d of %d", i, ai, len(c.Attachments))
-			}
+	}
+}
+
+func checkExchange(t testing.TB, i int, h *HTTPExchange) {
+	t.Helper()
+	checkString(t, "HTTP.Method", h.Method, maxMethodBytes)
+	checkString(t, "HTTP.URL", h.URL, MaxURLBytes)
+	checkString(t, "HTTP.RequestBody", h.RequestBody, MaxHTTPBody)
+	checkString(t, "HTTP.ResponseBody", h.ResponseBody, MaxHTTPBody)
+	if h.DurationMs < 0 || h.DurationMs > 1e10 {
+		t.Errorf("case %d HTTP duration %d", i, h.DurationMs)
+	}
+	for _, hs := range [][]Header{h.RequestHeaders, h.ResponseHeaders} {
+		checkHeaders(t, i, hs)
+	}
+}
+
+func checkHeaders(t testing.TB, i int, hs []Header) {
+	t.Helper()
+	if len(hs) > MaxHeaders {
+		t.Errorf("case %d has %d headers", i, len(hs))
+	}
+	for _, hd := range hs {
+		if len(hd.Name)+len(hd.Value) > MaxHeaderBytes {
+			t.Errorf("header %q is %d bytes", hd.Name, len(hd.Name)+len(hd.Value))
 		}
-		if h := s.HTTP; h != nil {
-			checkString(t, "HTTP.Method", h.Method, maxMethodBytes)
-			checkString(t, "HTTP.URL", h.URL, MaxURLBytes)
-			checkString(t, "HTTP.RequestBody", h.RequestBody, MaxHTTPBody)
-			checkString(t, "HTTP.ResponseBody", h.ResponseBody, MaxHTTPBody)
-			if h.DurationMs < 0 || h.DurationMs > 1e10 {
-				t.Errorf("case %d HTTP duration %d", i, h.DurationMs)
-			}
-			for _, hs := range [][]Header{h.RequestHeaders, h.ResponseHeaders} {
-				if len(hs) > MaxHeaders {
-					t.Errorf("case %d has %d headers", i, len(hs))
-				}
-				for _, hd := range hs {
-					if len(hd.Name)+len(hd.Value) > MaxHeaderBytes {
-						t.Errorf("header %q is %d bytes", hd.Name, len(hd.Name)+len(hd.Value))
-					}
-					checkString(t, "Header.Name", hd.Name, MaxHeaderBytes)
-					checkString(t, "Header.Value", hd.Value, MaxHeaderBytes)
-					if sensitiveHeader(hd.Name) && hd.Value != "" && hd.Value != hidden {
-						t.Errorf("header %s keeps its value %q", hd.Name, hd.Value)
-					}
-				}
-			}
+		checkString(t, "Header.Name", hd.Name, MaxHeaderBytes)
+		checkString(t, "Header.Value", hd.Value, MaxHeaderBytes)
+		if sensitiveHeader(hd.Name) && hd.Value != "" && hd.Value != hidden {
+			t.Errorf("header %s keeps its value %q", hd.Name, hd.Value)
 		}
 	}
 }
@@ -192,10 +242,10 @@ func checkStatus(t testing.TB, s Status) {
 	}
 }
 
-func checkString(t testing.TB, field, s string, max int) {
+func checkString(t testing.TB, field, s string, limit int) {
 	t.Helper()
-	if len(s) > max {
-		t.Errorf("%s is %d bytes, over %d", field, len(s), max)
+	if len(s) > limit {
+		t.Errorf("%s is %d bytes, over %d", field, len(s), limit)
 	}
 	if !utf8.ValidString(s) {
 		t.Errorf("%s is not valid UTF-8: %q", field, s)
@@ -250,7 +300,12 @@ func TestPytestReport(t *testing.T) {
 		t.Errorf("output = %q", c.Output)
 	}
 
-	c = findCase(t, r, "test_migrate")
+	checkPytestOthers(t, r)
+}
+
+func checkPytestOthers(t *testing.T, r *Report) {
+	t.Helper()
+	c := findCase(t, r, "test_migrate")
 	if c.Status != Errored || !strings.Contains(c.Message, "connection failed: Connection refused") || !strings.Contains(c.Details, "OperationalError") {
 		t.Errorf("test_migrate = %+v", c)
 	}
@@ -286,7 +341,12 @@ func TestSurefireReport(t *testing.T) {
 		t.Errorf("output = %q", c.Output)
 	}
 
-	c = findCase(t, r, "readsConfig")
+	checkSurefireOthers(t, r)
+}
+
+func checkSurefireOthers(t *testing.T, r *Report) {
+	t.Helper()
+	c := findCase(t, r, "readsConfig")
 	if c.Status != Errored || c.Message != "config.yaml (No such file or directory)" || !strings.Contains(c.Details, "FooTest.java:44") {
 		t.Errorf("readsConfig = %+v", c)
 	}
@@ -366,6 +426,13 @@ func TestGoTestJSONReport(t *testing.T) {
 	if r.DurationMs != 12+7+0+41 {
 		t.Errorf("duration = %d", r.DurationMs)
 	}
+	checkGoJSONNames(t, r)
+	checkGoJSONFailures(t, r)
+	checkGoJSONOthers(t, r)
+}
+
+func checkGoJSONNames(t *testing.T, r *Report) {
+	t.Helper()
 	var names []string
 	for _, c := range r.Cases {
 		names = append(names, c.Suite+" "+c.Name)
@@ -386,7 +453,10 @@ func TestGoTestJSONReport(t *testing.T) {
 	if strings.Join(names, "\n") != strings.Join(want, "\n") {
 		t.Errorf("cases:\n%s", strings.Join(names, "\n"))
 	}
+}
 
+func checkGoJSONFailures(t *testing.T, r *Report) {
+	t.Helper()
 	c := findCase(t, r, "TestDiv")
 	if c.Status != Failed || c.Message != "calc_test.go:22: Div(1, 0) = 0, want an error" || c.DurationMs != 1 {
 		t.Errorf("TestDiv = %+v", c)
@@ -401,8 +471,12 @@ func TestGoTestJSONReport(t *testing.T) {
 	if c := findCase(t, r, "TestTable/one"); c.Status != Passed || c.Output != "" {
 		t.Errorf("TestTable/one = %+v", c)
 	}
-	c = findCase(t, r, "TestNetwork")
-	if c.Status != Skipped || c.Message != "calc_test.go:55: needs network access; set CALC_NET=1" {
+}
+
+func checkGoJSONOthers(t *testing.T, r *Report) {
+	t.Helper()
+	c := findCase(t, r, "TestNetwork")
+	if c.Status != Skipped || c.Message != "calc_test.go:55: needs network access, set CALC_NET=1" {
 		t.Errorf("TestNetwork = %+v", c)
 	}
 	c = findCase(t, r, "TestWorkerStop")

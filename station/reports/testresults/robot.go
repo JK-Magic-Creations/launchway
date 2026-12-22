@@ -28,7 +28,6 @@ type robotParser struct {
 	col    *collector
 	ms     int64
 	suites []robotSuite
-	depth  int // elements open outside tests
 	stats  int // inside <statistics> or <errors>
 }
 
@@ -141,105 +140,128 @@ var reRobotImg = regexp.MustCompile(`(?i)<(?:img[^>]*\ssrc|a[^>]*\shref)\s*=\s*"
 // body turns the steps inside an element into steps at depth.
 func (p *robotParser) body(cs *Case, n *xnode, depth int) {
 	for _, k := range n.kids {
-		var name, keyword string
-		switch k.name {
-		case "kw":
-			name = k.attr("name")
-			keyword = k.attr("owner")
-			if keyword == "" {
-				keyword = k.attr("library")
-			}
-			switch t := strings.ToUpper(k.attr("type")); t {
-			case "SETUP", "TEARDOWN":
-				name = t + " " + name
-			}
-		case "setup", "teardown":
-			name = strings.ToUpper(k.name) + " " + k.attr("name")
-			keyword = k.attr("owner")
-		case "for":
-			var vars, vals []string
-			for _, v := range k.all("var") {
-				vars = append(vars, v.s())
-			}
-			for _, v := range k.all("value") {
-				vals = append(vals, v.s())
-			}
-			name = "FOR " + strings.Join(vars, " ") + " " + k.attr("flavor") + " " + strings.Join(vals, " ")
-		case "iter":
-			var vars []string
-			for _, v := range k.all("var") {
-				vars = append(vars, v.attr("name")+"="+v.s())
-			}
-			name = "ITERATION " + strings.Join(vars, " ")
-		case "if", "try":
+		if k.name == "if" || k.name == "try" {
 			// The branches are the steps.
 			p.body(cs, k, depth)
 			continue
-		case "branch":
-			name = strings.TrimSpace(k.attr("type") + " " + k.attr("condition") + " " + k.attr("pattern"))
-		case "while":
-			name = strings.TrimSpace("WHILE " + k.attr("condition"))
-		case "group":
-			name = "GROUP " + k.attr("name")
-		case "return", "break", "continue", "error":
-			name = strings.ToUpper(k.name)
-		case "var":
-			if k.kid("status") == nil {
-				continue // a keyword's assignment, not a VAR statement
-			}
-			name = "VAR " + k.attr("name")
-		default:
+		}
+		name, keyword, ok := robotStep(k)
+		if !ok {
 			continue
 		}
 		status := k.lastKid("status")
 		if status == nil || strings.EqualFold(status.attr("status"), "NOT RUN") {
 			continue
 		}
-		var errText string
-		var text strings.Builder
-		var attach []int
-		for _, m := range k.all("msg") {
-			s, _ := m.str()
-			lvl := strings.ToUpper(m.attr("level"))
-			if m.attr("html") == "true" || strings.Contains(s, "<img") {
-				for _, mm := range reRobotImg.FindAllStringSubmatch(s, 10) {
-					if i := p.col.addAttachmentPath(cs, "", "", mm[1]); i >= 0 && !slices.Contains(attach, i) {
-						attach = append(attach, i)
-					}
-				}
-			}
-			if (lvl == "FAIL" || lvl == "ERROR") && errText == "" {
-				errText = s
-				continue
-			}
-			if text.Len() < 4*p.lim.MaxStepTextBytes {
-				text.WriteString(s)
-				text.WriteByte('\n')
-			}
+		s := p.messages(cs, k)
+		s.depth, s.keyword, s.name = depth, keyword, name
+		s.status = robotStatus(status.attr("status"))
+		s.ms = robotMs(status)
+		if s.err == "" && s.status == Failed {
+			s.err = status.s()
 		}
-		st := robotStatus(status.attr("status"))
-		if errText == "" && st == Failed {
-			errText = status.s()
+		if p.col.addStep(cs, s) {
+			p.body(cs, k, depth+1)
+		} else if depth > MaxStepDepth || len(cs.Steps) >= p.lim.MaxSteps {
+			return
 		}
-		if !p.col.addStep(cs, stepIn{
-			depth:   depth,
-			keyword: keyword,
-			name:    name,
-			status:  st,
-			ms:      robotMs(status),
-			err:     errText,
-			text:    text.String(),
-			textCut: text.Len() >= 4*p.lim.MaxStepTextBytes,
-			attach:  attach,
-		}) {
-			if depth > MaxStepDepth {
-				return
-			}
-			if len(cs.Steps) >= p.lim.MaxSteps {
-				return
-			}
+	}
+}
+
+// robotStep names the step an element is; ok is false for an element that is
+// not one.
+func robotStep(k *xnode) (name, keyword string, ok bool) {
+	switch k.name {
+	case "kw":
+		name, keyword = robotKeyword(k)
+	case "setup", "teardown":
+		name = strings.ToUpper(k.name) + " " + k.attr("name")
+		keyword = k.attr("owner")
+	case "for":
+		name = robotFor(k)
+	case "iter":
+		name = robotIteration(k)
+	case "branch":
+		name = strings.TrimSpace(k.attr("type") + " " + k.attr("condition") + " " + k.attr("pattern"))
+	case "while":
+		name = strings.TrimSpace("WHILE " + k.attr("condition"))
+	case "group":
+		name = "GROUP " + k.attr("name")
+	case "return", "break", "continue", "error":
+		name = strings.ToUpper(k.name)
+	case "var":
+		if k.kid("status") == nil {
+			return "", "", false // a keyword's assignment, not a VAR statement
+		}
+		name = "VAR " + k.attr("name")
+	default:
+		return "", "", false
+	}
+	return name, keyword, true
+}
+
+func robotKeyword(k *xnode) (name, library string) {
+	name = k.attr("name")
+	library = k.attr("owner")
+	if library == "" {
+		library = k.attr("library")
+	}
+	switch t := strings.ToUpper(k.attr("type")); t {
+	case "SETUP", "TEARDOWN":
+		name = t + " " + name
+	}
+	return name, library
+}
+
+func robotFor(k *xnode) string {
+	var vars, vals []string
+	for _, v := range k.all("var") {
+		vars = append(vars, v.s())
+	}
+	for _, v := range k.all("value") {
+		vals = append(vals, v.s())
+	}
+	return "FOR " + strings.Join(vars, " ") + " " + k.attr("flavor") + " " + strings.Join(vals, " ")
+}
+
+func robotIteration(k *xnode) string {
+	var vars []string
+	for _, v := range k.all("var") {
+		vars = append(vars, v.attr("name")+"="+v.s())
+	}
+	return "ITERATION " + strings.Join(vars, " ")
+}
+
+// messages reads a step's <msg> elements into its error, text and
+// attachments.
+func (p *robotParser) messages(cs *Case, k *xnode) stepIn {
+	var errText string
+	var text strings.Builder
+	var attach []int
+	for _, m := range k.all("msg") {
+		s, _ := m.str()
+		lvl := strings.ToUpper(m.attr("level"))
+		if m.attr("html") == "true" || strings.Contains(s, "<img") {
+			attach = p.images(cs, s, attach)
+		}
+		if (lvl == "FAIL" || lvl == "ERROR") && errText == "" {
+			errText = s
 			continue
 		}
-		p.body(cs, k, depth+1)
+		if text.Len() < 4*p.lim.MaxStepTextBytes {
+			text.WriteString(s)
+			text.WriteByte('\n')
+		}
 	}
+	return stepIn{err: errText, text: text.String(), textCut: text.Len() >= 4*p.lim.MaxStepTextBytes, attach: attach}
+}
+
+// images attaches the files an HTML message shows or links to.
+func (p *robotParser) images(cs *Case, html string, attach []int) []int {
+	for _, m := range reRobotImg.FindAllStringSubmatch(html, 10) {
+		if i := p.col.addAttachmentPath(cs, "", "", m[1]); i >= 0 && !slices.Contains(attach, i) {
+			attach = append(attach, i)
+		}
+	}
+	return attach
 }

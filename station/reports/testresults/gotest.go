@@ -52,20 +52,19 @@ type goTest struct {
 }
 
 type goPkg struct {
-	name        string
-	tests       map[string]*goTest
-	order       []*goTest // tests in the order they started
-	out         tailBuf
-	facts       lineFacts // package-level output, framework lines left out
-	panicLine   string
-	panicRest   headBuf
-	inPanic     bool
-	active      []*goTest         // tests that started and have not finished
-	kids        map[string]*goKid // failed subtests, by the name of the test that ran them
-	buildText   bool              // the output says [build failed] or [setup failed]
-	badTests    bool              // a test failed or did not finish
-	finished    bool
-	finishedBad bool
+	name      string
+	tests     map[string]*goTest
+	order     []*goTest // tests in the order they started
+	out       tailBuf
+	facts     lineFacts // package-level output, framework lines left out
+	panicLine string
+	panicRest headBuf
+	inPanic   bool
+	active    []*goTest         // tests that started and have not finished
+	kids      map[string]*goKid // failed subtests, by the name of the test that ran them
+	buildText bool              // the output says [build failed] or [setup failed]
+	badTests  bool              // a test failed or did not finish
+	finished  bool
 }
 
 // goKid is what a parent test says about its failed subtests.
@@ -108,54 +107,27 @@ func parseGoTest(dl *deadline, data []byte, lim Limits) (*Report, error) {
 		builds:  map[string]*goBuild{},
 		maxLive: 4 * lim.MaxCases,
 	}
-	events, lineNo, longLines, firstLong := 0, 0, 0, 0
+	var seen goTally
 	for pos := 0; pos < len(data); {
 		if dl.tick() {
-			if events == 0 {
+			if seen.events == 0 {
 				return nil, dl.stopError()
 			}
-			g.col.warn("parsing %s; results after line %d are missing", dl.what(), lineNo)
+			g.col.warn("parsing %s; results after line %d are missing", dl.what(), seen.lineNo)
 			break
 		}
 		var line []byte
-		last := false
-		if nl := bytes.IndexByte(data[pos:], '\n'); nl >= 0 {
-			line, pos = data[pos:pos+nl], pos+nl+1
-		} else {
-			line, pos, last = data[pos:], len(data), true
-		}
-		lineNo++
-		if len(line) > maxGoLine {
-			if longLines == 0 {
-				firstLong = lineNo
-			}
-			longLines++
-			continue
-		}
-		line = bytes.TrimSpace(line)
-		if len(line) == 0 || line[0] != '{' {
-			continue
-		}
-		var ev goEvent
-		if err := json.Unmarshal(line, &ev); err != nil {
-			if last {
-				g.col.warn("the file ends part-way through line %d, which was ignored; results after it are missing", lineNo)
-			}
-			continue
-		}
-		if ev.Action == "" {
-			continue
-		}
-		events++
-		g.handle(&ev)
+		var last bool
+		line, pos, last = splitLine(data, pos)
+		g.readLine(&seen, line, last)
 	}
-	if events == 0 {
-		return nil, fmt.Errorf("%w: the file is JSON, but no go test -json events were found", ErrNotReport)
+	if seen.events == 0 {
+		return nil, notReport("the file is JSON, but no go test -json events were found")
 	}
-	if longLines == 1 {
-		g.col.warn("line %d is longer than 1 MiB and was skipped", firstLong)
-	} else if longLines > 1 {
-		g.col.warn("%d lines longer than 1 MiB were skipped (the first at line %d)", longLines, firstLong)
+	if seen.long == 1 {
+		g.col.warn("line %d is longer than 1 MiB and was skipped", seen.firstLong)
+	} else if seen.long > 1 {
+		g.col.warn("%d lines longer than 1 MiB were skipped (the first at line %d)", seen.long, seen.firstLong)
 	}
 	g.finishAll()
 	r := g.col.finish()
@@ -165,6 +137,39 @@ func parseGoTest(dl *deadline, data []byte, lim Limits) (*Report, error) {
 		r.DurationMs = g.topMs
 	}
 	return r, nil
+}
+
+// goTally counts the lines of a stream.
+type goTally struct {
+	lineNo, events, long, firstLong int
+}
+
+// readLine handles one line; last says the file ends without a newline there.
+func (g *goParser) readLine(seen *goTally, line []byte, last bool) {
+	seen.lineNo++
+	if len(line) > maxGoLine {
+		if seen.long == 0 {
+			seen.firstLong = seen.lineNo
+		}
+		seen.long++
+		return
+	}
+	line = bytes.TrimSpace(line)
+	if len(line) == 0 || line[0] != '{' {
+		return
+	}
+	var ev goEvent
+	if err := json.Unmarshal(line, &ev); err != nil {
+		if last {
+			g.col.warn("the file ends part-way through line %d, which was ignored; results after it are missing", seen.lineNo)
+		}
+		return
+	}
+	if ev.Action == "" {
+		return
+	}
+	seen.events++
+	g.handle(&ev)
 }
 
 // stripBuildSuffix turns "example.com/x [example.com/x.test]" into
@@ -177,27 +182,8 @@ func stripBuildSuffix(p string) string {
 }
 
 func (g *goParser) handle(ev *goEvent) {
-	switch ev.Action {
-	case "build-output", "build-fail":
-		path := stripBuildSuffix(ev.ImportPath)
-		if path == "" {
-			path = ev.Package
-		}
-		b := g.build(path)
-		if b == nil {
-			return
-		}
-		if ev.Action == "build-fail" {
-			b.failed = true
-			return
-		}
-		b.out.writeString(ev.Output)
-		forLines(ev.Output, func(line string) {
-			t := strings.TrimSpace(line)
-			if !strings.HasPrefix(t, "# ") {
-				b.facts.see(t)
-			}
-		})
+	if ev.Action == "build-output" || ev.Action == "build-fail" {
+		g.buildEvent(ev)
 		return
 	}
 	if ev.Package == "" {
@@ -213,14 +199,7 @@ func (g *goParser) handle(ev *goEvent) {
 			g.test(p, ev.Test)
 		}
 	case "output":
-		if ev.Test != "" {
-			if t := g.test(p, ev.Test); t != nil {
-				t.addOutput(ev.Output)
-			}
-			p.scanPanic(ev.Output)
-		} else {
-			p.addOutput(ev.Output)
-		}
+		g.output(p, ev)
 	case "pass", "fail", "skip":
 		el, timed := secondsToMs(parseSeconds(strings.Trim(string(ev.Elapsed), `"`))), len(ev.Elapsed) > 0
 		if ev.Test != "" {
@@ -229,6 +208,39 @@ func (g *goParser) handle(ev *goEvent) {
 			g.finishPkg(p, ev.Action, el, timed, ev.FailedBuild)
 		}
 	}
+}
+
+func (g *goParser) buildEvent(ev *goEvent) {
+	path := stripBuildSuffix(ev.ImportPath)
+	if path == "" {
+		path = ev.Package
+	}
+	b := g.build(path)
+	if b == nil {
+		return
+	}
+	if ev.Action == "build-fail" {
+		b.failed = true
+		return
+	}
+	b.out.writeString(ev.Output)
+	forLines(ev.Output, func(line string) {
+		t := strings.TrimSpace(line)
+		if !strings.HasPrefix(t, "# ") {
+			b.facts.see(t)
+		}
+	})
+}
+
+func (g *goParser) output(p *goPkg, ev *goEvent) {
+	if ev.Test == "" {
+		p.addOutput(ev.Output)
+		return
+	}
+	if t := g.test(p, ev.Test); t != nil {
+		t.addOutput(ev.Output)
+	}
+	p.scanPanic(ev.Output)
 }
 
 func (g *goParser) tooMany() bool {
@@ -444,44 +456,18 @@ func (g *goParser) finishTest(p *goPkg, name, action string, ms int64) {
 	if !strings.Contains(name, "/") {
 		g.topMs = addMs(g.topMs, ms)
 	}
-	var st Status
-	switch action {
-	case "pass":
-		st = Passed
-	case "fail":
-		st = Failed
+	st := goStatus(action)
+	if st == Failed {
 		p.badTests = true
-	default:
-		st = Skipped
 	}
 	p.dropActive(t)
 	var msg, outText string
 	var outCut bool
 	if st != Passed {
-		msg = t.facts.fileLine
-		if msg == "" {
-			msg = t.facts.first
-		}
+		msg = t.facts.best()
 	}
 	if st == Failed {
-		outText, outCut = t.out.text()
-		if strings.TrimSpace(outText) == "" {
-			// It printed nothing itself: what the package printed meanwhile, a
-			// subprocess's output for instance, is the best there is to show.
-			if outText, outCut = t.loose.text(); strings.TrimSpace(outText) != "" && msg == "" {
-				if msg = t.looseFacts.fileLine; msg == "" {
-					msg = t.looseFacts.first
-				}
-			}
-		}
-		if kids := p.kids[name]; kids != nil {
-			// A parent test fails because a subtest did; say which ones, and why.
-			head := fmt.Sprintf("%d subtest%s failed", kids.n, plural(kids.n))
-			if msg == "" {
-				msg = head + ": " + kids.lines[0]
-			}
-			outText = head + ":\n" + strings.Join(kids.lines, "\n") + "\n" + outText
-		}
+		msg, outText, outCut = p.failureText(t, msg)
 		p.noteKid(name, msg)
 	}
 	g.col.add(st, false, func() Case {
@@ -501,6 +487,47 @@ func (g *goParser) finishTest(p *goPkg, name, action string, ms int64) {
 	delete(p.kids, name)
 	t.loose = tailBuf{}
 	t.out = tailBuf{}
+}
+
+// goStatus maps the action that ends a test.
+func goStatus(action string) Status {
+	switch action {
+	case "pass":
+		return Passed
+	case "fail":
+		return Failed
+	}
+	return Skipped
+}
+
+// best is the line a message is taken from.
+func (f *lineFacts) best() string {
+	if f.fileLine != "" {
+		return f.fileLine
+	}
+	return f.first
+}
+
+// failureText returns the message and output of a failed test.
+func (p *goPkg) failureText(t *goTest, msg string) (message, out string, cut bool) {
+	out, cut = t.out.text()
+	if strings.TrimSpace(out) == "" {
+		// It printed nothing itself: what the package printed meanwhile, a
+		// subprocess's output for instance, is the best there is to show.
+		out, cut = t.loose.text()
+		if strings.TrimSpace(out) != "" && msg == "" {
+			msg = t.looseFacts.best()
+		}
+	}
+	if kids := p.kids[t.name]; kids != nil {
+		// A parent test fails because a subtest did; say which ones, and why.
+		head := fmt.Sprintf("%d subtest%s failed", kids.n, plural(kids.n))
+		if msg == "" {
+			msg = head + ": " + kids.lines[0]
+		}
+		out = head + ":\n" + strings.Join(kids.lines, "\n") + "\n" + out
+	}
+	return msg, out, cut
 }
 
 func plural(n int) string {
@@ -564,6 +591,15 @@ func (g *goParser) finishPkg(p *goPkg, action string, ms int64, timed bool, fail
 // failed with no failing test to show for it, the package itself.
 func (g *goParser) closePkg(p *goPkg, failed bool, failedBuild string) {
 	p.finished = true
+	g.closeUnfinished(p)
+	p.order = nil
+	if !failed || p.badTests {
+		return
+	}
+	g.packageFailure(p, failedBuild)
+}
+
+func (g *goParser) closeUnfinished(p *goPkg) {
 	for _, t := range p.order {
 		if t.done {
 			continue
@@ -572,37 +608,31 @@ func (g *goParser) closePkg(p *goPkg, failed bool, failedBuild string) {
 		delete(p.tests, t.name)
 		g.live--
 		p.badTests = true
-		g.col.add(Errored, false, func() Case {
-			cs := Case{
-				Suite:   cleanName(p.name, g.lim.MaxNameBytes),
-				Name:    cleanName(t.name, g.lim.MaxNameBytes),
-				Message: notFinished,
-			}
-			if p.panicLine != "" {
-				cs.Message = cleanMessage(notFinished+"\n"+p.panicLine, g.lim.MaxMessageBytes, false)
-				cs.Details = cleanBlock(string(p.panicRest.b), g.lim.MaxDetailsBytes, p.panicRest.over)
-			}
-			out, cut := t.out.text()
-			if strings.TrimSpace(out) == "" {
-				out, cut = t.loose.text()
-			}
-			cs.Output = cleanTail(out, g.lim.MaxOutputBytes, cut)
-			return cs
-		})
+		g.col.add(Errored, false, func() Case { return g.unfinishedCase(p, t) })
 	}
-	p.order = nil
-	if !failed || p.badTests {
-		return
+}
+
+func (g *goParser) unfinishedCase(p *goPkg, t *goTest) Case {
+	cs := Case{
+		Suite:   cleanName(p.name, g.lim.MaxNameBytes),
+		Name:    cleanName(t.name, g.lim.MaxNameBytes),
+		Message: notFinished,
 	}
-	var b *goBuild
-	if failedBuild != "" {
-		b = g.builds[stripBuildSuffix(failedBuild)]
+	if p.panicLine != "" {
+		cs.Message = cleanMessage(notFinished+"\n"+p.panicLine, g.lim.MaxMessageBytes, false)
+		cs.Details = cleanBlock(string(p.panicRest.b), g.lim.MaxDetailsBytes, p.panicRest.over)
 	}
-	if b == nil {
-		if bb := g.builds[p.name]; bb != nil && bb.failed {
-			b = bb
-		}
+	out, cut := t.out.text()
+	if strings.TrimSpace(out) == "" {
+		out, cut = t.loose.text()
 	}
+	cs.Output = cleanTail(out, g.lim.MaxOutputBytes, cut)
+	return cs
+}
+
+// packageFailure reports a package that failed with no failing test.
+func (g *goParser) packageFailure(p *goPkg, failedBuild string) {
+	b := g.buildOf(p, failedBuild)
 	name := "[package failed]"
 	if b != nil || failedBuild != "" || p.buildText {
 		name = "[build failed]"
@@ -610,34 +640,46 @@ func (g *goParser) closePkg(p *goPkg, failed bool, failedBuild string) {
 	if b != nil {
 		b.used = true
 	}
-	g.col.add(Errored, false, func() Case {
-		cs := Case{
-			Suite: cleanName(p.name, g.lim.MaxNameBytes),
-			Name:  name,
+	g.col.add(Errored, false, func() Case { return g.packageCase(p, b, name) })
+}
+
+// buildOf finds the failed build that made a package fail, if there is one.
+func (g *goParser) buildOf(p *goPkg, failedBuild string) *goBuild {
+	if failedBuild != "" {
+		if b := g.builds[stripBuildSuffix(failedBuild)]; b != nil {
+			return b
 		}
-		var msg string
-		var bOut string
-		var bCut bool
-		if b != nil {
-			msg = b.facts.fileLine
-			if msg == "" {
-				msg = b.facts.first
-			}
-			bOut, bCut = b.out.text()
-		}
-		for _, m := range []string{p.facts.fileLine, p.panicLine, p.facts.first} {
-			if msg == "" {
-				msg = m
-			}
-		}
+	}
+	if b := g.builds[p.name]; b != nil && b.failed {
+		return b
+	}
+	return nil
+}
+
+func (g *goParser) packageCase(p *goPkg, b *goBuild, name string) Case {
+	cs := Case{
+		Suite: cleanName(p.name, g.lim.MaxNameBytes),
+		Name:  name,
+	}
+	var msg string
+	var bOut string
+	var bCut bool
+	if b != nil {
+		msg = b.facts.best()
+		bOut, bCut = b.out.text()
+	}
+	for _, m := range []string{p.facts.fileLine, p.panicLine, p.facts.first} {
 		if msg == "" {
-			msg = "the package failed, and no test result says why"
+			msg = m
 		}
-		cs.Message = cleanMessage(msg, g.lim.MaxMessageBytes, false)
-		out, cut := p.out.text()
-		cs.Output = cleanTail(joinOutput(bOut, out), g.lim.MaxOutputBytes, cut || bCut)
-		return cs
-	})
+	}
+	if msg == "" {
+		msg = "the package failed, and no test result says why"
+	}
+	cs.Message = cleanMessage(msg, g.lim.MaxMessageBytes, false)
+	out, cut := p.out.text()
+	cs.Output = cleanTail(joinOutput(bOut, out), g.lim.MaxOutputBytes, cut || bCut)
+	return cs
 }
 
 // release lets go of a closed package's buffers.
@@ -649,37 +691,38 @@ func (p *goPkg) release() {
 // finishAll closes everything still open when the stream ends.
 func (g *goParser) finishAll() {
 	for _, p := range g.pkgOrder {
-		if !p.finished {
-			if g.lim.InputCut {
-				// The stream was cut at a size limit: a test that began and has no result here may well have
-				// passed in the part that was never read. It is missing, not errored.
-				p.finished = true
-			} else {
-				g.closePkg(p, false, "")
-			}
-			p.release()
+		if p.finished {
+			continue
 		}
+		if g.lim.InputCut {
+			// The stream was cut at a size limit: a test that began and has no result here may well have
+			// passed in the part that was never read. It is missing, not errored.
+			p.finished = true
+		} else {
+			g.closePkg(p, false, "")
+		}
+		p.release()
 	}
 	for _, path := range g.buildOrd {
 		b := g.builds[path]
 		if !b.failed || b.used {
 			continue
 		}
-		g.col.add(Errored, false, func() Case {
-			msg := b.facts.fileLine
-			if msg == "" {
-				msg = b.facts.first
-			}
-			if msg == "" {
-				msg = "the package failed to build"
-			}
-			out, cut := b.out.text()
-			return Case{
-				Suite:   cleanName(path, g.lim.MaxNameBytes),
-				Name:    "[build failed]",
-				Message: cleanMessage(msg, g.lim.MaxMessageBytes, false),
-				Output:  cleanTail(out, g.lim.MaxOutputBytes, cut),
-			}
-		})
+		g.col.add(Errored, false, func() Case { return g.buildCase(path, b) })
+	}
+}
+
+// buildCase reports a build that failed with no package result.
+func (g *goParser) buildCase(path string, b *goBuild) Case {
+	msg := b.facts.best()
+	if msg == "" {
+		msg = "the package failed to build"
+	}
+	out, cut := b.out.text()
+	return Case{
+		Suite:   cleanName(path, g.lim.MaxNameBytes),
+		Name:    "[build failed]",
+		Message: cleanMessage(msg, g.lim.MaxMessageBytes, false),
+		Output:  cleanTail(out, g.lim.MaxOutputBytes, cut),
 	}
 }

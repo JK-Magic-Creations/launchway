@@ -2,8 +2,9 @@ package testresults
 
 import (
 	"context"
+	"io/fs"
 	"os"
-	"path/filepath"
+	"path"
 	"strings"
 	"testing"
 )
@@ -14,7 +15,7 @@ import (
 
 func parseReal(t *testing.T, name, format string) *Report {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("testdata", "real", name))
+	b, err := fs.ReadFile(os.DirFS("testdata"), path.Join("real", name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,12 +102,12 @@ func TestRealSamplesAreDetected(t *testing.T) {
 		"vitest/vitest-results.json":                           `the JSON object has keys "numTotalTestSuites"`,
 		"cucumber-js/cucumber-messages.ndjson":                 "no go test -json events were found",
 	} {
-		b, err := os.ReadFile(filepath.Join("testdata", "real", name))
+		b, err := fs.ReadFile(os.DirFS("testdata"), path.Join("real", name))
 		if err != nil {
 			t.Fatal(err)
 		}
 		_, err = Parse(context.Background(), b, Limits{})
-		if err == nil || !strings.HasPrefix(err.Error(), "not a test report: ") || !strings.Contains(err.Error(), want) || len(err.Error()) > 320 {
+		if !strings.HasPrefix(message(err), "not a test report: ") || !strings.Contains(message(err), want) || len(message(err)) > 320 {
 			t.Errorf("%s: err = %v, want %q", name, err, want)
 		}
 	}
@@ -125,7 +126,12 @@ func TestRealSurefire(t *testing.T) {
 	if c.Status != Failed || c.Retries != 2 || len(c.Attempts) != 2 || c.Message != "TEN discount ==> expected: <25> but was: <20>" {
 		t.Errorf("rerun case = %+v", c)
 	}
-	c = findCase(t, r, "errorNotAssertion")
+	checkSurefireRest(t, r)
+}
+
+func checkSurefireRest(t *testing.T, r *Report) {
+	t.Helper()
+	c := findCase(t, r, "errorNotAssertion")
 	if c.Status != Errored || c.Retries != 2 || len(c.Attempts) != 2 || c.Attempts[0].Status != Errored {
 		t.Errorf("rerun error case = %+v", c)
 	}
@@ -140,6 +146,12 @@ func TestRealSurefire(t *testing.T) {
 }
 
 func TestRealJUnitDialects(t *testing.T) {
+	checkPytestPHPUnit(t)
+	checkOtherDialects(t)
+}
+
+func checkPytestPHPUnit(t *testing.T) {
+	t.Helper()
 	r := parseReal(t, "pytest/junit-xunit2.xml", FormatJUnit)
 	wantCounts(t, r, Counts{Total: 11, Passed: 7, Failed: 1, Errored: 1, Skipped: 2})
 	c := findCase(t, r, "test_div_failure")
@@ -158,10 +170,13 @@ func TestRealJUnitDialects(t *testing.T) {
 	if c := findCase(t, r, `testHalf with data set "three"`); c.Status != Failed || c.Message != "Failed asserting that 1 is identical to 2." {
 		t.Errorf("phpunit data set case = %+v", c)
 	}
+}
 
-	r = parseReal(t, "rspec/rspec-junit.xml", FormatJUnit)
+func checkOtherDialects(t *testing.T) {
+	t.Helper()
+	r := parseReal(t, "rspec/rspec-junit.xml", FormatJUnit)
 	wantCounts(t, r, Counts{Total: 5, Passed: 1, Failed: 2, Skipped: 2})
-	c = findCase(t, r, "Cart applies the TEN discount (wrong expectation)")
+	c := findCase(t, r, "Cart applies the TEN discount (wrong expectation)")
 	if c.File != "./spec/cart_spec.rb" || !strings.HasPrefix(c.Message, "expected: 25") || len(c.Properties) != 1 || c.Properties[0].Name != "seed" {
 		t.Errorf("rspec case = %+v", c)
 	}
@@ -199,12 +214,17 @@ func TestRealCucumberJS(t *testing.T) {
 	if s := stepNamed(c, "the cart has 4 items"); s == nil || s.Status != Failed || s.Keyword != "Then" || !strings.Contains(s.Error, "3 !== 4") {
 		t.Errorf("failed step = %+v", s)
 	}
-	c = findCase(t, r, "Gift wrap is undefined")
+	checkCucumberJSRest(t, r)
+}
+
+func checkCucumberJSRest(t *testing.T, r *Report) {
+	t.Helper()
+	c := findCase(t, r, "Gift wrap is undefined")
 	if c.Status != Errored || c.Message != "step is undefined: When I ask for gift wrapping" {
 		t.Errorf("undefined scenario = %+v", c)
 	}
-	if c := findCase(t, r, "Checkout is pending"); c.Status != Skipped || c.Message != "step is pending: Then I can check out" {
-		t.Errorf("pending scenario = %+v", c)
+	if got := findCase(t, r, "Checkout is pending"); got.Status != Skipped || got.Message != "step is pending: Then I can check out" {
+		t.Errorf("pending scenario = %+v", got)
 	}
 	// Outline examples get their line, so they do not share a history.
 	a, b := findCase(t, r, "Add several kinds (line 33)"), findCase(t, r, "Add several kinds (line 34)")
@@ -221,41 +241,48 @@ func TestRealCucumberJS(t *testing.T) {
 	}
 }
 
-func TestRealKarate(t *testing.T) {
-	check := func(t *testing.T, r *Report, failed int) {
-		t.Helper()
-		wantCounts(t, r, Counts{Total: 6, Passed: 6 - failed, Failed: failed})
-		c := findCase(t, r, "get a single user")
-		if !strings.Contains(c.File, "users.feature") || c.Suite != "Users API" {
-			t.Errorf("case = %s / %s / %s", c.Suite, c.Name, c.File)
-		}
-		s := stepNamed(c, "method get")
-		if s == nil || s.HTTP == nil {
-			t.Fatalf("no HTTP exchange in %+v", c.Steps)
-		}
-		h := s.HTTP
-		if h.Method != "GET" || h.URL != "http://127.0.0.1:8099/users/1" || h.Status != 200 || h.DurationMs <= 0 ||
-			!strings.Contains(h.ResponseBody, `"Ada"`) || len(h.RequestHeaders) < 3 || len(h.ResponseHeaders) < 2 {
-			t.Errorf("exchange = %+v", h)
-		}
-		c = findCase(t, r, "wrong role is reported (fails)")
-		if c.Status != Failed || c.Message != "match failed: EQUALS" || !strings.Contains(c.Details, "'admin'") {
-			t.Errorf("failed case = %+v", c)
-		}
-		// Outline examples are told apart by line.
-		n := 0
-		for _, c := range r.Cases {
-			if strings.HasPrefix(c.Name, "lookup user ") && strings.Contains(c.Name, "(line ") {
-				n++
-			}
-		}
-		if n != 3 {
-			t.Errorf("%d outline examples with a line", n)
+// checkKarate checks what every form of the Karate run says.
+func checkKarate(t *testing.T, r *Report, failed int) {
+	t.Helper()
+	wantCounts(t, r, Counts{Total: 6, Passed: 6 - failed, Failed: failed})
+	c := findCase(t, r, "get a single user")
+	if !strings.Contains(c.File, "users.feature") || c.Suite != "Users API" {
+		t.Errorf("case = %s / %s / %s", c.Suite, c.Name, c.File)
+	}
+	checkKarateExchange(t, c)
+	c = findCase(t, r, "wrong role is reported (fails)")
+	if c.Status != Failed || c.Message != "match failed: EQUALS" || !strings.Contains(c.Details, "'admin'") {
+		t.Errorf("failed case = %+v", c)
+	}
+	// Outline examples are told apart by line.
+	n := 0
+	for _, c := range r.Cases {
+		if strings.HasPrefix(c.Name, "lookup user ") && strings.Contains(c.Name, "(line ") {
+			n++
 		}
 	}
+	if n != 3 {
+		t.Errorf("%d outline examples with a line", n)
+	}
+}
+
+func checkKarateExchange(t *testing.T, c Case) {
+	t.Helper()
+	s := stepNamed(c, "method get")
+	if s == nil || s.HTTP == nil {
+		t.Fatalf("no HTTP exchange in %+v", c.Steps)
+	}
+	h := s.HTTP
+	if h.Method != "GET" || h.URL != "http://127.0.0.1:8099/users/1" || h.Status != 200 || h.DurationMs <= 0 ||
+		!strings.Contains(h.ResponseBody, `"Ada"`) || len(h.RequestHeaders) < 3 || len(h.ResponseHeaders) < 2 {
+		t.Errorf("exchange = %+v", h)
+	}
+}
+
+func TestRealKarate(t *testing.T) {
 	t.Run("1.5.2 karate json", func(t *testing.T) {
 		r := parseReal(t, "karate/v1.5.2/karate-reports/tests.users.karate-json.txt", FormatKarate)
-		check(t, r, 2)
+		checkKarate(t, r, 2)
 		c := findCase(t, r, "create a user")
 		if s := stepNamed(c, "method post"); s == nil || s.HTTP == nil || s.HTTP.Status != 201 || s.HTTP.RequestBody != `{"name":"Grace","role":"user"}` {
 			t.Errorf("POST step = %+v", s)
@@ -265,11 +292,11 @@ func TestRealKarate(t *testing.T) {
 		}
 	})
 	t.Run("1.5.2 cucumber json", func(t *testing.T) {
-		check(t, parseReal(t, "karate/v1.5.2/karate-reports/tests.users.json", FormatCucumber), 2)
+		checkKarate(t, parseReal(t, "karate/v1.5.2/karate-reports/tests.users.json", FormatCucumber), 2)
 	})
 	t.Run("2.1.4 cucumber json", func(t *testing.T) {
 		r := parseReal(t, "karate/v2.1.4/cucumber-json/users.json", FormatCucumber)
-		check(t, r, 1)
+		checkKarate(t, r, 1)
 		// Karate 2 logs the exchange as a text/plain embedding and ends it
 		// with a summary that is not part of the body.
 		c := findCase(t, r, "create a user")
@@ -279,7 +306,7 @@ func TestRealKarate(t *testing.T) {
 		}
 	})
 	t.Run("2.1.4 events", func(t *testing.T) {
-		check(t, parseReal(t, "karate/v2.1.4/karate-json/karate-events.jsonl", FormatKarate), 1)
+		checkKarate(t, parseReal(t, "karate/v2.1.4/karate-json/karate-events.jsonl", FormatKarate), 1)
 	})
 }
 
@@ -297,7 +324,12 @@ func TestRealPlaywright(t *testing.T) {
 	if len(c.Attachments) != 4 || c.Attachments[3].Path != "/work/test-results/shop-shop-flaky-passes-on-retry-firefox/trace.zip" || c.Attachments[3].ContentType != "application/zip" {
 		t.Errorf("attachments = %+v", c.Attachments)
 	}
-	c = findVariant(t, r, "shows wrong count (fails)", "chromium")
+	checkPlaywrightOtherCases(t, r)
+}
+
+func checkPlaywrightOtherCases(t *testing.T, r *Report) {
+	t.Helper()
+	c := findVariant(t, r, "shows wrong count (fails)", "chromium")
 	if c.Suite != "shop.spec.js › shop" || c.File != "shop.spec.js" || c.Message != "Error: expect(locator).toHaveText(expected) failed" ||
 		strings.Contains(c.Details, "\x1b") || c.Retries != 1 || len(c.Attachments) != 4 || !strings.Contains(c.Attachments[0].Path, "-retry1/") {
 		t.Errorf("failed = %+v", c)
@@ -363,6 +395,13 @@ func TestRealTestNG(t *testing.T) {
 }
 
 func TestRealDotNet(t *testing.T) {
+	checkRealNUnit(t)
+	checkRealXUnit(t)
+	checkRealTRX(t)
+}
+
+func checkRealNUnit(t *testing.T) {
+	t.Helper()
 	r := parseReal(t, "dotnet/nunit/nunit3.xml", FormatNUnit)
 	wantCounts(t, r, Counts{Total: 8, Passed: 4, Failed: 2, Skipped: 2})
 	c := findCase(t, r, "TenDiscountIsWrong")
@@ -374,20 +413,26 @@ func TestRealDotNet(t *testing.T) {
 	if c := findCase(t, r, "HalfDiscount(price: 3, expected: 2)"); c.Suite != "CartXunit.CartTests" || c.Status != Failed {
 		t.Errorf("nunit (xunit logger) = %+v", c)
 	}
+}
 
-	r = parseReal(t, "dotnet/xunit/xunit-v2.xml", FormatXUnit)
+func checkRealXUnit(t *testing.T) {
+	t.Helper()
+	r := parseReal(t, "dotnet/xunit/xunit-v2.xml", FormatXUnit)
 	wantCounts(t, r, Counts{Total: 7, Passed: 3, Failed: 3, Skipped: 1})
-	c = findCase(t, r, "TenDiscountIsWrong")
+	c := findCase(t, r, "TenDiscountIsWrong")
 	if c.Suite != "CartXunit.CartTests" || !strings.HasPrefix(c.Message, "Assert.Equal() Failure: Values differ") || strings.Join(c.Tags, ",") != "regression" || c.Properties[0] != (Property{"Owner", "cart-team"}) {
 		t.Errorf("xunit = %+v", c)
 	}
 	if c := findCase(t, r, "HalfDiscount(price: 3, expected: 2)"); c.Status != Failed {
 		t.Errorf("theory row = %+v", c)
 	}
+}
 
-	r = parseReal(t, "dotnet/xunit/xunit.trx", FormatTRX)
+func checkRealTRX(t *testing.T) {
+	t.Helper()
+	r := parseReal(t, "dotnet/xunit/xunit.trx", FormatTRX)
 	wantCounts(t, r, Counts{Total: 7, Passed: 3, Failed: 3, Skipped: 1})
-	c = findCase(t, r, "TenDiscountIsWrong")
+	c := findCase(t, r, "TenDiscountIsWrong")
 	if c.Suite != "CartXunit.CartTests" || c.DurationMs != 4 || !strings.HasPrefix(c.Message, "Assert.Equal() Failure") || c.Properties[0] != (Property{"owner", "cart-team"}) {
 		t.Errorf("trx = %+v", c)
 	}
@@ -412,14 +457,14 @@ func TestRealTAP(t *testing.T) {
 	if c.Suite != "cart" || c.Message != "Expected values to be strictly deep-equal:" || c.DurationMs != 1 {
 		t.Errorf("failed = %+v", c)
 	}
-	if c := findCase(t, r, "is skipped"); c.Status != Skipped || c.Message != "not ready" {
-		t.Errorf("skip = %+v", c)
+	if got := findCase(t, r, "is skipped"); got.Status != Skipped || got.Message != "not ready" {
+		t.Errorf("skip = %+v", got)
 	}
-	if c := findCase(t, r, "is todo"); c.Status != Passed {
-		t.Errorf("passing todo = %+v", c)
+	if got := findCase(t, r, "is todo"); got.Status != Passed {
+		t.Errorf("passing todo = %+v", got)
 	}
-	if c := findCase(t, r, "top-level with diagnostic"); c.Suite != "" {
-		t.Errorf("top level = %+v", c)
+	if got := findCase(t, r, "top-level with diagnostic"); got.Suite != "" {
+		t.Errorf("top level = %+v", got)
 	}
 
 	r = parseReal(t, "tap/bats/bats.tap", FormatTAP)

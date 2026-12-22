@@ -2,7 +2,6 @@ package testresults
 
 import (
 	"encoding/json"
-	"fmt"
 )
 
 // The JSON reports are read piece by piece: a small scanner finds the
@@ -56,7 +55,7 @@ func skipValue(b []byte, i, depth int) (int, jsonEnd) {
 	}
 	level := 0
 	for i < len(b) {
-		switch c := b[i]; c {
+		switch b[i] {
 		case '"':
 			j := skipString(b, i)
 			if j < 0 {
@@ -82,20 +81,27 @@ func skipValue(b []byte, i, depth int) (int, jsonEnd) {
 			}
 		default:
 			if level == 0 {
-				j := i
-				for j < len(b) && !isJSONSpace(b[j]) && b[j] != ',' && b[j] != '}' && b[j] != ']' && b[j] != ':' {
-					j++
-				}
-				if j == i {
-					return i, jsonBad
-				}
-				return j, jsonOK
+				return skipScalar(b, i)
 			}
 		}
 		i++
 	}
 	return len(b), jsonCut
 }
+
+// skipScalar returns the index just past the number or word at b[i].
+func skipScalar(b []byte, i int) (int, jsonEnd) {
+	j := i
+	for j < len(b) && !isJSONSpace(b[j]) && !isJSONPunct(b[j]) {
+		j++
+	}
+	if j == i {
+		return i, jsonBad
+	}
+	return j, jsonOK
+}
+
+func isJSONPunct(c byte) bool { return c == ',' || c == '}' || c == ']' || c == ':' }
 
 // jsonFields calls fn with each member of the object at the start of b.
 // When a member's value is cut short or nests too deep, fn gets the rest
@@ -269,11 +275,11 @@ func (c *collector) jsonEndWarning(how jsonEnd, depth int) {
 func jsonEndError(how jsonEnd, depth int) error {
 	switch how {
 	case jsonDeep:
-		return fmt.Errorf("%w: the JSON nests more than %d deep", ErrNotReport, depth)
+		return notReport("the JSON nests more than %d deep", depth)
 	case jsonCut:
-		return fmt.Errorf("%w: the JSON ends before any test result", ErrNotReport)
+		return notReport("the JSON ends before any test result")
 	}
-	return fmt.Errorf("%w: the JSON could not be read", ErrNotReport)
+	return notReport("the JSON could not be read")
 }
 
 // decodeInto unmarshals a value the scanner already bounded.

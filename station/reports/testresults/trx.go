@@ -96,7 +96,7 @@ func (p *trxParser) start(t xml.StartElement) bool {
 	return false
 }
 
-func (p *trxParser) end(string) {}
+func (*trxParser) end(string) {}
 
 func (p *trxParser) tree(n *xnode) {
 	if n.name == "UnitTest" {

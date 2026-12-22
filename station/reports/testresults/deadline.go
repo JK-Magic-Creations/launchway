@@ -3,7 +3,6 @@ package testresults
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 )
 
@@ -49,8 +48,9 @@ func (d *deadline) what() string {
 
 // stopError is returned when the time ran out before any test results were read.
 func (d *deadline) stopError() error {
+	e := &Error{Message: "parsing " + d.what() + " before any test results were read"}
 	if err := d.caller.Err(); err != nil {
-		return fmt.Errorf("parsing %s before any test results were read: %w", d.what(), err)
+		e.Cause, e.showCause = err, true
 	}
-	return fmt.Errorf("parsing %s before any test results were read", d.what())
+	return e
 }

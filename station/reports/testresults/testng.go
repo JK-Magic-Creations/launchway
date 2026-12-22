@@ -2,6 +2,7 @@ package testresults
 
 import (
 	"encoding/xml"
+	"strconv"
 	"strings"
 )
 
@@ -88,15 +89,50 @@ func testngStatus(s string) Status {
 }
 
 func (p *testngParser) tree(n *xnode) {
-	st := testngStatus(n.attr("status"))
-	config := n.attr("is-config") == "true"
-	if config && st != Failed {
+	r := testngResult{n: n, st: testngStatus(n.attr("status")), config: n.attr("is-config") == "true"}
+	if r.config && r.st != Failed {
 		return
 	}
-	if config {
-		st = Errored
+	if r.config {
+		r.st = Errored
 	}
-	name := n.attr("name")
+	r.name = n.attr("name")
+	r.params = testngParams(n)
+	r.display = r.name
+	if len(r.params) > 0 {
+		r.display = r.name + "[" + cutHead(strings.Join(r.params, ", "), 200, false) + "]"
+	}
+	key := p.class + "\x00" + r.display
+	r.ms = msToMs(jsonNumber(n.attr("duration-ms")))
+	r.exc = n.kid("exception")
+	r.msg = strings.TrimSpace(r.exc.kid("message").s())
+	if n.attr("retried") == "true" {
+		// An earlier try; its final run comes later.
+		if l := p.retried[key]; len(l) <= MaxAttempts && len(p.retried) < 10000 {
+			p.retried[key] = append(l, Attempt{Status: testngStatus(n.attr("status")), DurationMs: r.ms, Message: r.msg})
+		}
+		return
+	}
+	r.earlier = p.retried[key]
+	delete(p.retried, key)
+	p.ms = addMs(p.ms, r.ms)
+	p.col.add(r.st, false, func() Case { return p.testCase(r) })
+}
+
+// testngResult is one <test-method> as read.
+type testngResult struct {
+	n             *xnode
+	st            Status
+	config        bool // a configuration method that failed
+	name, display string
+	params        []string
+	ms            int64
+	exc           *xnode
+	msg           string
+	earlier       []Attempt
+}
+
+func testngParams(n *xnode) []string {
 	var params []string
 	for _, pr := range n.path("params").all("param") {
 		if len(params) >= MaxProperties {
@@ -104,69 +140,51 @@ func (p *testngParser) tree(n *xnode) {
 		}
 		params = append(params, strings.TrimSpace(pr.kid("value").s()))
 	}
-	display := name
-	if len(params) > 0 {
-		display = name + "[" + cutHead(strings.Join(params, ", "), 200, false) + "]"
-	}
-	key := p.class + "\x00" + display
-	ms := msToMs(jsonNumber(n.attr("duration-ms")))
-	exc := n.kid("exception")
-	msg := strings.TrimSpace(exc.kid("message").s())
-	if n.attr("retried") == "true" {
-		// An earlier try; its final run comes later.
-		if l := p.retried[key]; len(l) <= MaxAttempts && len(p.retried) < 10000 {
-			p.retried[key] = append(l, Attempt{Status: testngStatus(n.attr("status")), DurationMs: ms, Message: msg})
-		}
-		return
-	}
-	earlier := p.retried[key]
-	delete(p.retried, key)
-	p.ms = addMs(p.ms, ms)
-	p.col.add(st, false, func() Case {
-		cs := Case{
-			Suite:      cleanName(p.class, p.lim.MaxNameBytes),
-			Name:       cleanName(display, p.lim.MaxNameBytes),
-			DurationMs: ms,
-		}
-		if exc != nil {
-			if msg == "" {
-				msg = exc.attr("class")
-			}
-			cs.Message = cleanMessage(firstLine(cleanText(msg)), p.lim.MaxMessageBytes, false)
-			if config {
-				cs.Message = cleanMessage("configuration method failed: "+cs.Message, p.lim.MaxMessageBytes, false)
-			}
-			trace, cut := exc.kid("full-stacktrace").str()
-			cs.Details = cleanBlock(trace, p.lim.MaxDetailsBytes, cut)
-		}
-		if st == Failed || st == Errored {
-			var out strings.Builder
-			for _, l := range n.path("reporter-output").all("line") {
-				out.WriteString(strings.TrimSpace(l.s()))
-				out.WriteByte('\n')
-			}
-			cs.Output = cleanTail(out.String(), p.lim.MaxOutputBytes, false)
-		}
-		p.col.addTags(&cs, p.groups[p.class+"."+name]...)
-		for i, v := range params {
-			p.col.addProperty(&cs, "param"+itoa(i), v)
-		}
-		if d := n.attr("description"); d != "" {
-			p.col.addProperty(&cs, "description", d)
-		}
-		if len(earlier) > 0 {
-			setRetries(&cs, len(earlier))
-			for _, a := range earlier {
-				p.col.addAttempt(&cs, a.Status, a.DurationMs, a.Message)
-			}
-		}
-		return cs
-	})
+	return params
 }
 
-func itoa(i int) string {
-	if i < 10 {
-		return string(rune('0' + i))
+func (p *testngParser) testCase(r testngResult) Case {
+	cs := Case{
+		Suite:      cleanName(p.class, p.lim.MaxNameBytes),
+		Name:       cleanName(r.display, p.lim.MaxNameBytes),
+		DurationMs: r.ms,
 	}
-	return itoa(i/10) + string(rune('0'+i%10))
+	if r.exc != nil {
+		p.exception(&cs, r)
+	}
+	if r.st == Failed || r.st == Errored {
+		var out strings.Builder
+		for _, l := range r.n.path("reporter-output").all("line") {
+			out.WriteString(strings.TrimSpace(l.s()))
+			out.WriteByte('\n')
+		}
+		cs.Output = cleanTail(out.String(), p.lim.MaxOutputBytes, false)
+	}
+	p.col.addTags(&cs, p.groups[p.class+"."+r.name]...)
+	for i, v := range r.params {
+		p.col.addProperty(&cs, "param"+strconv.Itoa(i), v)
+	}
+	if d := r.n.attr("description"); d != "" {
+		p.col.addProperty(&cs, "description", d)
+	}
+	if len(r.earlier) > 0 {
+		setRetries(&cs, len(r.earlier))
+		for _, a := range r.earlier {
+			p.col.addAttempt(&cs, a.Status, a.DurationMs, a.Message)
+		}
+	}
+	return cs
+}
+
+func (p *testngParser) exception(cs *Case, r testngResult) {
+	msg := r.msg
+	if msg == "" {
+		msg = r.exc.attr("class")
+	}
+	cs.Message = cleanMessage(firstLine(cleanText(msg)), p.lim.MaxMessageBytes, false)
+	if r.config {
+		cs.Message = cleanMessage("configuration method failed: "+cs.Message, p.lim.MaxMessageBytes, false)
+	}
+	trace, cut := r.exc.kid("full-stacktrace").str()
+	cs.Details = cleanBlock(trace, p.lim.MaxDetailsBytes, cut)
 }

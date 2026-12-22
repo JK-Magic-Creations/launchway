@@ -145,7 +145,7 @@ func (p *playwrightParser) suite(raw []byte, titles []string, file string, depth
 		File  jsonText `json:"file"`
 	}
 	var specs, suites []byte
-	jsonFields(raw, depth, func(k string, v []byte, end jsonEnd) bool {
+	jsonFields(raw, depth, func(k string, v []byte, _ jsonEnd) bool {
 		switch k {
 		case "title":
 			decodeInto(v, &hdr.Title)
@@ -189,7 +189,7 @@ func (p *playwrightParser) suite(raw []byte, titles []string, file string, depth
 func (p *playwrightParser) spec(raw []byte, titles []string, file string, depth int) bool {
 	var sp pwSpec
 	var tests []byte
-	jsonFields(raw, depth, func(k string, v []byte, end jsonEnd) bool {
+	jsonFields(raw, depth, func(k string, v []byte, _ jsonEnd) bool {
 		switch k {
 		case "title":
 			decodeInto(v, &sp.Title)
@@ -235,19 +235,7 @@ func pwStatus(s string) Status {
 
 func (p *playwrightParser) test(raw []byte, sp *pwSpec, titles []string, file string) {
 	if p.col.full() {
-		var t pwTestSlim
-		if !decodeInto(raw, &t) {
-			return
-		}
-		st := Skipped
-		if n := len(t.Results); n > 0 {
-			st = pwStatus(string(t.Results[n-1].Status))
-		}
-		flaky := string(t.Status) == "flaky"
-		if flaky {
-			st = Passed
-		}
-		p.col.add(st, flaky, nil)
+		p.count(raw)
 		return
 	}
 	var t pwTest
@@ -255,114 +243,170 @@ func (p *playwrightParser) test(raw []byte, sp *pwSpec, titles []string, file st
 		p.col.warnOnce("test", "some tests could not be read and were left out")
 		return
 	}
-	st := Skipped
-	var final *pwResult
+	run := pwRun{t: &t, st: Skipped}
 	if n := len(t.Results); n > 0 {
-		final = &t.Results[n-1]
-		st = pwStatus(string(final.Status))
+		run.final = &t.Results[n-1]
+		run.st = pwStatus(string(run.final.Status))
+	}
+	flaky := string(t.Status) == "flaky"
+	if flaky {
+		run.st = Passed
+	}
+	for i := range t.Results {
+		run.ms = addMs(run.ms, msToMs(float64(t.Results[i].Duration)))
+	}
+	p.ms = addMs(p.ms, run.ms)
+	p.col.add(run.st, flaky, func() Case { return p.testCase(run, sp, titles, file) })
+}
+
+// count counts a test past MaxCases.
+func (p *playwrightParser) count(raw []byte) {
+	var t pwTestSlim
+	if !decodeInto(raw, &t) {
+		return
+	}
+	st := Skipped
+	if n := len(t.Results); n > 0 {
+		st = pwStatus(string(t.Results[n-1].Status))
 	}
 	flaky := string(t.Status) == "flaky"
 	if flaky {
 		st = Passed
 	}
-	ms := int64(0)
-	for i := range t.Results {
-		ms = addMs(ms, msToMs(float64(t.Results[i].Duration)))
+	p.col.add(st, flaky, nil)
+}
+
+// pwRun is a test with what was worked out of its results.
+type pwRun struct {
+	t     *pwTest
+	final *pwResult // nil when there is none
+	st    Status
+	ms    int64 // all the results together
+}
+
+func (p *playwrightParser) testCase(run pwRun, sp *pwSpec, titles []string, file string) Case {
+	f := string(sp.File)
+	if f == "" {
+		f = file
 	}
-	p.ms = addMs(p.ms, ms)
-	p.col.add(st, flaky, func() Case {
-		f := string(sp.File)
-		if f == "" {
-			f = file
+	suite := file
+	for _, t := range titles {
+		if t != "" {
+			suite += " › " + t
 		}
-		suite := file
-		for _, t := range titles {
-			if t != "" {
-				suite += " › " + t
+	}
+	cs := Case{
+		Suite:      cleanName(suite, p.lim.MaxNameBytes),
+		Name:       cleanName(string(sp.Title), p.lim.MaxNameBytes),
+		File:       cleanName(f, maxFileBytes),
+		DurationMs: run.ms,
+	}
+	if run.final != nil {
+		cs.DurationMs = msToMs(float64(run.final.Duration))
+	}
+	p.label(&cs, run.t, sp)
+	p.attempts(&cs, run.t)
+	if run.final != nil {
+		p.finalResult(&cs, run)
+	}
+	return cs
+}
+
+// label adds the variant, the tags and the project.
+func (p *playwrightParser) label(cs *Case, t *pwTest, sp *pwSpec) {
+	variant := string(t.ProjectName)
+	if variant == "" {
+		variant = string(t.ProjectID)
+	}
+	setVariant(cs, variant)
+	p.col.addTags(cs, sp.Tags...)
+	for _, a := range t.Annotations {
+		if string(a.Type) == "tag" {
+			p.col.addTags(cs, string(a.Description))
+		}
+	}
+	if variant != "" {
+		p.col.addProperty(cs, "project", variant)
+	}
+}
+
+// attempts adds the results before the final one.
+func (p *playwrightParser) attempts(cs *Case, t *pwTest) {
+	n := len(t.Results)
+	if n <= 1 {
+		return
+	}
+	setRetries(cs, n-1)
+	for i := range t.Results[:n-1] {
+		r := &t.Results[i]
+		p.col.addAttempt(cs, pwStatus(string(r.Status)), msToMs(float64(r.Duration)), pwErrorText(r).msg)
+	}
+}
+
+func (p *playwrightParser) finalResult(cs *Case, run pwRun) {
+	final := run.final
+	if final.WorkerIndex != nil {
+		p.col.addProperty(cs, "worker", strconv.FormatInt(int64(*final.WorkerIndex), 10))
+	}
+	if final.Shard != nil {
+		p.col.addProperty(cs, "shard", strconv.FormatInt(int64(*final.Shard), 10))
+	}
+	if run.st != Passed {
+		p.failure(cs, run)
+	}
+	if run.st == Failed || run.st == Errored {
+		cs.Output = cleanTail(pwOutputText(final), p.lim.MaxOutputBytes, false)
+	}
+	for i := range final.Steps {
+		p.step(cs, &final.Steps[i], 0)
+	}
+	p.attachments(cs, run)
+}
+
+// failure fills the message and details of a test that did not pass.
+func (p *playwrightParser) failure(cs *Case, run pwRun) {
+	e := pwErrorText(run.final)
+	cs.Message = cleanMessage(firstLine(cleanText(e.msg)), p.lim.MaxMessageBytes, false)
+	if cs.Message == "" && run.st == Skipped {
+		cs.Message = p.skipReason(run.t)
+	}
+	d := e.stack
+	if d == "" {
+		d = e.msg
+	}
+	if strings.TrimSpace(cleanText(d)) != cs.Message {
+		cs.Details = cleanBlock(d, p.lim.MaxDetailsBytes, false)
+	}
+}
+
+func (p *playwrightParser) skipReason(t *pwTest) string {
+	for _, a := range t.Annotations {
+		if (a.Type == "skip" || a.Type == "fixme") && a.Description != "" {
+			return cleanMessage(string(a.Description), p.lim.MaxMessageBytes, false)
+		}
+	}
+	return ""
+}
+
+// attachments adds the final result's files, or when it has none those of the
+// earlier results that did not pass.
+func (p *playwrightParser) attachments(cs *Case, run pwRun) {
+	atts := run.final.Attachments
+	if len(atts) == 0 {
+		for i := range run.t.Results[:len(run.t.Results)-1] {
+			if pwStatus(string(run.t.Results[i].Status)) != Passed {
+				atts = append(atts, run.t.Results[i].Attachments...)
 			}
 		}
-		cs := Case{
-			Suite:      cleanName(suite, p.lim.MaxNameBytes),
-			Name:       cleanName(string(sp.Title), p.lim.MaxNameBytes),
-			File:       cleanName(f, maxFileBytes),
-			DurationMs: ms,
+	}
+	for _, a := range atts {
+		switch {
+		case a.Path != "":
+			p.col.addAttachmentPath(cs, string(a.Name), string(a.ContentType), string(a.Path))
+		case a.Body != "":
+			p.col.addAttachmentData(cs, string(a.Name), string(a.ContentType), string(a.Body), inlineBase64)
 		}
-		if final != nil {
-			cs.DurationMs = msToMs(float64(final.Duration))
-		}
-		variant := string(t.ProjectName)
-		if variant == "" {
-			variant = string(t.ProjectID)
-		}
-		setVariant(&cs, variant)
-		p.col.addTags(&cs, sp.Tags...)
-		for _, a := range t.Annotations {
-			if string(a.Type) == "tag" {
-				p.col.addTags(&cs, string(a.Description))
-			}
-		}
-		if variant != "" {
-			p.col.addProperty(&cs, "project", variant)
-		}
-		if n := len(t.Results); n > 1 {
-			setRetries(&cs, n-1)
-			for i := range t.Results[:n-1] {
-				r := &t.Results[i]
-				p.col.addAttempt(&cs, pwStatus(string(r.Status)), msToMs(float64(r.Duration)), pwErrorText(r).msg)
-			}
-		}
-		if final == nil {
-			return cs
-		}
-		if final.WorkerIndex != nil {
-			p.col.addProperty(&cs, "worker", strconv.FormatInt(int64(*final.WorkerIndex), 10))
-		}
-		if final.Shard != nil {
-			p.col.addProperty(&cs, "shard", strconv.FormatInt(int64(*final.Shard), 10))
-		}
-		if st != Passed {
-			e := pwErrorText(final)
-			cs.Message = cleanMessage(firstLine(cleanText(e.msg)), p.lim.MaxMessageBytes, false)
-			if cs.Message == "" && st == Skipped {
-				for _, a := range t.Annotations {
-					if (a.Type == "skip" || a.Type == "fixme") && a.Description != "" {
-						cs.Message = cleanMessage(string(a.Description), p.lim.MaxMessageBytes, false)
-						break
-					}
-				}
-			}
-			d := e.stack
-			if d == "" {
-				d = e.msg
-			}
-			if strings.TrimSpace(cleanText(d)) != cs.Message {
-				cs.Details = cleanBlock(d, p.lim.MaxDetailsBytes, false)
-			}
-		}
-		if st == Failed || st == Errored {
-			cs.Output = cleanTail(pwOutputText(final), p.lim.MaxOutputBytes, false)
-		}
-		for i := range final.Steps {
-			p.step(&cs, &final.Steps[i], 0)
-		}
-		atts := final.Attachments
-		if len(atts) == 0 {
-			for i := range t.Results[:len(t.Results)-1] {
-				if pwStatus(string(t.Results[i].Status)) != Passed {
-					atts = append(atts, t.Results[i].Attachments...)
-				}
-			}
-		}
-		for _, a := range atts {
-			switch {
-			case a.Path != "":
-				p.col.addAttachmentPath(&cs, string(a.Name), string(a.ContentType), string(a.Path))
-			case a.Body != "":
-				p.col.addAttachmentData(&cs, string(a.Name), string(a.ContentType), string(a.Body), inlineBase64)
-			}
-		}
-		return cs
-	})
+	}
 }
 
 type pwErr struct{ msg, stack string }

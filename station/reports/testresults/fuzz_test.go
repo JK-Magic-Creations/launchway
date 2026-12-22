@@ -5,7 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
+	"path"
 	"strings"
 	"testing"
 )
@@ -13,23 +13,34 @@ import (
 // reportFile says whether a file under testdata is a report (and not a
 // screenshot or trace the tools wrote next to it).
 func reportFile(name string) bool {
-	switch strings.ToLower(filepath.Ext(name)) {
+	switch strings.ToLower(path.Ext(name)) {
 	case ".xml", ".json", ".jsonl", ".ndjson", ".txt", ".tap", ".trx":
 		return true
 	}
 	return false
 }
 
-func FuzzParse(f *testing.F) {
-	filepath.WalkDir("testdata", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !reportFile(path) {
-			return nil
+// seedFromTestdata adds every report under testdata to the corpus.
+func seedFromTestdata(f *testing.F) {
+	f.Helper()
+	root := os.DirFS("testdata")
+	err := fs.WalkDir(root, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !reportFile(name) {
+			return err
 		}
-		if b, err := os.ReadFile(path); err == nil && len(b) < 1<<20 {
+		b, err := fs.ReadFile(root, name)
+		if err == nil && len(b) < 1<<20 {
 			f.Add(b)
 		}
-		return nil
+		return err
 	})
+	if err != nil {
+		f.Fatal(err)
+	}
+}
+
+func FuzzParse(f *testing.F) {
+	seedFromTestdata(f)
 	for _, gen := range generators {
 		f.Add([]byte(gen(3)))
 	}
@@ -61,10 +72,10 @@ func FuzzParse(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		r, err := Parse(context.Background(), data, lim)
 		if err != nil {
-			if errors.Is(err, ErrNotReport) && !strings.HasPrefix(err.Error(), "not a test report: ") {
+			if message(err) == "" || (errors.Is(err, ErrNotReport) && !strings.HasPrefix(message(err), "not a test report: ")) {
 				t.Errorf("error = %q", err)
 			}
-			checkString(t, "error", err.Error(), 1000)
+			checkString(t, "error", message(err), 1000)
 			return
 		}
 		checkReport(t, r, lim)

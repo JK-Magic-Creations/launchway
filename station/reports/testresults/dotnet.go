@@ -152,7 +152,7 @@ func (p *xunitParser) start(t xml.StartElement) bool {
 	return false
 }
 
-func (p *xunitParser) end(string) {}
+func (*xunitParser) end(string) {}
 
 func (p *xunitParser) tree(n *xnode) {
 	if n.name == "error" {

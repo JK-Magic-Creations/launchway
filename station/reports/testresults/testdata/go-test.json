@@ -32,7 +32,7 @@ go: downloading github.com/google/go-cmp v0.7.0
 {"Time":"2026-11-14T10:25:00.003699+00:00","Action":"fail","Package":"example.com/app/calc","Test":"TestTable","Elapsed":0.002}
 {"Time":"2026-11-14T10:25:00.003836+00:00","Action":"run","Package":"example.com/app/calc","Test":"TestNetwork"}
 {"Time":"2026-11-14T10:25:00.003973+00:00","Action":"output","Package":"example.com/app/calc","Test":"TestNetwork","Output":"=== RUN   TestNetwork\n"}
-{"Time":"2026-11-14T10:25:00.004110+00:00","Action":"output","Package":"example.com/app/calc","Test":"TestNetwork","Output":"    calc_test.go:55: needs network access; set CALC_NET=1\n"}
+{"Time":"2026-11-14T10:25:00.004110+00:00","Action":"output","Package":"example.com/app/calc","Test":"TestNetwork","Output":"    calc_test.go:55: needs network access, set CALC_NET=1\n"}
 {"Time":"2026-11-14T10:25:00.004247+00:00","Action":"output","Package":"example.com/app/calc","Test":"TestNetwork","Output":"--- SKIP: TestNetwork (0.00s)\n"}
 {"Time":"2026-11-14T10:25:00.004384+00:00","Action":"skip","Package":"example.com/app/calc","Test":"TestNetwork","Elapsed":0}
 {"Time":"2026-11-14T10:25:00.004521+00:00","Action":"output","Package":"example.com/app/calc","Output":"FAIL\n"}

@@ -73,65 +73,67 @@ func parseMochawesome(dl *deadline, data []byte, lim Limits) (*Report, error) {
 }
 
 func (p *mochaParser) suite(raw []byte, titles []string, file string, depth int) bool {
-	var hdr struct {
-		Title    jsonText `json:"title"`
-		File     jsonText `json:"file"`
-		FullFile jsonText `json:"fullFile"`
+	s := readMochaSuite(raw, depth)
+	if file == "" {
+		file = string(s.FullFile)
+		if file == "" {
+			file = string(s.File)
+		}
 	}
-	var tests, suites []byte
-	jsonFields(raw, depth, func(k string, v []byte, end jsonEnd) bool {
+	if t := strings.TrimSpace(string(s.Title)); t != "" && len(titles) < 64 {
+		titles = append(titles[:len(titles):len(titles)], t)
+	}
+	test := func(e []byte) bool {
+		p.test(e, titles, file)
+		return true
+	}
+	child := func(e []byte) bool { return p.suite(e, titles, file, depth-2) }
+	return p.list(s.tests, jsonElems, depth, test) && p.list(s.suites, jsonElemsPartial, depth, child)
+}
+
+// mochaSuite is one suite: what it says of itself and its two lists.
+type mochaSuite struct {
+	Title, File, FullFile jsonText
+	tests, suites         []byte
+}
+
+func readMochaSuite(raw []byte, depth int) mochaSuite {
+	var s mochaSuite
+	jsonFields(raw, depth, func(k string, v []byte, _ jsonEnd) bool {
 		switch k {
 		case "title":
-			decodeInto(v, &hdr.Title)
+			decodeInto(v, &s.Title)
 		case "file":
-			decodeInto(v, &hdr.File)
+			decodeInto(v, &s.File)
 		case "fullFile":
-			decodeInto(v, &hdr.FullFile)
+			decodeInto(v, &s.FullFile)
 		case "tests":
-			tests = v
+			s.tests = v
 		case "suites":
-			suites = v
+			s.suites = v
 		}
 		return true
 	})
-	if file == "" {
-		file = string(hdr.FullFile)
-		if file == "" {
-			file = string(hdr.File)
-		}
+	return s
+}
+
+// list reads each element of a suite's list; it returns false to stop.
+func (p *mochaParser) list(list []byte, elems func([]byte, int, func([]byte) bool) (jsonEnd, int), depth int, fn func([]byte) bool) bool {
+	if list == nil {
+		return true
 	}
-	if t := strings.TrimSpace(string(hdr.Title)); t != "" && len(titles) < 64 {
-		titles = append(titles[:len(titles):len(titles)], t)
-	}
-	for i, list := range [][]byte{tests, suites} {
-		if list == nil {
-			continue
-		}
-		isTests := i == 0
-		elems := jsonElemsPartial
-		if isTests {
-			elems = jsonElems
-		}
-		h, _ := elems(list, depth-1, func(e []byte) bool {
-			if p.dl.tick() {
-				p.stop = true
-				return false
-			}
-			if isTests {
-				p.test(e, titles, file)
-				return true
-			}
-			return p.suite(e, titles, file, depth-2)
-		})
-		if h != jsonOK {
-			p.col.jsonEndWarning(h, p.lim.MaxDepth)
+	h, _ := elems(list, depth-1, func(e []byte) bool {
+		if p.dl.tick() {
+			p.stop = true
 			return false
 		}
-		if p.stop {
-			return false
-		}
+		return fn(e)
+	})
+	if h != jsonOK {
+		p.col.jsonEndWarning(h, p.lim.MaxDepth)
+		return false
 	}
-	return true
+	return !p.stop
 }
 
 func mochaStatus(t *mochaTest) Status {
@@ -201,14 +203,17 @@ func (p *mochaParser) test(raw []byte, titles []string, file string) {
 }
 
 // mediaExtensions are the file kinds a context string is taken to attach.
-var mediaExtensions = []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".mp4", ".webm", ".avi", ".mov", ".zip", ".html", ".txt", ".log"}
+// mediaExtensions are the file kinds a context string is taken to attach.
+func mediaExtensions() []string {
+	return []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".mp4", ".webm", ".avi", ".mov", ".zip", ".html", ".txt", ".log"}
+}
 
 func looksLikeMediaPath(s string) bool {
 	if len(s) > 4*MaxPathBytes || strings.ContainsAny(s, "\n") || strings.Contains(s, "://") {
 		return false
 	}
 	l := strings.ToLower(strings.TrimSpace(s))
-	for _, e := range mediaExtensions {
+	for _, e := range mediaExtensions() {
 		if strings.HasSuffix(l, e) {
 			return true
 		}

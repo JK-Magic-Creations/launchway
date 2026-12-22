@@ -80,96 +80,131 @@ type tapParser struct {
 
 func parseTAP(dl *deadline, data []byte, lim Limits) (*Report, error) {
 	p := &tapParser{lim: lim, col: newCollector(FormatTAP, lim)}
-	var last *tapCase // the test line the YAML block or comments belong to
-	inYAML, yamlIndent := false, 0
-	lineNo, longLines := 0, 0
-	tests := 0
+	r := &tapReader{p: p}
+	lineNo := 0
 	for pos := 0; pos < len(data); {
 		if dl.tick() {
-			if tests == 0 {
+			if r.tests == 0 {
 				return nil, dl.stopError()
 			}
 			p.col.warn("parsing %s; results after line %d are missing", dl.what(), lineNo)
 			break
 		}
 		var line []byte
-		if nl := bytes.IndexByte(data[pos:], '\n'); nl >= 0 {
-			line, pos = data[pos:pos+nl], pos+nl+1
-		} else {
-			line, pos = data[pos:], len(data)
-		}
+		line, pos, _ = splitLine(data, pos)
 		lineNo++
 		if len(line) > maxGoLine {
-			longLines++
+			r.longLines++
 			continue
 		}
-		line = bytes.TrimRight(line, "\r")
-		indent := 0
-		for _, c := range line {
-			if c == ' ' {
-				indent++
-			} else if c == '\t' {
-				indent += 4
-			} else {
-				break
-			}
+		if !r.line(bytes.TrimRight(line, "\r")) {
+			break
 		}
-		t := strings.TrimSpace(string(line))
-		if inYAML {
-			if t == "..." {
-				inYAML = false
-				continue
-			}
-			if last != nil {
-				if indent >= yamlIndent {
-					last.diag.writeString(string(line[min(len(line), yamlIndent):]))
-				} else {
-					last.diag.writeString(t)
-				}
-				last.diag.writeString("\n")
-			}
-			continue
-		}
-		switch {
-		case t == "":
-			continue
-		case t == "---" && last != nil && last.diag.b == nil:
-			inYAML, yamlIndent = true, indent
-			last.diag.max = 4 * max(p.lim.MaxDetailsBytes, p.lim.MaxMessageBytes)
-			continue
-		case strings.HasPrefix(t, "Bail out!"):
-			p.col.warn("the test run bailed out: %s", cleanName(strings.TrimSpace(strings.TrimPrefix(t, "Bail out!")), 300))
-			pos = len(data)
-			continue
-		case strings.HasPrefix(t, "#"):
-			if last != nil && last.st == Failed && !strings.HasPrefix(t, "# Subtest") && !reTAPSummary.MatchString(t) {
-				if last.notes.max == 0 {
-					last.notes.max = 4 * p.lim.MaxDetailsBytes
-				}
-				last.notes.writeString(strings.TrimSpace(strings.TrimPrefix(t, "#")) + "\n")
-			}
-			continue
-		}
-		m := reTAPTest.FindStringSubmatch(t)
-		if m == nil {
-			p.finalize(last)
-			last = nil
-			continue
-		}
-		tests++
-		p.finalize(last)
-		p.flushTop()
-		last = p.test(indent, m)
 	}
-	p.finalize(last)
-	if longLines > 0 {
-		p.col.warn("%d lines longer than 1 MiB were skipped", longLines)
+	p.finalize(r.last)
+	if r.longLines > 0 {
+		p.col.warn("%d lines longer than 1 MiB were skipped", r.longLines)
 	}
 	// Whatever is still open is placed at the top.
 	p.place(-1, nil)
-	r := p.col.finish()
-	r.DurationMs = p.ms
-	return r, nil
+	rep := p.col.finish()
+	rep.DurationMs = p.ms
+	return rep, nil
+}
+
+// splitLine returns the line of data that starts at pos, where the next one
+// starts, and whether this one has no newline.
+func splitLine(data []byte, pos int) (line []byte, next int, last bool) {
+	if nl := bytes.IndexByte(data[pos:], '\n'); nl >= 0 {
+		return data[pos : pos+nl], pos + nl + 1, false
+	}
+	return data[pos:], len(data), true
+}
+
+// tapReader is what is carried from line to line.
+type tapReader struct {
+	p          *tapParser
+	last       *tapCase // the test line the YAML block or comments belong to
+	inYAML     bool
+	yamlIndent int
+	longLines  int
+	tests      int
+}
+
+func tapIndent(line []byte) int {
+	indent := 0
+	for _, c := range line {
+		switch c {
+		case ' ':
+			indent++
+		case '\t':
+			indent += 4
+		default:
+			return indent
+		}
+	}
+	return indent
+}
+
+// line reads one line; it returns false when the run bailed out.
+func (r *tapReader) line(line []byte) bool {
+	indent := tapIndent(line)
+	t := strings.TrimSpace(string(line))
+	switch {
+	case r.inYAML:
+		r.yaml(line, t, indent)
+	case t == "":
+	case t == "---" && r.last != nil && r.last.diag.b == nil:
+		r.inYAML, r.yamlIndent = true, indent
+		r.last.diag.max = 4 * max(r.p.lim.MaxDetailsBytes, r.p.lim.MaxMessageBytes)
+	case strings.HasPrefix(t, "Bail out!"):
+		r.p.col.warn("the test run bailed out: %s", cleanName(strings.TrimSpace(strings.TrimPrefix(t, "Bail out!")), 300))
+		return false
+	case strings.HasPrefix(t, "#"):
+		r.comment(t)
+	default:
+		r.testLine(t, indent)
+	}
+	return true
+}
+
+func (r *tapReader) yaml(line []byte, t string, indent int) {
+	if t == "..." {
+		r.inYAML = false
+		return
+	}
+	if r.last == nil {
+		return
+	}
+	if indent >= r.yamlIndent {
+		r.last.diag.writeString(string(line[min(len(line), r.yamlIndent):]))
+	} else {
+		r.last.diag.writeString(t)
+	}
+	r.last.diag.writeString("\n")
+}
+
+func (r *tapReader) comment(t string) {
+	last := r.last
+	if last == nil || last.st != Failed || strings.HasPrefix(t, "# Subtest") || reTAPSummary.MatchString(t) {
+		return
+	}
+	if last.notes.max == 0 {
+		last.notes.max = 4 * r.p.lim.MaxDetailsBytes
+	}
+	last.notes.writeString(strings.TrimSpace(strings.TrimPrefix(t, "#")) + "\n")
+}
+
+func (r *tapReader) testLine(t string, indent int) {
+	m := reTAPTest.FindStringSubmatch(t)
+	r.p.finalize(r.last)
+	if m == nil {
+		r.last = nil
+		return
+	}
+	r.tests++
+	r.p.flushTop()
+	r.last = r.p.test(indent, m)
 }
 
 // test reads a test line and places the subtests above it.
@@ -228,58 +263,72 @@ func unescapedHash(s string) int {
 // subtests, which move up into its own frame with its name in front of
 // their suites. With tc nil, everything left is emitted.
 func (p *tapParser) place(indent int, tc *tapCase) {
-	var kids []*tapCase
-	for len(p.frames) > 0 && p.frames[len(p.frames)-1].indent > indent {
-		f := p.frames[len(p.frames)-1]
-		p.frames = p.frames[:len(p.frames)-1]
-		kids = append(f.cases, kids...)
-	}
+	kids := p.popDeeper(indent)
 	if tc == nil {
 		for _, k := range kids {
 			p.emit(k)
 		}
 		return
 	}
-	var dst *tapFrame
-	if n := len(p.frames); n > 0 && p.frames[n-1].indent == indent {
-		dst = p.frames[n-1]
-	} else {
-		dst = &tapFrame{indent: indent}
-		p.frames = append(p.frames, dst)
-	}
-	add := func(c *tapCase) { dst.cases = append(dst.cases, c) }
+	dst := p.frame(indent)
 	keepParent := true
 	if len(kids) > 0 {
-		keepParent = false
-		anyBad := false
-		for _, k := range kids {
-			if k.st == Failed || k.st == Errored {
-				anyBad = true
-			}
-			if k.suite == "" {
-				k.suite = tc.name
-			} else if len(k.suite) < 4*p.lim.MaxNameBytes {
-				k.suite = tc.name + " › " + k.suite
-			}
-			if k.cs != nil {
-				k.cs.Suite = cleanName(k.suite, p.lim.MaxNameBytes)
-			}
-			add(k)
-		}
-		if tc.st == Failed && !anyBad {
+		anyBad := p.adopt(tc, kids)
+		dst.cases = append(dst.cases, kids...)
+		keepParent = tc.st == Failed && !anyBad
+		if keepParent {
 			tc.st = Errored
-			keepParent = true
 		}
 	}
-	if keepParent {
-		if p.built < p.lim.MaxCases {
-			p.built++
-			tc.cs = &Case{Name: cleanName(tc.name, p.lim.MaxNameBytes)}
-		}
-		add(tc)
-	} else {
+	if !keepParent {
 		tc.cs = nil // a suite: its YAML block is still read, then dropped
+		return
 	}
+	if p.built < p.lim.MaxCases {
+		p.built++
+		tc.cs = &Case{Name: cleanName(tc.name, p.lim.MaxNameBytes)}
+	}
+	dst.cases = append(dst.cases, tc)
+}
+
+// popDeeper takes the cases of the frames deeper than indent, in order.
+func (p *tapParser) popDeeper(indent int) []*tapCase {
+	var kids []*tapCase
+	for len(p.frames) > 0 && p.frames[len(p.frames)-1].indent > indent {
+		f := p.frames[len(p.frames)-1]
+		p.frames = p.frames[:len(p.frames)-1]
+		kids = append(f.cases, kids...)
+	}
+	return kids
+}
+
+// frame returns the frame at this indent, opening it if need be.
+func (p *tapParser) frame(indent int) *tapFrame {
+	if n := len(p.frames); n > 0 && p.frames[n-1].indent == indent {
+		return p.frames[n-1]
+	}
+	f := &tapFrame{indent: indent}
+	p.frames = append(p.frames, f)
+	return f
+}
+
+// adopt puts the parent's name in front of its subtests' suites and says
+// whether any of them went wrong.
+func (p *tapParser) adopt(tc *tapCase, kids []*tapCase) (anyBad bool) {
+	for _, k := range kids {
+		if k.st == Failed || k.st == Errored {
+			anyBad = true
+		}
+		if k.suite == "" {
+			k.suite = tc.name
+		} else if len(k.suite) < 4*p.lim.MaxNameBytes {
+			k.suite = tc.name + " › " + k.suite
+		}
+		if k.cs != nil {
+			k.cs.Suite = cleanName(k.suite, p.lim.MaxNameBytes)
+		}
+	}
+	return anyBad
 }
 
 // flushTop emits the cases placed at the top level, all of them complete.
@@ -363,30 +412,44 @@ func tapYAML(s string) map[string]string {
 		k = strings.TrimSpace(k)
 		v = strings.TrimSpace(v)
 		if strings.HasPrefix(v, "|") || strings.HasPrefix(v, ">") {
-			var b strings.Builder
-			for i+1 < len(lines) && (lines[i+1] == "" || lines[i+1][0] == ' ') {
-				i++
-				b.WriteString(strings.TrimPrefix(strings.TrimPrefix(lines[i], "  "), ""))
-				b.WriteByte('\n')
-			}
-			out[k] = strings.TrimRight(dedent(b.String()), "\n")
+			out[k], i = tapBlockScalar(lines, i)
 			continue
 		}
 		if v == "" {
 			continue // a mapping or list: not read
 		}
-		if len(v) >= 2 && v[0] == '\'' && v[len(v)-1] == '\'' {
-			v = strings.ReplaceAll(v[1:len(v)-1], "''", "'")
-		} else if len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' {
-			if u, err := strconv.Unquote(v); err == nil {
-				v = u
-			} else {
-				v = v[1 : len(v)-1]
-			}
-		}
-		out[k] = v
+		out[k] = tapScalar(v)
 	}
 	return out
+}
+
+// tapBlockScalar reads the indented lines after lines[i] and returns them with
+// the index of the last one.
+func tapBlockScalar(lines []string, i int) (string, int) {
+	var b strings.Builder
+	for i+1 < len(lines) && (lines[i+1] == "" || lines[i+1][0] == ' ') {
+		i++
+		b.WriteString(strings.TrimPrefix(lines[i], "  "))
+		b.WriteByte('\n')
+	}
+	return strings.TrimRight(dedent(b.String()), "\n"), i
+}
+
+// tapScalar unquotes a one-line value.
+func tapScalar(v string) string {
+	if len(v) < 2 || v[0] != v[len(v)-1] {
+		return v
+	}
+	switch v[0] {
+	case '\'':
+		return strings.ReplaceAll(v[1:len(v)-1], "''", "'")
+	case '"':
+		if u, err := strconv.Unquote(v); err == nil {
+			return u
+		}
+		return v[1 : len(v)-1]
+	}
+	return v
 }
 
 // dedent removes the indentation every line shares.

@@ -41,100 +41,148 @@ func looksLikeHTTPLog(s string) bool {
 
 const maxHTTPLogLines = 100000
 
-func parseHTTPLog(s string, lim Limits) *HTTPExchange {
-	const (
-		none = iota
-		reqHead
-		reqBody
-		respHead
-		respBody
-	)
-	state := none
-	var ex HTTPExchange
-	var reqB, respB headBuf
-	reqB.max, respB.max = 4*MaxHTTPBody, 4*MaxHTTPBody
-	lines := 0
-	for s != "" && lines < maxHTTPLogLines {
-		lines++
-		line := s
-		if i := strings.IndexByte(s, '\n'); i >= 0 {
-			line, s = s[:i], s[i+1:]
-		} else {
-			s = ""
-		}
+func parseHTTPLog(s string) *HTTPExchange {
+	h := &httpLog{reqB: headBuf{max: 4 * MaxHTTPBody}, respB: headBuf{max: 4 * MaxHTTPBody}}
+	for lines := 0; s != "" && lines < maxHTTPLogLines; lines++ {
+		var line string
+		line, s, _ = strings.Cut(s, "\n")
 		line = strings.TrimSuffix(line, "\r")
 		if len(line) > 1<<20 {
 			continue
 		}
-		if m := reHTTPRequest.FindStringSubmatch(line); m != nil {
-			if state != none {
-				break // a second exchange: only the first is kept
-			}
-			ex.Method = cleanName(strings.ToUpper(m[2]), maxMethodBytes)
-			ex.URL = cutHead(HideURLCredentials(cleanName(m[3], 4*MaxURLBytes)), MaxURLBytes, false)
-			state = reqHead
-			continue
-		}
-		if state == none {
-			continue
-		}
-		if m := reHTTPStatus.FindStringSubmatch(line); m != nil {
-			ex.Status, _ = strconv.Atoi(m[2])
-			state = respHead
-			continue
-		}
-		if m := reHTTPTime.FindStringSubmatch(line); m != nil {
-			ex.DurationMs = msToMs(jsonNumber(m[1]))
-			if state == reqHead || state == reqBody {
-				state = respHead // the response follows
-			}
-			continue
-		}
-		if strings.HasSuffix(strings.TrimSpace(line), "request:") || reHTTPStamp.MatchString(line) {
-			continue
-		}
-		switch state {
-		case reqHead, reqBody:
-			if m := reHTTPReqHead.FindStringSubmatch(line); m != nil && state == reqHead {
-				ex.RequestHeaders = addHeader(ex.RequestHeaders, m[2], m[3])
-				continue
-			}
-			if state == reqHead && strings.TrimSpace(line) == "" {
-				continue
-			}
-			state = reqBody
-			reqB.writeString(line + "\n")
-		case respHead, respBody:
-			if m := reHTTPRespHead.FindStringSubmatch(line); m != nil && state == respHead {
-				ex.ResponseHeaders = addHeader(ex.ResponseHeaders, m[2], m[3])
-				continue
-			}
-			if state == respHead && strings.TrimSpace(line) == "" {
-				continue
-			}
-			state = respBody
-			respB.writeString(line + "\n")
+		if !h.read(line) {
+			break
 		}
 	}
-	if ex.Method == "" {
+	return h.exchange()
+}
+
+// The parts of an exchange a log line can belong to.
+const (
+	httpNone = iota
+	httpReqHead
+	httpReqBody
+	httpRespHead
+	httpRespBody
+)
+
+// httpLog is the first exchange of a log as it is read.
+type httpLog struct {
+	state       int
+	ex          HTTPExchange
+	reqB, respB headBuf
+}
+
+// read takes one line; it returns false at a second exchange, since only the
+// first is kept.
+func (h *httpLog) read(line string) bool {
+	if m := reHTTPRequest.FindStringSubmatch(line); m != nil {
+		if h.state != httpNone {
+			return false
+		}
+		h.ex.Method = cleanName(strings.ToUpper(m[2]), maxMethodBytes)
+		h.ex.URL = cutHead(HideURLCredentials(cleanName(m[3], 4*MaxURLBytes)), MaxURLBytes, false)
+		h.state = httpReqHead
+		return true
+	}
+	if h.state == httpNone || h.statusLine(line) || h.timeLine(line) {
+		return true
+	}
+	if strings.HasSuffix(strings.TrimSpace(line), "request:") || reHTTPStamp.MatchString(line) {
+		return true
+	}
+	switch h.state {
+	case httpReqHead, httpReqBody:
+		h.requestLine(line)
+	case httpRespHead, httpRespBody:
+		h.responseLine(line)
+	}
+	return true
+}
+
+func (h *httpLog) statusLine(line string) bool {
+	m := reHTTPStatus.FindStringSubmatch(line)
+	if m == nil {
+		return false
+	}
+	// The pattern allows three digits only, so this cannot fail.
+	if code, err := strconv.Atoi(m[2]); err == nil {
+		h.ex.Status = code
+	}
+	h.state = httpRespHead
+	return true
+}
+
+func (h *httpLog) timeLine(line string) bool {
+	m := reHTTPTime.FindStringSubmatch(line)
+	if m == nil {
+		return false
+	}
+	h.ex.DurationMs = msToMs(jsonNumber(m[1]))
+	if h.state == httpReqHead || h.state == httpReqBody {
+		h.state = httpRespHead // the response follows
+	}
+	return true
+}
+
+func (h *httpLog) requestLine(line string) {
+	if h.state == httpReqHead {
+		if m := reHTTPReqHead.FindStringSubmatch(line); m != nil {
+			h.ex.RequestHeaders = addHeader(h.ex.RequestHeaders, m[2], m[3])
+			return
+		}
+		if strings.TrimSpace(line) == "" {
+			return
+		}
+	}
+	h.state = httpReqBody
+	h.reqB.writeString(line + "\n")
+}
+
+func (h *httpLog) responseLine(line string) {
+	if h.state == httpRespHead {
+		if m := reHTTPRespHead.FindStringSubmatch(line); m != nil {
+			h.ex.ResponseHeaders = addHeader(h.ex.ResponseHeaders, m[2], m[3])
+			return
+		}
+		if strings.TrimSpace(line) == "" {
+			return
+		}
+	}
+	h.state = httpRespBody
+	h.respB.writeString(line + "\n")
+}
+
+// exchange finishes what was read, or nil if no request was.
+func (h *httpLog) exchange() *HTTPExchange {
+	if h.ex.Method == "" {
 		return nil
 	}
-	ex.RequestBody = cleanBlock(string(reqB.b), MaxHTTPBody, reqB.over)
-	resp := string(respB.b)
-	// Karate 2 ends the log with "POST http://...\n201 (6 ms)".
-	if t := strings.TrimRight(resp, "\n "); t != "" {
-		ls := strings.Split(t, "\n")
-		if n := len(ls); n >= 2 {
-			if m := reHTTPSummary.FindStringSubmatch(strings.TrimSpace(ls[n-1])); m != nil && strings.HasPrefix(ls[n-2], ex.Method+" ") {
-				if ex.DurationMs == 0 {
-					ex.DurationMs = msToMs(jsonNumber(m[1]))
-				}
-				resp = strings.Join(ls[:n-2], "\n")
-			}
-		}
+	h.ex.RequestBody = cleanBlock(string(h.reqB.b), MaxHTTPBody, h.reqB.over)
+	h.ex.ResponseBody = cleanBlock(h.withoutSummary(string(h.respB.b)), MaxHTTPBody, h.respB.over)
+	return &h.ex
+}
+
+// withoutSummary drops the "POST http://...\n201 (6 ms)" Karate 2 ends the
+// log with, taking the duration from it if none was given.
+func (h *httpLog) withoutSummary(resp string) string {
+	t := strings.TrimRight(resp, "\n ")
+	if t == "" {
+		return resp
 	}
-	ex.ResponseBody = cleanBlock(resp, MaxHTTPBody, respB.over)
-	return &ex
+	ls := strings.Split(t, "\n")
+	n := len(ls)
+	if n < 2 {
+		return resp
+	}
+	m := reHTTPSummary.FindStringSubmatch(strings.TrimSpace(ls[n-1]))
+	if m == nil || !strings.HasPrefix(ls[n-2], h.ex.Method+" ") {
+		return resp
+	}
+	if h.ex.DurationMs == 0 {
+		h.ex.DurationMs = msToMs(jsonNumber(m[1]))
+	}
+	return strings.Join(ls[:n-2], "\n")
 }
 
 // addHeader adds a header with credentials hidden, within MaxHeaders and
