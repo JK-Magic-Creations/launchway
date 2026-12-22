@@ -38,7 +38,7 @@ var callers = map[string]struct {
 	id    uuid.UUID
 	roles map[string][]string
 }{
-	"owner":      {uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b60"), map[string][]string{"acme": {"registry.read", "registry.push", "registry.delete"}}},
+	"owner":      {uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b60"), map[string][]string{"acme": {"registry.read", "registry.push", "registry.delete", "registry.uploads"}}},
 	"developer":  {uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b61"), map[string][]string{"acme": {"registry.read", "registry.push"}}},
 	"viewer":     {uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b62"), map[string][]string{"acme": {"registry.read"}}},
 	"maintainer": {uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b63"), map[string][]string{"acme": {"registry.read", "registry.delete"}}},
@@ -99,12 +99,12 @@ func (w *world) remove(token string) { w.removed.Store(callers[token].id, true) 
 // removeOnceAsked removes the caller when the door has asked about them and let their next request in.
 func (w *world) removeOnceAsked(token string) { w.leaving.Store(callers[token].id, true) }
 
-func newWorld(t *testing.T) *world {
+func newWorld(t *testing.T, config ...func(*blob.Config)) *world {
 	t.Helper()
 	slugs := map[uuid.UUID]string{}
 	removed, leaving := &sync.Map{}, &sync.Map{}
 	authz := byRole{slugs: slugs, removed: removed, leaving: leaving}
-	cell := blobworld.New(t, registry.Module{}, authz, time.Now())
+	cell := blobworld.New(t, registry.Module{}, authz, time.Now(), config...)
 	acme, globex := cell.Organization(t, "acme"), cell.Organization(t, "globex")
 	slugs[acme.Organization().ID()], slugs[globex.Organization().ID()] = "acme", "globex"
 	return &world{t: t, clock: cell.Clock, rec: cell.Recorder, cell: cell.Cell, blobs: cell.Blobs, acme: acme, globex: globex,
@@ -321,7 +321,7 @@ func newDoor(t *testing.T, cell *blobworld.World, authz byRole) http.Handler {
 		t.Fatalf("the module has %d doors", len(doors))
 	}
 	door, err := api.NewProtocol(api.ProtocolConfig{Module: doors[0].Module, ProtocolDecl: doors[0].Decl, Organizations: api.CellOrganizations(cell.Cell),
-		Authenticator: byToken{now: cell.Clock.Now}, Authorizer: authz,
+		Authenticator: byToken{now: cell.Clock.Now}, Authorizer: authz, Limiter: api.NewTokenBucket(cell.Clock, api.DefaultBuckets()),
 		Recorder: cell.Recorder, Units: cell.Units, Clock: cell.Clock, Logger: slog.New(slog.NewTextHandler(t.Output(), nil)), Reserved: wall.CannotBeSlug})
 	if err != nil {
 		t.Fatal(err)

@@ -46,6 +46,32 @@ func (q *Queries) GetLink(ctx context.Context, arg GetLinkParams) (GetLinkRow, e
 	return i, err
 }
 
+const hasLink = `-- name: HasLink :one
+SELECT l.id, c.object_id, c.size FROM registry.links l
+JOIN registry.contents c ON c.org_id = l.org_id AND c.id = l.content_id
+WHERE l.org_id = $1 AND l.repository_id = $2 AND l.digest_bidx = ANY($3::bytea[])
+`
+
+type HasLinkParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	DigestBidx   [][]byte
+}
+
+type HasLinkRow struct {
+	ID       uuid.UUID
+	ObjectID *uuid.UUID
+	Size     *int64
+}
+
+// The blob of the repository under a digest, whether the collection has marked it or not: what a manifest may take.
+func (q *Queries) HasLink(ctx context.Context, arg HasLinkParams) (HasLinkRow, error) {
+	row := q.db.QueryRow(ctx, hasLink, arg.OrgID, arg.RepositoryID, arg.DigestBidx)
+	var i HasLinkRow
+	err := row.Scan(&i.ID, &i.ObjectID, &i.Size)
+	return i, err
+}
+
 const markLinks = `-- name: MarkLinks :execrows
 UPDATE registry.links k SET collected_at = $1::timestamptz
 WHERE k.org_id = $2 AND k.id IN (
@@ -154,8 +180,34 @@ func (q *Queries) PutLink(ctx context.Context, arg PutLinkParams) (uuid.UUID, er
 	return content_id, err
 }
 
+const repointLink = `-- name: RepointLink :execrows
+UPDATE registry.links SET content_id = $1, collected_at = NULL, touched_at = $2::timestamptz
+WHERE org_id = $3 AND id = $4
+`
+
+type RepointLinkParams struct {
+	ContentID uuid.UUID
+	Now       time.Time
+	OrgID     uuid.UUID
+	ID        uuid.UUID
+}
+
+// A blob that was sent again takes the place of one that can no longer be read.
+func (q *Queries) RepointLink(ctx context.Context, arg RepointLinkParams) (int64, error) {
+	result, err := q.db.Exec(ctx, repointLink,
+		arg.ContentID,
+		arg.Now,
+		arg.OrgID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const shareLink = `-- name: ShareLink :one
-SELECT l.id, l.content_id, c.size FROM registry.links l
+SELECT l.id, l.content_id, c.object_id, c.size FROM registry.links l
 JOIN registry.contents c ON c.org_id = l.org_id AND c.id = l.content_id
 WHERE l.org_id = $1 AND l.repository_id = $2 AND l.digest_bidx = ANY($3::bytea[]) AND l.collected_at IS NULL
 FOR SHARE
@@ -170,6 +222,7 @@ type ShareLinkParams struct {
 type ShareLinkRow struct {
 	ID        uuid.UUID
 	ContentID uuid.UUID
+	ObjectID  *uuid.UUID
 	Size      *int64
 }
 
@@ -177,7 +230,12 @@ type ShareLinkRow struct {
 func (q *Queries) ShareLink(ctx context.Context, arg ShareLinkParams) (ShareLinkRow, error) {
 	row := q.db.QueryRow(ctx, shareLink, arg.OrgID, arg.RepositoryID, arg.DigestBidx)
 	var i ShareLinkRow
-	err := row.Scan(&i.ID, &i.ContentID, &i.Size)
+	err := row.Scan(
+		&i.ID,
+		&i.ContentID,
+		&i.ObjectID,
+		&i.Size,
+	)
 	return i, err
 }
 
@@ -186,7 +244,7 @@ UPDATE registry.links l SET collected_at = NULL, touched_at = $1::timestamptz
 FROM registry.contents c
 WHERE l.org_id = $2 AND l.repository_id = $3 AND l.digest_bidx = ANY($4::bytea[])
   AND c.org_id = l.org_id AND c.id = l.content_id
-RETURNING l.id, c.size
+RETURNING l.id, c.object_id, c.size
 `
 
 type TakeLinkParams struct {
@@ -197,8 +255,9 @@ type TakeLinkParams struct {
 }
 
 type TakeLinkRow struct {
-	ID   uuid.UUID
-	Size *int64
+	ID       uuid.UUID
+	ObjectID *uuid.UUID
+	Size     *int64
 }
 
 // The link a manifest names, locked for the rest of the transaction and taken back if the collection had marked it; no row when the
@@ -211,6 +270,6 @@ func (q *Queries) TakeLink(ctx context.Context, arg TakeLinkParams) (TakeLinkRow
 		arg.DigestBidx,
 	)
 	var i TakeLinkRow
-	err := row.Scan(&i.ID, &i.Size)
+	err := row.Scan(&i.ID, &i.ObjectID, &i.Size)
 	return i, err
 }

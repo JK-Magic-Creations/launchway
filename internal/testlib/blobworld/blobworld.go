@@ -39,7 +39,7 @@ type World struct {
 
 // New makes a cell with the module started on it, asking the authorizer what a caller may do, and runs its queue until the test
 // ends. Its clock stands at now, which is to be the time of the run: the age of what a store holds is judged by the store.
-func New(t testing.TB, mod module.Module, authorizer api.Authorizer, now time.Time) *World {
+func New(t testing.TB, mod module.Module, authorizer api.Authorizer, now time.Time, config ...func(*blob.Config)) *World {
 	t.Helper()
 	set, err := module.Load(mod)
 	if err != nil {
@@ -57,7 +57,7 @@ func New(t testing.TB, mod module.Module, authorizer api.Authorizer, now time.Ti
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 
 	forwarded := &queueLate{}
-	w.Blobs = newBlobs(t, set, w, forwarded)
+	w.Blobs = newBlobs(t, set, w, forwarded, config)
 	reg := moduletest.NewRegistry()
 	if err = w.Blobs.Register(jobs.RegistryOf(reg)); err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func (w *World) Organization(t testing.TB, slug string) tenancy.Scope {
 }
 
 // newBlobs is blob storage for the world's cell, over a filesystem store, with its queue set later.
-func newBlobs(t testing.TB, set *module.Set, w *World, queue *queueLate) *blob.Service {
+func newBlobs(t testing.TB, set *module.Set, w *World, queue *queueLate, config []func(*blob.Config)) *blob.Service {
 	t.Helper()
 	fs, err := filesystem.New(t.TempDir())
 	if err != nil {
@@ -110,8 +110,12 @@ func newBlobs(t testing.TB, set *module.Set, w *World, queue *queueLate) *blob.S
 	if err = errors.Join(api.DeclareKinds(reg), set.DeclareKinds(reg), projects.DeclareKinds(reg), blob.DeclareKinds(reg)); err != nil {
 		t.Fatal(err)
 	}
-	blobs, err := blob.New(&blob.Config{Stores: stores, DefaultStore: "disk", Cell: w.Cell, Keys: w.Keys, Recorder: w.Recorder, Clock: w.Clock,
-		ErasureClock: w.Clock, Queue: queue, Kinds: append(blob.DefaultKinds(), set.BlobKinds()...)})
+	cfg := &blob.Config{Stores: stores, DefaultStore: "disk", Cell: w.Cell, Keys: w.Keys, Recorder: w.Recorder, Clock: w.Clock,
+		ErasureClock: w.Clock, Queue: queue, Kinds: append(blob.DefaultKinds(), set.BlobKinds()...)}
+	for _, change := range config {
+		change(cfg)
+	}
+	blobs, err := blob.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

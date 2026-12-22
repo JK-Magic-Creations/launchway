@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/registry/oci"
@@ -36,6 +37,10 @@ func (q *request) readBlob() error {
 		}
 		size = *row.Size
 		read, err = q.blobs.Read(ctx, u, *row.ObjectID)
+		// One set apart cannot be served: a client that is told the blob is not there sends it again, which repairs it.
+		if module.IsQuarantined(err) {
+			return errBlobUnknown()
+		}
 		return err
 	})
 	if err != nil {
@@ -54,6 +59,19 @@ func (q *request) readBlob() error {
 		h.Set("Content-Range", "bytes "+strconv.FormatInt(start, 10)+"-"+strconv.FormatInt(start+length-1, 10)+"/"+strconv.FormatInt(size, 10))
 	}
 	return q.serveContent(read, "application/octet-stream", digest, start, length, status)
+}
+
+// readable says whether an object can be read: false for one that was set apart or is gone, which what refers to it is then
+// not to be said to hold.
+func (h *registry) readable(ctx context.Context, u *work.Unit, object *uuid.UUID) (bool, error) {
+	if object == nil {
+		return false, nil
+	}
+	_, err := h.blobs.Read(ctx, u, *object)
+	if module.IsQuarantined(err) || errors.Is(err, blob.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // linked is the repository's link to the blob of a digest; errBlobUnknown when it holds none.

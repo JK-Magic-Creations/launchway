@@ -15101,6 +15101,109 @@ paths:
       x-launchway-permission: registry.read
       x-launchway-safety: read
       x-launchway-scope: organization
+  /v1/organizations/{organization}/registry/uploads:
+    get:
+      tags:
+        - registry
+      operationId: registryListUploads
+      summary: List the uploads under way
+      description: Returns a page of the uploads of blobs under way in the Organization, the oldest first, with who began each and when it last moved.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - id
+      responses:
+        "200":
+          description: A page of uploads.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistryUploadPage'
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4e20
+                    moved_at: "2026-01-02T03:05:05Z"
+                    repository: team/app
+                    started_at: "2026-01-02T03:04:05Z"
+                    started_by:
+                      id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                      kind: person
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: id
+        max-limit: 100
+        sorts:
+          - id
+      x-launchway-permission: registry.uploads
+      x-launchway-safety: read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/registry/uploads/{upload_id}:
+    delete:
+      tags:
+        - registry
+      operationId: registryEndUpload
+      summary: End an upload under way
+      description: Ends an upload, whoever began it. Its sender can add nothing more to it, and what it holds is removed from storage once it has been left for a day.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - description: The id of the upload.
+          name: upload_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+            pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+      responses:
+        "204":
+          description: The upload was ended.
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - organization_suspended
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: registry.uploads
+      x-launchway-records:
+        - registry.upload_ended
+      x-launchway-safety: destructive
+      x-launchway-scope: organization
   /v1/organizations/{organization}/role-join-codes/{code}:
     delete:
       tags:
@@ -26651,6 +26754,52 @@ components:
           description: The cursor of the next page, absent at the end.
           type: string
           maxLength: 1024
+    RegistryUpload:
+      description: An upload of a blob under way.
+      required:
+        - id
+        - repository
+        - started_by
+        - started_at
+        - moved_at
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          description: The id of the upload.
+          type: string
+          format: uuid
+        moved_at:
+          description: When a part of it last arrived.
+          type: string
+          format: date-time
+        repository:
+          description: The name of the repository it is for.
+          type: string
+          maxLength: 255
+        started_at:
+          description: When it began.
+          type: string
+          format: date-time
+        started_by:
+          $ref: '#/components/schemas/RegistryPrincipal'
+    RegistryUploadPage:
+      description: A page of uploads under way.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The items of the page.
+          type: array
+          items:
+            $ref: '#/components/schemas/RegistryUpload'
+          maxItems: 100
+        next_cursor:
+          description: The cursor of the next page, absent at the end.
+          type: string
+          maxLength: 1024
     RequestOptions:
       description: The options of a passkey assertion, in the JSON form of WebAuthn, for navigator.credentials.get.
       required:
@@ -29512,6 +29661,11 @@ x-launchway-permissions:
       - reporter
       - developer
       - maintainer
+      - owner
+  registry.uploads:
+    description: Lets a member see the uploads under way in the Organization and end another person's.
+    held: organization
+    roles:
       - owner
   roles.manage:
     description: Lets a member register the Organization's own role servers, issue and void their join codes, and confirm, refuse and revoke their replicas and the servers themselves.

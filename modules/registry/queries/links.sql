@@ -6,7 +6,7 @@ WHERE l.org_id = @org_id AND l.repository_id = @repository_id AND l.digest_bidx 
 
 -- name: ShareLink :one
 -- GetLink with the link's row shared-locked until the transaction ends, so that a mount of it and its removal wait for each other.
-SELECT l.id, l.content_id, c.size FROM registry.links l
+SELECT l.id, l.content_id, c.object_id, c.size FROM registry.links l
 JOIN registry.contents c ON c.org_id = l.org_id AND c.id = l.content_id
 WHERE l.org_id = @org_id AND l.repository_id = @repository_id AND l.digest_bidx = ANY(@digest_bidx::bytea[]) AND l.collected_at IS NULL
 FOR SHARE;
@@ -25,7 +25,7 @@ UPDATE registry.links l SET collected_at = NULL, touched_at = @now::timestamptz
 FROM registry.contents c
 WHERE l.org_id = @org_id AND l.repository_id = @repository_id AND l.digest_bidx = ANY(@digest_bidx::bytea[])
   AND c.org_id = l.org_id AND c.id = l.content_id
-RETURNING l.id, c.size;
+RETURNING l.id, c.object_id, c.size;
 
 -- name: MarkLinks :execrows
 -- A batch of the links no manifest needs and nothing has touched for the grace stop being shown.
@@ -50,3 +50,14 @@ WHERE k.org_id = @org_id AND k.id IN (
 -- name: PurgeRepositoryLinks :execrows
 DELETE FROM registry.links d WHERE d.org_id = @org_id AND d.id IN
     (SELECT x.id FROM registry.links x WHERE x.org_id = @org_id AND x.repository_id = @repository_id LIMIT @batch::int);
+
+-- name: HasLink :one
+-- The blob of the repository under a digest, whether the collection has marked it or not: what a manifest may take.
+SELECT l.id, c.object_id, c.size FROM registry.links l
+JOIN registry.contents c ON c.org_id = l.org_id AND c.id = l.content_id
+WHERE l.org_id = @org_id AND l.repository_id = @repository_id AND l.digest_bidx = ANY(@digest_bidx::bytea[]);
+
+-- name: RepointLink :execrows
+-- A blob that was sent again takes the place of one that can no longer be read.
+UPDATE registry.links SET content_id = @content_id, collected_at = NULL, touched_at = @now::timestamptz
+WHERE org_id = @org_id AND id = @id;

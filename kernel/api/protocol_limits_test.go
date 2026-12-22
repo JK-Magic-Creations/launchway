@@ -28,9 +28,9 @@ type heldDoor struct {
 	wg      sync.WaitGroup
 }
 
-func newHeldDoor(t *testing.T, limits api.ProtocolLimits) *heldDoor {
+func newHeldDoor(t *testing.T, limits api.ProtocolLimits, with ...func(*api.ProtocolConfig)) *heldDoor {
 	w := newProtocolWorld(t)
-	h := &heldDoor{w: w, entered: make(chan struct{}, 16), let: make(chan struct{})}
+	h := &heldDoor{w: w, entered: make(chan struct{}, 256), let: make(chan struct{})}
 	tokens := map[string]uuid.UUID{"Bearer one": uuid.New(), "Bearer two": uuid.New(), "Bearer three": uuid.New(), "Bearer four": uuid.New()}
 	cfg := w.config()
 	cfg.Limiter = nil
@@ -46,6 +46,9 @@ func newHeldDoor(t *testing.T, limits api.ProtocolLimits) *heldDoor {
 		h.entered <- struct{}{}
 		<-h.let
 		rw.WriteHeader(http.StatusNoContent)
+	}
+	for _, f := range with {
+		f(&cfg)
 	}
 	door, err := api.NewProtocol(cfg)
 	if err != nil {
@@ -300,4 +303,19 @@ func checkLogLine(t *testing.T, logs, requestID string) {
 			t.Errorf("the log holds %q: %s", secret, logs)
 		}
 	}
+}
+
+// A door that moves content lets one credential have most of its Organization's share, and tells one past it to come again.
+func TestACredentialOfADoorThatMovesContentHasMostOfItsOrganizationsShare(t *testing.T) {
+	h := newHeldDoor(t, api.ProtocolLimits{MaxInFlightPerOrganization: 64}, func(c *api.ProtocolConfig) { c.Transfers = true })
+	for range 56 {
+		h.hold("Bearer one", "acme")
+	}
+	res := h.w.do(h.door, http.MethodGet, "/v2/acme/app/tags/list", "Bearer one", nil)
+	if res.Code != http.StatusTooManyRequests || res.Header().Get("Retry-After") != "1" {
+		t.Errorf("past the credential's share: %d, Retry-After %q, want 429 and 1", res.Code, res.Header().Get("Retry-After"))
+	}
+	h.hold("Bearer two", "acme")
+	h.release()
+	h.wg.Wait()
 }

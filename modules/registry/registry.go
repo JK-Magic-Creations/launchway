@@ -36,6 +36,8 @@ const (
 	PermissionRead   = "registry.read"
 	PermissionPush   = "registry.push"
 	PermissionDelete = "registry.delete"
+	// PermissionUploads is to see and end the uploads of others.
+	PermissionUploads = "registry.uploads"
 )
 
 // The kinds of object the module keeps in blob storage.
@@ -53,6 +55,7 @@ const (
 	KindManifestDeleted   entry.Kind = "registry.manifest_deleted"
 	KindTagMoved          entry.Kind = "registry.tag_moved"
 	KindTagDeleted        entry.Kind = "registry.tag_deleted"
+	KindUploadEnded       entry.Kind = "registry.upload_ended"
 )
 
 // collectSlack puts the collection after the time it waits for, not at it.
@@ -128,7 +131,7 @@ func settings() []module.Setting {
 	return []module.Setting{
 		number(SettingMaxBlobBytes, "The most one blob holds, in bytes.", "10737418240", 1<<20, 1<<40),
 		number(SettingMaxManifestBytes, "The most one manifest holds, in bytes.", "4194304", 1<<10, 4<<20),
-		number(SettingMaxDescriptors, "The most blobs and manifests one manifest names.", "1000", 1, 10000),
+		number(SettingMaxDescriptors, "The most blobs and manifests one manifest names.", "1000", 1, 3000),
 		number(SettingMaxTags, "The most tags one repository holds.", "10000", 1, 100000),
 		number(SettingMaxRepositories, "The most repositories an Organization holds.", "100000", 1, 1000000),
 	}
@@ -149,6 +152,7 @@ func kinds() []entry.Spec {
 		{Kind: KindManifestDeleted, Explain: "A manifest was deleted: its repository and digest.", Fields: []entry.Field{repository, digest}},
 		{Kind: KindTagMoved, Explain: "A tag was set on a manifest: the digest it names now and the one it named before, empty for a new tag.",
 			Fields: []entry.Field{repository, tag, digest, {Name: "previous", Type: entry.FieldString, Max: 80}}},
+		{Kind: KindUploadEnded, Explain: "An upload under way was ended by an Owner: its repository.", Fields: []entry.Field{repository}},
 		{Kind: KindTagDeleted, Explain: "A tag was deleted: its repository and the digest it named.", Fields: []entry.Field{repository, tag, digest}},
 	}
 }

@@ -10,6 +10,18 @@ import (
 	"time"
 )
 
+const contentsOf = `-- name: ContentsOf :one
+SELECT count(*) FROM registry.contents
+`
+
+// The contents the registry keeps for the Organization.
+func (q *Queries) ContentsOf(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, contentsOf)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const contentsStartedBy = `-- name: ContentsStartedBy :one
 SELECT count(*) AS contents, count(*) FILTER (WHERE started_by::text = $1::text) AS theirs FROM registry.contents
 `
@@ -49,4 +61,17 @@ func (q *Queries) HeldObjects(ctx context.Context) (int64, error) {
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const setApart = `-- name: SetApart :execrows
+UPDATE kernel.blob_objects SET content_check = 'mismatch', quarantined_at = now() WHERE state = 'live' AND kind_name = $1 AND content_check = 'verified'
+`
+
+// Sets apart every object of a kind of the Organization, as blob storage does with one it cannot vouch for.
+func (q *Queries) SetApart(ctx context.Context, kindName string) (int64, error) {
+	result, err := q.db.Exec(ctx, setApart, kindName)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

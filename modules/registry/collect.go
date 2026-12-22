@@ -3,6 +3,7 @@ package registry
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -17,16 +18,24 @@ import (
 // collectBatch is how many rows of each kind one run of the collection takes: the size of a transaction.
 const collectBatch = 200
 
-// collectKey makes one waiting job of the collection an Organization has.
-const collectKey = "registry.collect"
+// collectKey makes one waiting job of the collection an Organization has, and collectNowKey one that does not wait, which one
+// that waits for a later time does not keep from being queued.
+const (
+	collectKey    = "registry.collect"
+	collectNowKey = "registry.collect.now"
+)
 
 // collectLater queues the collection of the unit's Organization for when what the unit may have left unreferred to is past its
 // time. One that waits already is kept.
 func (h *registry) collectLater(ctx context.Context, u *work.Unit) error {
+	return h.collectAt(ctx, u, u.Now().Add(keepUnreferenced+collectSlack), collectKey)
+}
+
+func (h *registry) collectAt(ctx context.Context, u *work.Unit, at time.Time, key string) error {
 	if h.jobs == nil {
 		return nil
 	}
-	_, err := h.jobs.EnqueueFor(ctx, u, JobCollect, struct{}{}, jobs.RunAt(u.Now().Add(keepUnreferenced+collectSlack)), jobs.DedupKey(collectKey))
+	_, err := h.jobs.EnqueueFor(ctx, u, JobCollect, struct{}{}, jobs.RunAt(at), jobs.DedupKey(key))
 	return err
 }
 
@@ -38,10 +47,12 @@ func (h *registry) collect(ctx context.Context, u *work.Unit, _ []byte) error {
 	db := registrydb.New(u.Tx())
 	org, now := u.Organization(), u.Now()
 	before := now.Add(-keepUnreferenced)
-	if _, err := db.PurgeLinks(ctx, registrydb.PurgeLinksParams{OrgID: org, Before: before, Batch: collectBatch}); err != nil {
+	purged, err := db.PurgeLinks(ctx, registrydb.PurgeLinksParams{OrgID: org, Before: before, Batch: collectBatch})
+	if err != nil {
 		return err
 	}
-	if _, err := db.MarkLinks(ctx, registrydb.MarkLinksParams{OrgID: org, Before: before, Now: now, Batch: collectBatch}); err != nil {
+	marked, err := db.MarkLinks(ctx, registrydb.MarkLinksParams{OrgID: org, Before: before, Now: now, Batch: collectBatch})
+	if err != nil {
 		return err
 	}
 	rows, err := db.ListUnreferencedContents(ctx, registrydb.ListUnreferencedContentsParams{OrgID: org, IdleBefore: before, GraceBefore: before, Batch: collectBatch})
@@ -52,6 +63,10 @@ func (h *registry) collect(ctx context.Context, u *work.Unit, _ []byte) error {
 		if err = h.settle(ctx, u, row); err != nil {
 			return err
 		}
+	}
+	// A full batch says there is more that is due now: it is not left for another day.
+	if purged == collectBatch || marked == collectBatch || len(rows) == collectBatch {
+		return h.collectAt(ctx, u, now, collectNowKey)
 	}
 	left, err := db.AnyLeft(ctx, org)
 	if err != nil || !left {

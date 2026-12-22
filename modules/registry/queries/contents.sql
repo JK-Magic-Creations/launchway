@@ -51,3 +51,20 @@ SELECT (EXISTS (SELECT 1 FROM registry.links l WHERE l.org_id = @org_id
      OR EXISTS (SELECT 1 FROM registry.contents c WHERE c.org_id = @org_id
           AND NOT EXISTS (SELECT 1 FROM registry.links l WHERE l.org_id = c.org_id AND l.content_id = c.id)
           AND NOT EXISTS (SELECT 1 FROM registry.manifests m WHERE m.org_id = c.org_id AND m.content_id = c.id)))::boolean;
+
+-- name: CountOpenUploads :one
+-- How many uploads of blobs the caller has under way in the Organization.
+SELECT count(*) FROM registry.contents WHERE org_id = @org_id AND started_by = @started_by AND kind = 'blob' AND size IS NULL;
+
+-- name: ListOpenUploads :many
+-- A page of the uploads under way in the Organization, in the order of their ids, after the one given.
+SELECT c.id, r.name AS repository, c.started_by_kind, c.started_by, c.created_at, c.touched_at FROM registry.contents c
+JOIN registry.repositories r ON r.org_id = c.org_id AND r.id = c.repository_id
+WHERE c.org_id = @org_id AND c.kind = 'blob' AND c.size IS NULL AND c.id > @after
+ORDER BY c.id LIMIT @page_size::int;
+
+-- name: GetOpenUpload :one
+-- One upload under way in the Organization, with its repository.
+SELECT c.repository_id, r.name AS repository FROM registry.contents c
+JOIN registry.repositories r ON r.org_id = c.org_id AND r.id = c.repository_id
+WHERE c.org_id = @org_id AND c.id = @id AND c.kind = 'blob' AND c.size IS NULL;

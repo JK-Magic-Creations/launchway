@@ -14,18 +14,28 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/internal/testlib/registryfix/registryfixdb.
 func Calls() call.Table[registryfixdb.Queries] {
 	return call.Table[registryfixdb.Queries]{
-		Names: []string{"ContentsStartedBy", "DueJobs", "HeldObjects"},
+		Names: []string{"ContentsOf", "ContentsStartedBy", "DueJobs", "HeldObjects", "SetApart"},
 		Calls: slices.Concat(calls1()),
 	}
 }
 
-// calls1 lists queries 1 to 3 of the package, in the order of their names.
+// calls1 lists queries 1 to 5 of the package, in the order of their names.
 func calls1() []call.Call[registryfixdb.Queries] {
 	return []call.Call[registryfixdb.Queries]{
+		{Name: "ContentsOf", Run: runContentsOf},
 		{Name: "ContentsStartedBy", Run: runContentsStartedBy},
 		{Name: "DueJobs", Run: runDueJobs},
 		{Name: "HeldObjects", Run: runHeldObjects},
+		{Name: "SetApart", Run: runSetApart},
 	}
+}
+
+func runContentsOf(ctx context.Context, qr *registryfixdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	r0, err := qr.ContentsOf(ctx)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
 }
 
 func runContentsStartedBy(ctx context.Context, qr *registryfixdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
@@ -52,6 +62,17 @@ func runDueJobs(ctx context.Context, qr *registryfixdb.Queries, v call.Values, t
 func runHeldObjects(ctx context.Context, qr *registryfixdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	r0, err := qr.HeldObjects(ctx)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runSetApart(ctx context.Context, qr *registryfixdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.Text()
+	call.Tune(tune, "SetApart", &a1)
+	call.Text(&out.Given, a1)
+	r0, err := qr.SetApart(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out

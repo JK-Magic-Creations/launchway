@@ -73,6 +73,21 @@ type DeleteRepositoryBody struct {
 	Confirm string `json:"confirm"`
 }
 
+// UploadBody is an upload of a blob under way.
+type UploadBody struct {
+	ID         string        `json:"id"`
+	Repository string        `json:"repository"`
+	StartedBy  PrincipalBody `json:"started_by"`
+	StartedAt  time.Time     `json:"started_at"`
+	MovedAt    time.Time     `json:"moved_at"`
+}
+
+// UploadPage is a page of uploads under way.
+type UploadPage struct {
+	Items      []UploadBody `json:"items"`
+	NextCursor *string      `json:"next_cursor,omitempty"`
+}
+
 // operations binds a handler to every operation of the contract.
 func (h *registry) operations(r *api.Registry) error {
 	return errors.Join(
@@ -82,6 +97,8 @@ func (h *registry) operations(r *api.Registry) error {
 		api.HandleOrg(r, "registryListManifests", h.listManifests),
 		api.HandleOrg(r, "registryDeleteManifest", h.deleteManifestOperation),
 		api.HandleOrg(r, "registryDeleteRepository", h.deleteRepository),
+		api.HandleOrg(r, "registryListUploads", h.listUploads),
+		api.HandleOrg(r, "registryEndUpload", h.endUpload),
 	)
 }
 
@@ -274,4 +291,54 @@ func (h *registry) remove(ctx context.Context, u *work.Unit, id uuid.UUID, name 
 	}
 	return u.Record(ctx, entry.Entry{Kind: KindRepositoryDeleted, Target: entry.Ref{Kind: targetRepository, ID: id},
 		Facts: map[string]any{"repository": name, "manifests": manifests}})
+}
+
+func (*registry) listUploads(ctx context.Context, call *api.OrgCall, _ api.None) (UploadPage, error) {
+	page, err := call.Page()
+	if err != nil {
+		return UploadPage{}, err
+	}
+	after := uuid.Nil
+	if len(page.After) > 0 {
+		if after, err = uuid.Parse(page.After[0]); err != nil {
+			return UploadPage{}, api.ErrCursor
+		}
+	}
+	rows, err := registrydb.New(call.Unit.Tx()).ListOpenUploads(ctx, registrydb.ListOpenUploadsParams{OrgID: call.Unit.Organization(), After: after, PageSize: pageSize(int64(page.Fetch()))})
+	if err != nil {
+		return UploadPage{}, err
+	}
+	rows, next, err := api.Paginate(page, rows, func(r registrydb.ListOpenUploadsRow) []string { return []string{r.ID.String()} })
+	if err != nil {
+		return UploadPage{}, err
+	}
+	out := make([]UploadBody, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, UploadBody{ID: r.ID.String(), Repository: r.Repository, StartedBy: PrincipalBody{Kind: r.StartedByKind, ID: r.StartedBy.String()},
+			StartedAt: r.CreatedAt.UTC(), MovedAt: r.TouchedAt.UTC()})
+	}
+	return UploadPage{Items: out, NextCursor: next}, nil
+}
+
+// endUpload takes an upload away from its sender. The bytes it holds are let go by blob storage once nobody has written to them for
+// its idle time.
+func (*registry) endUpload(ctx context.Context, call *api.OrgCall, _ api.None) (api.None, error) {
+	id, err := uuid.Parse(call.Path("upload_id"))
+	if err != nil {
+		return api.None{}, api.NewError("not_found", "There is no such upload.")
+	}
+	db, org := registrydb.New(call.Unit.Tx()), call.Unit.Organization()
+	row, err := db.GetOpenUpload(ctx, registrydb.GetOpenUploadParams{OrgID: org, ID: id})
+	if tenancy.IsNoRows(err) {
+		return api.None{}, api.NewError("not_found", "There is no such upload.")
+	}
+	if err != nil {
+		return api.None{}, err
+	}
+	if _, err = db.DeleteContent(ctx, registrydb.DeleteContentParams{OrgID: org, ID: id}); err != nil {
+		return api.None{}, err
+	}
+	call.SetStatus(204)
+	return api.None{}, call.Unit.Record(ctx, entry.Entry{Kind: KindUploadEnded, Target: entry.Ref{Kind: targetRepository, ID: row.RepositoryID},
+		Facts: map[string]any{"repository": row.Repository}})
 }

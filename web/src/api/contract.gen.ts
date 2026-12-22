@@ -2884,6 +2884,25 @@ export interface Schemas {
     /** The cursor of the next page, absent at the end. */
     readonly next_cursor?: string;
   };
+  /** An upload of a blob under way. */
+  readonly RegistryUpload: {
+    /** The id of the upload. */
+    readonly id: string;
+    /** When a part of it last arrived. */
+    readonly moved_at: string;
+    /** The name of the repository it is for. */
+    readonly repository: string;
+    /** When it began. */
+    readonly started_at: string;
+    readonly started_by: Schemas["RegistryPrincipal"];
+  };
+  /** A page of uploads under way. */
+  readonly RegistryUploadPage: {
+    /** The items of the page. */
+    readonly items: readonly Schemas["RegistryUpload"][];
+    /** The cursor of the next page, absent at the end. */
+    readonly next_cursor?: string;
+  };
   /** The options of a passkey assertion, in the JSON form of WebAuthn, for navigator.credentials.get. */
   readonly RequestOptions: {
     /** The passkeys that may answer; empty lets the browser offer any of this installation's. */
@@ -7777,6 +7796,40 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["RegistryTagPage"];
   };
+  /** List the uploads under way */
+  readonly registryListUploads: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["RegistryUploadPage"];
+  };
+  /** End an upload under way */
+  readonly registryEndUpload: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the upload. */
+      readonly upload_id: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
   /** Void a join code */
   readonly voidRoleJoinCode: {
     readonly path: {
@@ -11577,6 +11630,28 @@ export const operations = {
     headerParams: [],
     answer: "json",
     status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  registryListUploads: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/registry/uploads",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  registryEndUpload: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/registry/uploads/{upload_id}",
+    pathParams: ["organization", "upload_id"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
     idempotency: "none",
     timeoutMs: 15000,
   },

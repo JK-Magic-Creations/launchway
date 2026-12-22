@@ -14,6 +14,10 @@ x-launchway-permissions:
     description: "Lets a member delete the Organization's manifests and tags."
     held: organization
     roles: [maintainer, owner]
+  registry.uploads:
+    description: "Lets a member see the uploads under way in the Organization and end another person's."
+    held: organization
+    roles: [owner]
 paths:
   /v1/organizations/{organization}/registry/repositories:
     get:
@@ -299,6 +303,101 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/registry/uploads:
+    get:
+      operationId: registryListUploads
+      summary: List the uploads under way
+      description: Returns a page of the uploads of blobs under way in the Organization, the oldest first, with who began each and when it last moved.
+      tags: [registry]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: registry.uploads
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor]
+      x-launchway-list:
+        sorts: [id]
+        default-sort: id
+        default-limit: 50
+        max-limit: 100
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list.
+          schema:
+            type: string
+            enum: [id]
+      responses:
+        "200":
+          description: A page of uploads.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegistryUploadPage"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4e20
+                    repository: team/app
+                    started_by:
+                      kind: person
+                      id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                    started_at: '2026-01-02T03:04:05Z'
+                    moved_at: '2026-01-02T03:05:05Z'
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/registry/uploads/{upload_id}:
+    delete:
+      operationId: registryEndUpload
+      summary: End an upload under way
+      description: Ends an upload, whoever began it. Its sender can add nothing more to it, and what it holds is removed from storage once it has been left for a day.
+      tags: [registry]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: registry.uploads
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: [registry.upload_ended]
+      x-launchway-error-codes: [organization_suspended, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - name: upload_id
+          in: path
+          required: true
+          description: The id of the upload.
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+            pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      responses:
+        "204":
+          description: The upload was ended.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
 components:
   parameters:
     RegistryRepositoryID:
@@ -419,6 +518,46 @@ components:
           type: string
           format: date-time
           description: When it was pushed.
+    RegistryUpload:
+      type: object
+      description: An upload of a blob under way.
+      additionalProperties: false
+      required: [id, repository, started_by, started_at, moved_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the upload.
+        repository:
+          type: string
+          description: The name of the repository it is for.
+          maxLength: 255
+        started_by:
+          $ref: "#/components/schemas/RegistryPrincipal"
+        started_at:
+          type: string
+          format: date-time
+          description: When it began.
+        moved_at:
+          type: string
+          format: date-time
+          description: When a part of it last arrived.
+    RegistryUploadPage:
+      type: object
+      description: A page of uploads under way.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: The items of the page.
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/RegistryUpload"
+        next_cursor:
+          type: string
+          description: The cursor of the next page, absent at the end.
+          maxLength: 1024
     RegistryRepositoryPage:
       type: object
       description: A page of image repositories.

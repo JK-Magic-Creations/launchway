@@ -432,6 +432,11 @@ func NewProtocol(cfg ProtocolConfig) (http.Handler, error) {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
 	limits := cfg.Limits.withDefaults()
+	// A cluster pulls with one credential, many layers at once: a door that moves content lets one credential have most of what
+	// its Organization may, and leaves the rest to the others.
+	if cfg.Transfers && cfg.Limits.MaxInFlightPerCredential <= 0 {
+		limits.MaxInFlightPerCredential = max(limits.MaxInFlightPerOrganization-limits.MaxInFlightPerOrganization/8, 1)
+	}
 	return &protocolDoor{cfg: cfg, routes: routes, limits: limits, slots: newSlots(limits.MaxInFlight, limits.MaxInFlightPerCredential, limits.MaxInFlightPerOrganization, limits.MaxInFlightAnonymous)}, nil
 }
 
@@ -503,9 +508,14 @@ func (d *protocolDoor) ServeHTTP(raw http.ResponseWriter, r *http.Request) {
 		d.refuse(w, r, rq, RefusedMethod, 0, rq.allow)
 		return
 	}
-	release, ok := d.slots.take(d.slotKey(r, who), call.org.Slug(), who.IsZero())
-	if !ok {
-		d.refuse(w, r, rq, RefusedUnavailable, time.Second, nil)
+	release, full := d.slots.take(d.slotKey(r, who), call.org.Slug(), who.IsZero())
+	if full != slotsFree {
+		// A client that moves content waits and tries again when told it is past its own share, not when told the server is down.
+		kind := RefusedUnavailable
+		if d.cfg.Transfers && full == slotsShareTaken {
+			kind = RefusedRateLimited
+		}
+		d.refuse(w, r, rq, kind, time.Second, nil)
 		return
 	}
 	defer release()

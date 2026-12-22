@@ -210,6 +210,9 @@ func (q *request) fail(err error) {
 	var p problem
 	switch {
 	case errors.As(err, &p):
+	// Before the failures of blob storage: a caller refused during a body is also a body that was cut.
+	case errors.Is(err, api.ErrDenied):
+		p = problem{http.StatusForbidden, codeDenied, "you may not do this here"}
 	case errors.Is(err, blob.ErrTooLarge):
 		p = problem{http.StatusRequestEntityTooLarge, codeSizeInvalid, "the blob is larger than a blob may be"}
 	case errors.Is(err, blob.ErrIntegrity):
@@ -223,8 +226,6 @@ func (q *request) fail(err error) {
 	case errors.Is(err, blob.ErrBusy), errors.Is(err, blob.ErrTooManyUploads):
 		q.w.Header().Set("Retry-After", "5")
 		p = problem{http.StatusTooManyRequests, codeTooMany, "try again shortly"}
-	case errors.Is(err, api.ErrDenied):
-		p = problem{http.StatusForbidden, codeDenied, "you may not do this here"}
 	default:
 		q.call.Fail(q.w, q.r, err)
 		return

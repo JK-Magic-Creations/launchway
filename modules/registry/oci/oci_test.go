@@ -88,3 +88,24 @@ func TestAManifestIsReadForWhatItNamesAndRefusedWhenItIsNotOne(t *testing.T) {
 		}
 	}
 }
+
+// A manifest that says a name twice, or in another case, is read differently by different readers: it is not taken.
+func TestAManifestThatSaysANameTwiceOrInAnotherCaseIsRefused(t *testing.T) {
+	const d = `{"mediaType":"m","digest":"sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","size":4}`
+	good := `{"schemaVersion":2,"config":` + d + `,"layers":[` + d + `],"annotations":{"Size":"a","size":"b"}}`
+	if _, err := oci.ParseManifest([]byte(good), oci.MediaManifest, 10); err != nil {
+		t.Fatalf("a sound manifest: %v", err)
+	}
+	for name, body := range map[string]string{
+		"layers twice":            `{"schemaVersion":2,"config":` + d + `,"layers":[],"layers":[` + d + `]}`,
+		"layers in another case":  `{"schemaVersion":2,"config":` + d + `,"Layers":[` + d + `]}`,
+		"both cases":              `{"schemaVersion":2,"config":` + d + `,"layers":[],"LAYERS":[` + d + `]}`,
+		"a digest twice":          `{"schemaVersion":2,"config":{"digest":"x","digest":"sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","size":4}}`,
+		"a size in another case":  `{"schemaVersion":2,"config":` + d + `,"layers":[{"digest":"sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","Size":4}]}`,
+		"the version in two ways": `{"schemaVersion":2,"SchemaVersion":2,"config":` + d + `}`,
+	} {
+		if _, err := oci.ParseManifest([]byte(body), oci.MediaManifest, 10); err == nil {
+			t.Errorf("%s: taken", name)
+		}
+	}
+}

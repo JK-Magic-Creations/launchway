@@ -50,7 +50,7 @@ func DefaultBuckets() BucketConfig {
 	return BucketConfig{
 		Caller: Bucket{PerSecond: 50, Burst: 100}, Organization: Bucket{PerSecond: 200, Burst: 400},
 		Token:       Bucket{PerSecond: 2, Burst: 120},
-		Transfer:    Bucket{PerSecond: 20, Burst: 600},
+		Transfer:    Bucket{PerSecond: 100, Burst: 3000},
 		Address:     Bucket{PerSecond: 100, Burst: 200},
 		AuthFailure: Bucket{PerSecond: 0.5, Burst: 10}, AuthFailureAddress: Bucket{PerSecond: 20, Burst: 500},
 		MaxKeys: 100000, StreamsPerCaller: 8, StreamsPerOrganization: 64,

@@ -54,6 +54,23 @@ func (q *Queries) CompleteContent(ctx context.Context, arg CompleteContentParams
 	return result.RowsAffected(), nil
 }
 
+const countOpenUploads = `-- name: CountOpenUploads :one
+SELECT count(*) FROM registry.contents WHERE org_id = $1 AND started_by = $2 AND kind = 'blob' AND size IS NULL
+`
+
+type CountOpenUploadsParams struct {
+	OrgID     uuid.UUID
+	StartedBy uuid.UUID
+}
+
+// How many uploads of blobs the caller has under way in the Organization.
+func (q *Queries) CountOpenUploads(ctx context.Context, arg CountOpenUploadsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countOpenUploads, arg.OrgID, arg.StartedBy)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteContent = `-- name: DeleteContent :execrows
 DELETE FROM registry.contents c
 WHERE c.org_id = $1 AND c.id = $2
@@ -73,6 +90,30 @@ func (q *Queries) DeleteContent(ctx context.Context, arg DeleteContentParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const getOpenUpload = `-- name: GetOpenUpload :one
+SELECT c.repository_id, r.name AS repository FROM registry.contents c
+JOIN registry.repositories r ON r.org_id = c.org_id AND r.id = c.repository_id
+WHERE c.org_id = $1 AND c.id = $2 AND c.kind = 'blob' AND c.size IS NULL
+`
+
+type GetOpenUploadParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type GetOpenUploadRow struct {
+	RepositoryID uuid.UUID
+	Repository   string
+}
+
+// One upload under way in the Organization, with its repository.
+func (q *Queries) GetOpenUpload(ctx context.Context, arg GetOpenUploadParams) (GetOpenUploadRow, error) {
+	row := q.db.QueryRow(ctx, getOpenUpload, arg.OrgID, arg.ID)
+	var i GetOpenUploadRow
+	err := row.Scan(&i.RepositoryID, &i.Repository)
+	return i, err
 }
 
 const getUpload = `-- name: GetUpload :one
@@ -126,6 +167,56 @@ func (q *Queries) InsertContent(ctx context.Context, arg InsertContentParams) er
 		arg.Now,
 	)
 	return err
+}
+
+const listOpenUploads = `-- name: ListOpenUploads :many
+SELECT c.id, r.name AS repository, c.started_by_kind, c.started_by, c.created_at, c.touched_at FROM registry.contents c
+JOIN registry.repositories r ON r.org_id = c.org_id AND r.id = c.repository_id
+WHERE c.org_id = $1 AND c.kind = 'blob' AND c.size IS NULL AND c.id > $2
+ORDER BY c.id LIMIT $3::int
+`
+
+type ListOpenUploadsParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	PageSize int32
+}
+
+type ListOpenUploadsRow struct {
+	ID            uuid.UUID
+	Repository    string
+	StartedByKind string
+	StartedBy     uuid.UUID
+	CreatedAt     time.Time
+	TouchedAt     time.Time
+}
+
+// A page of the uploads under way in the Organization, in the order of their ids, after the one given.
+func (q *Queries) ListOpenUploads(ctx context.Context, arg ListOpenUploadsParams) ([]ListOpenUploadsRow, error) {
+	rows, err := q.db.Query(ctx, listOpenUploads, arg.OrgID, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOpenUploadsRow{}
+	for rows.Next() {
+		var i ListOpenUploadsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Repository,
+			&i.StartedByKind,
+			&i.StartedBy,
+			&i.CreatedAt,
+			&i.TouchedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listUnreferencedContents = `-- name: ListUnreferencedContents :many

@@ -3,6 +3,7 @@
 package oci
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/hex"
 	"encoding/json"
@@ -122,11 +123,11 @@ func ParseManifest(body []byte, mediaType string, most int) (Manifest, error) {
 		Layers        []Descriptor  `json:"layers"`
 		Manifests     *[]Descriptor `json:"manifests"`
 	}
-	if err := json.Unmarshal(body, &doc); err != nil || doc.SchemaVersion != 2 {
+	if err := json.Unmarshal(body, &doc); err != nil || doc.SchemaVersion != 2 || !onceAsWritten(body) {
 		return Manifest{}, ErrManifest
 	}
 	mediaType = cmp.Or(mediaType, doc.MediaType)
-	if doc.MediaType != "" && doc.MediaType != mediaType {
+	if cmp.Or(doc.MediaType, mediaType) != mediaType {
 		return Manifest{}, ErrManifest
 	}
 	out := Manifest{MediaType: mediaType}
@@ -144,13 +145,81 @@ func ParseManifest(body []byte, mediaType string, most int) (Manifest, error) {
 	default:
 		return Manifest{}, ErrManifest
 	}
-	if len(out.Blobs)+len(out.Children) > most {
-		return Manifest{}, ErrManifest
-	}
-	if !named(out.Blobs) || !named(out.Children) {
+	if len(out.Blobs)+len(out.Children) > most || !named(out.Blobs) || !named(out.Children) {
 		return Manifest{}, ErrManifest
 	}
 	return out, nil
+}
+
+// written is how a name this reads of a manifest or of its descriptors is written, given it in lower case.
+func written(lower string) (string, bool) {
+	for _, name := range [...]string{"schemaVersion", "mediaType", "config", "layers", "manifests", "digest", "size"} {
+		if strings.ToLower(name) == lower {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+// onceAsWritten says that no object of the manifest says one of those names twice or in another case. A decoder takes either,
+// and the last one wins; another reader of the same bytes may take the first, so the two would read different manifests.
+func onceAsWritten(body []byte) bool {
+	return walk(json.NewDecoder(bytes.NewReader(body))) == nil
+}
+
+// walk reads one value, refusing an object with a name said wrong.
+func walk(dec *json.Decoder) error {
+	token, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	switch token {
+	case json.Delim('{'):
+		err = walkObject(dec)
+	case json.Delim('['):
+		for err == nil && dec.More() {
+			err = walk(dec)
+		}
+	default:
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// The bracket that ends it.
+	_, err = dec.Token()
+	return err
+}
+
+// walkObject reads the names and values of an object.
+func walkObject(dec *json.Decoder) error {
+	seen := map[string]bool{}
+	for dec.More() {
+		name, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		key, ok := name.(string)
+		if !ok {
+			return ErrManifest
+		}
+		lower := strings.ToLower(key)
+		if want, read := written(lower); read && (seen[lower] || key != want) {
+			return ErrManifest
+		}
+		seen[lower] = true
+		// Annotations hold names of their own, which this does not read.
+		if key == "annotations" {
+			var skip json.RawMessage
+			err = dec.Decode(&skip)
+		} else {
+			err = walk(dec)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // named says every descriptor names a content: a digest and a size.

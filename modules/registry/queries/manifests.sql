@@ -46,3 +46,7 @@ DELETE FROM registry.manifest_needs d WHERE d.org_id = @org_id AND d.id IN
 -- name: PurgeRepositoryManifests :execrows
 DELETE FROM registry.manifests d WHERE d.org_id = @org_id AND d.id IN
     (SELECT x.id FROM registry.manifests x WHERE x.org_id = @org_id AND x.repository_id = @repository_id LIMIT @batch::int);
+
+-- name: SetManifestContent :execrows
+-- A manifest that was sent again takes the place of bytes that can no longer be read.
+UPDATE registry.manifests SET content_id = @content_id WHERE org_id = @org_id AND id = @id;

@@ -44,6 +44,8 @@ CREATE TABLE registry.contents (
 );
 
 CREATE INDEX contents_org_id_touched_at_idx ON registry.contents (org_id, touched_at, id);
+CREATE INDEX contents_org_id_started_by_idx ON registry.contents (org_id, started_by) WHERE kind = 'blob' AND size IS NULL;
+CREATE INDEX contents_org_id_id_uploading_idx ON registry.contents (org_id, id) WHERE kind = 'blob' AND size IS NULL;
 
 SELECT kernel.wall('registry.contents');
 

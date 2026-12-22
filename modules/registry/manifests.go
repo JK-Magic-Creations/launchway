@@ -2,6 +2,7 @@ package registry
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -99,6 +101,9 @@ func (q *request) readManifest() error {
 			return err
 		}
 		read, err = q.blobs.Read(ctx, u, m.object)
+		if module.IsQuarantined(err) {
+			return errNoManifest()
+		}
 		return err
 	}); err != nil {
 		return err
@@ -196,7 +201,7 @@ func errMissing(digest string) error {
 }
 
 // checkNamed refuses, before any byte is kept, a manifest that names what the repository does not hold, and says whether the
-// repository holds the manifest already (again: write it all the same).
+// repository holds the manifest already and can serve it (again: write it all the same).
 func (q *request) checkNamed(m *manifestPush, again bool) (there bool, err error) {
 	err = q.read(func(ctx context.Context, u *work.Unit) (err error) {
 		repo, err := find(ctx, u, q.name)
@@ -212,27 +217,51 @@ func (q *request) checkNamed(m *manifestPush, again bool) (there bool, err error
 		if err != nil {
 			return err
 		}
-		for _, d := range m.read.Blobs {
-			row, lerr := q.linked(ctx, u, repo, d.Digest)
-			if errors.Is(lerr, errBlobUnknown()) {
-				// A link the collection has marked is taken back when the manifest is recorded.
-				continue
-			}
-			if lerr != nil {
-				return lerr
-			}
-			if *row.Size != d.Size {
-				return errMissing(d.Digest)
-			}
+		if err = q.holdsNamed(ctx, u, repo, m.read); err != nil {
+			return err
 		}
-		_, err = q.lookUp(ctx, u, repo, reference{digest: m.digest})
+		kept, err := q.lookUp(ctx, u, repo, reference{digest: m.digest})
 		if errors.Is(err, errNoManifest()) {
 			return nil
 		}
-		there = err == nil && !again
+		if err != nil || again {
+			return err
+		}
+		there, err = q.readable(ctx, u, &kept.object)
 		return err
 	})
 	return there, err
+}
+
+// holdsNamed refuses a manifest that names a blob or a manifest the repository cannot give. A blob the collection has marked is
+// held still: it is taken back when the manifest is recorded.
+func (q *request) holdsNamed(ctx context.Context, u *work.Unit, repo uuid.UUID, m oci.Manifest) error {
+	for _, d := range m.Blobs {
+		candidates, err := q.candidates(ctx, u, linksTable, d.Digest)
+		if err != nil {
+			return err
+		}
+		row, err := registrydb.New(u.Tx()).HasLink(ctx, registrydb.HasLinkParams{OrgID: u.Organization(), RepositoryID: repo, DigestBidx: candidates})
+		if tenancy.IsNoRows(err) || (err == nil && (row.Size == nil || *row.Size != d.Size)) {
+			return errMissing(d.Digest)
+		}
+		if err != nil {
+			return err
+		}
+		if ok, err := q.readable(ctx, u, row.ObjectID); err != nil || !ok {
+			return cmp.Or(err, errMissing(d.Digest))
+		}
+	}
+	for _, d := range m.Children {
+		child, err := q.lookUp(ctx, u, repo, reference{digest: d.Digest})
+		if errors.Is(err, errNoManifest()) || (err == nil && child.size != d.Size) {
+			return errMissing(d.Digest)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // writeManifest keeps the manifest's bytes in blob storage.
@@ -299,6 +328,9 @@ func (q *request) take(ctx context.Context, u *work.Unit, repo uuid.UUID, m oci.
 		if err != nil {
 			return nil, nil, 0, err
 		}
+		if ok, rerr := q.readable(ctx, u, row.ObjectID); rerr != nil || !ok {
+			return nil, nil, 0, cmp.Or(rerr, errMissing(d.Digest))
+		}
 		links, total = append(links, row.ID), total+d.Size
 	}
 	for _, d := range m.Children {
@@ -320,7 +352,7 @@ func (q *request) keep(ctx context.Context, u *work.Unit, repo uuid.UUID, m *man
 	there, err := q.lookUp(ctx, u, repo, reference{digest: m.digest})
 	switch {
 	case err == nil:
-		return there.id, total, nil
+		return there.id, total, q.repair(ctx, u, there, m)
 	case !errors.Is(err, errNoManifest()):
 		return uuid.Nil, 0, err
 	case m.content == nil:
@@ -365,6 +397,24 @@ func (q *request) keep(ctx context.Context, u *work.Unit, repo uuid.UUID, m *man
 		}
 	}
 	return id, total, nil
+}
+
+// repair gives a manifest whose bytes can no longer be read the bytes that were sent again. errGone means they were not
+// written.
+func (q *request) repair(ctx context.Context, u *work.Unit, there held, m *manifestPush) error {
+	ok, err := q.readable(ctx, u, &there.object)
+	if err != nil || ok {
+		return err
+	}
+	if m.content == nil {
+		return errGone
+	}
+	db, org := registrydb.New(u.Tx()), u.Organization()
+	if _, err = db.CompleteContent(ctx, registrydb.CompleteContentParams{OrgID: org, ID: m.content.content, Size: int64(len(m.body)), Now: u.Now()}); err != nil {
+		return err
+	}
+	_, err = db.SetManifestContent(ctx, registrydb.SetManifestContentParams{OrgID: org, ID: there.id, ContentID: m.content.content})
+	return err
 }
 
 // deleteManifest removes a tag, or a manifest with every tag that names it. A manifest an index names is not removed.
@@ -414,18 +464,8 @@ func (h *registry) removeManifest(ctx context.Context, u *work.Unit, repo uuid.U
 	if parents > 0 {
 		return errNamedByIndex()
 	}
-	most, err := h.settings.Int(ctx, u, SettingMaxTags)
-	if err != nil {
+	if err = h.dropTags(ctx, u, repo, repository, m); err != nil {
 		return err
-	}
-	tags, err := db.ListManifestTags(ctx, registrydb.ListManifestTagsParams{OrgID: org, ManifestID: m.id, PageSize: pageSize(most)})
-	if err != nil {
-		return err
-	}
-	for _, t := range tags {
-		if err = h.dropTag(ctx, u, repo, repository, t.ID, t.Name, m.digest); err != nil {
-			return err
-		}
 	}
 	if _, err = db.DeleteManifest(ctx, registrydb.DeleteManifestParams{OrgID: org, RepositoryID: repo, ID: m.id}); err != nil {
 		return err
@@ -435,6 +475,26 @@ func (h *registry) removeManifest(ctx context.Context, u *work.Unit, repo uuid.U
 	}
 	return u.Record(ctx, entry.Entry{Kind: KindManifestDeleted, Target: entry.Ref{Kind: targetRepository, ID: repo},
 		Facts: map[string]any{"repository": repository, "digest": m.digest}})
+}
+
+// dropTags removes the tags that name a manifest: all of them, however many the setting allows now, since it may have been
+// lowered since they were made.
+func (h *registry) dropTags(ctx context.Context, u *work.Unit, repo uuid.UUID, repository string, m held) error {
+	db := registrydb.New(u.Tx())
+	for {
+		tags, err := db.ListManifestTags(ctx, registrydb.ListManifestTagsParams{OrgID: u.Organization(), ManifestID: m.id, PageSize: tagPage})
+		if err != nil {
+			return err
+		}
+		for _, t := range tags {
+			if err = h.dropTag(ctx, u, repo, repository, t.ID, t.Name, m.digest); err != nil {
+				return err
+			}
+		}
+		if len(tags) < tagPage {
+			return nil
+		}
+	}
 }
 
 // pageSize is a count as the size of a page of a statement: at most what fits one.

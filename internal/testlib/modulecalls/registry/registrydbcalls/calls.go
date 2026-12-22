@@ -13,7 +13,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/registry/registrydb.
 func Calls() call.Table[registrydb.Queries] {
 	return call.Table[registrydb.Queries]{
-		Names: []string{"AnyLeft", "CompleteContent", "CountParents", "CountRepositories", "CountRepositoryManifests", "CountTags", "DeleteContent", "DeleteManifest", "DeleteTag", "DescribeRepository", "EraseContents", "EraseLinks", "EraseManifests", "EraseNeeds", "EraseRepositories", "EraseTags", "GetLink", "GetManifest", "GetManifestByID", "GetRepository", "GetTag", "GetUpload", "InsertContent", "InsertManifest", "InsertNeed", "InsertRepository", "InsertTag", "ListDeletedRepositories", "ListManifestTags", "ListRepositories", "ListRepositoryManifests", "ListRepositoryTags", "ListTags", "ListUnreferencedContents", "LockRepository", "MarkLinks", "MarkRepositoryDeleted", "MoveTag", "PurgeLinks", "PurgeRepository", "PurgeRepositoryLinks", "PurgeRepositoryManifests", "PurgeRepositoryNeeds", "PurgeRepositoryTags", "PutLink", "SetContentObject", "ShareLink", "TakeLink", "TouchContent", "TouchUpload"},
+		Names: []string{"AnyLeft", "CompleteContent", "CountOpenUploads", "CountParents", "CountRepositories", "CountRepositoryManifests", "CountTags", "DeleteContent", "DeleteManifest", "DeleteTag", "DescribeRepository", "EraseContents", "EraseLinks", "EraseManifests", "EraseNeeds", "EraseRepositories", "EraseTags", "GetLink", "GetManifest", "GetManifestByID", "GetOpenUpload", "GetRepository", "GetTag", "GetUpload", "HasLink", "InsertContent", "InsertManifest", "InsertNeed", "InsertRepository", "InsertTag", "ListDeletedRepositories", "ListManifestTags", "ListOpenUploads", "ListRepositories", "ListRepositoryManifests", "ListRepositoryTags", "ListTags", "ListUnreferencedContents", "LockRepository", "MarkLinks", "MarkRepositoryDeleted", "MoveTag", "PurgeLinks", "PurgeRepository", "PurgeRepositoryLinks", "PurgeRepositoryManifests", "PurgeRepositoryNeeds", "PurgeRepositoryTags", "PutLink", "RepointLink", "SetContentObject", "SetManifestContent", "ShareLink", "TakeLink", "TouchContent", "TouchUpload"},
 		Calls: slices.Concat(calls1(), calls2()),
 	}
 }
@@ -23,6 +23,7 @@ func calls1() []call.Call[registrydb.Queries] {
 	return []call.Call[registrydb.Queries]{
 		{Name: "AnyLeft", Run: runAnyLeft},
 		{Name: "CompleteContent", Run: runCompleteContent},
+		{Name: "CountOpenUploads", Run: runCountOpenUploads},
 		{Name: "CountParents", Run: runCountParents},
 		{Name: "CountRepositories", Run: runCountRepositories},
 		{Name: "CountRepositoryManifests", Run: runCountRepositoryManifests},
@@ -40,9 +41,11 @@ func calls1() []call.Call[registrydb.Queries] {
 		{Name: "GetLink", Run: runGetLink, Unsupported: []string{"registrydb.GetLinkParams"}},
 		{Name: "GetManifest", Run: runGetManifest, Unsupported: []string{"registrydb.GetManifestParams"}},
 		{Name: "GetManifestByID", Run: runGetManifestByID},
+		{Name: "GetOpenUpload", Run: runGetOpenUpload},
 		{Name: "GetRepository", Run: runGetRepository},
 		{Name: "GetTag", Run: runGetTag},
 		{Name: "GetUpload", Run: runGetUpload},
+		{Name: "HasLink", Run: runHasLink, Unsupported: []string{"registrydb.HasLinkParams"}},
 		{Name: "InsertContent", Run: runInsertContent},
 		{Name: "InsertManifest", Run: runInsertManifest},
 		{Name: "InsertNeed", Run: runInsertNeed},
@@ -50,6 +53,7 @@ func calls1() []call.Call[registrydb.Queries] {
 		{Name: "InsertTag", Run: runInsertTag},
 		{Name: "ListDeletedRepositories", Run: runListDeletedRepositories},
 		{Name: "ListManifestTags", Run: runListManifestTags},
+		{Name: "ListOpenUploads", Run: runListOpenUploads},
 		{Name: "ListRepositories", Run: runListRepositories},
 		{Name: "ListRepositoryManifests", Run: runListRepositoryManifests},
 		{Name: "ListRepositoryTags", Run: runListRepositoryTags},
@@ -57,22 +61,24 @@ func calls1() []call.Call[registrydb.Queries] {
 		{Name: "ListUnreferencedContents", Run: runListUnreferencedContents},
 		{Name: "LockRepository", Run: runLockRepository},
 		{Name: "MarkLinks", Run: runMarkLinks},
+	}
+}
+
+// calls2 lists queries 41 to 56 of the package, in the order of their names.
+func calls2() []call.Call[registrydb.Queries] {
+	return []call.Call[registrydb.Queries]{
 		{Name: "MarkRepositoryDeleted", Run: runMarkRepositoryDeleted},
 		{Name: "MoveTag", Run: runMoveTag},
 		{Name: "PurgeLinks", Run: runPurgeLinks},
 		{Name: "PurgeRepository", Run: runPurgeRepository},
-	}
-}
-
-// calls2 lists queries 41 to 50 of the package, in the order of their names.
-func calls2() []call.Call[registrydb.Queries] {
-	return []call.Call[registrydb.Queries]{
 		{Name: "PurgeRepositoryLinks", Run: runPurgeRepositoryLinks},
 		{Name: "PurgeRepositoryManifests", Run: runPurgeRepositoryManifests},
 		{Name: "PurgeRepositoryNeeds", Run: runPurgeRepositoryNeeds},
 		{Name: "PurgeRepositoryTags", Run: runPurgeRepositoryTags},
 		{Name: "PutLink", Run: runPutLink},
+		{Name: "RepointLink", Run: runRepointLink},
 		{Name: "SetContentObject", Run: runSetContentObject},
+		{Name: "SetManifestContent", Run: runSetManifestContent},
 		{Name: "ShareLink", Run: runShareLink, Unsupported: []string{"registrydb.ShareLinkParams"}},
 		{Name: "TakeLink", Run: runTakeLink, Unsupported: []string{"registrydb.TakeLinkParams"}},
 		{Name: "TouchContent", Run: runTouchContent},
@@ -96,6 +102,17 @@ func runCompleteContent(ctx context.Context, qr *registrydb.Queries, v call.Valu
 	call.Tune(tune, "CompleteContent", &a1)
 	collectregistrydbCompleteContentParams(&out.Given, a1)
 	r0, err := qr.CompleteContent(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runCountOpenUploads(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeregistrydbCountOpenUploadsParams(v)
+	call.Tune(tune, "CountOpenUploads", &a1)
+	collectregistrydbCountOpenUploadsParams(&out.Given, a1)
+	r0, err := qr.CountOpenUploads(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out
@@ -288,6 +305,17 @@ func runGetManifestByID(ctx context.Context, qr *registrydb.Queries, v call.Valu
 	return out
 }
 
+func runGetOpenUpload(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeregistrydbGetOpenUploadParams(v)
+	call.Tune(tune, "GetOpenUpload", &a1)
+	collectregistrydbGetOpenUploadParams(&out.Given, a1)
+	r0, err := qr.GetOpenUpload(ctx, a1)
+	out.Err = err
+	collectregistrydbGetOpenUploadRow(&out.Returned, r0)
+	return out
+}
+
 func runGetRepository(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeregistrydbGetRepositoryParams(v)
@@ -318,6 +346,17 @@ func runGetUpload(ctx context.Context, qr *registrydb.Queries, v call.Values, tu
 	r0, err := qr.GetUpload(ctx, a1)
 	out.Err = err
 	collectregistrydbGetUploadRow(&out.Returned, r0)
+	return out
+}
+
+func runHasLink(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	var a1 registrydb.HasLinkParams
+	call.Tune(tune, "HasLink", &a1)
+	collectregistrydbHasLinkParams(&out.Given, a1)
+	r0, err := qr.HasLink(ctx, a1)
+	out.Err = err
+	collectregistrydbHasLinkRow(&out.Returned, r0)
 	return out
 }
 
@@ -387,6 +426,17 @@ func runListManifestTags(ctx context.Context, qr *registrydb.Queries, v call.Val
 	r0, err := qr.ListManifestTags(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectregistrydbListManifestTagsRow)
+	return out
+}
+
+func runListOpenUploads(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeregistrydbListOpenUploadsParams(v)
+	call.Tune(tune, "ListOpenUploads", &a1)
+	collectregistrydbListOpenUploadsParams(&out.Given, a1)
+	r0, err := qr.ListOpenUploads(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectregistrydbListOpenUploadsRow)
 	return out
 }
 
@@ -566,12 +616,34 @@ func runPutLink(ctx context.Context, qr *registrydb.Queries, v call.Values, tune
 	return out
 }
 
+func runRepointLink(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeregistrydbRepointLinkParams(v)
+	call.Tune(tune, "RepointLink", &a1)
+	collectregistrydbRepointLinkParams(&out.Given, a1)
+	r0, err := qr.RepointLink(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runSetContentObject(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeregistrydbSetContentObjectParams(v)
 	call.Tune(tune, "SetContentObject", &a1)
 	collectregistrydbSetContentObjectParams(&out.Given, a1)
 	r0, err := qr.SetContentObject(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runSetManifestContent(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeregistrydbSetManifestContentParams(v)
+	call.Tune(tune, "SetManifestContent", &a1)
+	collectregistrydbSetManifestContentParams(&out.Given, a1)
+	r0, err := qr.SetManifestContent(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out
@@ -632,6 +704,18 @@ func makeregistrydbCompleteContentParams(v call.Values) registrydb.CompleteConte
 func collectregistrydbCompleteContentParams(dst *[]string, v registrydb.CompleteContentParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func makeregistrydbCountOpenUploadsParams(v call.Values) registrydb.CountOpenUploadsParams {
+	var out registrydb.CountOpenUploadsParams
+	out.OrgID = v.OrgID()
+	out.StartedBy = v.ID()
+	return out
+}
+
+func collectregistrydbCountOpenUploadsParams(dst *[]string, v registrydb.CountOpenUploadsParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.StartedBy)
 }
 
 func makeregistrydbCountParentsParams(v call.Values) registrydb.CountParentsParams {
@@ -837,6 +921,23 @@ func collectregistrydbGetManifestByIDRow(dst *[]string, v registrydb.GetManifest
 	call.Text(dst, v.MediaType)
 }
 
+func makeregistrydbGetOpenUploadParams(v call.Values) registrydb.GetOpenUploadParams {
+	var out registrydb.GetOpenUploadParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectregistrydbGetOpenUploadParams(dst *[]string, v registrydb.GetOpenUploadParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func collectregistrydbGetOpenUploadRow(dst *[]string, v registrydb.GetOpenUploadRow) {
+	call.ID(dst, v.RepositoryID)
+	call.Text(dst, v.Repository)
+}
+
 func makeregistrydbGetRepositoryParams(v call.Values) registrydb.GetRepositoryParams {
 	var out registrydb.GetRepositoryParams
 	out.OrgID = v.OrgID()
@@ -883,6 +984,16 @@ func collectregistrydbGetUploadParams(dst *[]string, v registrydb.GetUploadParam
 }
 
 func collectregistrydbGetUploadRow(dst *[]string, v registrydb.GetUploadRow) {
+	call.IDPtr(dst, v.ObjectID)
+}
+
+func collectregistrydbHasLinkParams(dst *[]string, v registrydb.HasLinkParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
+}
+
+func collectregistrydbHasLinkRow(dst *[]string, v registrydb.HasLinkRow) {
+	call.ID(dst, v.ID)
 	call.IDPtr(dst, v.ObjectID)
 }
 
@@ -1025,6 +1136,26 @@ func collectregistrydbListManifestTagsParams(dst *[]string, v registrydb.ListMan
 func collectregistrydbListManifestTagsRow(dst *[]string, v registrydb.ListManifestTagsRow) {
 	call.ID(dst, v.ID)
 	call.Text(dst, v.Name)
+}
+
+func makeregistrydbListOpenUploadsParams(v call.Values) registrydb.ListOpenUploadsParams {
+	var out registrydb.ListOpenUploadsParams
+	out.OrgID = v.OrgID()
+	out.After = v.ID()
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectregistrydbListOpenUploadsParams(dst *[]string, v registrydb.ListOpenUploadsParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.After)
+}
+
+func collectregistrydbListOpenUploadsRow(dst *[]string, v registrydb.ListOpenUploadsRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Repository)
+	call.Text(dst, v.StartedByKind)
+	call.ID(dst, v.StartedBy)
 }
 
 func makeregistrydbListRepositoriesParams(v call.Values) registrydb.ListRepositoriesParams {
@@ -1271,6 +1402,20 @@ func collectregistrydbPutLinkParams(dst *[]string, v registrydb.PutLinkParams) {
 	call.Bytes(dst, v.DigestBidx)
 }
 
+func makeregistrydbRepointLinkParams(v call.Values) registrydb.RepointLinkParams {
+	var out registrydb.RepointLinkParams
+	out.ContentID = v.ID()
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectregistrydbRepointLinkParams(dst *[]string, v registrydb.RepointLinkParams) {
+	call.ID(dst, v.ContentID)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
 func makeregistrydbSetContentObjectParams(v call.Values) registrydb.SetContentObjectParams {
 	var out registrydb.SetContentObjectParams
 	out.ObjectID = v.ID()
@@ -1286,6 +1431,20 @@ func collectregistrydbSetContentObjectParams(dst *[]string, v registrydb.SetCont
 	call.ID(dst, v.ID)
 }
 
+func makeregistrydbSetManifestContentParams(v call.Values) registrydb.SetManifestContentParams {
+	var out registrydb.SetManifestContentParams
+	out.ContentID = v.ID()
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectregistrydbSetManifestContentParams(dst *[]string, v registrydb.SetManifestContentParams) {
+	call.ID(dst, v.ContentID)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
 func collectregistrydbShareLinkParams(dst *[]string, v registrydb.ShareLinkParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.RepositoryID)
@@ -1294,6 +1453,7 @@ func collectregistrydbShareLinkParams(dst *[]string, v registrydb.ShareLinkParam
 func collectregistrydbShareLinkRow(dst *[]string, v registrydb.ShareLinkRow) {
 	call.ID(dst, v.ID)
 	call.ID(dst, v.ContentID)
+	call.IDPtr(dst, v.ObjectID)
 }
 
 func collectregistrydbTakeLinkParams(dst *[]string, v registrydb.TakeLinkParams) {
@@ -1303,6 +1463,7 @@ func collectregistrydbTakeLinkParams(dst *[]string, v registrydb.TakeLinkParams)
 
 func collectregistrydbTakeLinkRow(dst *[]string, v registrydb.TakeLinkRow) {
 	call.ID(dst, v.ID)
+	call.IDPtr(dst, v.ObjectID)
 }
 
 func makeregistrydbTouchContentParams(v call.Values) registrydb.TouchContentParams {

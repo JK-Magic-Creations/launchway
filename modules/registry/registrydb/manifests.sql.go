@@ -300,3 +300,22 @@ func (q *Queries) PurgeRepositoryNeeds(ctx context.Context, arg PurgeRepositoryN
 	}
 	return result.RowsAffected(), nil
 }
+
+const setManifestContent = `-- name: SetManifestContent :execrows
+UPDATE registry.manifests SET content_id = $1 WHERE org_id = $2 AND id = $3
+`
+
+type SetManifestContentParams struct {
+	ContentID uuid.UUID
+	OrgID     uuid.UUID
+	ID        uuid.UUID
+}
+
+// A manifest that was sent again takes the place of bytes that can no longer be read.
+func (q *Queries) SetManifestContent(ctx context.Context, arg SetManifestContentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setManifestContent, arg.ContentID, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
