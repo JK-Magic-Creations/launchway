@@ -102,7 +102,7 @@ func dataImporters() []string {
 // instead of inventing its own.
 func moduleSurface() []string {
 	return []string{"kernel/module", "kernel/work", "kernel/api", "kernel/jobs", "kernel/blob", "kernel/projects", "kernel/access/stations", "kernel/records/entry", "kernel/tenancy",
-		"kernel/clock", "kernel/wait", "kernel/spawn", "kernel/invariant", "kernel/httpclient", "kernel/expression", "kernel/keys", "kernel/pattern"}
+		"kernel/clock", "kernel/wait", "kernel/spawn", "kernel/invariant", "kernel/httpclient", "kernel/expression", "kernel/keys", "kernel/pattern", "kernel/semver"}
 }
 
 // moduleSurfaceHas says whether a package is on the surface: exactly one of the listed packages, never one under it.
@@ -475,7 +475,7 @@ func runTreeFixtures(t *testing.T, cases []treeFixture) {
 func TestImportRulesRefuseViolations(t *testing.T) { runTreeFixtures(t, importFixtures) }
 
 func TestAModulesSurfaceIsExactlyThese(t *testing.T) {
-	want := "kernel/module kernel/work kernel/api kernel/jobs kernel/blob kernel/projects kernel/access/stations kernel/records/entry kernel/tenancy kernel/clock kernel/wait kernel/spawn kernel/invariant kernel/httpclient kernel/expression kernel/keys kernel/pattern"
+	want := "kernel/module kernel/work kernel/api kernel/jobs kernel/blob kernel/projects kernel/access/stations kernel/records/entry kernel/tenancy kernel/clock kernel/wait kernel/spawn kernel/invariant kernel/httpclient kernel/expression kernel/keys kernel/pattern kernel/semver"
 	if got := strings.Join(moduleSurface(), " "); got != want {
 		t.Fatalf("the kernel packages a module may import changed: %q, was %q: a change here is a design decision", got, want)
 	}

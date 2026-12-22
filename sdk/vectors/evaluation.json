@@ -4970,7 +4970,7 @@
    }
   },
   {
-   "name": "semver: a numeric pre-release with a leading zero is read as the number",
+   "name": "semver: a numeric pre-release with a leading zero is not a version, so the rule does not match",
    "ruleset": {
     "schema": 1,
     "environment": "production",
@@ -5012,9 +5012,8 @@
     "v": "1.0.0-01"
    },
    "expect": {
-    "value": true,
-    "reason": "rule_match",
-    "rule_id": "v"
+    "value": false,
+    "reason": "fallthrough"
    }
   },
   {
