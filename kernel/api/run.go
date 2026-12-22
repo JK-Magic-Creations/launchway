@@ -100,6 +100,11 @@ func (p *pipe) authenticate(ctx context.Context) *Error {
 			return NewError("rate_limited", "Too many requests from this address. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
 		}
 		return NewError("unauthenticated", "A valid credential is required.")
+	case errors.Is(err, ErrNeedsSignIn):
+		if e := p.limit(ctx, RateKey{Address: p.rq.addr}); e != nil {
+			return e
+		}
+		return NewError("sign_in_required", "This operation needs a signed-in person: an API token cannot call it.")
 	case err != nil:
 		return NewError("unavailable", "The caller could not be identified. Try again.").WithCause(err).WithRetryAfter(1)
 	}
