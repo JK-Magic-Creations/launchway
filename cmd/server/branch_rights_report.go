@@ -94,7 +94,7 @@ func reportBranchRights(ctx context.Context, name, file string, out io.Writer, w
 // branchRightsOf are the lines of one Organization, read in one read-only transaction.
 func branchRightsOf(ctx context.Context, scope tenancy.Scope, now time.Time) (lines []string, err error) {
 	org := scope.Organization().ID()
-	err = tenancy.InOrg(ctx, scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+	err = tenancy.ReadOrg(ctx, scope, func(ctx context.Context, tx tenancy.Tx) error {
 		lines = nil
 		holders, herr := access.BranchHolders(ctx, tx, org, now)
 		if herr != nil {
