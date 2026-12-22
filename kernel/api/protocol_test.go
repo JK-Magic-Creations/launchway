@@ -757,8 +757,13 @@ func TestEachByteMovedGivesTheConnectionAnotherIdleTime(t *testing.T) {
 	if len(dw.reads) == 0 || dw.reads[0] != start.Add(45*time.Second) {
 		t.Errorf("read deadlines %v, want the first at %v", dw.reads, start.Add(45*time.Second))
 	}
-	if len(dw.writes) != 1 || dw.writes[0] != start.Add(10*time.Second).Add(45*time.Second) {
-		t.Errorf("write deadlines %v, want one at %v", dw.writes, start.Add(55*time.Second))
+	// One for the write, and one more as the request ends for the answer to be sent in.
+	sent := start.Add(10 * time.Second).Add(45 * time.Second)
+	if len(dw.writes) != 2 || dw.writes[0] != sent || dw.writes[1] != sent {
+		t.Errorf("write deadlines %v, want two at %v", dw.writes, sent)
+	}
+	if last := dw.reads[len(dw.reads)-1]; !last.IsZero() {
+		t.Errorf("the body was read to its end and the last read deadline is %v, want none", last)
 	}
 }
 

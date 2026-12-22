@@ -72,6 +72,18 @@ func (d *Document) Permissions() []Permission {
 	return out
 }
 
+// FragmentPermissions returns the names of the permissions a module's fragment declares, by name: none for no fragment.
+func FragmentPermissions(fragment []byte) ([]string, error) {
+	if len(fragment) == 0 {
+		return nil, nil
+	}
+	tree, err := readTree(fragment)
+	if err != nil {
+		return nil, err
+	}
+	return sortedKeys(getNode(tree, permissionsKey)), nil
+}
+
 // Permission returns the entry of the catalogue with this name.
 func (d *Document) Permission(name string) (Permission, bool) {
 	for _, p := range d.Permissions() {

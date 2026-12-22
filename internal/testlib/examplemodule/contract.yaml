@@ -1,4 +1,8 @@
 x-launchway-permissions:
+  example.read:
+    description: "Lets a member read the example module's notes of the Organization."
+    held: organization
+    roles: [developer, maintainer, owner]
   example.write:
     description: "Lets a member add the example module's notes to the Organization."
     held: organization

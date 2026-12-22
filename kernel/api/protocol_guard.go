@@ -2,9 +2,11 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -37,6 +39,8 @@ type guard struct {
 	// in and out are what has moved in each direction, slowed that a transfer was cut for its time or its rate (the lock guards them).
 	in, out lane
 	slowed  bool
+	// drained says the body was read to its end, so nothing of the request is left to take from the connection.
+	drained bool
 
 	mu    sync.Mutex
 	ended bool
@@ -106,7 +110,9 @@ func (g *guard) begin(status int) {
 }
 
 // WriteHeader starts the answer with the status. Inside a unit, or from a second goroutine, it is refused and not dropped: the next Write
-// says why, and a handler that never writes anything else is answered as an internal error.
+// says why, and a handler that never writes anything else is answered as an internal error. Once the guard holds such a refusal it starts
+// no answer at all (a status with nothing after it would read as a success or a failure the handler never made), and neither does a
+// request whose transfer was cut, which the door answers itself.
 func (g *guard) WriteHeader(status int) {
 	if !g.mu.TryLock() {
 		g.refuse(ErrConcurrentUse)
@@ -118,6 +124,8 @@ func (g *guard) WriteHeader(status int) {
 		return
 	case g.open:
 		g.refuse(ErrUnitOpen)
+		return
+	case g.slowed || g.failure() != nil:
 		return
 	}
 	g.begin(status)
@@ -151,33 +159,67 @@ func (g *guard) Write(p []byte) (int, error) {
 	if err := g.failure(); err != nil {
 		return 0, err
 	}
-	if !g.began {
-		g.begin(http.StatusOK)
+	if !g.began && g.slowed {
+		return 0, ErrProtocolTooSlow
 	}
 	budget, err := g.enter(&g.out)
 	if err != nil {
 		return 0, err
 	}
-	g.within(g.rc.SetWriteDeadline, budget)
+	until := g.within(g.rc.SetWriteDeadline, budget)
+	if !g.began {
+		g.begin(http.StatusOK)
+	}
 	began := g.d.cfg.Clock.Now()
 	n, err := g.w.Write(p)
 	if err != nil {
-		return n, err
+		return n, g.byDeadline(err, until)
 	}
 	return n, g.leave(&g.out, began, n)
 }
 
-// Flush sends what is written, when no unit is open.
+// Flush sends what is written, when no unit is open: an answer that was not started is started by it, with the handler's header, and
+// one that may not be started is not.
 func (g *guard) Flush() {
 	if !g.mu.TryLock() {
 		return
 	}
 	defer g.mu.Unlock()
-	if !g.ended && !g.open {
-		if err := g.rc.Flush(); err != nil {
-			g.d.cfg.Logger.Debug("the protocol response cannot be flushed", slog.Any("error", err))
-		}
+	if g.ended || g.open || (!g.began && (g.slowed || g.failure() != nil)) {
+		return
 	}
+	if !g.began {
+		g.begin(http.StatusOK)
+	}
+	if err := g.rc.Flush(); err != nil {
+		g.d.cfg.Logger.Debug("the protocol response cannot be flushed", slog.Any("error", err))
+	}
+}
+
+// byDeadline says an error of the connection was the door's own deadline running out, until being the instant it was set for: the
+// transfer was cut for its time or its rate, which is ErrProtocolTooSlow and not a failure of the server. The lock is held.
+func (g *guard) byDeadline(err error, until time.Time) error {
+	if !errors.Is(err, os.ErrDeadlineExceeded) || g.d.cfg.Clock.Now().Before(until) {
+		return err
+	}
+	g.slowed = true
+	return fmt.Errorf("%w: %w", ErrProtocolTooSlow, err)
+}
+
+// settle leaves the connection's deadlines right after a request whose handler returned, so that they do not reach the next request of
+// a connection that is kept: a body that was read to its end (or that there was none of) leaves no read deadline; one that was not
+// leaves an idle time, which bounds what net/http takes of it before it goes on. The answer is flushed by net/http after the door
+// returns, so it keeps an idle time to be sent in, which net/http clears itself once it is sent: with none, a client that stops reading
+// would hold the connection for good.
+func (g *guard) settle(length int64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.drained || length == 0 {
+		g.deadline(g.rc.SetReadDeadline, time.Time{})
+	} else {
+		g.within(g.rc.SetReadDeadline, g.d.limits.IdleTimeout)
+	}
+	g.within(g.rc.SetWriteDeadline, g.d.limits.IdleTimeout)
 }
 
 // cut says a transfer was cut for its time or rate.
@@ -212,11 +254,11 @@ func (b *guardBody) Read(p []byte) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		b.g.within(b.g.rc.SetReadDeadline, budget)
+		until := b.g.within(b.g.rc.SetReadDeadline, budget)
 		if n, err := b.in.Read(one[:]); n > 0 {
 			return 0, ErrBodyTooLarge
 		} else if err != nil {
-			return 0, err
+			return 0, b.g.ofRead(err, until)
 		}
 		return 0, nil
 	}
@@ -224,7 +266,7 @@ func (b *guardBody) Read(p []byte) (int, error) {
 	if slow != nil {
 		return 0, slow
 	}
-	b.g.within(b.g.rc.SetReadDeadline, budget)
+	until := b.g.within(b.g.rc.SetReadDeadline, budget)
 	if room := limit - b.read; int64(len(p)) > room {
 		p = p[:room]
 	}
@@ -232,9 +274,20 @@ func (b *guardBody) Read(p []byte) (int, error) {
 	n, err := b.in.Read(p)
 	b.read += int64(n)
 	if err == nil {
-		err = b.g.leave(&b.g.in, began, n)
+		return n, b.g.leave(&b.g.in, began, n)
 	}
-	return n, err
+	return n, b.g.ofRead(err, until)
+}
+
+// ofRead is what a read of the body ended with. At the body's end the read deadline is taken off the connection: from there net/http
+// watches the connection for the client going away, and a deadline left on it would end a long answer as if the client had gone.
+func (g *guard) ofRead(err error, until time.Time) error {
+	if errors.Is(err, io.EOF) {
+		g.drained = true
+		g.deadline(g.rc.SetReadDeadline, time.Time{})
+		return err
+	}
+	return g.byDeadline(err, until)
 }
 
 // Close closes the connection's body, once, and never after the request ended.

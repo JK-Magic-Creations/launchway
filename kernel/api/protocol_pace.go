@@ -62,9 +62,16 @@ func (g *guard) leave(l *lane, began time.Time, n int) error {
 	return nil
 }
 
-// within gives the connection the time the call may wait, as a deadline. A writer that cannot (a recorder) has none to give.
-func (g *guard) within(set func(time.Time) error, budget time.Duration) {
-	if err := set(g.d.cfg.Clock.Now().Add(budget)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+// within gives the connection the time the call may wait, as a deadline, and returns the instant.
+func (g *guard) within(set func(time.Time) error, budget time.Duration) time.Time {
+	until := g.d.cfg.Clock.Now().Add(budget)
+	g.deadline(set, until)
+	return until
+}
+
+// deadline sets a deadline of the connection, the zero time for none. A writer that cannot (a recorder) has none to give.
+func (g *guard) deadline(set func(time.Time) error, at time.Time) {
+	if err := set(at); err != nil && !errors.Is(err, http.ErrNotSupported) {
 		g.d.cfg.Logger.Debug("the protocol deadline cannot be set", "error", err)
 	}
 }

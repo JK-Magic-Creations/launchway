@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/internal/door"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -78,7 +79,7 @@ func (c *ProtocolCall) holds(ctx context.Context, permission string) (bool, erro
 	ctx, cancel := context.WithTimeout(ctx, c.door.limits.UnitTimeout)
 	defer cancel()
 	err := c.door.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: c.who, OperationID: "protocol/" + c.door.cfg.Module + "/" + c.route.Name,
-		Method: c.method, Permission: permission, Safety: transportSafety(c.method), Organization: c.org})
+		Method: c.method, Permission: permission, Safety: c.safety(), Organization: c.org})
 	switch {
 	case errors.Is(err, ErrDenied):
 		held = false
@@ -93,6 +94,18 @@ func (c *ProtocolCall) holds(ctx context.Context, permission string) (bool, erro
 	return held, nil
 }
 
+// safety is what the Authorizer is told the request does: a DELETE destroys, a GET or a HEAD reads unless its route says it changes
+// data, and every other method changes.
+func (c *ProtocolCall) safety() string {
+	switch {
+	case c.method == http.MethodDelete:
+		return contract.SafetyDestructive
+	case safeMethod(c.method) && !c.route.ChangesData:
+		return contract.SafetyRead
+	}
+	return contract.SafetyChange
+}
+
 // Read runs fn in a short read-only unit of the module, for the Organization of the address and in the caller's name. No body moves while
 // it runs, and fn opens no unit of its own.
 func (c *ProtocolCall) Read(ctx context.Context, fn func(ctx context.Context, u *work.Unit) error) error {
@@ -103,10 +116,11 @@ func (c *ProtocolCall) Read(ctx context.Context, fn func(ctx context.Context, u 
 // for it first (once for a call), and the unit does not open for a caller who does not hold it (ErrDenied). What the unit changed is
 // recorded in the ledger with the caller named, in the same transaction, or nothing commits. An anonymous call has none
 // (ErrProtocolAnonymous), nor has a route that is public to read (ErrProtocolReadOnly); a permission the route does not list is
-// ErrProtocolPermission. It may run again when the database asks for it, so what it does is of the unit and nothing else.
+// ErrProtocolPermission. A GET or a HEAD changes nothing (ErrProtocolReadOnly) unless its route says it does
+// (ProtocolRoute.ChangesData). It may run again when the database asks for it, so what it does is of the unit and nothing else.
 func (c *ProtocolCall) Write(ctx context.Context, permission string, fn func(ctx context.Context, u *work.Unit) error) error {
 	switch {
-	case c.route.Anonymous:
+	case c.route.Anonymous, safeMethod(c.method) && !c.route.ChangesData:
 		return ErrProtocolReadOnly
 	case !c.route.lists(permission):
 		return fmt.Errorf("%w: %q", ErrProtocolPermission, permission)
@@ -154,13 +168,17 @@ func (c *ProtocolCall) LimitBody(n int64) error { return c.guard.narrow(n) }
 
 // Refuse answers with the module's own refusal for the kind, for a handler that decided a request is not to be served.
 func (c *ProtocolCall) Refuse(w http.ResponseWriter, r *http.Request, kind ProtocolRefusalKind) {
-	c.door.cfg.Refuse(w, r, ProtocolRefusal{Kind: kind, Status: kind.status(), Anonymous: c.who.IsZero(), Route: c.route.Name, RequestID: c.id})
+	c.door.cfg.Refuse(w, withoutCredential(r), ProtocolRefusal{Kind: kind, Status: kind.status(), Anonymous: c.who.IsZero(), Route: c.route.Name, RequestID: c.id})
 }
 
 // Fail answers a failure of the handler's work without telling the client anything of it: a body too large, a rate limit, an Organization
 // that is suspended, a deadline and a refusal of the Authorizer have an answer of their own, and anything else is an internal error that
-// the log keeps with the request id.
+// the log keeps with the request id. A request whose transfer was cut for its time or rate is not answered here: the door answers it as
+// too slow once the handler has returned.
 func (c *ProtocolCall) Fail(w http.ResponseWriter, r *http.Request, err error) {
+	if (errors.Is(err, ErrProtocolTooSlow) || c.guard.cut()) && !c.guard.started() {
+		return
+	}
 	var limited RateLimited
 	kind := RefusedInternal
 	var retry time.Duration
@@ -179,5 +197,5 @@ func (c *ProtocolCall) Fail(w http.ResponseWriter, r *http.Request, err error) {
 	if kind == RefusedInternal {
 		c.door.cfg.Logger.LogAttrs(r.Context(), slog.LevelError, "a protocol request failed", slog.String("request_id", c.id), slog.String("route", c.route.Name), slog.Any("error", err))
 	}
-	c.door.cfg.Refuse(w, r, ProtocolRefusal{Kind: kind, Status: kind.status(), Anonymous: c.who.IsZero(), Route: c.route.Name, RequestID: c.id, RetryAfter: retry})
+	c.door.cfg.Refuse(w, withoutCredential(r), ProtocolRefusal{Kind: kind, Status: kind.status(), Anonymous: c.who.IsZero(), Route: c.route.Name, RequestID: c.id, RetryAfter: retry})
 }

@@ -91,7 +91,8 @@ type ProtocolRefusal struct {
 	Allow      []string
 }
 
-// ProtocolRefuser writes the module's answer to a refusal. The door has set X-Request-Id; it must not read the body.
+// ProtocolRefuser writes the module's answer to a refusal. The door has set X-Request-Id; it must not read the body. The request it is
+// given carries no Authorization header and no cookie.
 type ProtocolRefuser func(w http.ResponseWriter, r *http.Request, refusal ProtocolRefusal)
 
 // ProtocolHandler serves one request of the protocol, after the door has decided who asks and for which Organization. The writer and the
@@ -125,6 +126,10 @@ type ProtocolRoute struct {
 	// Permissions are the further permissions the handler may ask (ProtocolCall.Allowed) and a write unit may be run for (ProtocolCall.Write);
 	// one that is not listed, nor the route's Permission, is denied.
 	Permissions []string
+	// ChangesData says a GET or HEAD of this route changes data, so it may run a write unit: without it a write unit is refused to a
+	// GET or a HEAD, whatever the route's other methods. Such a request is asked of the Authorizer as a change, so a credential that
+	// only reads does not reach it. A route that is Anonymous cannot say it.
+	ChangesData bool
 }
 
 // ProtocolDecl is what a module declares of its protocol door: the prefix, the routes and its handlers.
@@ -225,6 +230,8 @@ func routeProblem(r ProtocolRoute, p protocolPattern, names, shapes map[string]b
 		return fmt.Errorf("%w: route %s has a negative body limit", ErrProtocolRoute, r.Name)
 	case r.Anonymous == (r.Permission != ""):
 		return fmt.Errorf("%w: route %s declares exactly one of Anonymous and a Permission, and a route with neither or both is not served", ErrProtocolRoute, r.Name)
+	case r.Anonymous && r.ChangesData:
+		return fmt.Errorf("%w: route %s is public to read and says it changes data", ErrProtocolRoute, r.Name)
 	case r.Permission != "" && !p.org:
 		return fmt.Errorf("%w: route %s needs a permission and names no Organization to hold it in; such a route is Anonymous", ErrProtocolRoute, r.Name)
 	case !permissionsClean(r):
@@ -306,6 +313,9 @@ type ProtocolLimits struct {
 	// a request with none counts under its address) and MaxInFlightPerOrganization how many one Organization has (128). A request past a cap
 	// is answered busy at once, with Retry-After, and is never queued.
 	MaxInFlight, MaxInFlightPerCredential, MaxInFlightPerOrganization int
+	// MaxInFlightAnonymous is how many requests with no credential the door serves at once, all addresses together (a quarter of
+	// MaxInFlight), so anonymous traffic never holds the slots of callers who authenticated.
+	MaxInFlightAnonymous int
 	// MaxDuration is the longest a request may go on (10 min), a route's own MaxDuration set otherwise.
 	MaxDuration time.Duration
 	// MinRate is the least bytes a second a body or an answer must move at (1 KiB), once RateGrace (10 s) of the time spent inside the
@@ -328,6 +338,7 @@ func (l ProtocolLimits) withDefaults() ProtocolLimits {
 	l.MaxInFlight = defaultInt(l.MaxInFlight, 512)
 	l.MaxInFlightPerCredential = defaultInt(l.MaxInFlightPerCredential, 16)
 	l.MaxInFlightPerOrganization = defaultInt(l.MaxInFlightPerOrganization, 128)
+	l.MaxInFlightAnonymous = defaultInt(l.MaxInFlightAnonymous, max(l.MaxInFlight/4, 1))
 	if l.MaxDuration <= 0 {
 		l.MaxDuration = 10 * time.Minute
 	}
@@ -409,7 +420,7 @@ func NewProtocol(cfg ProtocolConfig) (http.Handler, error) {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
 	limits := cfg.Limits.withDefaults()
-	return &protocolDoor{cfg: cfg, routes: routes, limits: limits, slots: newSlots(limits.MaxInFlight, limits.MaxInFlightPerCredential, limits.MaxInFlightPerOrganization)}, nil
+	return &protocolDoor{cfg: cfg, routes: routes, limits: limits, slots: newSlots(limits.MaxInFlight, limits.MaxInFlightPerCredential, limits.MaxInFlightPerOrganization, limits.MaxInFlightAnonymous)}, nil
 }
 
 // request is what the door has found out about a request so far.
@@ -428,7 +439,16 @@ func (d *protocolDoor) refuse(w http.ResponseWriter, r *http.Request, rq request
 	if rq.route != nil {
 		route = rq.route.Name
 	}
-	d.cfg.Refuse(w, r, ProtocolRefusal{Kind: kind, Status: kind.status(), Anonymous: rq.anon, Route: route, RequestID: rq.id, RetryAfter: retry, Allow: allow})
+	d.cfg.Refuse(w, withoutCredential(r), ProtocolRefusal{Kind: kind, Status: kind.status(), Anonymous: rq.anon, Route: route, RequestID: rq.id, RetryAfter: retry, Allow: allow})
+}
+
+// withoutCredential is the request as a module may see it: a copy with no credential in its header, whatever the door is about to say
+// of it. The module is told who asks, never given what proves it.
+func withoutCredential(r *http.Request) *http.Request {
+	c := r.Clone(r.Context())
+	c.Header.Del("Authorization")
+	c.Header.Del("Cookie")
+	return c
 }
 
 // ServeHTTP serves one request: it checks what it can check before any credential is read, then who asks, then which Organization, and
@@ -466,7 +486,7 @@ func (d *protocolDoor) ServeHTTP(raw http.ResponseWriter, r *http.Request) {
 	if !d.permitted(w, r, &rq, call) {
 		return
 	}
-	release, ok := d.slots.take(d.slotKey(r, who), call.org.Slug())
+	release, ok := d.slots.take(d.slotKey(r, who), call.org.Slug(), who.IsZero())
 	if !ok {
 		d.refuse(w, r, rq, RefusedUnavailable, time.Second, nil)
 		return
@@ -711,30 +731,50 @@ func (d *protocolDoor) run(w http.ResponseWriter, r *http.Request, rq request, c
 	if who := call.caller(); who != nil {
 		ctx = door.As(ctx, *who)
 	}
-	inner := r.Clone(ctx)
-	inner.Header.Del("Authorization") // the handler is told who asks (ProtocolCall), never given the credential
+	inner := withoutCredential(r.WithContext(ctx)) // the handler is told who asks (ProtocolCall), never given the credential
 	inner.Body = &guardBody{g: g, in: r.Body}
 	task := spawn.Go(r.Context(), "protocol-request", func(context.Context) error {
 		d.cfg.Handle(g, inner, call)
 		return nil
 	})
 	err := task.Wait(r.Context())
-	g.end(err != nil)
 	var panicked *spawn.PanicError
+	isPanic := errors.As(err, &panicked)
+	// A handler that panicked has stopped: its connection is whole, and is answered. Cutting it here would reset it instead.
+	g.end(err != nil && !isPanic)
+	d.finish(w, r, rq, g, err, panicked)
+}
+
+// finish answers what the handler left unanswered, once the request has ended. A transfer cut for its time or rate is answered as too
+// slow whether or not the connection's own context ended with it (net/http ends it when a read times out); when the client is gone, the
+// answer is written to nobody.
+func (d *protocolDoor) finish(w http.ResponseWriter, r *http.Request, rq request, g *guard, err error, panicked *spawn.PanicError) {
+	answer := func(kind ProtocolRefusalKind) {
+		g.within(g.rc.SetReadDeadline, d.limits.IdleTimeout)
+		g.within(g.rc.SetWriteDeadline, d.limits.IdleTimeout)
+		d.refuse(w, r, rq, kind, 0, nil)
+	}
+	attrs := []slog.Attr{slog.String("request_id", rq.id), slog.String("route", rq.route.Name)}
 	switch {
-	case errors.As(err, &panicked):
-		d.cfg.Logger.LogAttrs(r.Context(), slog.LevelError, "protocol handler panicked", slog.String("request_id", rq.id), slog.String("route", rq.route.Name), slog.String("stack", string(panicked.Stack)))
+	case panicked != nil:
+		d.cfg.Logger.LogAttrs(r.Context(), slog.LevelError, "protocol handler panicked", append(attrs, slog.String("stack", string(panicked.Stack)))...)
 		if !g.started() {
-			d.refuse(w, r, rq, RefusedInternal, 0, nil)
+			answer(RefusedInternal)
 		}
-	case err == nil && g.cut() && !g.started():
-		d.refuse(w, r, rq, RefusedTimeout, 0, nil)
-	case err == nil && g.failure() != nil && !g.started():
-		// The handler tried to start an answer where none may be started, and started none: it is not an empty success.
-		d.cfg.Logger.LogAttrs(r.Context(), slog.LevelError, "a protocol handler's writer was refused", slog.String("request_id", rq.id), slog.String("route", rq.route.Name), slog.Any("error", g.failure()))
-		d.refuse(w, r, rq, RefusedInternal, 0, nil)
+	case g.cut():
+		d.cfg.Logger.LogAttrs(r.Context(), slog.LevelInfo, "a protocol transfer was cut for its time or rate", attrs...)
+		if !g.started() {
+			w.Header().Set("Connection", "close")
+			answer(RefusedTimeout)
+		}
 	case err != nil:
 		// The request is over and the handler may still run: nothing is written to the connection.
-		d.cfg.Logger.LogAttrs(r.Context(), slog.LevelDebug, "the protocol request ended before its handler did", slog.String("request_id", rq.id), slog.String("route", rq.route.Name))
+		d.cfg.Logger.LogAttrs(r.Context(), slog.LevelDebug, "the protocol request ended before its handler did", attrs...)
+	case g.failure() != nil && !g.started():
+		// The handler tried to start an answer where none may be started, and started none: it is not an empty success.
+		d.cfg.Logger.LogAttrs(r.Context(), slog.LevelError, "a protocol handler's writer was refused", append(attrs, slog.Any("error", g.failure()))...)
+		answer(RefusedInternal)
+	default:
+		g.settle(r.ContentLength)
 	}
 }

@@ -84,3 +84,44 @@ func TestADoorThatIsNotBoundWhereItBelongsRefusesTheStart(t *testing.T) {
 		t.Errorf("a door bound after the start: %v", err)
 	}
 }
+
+func TestARouteMayNameOnlyThePermissionsItsOwnModulesContractDeclares(t *testing.T) {
+	const own = `x-launchway-permissions:
+  notes.read:
+    description: "Lets a member read the notes of the Organization."
+    held: organization
+    roles: [developer, owner]
+`
+	for name, try := range map[string]struct {
+		route    api.ProtocolRoute
+		contract string
+		refused  bool
+	}{
+		"its own":                     {api.ProtocolRoute{Permission: "notes.read"}, own, false},
+		"one borrowed from the core":  {api.ProtocolRoute{Permission: "organization.read"}, own, true},
+		"one borrowed as a further":   {api.ProtocolRoute{Permission: "notes.read", Permissions: []string{"vault.read"}}, own, true},
+		"one of a module of no words": {api.ProtocolRoute{Permission: "notes.read"}, "", true},
+		"a contract that is no tree":  {api.ProtocolRoute{Permission: "notes.read"}, "\t:", true},
+	} {
+		decl := door("/v2")
+		route := try.route
+		route.Name, route.Pattern, route.Methods = "notes", "{org}/notes", []string{http.MethodGet}
+		decl.Routes = []api.ProtocolRoute{route}
+		var got error
+		m := with("notes", func(m *module.Manifest) { m.Contract = []byte(try.contract) })
+		m.start = func(_ context.Context, k *module.Kit) error {
+			got = k.Protocol(decl)
+			return got
+		}
+		set, err := module.Load(m)
+		if err != nil {
+			continue // a contract that is refused when the set is loaded never reaches the door
+		}
+		if _, err = set.Start(t.Context(), deps()); err != nil && !errors.Is(err, module.ErrStart) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if errors.Is(got, module.ErrStart) != try.refused || (!try.refused && got != nil) {
+			t.Errorf("%s: %v, want refused %v", name, got, try.refused)
+		}
+	}
+}
