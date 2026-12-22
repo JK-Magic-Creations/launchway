@@ -573,14 +573,26 @@ func (s *Service) assert(ctx context.Context, tx tenancy.Tx, challenge []byte, a
 	if !sameHandle(handle, in.handle) {
 		return uuid.Nil, directory.Entry{}, errRefused
 	}
-	n, err := q.UseKey(ctx, accessdb.UseKeyParams{ID: pk.ID, ReadCount: pk.SignCount, SignCount: int64(got.SignCount), IsBackedUp: got.BackedUp, UsedAt: s.clock.Now()})
-	if err != nil {
+	if err = s.useKey(ctx, tx, pk, got); err != nil {
 		return uuid.Nil, directory.Entry{}, err
 	}
-	if n != 1 {
-		return uuid.Nil, directory.Entry{}, errRefused
-	}
 	return pk.OperatorID, directory.Entry{Kind: KindSignedIn, Operator: pk.OperatorID, Facts: map[string]any{"passkey": pk.ID.String()}}, nil
+}
+
+// useKey moves the counter of an operator's verified passkey on, if no other use moved it since it was read. The operator is locked before
+// their passkey and their session, as whatever changes those takes them.
+func (s *Service) useKey(ctx context.Context, tx tenancy.Tx, pk accessdb.GetKeyByIDRow, got webauthn.Asserted) error {
+	q := accessdb.New(tx)
+	if _, err := q.LockOperator(ctx, pk.OperatorID); tenancy.IsNoRows(err) {
+		return errRefused
+	} else if err != nil {
+		return err
+	}
+	n, err := q.UseKey(ctx, accessdb.UseKeyParams{ID: pk.ID, ReadCount: pk.SignCount, SignCount: int64(got.SignCount), IsBackedUp: got.BackedUp, UsedAt: s.clock.Now()})
+	if err == nil && n != 1 {
+		err = errRefused
+	}
+	return err
 }
 
 func sameHandle(a, b []byte) bool { return len(a) == handleBytes && sameBytes(a, b) }
@@ -612,6 +624,9 @@ func dummyKey() []byte {
 func (s *Service) StartStepUp(ctx context.Context, operator, session uuid.UUID) (Started, error) {
 	var out Started
 	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		if err := s.holdOperator(ctx, tx); err != nil {
+			return err
+		}
 		allow, err := accessdb.New(tx).ListKeyIDs(ctx, operator)
 		if err != nil {
 			return err
@@ -635,7 +650,7 @@ func (s *Service) FinishStepUp(ctx context.Context, operator, session, ceremony 
 		return "", err
 	}
 	var token string
-	err = s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+	err = s.byOperator(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
 		_, used, aerr := s.assert(ctx, tx, c.challenge, a, operator)
 		if aerr != nil {
 			return nil, aerr
@@ -658,6 +673,9 @@ func (s *Service) FinishStepUp(ctx context.Context, operator, session, ceremony 
 func (s *Service) StartAddPasskey(ctx context.Context, operator, session uuid.UUID) (Started, error) {
 	var out Started
 	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		if err := s.holdOperator(ctx, tx); err != nil {
+			return err
+		}
 		handle, err := s.handleOf(ctx, tx, operator)
 		if err != nil {
 			return err
@@ -688,7 +706,7 @@ func (s *Service) FinishAddPasskey(ctx context.Context, operator, session, cerem
 		return uuid.Nil, err
 	}
 	var id uuid.UUID
-	err = s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+	err = s.byOperator(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
 		added, entry, aerr := addPasskey(ctx, tx, operator, cred)
 		if aerr != nil {
 			return nil, aerr
@@ -710,7 +728,7 @@ var ErrNotFound = errors.New("access: not found")
 
 // RemovePasskey removes a passkey of the caller, never the last.
 func (s *Service) RemovePasskey(ctx context.Context, operator, passkey uuid.UUID) error {
-	return s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+	return s.byOperator(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
 		return removePasskey(ctx, tx, operator, passkey)
 	})
 }

@@ -10,9 +10,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -72,9 +74,15 @@ func aNamedOrganizationWithItsOwner(t *testing.T, r *running, operator map[strin
 	if err := json.Unmarshal(body, &created); status != 201 || err != nil {
 		t.Fatalf("create: %d %s", status, body)
 	}
-	_, text, _ := strings.Cut(created.Invitation.Link, "#")
+	return whoAccepts(t, r, created.Invitation.Link)
+}
+
+// whoAccepts is the browser of a new person who accepts the invitation of the link with a new passkey.
+func whoAccepts(t *testing.T, r *running, link string) *ownerSession {
+	t.Helper()
+	_, text, _ := strings.Cut(link, "#")
 	joined := map[string]string{}
-	status, body = r.browse(joined, "POST", "/v1/access/invitations/start", map[string]string{"invitation": text})
+	status, body := r.browse(joined, "POST", "/v1/access/invitations/start", map[string]string{"invitation": text})
 	var o access.CreationOptions
 	if err := json.Unmarshal(body, &o); status != 200 || err != nil {
 		t.Fatalf("start: %d %s", status, body)
@@ -108,6 +116,36 @@ type gitTokenWorld struct {
 	r                  *running
 	session            *ownerSession // the Owner of acme in a browser, for what a token may not do
 	logs               *lockedBuffer // the server's log
+	rights             *watchedRights
+	recheck            *watchedSessions
+}
+
+// watchedSessions is the server's own Authenticator, which runs before, when it is set, each time a caller's credential is asked for again.
+type watchedSessions struct {
+	*access.Service
+	before atomic.Pointer[func()]
+}
+
+func (s *watchedSessions) RecheckCredential(ctx context.Context, p api.Principal) error {
+	if before := s.before.Load(); before != nil {
+		(*before)()
+	}
+	return s.Service.RecheckCredential(ctx, p)
+}
+
+// watchedRights is the server's own Authorizer, which tells a test of each question about an operation it watches.
+type watchedRights struct {
+	*access.Service
+	watch []string
+	asked chan struct{}
+}
+
+func (r *watchedRights) Authorize(ctx context.Context, req api.AuthzRequest) error {
+	err := r.Service.Authorize(ctx, req)
+	if slices.Contains(r.watch, req.OperationID) {
+		r.asked <- struct{}{}
+	}
+	return err
 }
 
 // mint makes a token of the role for the Owner of the Organization, as the Owner would.
@@ -159,7 +197,9 @@ func newGitTokenWorldWith(t *testing.T, public string, extra ...string) *gitToke
 		mu.Lock()
 		defer mu.Unlock()
 		w.svc = svc
-		return svc, svc
+		w.rights = &watchedRights{Service: svc, watch: []string{"gitCommitFiles", "pipelinesCancelFlight", "pipelinesRerunFlight"}, asked: make(chan struct{}, 64)}
+		w.recheck = &watchedSessions{Service: svc}
+		return w.recheck, w.rights
 	}}, stop, logs)
 	w.client, w.base = r.client, r.base
 	operator := map[string]string{}

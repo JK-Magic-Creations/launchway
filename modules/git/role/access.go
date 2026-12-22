@@ -2,6 +2,7 @@ package role
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -75,6 +76,9 @@ type Decision struct {
 	// puts the request's original Access to the Authorizer again and starts Git only if the fresh decision still allows it.
 	// Zero leaves the request's ordinary total deadline as the only bound.
 	StartBy time.Time
+	// Still, when set, is asked twice a second while the transfer runs: ErrAccessEnded ends it, and so does no answer (any other error)
+	// ten times in a row. Nil is a transfer that rests on no right that can end, such as a fetch of a public repository.
+	Still func(ctx context.Context) error
 	// RepositoryVersion is the optimistic version of the repository record the authorizer read.
 	RepositoryVersion int64
 	// Notify, when set, is this request's push destination. It lets the transport door keep the write unit and caller of this
@@ -85,6 +89,9 @@ type Decision struct {
 	// Plan it returns says how Git is to run. Nil judges nothing.
 	Judge Judge
 }
+
+// ErrAccessEnded is what Decision.Still answers once the caller may no longer do what they were allowed.
+var ErrAccessEnded = errors.New("role: the caller's access has ended")
 
 // Judge judges the refs a push asks to move, for one request.
 type Judge func(ctx context.Context, p Push) (Plan, error)
@@ -211,6 +218,7 @@ func (r *Refusal) Error() string { return r.Message }
 const (
 	TransportHTTPS = "https"
 	TransportSSH   = "ssh"
+	TransportAPI   = "api" // a commit the server made of files it was given (see PublishWrite)
 )
 
 // Outcome says how a request ended, for an Observation. The set is closed, so it can label a metric.

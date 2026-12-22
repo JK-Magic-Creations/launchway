@@ -220,10 +220,16 @@ func layerFindings(s *scanned, layers []string) []string {
 var buildTags = regexp.MustCompile(`^go1\.\d+$`)
 
 // allowedTag says whether a build constraint may name the tag: an operating system, an architecture,
-// unix, a Go release, or runtime. Anything else (cgo, ignore, a custom tag) makes a file invisible to some builds.
+// unix, a Go release, runtime, or scale (in the graph's own directory only). Anything else (cgo, ignore, a custom tag) makes a file
+// invisible to some builds.
 // runtime: the file builds only where a container runtime is provided to the tests (the default and CI lanes build without it, so the
 // tests that need real containers are compiled in no lane that lacks one).
-func allowedTag(tag string) bool {
+// scale: the file builds only when a run asks for it (-tags scale): the tests of the graph at five million edges, which fill a database
+// of several gigabytes, are in no ordinary lane. A file elsewhere that names it is refused: it would be built by no lane at all.
+func allowedTag(rel, tag string) bool {
+	if tag == "scale" {
+		return scaleHome(rel)
+	}
 	if tag == "unix" || tag == "runtime" || buildTags.MatchString(tag) {
 		return true
 	}
@@ -234,6 +240,9 @@ func allowedTag(tag string) bool {
 	}
 	return false
 }
+
+// scaleHome says whether a file is in the one directory whose files may carry the scale tag.
+func scaleHome(rel string) bool { return path0(rel) == "kernel/records/graph" }
 
 // constraintFindings reports build constraints outside the allowed set, and the files no platform builds
 // (never), which no gate would otherwise see.
@@ -281,8 +290,8 @@ func lineConstraintFindings(rel string, c *ast.Comment) []string {
 	}
 	var out []string
 	expr.Eval(func(tag string) bool {
-		if !allowedTag(tag) {
-			out = append(out, fmt.Sprintf("%s: build tag %q: only operating systems, architectures, unix, runtime and go1.N may constrain a file", rel, tag))
+		if !allowedTag(rel, tag) {
+			out = append(out, fmt.Sprintf("%s: build tag %q: only operating systems, architectures, unix, runtime, go1.N and (in kernel/records/graph) scale may constrain a file", rel, tag))
 		}
 		return false
 	})

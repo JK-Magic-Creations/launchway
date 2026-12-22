@@ -646,6 +646,37 @@ func (q *Queries) OrganizationCounts(ctx context.Context, arg OrganizationCounts
 	return i, err
 }
 
+const organizationsWithParked = `-- name: OrganizationsWithParked :many
+SELECT organization_id FROM kernel.job_counts WHERE organization_id > $1::uuid AND parked > 0 ORDER BY organization_id LIMIT $2
+`
+
+type OrganizationsWithParkedParams struct {
+	After    uuid.UUID
+	RowLimit int32
+}
+
+// The Organizations whose folded counts say they have a parked job, after an Organization, in the order of their ids. The counts of the
+// cell are walked once by the pages of one run together.
+func (q *Queries) OrganizationsWithParked(ctx context.Context, arg OrganizationsWithParkedParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, organizationsWithParked, arg.After, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var organization_id uuid.UUID
+		if err := rows.Scan(&organization_id); err != nil {
+			return nil, err
+		}
+		items = append(items, organization_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const parkOrganization = `-- name: ParkOrganization :exec
 WITH suspended AS (
     SELECT 1 FROM kernel.organizations o WHERE o.id = $1::uuid AND o.state = 'suspended'

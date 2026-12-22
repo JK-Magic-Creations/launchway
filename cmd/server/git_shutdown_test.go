@@ -9,7 +9,9 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -272,11 +274,29 @@ func TestTheGitStopBeginsOnlyWhenTheAPIsStopBegins(t *testing.T) {
 	}
 }
 
-// freeAddress is an address on the machine's own interface that nothing listens on just now.
+// givenAddresses are those freeAddress has handed out: a server that listens on two takes them one after the other, and the system may
+// offer the port of the first again once it is let go.
+var givenAddresses sync.Map
+
+// freeAddress is an address on the machine's own interface that nothing listens on just now, and that no other call was given.
 func freeAddress(t *testing.T) string {
 	t.Helper()
+	for {
+		address := unusedAddress(t)
+		if _, given := givenAddresses.LoadOrStore(address, true); !given {
+			return address
+		}
+	}
+}
+
+func unusedAddress(t *testing.T) string {
+	t.Helper()
+	// The port is let go before the server takes it. Each test process has a loopback address of its own, made from its process id, so
+	// that another suite on the same machine cannot take the port meanwhile.
+	pid := os.Getpid()
+	own := net.IPv4(127, byte(1+pid>>16&0x3f), byte(pid>>8&0xff), byte(pid&0xff)).String()
 	var lc net.ListenConfig
-	hold, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	hold, err := lc.Listen(t.Context(), "tcp", net.JoinHostPort(own, "0"))
 	if err != nil {
 		t.Fatal(err)
 	}

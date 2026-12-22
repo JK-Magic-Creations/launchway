@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 
-/** Button is an action on this page. The kind says how much weight it carries: one primary action a page at most. A submit
+/** Button is an action on this page. The kind says how much weight it carries: one primary action a page at most. "remove" takes
+ * something away quietly, in red words, and is for what can be taken back or is asked about next; "danger" is solid red, for the press
+ * that cannot be undone. A submit
  * button sends its form, whose own handler acts. A busy button stays in the focus order and says it is busy, so a keyboard
  * user does not lose their place while the action runs. */
 export function Button({
@@ -16,7 +18,7 @@ export function Button({
 }: {
   readonly children: ReactNode;
   readonly onClick?: () => void;
-  readonly kind?: "primary" | "secondary" | "quiet" | "danger";
+  readonly kind?: "primary" | "secondary" | "quiet" | "danger" | "remove";
   /** A name for screen readers, when the visible text is an icon or does not say enough. */
   readonly label?: string;
   /** For a button that shows and hides a region: whether it is shown, and the region's id. */

@@ -31,8 +31,10 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
@@ -340,11 +342,21 @@ func composeWith(t *testing.T, clk clock.Clock, participantsOf participantsFunc)
 // composeParts composes the server's parts on a fresh database; the pools are closed when the test ends.
 func composeParts(t *testing.T, clk clock.Clock, log *slog.Logger, participantsOf participantsFunc) (*parts, error) {
 	t.Helper()
-	return composePartsOf(t, clk, log, participantsOf, modules(nil, "", ""))
+	return composeOn(t, clk, log, participantsOf, modules(nil, "", ""), lives{signal: t.Context(), base: t.Context()})
 }
 
 // composePartsOf is composeParts with the modules given.
 func composePartsOf(t *testing.T, clk clock.Clock, log *slog.Logger, participantsOf participantsFunc, mods []module.Module) (*parts, error) {
+	t.Helper()
+	return composeOn(t, clk, log, participantsOf, mods, lives{signal: t.Context(), base: t.Context()})
+}
+
+// lives are the two contexts the server composes on: the signal's, which ends first, and the base, which ends after the graph is
+// drained.
+type lives struct{ signal, base context.Context }
+
+// composeOn is composePartsOf with the contexts it is given: the graph's trail runs on the base, the rest of the parts on the signal's.
+func composeOn(t *testing.T, clk clock.Clock, log *slog.Logger, participantsOf participantsFunc, mods []module.Module, c lives) (*parts, error) {
 	t.Helper()
 	s := newSetup(t)
 	a, err := configure(s.args)
@@ -369,7 +381,7 @@ func composePartsOf(t *testing.T, clk clock.Clock, log *slog.Logger, participant
 	if err != nil {
 		t.Fatal(err)
 	}
-	return compose(t.Context(), log, clk, a, pool, erase, participantsOf, stores, set, wiring{})
+	return compose(c.signal, c.base, log, clk, a, pool, erase, participantsOf, stores, set, wiring{})
 }
 
 // levels is a log handler that keeps the level of each line.
@@ -635,5 +647,48 @@ func TestAReadingOfTheTrailsIndexesIsLoggedAsAnErrorWhileARequiredIndexIsLost(t 
 		if !slices.Equal(seen, c.want) {
 			t.Errorf("%s: logged %v, want %v", c.name, seen, c.want)
 		}
+	}
+}
+
+type baseMark struct{}
+
+// The records of the graph's refusals run on the base context, which ends after the graph is drained at shutdown, and not on the
+// signal's context, which ends first: a refusal made during the grace is then really written.
+func TestTheGraphRecordsItsRefusalsOnTheBaseContextAndNotTheSignals(t *testing.T) {
+	signal, stop := context.WithCancel(t.Context())
+	base := context.WithValue(t.Context(), baseMark{}, true)
+	p, err := composeOn(t, clock.NewFake(time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)), slog.New(slog.NewTextHandler(io.Discard, nil)), participants, modules(nil, "", ""), lives{signal: signal, base: base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop()
+	trail := p.graph.TrailContext()
+	if trail == nil || trail.Value(baseMark{}) == nil || trail.Err() != nil {
+		t.Fatalf("the graph's trail runs on %v, after the signal ended", trail)
+	}
+}
+
+// The real set of modules loads: each kind of resource a module declares has its kind of node in the graph the set builds, and the
+// Projects part accepts the kinds.
+func TestTheRealModuleSetLoadsAndEveryResourceKindHasItsNodeKind(t *testing.T) {
+	set, err := module.Load(modules(nil, "", "")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := set.NewGraph(graph.Settings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for owner, kinds := range set.ResourceKinds() {
+		for _, k := range kinds {
+			seen++
+			if _, ok := g.NodeKind(projects.FullKind(owner, k.Name)); !ok {
+				t.Errorf("module %s declares the resource kind %s with no node kind of the same name", owner, k.Name)
+			}
+		}
+	}
+	if seen < 2 {
+		t.Fatalf("only %d resource kinds in the real set: inventory and vault declare one each", seen)
 	}
 }

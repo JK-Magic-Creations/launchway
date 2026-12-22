@@ -183,25 +183,35 @@ FROM kernel.person_sessions s
 JOIN kernel.people p ON p.id = s.person_id
 WHERE s.id = @id;
 
+-- name: HoldPersonSession :one
+-- The session a change is made with, while it stands, held until the end of the transaction (FOR KEY SHARE): what ends a session takes the
+-- row FOR UPDATE and waits; the note that it was used does not. No row: it ended or expired, or its person may not sign in.
+SELECT s.id FROM kernel.person_sessions s
+WHERE s.id = @id AND s.ended_at IS NULL AND s.expires_at > @now
+  AND EXISTS (SELECT 1 FROM kernel.people p WHERE p.id = s.person_id AND p.state = 'active')
+FOR KEY SHARE;
+
 -- name: SeePersonSession :exec
 -- The session was used: the idle time counts from now.
 UPDATE kernel.person_sessions SET last_seen_at = @now WHERE id = @id AND ended_at IS NULL AND last_seen_at < @now;
 
 -- name: EndPersonSession :execrows
 -- Ends a session of the person; a session that has ended, or is another person's, is not found.
+-- The row is taken FOR UPDATE, as by everything that ends a session: a change the session is making is waited for (HoldPersonSession).
 UPDATE kernel.person_sessions SET ended_at = @now::timestamptz, end_reason = @reason::text
-WHERE id = @id AND person_id = @person_id AND ended_at IS NULL;
+WHERE id IN (SELECT s.id FROM kernel.person_sessions s WHERE s.id = @id AND s.person_id = @person_id AND s.ended_at IS NULL FOR UPDATE);
 
 -- name: EndPersonSessions :many
--- Ends every session of a person but one (the nil id keeps none), and returns the Organization of each.
+-- Ends every session of a person but one (the nil id keeps none), and returns the Organization of each. Whatever ends several sessions
+-- locks them in the order of their ids.
 UPDATE kernel.person_sessions SET ended_at = @now::timestamptz, end_reason = @reason::text
-WHERE person_id = @person_id AND ended_at IS NULL AND id <> @keep
+WHERE id IN (SELECT s.id FROM kernel.person_sessions s WHERE s.person_id = @person_id AND s.ended_at IS NULL AND s.id <> @keep ORDER BY s.id FOR UPDATE)
 RETURNING organization_id;
 
 -- name: EndOrganizationSessions :execrows
 -- Ends the sessions bound to an Organization: at most row_limit at a time.
 UPDATE kernel.person_sessions SET ended_at = @now::timestamptz, end_reason = 'organization_gone'
-WHERE id IN (SELECT s.id FROM kernel.person_sessions s WHERE s.organization_id = @organization_id AND s.ended_at IS NULL LIMIT @row_limit);
+WHERE id IN (SELECT s.id FROM kernel.person_sessions s WHERE s.organization_id = @organization_id AND s.ended_at IS NULL ORDER BY s.id LIMIT @row_limit FOR UPDATE);
 
 -- name: CountOrganizationSessions :one
 -- How many sessions bound to an Organization have not ended.
@@ -242,7 +252,8 @@ DELETE FROM kernel.person_codes WHERE created_at < now() - make_interval(secs =>
 
 -- name: SweepPersonSessions :execrows
 -- Removes the sessions of people that ended or expired a day ago or more.
-DELETE FROM kernel.person_sessions WHERE coalesce(ended_at, expires_at) < now() - make_interval(secs => 86400);
+DELETE FROM kernel.person_sessions
+WHERE id IN (SELECT s.id FROM kernel.person_sessions s WHERE coalesce(s.ended_at, s.expires_at) < now() - make_interval(secs => 86400) ORDER BY s.id FOR UPDATE SKIP LOCKED);
 
 -- name: CountMemberKeys :one
 -- How many passkeys the person of a member has, counted to at most row_limit: whether the member can sign in with one.
@@ -290,3 +301,12 @@ SELECT person_id FROM kernel.person_ssh_keys WHERE id = @id;
 -- hour.
 UPDATE kernel.person_ssh_keys SET last_used_at = @used_at::timestamptz
 WHERE id = @id AND (last_used_at IS NULL OR last_used_at <= @before::timestamptz);
+
+-- name: EndMemberSessions :execrows
+-- Ends every session of a person that is bound to one Organization: they are removed from it.
+UPDATE kernel.person_sessions SET ended_at = @now::timestamptz, end_reason = 'revoked'
+WHERE id IN (SELECT s.id FROM kernel.person_sessions s WHERE s.person_id = @person_id AND s.organization_id = @organization_id AND s.ended_at IS NULL ORDER BY s.id FOR UPDATE);
+
+-- name: DeleteMembership :one
+-- Unties a person from the member they are in an Organization, and says who they are.
+DELETE FROM kernel.memberships WHERE organization_id = @organization_id AND member_id = @member_id RETURNING person_id;

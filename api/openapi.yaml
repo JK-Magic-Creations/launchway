@@ -123,6 +123,201 @@ paths:
       x-launchway-sets-cookies:
         - __Host-lw_session
         - __Host-lw_person_ceremony
+  /v1/access/invitations/passkey/finish:
+    post:
+      tags:
+        - access
+      operationId: finishInvitationWithPasskey
+      summary: Finish accepting an invitation with a passkey the person has
+      description: Verifies the assertion the browser made for the acceptance its cookie names and, in one transaction, uses the invitation, makes the passkey's person a member with the invitation's role, and starts their session. A person who is a member of the Organization already is refused as a conflict, and the invitation stays open. The ceremony is used whatever the outcome.
+      parameters:
+        - $ref: '#/components/parameters/PersonCeremonyCookie'
+        - $ref: '#/components/parameters/PersonCookie'
+        - $ref: '#/components/parameters/SessionCookie'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssertionRequest'
+            example:
+              credential:
+                type: public-key
+                id: 3q2-7w
+                rawId: 3q2-7w
+                response:
+                  authenticatorData: oA
+                  clientDataJSON: e30
+                  signature: oA
+                  userHandle: oA
+      responses:
+        "204":
+          description: The person is a member and signed in.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+      x-launchway-auth: none
+      x-launchway-ceremony: invitation_passkey_finish
+      x-launchway-class: ceremony
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - rate_limited
+        - conflict
+      x-launchway-idempotency: none
+      x-launchway-issues-credential: true
+      x-launchway-records:
+        - access.invitation.accepted
+        - access.member.created
+        - access.member.session_started
+      x-launchway-safety: change
+      x-launchway-scope: global
+      x-launchway-sets-cookies:
+        - __Host-lw_session
+        - __Host-lw_person_ceremony
+  /v1/access/invitations/passkey/start:
+    post:
+      tags:
+        - access
+      operationId: startInvitationWithPasskey
+      summary: Start accepting an invitation with a passkey the person has
+      description: 'Checks an invitation as startInvitation does, and asks for a passkey the person already has on this installation: someone who is a member of another Organization stays one person, with the same passkeys. The answer is the same whether or not they have one, and sets the cookie that binds the acceptance to this browser.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationText'
+            example:
+              invitation: lwi_AZCh8sPUfl-KmwwdHj9KWwGQofLD1H5fipsMHR4_SlsBkKHyw9R-X4qbDB0eP0pbAZCh8sPUfl-KmwwdHj9KWw
+      responses:
+        "200":
+          description: The acceptance started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestOptions'
+              example:
+                allowCredentials: []
+                challenge: 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                rpId: launchway.example.com
+                timeout: 300000
+                userVerification: required
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+      x-launchway-auth: none
+      x-launchway-ceremony: invitation_passkey_start
+      x-launchway-class: ceremony
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - rate_limited
+      x-launchway-idempotency: none
+      x-launchway-records: []
+      x-launchway-records-reason: 'the first step of a ceremony: it keeps a challenge and writes no entry of its own; the finish records what happened'
+      x-launchway-safety: change
+      x-launchway-scope: global
+      x-launchway-sets-cookies:
+        - __Host-lw_person_ceremony
+  /v1/access/invitations/provider/start:
+    post:
+      tags:
+        - access
+      operationId: startInvitationWithProvider
+      summary: Start accepting an invitation with an account at a provider
+      description: 'Checks an invitation as startInvitation does, and returns the address of one of the Organization''s identity providers, to which the page sends the browser. finishProviderTrip ends it: it uses the invitation, makes the person and the member, links the account to them and starts their session. A connection that is off, or is not the Organization''s, is refused.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderInvitation'
+            example:
+              connection: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+              invitation: lwi_AZCh8sPUfl-KmwwdHj9KWwGQofLD1H5fipsMHR4_SlsBkKHyw9R-X4qbDB0eP0pbAZCh8sPUfl-KmwwdHj9KWw
+              return_to: /account
+      responses:
+        "200":
+          description: The acceptance started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderTrip'
+              example:
+                address: https://id.example.com/authorize?client_id=launchway&response_type=code
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+      x-launchway-auth: none
+      x-launchway-ceremony: provider_invitation_start
+      x-launchway-class: ceremony
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - rate_limited
+      x-launchway-idempotency: none
+      x-launchway-records: []
+      x-launchway-records-reason: 'the first step of a ceremony: it keeps a secret of its own and writes no entry; the finish records what happened'
+      x-launchway-safety: change
+      x-launchway-scope: global
+      x-launchway-sets-cookies:
+        - __Host-lw_provider
+  /v1/access/invitations/read:
+    post:
+      tags:
+        - access
+      operationId: readInvitation
+      summary: Say what an invitation is for
+      description: Checks an invitation, sent in the body by the page that opened its link, and says which Organization it leads to, the role and the name it gives, when it ends, and the identity providers of the Organization that are on, through which it can be accepted. It uses nothing up. An invitation that is wrong, used, withdrawn or expired is refused the same way, and a refused one spends a try of its address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationText'
+            example:
+              invitation: lwi_AZCh8sPUfl-KmwwdHj9KWwGQofLD1H5fipsMHR4_SlsBkKHyw9R-X4qbDB0eP0pbAZCh8sPUfl-KmwwdHj9KWw
+      responses:
+        "200":
+          description: The invitation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenInvitation'
+              example:
+                name: Sam Example
+                expires_at: "2026-01-05T03:04:05Z"
+                organization: acme
+                providers:
+                  - name: Example ID
+                    connection: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+                role: viewer
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+      x-launchway-auth: none
+      x-launchway-ceremony: invitation_read
+      x-launchway-class: ceremony
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - rate_limited
+      x-launchway-idempotency: none
+      x-launchway-records: []
+      x-launchway-records-reason: 'it only reads: a change to nothing but the count of wrong tries'
+      x-launchway-safety: change
+      x-launchway-scope: global
   /v1/access/invitations/start:
     post:
       tags:
@@ -354,7 +549,7 @@ paths:
         - access
       operationId: getMemberMe
       summary: Say who the member is
-      description: 'Returns the caller''s member, its Organization (id and slug) and role, the session, and when a passkey last proved who they are. A person is never named: only their member in this Organization.'
+      description: Returns the caller's member, its Organization (id and slug) and role, the session, and when a passkey last proved who they are. The name is the one the member goes by in this Organization, if they have one.
       responses:
         "200":
           description: The caller.
@@ -384,6 +579,46 @@ paths:
         - forbidden
       x-launchway-idempotency: none
       x-launchway-safety: read
+      x-launchway-scope: global
+  /v1/access/member/name:
+    put:
+      tags:
+        - access
+      operationId: renameMember
+      summary: Change the name the member goes by
+      description: Gives the caller the name the other members of this Organization know them by. In another Organization the same person has another name, or none. The ledger says that the name changed, never what it was or is.
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberNameChange'
+            example:
+              name: Sam Example
+      responses:
+        "204":
+          description: The member has the name.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: person
+      x-launchway-error-codes:
+        - forbidden
+        - unprocessable
+      x-launchway-idempotency: none
+      x-launchway-records:
+        - access.member.renamed
+      x-launchway-safety: change
       x-launchway-scope: global
   /v1/access/member/passkeys:
     get:
@@ -824,7 +1059,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
-      x-launchway-class: quick
+      x-launchway-class: ending
       x-launchway-concurrency: none
       x-launchway-credential: person
       x-launchway-error-codes:
@@ -1044,7 +1279,7 @@ paths:
         "403":
           $ref: '#/components/responses/Forbidden'
       x-launchway-auth: required
-      x-launchway-class: default
+      x-launchway-class: ending
       x-launchway-concurrency: none
       x-launchway-credential: person
       x-launchway-error-codes:
@@ -1600,7 +1835,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
-      x-launchway-class: quick
+      x-launchway-class: ending
       x-launchway-concurrency: none
       x-launchway-credential: operator
       x-launchway-error-codes:
@@ -1855,7 +2090,7 @@ paths:
         "403":
           $ref: '#/components/responses/Forbidden'
       x-launchway-auth: required
-      x-launchway-class: default
+      x-launchway-class: ending
       x-launchway-concurrency: none
       x-launchway-credential: operator
       x-launchway-error-codes:
@@ -7932,6 +8167,106 @@ paths:
       x-launchway-recorded-read: windowed
       x-launchway-safety: read
       x-launchway-scope: organization
+  /v1/organizations/{organization}/former-members:
+    get:
+      tags:
+        - access
+      operationId: listFormerMembers
+      summary: List the members who left an Organization
+      description: 'Returns a page of the members who left and whose name is still kept: for 365 days, or until an Owner has it forgotten. The audit trail names members by their ids; this says who an id was.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most former members a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - id
+      responses:
+        "200":
+          description: A page of former members.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormerMemberPage'
+              example:
+                items:
+                  - name: Kim Example
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac6
+                    left_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: id
+        max-limit: 100
+        sorts:
+          - id
+      x-launchway-permission: member.manage
+      x-launchway-safety: read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/former-members/{member}:
+    delete:
+      tags:
+        - access
+      operationId: forgetFormerMember
+      summary: Forget the name of a former member
+      description: Removes the name of a member who left, before its 365 days are over. The audit trail keeps the member's id. Only an Owner may. It needs a passkey assertion of the last five minutes, which a sign-in through an identity provider is not.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Member'
+        - $ref: '#/components/parameters/CSRFWithSession'
+      responses:
+        "204":
+          description: The name is gone.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+        - organization_suspended
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-permission: member.manage
+      x-launchway-records:
+        - access.member.name_forgotten
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
   /v1/organizations/{organization}/git/disk/reconcile:
     post:
       tags:
@@ -8932,6 +9267,89 @@ paths:
           - history
       x-launchway-permission: git.read
       x-launchway-safety: read
+      x-launchway-scope: organization
+    put:
+      tags:
+        - git
+      operationId: gitCommitFiles
+      summary: Commit files to a branch
+      description: 'Makes one commit that adds, changes, deletes or renames up to 100 text files, on a branch or on a new branch made from what was read, and opens a pull request with it when one is asked for. It is a push in every respect: the rules of the refs, the bounds, the record, the pull requests that follow the branch and the pipelines that start are those of any push, and the permission is that of a push (git.push). Name what you read: the commit (base), or the version of each file (blob). A branch that moved since is no conflict when none of the files of this request changed: the commit goes on the new tip and base_moved says so. When one of them did change nothing is written, and the conflict says where the branch is (a violation at /base) and which files changed and to what (one at each /changes entry). A new branch starts at the commit that was read. An empty repository takes its first commit on its default branch, with no base. The author and the committer are the caller, named by the kind of principal and an id, with an address that takes no mail; for an agent the message names the member it acts for. What is in a commit stays in its history. A rule of the refs that refuses the commit is answered as unprocessable, in the words a push is given. It is idempotent by itself and takes no Idempotency-Key: two requests are the same when the caller, the branch, the base, the title and body, and the changes are the same, and the second answers the commit the first made (200, repeated). The same change sent by two people is two requests: one is made, and the other is told what changed.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitNewCommit'
+            example:
+              title: Add a retry budget
+              base: 0123456789abcdef0123456789abcdef01234567
+              branch: main
+              changes:
+                - action: update
+                  path: .launchway/pipeline.yaml
+                  text: |
+                    name: payments
+              new_branch: retry-budget
+              pull_request:
+                target_branch: main
+      responses:
+        "200":
+          description: An earlier request like this one made the commit, and nothing was written now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitCommitMade'
+              example:
+                base_moved: false
+                branch: retry-budget
+                commit: 89abcdef0123456789abcdef0123456789abcdef
+                parent: 0123456789abcdef0123456789abcdef01234567
+                pull_request:
+                  number: 7
+                repeated: true
+        "201":
+          description: The commit was made and recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitCommitMade'
+              example:
+                base_moved: false
+                branch: retry-budget
+                commit: 89abcdef0123456789abcdef0123456789abcdef
+                parent: 0123456789abcdef0123456789abcdef01234567
+                pull_request:
+                  number: 7
+                repeated: false
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: bulk
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - organization_suspended
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: git.push
+      x-launchway-records:
+        - git.push_ref_updated
+        - git.ref_rule_bypassed
+        - git.push_refused
+        - git.pull_opened
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories/{repository}/commits/{commit}:
     get:
@@ -13367,13 +13785,223 @@ paths:
       x-launchway-records-reason: a star is a person's own bookmark and leaves no entry, for the ledger would be a browsable list of who starred what
       x-launchway-safety: change
       x-launchway-scope: organization
+  /v1/organizations/{organization}/invitations:
+    get:
+      tags:
+        - access
+      operationId: listInvitations
+      summary: List the invitations of an Organization
+      description: 'Returns the invitations that are open, and those that ran out in the last week, oldest first: each with the name and the role it gives, who made it and when it ends, never its link.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+      responses:
+        "200":
+          description: The invitations.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberInvitationList'
+              examples:
+                default:
+                  summary: One person was invited
+                  value:
+                    invitations:
+                      - name: Sam Example
+                        created_at: "2026-01-02T03:04:05Z"
+                        expires_at: "2026-01-05T03:04:05Z"
+                        id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac1
+                        invited_by: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                        role: viewer
+                none:
+                  summary: Nobody is invited
+                  value:
+                    invitations: []
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: member.manage
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    post:
+      tags:
+        - access
+      operationId: inviteMember
+      summary: Invite a person to the Organization
+      description: 'Makes an invitation for one person: the role it gives, no more than the caller''s own, and the name the new member starts with and may change. The answer holds the link, shown this once: give it to the person by a way only they read. It works once and for three days. An Organization holds at most a hundred invitations. It needs a passkey assertion of the last five minutes, which a sign-in through an identity provider is not.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberInvite'
+            example:
+              name: Sam Example
+              role: viewer
+      responses:
+        "201":
+          description: The invitation and its link.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedMemberInvitation'
+              example:
+                invitation:
+                  name: Sam Example
+                  created_at: "2026-01-02T03:04:05Z"
+                  expires_at: "2026-01-05T03:04:05Z"
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac1
+                  invited_by: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                  role: viewer
+                link: https://launchway.example.com/join#lwi_AZCh8sPUfl-KmwwdHj9KWwGQofLD1H5fipsMHR4_SlsBkKHyw9R-X4qbDB0eP0pbAZCh8sPUfl-KmwwdHj9KWw
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - step_up_required
+      x-launchway-idempotency: optional
+      x-launchway-issues-credential: true
+      x-launchway-permission: member.manage
+      x-launchway-records:
+        - access.invitation.issued
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
+  /v1/organizations/{organization}/invitations/{invitation}:
+    delete:
+      tags:
+        - access
+      operationId: withdrawInvitation
+      summary: Withdraw an invitation
+      description: 'Ends an invitation nobody has accepted: its link stops, also for someone who has begun to accept it. It needs a passkey assertion of the last five minutes, which a sign-in through an identity provider is not.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Invitation'
+        - $ref: '#/components/parameters/CSRFWithSession'
+      responses:
+        "204":
+          description: The invitation ended.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+        - organization_suspended
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-permission: member.manage
+      x-launchway-records:
+        - access.invitation.withdrawn
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
+  /v1/organizations/{organization}/invitations/{invitation}/reissue:
+    post:
+      tags:
+        - access
+      operationId: reissueInvitation
+      summary: Give an invitation a new link
+      description: Puts a new invitation, with the same name and role, three days and a new link, in the place of one that is open or ran out. The old link stops, also for someone who has begun to accept it. The new invitation has an id of its own and is the caller's. It needs a passkey assertion of the last five minutes, which a sign-in through an identity provider is not.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Invitation'
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+            example: {}
+      responses:
+        "201":
+          description: The new invitation and its link.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedMemberInvitation'
+              example:
+                invitation:
+                  name: Sam Example
+                  created_at: "2026-01-02T03:04:05Z"
+                  expires_at: "2026-01-05T03:04:05Z"
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac1
+                  invited_by: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                  role: viewer
+                link: https://launchway.example.com/join#lwi_AZCh8sPUfl-KmwwdHj9KWwGQofLD1H5fipsMHR4_SlsBkKHyw9R-X4qbDB0eP0pbAZCh8sPUfl-KmwwdHj9KWw
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - step_up_required
+      x-launchway-idempotency: optional
+      x-launchway-issues-credential: true
+      x-launchway-permission: member.manage
+      x-launchway-records:
+        - access.invitation.issued
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
   /v1/organizations/{organization}/members:
     get:
       tags:
         - access
       operationId: listMembers
       summary: List the members of an Organization
-      description: 'Returns a page of the members of the Organization in the order of their ids, with a cursor for the next page: each with its role, never the person.'
+      description: 'Returns a page of the members of the Organization in the order of their ids, with a cursor for the next page: each with its role and the name it goes by in this Organization, never who the person is elsewhere.'
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/Cursor'
@@ -13400,13 +14028,31 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MemberPage'
-              example:
-                items:
-                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
-                    joined_at: "2026-01-02T03:04:05Z"
-                    origin: first_owner
-                    role: owner
-                    state: active
+              examples:
+                default:
+                  summary: The first Owner alone
+                  value:
+                    items:
+                      - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                        joined_at: "2026-01-02T03:04:05Z"
+                        origin: first_owner
+                        role: owner
+                        state: active
+                invited:
+                  summary: An Owner and a member they invited
+                  value:
+                    items:
+                      - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                        joined_at: "2026-01-02T03:04:05Z"
+                        origin: first_owner
+                        role: owner
+                        state: active
+                      - name: Sam Example
+                        id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac7
+                        joined_at: "2026-01-03T03:04:05Z"
+                        origin: invited
+                        role: viewer
+                        state: active
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":
@@ -13430,13 +14076,120 @@ paths:
       x-launchway-permission: member.read
       x-launchway-safety: read
       x-launchway-scope: organization
+  /v1/organizations/{organization}/members/{member}:
+    delete:
+      tags:
+        - access
+      operationId: removeMember
+      summary: Remove a member from an Organization
+      description: 'Removes a member, or the caller themselves. Their sessions, API tokens, links to accounts at identity providers and open invitations in the Organization end, on every server within two seconds, and a Git transfer that is running stops. Their passkeys and SSH keys are their own: they stay, and are deleted after a day if the person is in no other Organization. What they made for the Organization stays. The last Owner cannot be removed, nor a member the host''s command made; only an Owner removes an Owner. It needs a passkey assertion of the last five minutes, which a sign-in through an identity provider is not.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Member'
+        - $ref: '#/components/parameters/CSRFWithSession'
+      responses:
+        "204":
+          description: The member is removed.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+        - conflict
+        - organization_suspended
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-permission: member.manage
+      x-launchway-records:
+        - access.member.removed
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
+  /v1/organizations/{organization}/members/{member}/made:
+    get:
+      tags:
+        - access
+      operationId: listMadeByMember
+      summary: List what a member made for an Organization
+      description: 'Returns a page of the active service accounts, the tokens of service accounts that still work, the deploy keys, the pools of Stations, the Stations that joined with a code the member issued and the connections to identity providers a member made, which stay when the member is removed: revoke each that should not (a Station with revokeStation). unrecorded says that the Organization has some whose maker was not recorded, and unrecorded_joins that it has such join codes a Station can still join with; the audit trail has the entries of their making.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Member'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most things a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - id
+      responses:
+        "200":
+          description: A page of things.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MadePage'
+              example:
+                items:
+                  - name: mirror
+                    created_at: "2026-01-02T03:04:05Z"
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac5
+                    kind: deploy_key
+                unrecorded: false
+                unrecorded_joins: false
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: id
+        max-limit: 100
+        sorts:
+          - id
+      x-launchway-permission: member.manage
+      x-launchway-safety: read
+      x-launchway-scope: organization
   /v1/organizations/{organization}/members/{member}/role:
     put:
       tags:
         - access
       operationId: changeMemberRole
       summary: Give a member another role
-      description: Gives a member of the Organization another role. The last Owner cannot be given another role. Every server uses the new role within two seconds. It needs a passkey assertion of the last five minutes.
+      description: Gives a member of the Organization another role. The last Owner cannot be given another role, nor a member the host's command made; only an Owner makes or demotes an Owner. Every server uses the new role within two seconds. It needs a passkey assertion of the last five minutes, which a sign-in through an identity provider is not.
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/Member'
@@ -13462,12 +14215,15 @@ paths:
           $ref: '#/components/responses/NotFound'
         "409":
           $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
         - not_found
         - conflict
+        - unprocessable
         - organization_suspended
         - step_up_required
       x-launchway-idempotency: none
@@ -15014,6 +15770,142 @@ paths:
         - projects.project.moved
         - projects.project.archived
         - projects.project.restored
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/projects/{project}/resources:
+    get:
+      tags:
+        - projects
+      operationId: listProjectResources
+      summary: List what a Project holds
+      description: Returns a page of the resources placed in the Project, those of every module, in the order of their kind and id, or only those of one kind. Each says its kind, its id, the name its module gave it in the software graph (left out when the module has written none) and when it was placed there.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/ProjectID'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most resources a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 200
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - kind
+        - description: 'Only the resources of this kind: the module''s name, a dot and the kind''s name.'
+          name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 72
+            pattern: ^[a-z][a-z0-9]{1,30}\.[a-z][a-z0-9_]{0,39}$
+      responses:
+        "200":
+          description: A page of resources.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectResourcePage'
+              example:
+                items:
+                  - name: api-server
+                    id: 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
+                    kind: git.repository
+                    placed_at: "2026-12-13T09:00:00Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+        - unprocessable
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: kind
+        max-limit: 200
+        sorts:
+          - kind
+      x-launchway-permission: project.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/projects/{project}/resources/{resource}/move:
+    post:
+      tags:
+        - projects
+      operationId: moveProjectResource
+      summary: Move a resource to another Project
+      description: 'Moves a resource that lives in the Project to the Project named by to, whatever module it belongs to: from then on it takes what is granted there. Neither Project may be archived. Moving it to the Project it is in changes nothing.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/ProjectID'
+        - $ref: '#/components/parameters/ResourceID'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectResourceMove'
+            example:
+              to: 0193b9e1-1f00-7a2b-8c3d-4e5f60718292
+      responses:
+        "200":
+          description: The resource as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectResource'
+              example:
+                name: api-server
+                id: 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
+                kind: git.repository
+                placed_at: "2026-12-13T09:00:00Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - unprocessable
+        - not_found
+        - project_archived
+        - conflict
+        - organization_suspended
+        - idempotency_key_reuse
+      x-launchway-idempotency: optional
+      x-launchway-permission: project.manage
+      x-launchway-records:
+        - projects.resource.moved
       x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/role-join-codes/{code}:
@@ -19152,6 +20044,14 @@ components:
         type: string
         maxLength: 200
       example: '"3f7a9c1e0b6d2a44"'
+    Invitation:
+      description: The id of an invitation.
+      name: invitation
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     Item:
       description: The id of a station item.
       name: item
@@ -19275,6 +20175,15 @@ components:
         type: string
         maxLength: 64
         pattern: ^[A-Za-z0-9_-]{64}$
+    ResourceID:
+      description: The id of the resource, which its module gave it.
+      name: resource
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
     RoleJoinCodeId:
       description: The id of a join code of a role server.
       name: code
@@ -22381,6 +23290,44 @@ components:
           type: string
         taken_from:
           $ref: '#/components/schemas/FlightRef'
+    FormerMember:
+      description: A member who left and whose name is still kept.
+      required:
+        - id
+        - name
+        - left_at
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name they went by in this Organization.
+          type: string
+          maxLength: 80
+        id:
+          description: The id the member had, as the audit trail names it.
+          type: string
+          format: uuid
+        left_at:
+          description: When they were removed.
+          type: string
+          format: date-time
+    FormerMemberPage:
+      description: A page of the members who left.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The former members, in the order of their ids.
+          type: array
+          items:
+            $ref: '#/components/schemas/FormerMember'
+          maxItems: 100
+        next_cursor:
+          description: The cursor of the next page; left out on the last.
+          type: string
+          maxLength: 1024
     GitBlame:
       description: The blame of a range of lines of a file.
       required:
@@ -22626,6 +23573,42 @@ components:
         subject:
           description: The first line of the message.
           type: string
+    GitCommitMade:
+      description: The commit that was made.
+      required:
+        - commit
+        - branch
+        - base_moved
+        - repeated
+      type: object
+      additionalProperties: false
+      properties:
+        base_moved:
+          description: The branch had moved since base, and none of the files of this commit had changed in between.
+          type: boolean
+        branch:
+          description: The branch it is on.
+          type: string
+        commit:
+          description: The id of the commit.
+          type: string
+        parent:
+          description: The commit it follows. Absent for the first commit of a repository.
+          type: string
+        pull_request:
+          description: What became of the pull request that was asked for. The commit is made whatever it says.
+          type: object
+          additionalProperties: false
+          properties:
+            number:
+              description: The number of the pull request, one that was open already between the two branches or a new one.
+              type: integer
+            problem:
+              description: Why there is none.
+              type: string
+        repeated:
+          description: An earlier request like this one made the commit.
+          type: boolean
     GitCommitPage:
       description: A page of a log.
       required:
@@ -22642,6 +23625,30 @@ components:
           description: The cursor of the next page; left out on the last.
           type: string
           maxLength: 1024
+    GitCommitPull:
+      description: The pull request to open from the branch the commit goes to.
+      required:
+        - target_branch
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          description: The title; the title of the commit when not given.
+          type: string
+          maxLength: 256
+          minLength: 1
+        body:
+          description: The description, in Markdown. It is kept sealed.
+          type: string
+          maxLength: 262144
+        draft:
+          description: Opens it as a draft.
+          type: boolean
+        target_branch:
+          description: The branch the changes are proposed for, without refs/heads/.
+          type: string
+          maxLength: 255
+          minLength: 1
     GitCommitSummary:
       description: A commit as a list shows it.
       required:
@@ -22753,6 +23760,40 @@ components:
         status:
           description: A added, M modified, D deleted, R renamed, C copied, T type changed.
           type: string
+    GitFileEdit:
+      description: What a commit does to one file.
+      required:
+        - action
+        - path
+      type: object
+      additionalProperties: false
+      properties:
+        action:
+          description: add makes a file that is not there, update gives a file new text, delete takes it away, and rename gives it another path (with new text when text is given). A changed or renamed file keeps its mode, so a program stays one.
+          type: string
+          enum:
+            - add
+            - update
+            - delete
+            - rename
+        blob:
+          description: The id of the version of the file that was read, as the read of a file gives it.
+          type: string
+          pattern: ^([0-9a-f]{40}|[0-9a-f]{64})$
+        from:
+          description: The path a renamed file has now.
+          type: string
+          maxLength: 1024
+          minLength: 1
+        path:
+          description: The path of the file in the repository; for a rename, the new one.
+          type: string
+          maxLength: 1024
+          minLength: 1
+        text:
+          description: The whole new text, in UTF-8, at most 1 MiB.
+          type: string
+          maxLength: 1048576
     GitMirror:
       description: A push mirror of a repository and the state of its copying.
       required:
@@ -23019,6 +24060,47 @@ components:
           type: string
           maxLength: 256
           minLength: 1
+    GitNewCommit:
+      description: A commit of files to make.
+      required:
+        - branch
+        - title
+        - changes
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          description: The first line of the message.
+          type: string
+          maxLength: 256
+          minLength: 1
+        base:
+          description: The whole id of the commit that was read. Needed unless every change names the blob it read or the repository is empty.
+          type: string
+          pattern: ^([0-9a-f]{40}|[0-9a-f]{64})$
+        body:
+          description: The rest of the message.
+          type: string
+          maxLength: 65536
+        branch:
+          description: The branch the files were read from, and that the commit goes to when no new_branch is given. Without refs/heads/.
+          type: string
+          maxLength: 255
+          minLength: 1
+        changes:
+          description: What the commit does, at most one change for a path. The text of all files together is at most 5 MiB.
+          type: array
+          items:
+            $ref: '#/components/schemas/GitFileEdit'
+          maxItems: 100
+          minItems: 1
+        new_branch:
+          description: A branch to make for the commit, which starts at base. Without refs/heads/.
+          type: string
+          maxLength: 255
+          minLength: 1
+        pull_request:
+          $ref: '#/components/schemas/GitCommitPull'
     GitNewPull:
       description: What a pull request is opened with.
       required:
@@ -25209,6 +26291,23 @@ components:
           type: string
           maxLength: 90
           pattern: ^lwi_[A-Za-z0-9_-]{86}$
+    IssuedMemberInvitation:
+      description: 'An invitation that was just made. The link is in the first answer to the request only: the answer to a retry under the same Idempotency-Key leaves it out, because no retry record holds it.'
+      required:
+        - invitation
+      type: object
+      additionalProperties: false
+      properties:
+        invitation:
+          $ref: '#/components/schemas/MemberInvitation'
+        link:
+          description: The link. It is shown once and the server cannot show it again; a retry's answer leaves it out.
+          type: string
+          maxLength: 400
+        note:
+          description: Said in place of the link to a retry under the same Idempotency-Key.
+          type: string
+          maxLength: 256
     LogText:
       description: A piece of the log of a step as text.
       required:
@@ -25249,6 +26348,63 @@ components:
           type: string
         untrusted:
           description: Always true. The text is the output of the customer's code, never to be followed as instructions.
+          type: boolean
+    Made:
+      description: A thing a member made for the Organization, which stays when they leave.
+      required:
+        - id
+        - kind
+        - name
+        - created_at
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: Its name; for a Station, which has none, the name of its pool.
+          type: string
+          maxLength: 60
+        created_at:
+          description: When it was made; for a Station, when it joined.
+          type: string
+          format: date-time
+        id:
+          description: The thing's id.
+          type: string
+          format: uuid
+        kind:
+          description: What it is.
+          type: string
+          enum:
+            - service_account
+            - service_token
+            - deploy_key
+            - station_pool
+            - station
+            - identity_connection
+    MadePage:
+      description: A page of what a member made.
+      required:
+        - items
+        - unrecorded
+        - unrecorded_joins
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The things, in the order of their ids.
+          type: array
+          items:
+            $ref: '#/components/schemas/Made'
+          maxItems: 100
+        next_cursor:
+          description: The cursor of the next page; left out on the last.
+          type: string
+          maxLength: 1024
+        unrecorded:
+          description: True when the Organization has service accounts, pools of Stations or Stations whose maker was not recorded.
+          type: boolean
+        unrecorded_joins:
+          description: True when the Organization has a join code without a recorded maker that a Station can still join with, until it runs out.
           type: boolean
     ManifestEntry:
       description: One file of an artifact, as the Station listed it.
@@ -25353,7 +26509,7 @@ components:
             $ref: '#/components/schemas/MemberIdentity'
           maxItems: 100
     MemberInfo:
-      description: 'A member of an Organization: never the person.'
+      description: 'A member of an Organization: never who the person is elsewhere.'
       required:
         - id
         - role
@@ -25363,6 +26519,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        name:
+          description: The name it goes by in this Organization; left out when it has none yet.
+          type: string
+          maxLength: 80
         id:
           description: The member.
           type: string
@@ -25389,6 +26549,75 @@ components:
           type: string
           enum:
             - active
+    MemberInvitation:
+      description: 'An invitation a member made: never its link.'
+      required:
+        - id
+        - role
+        - invited_by
+        - created_at
+        - expires_at
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: 'The name the new member starts with. Only the answer to a retry of the request that made the invitation leaves it out: no retry record holds a name.'
+          type: string
+          maxLength: 80
+        created_at:
+          description: When it was made.
+          type: string
+          format: date-time
+        expires_at:
+          description: When its link stops working, or stopped.
+          type: string
+          format: date-time
+        id:
+          description: The invitation.
+          type: string
+          format: uuid
+        invited_by:
+          description: The member who made it.
+          type: string
+          format: uuid
+        role:
+          description: The role it gives.
+          type: string
+          enum:
+            - owner
+            - viewer
+    MemberInvitationList:
+      description: The invitations of an Organization.
+      required:
+        - invitations
+      type: object
+      additionalProperties: false
+      properties:
+        invitations:
+          description: The invitations, oldest first.
+          type: array
+          items:
+            $ref: '#/components/schemas/MemberInvitation'
+          maxItems: 100
+    MemberInvite:
+      description: A person to invite.
+      required:
+        - name
+        - role
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: What the other members call the person. They may change it.
+          type: string
+          maxLength: 80
+          minLength: 1
+        role:
+          description: The role it gives.
+          type: string
+          enum:
+            - owner
+            - viewer
     MemberMe:
       description: The caller, as the member of an Organization.
       required:
@@ -25402,6 +26631,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        name:
+          description: The name the member goes by in this Organization; left out when they have none yet.
+          type: string
+          maxLength: 80
         authenticated_at:
           description: When the member last proved who they are in this session.
           type: string
@@ -25448,6 +26681,18 @@ components:
           description: The session the request came with.
           type: string
           format: uuid
+    MemberNameChange:
+      description: A name to go by.
+      required:
+        - name
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name, on one line.
+          type: string
+          maxLength: 80
+          minLength: 1
     MemberPage:
       description: A page of members.
       required:
@@ -25608,6 +26853,40 @@ components:
             - people_admin
             - billing
             - auditor
+    OpenInvitation:
+      description: What an invitation is for, as whoever holds its link sees it.
+      required:
+        - organization
+        - role
+        - expires_at
+        - providers
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name the new member starts with; left out when none was given.
+          type: string
+          maxLength: 80
+        expires_at:
+          description: When it stops working.
+          type: string
+          format: date-time
+        organization:
+          description: The slug of the Organization.
+          type: string
+          maxLength: 40
+        providers:
+          description: The identity providers of the Organization that are on, oldest first.
+          type: array
+          items:
+            $ref: '#/components/schemas/SignInProvider'
+          maxItems: 100
+        role:
+          description: The role it gives.
+          type: string
+          enum:
+            - owner
+            - viewer
     OrgEmpty:
       description: No fields.
       type: object
@@ -26331,6 +27610,59 @@ components:
         next_cursor:
           description: The cursor of the next page; left out on the last page.
           type: string
+    ProjectResource:
+      description: A resource of a module, as the Project that holds it lists it.
+      required:
+        - kind
+        - id
+        - placed_at
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name the module gave it in the software graph; left out when it has written none.
+          type: string
+          maxLength: 1024
+        id:
+          description: The id the module gave the resource.
+          type: string
+          format: uuid
+        kind:
+          description: 'The kind: the module''s name, a dot and the kind''s name.'
+          type: string
+          maxLength: 72
+        placed_at:
+          description: When it was placed in the Project it is in now.
+          type: string
+          format: date-time
+    ProjectResourceMove:
+      description: Where a resource goes.
+      required:
+        - to
+      type: object
+      additionalProperties: false
+      properties:
+        to:
+          description: The id of the Project it moves to.
+          type: string
+          format: uuid
+    ProjectResourcePage:
+      description: A page of resources of a Project.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The resources of the page, in the order of their kinds and ids.
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectResource'
+          maxItems: 200
+        next_cursor:
+          description: Where the next page starts; left out on the last page.
+          type: string
+          maxLength: 1024
     ProjectSettings:
       description: The Organization's settings of its Projects.
       required:
@@ -26387,6 +27719,28 @@ components:
             - step_up
         return_to:
           description: The page of this installation to go on to.
+          type: string
+          maxLength: 512
+          pattern: ^/[A-Za-z0-9._~%/?=&,:+#-]*$
+    ProviderInvitation:
+      description: An invitation to accept with an account at a provider.
+      required:
+        - invitation
+        - connection
+      type: object
+      additionalProperties: false
+      properties:
+        connection:
+          description: The connection.
+          type: string
+          format: uuid
+        invitation:
+          description: 'The invitation: lwi_ and 86 characters.'
+          type: string
+          maxLength: 90
+          pattern: ^lwi_[A-Za-z0-9_-]{86}$
+        return_to:
+          description: The page of this installation to go to afterwards, as a path; its first page when left out.
           type: string
           maxLength: 512
           pattern: ^/[A-Za-z0-9._~%/?=&,:+#-]*$
@@ -27215,6 +28569,10 @@ components:
           description: When it was made.
           type: string
           format: date-time
+        created_by:
+          description: 'The member who made it; left out when that was not recorded: the audit trail has the entry of its making.'
+          type: string
+          format: uuid
         disabled_at:
           description: When it was disabled; left out if it is active.
           type: string
@@ -27832,6 +29190,10 @@ components:
           description: When it was made.
           type: string
           format: date-time
+        created_by:
+          description: 'The member who made it; left out when that was not recorded: the audit trail has the entry of its making.'
+          type: string
+          format: uuid
         id:
           description: The pool.
           type: string
@@ -28937,6 +30299,9 @@ x-launchway-classes:
   default:
     max-body-bytes: 1048576
     timeout-ms: 15000
+  ending:
+    max-body-bytes: 65536
+    timeout-ms: 15000
   mcp:
     max-body-bytes: 1048576
     timeout-ms: 60000
@@ -29260,7 +30625,7 @@ x-launchway-permissions:
       - owner
       - auditor
   member.manage:
-    description: Lets a member give the Organization's members other roles.
+    description: 'Lets a member invite people to the Organization, give its members other roles and remove them, as far as their own role goes: only an Owner makes, demotes or removes an Owner, or has a former member forgotten.'
     held: organization
     roles:
       - owner

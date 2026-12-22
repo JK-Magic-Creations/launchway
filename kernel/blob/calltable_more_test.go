@@ -67,11 +67,12 @@ func moreCallsA() []call.Call[blobdb.Queries] {
 				return q.AnyActiveHold(ctx, p)
 			}),
 		rowsCall("ClaimPart", func(v call.Values) blobdb.ClaimPartParams {
-			return blobdb.ClaimPartParams{OrgID: v.OrgID(), ID: v.ID(), SessionID: v.ID(), PartNumber: 1, Size: 1, Checksum: make([]byte, 32), Etag: "e", Now: at}
+			return blobdb.ClaimPartParams{OrgID: v.OrgID(), ID: v.ID(), SessionID: v.ID(), PartNumber: 1, Size: 1, Checksum: make([]byte, 32), Etag: "e", Now: at, StoreKey: v.Text()}
 		}, func(d *[]string, p blobdb.ClaimPartParams) {
 			call.ID(d, p.OrgID)
 			call.ID(d, p.ID)
 			call.ID(d, p.SessionID)
+			call.Text(d, p.StoreKey)
 		},
 			func(ctx context.Context, q *blobdb.Queries, p blobdb.ClaimPartParams) (int64, error) {
 				return q.ClaimPart(ctx, p)
@@ -124,13 +125,13 @@ func moreCallsB() []call.Call[blobdb.Queries] {
 				return q.NextTombstones(ctx, p)
 			},
 			func(d *[]string, r blobdb.NextTombstonesRow) { call.ID(d, r.ID); call.Text(d, r.State) }),
-		listCall("ExistingIDs", func(v call.Values) blobdb.ExistingIDsParams {
-			return blobdb.ExistingIDsParams{OrgID: v.OrgID(), Ids: []uuid.UUID{v.ID()}}
-		}, func(d *[]string, p blobdb.ExistingIDsParams) { call.ID(d, p.OrgID) },
-			func(ctx context.Context, q *blobdb.Queries, p blobdb.ExistingIDsParams) ([]uuid.UUID, error) {
-				return q.ExistingIDs(ctx, p)
+		listCall("NamedKeys", func(v call.Values) blobdb.NamedKeysParams {
+			return blobdb.NamedKeysParams{OrgID: v.OrgID(), Ids: []uuid.UUID{v.ID()}}
+		}, func(d *[]string, p blobdb.NamedKeysParams) { call.ID(d, p.OrgID) },
+			func(ctx context.Context, q *blobdb.Queries, p blobdb.NamedKeysParams) ([]blobdb.NamedKeysRow, error) {
+				return q.NamedKeys(ctx, p)
 			},
-			func(d *[]string, r uuid.UUID) { call.ID(d, r) }),
+			func(d *[]string, r blobdb.NamedKeysRow) { call.ID(d, r.ID); call.Text(d, r.StoreKey) }),
 		rowsCall("AddToSliceNumbered", func(v call.Values) blobdb.AddToSliceNumberedParams {
 			return blobdb.AddToSliceNumberedParams{OrgID: v.OrgID(), Slice: 0, DFreeBytes: 1, DFreeObjects: 1}
 		}, func(d *[]string, p blobdb.AddToSliceNumberedParams) { call.ID(d, p.OrgID) },
@@ -145,14 +146,22 @@ func moreCallsB() []call.Call[blobdb.Queries] {
 			},
 			func(*[]string, int16) {}),
 		rowsCall("SetContentDigest", func(v call.Values) blobdb.SetContentDigestParams {
-			return blobdb.SetContentDigestParams{OrgID: v.OrgID(), ID: v.ID(), ContentDigestSealed: crypttest.Envelope(), Was: "asserted"}
-		}, func(d *[]string, p blobdb.SetContentDigestParams) { call.ID(d, p.OrgID); call.ID(d, p.ID) },
+			return blobdb.SetContentDigestParams{OrgID: v.OrgID(), ID: v.ID(), ContentDigestSealed: crypttest.Envelope(), Was: "asserted", StoreKey: v.Text()}
+		}, func(d *[]string, p blobdb.SetContentDigestParams) {
+			call.ID(d, p.OrgID)
+			call.ID(d, p.ID)
+			call.Text(d, p.StoreKey)
+		},
 			func(ctx context.Context, q *blobdb.Queries, p blobdb.SetContentDigestParams) (int64, error) {
 				return q.SetContentDigest(ctx, p)
 			}),
 		rowsCall("SetPartETag", func(v call.Values) blobdb.SetPartETagParams {
-			return blobdb.SetPartETagParams{OrgID: v.OrgID(), SessionID: v.ID(), PartNumber: 1, Checksum: make([]byte, 32), Etag: "e"}
-		}, func(d *[]string, p blobdb.SetPartETagParams) { call.ID(d, p.OrgID); call.ID(d, p.SessionID) },
+			return blobdb.SetPartETagParams{OrgID: v.OrgID(), SessionID: v.ID(), PartNumber: 1, Checksum: make([]byte, 32), Etag: "e", StoreKey: v.Text()}
+		}, func(d *[]string, p blobdb.SetPartETagParams) {
+			call.ID(d, p.OrgID)
+			call.ID(d, p.SessionID)
+			call.Text(d, p.StoreKey)
+		},
 			func(ctx context.Context, q *blobdb.Queries, p blobdb.SetPartETagParams) (int64, error) {
 				return q.SetPartETag(ctx, p)
 			}),

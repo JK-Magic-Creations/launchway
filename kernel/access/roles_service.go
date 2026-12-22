@@ -109,7 +109,7 @@ func (r roleTx) open(ctx context.Context, col crypt.Column, row uuid.UUID, seale
 func (s *Service) inRole(ctx context.Context, owner uuid.UUID, fn func(ctx context.Context, rt roleTx) ([]roleEntry, error)) error {
 	var err error
 	if owner == uuid.Nil {
-		err = s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+		err = s.byOperator(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
 			entries, ferr := fn(ctx, roleTx{tx: tx, svc: s})
 			if ferr != nil {
 				return nil, ferr

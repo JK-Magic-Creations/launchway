@@ -27,6 +27,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
@@ -36,6 +37,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/trail"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -139,6 +141,9 @@ type wiring struct {
 	// extraModules, when set, are served besides the server's own (a test's: a module that declares what the test needs of the part
 	// it tests). They have no migrations here.
 	extraModules []module.Module
+	// providerOptions, when set, are more options of the HTTP clients that reach the identity providers: a test's certificate authority,
+	// and this machine's addresses, which no flag opens.
+	providerOptions []httpclient.Option
 	// gitRunner runs Git for the Git transport; main supplies it (gitRunner), a test a fake one.
 	gitRunner role.Runner
 }
@@ -450,6 +455,8 @@ type parts struct {
 	// work queued.
 	stations stationParts
 	places   *projects.Service
+	// graph is the software graph, whose records of refused writes are waited for at shutdown (Graph.Drain).
+	graph *graph.Graph
 }
 
 // ledger builds the registry of kinds and the ledger with the kinds of every part and module (refused when fewer than three months of it are left ahead,
@@ -481,7 +488,7 @@ func ledger(ctx context.Context, log *slog.Logger, clk clock.Clock, cell *admin.
 // declaredKinds is the registry of the kinds of the Organizations' ledger: those of every part and of every module.
 func declaredKinds(set *module.Set) (*entry.Registry, error) {
 	reg := entry.NewRegistry()
-	err := errors.Join(api.DeclareKinds(reg), blob.DeclareKinds(reg), access.DeclareKinds(reg), orgs.DeclareKinds(reg), projects.DeclareKinds(reg), set.DeclareKinds(reg))
+	err := errors.Join(api.DeclareKinds(reg), blob.DeclareKinds(reg), access.DeclareKinds(reg), orgs.DeclareKinds(reg), projects.DeclareKinds(reg), graph.DeclareKinds(reg), set.DeclareKinds(reg))
 	return reg, err
 }
 
@@ -492,7 +499,7 @@ type participantsFunc func(keys *crypt.Service, store tenancy.Participant) []ten
 // cell with its participants and its erase login, the ledger (refused when fewer than three months of it are left ahead), the blob
 // part, and the job queue with the jobs of the API part and the blob part, the sweep of deleted Organizations and the daily check of
 // the ledger's months. Last, every blob store is checked by doing; a store that fails refuses the start.
-func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, pool, erase *data.Pool, participantsOf participantsFunc,
+func compose(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, pool, erase *data.Pool, participantsOf participantsFunc,
 	stores *blob.Stores, set *module.Set, w wiring) (*parts, error) {
 	ring, keys, err := loadKeys(log, clk, a)
 	if err != nil {
@@ -529,12 +536,12 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, err
 	}
-	places, err := projectsPart(a, rec, clk, set)
+	places, softwareGraph, err := registerParts(base, a, log, rec, api.RecordApart(cell, rec), clk, set, jobReg, cell, w.sweepInterval())
 	if err != nil {
 		return nil, err
 	}
 	askable := &module.LateAuthorizer{}
-	started, err := set.Start(ctx, module.Deps{Jobs: jobs.RegistryOf(jobReg), Queue: fwd.late.Units(), Clock: clk, Logger: log, Projects: places.Units(), Stations: sp.units, Blobs: module.NewBlobs(svc.Units(), sp.objects.Units()), Crypt: keys, Authorizer: askable, Organizations: api.CellOrganizations(cell)})
+	started, err := set.Start(ctx, module.Deps{Graph: softwareGraph, Jobs: jobs.RegistryOf(jobReg), Queue: fwd.late.Units(), Clock: clk, Logger: log, Projects: places.Units(), Stations: sp.units, Blobs: module.NewBlobs(svc.Units(), sp.objects.Units()), Crypt: keys, Authorizer: askable, Organizations: api.CellOrganizations(cell)})
 	if err != nil {
 		return nil, err
 	}
@@ -542,15 +549,16 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 	if err != nil {
 		return nil, fmt.Errorf("the job queue: %w", err)
 	}
+	places.UseQueue(jobs.QueueOf(queue))
 	if err = queueUp(ctx, log, fwd, late, jobs.QueueOf(queue), svc); err != nil {
 		return nil, err
 	}
-	ids, ops, err := people(ctx, log, clk, a, set, cell, keys, rec, sp, jobs.QueueOf(queue))
+	ids, ops, err := people(ctx, log, clk, a, set, cell, keys, rec, sp, jobs.QueueOf(queue), w.providerOptions)
 	if err != nil {
 		return nil, err
 	}
 	return &parts{cell: cell, keys: keys, ring: ring, keyRef: crypt.KeyRef(a.keyRef), rec: rec, reg: reg, queue: queue, blob: svc, units: units, set: set,
-		started: started, access: ids, orgs: ops, stations: sp, places: places, authz: askable}, nil
+		started: started, access: ids, orgs: ops, stations: sp, places: places, authz: askable, graph: softwareGraph}, nil
 }
 
 // jobRegistry makes the registry of the jobs the queue runs: those of registerJobs and the more the wiring adds.
@@ -566,8 +574,8 @@ func jobRegistry(cell *admin.Cell, clk clock.Clock, log *slog.Logger, rec *recor
 }
 
 // projectsPart builds the Projects part, which keeps the resources of the modules in Projects, with the kinds the modules declare.
-func projectsPart(a serveArgs, rec *records.Recorder, clk clock.Clock, set *module.Set) (*projects.Service, error) {
-	places, err := projects.New(a.more.projects.config(projects.Config{Recorder: rec, Clock: clk, Kinds: set.ResourceKinds()}))
+func projectsPart(a serveArgs, rec *records.Recorder, clk clock.Clock, set *module.Set, softwareGraph *graph.Graph) (*projects.Service, error) {
+	places, err := projects.New(a.more.projects.config(projects.Config{Recorder: rec, Clock: clk, Kinds: set.ResourceKinds(), Hooks: set.ProjectHooks(), Graph: softwareGraph}))
 	if err != nil {
 		return nil, fmt.Errorf("the Projects part: %w", err)
 	}
@@ -576,12 +584,12 @@ func projectsPart(a serveArgs, rec *records.Recorder, clk clock.Clock, set *modu
 
 // people builds the identity part, which serves the operators and the people of the Organizations, with the contract's catalogue
 // of permissions, and the operators' part on Organizations on it.
-func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, set *module.Set, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder, sp stationParts, sweeps access.SweepSubscriber) (*access.Service, *orgs.Service, error) {
+func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, set *module.Set, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder, sp stationParts, sweeps access.SweepSubscriber, providerOptions []httpclient.Option) (*access.Service, *orgs.Service, error) {
 	doc, err := servedContract(set)
 	if err != nil {
 		return nil, nil, fmt.Errorf("the contract: %w", err)
 	}
-	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, objects: sp.objects, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}})
+	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, objects: sp.objects, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}, providerOptions: providerOptions})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -614,6 +622,9 @@ func registerJobs(reg *operate.Registry, cell *admin.Cell, every time.Duration, 
 	}
 	if err := operate.SweepDeletions(reg, cell, every); err != nil {
 		return fmt.Errorf("the sweep of deleted Organizations: %w", err)
+	}
+	if err := operate.ReviveParked(reg, operate.DefaultReviveEvery); err != nil {
+		return fmt.Errorf("the revival of parked jobs: %w", err)
 	}
 	return reg.Every(horizonName, horizonEvery, func(ctx context.Context, _ operate.Lease) error {
 		checkHorizon(ctx, log, rec)
@@ -719,7 +730,7 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	if err != nil {
 		return err
 	}
-	p, err := compose(ctx, log, clk, a, pool, erase, participants, stores, set, w)
+	p, err := compose(ctx, base, log, clk, a, pool, erase, participants, stores, set, w)
 	if err != nil {
 		return err
 	}
@@ -857,12 +868,22 @@ func serveUntilStopped(ctx, base context.Context, log *slog.Logger, srv *api.Ser
 	endLife()
 	idCtx, idCancel := context.WithTimeout(base, identityGrace)
 	defer idCancel()
-	idErr := errors.Join(stopIdentity(idCtx), stopStations(idCtx))
+	// The records of refused graph writes are made apart from the writes' own transactions, so they are waited for after the requests
+	// and the jobs that could cause one have stopped, and before the pools close.
+	idErr := errors.Join(stopIdentity(idCtx), stopStations(idCtx), drainGraph(idCtx, p.graph))
 	if werr := watching.Wait(idCtx); werr != nil && !errors.Is(werr, context.Canceled) {
 		idErr = errors.Join(idErr, werr)
 	}
 	log.LogAttrs(base, slog.LevelInfo, "stopping: the job queue has stopped; closing the database pools")
 	return errors.Join(serveErr, stopErr, idErr)
+}
+
+// drainGraph waits for the records of the graph's refused writes that are under way; a server composed without a graph has none.
+func drainGraph(ctx context.Context, g *graph.Graph) error {
+	if g == nil {
+		return nil
+	}
+	return g.Drain(ctx)
 }
 
 // canListen checks that the address can be listened on, and lets it go.

@@ -1,71 +1,35 @@
-import { useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { useOrganizationSlug } from "../access/memberSession.ts";
 import { useParam, useQuery } from "../app/router.ts";
 import { useAction } from "../app/useAction.ts";
 import { useKeyset } from "../app/useKeyset.ts";
 import { useRead } from "../app/useRead.ts";
 import { Button } from "../kit/Button.tsx";
-import { Card } from "../kit/Card.tsx";
-import { RunBars } from "../kit/Charts.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
-import { Link, navigate } from "../kit/Link.tsx";
+import { Link, navigate, warnBeforeLeaving } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
-import { Page, Split, Stack } from "../kit/layout.tsx";
+import { Page, Stack } from "../kit/layout.tsx";
 import { Pill } from "../kit/Pill.tsx";
-import { type ListRow, RowList } from "../kit/RowList.tsx";
-import { ShowMore } from "../kit/ShowMore.tsx";
-import { Time } from "../kit/Time.tsx";
-import { viewAddress } from "../repositories/addresses.ts";
-import { hasHidden, serverCode } from "../repositories/code.ts";
-import { FileView } from "../repositories/FileView.tsx";
-import { HiddenNote, Listed, Name } from "../repositories/Name.tsx";
+import { Tabs } from "../kit/Tabs.tsx";
+import { Name } from "../repositories/Name.tsx";
 import { RefPicker } from "../repositories/RefPicker.tsx";
 import type { CodeSource } from "../repositories/source.ts";
 import { pipelineAddress, pipelinesAddress, runAddress } from "./addresses.ts";
-import { Picture } from "./Picture.tsx";
+import type { Committed } from "./CommitForm.tsx";
+import { DefinitionTab, Elsewhere, type FileRead, textOf } from "./DefinitionTab.tsx";
+import { sentenceOf } from "./definition.ts";
+import { type PageReads, pageReads } from "./pageReads.ts";
 import { keepShown, listEvery, type Next, usePoller } from "./poll.ts";
 import { Refused } from "./Refused.tsx";
-import {
-  type Flight,
-  namePattern,
-  type Pipeline,
-  type PipelineSource,
-  refPattern,
-  repositoryToRead,
-  serverPipeline,
-} from "./reads.ts";
-import { fallbackName, readRunway, tooLong } from "./runway.ts";
+import { RunStarted } from "./RunStarted.tsx";
+import { Running, RunsTab, runsPage } from "./RunsTab.tsx";
+import { type Flight, namePattern, type Pipeline, type PipelineSource, refPattern, repositoryToRead } from "./reads.ts";
+import { fallbackName, readRunway } from "./runway.ts";
+import { Saved } from "./Saved.tsx";
 import { StartFailed } from "./StartFailed.tsx";
 import { useStartRun } from "./useStartRun.ts";
-import { flightLights, flightTook, flightWords, secondsOf, shortCommit, startedBy } from "./words.ts";
-
-/** How many runs are read at a time. */
-const runsPage = 25;
-
-/** How many of the newest runs the strip above the list shows. */
-const onStrip = 10;
-
-/** RunRow is one run as a plain line: its light and number, then in words what state it is in, who started it, the ref and commit, and how
- * long it took; the time it began is at the end. Opening it opens the run. The ref and the commit come from the server, and each is
- * in a Name of its own. */
-export function runRow(pipeline: string, f: Flight): ListRow {
-  return {
-    id: f.id,
-    light: flightLights[f.status],
-    title: `Run ${f.number}`,
-    detail: (
-      <Listed>
-        {flightWords[f.status]}
-        <Name>{startedBy(f).replace("S", "s")}</Name>
-        <Name>{f.ref}</Name>
-        {f.commit === undefined ? null : <Name>{shortCommit(f.commit)}</Name>}
-        {flightTook(f)}
-      </Listed>
-    ),
-    end: <Time at={f.created_at} relative={true} />,
-    to: runAddress(pipeline, f.number, f.id),
-  };
-}
+import { flightWords } from "./words.ts";
+import "./pipelines.css";
 
 /** useNewest reads the newest runs again now and then while the page is open, so that a run a push started shows, and one that ran
  * shows how it ended. The older runs read by "Show older runs" stay under them. */
@@ -94,206 +58,15 @@ function useNewest(source: PipelineSource, read: readonly Flight[] | null, onGap
   return oldest === undefined ? newest : [...newest, ...read.filter((f) => f.number < oldest.number)];
 }
 
-function Runs({ source, name }: { readonly source: PipelineSource; readonly name: string }) {
-  const [round, setRound] = useState(0);
-  return <RunList key={round} source={source} name={name} onAgain={() => setRound(round + 1)} />;
-}
-
-function RunList({
-  source,
-  name,
-  onAgain,
-}: {
-  readonly source: PipelineSource;
-  readonly name: string;
-  readonly onAgain: () => void;
-}) {
-  const list = useKeyset(
-    useCallback(
-      (cursor: string | undefined, signal: AbortSignal) => source.flights(cursor, runsPage, signal),
-      [source],
-    ),
-  );
-  const runs = useNewest(source, list.state === "done" ? list.items : null, onAgain);
-  return (
-    <Card title="Recent runs" weight="quiet">
-      {list.state === "loading" ? <Loading what="the runs" /> : null}
-      {list.state === "failed" ? (
-        <Refused
-          error={list.error}
-          what="The list of runs"
-          permission="pipelines.read"
-          action={<Button onClick={onAgain}>Try again</Button>}
-        />
-      ) : null}
-      {list.state === "done" ? (
-        <>
-          {runs.length === 0 ? (
-            <EmptyState title="No run yet">Start one, or push to the repository.</EmptyState>
-          ) : (
-            <>
-              <RunBars
-                runs={runs
-                  .slice(0, onStrip)
-                  .reverse()
-                  .map((f) => ({
-                    id: f.id,
-                    state: flightLights[f.status],
-                    words: flightWords[f.status],
-                    seconds: secondsOf(f),
-                  }))}
-              />
-              <RowList label={`Runs of ${name}, newest first`} rows={runs.map((f) => runRow(name, f))} />
-            </>
-          )}
-          {hasHidden(...runs.map((f) => f.ref)) ? <HiddenNote what="name" /> : null}
-          <ShowMore
-            shown={runs.length}
-            more={list.more}
-            reading={list.reading}
-            failed={list.failed}
-            onMore={list.readMore}
-            label="Show older runs"
-            after="older ones"
-          />
-        </>
-      ) : null}
-    </Card>
-  );
-}
-
-function Hosted({
-  source,
-  pipeline,
-  repository,
-}: {
-  readonly source: PipelineSource;
-  readonly pipeline: Pipeline;
-  readonly repository: string;
-}) {
-  const load = useCallback(
-    (signal: AbortSignal) => source.file(repository, pipeline.default_branch, pipeline.definition_path, signal),
-    [source, repository, pipeline.default_branch, pipeline.definition_path],
-  );
-  const read = useRead(load);
-  const file = (
-    <code>
-      <Name>{pipeline.definition_path}</Name>
-    </code>
-  );
-  const edit = (
-    <p>
-      To change the pipeline, edit the file in the repository:{" "}
-      <Link to={viewAddress(repository, { ref: pipeline.default_branch, file: pipeline.definition_path })}>
-        open {pipeline.definition_path} in <Name>{repository}</Name>
-      </Link>
-      . This page shows the file as it is on <Name>{pipeline.default_branch}</Name> and changes nothing.
-    </p>
-  );
-  if (read.state === "loading") {
-    return (
-      <Card title="The runway" focal={true}>
-        <Loading what="the pipeline file" />
-      </Card>
-    );
-  }
-  if (read.state === "failed") {
-    return (
-      <Card title="The runway" focal={true}>
-        <p>The runway is drawn from the pipeline file, and the file could not be read.</p>
-        <Refused error={read.error} what="The pipeline file" permission="git.read" action={edit} />
-      </Card>
-    );
-  }
-  const blob = read.value;
-  const text =
-    blob.kind === "file" && !blob.binary && blob.encoding !== "base64" && !blob.truncated ? blob.content : undefined;
-  // The size is checked before the text is read: a file longer than the server reads is not read here either.
-  const long = tooLong(blob.size);
-  const runway =
-    long !== null
-      ? ({ ok: false, message: long } as const)
-      : text === undefined
-        ? null
-        : readRunway(text, fallbackName(pipeline.definition_path));
-  return (
-    <>
-      {runway?.ok === true ? (
-        <>
-          <Picture definition={runway.definition} focal={true} />
-          {hasHidden(...runway.definition.blocks.flatMap((b) => b.steps.flatMap((s) => [s.name, s.description]))) ? (
-            <HiddenNote what="name" />
-          ) : null}
-        </>
-      ) : (
-        <Card title="The runway" focal={true}>
-          <p role="note">
-            {runway === null
-              ? "The runway is not drawn: the file is not text the page can read, or it is larger than the server shows."
-              : `The file could not be read as a pipeline: ${runway.message}.`}{" "}
-            The file is shown as it is.
-          </p>
-        </Card>
-      )}
-      <Card title="The file">
-        <p className="muted">
-          {file} on <Name>{pipeline.default_branch}</Name>, read-only.
-        </p>
-        <FileView blob={blob} />
-        {edit}
-      </Card>
-    </>
-  );
-}
-
-/** Definition is the pipeline's runway and its file. The file is read from the repository the pipeline names when that repository is
- * hosted here (the pipeline says so by naming its id); a pipeline kept elsewhere has no file this server can read. */
-function Definition({
-  source,
-  pipeline,
-  repository,
-}: {
-  readonly source: PipelineSource;
-  readonly pipeline: Pipeline;
-  readonly repository: string | null;
-}) {
-  if (pipeline.repository_id === undefined) {
-    return (
-      <Card title="The runway" focal={true}>
-        <p>
-          This pipeline's repository is not one this server hosts, so its file is not read here and no runway is drawn.
-        </p>
-        <p className="muted">
-          Its file is <code>{pipeline.definition_path}</code> in <Name>{pipeline.repository_url}</Name>.
-        </p>
-      </Card>
-    );
-  }
-  if (repository === null) {
-    return (
-      <Card title="The runway" focal={true}>
-        <p>
-          The runway is drawn from the pipeline file, and the file cannot be read: the address of the pipeline's
-          repository does not end in a repository name this server can look up.
-        </p>
-        <p className="muted">
-          Its file is <code>{pipeline.definition_path}</code> in <Name>{pipeline.repository_url}</Name>.
-        </p>
-      </Card>
-    );
-  }
-  return <Hosted source={source} pipeline={pipeline} repository={repository} />;
-}
-
 /** hasRef says whether the repository has a branch or a tag of exactly this name: the lists of refs are searched by the name, a few
  * pages of each at most. */
-async function hasRef(code: CodeSource, name: string, signal: AbortSignal): Promise<boolean> {
+async function kindOfRef(code: CodeSource, name: string, signal: AbortSignal): Promise<"branch" | "tag" | null> {
   for (const kind of ["branch", "tag"] as const) {
     let cursor: string | undefined;
     for (let page = 0; page < 3; page += 1) {
       const { items, next } = await code.refs({ kind, q: name, limit: 100 }, cursor, signal);
       if (items.some((r) => r.name === name)) {
-        return true;
+        return kind;
       }
       if (next === undefined) {
         break;
@@ -301,12 +74,12 @@ async function hasRef(code: CodeSource, name: string, signal: AbortSignal): Prom
       cursor = next;
     }
   }
-  return false;
+  return null;
 }
 
 /** What a run starts at: ref is null while the page checks that the repository has the ref the address asks for, and ignored is the
  * ref the address asked for that the page did not use (it is no ref of the repository, or it cannot be checked here). */
-type StartAt = { readonly ref: string | null; readonly ignored: string | null };
+type StartAt = { readonly ref: string | null; readonly ignored: string | null; readonly tag?: boolean };
 
 /** useStartAt decides the ref a run starts at: the default branch, or the ref of the address (?ref=) when the repository has that branch
  * or tag. An address cannot make the page start a run at a ref no one chose from the repository's own list. */
@@ -317,7 +90,7 @@ function useStartAt(code: CodeSource | null, pipeline: Pipeline): StartAt {
   const check = useRead(
     useCallback(
       (signal: AbortSignal) =>
-        wanted === null || code === null ? Promise.resolve(false) : hasRef(code, wanted, signal),
+        wanted === null || code === null ? Promise.resolve(null) : kindOfRef(code, wanted, signal),
       [code, wanted],
     ),
   );
@@ -327,7 +100,9 @@ function useStartAt(code: CodeSource | null, pipeline: Pipeline): StartAt {
   if (wanted !== null && check.state === "loading") {
     return { ref: null, ignored: null };
   }
-  return check.state === "done" && check.value ? { ref: asked, ignored: null } : { ref: home, ignored: asked };
+  return check.state === "done" && check.value !== null
+    ? { ref: asked, ignored: null, tag: check.value === "tag" }
+    : { ref: home, ignored: asked };
 }
 
 /** Start is the one primary action of the page: a run at the default branch, or at a branch or tag the repository has (a pipeline whose
@@ -369,83 +144,304 @@ function Start({
         <Loading what="the ref" />
       ) : (
         <Button kind="primary" onClick={start} busy={action.busy}>
-          Start a run at <Name>{ref}</Name>
+          <span>
+            Start a run at <Name>{ref}</Name>
+          </span>
         </Button>
       )}
     </>
   );
 }
 
-/** The header of the page once the pipeline is read: where its file is, that it is archived, and the one primary action. */
-function headerOf(
-  props: {
-    readonly source: PipelineSource;
-    readonly code: CodeSource | null;
-    readonly at: StartAt;
-    readonly action: ReturnType<typeof useAction>;
-  },
+/** summaryOf is the line under the title: what the pipeline does, from its file, else where its file is. */
+function summaryOf(pipeline: Pipeline, repository: string | null, branch: string, file: FileRead): string {
+  const text = textOf(file);
+  const read = text === null ? null : readRunway(text, fallbackName(pipeline.definition_path));
+  return read?.ok === true
+    ? sentenceOf(read.definition)
+    : `The file ${pipeline.definition_path} on ${branch}${repository === null ? "" : ` of ${repository}`}.`;
+}
+
+/** The last result in words, beside the title, and whether the pipeline is archived. */
+function badgeOf(pipeline: Pipeline, latest: Flight | undefined) {
+  return (
+    <>
+      {latest === undefined ? null : <Pill>Last run: {flightWords[latest.status].toLowerCase()}</Pill>}
+      {pipeline.archived ? <Pill>Archived</Pill> : null}
+    </>
+  );
+}
+
+type Tab = "definition" | "runs";
+
+function tabAddress(pipeline: string, tab: Tab, ref: string): string {
+  const base = pipelineAddress(pipeline, ref);
+  return `${base}${base.includes("?") ? "&" : "?"}tab=${tab}`;
+}
+
+/** The tab the address asks for; a pipeline whose file is not read here opens at its runs. */
+function tabOf(asked: string | null, repository: string | null): Tab {
+  return asked === "runs" || (asked !== "definition" && repository === null) ? "runs" : "definition";
+}
+
+/** The runs of the pipeline, newest first, read again now and then. */
+function useRuns(source: PipelineSource, onAgain: () => void) {
+  const list = useKeyset(
+    useCallback(
+      (cursor: string | undefined, signal: AbortSignal) => source.flights(cursor, runsPage, signal),
+      [source],
+    ),
+  );
+  return { list, runs: useNewest(source, list.state === "done" ? list.items : null, onAgain) };
+}
+
+/** The pipeline's file at the ref, when its repository is one that can be read. */
+function useFile(source: PipelineSource, repository: string | null, ref: string | null, path: string, round: number) {
+  return useRead(
+    useCallback(
+      (signal: AbortSignal) => {
+        void round; // A new round reads the file again.
+        return repository === null || ref === null ? Promise.resolve(null) : source.file(repository, ref, path, signal);
+      },
+      [source, repository, ref, path, round],
+    ),
+  );
+}
+
+/** shownAs keeps, in another address of the page, how the definition is shown now: as a runway, as the file or both. */
+function shownAs(address: string): string {
+  const view = new URLSearchParams(window.location.search).get("view");
+  return view === null ? address : `${address}${address.includes("?") ? "&" : "?"}view=${encodeURIComponent(view)}`;
+}
+
+/** useSave is what the page does with its editor's commit: it keeps what was committed, to say it above the tabs, and reads the
+ * file again, at the new branch when the commit made one. */
+function useSave(
+  reads: PageReads,
   pipeline: Pipeline,
   repository: string | null,
+  at: StartAt,
+  newest: Flight | undefined,
 ) {
+  const [round, setRound] = useState(0);
+  const [done, setDone] = useState<{ readonly committed: Committed; readonly before: number } | null>(null);
+  const saving = useMemo(() => (repository === null ? null : reads.saving(repository)), [reads, repository]);
+  const branch = at.ref ?? pipeline.default_branch;
+  const onSaved = (committed: Committed) => {
+    // The editor is drawn anew from the repository: what it held is in the commit.
+    warnBeforeLeaving(null);
+    setDone({ committed, before: newest?.number ?? 0 });
+    if (committed.made.branch === branch) {
+      setRound((r) => r + 1);
+    } else {
+      navigate(shownAs(pipelineAddress(pipeline.name, committed.made.branch)));
+    }
+  };
+  const onTheirs = () => {
+    warnBeforeLeaving(null);
+    setRound((r) => r + 1);
+  };
+  const can = saving !== null && at.ref !== null && at.tag !== true;
   return {
-    lead: `The file ${pipeline.definition_path} on ${pipeline.default_branch}${repository === null ? "" : ` of ${repository}`}.`,
-    ...(pipeline.archived ? { badge: <Pill>Archived</Pill> } : {}),
-    ...(pipeline.can?.run === true ? { actions: <Start {...props} pipeline={pipeline} /> } : {}),
+    round,
+    done,
+    save: can ? { saving, target: pipeline.default_branch, onSaved, onTheirs } : undefined,
+    noSave:
+      at.tag === true
+        ? `${branch} is a tag, and nothing can be committed to a tag. Choose a branch to save a change.`
+        : undefined,
   };
 }
 
-/** Opened is the page of a pipeline that is read: its header with the one action, the runway and its file, and the recent runs. */
-function Opened({
-  slug,
-  source,
+/** After says what became of the page's last commit. */
+function After({
+  reads,
   pipeline,
+  repository,
+  saved,
 }: {
-  readonly slug: string;
-  readonly source: PipelineSource;
+  readonly reads: PageReads;
   readonly pipeline: Pipeline;
+  readonly repository: string | null;
+  readonly saved: ReturnType<typeof useSave>;
 }) {
+  if (saved.done === null || repository === null) {
+    return null;
+  }
+  const { committed, before } = saved.done;
+  return (
+    <Saved key={committed.made.commit} committed={committed} repository={repository} target={pipeline.default_branch}>
+      {pipeline.archived ? (
+        <p>No run starts: this pipeline is archived.</p>
+      ) : (
+        <RunStarted
+          organization={reads.organization}
+          pipeline={pipeline.name}
+          pipelineId={pipeline.id}
+          source={reads.source}
+          committed={committed}
+          before={before}
+        />
+      )}
+    </Saved>
+  );
+}
+
+/** Sections are the two parts of the page, and which one the address asks for. */
+function Sections({
+  pipeline,
+  tab,
+  branch,
+  latest,
+}: {
+  readonly pipeline: Pipeline;
+  readonly tab: Tab;
+  readonly branch: string;
+  readonly latest: number | undefined;
+}) {
+  const ref = branch === pipeline.default_branch ? "" : branch;
+  return (
+    <Tabs
+      label={`${pipeline.name} sections`}
+      current={tab}
+      tabs={[
+        {
+          id: "runs",
+          label: "Runs",
+          to: tabAddress(pipeline.name, "runs", ref),
+          ...(latest === undefined ? {} : { count: latest }),
+        },
+        { id: "definition", label: "Definition", to: tabAddress(pipeline.name, "definition", ref) },
+      ]}
+    />
+  );
+}
+
+/** The header's right side for a person who may run the pipeline: the start button, and under it what a run takes. */
+function StartBox({ branch, children }: { readonly branch: string; readonly children: ReactNode }) {
+  return (
+    <Stack gap="tight">
+      <div className="page-actions">{children}</div>
+      <p className="row-meta">
+        A run takes the newest commit on <Name>{branch}</Name>.
+      </p>
+    </Stack>
+  );
+}
+
+/** What is said above the tabs: an address that asks for a ref that is not there, and how the run going stands. */
+function Notes({
+  pipeline,
+  at,
+  children,
+}: {
+  readonly pipeline: Pipeline;
+  readonly at: StartAt;
+  readonly children: ReactNode;
+}) {
+  return (
+    <>
+      {pipeline.can?.run === true && at.ignored !== null ? (
+        <p role="note" className="muted">
+          The address asks for the ref <Name>{at.ignored}</Name>, which is not a branch or a tag this page can find in
+          the repository, so a run starts at <Name>{pipeline.default_branch}</Name>.
+        </p>
+      ) : null}
+      {children}
+    </>
+  );
+}
+
+/** Opened is the page of a pipeline that is read: what it does, how its last run went, its runs and its definition. */
+function Opened({
+  reads,
+  pipeline,
+  onAgain,
+}: {
+  readonly reads: PageReads;
+  readonly pipeline: Pipeline;
+  readonly onAgain: () => void;
+}) {
+  const { source } = reads;
   const action = useAction();
   const repository = pipeline.repository_id === undefined ? null : repositoryToRead(pipeline.repository_url);
-  const code = useMemo(() => (repository === null ? null : serverCode(slug, repository)), [slug, repository]);
+  const code = useMemo(() => (repository === null ? null : reads.code(repository)), [reads, repository]);
   const at = useStartAt(code, pipeline);
+  const branch = at.ref ?? pipeline.default_branch;
+
+  const { list, runs } = useRuns(source, onAgain);
+  const [latest] = runs;
+  const saved = useSave(reads, pipeline, repository, at, latest);
+  const file = useFile(source, repository, at.ref, pipeline.definition_path, saved.round);
+  const validate = useMemo(() => reads.validate(pipeline.definition_path), [reads, pipeline.definition_path]);
+
+  const asked = useQuery().get("tab");
+  const tab = tabOf(asked, repository);
+  const open = runs.find((f) => f.status === "running" || f.status === "queued");
   return (
     <Page
       crumbs={[{ label: "Pipelines", to: pipelinesAddress }]}
       here={pipeline.name}
       title={pipeline.name}
-      {...headerOf({ source, code, at, action }, pipeline, repository)}
+      lead={summaryOf(pipeline, repository, branch, file)}
+      badge={badgeOf(pipeline, latest)}
+      {...(pipeline.can?.run === true
+        ? {
+            actions: (
+              <StartBox branch={branch}>
+                <Start source={source} pipeline={pipeline} code={code} at={at} action={action} />
+              </StartBox>
+            ),
+          }
+        : {})}
     >
       {action.error === null ? null : <StartFailed error={action.error} />}
-      {at.ignored === null || pipeline.can?.run !== true ? null : (
-        <p role="note" className="muted">
-          The address asks for the ref <Name>{at.ignored}</Name>, which is not a branch or a tag this page can find in
-          the repository, so a run starts at <Name>{pipeline.default_branch}</Name>.
+      <Notes pipeline={pipeline} at={at}>
+        {open === undefined ? null : <Running key={open.id} source={source} pipeline={pipeline.name} flight={open} />}
+      </Notes>
+      {repository === null ? null : <After reads={reads} pipeline={pipeline} repository={repository} saved={saved} />}
+      {repository === null && tab === "runs" ? (
+        <p className="muted">
+          Its file is <code>{pipeline.definition_path}</code> in <Name>{pipeline.repository_url}</Name>
+          {pipeline.repository_id === undefined ? ", which this server does not host, so it is not shown here." : "."}
         </p>
-      )}
-      <Split ratio="2:1">
-        <Stack>
-          <Definition source={source} pipeline={pipeline} repository={repository} />
-        </Stack>
-        <Runs source={source} name={pipeline.name} />
-      </Split>
+      ) : null}
+      {/* The tabs hold their own space above what they show. */}
+      <Stack gap="tight">
+        <Sections pipeline={pipeline} tab={tab} branch={branch} latest={latest?.number} />
+        {tab === "runs" ? <RunsTab name={pipeline.name} list={list} runs={runs} onAgain={onAgain} /> : null}
+        {tab === "definition" && repository !== null ? (
+          <DefinitionTab
+            pipeline={pipeline}
+            repository={repository}
+            branch={branch}
+            read={file}
+            validate={validate}
+            number={latest?.number}
+            save={saved.save}
+            noSave={saved.noSave}
+          />
+        ) : null}
+        {tab === "definition" && repository === null ? (
+          <Elsewhere pipeline={pipeline} hosted={pipeline.repository_id !== undefined} />
+        ) : null}
+      </Stack>
     </Page>
   );
 }
 
 function Loaded({
-  slug,
   name,
-  source,
+  reads,
   onRetry,
 }: {
-  readonly slug: string;
   readonly name: string;
-  readonly source: PipelineSource;
+  readonly reads: PageReads;
   readonly onRetry: () => void;
 }) {
-  const read = useRead(source.pipeline);
+  const read = useRead(reads.source.pipeline);
   if (read.state === "done") {
-    return <Opened slug={slug} source={source} pipeline={read.value} />;
+    return <Opened reads={reads} pipeline={read.value} onAgain={onRetry} />;
   }
   const title = read.state === "failed" && read.error.kind === "not_found" ? "Pipeline not found" : name;
   return (
@@ -469,12 +465,12 @@ function Loaded({
 
 function Reading({ slug, name }: { readonly slug: string; readonly name: string }) {
   const [round, setRound] = useState(0);
-  const source = useMemo(() => serverPipeline(slug, name), [slug, name]);
-  return <Loaded key={round} slug={slug} name={name} source={source} onRetry={() => setRound(round + 1)} />;
+  const reads = useMemo(() => pageReads(slug, name), [slug, name]);
+  return <Loaded key={round} name={name} reads={reads} onRetry={() => setRound(round + 1)} />;
 }
 
-/** ServerPipeline is one pipeline on real data: its runway drawn from its file as the repository has it, the file as text, and its
- * recent runs, newest first, each a link to the run. */
+/** ServerPipeline is the page of one pipeline, in every build: its definition from the file as the repository has it, as a runway, as
+ * text or both, and its recent runs, newest first, each a link to the run. */
 export function ServerPipeline() {
   const name = useParam("pipeline");
   const slug = useOrganizationSlug();

@@ -88,7 +88,7 @@ func (s *Service) IssueUpload(ctx context.Context, scope tenancy.Scope, id uuid.
 	if err != nil {
 		return Grant{}, fmt.Errorf("signing the URL: %w", err)
 	}
-	if err = s.claimPart(ctx, scope, id, n, lay.partStored(n), sha256hex); err != nil {
+	if err = s.claimPart(ctx, scope, row, n, lay.partStored(n), sha256hex); err != nil {
 		return Grant{}, err
 	}
 	err = s.tx(ctx, scope, false, func(ctx context.Context, _ *blobdb.Queries, tx tenancy.Tx) error {

@@ -345,6 +345,50 @@ func (q *Queries) ListIdentityConnections(ctx context.Context, orgID uuid.UUID) 
 	return items, nil
 }
 
+const listIdentityConnectionsMadeBy = `-- name: ListIdentityConnectionsMadeBy :many
+SELECT id, name, created_at FROM kernel.identity_connections
+WHERE org_id = $1 AND created_by = $2 AND id > $3 ORDER BY id LIMIT $4
+`
+
+type ListIdentityConnectionsMadeByParams struct {
+	OrgID     uuid.UUID
+	CreatedBy uuid.UUID
+	After     uuid.UUID
+	RowLimit  int32
+}
+
+type ListIdentityConnectionsMadeByRow struct {
+	ID        uuid.UUID
+	Name      string
+	CreatedAt time.Time
+}
+
+// The connections to identity providers of the Organization a member made, after a connection id, in id order: at most row_limit.
+func (q *Queries) ListIdentityConnectionsMadeBy(ctx context.Context, arg ListIdentityConnectionsMadeByParams) ([]ListIdentityConnectionsMadeByRow, error) {
+	rows, err := q.db.Query(ctx, listIdentityConnectionsMadeBy,
+		arg.OrgID,
+		arg.CreatedBy,
+		arg.After,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListIdentityConnectionsMadeByRow{}
+	for rows.Next() {
+		var i ListIdentityConnectionsMadeByRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLinkedMembers = `-- name: ListLinkedMembers :many
 SELECT DISTINCT e.member_id
 FROM kernel.external_identities e

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { memberSession } from "../access/memberSession.ts";
 import { fakeServer, problem, type Reply } from "../api/testing.server.ts";
 import { ErrorBoundary } from "../app/ErrorBoundary.tsx";
-import { LazyPipeline, LazyRun, LazySamplePipeline, LazySampleRun } from "../app/lazyPages.tsx";
+import { LazyPipeline, LazyRun, LazySampleRun } from "../app/lazyPages.tsx";
 import { Params } from "../app/router.ts";
 import { asMember } from "../pages/testing.member.ts";
 import { pipelineAddress, runAddress } from "./addresses.ts";
@@ -148,6 +148,7 @@ const blob = (content: string, extra: object = {}) => ({
 });
 
 const pipelineRoutes: Readonly<Record<string, Reply | readonly Reply[]>> = {
+  [`POST ${org}/pipelines/validate`]: { status: 200, body: { valid: true, problems: [] } },
   [`GET ${org}/pipelines/payments`]: { status: 200, body: pipeline() },
   [`GET ${repoBlob}`]: { status: 200, body: blob(file) },
   [`GET ${org}/pipelines/payments/flights?limit=25`]: {
@@ -229,7 +230,7 @@ describe("the registration and the contract", () => {
       "/pipelines/:pipeline",
       "/pipelines/:pipeline/runs/:number",
     ]);
-    expect(pipelineListPages.map((p) => p.path)).toEqual(["/pipelines"]);
+    expect(pipelineListPages.map((p) => p.path)).toEqual(["/pipelines", "/new-pipeline"]);
   });
 
   it("holds the patterns the contract has for a name and an id", () => {
@@ -377,8 +378,8 @@ describe("reading the pipeline file", () => {
 });
 
 describe("the page of a pipeline", () => {
-  it("shows its name, the runway drawn from its file, the file's text, and a link to edit it in the repository", async () => {
-    await openPipeline("/pipelines/payments");
+  it("shows its name, the runway drawn from its file, the file to edit, and a link to it in the repository", async () => {
+    const sent = await openPipeline("/pipelines/payments?view=both");
     expect(await screen.findByRole("heading", { level: 1, name: "payments" })).toBeTruthy();
     const runway = await screen.findByRole("region", { name: "Runway of build" });
     expect(
@@ -387,16 +388,20 @@ describe("the page of a pipeline", () => {
         .map((n) => n.textContent),
     ).toEqual(["test", "scan", "publish"]);
     expect(within(runway).getByText("Starts on push")).toBeTruthy();
-    const text = await screen.findByRole("region", { name: "Contents of .launchway/pipeline.yaml" });
-    expect(text.textContent).toContain("go test ./...");
+    expect((screen.getByLabelText("The file") as HTMLTextAreaElement).value).toContain("go test ./...");
     const edit = screen.getByRole("link", { name: /open \.launchway\/pipeline\.yaml in payments/ });
     expect(edit.getAttribute("href")).toBe("/repositories/payments?ref=main&file=.launchway%2Fpipeline.yaml");
-    expect(screen.getByText(/shows the file as it is on/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /save/i })).toBeNull();
+    await waitFor(() => expect(requests(sent, "/pipelines/validate")).toHaveLength(1));
+    expect(requests(sent, "/pipelines/validate")[0]).toMatchObject({
+      body: { definition: file, path: ".launchway/pipeline.yaml", pipeline: "payments" },
+    });
+    // The server refuses a key on a check.
+    expect(sent.find((r) => r.route.includes("/pipelines/validate"))?.headers.get("Idempotency-Key")).toBeNull();
   });
 
   it("lists the runs newest first, each a link with its state in words and no icon", async () => {
-    await openPipeline("/pipelines/payments");
+    await openPipeline("/pipelines/payments?tab=runs");
     const list = await screen.findByRole("list", { name: "Runs of payments, newest first" });
     const rows = within(list).getAllByRole("link");
     expect(rows.map((r) => r.textContent?.slice(0, 5))).toEqual(["Run 8", "Run 7"]);
@@ -407,7 +412,7 @@ describe("the page of a pipeline", () => {
   });
 
   it("reads older runs by the cursor the server gave", async () => {
-    const sent = await openPipeline("/pipelines/payments", {
+    const sent = await openPipeline("/pipelines/payments?tab=runs", {
       [`GET ${org}/pipelines/payments/flights?limit=25`]: {
         status: 200,
         body: { items: [flight(8)], next_cursor: "c2" },
@@ -421,21 +426,19 @@ describe("the page of a pipeline", () => {
   });
 
   it("says there is no run yet", async () => {
-    await openPipeline("/pipelines/payments", {
+    await openPipeline("/pipelines/payments?tab=runs", {
       [`GET ${org}/pipelines/payments/flights?limit=25`]: { status: 200, body: { items: [] } },
     });
     expect(await screen.findByText("No run yet")).toBeTruthy();
   });
 
-  it("says so, with the reason, when the file is not a pipeline the page can read, and still shows the file", async () => {
+  it("says so, with the reason, when the runway cannot show the file, and keeps the file to edit", async () => {
     await openPipeline("/pipelines/payments", {
       [`GET ${repoBlob}`]: { status: 200, body: blob("steps:\n  a: { needs: nope }\n") },
     });
-    expect(await screen.findByText(/The file could not be read as a pipeline: the step a waits for nope/)).toBeTruthy();
+    expect(await screen.findByText(/The runway cannot show this file: the step a waits for nope/)).toBeTruthy();
     expect(screen.queryByRole("region", { name: /Runway of/ })).toBeNull();
-    expect((await screen.findByRole("region", { name: "Contents of .launchway/pipeline.yaml" })).textContent).toContain(
-      "nope",
-    );
+    expect((screen.getByLabelText("The file") as HTMLTextAreaElement).value).toContain("nope");
   });
 
   it("names the permission when the file may not be read, and says it is not found when it is not there", async () => {
@@ -497,6 +500,11 @@ describe("the page of a pipeline", () => {
     const sent = await openPipeline("/pipelines/payments", {
       [`GET ${org}/pipelines/payments`]: { status: 200, body: pipeline({ repository_id: undefined }) },
     });
+    expect(await screen.findByText(/which this server does not host/)).toBeTruthy();
+    cleanup();
+    await openPipeline("/pipelines/payments?tab=definition", {
+      [`GET ${org}/pipelines/payments`]: { status: 200, body: pipeline({ repository_id: undefined }) },
+    });
     expect(await screen.findByText(/not one this server hosts/)).toBeTruthy();
     expect(requests(sent, "/blob")).toHaveLength(0);
     expect(screen.queryByRole("button", { name: "Show earlier" })).toBeNull();
@@ -510,7 +518,7 @@ describe("the page of a pipeline", () => {
   ])(
     "does not look up a repository whose address gives no name the contract allows (%j), and says the file cannot be read",
     async (url) => {
-      const sent = await openPipeline("/pipelines/payments?ref=main2", {
+      const sent = await openPipeline("/pipelines/payments?ref=main2&tab=definition", {
         [`GET ${org}/pipelines/payments`]: { status: 200, body: pipeline({ repository_url: url }) },
       });
       expect(await screen.findByText(/the file cannot be read: the address of the pipeline's repository/)).toBeTruthy();
@@ -537,8 +545,9 @@ describe("the page of a pipeline", () => {
     expect(inBdi("a")).toBe(true);
     expect(inBdi("b")).toBe(true);
     expect(inBdi(odd)).toBe(true);
-    // One note for the runway and one for the runs.
-    expect(screen.getAllByText(/A name here holds hidden or direction-changing characters/)).toHaveLength(2);
+    expect(screen.getAllByText(/A name here holds hidden or direction-changing characters/)).toHaveLength(1);
+    fireEvent.click(screen.getByRole("link", { name: /^Runs/ }));
+    expect(screen.getByText(/A name here holds hidden or direction-changing characters/)).toBeTruthy();
     const row = within(await screen.findByRole("list", { name: "Runs of payments, newest first" })).getAllByRole(
       "link",
     )[0];
@@ -576,7 +585,7 @@ describe("starting a run", () => {
   };
 
   it("offers no start to who the server says may not run the pipeline", async () => {
-    await openPipeline("/pipelines/payments?ref=nowhere", {
+    await openPipeline("/pipelines/payments?ref=nowhere&tab=runs", {
       [`GET ${org}/pipelines/payments`]: { status: 200, body: pipeline({ can: { run: false } }) },
     });
     expect(await screen.findByRole("heading", { level: 1, name: "payments" })).toBeTruthy();
@@ -589,7 +598,7 @@ describe("starting a run", () => {
     const sent = await openPipeline("/pipelines/payments", started);
     fireEvent.click(await screen.findByRole("button", { name: "Start a run at main" }));
     await waitFor(() => expect(window.location.pathname).toBe("/pipelines/payments/runs/9"));
-    const post = sent.find((s) => s.route.startsWith("POST"));
+    const post = sent.find((s) => s.route === `POST ${org}/pipelines/payments/flights`);
     expect(post?.body).toEqual({});
     expect(post?.headers.get("X-Launchway-CSRF")).toBe("1");
     expect(post?.headers.get("Idempotency-Key")).toBeTruthy();
@@ -606,8 +615,8 @@ describe("starting a run", () => {
     expect(screen.getByRole("button", { name: "Branch or tag: release/1" })).toBeTruthy();
     expect(screen.queryByRole("note")).toBeNull();
     fireEvent.click(button);
-    await waitFor(() => expect(sent.some((s) => s.route.startsWith("POST"))).toBe(true));
-    expect(sent.find((s) => s.route.startsWith("POST"))?.body).toEqual({ ref: "release/1" });
+    await waitFor(() => expect(sent.some((s) => s.route === `POST ${org}/pipelines/payments/flights`)).toBe(true));
+    expect(sent.find((s) => s.route === `POST ${org}/pipelines/payments/flights`)?.body).toEqual({ ref: "release/1" });
   });
 
   it("finds a tag of that name when no branch has it", async () => {
@@ -658,8 +667,8 @@ describe("starting a run", () => {
       /asks for the ref nothing-here, which is not a branch or a tag/,
     );
     fireEvent.click(await screen.findByRole("button", { name: "Start a run at main" }));
-    await waitFor(() => expect(sent.some((s) => s.route.startsWith("POST"))).toBe(true));
-    expect(sent.find((s) => s.route.startsWith("POST"))?.body).toEqual({});
+    await waitFor(() => expect(sent.some((s) => s.route === `POST ${org}/pipelines/payments/flights`)).toBe(true));
+    expect(sent.find((s) => s.route === `POST ${org}/pipelines/payments/flights`)?.body).toEqual({});
   });
 
   it("ignores a ref it cannot check, and a ref that is not one at all", async () => {
@@ -722,7 +731,7 @@ describe("starting a run", () => {
     fireEvent.click(button);
     fireEvent.click(button);
     await waitFor(() => expect(window.location.pathname).toBe("/pipelines/payments/runs/9"));
-    expect(requests(sent, "POST")).toHaveLength(1);
+    expect(requests(sent, `POST ${org}/pipelines/payments/flights`)).toHaveLength(1);
   });
 });
 
@@ -743,6 +752,11 @@ describe("the page of a run", () => {
     const about = screen.getByRole("heading", { name: "This run" }).closest("section") as HTMLElement;
     expect(within(about).getByText("3f2a1b4c")).toBeTruthy();
     expect(within(about).getByText("2 min 5 s")).toBeTruthy();
+    expect(
+      within(about)
+        .getByRole("link", { name: /at 3f2a1b4c$/ })
+        .getAttribute("href"),
+    ).toMatch(/^\/repositories\/payments\?ref=3f2a1b4c[0-9a-f]+&file=/);
     expect(screen.getByRole("link", { name: "payments" }).getAttribute("href")).toBe("/pipelines/payments");
   });
 
@@ -930,7 +944,7 @@ describe("asking again for a start that was not answered", () => {
     sent.filter((s) => s.route === post).map((s) => s.headers.get("Idempotency-Key"));
   const press = async (times: number, sent: { route: string }[]) => {
     fireEvent.click(await screen.findByRole("button", { name: "Start a run at main" }));
-    await waitFor(() => expect(requests(sent, "POST")).toHaveLength(times));
+    await waitFor(() => expect(requests(sent, `POST ${org}/pipelines/payments/flights`)).toHaveLength(times));
     await pause(20);
   };
 
@@ -962,7 +976,7 @@ describe("the runs of a pipeline while its page is open", () => {
   });
 
   it("shows a run started since, and keeps the older runs that were read", async () => {
-    await openPipeline("/pipelines/payments", {
+    await openPipeline("/pipelines/payments?tab=runs", {
       [runs]: [page([flight(7)], "c2"), page([flight(7)], "c2"), page([flight(8), flight(7)], "c2")],
       [`${runs}&cursor=c2`]: page([flight(6)]),
     });
@@ -977,14 +991,14 @@ describe("the runs of a pipeline while its page is open", () => {
   });
 
   it("reads the list from the start when more runs came than one read holds, leaving no silent gap", async () => {
-    await openPipeline("/pipelines/payments", { [runs]: [page([flight(7)]), page([flight(40), flight(39)])] });
+    await openPipeline("/pipelines/payments?tab=runs", { [runs]: [page([flight(7)]), page([flight(40), flight(39)])] });
     expect(await screen.findByRole("link", { name: /Run 40/ })).toBeTruthy();
     await pause(100);
     expect(screen.queryByRole("link", { name: /Run 7/ })).toBeNull();
   });
 
   it("offers to try again when the runs could not be read", async () => {
-    await openPipeline("/pipelines/payments", { [runs]: [problem(503, "unavailable"), page([flight(7)])] });
+    await openPipeline("/pipelines/payments?tab=runs", { [runs]: [problem(503, "unavailable"), page([flight(7)])] });
     fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("link", { name: /Run 7/ })).toBeTruthy();
   });
@@ -1303,16 +1317,9 @@ describe("the pages as they are loaded", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Run 7" })).toBeTruthy();
   });
 
-  it("opens the sample pages when first wanted, which have nothing to show when sample data is off", async () => {
+  it("opens the sample page of a run when first wanted, which has nothing to show when sample data is off", async () => {
     fakeServer({ ...asMember });
     await memberSession.read();
-    render(
-      <Params value={{ pipeline: "payments", number: "7" }}>
-        <LazySamplePipeline />
-      </Params>,
-    );
-    expect(await screen.findByRole("heading", { name: "Pipeline not found" })).toBeTruthy();
-    cleanup();
     render(
       <Params value={{ pipeline: "payments", number: "7" }}>
         <LazySampleRun />

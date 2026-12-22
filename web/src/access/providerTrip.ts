@@ -44,6 +44,19 @@ export async function signInThrough(
   leaveFor((await call("startProviderSignIn", { body: { organization, connection, ...backTo(back) } }, signal)).data);
 }
 
+/** joinThrough sends the browser to a provider of the Organization that invites the person, to accept the invitation with their account
+ * there. The invitation goes to this origin only, in the body. */
+export async function joinThrough(
+  invitation: string,
+  connection: string,
+  back: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  leaveFor(
+    (await call("startInvitationWithProvider", { body: { invitation, connection, ...backTo(back) } }, signal)).data,
+  );
+}
+
 /** stepUpThrough sends the browser to a provider to prove again who the signed-in person is. */
 export async function stepUpThrough(connection: string, back: string, signal?: AbortSignal): Promise<void> {
   leaveFor(

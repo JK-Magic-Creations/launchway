@@ -139,6 +139,8 @@ type route struct {
 	globalKind string
 	// asks are the operations the handler asks about (AlsoAsks), as the contract declares them.
 	asks []contract.Operation
+	// holds are the permissions the handler asks about (AlsoHolds).
+	holds []string
 }
 
 // Server serves the contract over HTTP. Make one with NewServer and hand it to an http.Server (Serve does) or call it as an
@@ -162,8 +164,10 @@ type Server struct {
 	flight *flight
 	// grace waits for the handler of a stream that has ended to return, for at most Config.StreamGrace, and says whether it did. It
 	// is made when the server is, from the life of the server, because the wait outlives the request it is for.
-	grace    func(handlerDone <-chan struct{}) bool
-	stopLife context.CancelFunc
+	grace func(handlerDone <-chan struct{}) bool
+	// laterUnit runs a second unit (LaterUnit) for at most LaterUnitTime, in the life of the server for the same reason.
+	laterUnit func(run func(ctx context.Context) error) error
+	stopLife  context.CancelFunc
 	// answerCol is the sealed column of the answers of idempotency keys.
 	answerCol crypt.Column
 	// denials records the denials of callers inside an Organization, off the request's path.
@@ -214,6 +218,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	life, stop := context.WithCancel(ctx)
 	s := &Server{network: network, cfg: cfg, doc: doc, codec: codec, drain: make(chan struct{}), life: life, stopLife: stop, flight: newFlight(cfg.MaxInFlight, cfg.MaxInFlightPerOrganization), answerCol: answerCol, version: versionOf(doc)}
 	s.grace = graceWaiter(life, cfg)
+	s.laterUnit = laterUnits(life)
 	// The limits of the connection itself. The time to write is set for each request (a stream sets it for each write), because
 	// a limit for the whole server would cut the streams; the time to read is set again for each route class.
 	s.srv = &http.Server{Handler: s, ReadHeaderTimeout: readHeaderTimeout, ReadTimeout: readTimeout, IdleTimeout: idleTimeout, MaxHeaderBytes: 16 << 10, ErrorLog: slog.NewLogLogger(cfg.Logger.Handler(), slog.LevelError)}
@@ -398,6 +403,12 @@ func (s *Server) buildRoutes(reg *Registry) error {
 			}
 			rt.asks = append(rt.asks, asked)
 		}
+		for _, name := range rt.bind.holds {
+			if _, ok := s.doc.Permission(name); !ok {
+				return fmt.Errorf("%w: operation %s asks about the permission %q, which is not in the catalogue", ErrConfig, op.ID, name)
+			}
+		}
+		rt.holds = rt.bind.holds
 		if op.Scope == "global" && !op.Safe() {
 			rt.globalKind = globalKind(op.ID)
 		}

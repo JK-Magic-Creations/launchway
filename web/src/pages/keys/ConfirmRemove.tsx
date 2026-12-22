@@ -18,7 +18,7 @@ export function ConfirmRemove({
   const [asking, setAsking] = useState(false);
   if (!asking) {
     return (
-      <Button kind="danger" label={`${verb} ${name}`} onClick={() => setAsking(true)}>
+      <Button kind="remove" label={`${verb} ${name}`} onClick={() => setAsking(true)}>
         {verb}
       </Button>
     );

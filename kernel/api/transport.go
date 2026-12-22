@@ -77,6 +77,10 @@ type TransportCall struct {
 	Denied bool
 	Caller string
 	Err    error
+	// Still asks whether the caller may still do what the call allowed, for a transfer that runs on: nil says yes, ErrDenied no, and any
+	// other error that it could not be read. It asks the Authorizer alone, so it spends none of the caller's limit. It is nil when the
+	// decision rests on no right of the caller: a repository anyone may read.
+	Still  func(ctx context.Context) error
 	Record func(ctx context.Context, updates map[string]RefUpdate) error
 	// Judge is set for an allowed receive of a module that judges pushes: it runs its own short read-only unit in the name of the pusher,
 	// before Git is started, and its answer holds for the refs it was given. An error that is not a RefusedPush means the rules could not be
@@ -517,9 +521,25 @@ func (d *transportDoor) decide(request context.Context, method string, call *Tra
 		call.Err = err
 		return
 	}
+	if call.Allowed {
+		call.Still = d.stillFunc(method, org, who, held)
+	}
 	if call.Allowed && a.operation == TransportReceive && !who.IsZero() {
 		d.attachReceive(call, org, *caller, who, method)
 	}
+}
+
+// stillFunc asks again for the permission the caller was found to hold, and is nil for a caller who held none.
+func (d *transportDoor) stillFunc(method string, org tenancy.Organization, who Principal, held map[string]error) func(context.Context) error {
+	for permission, err := range held {
+		if err != nil {
+			continue
+		}
+		return func(ctx context.Context) error {
+			return d.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: who, OperationID: "gitTransport", Method: method, Permission: permission, Safety: transportSafety(method), Organization: org})
+		}
+	}
+	return nil
 }
 
 // attachReceive gives an allowed receive its judge and its record, which share what the judge said of the push.

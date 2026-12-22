@@ -1,122 +1,58 @@
-// What a change to a pipeline comes to, worked out by comparing two models, and the same change as a line diff of the files.
-import type { Definition, OptionValue, Step } from "./definition.ts";
-import { fieldOf } from "./schema.ts";
+// What a change to a pipeline comes to, worked out from the steps of the two files, and the same change as a line diff.
+import type { Outline, StepText } from "./outline.ts";
 
-type Flag = { readonly id: string; readonly words: string };
+type Review = { readonly changes: readonly string[]; readonly flags: readonly string[] };
 
-type Review = { readonly changes: readonly string[]; readonly flags: readonly Flag[] };
+const fields = [
+  ["run", "what it runs"],
+  ["image", "image"],
+  ["description", "description"],
+  ["when", "only when"],
+  ["timeout", "stop after"],
+] as const;
 
-function stepsOf(d: Definition): readonly Step[] {
-  return d.blocks.flatMap((b) => b.steps);
-}
+const short = (v: string): string => (v === "" ? "none" : v.length > 40 || v.includes("\n") ? "new text" : v);
 
-function show(step: Step, key: string, v: OptionValue | undefined): string {
-  const unit = fieldOf(step.kind, key)?.unit;
-  return v === undefined ? "none" : unit === "%" ? `${v}%` : String(v);
-}
-
-function optionChanges(before: Step, after: Step): string[] {
-  const keys = new Set([...Object.keys(before.options), ...Object.keys(after.options)]);
-  const out: string[] = [];
-  for (const key of keys) {
-    const a = before.options[key];
-    const b = after.options[key];
-    if (a !== b) {
-      const label = (fieldOf(after.kind, key)?.label ?? key).toLowerCase();
-      out.push(`${after.name}: ${label} ${show(before, key, a)} → ${show(after, key, b)}`);
-    }
+function changed(old: StepText, now: StepText): string[] {
+  const out = fields.flatMap(([key, words]) =>
+    old[key] === now[key] ? [] : [`${now.name}: ${words} ${short(old[key])} → ${short(now[key])}`],
+  );
+  const waits = (s: StepText) => (s.needs ?? []).join(", ");
+  if (waits(old) !== waits(now)) {
+    out.push(`${now.name}: waits for ${short(waits(old))} → ${short(waits(now))}`);
+  }
+  if (old.together !== now.together) {
+    out.push(`${now.name} now runs ${now.together ? "together with others" : "on its own"}`);
   }
   return out;
 }
 
-function productionWithoutApproval(d: Definition): boolean {
-  const steps = stepsOf(d);
-  return steps.some(
-    (s, i) =>
-      s.kind === "deploy" &&
-      s.options.environment === "production" &&
-      !steps.slice(0, i).some((p) => p.kind === "approval"),
-  );
-}
-
-function usesSecret(s: Step): boolean {
-  return Object.keys(s.options).some((k) => k.startsWith("secret"));
-}
-
-function isGate(s: Step): boolean {
-  return s.fromProject || s.kind === "scan" || s.kind === "approval";
-}
-
-function secretFlag(name: string): Flag {
-  return { id: `secret:${name}`, words: `${name} uses a secret it did not use before` };
-}
-
-/** What changed in a step that was there before and still is, and the flags that change raises. */
-function keptStep(old: Step, now: Step): { readonly changes: string[]; readonly flags: Flag[] } {
-  const changes = optionChanges(old, now);
-  const flags: Flag[] = [];
-  if (old.when !== now.when) {
-    changes.push(`${now.name}: only when ${old.when ?? "always"} → ${now.when ?? "always"}`);
-  }
-  if (!usesSecret(old) && usesSecret(now)) {
-    flags.push(secretFlag(now.name));
-  }
-  if (
-    typeof old.options.coverage === "number" &&
-    (now.options.coverage === undefined || Number(now.options.coverage) < old.options.coverage)
-  ) {
-    flags.push({ id: `coverage:${now.name}`, words: `the coverage gate of ${now.name} was lowered or removed` });
-  }
-  return { changes, flags };
-}
-
-function removed(
-  was: ReadonlyMap<string, Step>,
-  now: ReadonlyMap<string, Step>,
-): { readonly changes: string[]; readonly flags: Flag[] } {
-  const gone = [...was].filter(([name]) => !now.has(name));
-  return {
-    changes: gone.map(([name]) => `${name} removed`),
-    flags: gone
-      .filter(([, s]) => isGate(s))
-      .map(([name]) => ({ id: `gate:${name}`, words: `a gate was removed: ${name}` })),
-  };
-}
-
-function namesInOrder(d: Definition, keep: ReadonlyMap<string, Step>): string {
-  return stepsOf(d)
-    .map((s) => s.name)
-    .filter((n) => keep.has(n))
-    .join("\u0000");
-}
-
-/** review says what changed from one definition to another, in plain words, and raises the flags a reviewer should look at first:
- * a secret newly used, a deployment to production with no approval before it, a gate taken out or loosened. */
-export function review(before: Definition, after: Definition): Review {
-  const was = new Map(stepsOf(before).map((s) => [s.name, s]));
-  const now = new Map(stepsOf(after).map((s) => [s.name, s]));
+/** review says what changed, in plain words, and what a reviewer should look at first: a step or a condition taken out. */
+export function review(before: Outline | null, after: Outline | null): Review {
+  const was = new Map((before?.steps ?? []).map((s) => [s.name, s]));
+  const now = new Map((after?.steps ?? []).map((s) => [s.name, s]));
   const changes: string[] = [];
-  const flags: Flag[] = [];
-  for (const [name, s] of now) {
+  const flags: string[] = [];
+  for (const [name, step] of now) {
     const old = was.get(name);
     if (old === undefined) {
       changes.push(`${name} added`);
-      flags.push(...(usesSecret(s) ? [secretFlag(name)] : []));
     } else {
-      const kept = keptStep(old, s);
-      changes.push(...kept.changes);
-      flags.push(...kept.flags);
+      changes.push(...changed(old, step));
+      if (old.when !== "" && step.when === "") {
+        flags.push(`${name} no longer has a condition: it runs every time`);
+      }
     }
   }
-  const gone = removed(was, now);
-  changes.push(...gone.changes);
-  flags.push(...gone.flags);
-  const both = new Map([...was].filter(([n]) => now.has(n)));
-  if (namesInOrder(before, both) !== namesInOrder(after, both)) {
-    changes.push("steps reordered");
+  for (const name of was.keys()) {
+    if (!now.has(name)) {
+      changes.push(`${name} removed`);
+      flags.push(`a step was removed: ${name}`);
+    }
   }
-  if (productionWithoutApproval(after) && !productionWithoutApproval(before)) {
-    flags.push({ id: "production", words: "deploys to production without an approval before it" });
+  const order = (m: ReadonlyMap<string, StepText>) => [...m.keys()].filter((n) => was.has(n) && now.has(n)).join("\n");
+  if (order(was) !== order(now)) {
+    changes.push("steps reordered");
   }
   return { changes, flags };
 }

@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-128 tables and 1265 columns.
+132 tables and 1303 columns.
 
 | Class | Columns |
 |---|---|
-| secret | 16 |
-| personal | 16 |
+| secret | 17 |
+| personal | 18 |
 | customer-content | 9 |
-| operational | 1218 |
+| operational | 1253 |
 | public | 6 |
 
 ## Tables
@@ -43,6 +43,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `devices.profiles` | operational | the configuration profiles of an Organization, each a name for a series of immutable versions |
 | `devices.targets` | operational | the targets of an Organization: names for the devices a rule over facts picks |
 | `git.aliases` | operational | the old names that still lead to a renamed repository |
+| `git.commit_intents` | operational | the commits made through the API that Git was asked for and that are not recorded yet, removed within minutes |
 | `git.pull_counters` | operational | the next pull request number of each repository |
 | `git.pull_requests` | secret | the pull requests of a repository: a proposed change from one branch to another, and where it stands |
 | `git.pull_revisions` | operational | the head and base of a pull request at each push, kept when a branch is force pushed |
@@ -97,6 +98,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.job_singletons` | operational | the work that exactly one server of the cell does, and who holds it |
 | `kernel.job_wakes` | operational | a note that an Organization has work or that a job at its limit ended |
 | `kernel.jobs` | customer-content | background work: what is to run, for which Organization, and how it is going |
+| `kernel.member_invitations` | secret | the invitations by which members bring other people into their Organization |
+| `kernel.member_names` | personal | the name each member of an Organization goes by there, and went by for a while after they left |
 | `kernel.members` | operational | the members of an Organization, each known to it by its own random id and role only |
 | `kernel.memberships` | operational | which member of which Organization each person is, by random ids only |
 | `kernel.module_settings` | operational | the value an operator gave one Organization for a setting of a module |
@@ -116,6 +119,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.person_sessions` | secret | the sessions of the people, each bound to one Organization |
 | `kernel.person_ssh_keys` | operational | the SSH public keys of the people, by which a person reaches Git over SSH |
 | `kernel.project_aliases` | operational | the old paths of renamed or moved Projects, which still lead to them |
+| `kernel.project_hook_marks` | operational | how far the hooks of each module on Projects have been told of the Projects an Organization already had |
 | `kernel.project_settings` | operational | how deep the Organization lets its Projects nest, and whether its resources may be public |
 | `kernel.projects` | operational | the folders of an Organization: where each is, by id and by path, and whether it is archived |
 | `kernel.record_entries` | personal | the ledger of each Organization, one entry for each fact recorded in the transaction of the change |
@@ -296,6 +300,19 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.aliases` | `repository_id` | operational | clear | - | - | - |
 | `git.aliases` | `name_key` | operational | clear | - | - | an old name of the repository in lower case, as bytes |
 | `git.aliases` | `created_at` | operational | clear | - | - | - |
+| `git.commit_intents` | `org_id` | operational | clear | - | - | - |
+| `git.commit_intents` | `id` | operational | clear | - | - | the id of the push the commit is recorded as |
+| `git.commit_intents` | `repository_id` | operational | clear | - | - | - |
+| `git.commit_intents` | `branch` | operational | clear | - | - | the branch the commit goes to, without refs/heads/ |
+| `git.commit_intents` | `old_commit` | operational | clear | - | - | where the branch was, zeros for a new branch |
+| `git.commit_intents` | `new_commit` | operational | clear | - | - | - |
+| `git.commit_intents` | `way` | operational | clear | - | - | how the request came in: session, token or mcp |
+| `git.commit_intents` | `actor_kind` | operational | clear | - | - | - |
+| `git.commit_intents` | `actor` | operational | clear | - | - | the id of the principal that made the commit, never a name |
+| `git.commit_intents` | `bypassed` | operational | clear | - | - | the rules of the refs the principal bypassed, by id, kind, pattern and the reason they may |
+| `git.commit_intents` | `is_pull_asked` | operational | clear | - | - | a pull request was asked for with the commit |
+| `git.commit_intents` | `created_at` | operational | clear | - | - | - |
+| `git.commit_intents` | `recorded_at` | operational | clear | - | - | when the commit was recorded, empty until then |
 | `git.pull_counters` | `org_id` | operational | clear | - | - | - |
 | `git.pull_counters` | `id` | operational | clear | - | - | - |
 | `git.pull_counters` | `repository_id` | operational | clear | - | - | - |
@@ -736,6 +753,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.graph_edges` | `begun_at` | operational | clear | - | - | - |
 | `kernel.graph_edges` | `ended_at` | operational | clear | - | - | - |
 | `kernel.graph_edges` | `ended_request` | operational | clear | - | - | the id of the request or job, made by the server |
+| `kernel.graph_edges` | `spans` | operational | clear | - | - | how many spans this edge has had, this one included, and a span with none counts one |
 | `kernel.graph_nodes` | `org_id` | operational | clear | - | - | - |
 | `kernel.graph_nodes` | `id` | operational | clear | - | - | - |
 | `kernel.graph_nodes` | `node_id` | operational | clear | - | - | derived from the Organization, the kind and the key |
@@ -873,6 +891,18 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.jobs` | `holds` | operational | clear | - | - | - |
 | `kernel.jobs` | `first_held_at` | operational | clear | - | - | - |
 | `kernel.jobs` | `hold_reason` | operational | clear | - | - | why a job is held back, one of the kernel words |
+| `kernel.member_invitations` | `org_id` | operational | clear | - | - | - |
+| `kernel.member_invitations` | `id` | operational | clear | - | - | - |
+| `kernel.member_invitations` | `role` | operational | clear | - | - | - |
+| `kernel.member_invitations` | `name_sealed` | personal | sealed | telling the open invitations of an Organization apart, and the name the new member starts with | `row-lifetime` | what the inviter typed |
+| `kernel.member_invitations` | `verifier_sealed` | secret | sealed | checking the secret of an invitation link | `row-lifetime` | the SHA-256 of the secret, sealed under the Organization key with the row id as the row |
+| `kernel.member_invitations` | `invited_by` | operational | clear | - | - | the member who made the invitation, a random id |
+| `kernel.member_invitations` | `created_at` | operational | clear | - | - | - |
+| `kernel.member_invitations` | `expires_at` | operational | clear | - | - | - |
+| `kernel.member_names` | `org_id` | operational | clear | - | - | - |
+| `kernel.member_names` | `id` | operational | clear | - | - | the id of the member, random and of this Organization only |
+| `kernel.member_names` | `name_sealed` | personal | sealed | the name the members of the Organization know the member by, and who an id in the audit trail was | `row-lifetime` | typed by the inviter or by the member |
+| `kernel.member_names` | `left_at` | operational | clear | - | - | when the member was removed, unset while they are one: the name goes 365 days later |
 | `kernel.members` | `org_id` | operational | clear | - | - | - |
 | `kernel.members` | `id` | operational | clear | - | - | a random id of the member in this Organization only: the person has another in each Organization |
 | `kernel.members` | `role` | operational | clear | - | - | - |
@@ -1027,6 +1057,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.project_aliases` | `path` | operational | clear | - | - | an old address, as the bytes of its text |
 | `kernel.project_aliases` | `project_id` | operational | clear | - | - | - |
 | `kernel.project_aliases` | `created_at` | operational | clear | - | - | - |
+| `kernel.project_hook_marks` | `org_id` | operational | clear | - | - | - |
+| `kernel.project_hook_marks` | `id` | operational | clear | - | - | derived from the Organization and the module |
+| `kernel.project_hook_marks` | `module` | operational | clear | - | - | the name of a module |
+| `kernel.project_hook_marks` | `after_id` | operational | clear | - | - | the id of the last Project the module was told of, in the order of ids |
+| `kernel.project_hook_marks` | `is_done` | operational | clear | - | - | - |
+| `kernel.project_hook_marks` | `began_at` | operational | clear | - | - | when the catch-up of the module began: the second look reads the Projects made or changed since |
+| `kernel.project_hook_marks` | `settled_at` | operational | clear | - | - | when the second look at the Projects made since the catch-up began was done |
+| `kernel.project_hook_marks` | `updated_at` | operational | clear | - | - | - |
 | `kernel.project_settings` | `org_id` | operational | clear | - | - | - |
 | `kernel.project_settings` | `id` | operational | clear | - | - | - |
 | `kernel.project_settings` | `max_depth` | operational | clear | - | - | - |
@@ -1146,6 +1184,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.service_accounts` | `state` | operational | clear | - | - | - |
 | `kernel.service_accounts` | `created_at` | operational | clear | - | - | - |
 | `kernel.service_accounts` | `disabled_at` | operational | clear | - | - | - |
+| `kernel.service_accounts` | `created_by` | operational | clear | - | - | the member who made the account, a random id, unset when that was not recorded |
 | `kernel.sessions` | `id` | operational | clear | - | - | - |
 | `kernel.sessions` | `operator_id` | operational | clear | - | - | - |
 | `kernel.sessions` | `verifier_sealed` | secret | sealed | checking the secret of a session cookie | `1d` | the SHA-256 of the secret, sealed with the row id as the row |
@@ -1187,6 +1226,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_join_codes` | `expires_at` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `voided_at` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `created_at` | operational | clear | - | - | - |
+| `kernel.station_join_codes` | `created_by` | operational | clear | - | - | the member who issued the code, a random id, unset when that was not recorded |
 | `kernel.station_objects` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_objects` | `id` | operational | clear | - | - | the id of the stored object: the growing object or the upload |
 | `kernel.station_objects` | `item_id` | operational | clear | - | - | - |
@@ -1199,6 +1239,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_pools` | `id` | operational | clear | - | - | - |
 | `kernel.station_pools` | `name` | operational | clear | - | - | an address of lower-case letters, digits and dashes, like an Organization slug |
 | `kernel.station_pools` | `created_at` | operational | clear | - | - | - |
+| `kernel.station_pools` | `created_by` | operational | clear | - | - | the member who made the pool, a random id, unset when that was not recorded |
 | `kernel.station_seen` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_seen` | `id` | operational | clear | - | - | the id of the Station |
 | `kernel.station_seen` | `seen_at` | operational | clear | - | - | - |
@@ -1212,6 +1253,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.stations` | `joined_at` | operational | clear | - | - | - |
 | `kernel.stations` | `rotated_at` | operational | clear | - | - | - |
 | `kernel.stations` | `revoked_at` | operational | clear | - | - | - |
+| `kernel.stations` | `created_by` | operational | clear | - | - | the member who issued the code the Station joined with, a random id, unset when that was not recorded |
 | `kernel.storage_roots` | `id` | operational | clear | - | - | the id written into the marker of the root |
 | `kernel.storage_roots` | `holds` | operational | clear | - | - | what the root holds, git or a blob placement |
 | `kernel.storage_roots` | `holder` | operational | clear | - | - | the server or placement that keeps the disk |
