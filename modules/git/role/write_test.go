@@ -15,7 +15,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
 
@@ -500,11 +499,7 @@ func TestAGitThatHangsEndsTheCommitInItsTimeAndLeavesNothing(t *testing.T) {
 func TestCommitsPastTheBoundAreToldAtOnceToTryAgain(t *testing.T) {
 	hs := newHistory(t, func(c *Config) { c.Limits.Browse.QueueWait = time.Minute })
 	_, _, third := hs.standard()
-	others := make([]gitview.Caller, writesAtOnce)
-	// Each holds a connection of the database while Git works, so all together are fewer than half of the connections a server has.
-	if len(others)*2 >= data.DefaultMaxConns {
-		t.Errorf("%d commits at once of %d connections", len(others), data.DefaultMaxConns)
-	}
+	others := make([]gitview.Caller, WritesAtOnce)
 	for i := range others {
 		others[i] = gitview.Caller{Key: uuid.NewString(), Organization: uuid.New(), Repository: uuid.New()}
 		hs.h.repository(others[i].Organization, others[i].Repository, "main", policy{})
@@ -534,10 +529,10 @@ func TestCommitsPastTheBoundAreToldAtOnceToTryAgain(t *testing.T) {
 		begin(c)
 	}
 	busy("past an Organization's share", hs.caller)
-	for _, c := range others[:writesAtOnce-writesPerOrg] {
+	for _, c := range others[:WritesAtOnce-writesPerOrg] {
 		begin(c)
 	}
-	busy("past the server's bound", others[writesAtOnce-1])
+	busy("past the server's bound", others[WritesAtOnce-1])
 }
 
 func TestTheSweepRemovesTheCommitACrashLeftUnfinished(t *testing.T) {

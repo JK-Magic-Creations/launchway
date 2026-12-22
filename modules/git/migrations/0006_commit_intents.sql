@@ -24,7 +24,7 @@ CREATE TABLE git.commit_intents (
     CONSTRAINT commit_intents_branch_check CHECK (octet_length(branch) BETWEEN 1 AND 255),
     CONSTRAINT commit_intents_commits_check CHECK (length(old_commit) IN (40, 64) AND length(new_commit) IN (40, 64)),
     CONSTRAINT commit_intents_way_check CHECK (length(way) BETWEEN 1 AND 16),
-    CONSTRAINT commit_intents_actor_kind_check CHECK (length(actor_kind) BETWEEN 1 AND 32)
+    CONSTRAINT commit_intents_actor_kind_check CHECK (actor_kind IN ('person', 'service', 'station', 'agent', 'system', 'operator', 'vendor', 'role', 'deploy_key', 'item'))
 );
 
 CREATE INDEX commit_intents_org_id_repository_id_idx ON git.commit_intents (org_id, repository_id, new_commit);

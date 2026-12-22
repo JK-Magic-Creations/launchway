@@ -158,7 +158,7 @@ func (s *Service) CommitTx(ctx context.Context, tx tenancy.Tx, scope tenancy.Sco
 		return Object{}, err
 	}
 	now := s.now()
-	n, err := q.CommitSession(ctx, blobdb.CommitSessionParams{OrgID: org, ID: r.sess.ID, Now: &now})
+	n, err := q.CommitSession(ctx, blobdb.CommitSessionParams{OrgID: org, ID: r.sess.ID, StoreKey: r.sess.StoreKey, Now: &now})
 	if err != nil {
 		return Object{}, err
 	}

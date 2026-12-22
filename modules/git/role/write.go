@@ -20,11 +20,11 @@ import (
 // happen.
 
 const (
-	// writesAtOnce and writesPerOrg are how many commits are put together at once, in all and for one Organization. A commit's place in the
+	// WritesAtOnce and writesPerOrg are how many commits are put together at once, in all and for one Organization. A commit's place in the
 	// staging directory holds its texts, their objects and an index of the repository's files, so this bounds what one Organization takes. The
 	// caller may hold a connection to the database while it asks, so the first is less than half of the connections a server has
-	// (data.DefaultMaxConns), and one more than may be is told to try again at once: it does not wait with a connection in its hand.
-	writesAtOnce, writesPerOrg = 4, 2
+	// (data.DefaultMaxConns, which cmd/server holds it to), and one more than may be is told to try again at once: it does not wait with a connection in its hand.
+	WritesAtOnce, writesPerOrg = 4, 2
 	// prepareTime is how long a commit may take to be put together, with every wait in it.
 	prepareTime = 10 * time.Second
 	// maxWritePack is the largest pack of a commit of files: the most text, stored without gain, and the directories.
@@ -38,7 +38,7 @@ const (
 )
 
 func newWriteLimiter(clk clock.Clock) *limiter {
-	return newLimiter(Limits{MaxConcurrent: writesAtOnce, MaxPerCaller: writesPerOrg, MaxPending: writesAtOnce}, clk)
+	return newLimiter(Limits{MaxConcurrent: WritesAtOnce, MaxPerCaller: writesPerOrg, MaxPending: WritesAtOnce}, clk)
 }
 
 // writer puts one commit together.

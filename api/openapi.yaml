@@ -1059,7 +1059,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
-      x-launchway-class: quick
+      x-launchway-class: ending
       x-launchway-concurrency: none
       x-launchway-credential: person
       x-launchway-error-codes:
@@ -1279,7 +1279,7 @@ paths:
         "403":
           $ref: '#/components/responses/Forbidden'
       x-launchway-auth: required
-      x-launchway-class: default
+      x-launchway-class: ending
       x-launchway-concurrency: none
       x-launchway-credential: person
       x-launchway-error-codes:
@@ -1835,7 +1835,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
-      x-launchway-class: quick
+      x-launchway-class: ending
       x-launchway-concurrency: none
       x-launchway-credential: operator
       x-launchway-error-codes:
@@ -2090,7 +2090,7 @@ paths:
         "403":
           $ref: '#/components/responses/Forbidden'
       x-launchway-auth: required
-      x-launchway-class: default
+      x-launchway-class: ending
       x-launchway-concurrency: none
       x-launchway-credential: operator
       x-launchway-error-codes:
@@ -29906,6 +29906,9 @@ x-launchway-classes:
     timeout-ms: 10000
   default:
     max-body-bytes: 1048576
+    timeout-ms: 15000
+  ending:
+    max-body-bytes: 65536
     timeout-ms: 15000
   mcp:
     max-body-bytes: 1048576

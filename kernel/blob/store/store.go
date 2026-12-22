@@ -29,6 +29,8 @@ var (
 	ErrSizeMismatch = errors.New("store: the bytes are not as many as declared")
 	// ErrExists means an object is already there with other content: objects are never overwritten.
 	ErrExists = errors.New("store: the object already exists with other content")
+	// ErrOtherKey means an upload of the id given is under way for another key than the one given.
+	ErrOtherKey = errors.New("store: the upload is for another object")
 	// ErrDirectOnly means a store whose bytes never pass through this process: it can only be given signed URLs.
 	ErrDirectOnly = errors.New("store: the bytes of this store are moved only by signed URL")
 	// ErrCannotSign means a store that cannot make a signed URL; the bytes go through this process instead.

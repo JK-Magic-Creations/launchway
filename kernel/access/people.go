@@ -16,6 +16,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
 )
 
 // People sign in to an Organization they are members of. A person is global (kernel.people): the same person, with the same
@@ -142,7 +143,7 @@ func asMember(ctx context.Context, member, session uuid.UUID) context.Context {
 // inOrg runs fn in a transaction of the directory's door bound to the Organization, and records in its ledger the entries fn
 // returns, in the same transaction. A write that would record nothing is refused: every change to an Organization's members,
 // invitations and member sessions is recorded.
-func (s *Service) inOrg(ctx context.Context, org uuid.UUID, readOnly bool, fn func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (context.Context, []entry.Entry, error)) error {
+func (s *Service) inOrg(ctx context.Context, org uuid.UUID, readOnly bool, fn func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (context.Context, []entry.Entry, error), how ...directory.OrgOption) error {
 	if s.rec == nil {
 		return ErrConfig
 	}
@@ -162,8 +163,14 @@ func (s *Service) inOrg(ctx context.Context, org uuid.UUID, readOnly bool, fn fu
 			}
 		}
 		return nil
-	})
+	}, how...)
 }
+
+// sessionStart is how a transaction that starts a session runs. A sign-in in a browser that holds another person's session takes its own
+// person and then that session, and a change of members made with that session takes them the other way round: no one order fits both, as
+// the sign-in learns whose session it is from the browser. The database ends one of the two for the deadlock, and the start is run again:
+// it reads everything again, and what it sets outside the transaction (the token it returns, a session dropped from memory) each run sets anew.
+func sessionStart() directory.OrgOption { return directory.RunAgain(5) }
 
 // errUnrecorded is a write to an Organization that would record nothing.
 var errUnrecorded = errors.New("access: a change to an Organization records an entry")
@@ -234,6 +241,9 @@ func (s *Service) IssueFirstOwnerInvitation(ctx context.Context, org uuid.UUID) 
 	defer clear(secret)
 	expires := s.clock.Now().Add(InvitationLife)
 	err = s.inOrg(ctx, org, false, func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (context.Context, []entry.Entry, error) {
+		if herr := s.holdOperator(ctx, tx); herr != nil {
+			return ctx, nil, herr
+		}
 		entries, ierr := s.issueIn(ctx, tx, scope, id, secret, expires)
 		return ctx, entries, ierr
 	})
@@ -421,7 +431,7 @@ func (s *Service) accept(ctx context.Context, c personCeremonyRow, reg Registrat
 		entries, aerr := s.acceptIn(ctx, tx, scope, c, cred, person, member, old, operator, &st)
 		token = st.token
 		return asMember(ctx, member, st.session), entries, aerr
-	})
+	}, sessionStart())
 	return token, gone(err)
 }
 
@@ -539,7 +549,7 @@ func (s *Service) memberSignInFinish(ctx context.Context, cookie string, a Asser
 		token = st.token
 		signed := entry.Entry{Kind: KindMemberSignedIn, Target: memberRef(member), Facts: map[string]any{"session": st.session}}
 		return asMember(ctx, member, st.session), append([]entry.Entry{signed}, st.entries...), nil
-	}))
+	}, sessionStart()))
 	return token, err
 }
 
@@ -629,7 +639,14 @@ func (s *Service) verifyPerson(ctx context.Context, tx tenancy.Tx, challenge []b
 // usePersonKey moves the counter of a verified passkey on, if no other use moved it since it was read: a passkey used twice at
 // once, or removed meanwhile, is refused.
 func (s *Service) usePersonKey(ctx context.Context, tx tenancy.Tx, key personKey) error {
-	n, err := accessdb.New(tx).UsePersonKey(ctx, accessdb.UsePersonKeyParams{ID: key.id, ReadCount: key.readCount, SignCount: key.newCount, IsBackedUp: key.backedUp, UsedAt: s.clock.Now()})
+	q := accessdb.New(tx)
+	// The person before their passkey and their session, as whatever changes those takes them.
+	if _, err := q.LockPerson(ctx, key.person); tenancy.IsNoRows(err) {
+		return errRefused
+	} else if err != nil {
+		return err
+	}
+	n, err := q.UsePersonKey(ctx, accessdb.UsePersonKeyParams{ID: key.id, ReadCount: key.readCount, SignCount: key.newCount, IsBackedUp: key.backedUp, UsedAt: s.clock.Now()})
 	if err != nil {
 		return err
 	}
@@ -729,7 +746,9 @@ func (s *Service) startPersonSessionOn(ctx context.Context, tx tenancy.Tx, perso
 				return personStarted{}, oerr
 			}
 			if sameVerifier(verifier(purposeSession, secret), plain) {
-				if err = s.endPersonSession(ctx, tx, row.PersonID, row.ID, endRotated); err != nil {
+				if err = s.endPersonSession(ctx, tx, row.PersonID, row.ID, endRotated); errors.Is(err, ErrNotFound) {
+					break // it ended since it was read, and whatever ended it recorded that
+				} else if err != nil {
 					return personStarted{}, err
 				}
 				ended := entry.Entry{Kind: KindMemberSessionEnded, Target: memberRef(row.MemberID), Facts: map[string]any{"session": row.ID, "reason": endRotated}}

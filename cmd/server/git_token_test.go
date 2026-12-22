@@ -116,32 +116,31 @@ type gitTokenWorld struct {
 	session            *ownerSession // the Owner of acme in a browser, for what a token may not do
 	logs               *lockedBuffer // the server's log
 	rights             *watchedRights
+	recheck            *watchedSessions
 }
 
-// watchedRights is the server's own Authorizer, which tells a test of each question about an operation it watches, and which can leave
-// the callers only some of what they hold: what the removal of a member and the change of a role do, for an Organization whose one member is
-// its Owner.
+// watchedSessions is the server's own Authenticator, which runs before, when it is set, each time a caller's credential is asked for again.
+type watchedSessions struct {
+	*access.Service
+	before atomic.Pointer[func()]
+}
+
+func (s *watchedSessions) RecheckCredential(ctx context.Context, p api.Principal) error {
+	if before := s.before.Load(); before != nil {
+		(*before)()
+	}
+	return s.Service.RecheckCredential(ctx, p)
+}
+
+// watchedRights is the server's own Authorizer, which tells a test of each question about an operation it watches.
 type watchedRights struct {
 	*access.Service
 	watch string
 	asked chan struct{}
-	kept  atomic.Pointer[func(permission string) bool]
-}
-
-// keep leaves the callers the permissions kept says yes to, and all of them with nil.
-func (r *watchedRights) keep(kept func(permission string) bool) {
-	if kept == nil {
-		r.kept.Store(nil)
-		return
-	}
-	r.kept.Store(&kept)
 }
 
 func (r *watchedRights) Authorize(ctx context.Context, req api.AuthzRequest) error {
 	err := r.Service.Authorize(ctx, req)
-	if kept := r.kept.Load(); err == nil && kept != nil && !(*kept)(req.Permission) {
-		err = api.ErrDenied
-	}
 	if req.OperationID == r.watch {
 		r.asked <- struct{}{}
 	}
@@ -198,7 +197,8 @@ func newGitTokenWorldWith(t *testing.T, public string, extra ...string) *gitToke
 		defer mu.Unlock()
 		w.svc = svc
 		w.rights = &watchedRights{Service: svc, watch: "gitCommitFiles", asked: make(chan struct{}, 64)}
-		return svc, w.rights
+		w.recheck = &watchedSessions{Service: svc}
+		return w.recheck, w.rights
 	}}, stop, logs)
 	w.client, w.base = r.client, r.base
 	operator := map[string]string{}

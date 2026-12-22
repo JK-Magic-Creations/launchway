@@ -138,6 +138,10 @@ func (s *Service) untie(ctx context.Context, tx tenancy.Tx, org, member uuid.UUI
 	if err != nil {
 		return 0, err
 	}
+	// The person before their sessions: a sign-in that is under way, which ends the session the browser had, takes them in that order.
+	if _, err = q.LockPerson(ctx, person); err != nil {
+		return 0, err
+	}
 	ended, err := q.EndMemberSessions(ctx, accessdb.EndMemberSessionsParams{PersonID: person, OrganizationID: org, Now: s.clock.Now()})
 	if err != nil {
 		return 0, err

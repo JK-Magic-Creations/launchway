@@ -168,11 +168,11 @@ SELECT * FROM git.commit_intents WHERE org_id = @org_id AND id = @id;
 -- name: LockCommitMove :many
 -- Every intent of the move that the intent of an id is for (the same branch from the same commit to the same commit), locked in the order of
 -- their ids: two requests that made one commit each wrote one, and the units that end them run one after the other.
-SELECT i.* FROM git.commit_intents i JOIN git.commit_intents mine
-    ON mine.org_id = i.org_id AND mine.repository_id = i.repository_id AND mine.branch = i.branch AND mine.old_commit = i.old_commit AND mine.new_commit = i.new_commit
-WHERE i.org_id = @org_id AND mine.id = @id
-ORDER BY i.id
-FOR UPDATE OF i;
+SELECT * FROM git.commit_intents
+WHERE commit_intents.org_id = @org_id AND (commit_intents.repository_id, commit_intents.branch, commit_intents.old_commit, commit_intents.new_commit) = (
+    SELECT mine.repository_id, mine.branch, mine.old_commit, mine.new_commit FROM git.commit_intents mine WHERE mine.org_id = @org_id AND mine.id = @id)
+ORDER BY commit_intents.id
+FOR UPDATE;
 
 -- name: MarkCommitRecorded :exec
 -- An intent that is recorded stays until its job has looked, so that who only finds the commit on the branch finds that it is recorded.

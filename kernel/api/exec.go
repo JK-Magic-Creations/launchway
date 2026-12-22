@@ -46,6 +46,7 @@ func (p *pipe) newCall() *Call {
 // something the door ends the call in it with one entry of the ledger when the end of the handler's unit of work found a change.
 func (p *pipe) execute(ctx context.Context) *response {
 	call := p.newCall()
+	ctx = p.withProof(ctx)
 	if p.rt.op.NoUnit {
 		return p.unitless(ctx, call)
 	}
@@ -183,13 +184,19 @@ func laterUnits(life context.Context) func(run func(ctx context.Context) error) 
 func (p *pipe) secondUnit(ctx context.Context, call *Call) (*response, error) {
 	away, record := call.away, call.record
 	call.away, call.record = nil, nil
+	// The first unit held the session of the caller, and lets go of it when it commits. A sign-out that waited for it is answered then, and
+	// nothing more may come of the session: the work outside does not start.
+	if e := p.credentialStands(ctx); e != nil {
+		return nil, e
+	}
 	if err := away(ctx); err != nil {
 		return nil, err
 	}
 	var out *response
 	err := p.s.laterUnit(func(ctx context.Context) error {
 		return door.Org(ctx, p.scope, false, p.s.cfg.Recorder, p.unit(), p.caller(), func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
-			call.later, call.away, call.record, call.refusal = nil, nil, nil, nil // a run of record starts with nothing of what was left before it
+			// A run of record starts with nothing of what was left before it. Nothing runs record twice today: this door asks for no rerun.
+			call.later, call.away, call.record, call.refusal = nil, nil, nil, nil
 			value, err := record(ctx, &OrgCall{Call: call, Unit: u, scope: p.scope})
 			if err == nil && (call.away != nil || call.later != nil) {
 				err = internal().WithCause(fmt.Errorf("the second unit of %s left work for later", p.rt.op.ID))

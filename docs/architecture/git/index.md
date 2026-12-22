@@ -236,6 +236,8 @@ Of several intents for one move (the same request sent twice in a second makes o
 
 **Known limit.** It needs a server that stops between step 2 and step 3. A commit that is then forced off its branch, or whose branch is deleted, before the job looks is not found, and gets no entry of its own. The entry of the push that forced it off, or that deleted the branch, names it as the old commit. When the same request was sent twice in that second, the second one answers with the commit and leaves its record to the job of the first, so the same limit holds for both.
 
+Two more cases need a server that stops there, and a branch that makes the same move (from the same commit to the same commit) twice within the two minutes before the job looks, with a push that moved it back in between. When the server stops during the second move, that move is taken for the first, which is recorded, and gets no entry of its own. When it stops during the first, the job of the first can settle the second while it is still being recorded, and one entry stands for both.
+
 ### Push path
 
 1. **Connect.** Smart HTTP or SSH. The plain-HTTP "dumb" protocol is refused. A token in a URL is refused. Basic authentication over plain HTTP is refused except on loopback.
