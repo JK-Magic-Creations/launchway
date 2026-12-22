@@ -41,6 +41,13 @@ func (h *heldCleanup) CompleteUpload(ctx context.Context, key, id string, parts 
 	return h.Store.CompleteUpload(ctx, key, id, parts)
 }
 
+// arm holds the next call of the method.
+func (h *heldCleanup) arm(method string) {
+	h.mu.Lock()
+	h.hold = method
+	h.mu.Unlock()
+}
+
 func (h *heldCleanup) wait(method string) {
 	h.mu.Lock()
 	armed := h.hold == method
@@ -126,9 +133,7 @@ func TestADelayedCleanupOfAnEarlierMakingDoesNotDeleteTheObject(t *testing.T) {
 			if err := w.RunErr(w.A, blob.JobExpire, id); err != nil {
 				return err
 			}
-			h.mu.Lock()
-			h.hold = "AbortUpload"
-			h.mu.Unlock()
+			h.arm("AbortUpload")
 			payload, err := json.Marshal(map[string]string{"store": FSStore, "key": h.key, "token": h.token})
 			if err != nil {
 				return err
@@ -149,7 +154,7 @@ func TestADelayedCleanupOfAnEarlierMakingDoesNotDeleteTheObject(t *testing.T) {
 			}
 			w.Clock.Advance(25 * time.Hour)
 			if c.holdAt == "Delete" {
-				held.hold = "Delete"
+				held.arm("Delete")
 			}
 			done := make(chan error, 1)
 			go func() { done <- c.cleanup(w, held, gr.g.ID) }()
@@ -178,7 +183,7 @@ func TestAStalledMakingCannotCommitTheSessionOfALaterOne(t *testing.T) {
 	w := buildWorld(t, worldOptions{WrapFS: func(s store.Store) store.Store { held.Store = s; return held }})
 	w.PlaceAll(w.A, FSStore)
 	gr := grown(w)
-	held.hold = "Stat"
+	held.arm("Stat")
 	stalled := make(chan error, 1)
 	go func() { stalled <- w.RunErr(w.A, blob.JobCompose, gr.g.ID) }()
 	<-held.reached
