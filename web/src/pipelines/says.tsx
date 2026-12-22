@@ -76,6 +76,12 @@ export function verdictOf(flight: Flight, steps: readonly FlightStep[]): Said {
     case "succeeded":
       return passed(flight, steps);
     case "queued":
+      if (flight.wait_reason === "older_stopping") {
+        return {
+          says: "Waiting for an older run to stop",
+          next: "A step of an older push may still be running. This run starts when it can no longer run.",
+        };
+      }
       return {
         says: "Waiting to start",
         next:
