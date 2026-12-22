@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
@@ -18,6 +20,8 @@ import (
 // DiskLink.SetBrowser). Each read runs Git under bounds of time, output and concurrency.
 type Browser interface {
 	Refs(ctx context.Context, c gitview.Caller, q gitview.RefQuery) (gitview.RefPage, error)
+	// Covered counts the branches and tags for which covers answers true, and names at most limit of them.
+	Covered(ctx context.Context, c gitview.Caller, covers func(ref string) bool, limit int) (gitview.CoveredRefs, error)
 	Commits(ctx context.Context, c gitview.Caller, q gitview.CommitQuery) (gitview.CommitPage, error)
 	Commit(ctx context.Context, c gitview.Caller, rev, path string) (gitview.Commit, error)
 	Raw(ctx context.Context, c gitview.Caller, rev, path string) ([]byte, error)
@@ -53,6 +57,16 @@ func (h *Hosting) browser() (Browser, error) {
 		return nil, gitview.ErrNotReady
 	}
 	return *b, nil
+}
+
+// Covered counts the branches and tags of a repository for which covers answers true, for the server's wiring: another part asks what a
+// pattern it was given comes to. The Organization is the caller, for the share of the reads it may take.
+func (l *DiskLink) Covered(ctx context.Context, org, repo uuid.UUID, covers func(ref string) bool, limit int) (gitview.CoveredRefs, error) {
+	b := l.browse.b.Load()
+	if b == nil {
+		return gitview.CoveredRefs{}, gitview.ErrNotReady
+	}
+	return (*b).Covered(ctx, gitview.Caller{Key: org.String(), Organization: org, Repository: repo}, covers, limit)
 }
 
 // browseProblem turns the errors of a read into the API's.

@@ -108,7 +108,7 @@ func TestTheDecisionsAreTheOnesTheRulingNames(t *testing.T) {
 		"devicesRetireAssignment", "devicesRetireProfile", "devicesRetireProfileVersion", "devicesUpdateAssignment",
 		"devicesUpdateProfile", "finishMemberPasskey", "finishOperatorPasskey", "forgetFormerMember", "gitCreateOrgRefRule", "gitCreateRefRule", "gitCreateRepository",
 		"gitDeleteOrgRefRule", "gitDeleteRefRule", "gitDismissPullReview", "gitGetMirrorPush", "gitPurgeRepository",
-		"gitRestoreRepository", "gitReviewPullRequest", "gitSetRepositoryVisibility", "gitUnaskPullReviewer", "gitUpdateOrgRefRule", "gitUpdateRefRule", "gitUpdateRepository", "inviteMember", "issueInstallationRoleJoinCode",
+		"gitRestoreRepository", "gitReviewPullRequest", "gitSetDefaultBranchPush", "gitSetRepositoryVisibility", "gitUnaskPullReviewer", "gitUpdateOrgRefRule", "gitUpdateRefRule", "gitUpdateRepository", "inviteMember", "issueInstallationRoleJoinCode",
 		"issueRoleJoinCode", "issueStationJoinCode", "pipelinesCreateSecretGrant", "pipelinesPurgePipeline", "pipelinesSetCredential",
 		"pipelinesSetSecretRefs", "reissueInvitation", "reissueOwnerInvitation",
 		"rejectInstallationRoleReplica", "rejectPendingInstallationRoleReplicas", "rejectPendingRoleReplicas", "rejectRoleReplica",

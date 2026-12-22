@@ -98,6 +98,49 @@ func TestTheSecondUnitRunsAfterTheFirstCommittedAndInItsName(t *testing.T) {
 	}
 }
 
+// LastLook runs between the first unit and away, in a read-only unit of the same Organization, principal and request that is over when away
+// starts. An error of it is the answer, and then nothing runs away and nothing is recorded for it.
+func TestTheLastLookRunsInAReadOnlyUnitRightBeforeAway(t *testing.T) {
+	for name, fails := range map[string]bool{"it ends well": false, "it fails": true} {
+		t.Run(name, func(t *testing.T) {
+			var steps []string
+			w := laterWorld(t, func(w *world, call *api.PartCall) {
+				first := call.Unit
+				org, actor, request := first.Organization(), first.Actor(), first.Call()
+				var looked *work.Unit
+				api.LaterUnit(call.OrgCall, func(context.Context) error {
+					steps = append(steps, "away")
+					if looked == nil || looked.Err() == nil {
+						t.Error("the unit of the last look is not over when away runs")
+					}
+					return nil
+				}, func(ctx context.Context, second *api.OrgCall) (any, error) {
+					steps = append(steps, "record")
+					return taken{}, recordFile(ctx, second.Unit, fileKept)
+				})
+				api.LastLook(call.OrgCall, func(_ context.Context, u *work.Unit) error {
+					steps, looked = append(steps, "look"), u
+					if !u.ReadOnly() || first.Err() == nil || u.Organization() != org || u.Actor() != actor || u.Call() != request {
+						t.Errorf("the last look has the unit of %v, read-only %v", u.Actor(), u.ReadOnly())
+					}
+					if fails {
+						return api.NewError("unavailable", "Not now.")
+					}
+					return nil
+				})
+			})
+			got := w.putFile()
+			want, status, kept := "look away record", http.StatusNoContent, 1
+			if fails {
+				want, status, kept = "look", http.StatusServiceUnavailable, 0
+			}
+			if got.status != status || strings.Join(steps, " ") != want || len(w.rowsOf(fileKept)) != kept {
+				t.Errorf("answered %d %s after %v, %d entries", got.status, got.body, steps, len(w.rowsOf(fileKept)))
+			}
+		})
+	}
+}
+
 // recheckedAuthn is an Authenticator whose callers' credentials end when gone is set.
 type recheckedAuthn struct {
 	api.Authenticator

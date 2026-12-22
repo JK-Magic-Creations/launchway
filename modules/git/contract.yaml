@@ -382,7 +382,7 @@ paths:
     put:
       operationId: gitSetDefaultBranchPush
       summary: Set who may push to the default branch
-      description: "Opens the default branch of a live repository to everyone who may push, or restricts it to maintainers and Owners again, when If-Match holds the ETag of the version that was read. Every repository is made restricted. The secrets of a repository's pipelines are given to runs of its default branch, so whoever may push there can use them: the change needs a permission of its own (git.default_branch), held by Owners, and a passkey assertion of the last five minutes, and is recorded on the repository. The rules of its refs hold besides. Send an Idempotency-Key to make a retry safe."
+      description: "Opens the default branch of a live repository to everyone who may push, or restricts it to maintainers and Owners again, when If-Match holds the ETag of the version that was read. Every repository is made restricted. The secrets of a repository's pipelines are given to runs of its default branch, so whoever may push there can use them: the change needs a permission of its own (git.default_branch), held by Owners, and a passkey assertion of the last five minutes, and is recorded on the repository. It is restricted again when another branch becomes the default one. The rules of its refs hold besides, and so do the refs that a pipeline names for its secrets. Send an Idempotency-Key to make a retry safe."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -4160,7 +4160,7 @@ components:
       type: object
       description: A live repository of the Organization.
       additionalProperties: false
-      required: [id, name, visibility, default_branch, default_branch_push, git_server, archived, created_at, updated_at]
+      required: [id, name, visibility, default_branch, git_server, archived, default_branch_push, created_at, updated_at]
       properties:
         id:
           type: string
@@ -4205,7 +4205,7 @@ components:
       type: object
       description: A repository in the trash of the Organization.
       additionalProperties: false
-      required: [id, name, visibility, default_branch, default_branch_push, git_server, archived, created_at, updated_at, trashed_at, etag]
+      required: [id, name, visibility, default_branch, git_server, archived, default_branch_push, created_at, updated_at, trashed_at, etag]
       properties:
         id:
           type: string

@@ -502,10 +502,10 @@ func TestAStagedPushPastTheStartBoundIsRefreshedAndServed(t *testing.T) {
 	w := newGitDoorWorld(t)
 	w.create(t, "open", gitmodule.Public)
 	w.runner.set(false, func(_ context.Context, p role.Process) error {
-		_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/main\n")+"0000")
+		_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/topic\n")+"0000")
 		return err
 	})
-	body := pushBody("refs/heads/main")
+	body := pushBody("refs/heads/topic")
 	reader := &eofHook{r: strings.NewReader(body), hook: func() { w.clk.Advance(6 * time.Second) }}
 	h := w.server(t, gitDoorAuthn{}, pushPermission{}, allowPush)
 	res := transportResponseReader(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", reader, int64(len(body)),
@@ -519,7 +519,7 @@ func TestAStagedPushWhoseAccessIsRevokedDuringStagingIsRefusedBeforeGit(t *testi
 	w := newGitDoorWorld(t)
 	made := w.create(t, "open", gitmodule.Public)
 	w.runner.set(false, func(_ context.Context, p role.Process) error {
-		_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/main\n")+"0000")
+		_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/topic\n")+"0000")
 		return err
 	})
 	permission := &togglePushPermission{}
@@ -534,7 +534,7 @@ func TestAStagedPushWhoseAccessIsRevokedDuringStagingIsRefusedBeforeGit(t *testi
 		}
 	}
 	var hookErr error
-	body := pushBody("refs/heads/main")
+	body := pushBody("refs/heads/topic")
 	reader := &eofHook{r: strings.NewReader(body), hook: func() {
 		hookErr = w.setVisibility(t.Context(), made, gitmodule.Private)
 		permission.allow.Store(false)
@@ -568,7 +568,7 @@ func TestARefreshedPushDecisionRecordsThePushUnderItsFreshVersion(t *testing.T) 
 	w := newGitDoorWorld(t)
 	made := w.create(t, "open", gitmodule.Public)
 	w.runner.set(false, func(_ context.Context, p role.Process) error {
-		_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/main\n")+"0000")
+		_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/topic\n")+"0000")
 		return err
 	})
 	var versions []int64
@@ -584,7 +584,7 @@ func TestARefreshedPushDecisionRecordsThePushUnderItsFreshVersion(t *testing.T) 
 		}
 	}
 	var hookErr error
-	body := pushBody("refs/heads/main")
+	body := pushBody("refs/heads/topic")
 	reader := &eofHook{r: strings.NewReader(body), hook: func() {
 		hookErr = w.setVisibility(t.Context(), made, gitmodule.Private)
 		w.clk.Advance(6 * time.Second)
@@ -602,7 +602,7 @@ func TestARefreshedPushDecisionRecordsThePushUnderItsFreshVersion(t *testing.T) 
 		t.Fatalf("the re-decided push saw versions %v over %d decisions, want a changed version", versions, decisions)
 	}
 	entries := pushEntries(w.rec.Entries())
-	if len(entries) != 1 || decodePushRef(t, entryFacts(t, entries[0])) != "refs/heads/main" {
+	if len(entries) != 1 || decodePushRef(t, entryFacts(t, entries[0])) != "refs/heads/topic" {
 		t.Fatalf("the refreshed push recorded %+v", entries)
 	}
 }
@@ -809,7 +809,7 @@ func TestASuspendedOrganizationCannotStartAReceive(t *testing.T) {
 		t.Fatalf("a suspended receive advertisement answered %d %q", status, body)
 	}
 	header["Content-Type"] = "application/x-git-receive-pack-request"
-	status, body = transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", pushBody("refs/heads/main"), header)
+	status, body = transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", pushBody("refs/heads/topic"), header)
 	if status != http.StatusOK || !strings.Contains(body, "ERR Repository not found") || decisions != 0 || w.runner.runs.Load() != 0 {
 		t.Fatalf("a suspended receive answered %d %q, %d decisions, %d runs", status, body, decisions, w.runner.runs.Load())
 	}
@@ -828,7 +828,7 @@ func TestAReaderWithoutPushPermissionIsToldTheyMayReadButNotWrite(t *testing.T) 
 	w := newGitDoorWorld(t)
 	w.create(t, "private", gitmodule.Private)
 	h := w.server(t, gitDoorAuthn{}, readPermission{}, allowPush)
-	status, body := transportRequest(t, h, http.MethodPost, host+"/acme/private/git-receive-pack", pushBody("refs/heads/main"),
+	status, body := transportRequest(t, h, http.MethodPost, host+"/acme/private/git-receive-pack", pushBody("refs/heads/topic"),
 		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
 	if status != http.StatusOK || !strings.Contains(body, "may read this repository but not push") || w.runner.runs.Load() != 0 {
 		t.Fatalf("a reader's push answered %d %q, %d runs", status, body, w.runner.runs.Load())
@@ -847,7 +847,7 @@ func TestAReceiveIsRefusedByADoorWithNoAuthenticatorWhateverTheAuthorizerSays(t 
 		t.Fatalf("a receive advertisement at a door with no authenticator answered %d %q, %d runs", status, body, w.runner.runs.Load())
 	}
 	header["Content-Type"] = "application/x-git-receive-pack-request"
-	status, body = transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", pushBody("refs/heads/main"), header)
+	status, body = transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", pushBody("refs/heads/topic"), header)
 	if status != http.StatusUnauthorized && !strings.Contains(body, "ERR") || w.runner.runs.Load() != 0 {
 		t.Fatalf("a receive at a door with no authenticator answered %d %q, %d runs", status, body, w.runner.runs.Load())
 	}
@@ -860,7 +860,7 @@ func TestAReceiveIsRefusedWhenTheWiringSwitchesPushOffEvenForACallerWithTheRight
 	w.create(t, "open", gitmodule.Public)
 	off := func(cfg *api.TransportConfig) { cfg.PushEnabled = false }
 	h := w.server(t, gitDoorAuthn{}, pushPermission{}, off)
-	status, body := transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", pushBody("refs/heads/main"),
+	status, body := transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", pushBody("refs/heads/topic"),
 		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
 	if status == http.StatusOK && !strings.Contains(body, "ERR") || w.runner.runs.Load() != 0 || len(pushEntries(w.rec.Entries())) != 0 {
 		t.Fatalf("a push with push switched off answered %d %q after %d runs", status, body, w.runner.runs.Load())
@@ -912,11 +912,11 @@ func TestAPrincipalHoldingPushStreamsAndRecordsTheAcknowledgedRef(t *testing.T) 
 	w := newGitDoorWorld(t)
 	made := w.create(t, "open", gitmodule.Public)
 	w.runner.set(false, func(_ context.Context, p role.Process) error {
-		_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/main\n")+"0000")
+		_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/topic\n")+"0000")
 		return err
 	})
 	h := w.server(t, gitDoorAuthn{}, pushPermission{}, nil)
-	status, body := transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", pushBody("refs/heads/main"),
+	status, body := transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", pushBody("refs/heads/topic"),
 		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
 	if status != http.StatusOK {
 		t.Fatalf("receive answered %d %q", status, body)
@@ -929,7 +929,7 @@ func TestAPrincipalHoldingPushStreamsAndRecordsTheAcknowledgedRef(t *testing.T) 
 		t.Fatalf("the push is recorded as the act of %+v, want the person by the token", got)
 	}
 	facts := entryFacts(t, entries[0])
-	if decodePushRef(t, facts) != "refs/heads/main" || facts["old"] != strings.Repeat("0", 40) || facts["new"] != strings.Repeat("1", 40) {
+	if decodePushRef(t, facts) != "refs/heads/topic" || facts["old"] != strings.Repeat("0", 40) || facts["new"] != strings.Repeat("1", 40) {
 		t.Fatalf("the recorded update is %+v", facts)
 	}
 }
@@ -938,14 +938,14 @@ func TestAnAbnormalEndAfterAnAcknowledgmentStillRecordsTheRef(t *testing.T) {
 	w := newGitDoorWorld(t)
 	w.create(t, "open", gitmodule.Public)
 	w.runner.set(false, func(_ context.Context, p role.Process) error {
-		_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/main\n"))
+		_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/topic\n"))
 		return errors.Join(err, errors.New("the fake process ended before its terminal report"))
 	})
 	h := w.server(t, gitDoorAuthn{}, pushPermission{}, allowPush)
-	_, _ = transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", pushBody("refs/heads/main"),
+	_, _ = transportRequest(t, h, http.MethodPost, host+"/acme/open/git-receive-pack", pushBody("refs/heads/topic"),
 		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
 	entries := pushEntries(w.rec.Entries())
-	if len(entries) != 1 || decodePushRef(t, entryFacts(t, entries[0])) != "refs/heads/main" {
+	if len(entries) != 1 || decodePushRef(t, entryFacts(t, entries[0])) != "refs/heads/topic" {
 		t.Fatalf("an abnormal end lost the acknowledged ref: %+v", entries)
 	}
 }
@@ -1223,11 +1223,13 @@ func TestAnEarlyRefusalOverARealSocketDoesNotDrainASlowBody(t *testing.T) {
 // the door make the directories themselves (create), and what they look at is the decision, not the jobs.
 type doorDisk struct{}
 
-func (doorDisk) Ensure(context.Context, uuid.UUID, uuid.UUID, string) error { return nil }
-func (doorDisk) Remove(context.Context, uuid.UUID, uuid.UUID) error         { return nil }
-func (doorDisk) Exists(uuid.UUID, uuid.UUID) (bool, error)                  { return true, nil }
-func (doorDisk) List(uuid.UUID, int) ([]uuid.UUID, error)                   { return nil, nil }
-func (doorDisk) SweepRemoved(int) (bool, error)                             { return false, nil }
+func (doorDisk) Ensure(context.Context, uuid.UUID, uuid.UUID, string) error  { return nil }
+func (doorDisk) Remove(context.Context, uuid.UUID, uuid.UUID) error          { return nil }
+func (doorDisk) Exists(uuid.UUID, uuid.UUID) (bool, error)                   { return true, nil }
+func (doorDisk) Head(uuid.UUID, uuid.UUID) (string, error)                   { return "main", nil }
+func (doorDisk) SetHead(context.Context, uuid.UUID, uuid.UUID, string) error { return nil }
+func (doorDisk) List(uuid.UUID, int) ([]uuid.UUID, error)                    { return nil, nil }
+func (doorDisk) SweepRemoved(int) (bool, error)                              { return false, nil }
 func (doorDisk) RemoveOrganization(context.Context, uuid.UUID, int) (bool, error) {
 	return true, nil
 }

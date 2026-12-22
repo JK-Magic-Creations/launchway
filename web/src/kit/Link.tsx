@@ -4,11 +4,24 @@ import type { MouseEvent, ReactNode } from "react";
 export const navigationEvent = "launchway:navigate";
 
 let leaveWarning: string | null = null;
+/** The address of the page the warning is for. */
+let warnedAt = "";
+
+// The browser's back and forward ask too. This listener is added when the module loads, before the router's: a person who stays
+// is put back at the page's address and the router is not told.
+window.addEventListener("popstate", (e) => {
+  const here = window.location.pathname + window.location.search;
+  if (leaveWarning !== null && here !== warnedAt && !window.confirm(leaveWarning)) {
+    e.stopImmediatePropagation();
+    window.history.pushState(null, "", warnedAt);
+  }
+});
 
 /** warnBeforeLeaving makes a move to another page of the application, and a closing of the tab, ask first while a page holds changes it
  * has not saved; with null it stops. It returns nothing: a page calls it again with null when its changes are saved or gone. */
 export function warnBeforeLeaving(message: string | null): void {
   leaveWarning = message;
+  warnedAt = window.location.pathname + window.location.search;
 }
 
 /** navigate moves to a page of the application without loading the document again. With replace, the page moved from is

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -580,6 +581,39 @@ func TestTheRightsAreAskedForAgainJustBeforeGitIsGivenTheCommit(t *testing.T) {
 	w.fb.prepared.Repeated = true
 	w.rights.answer("git.push", false, nil)
 	expect(t, "a commit that is there already", w.save(t, saving), 404)
+}
+
+// The judge is asked once more right before Git is given the commit: a right to the default branch that was lost since the first time refuses
+// it, with the entry of a refused push, once, and nothing left to record. A judge that cannot answer then refuses it too, and says so.
+func TestTheJudgeIsAskedAgainJustBeforeGitIsGivenTheCommit(t *testing.T) {
+	body := strings.Replace(saving, `"branch":"topic"`, `"branch":"trunk"`, 1)
+	for name, c := range map[string]struct {
+		err    error
+		status int
+		words  string
+		kept   int
+	}{
+		"the right is gone":     {nil, http.StatusUnprocessableEntity, "it is the default branch", 1},
+		"nobody can say so now": {errors.New("no answer"), http.StatusServiceUnavailable, "Nothing was written", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newCommitWorld(t)
+			asked := 0
+			w.rights.says["git.push_default"] = func() (bool, error) {
+				if asked++; asked == 1 {
+					return true, nil
+				}
+				return false, c.err
+			}
+			expect(t, "the commit", w.save(t, body), c.status, "detail~", c.words)
+			if asked != 2 || w.fb.times("publish") != 0 {
+				t.Errorf("asked %d times, and Git was given the commit %d times", asked, w.fb.times("publish"))
+			}
+			if n := len(w.entries(t, git.KindPushRefused)); n != c.kept || len(w.intents(t)) != 0 {
+				t.Errorf("%d refusals on the trail, want %d; %d commits are left to record", n, c.kept, len(w.intents(t)))
+			}
+		})
+	}
 }
 
 // A repository that was archived or moved to the trash while the commit was put together takes it no more, also when it turns out that the

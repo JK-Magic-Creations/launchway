@@ -307,7 +307,7 @@ func (s *Server) sshStageEnded(ctx context.Context, c *call, say func(string, ..
 func (s *Server) sshStage(parent context.Context, c *call, l *lease, interrupt func()) (context.Context, func(), func()) {
 	ctx, cancel := context.WithCancelCause(parent)
 	touch, stopIdle := watchIdle(ctx, cancel, s.log, s.clock, s.pacer, s.limits.IdleTimeout)
-	stopAccess := watchAccess(ctx, cancel, s.log, s.clock, s.pacer, c.still)
+	stopAccess := watchAccess(ctx, cancel, s.log, s.clock, s.pacer, s.standing(c))
 	stopped := make(chan struct{})
 	finished := make(chan struct{})
 	var once sync.Once
@@ -512,7 +512,7 @@ func (s *Server) sshReceive(ctx context.Context, r SSHRequest, c *call, l *lease
 	runCtx, runTouch, endRun := s.sshStage(life, c, l, r.Interrupt)
 	defer endRun()
 	current.Store(&runTouch)
-	if !s.sshReady(runCtx, c, l, say) {
+	if !s.sshReady(runCtx, c, l, say) || !s.sshJudgeAtStart(runCtx, c, say, req.updates) {
 		return 1
 	}
 	rep := newReport(req.sideband)
@@ -565,7 +565,27 @@ func (s *Server) sshAllowPush(ctx context.Context, c *call, say func(string, ...
 	default:
 		s.log.Error("judging a push", "organization", c.req.org, "repository", c.req.repo, "error", err)
 		c.outcome = OutcomeError
-		say("The rules for this repository could not be checked just now, so the push was refused. Try again in a minute.")
+		say("%s", msgNotJudged)
+	}
+	return false
+}
+
+// sshJudgeAtStart judges a push once more just before Git is started for it, as judgeAtStart does. The pack is then still on its way, so what
+// holds the push to what its sender may do while it comes is the watch of the stage (standing).
+func (s *Server) sshJudgeAtStart(ctx context.Context, c *call, say func(string, ...any), updates []RefUpdate) bool {
+	err := s.lastJudgement(ctx, c, updates)
+	refusal, refused := errors.AsType[*Refusal](err)
+	switch {
+	case refused:
+		c.outcome = OutcomeRefused
+		say("%s", refusal.Message)
+	case err == nil:
+		return true
+	case s.sshStageEnded(ctx, c, say):
+	default:
+		s.log.Error("judging a push", "organization", c.req.org, "repository", c.req.repo, "error", err)
+		c.outcome = OutcomeError
+		say("%s", msgNotJudged)
 	}
 	return false
 }

@@ -540,7 +540,7 @@ func (s *Store) checkUpload(key, uploadID string) error {
 		return fmt.Errorf("reading the upload: %w", mapNotExist(err))
 	}
 	if string(b) != key {
-		return errors.New("the upload is for another object")
+		return store.ErrOtherKey
 	}
 	return nil
 }

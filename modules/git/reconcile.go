@@ -104,6 +104,13 @@ func (h *Hosting) reconcilePage(ctx context.Context, u *work.Unit, after uuid.UU
 				return err
 			}
 			missing++
+		default:
+			// A HEAD that cannot be read is left to the next pass: the repository is there and serves.
+			if head, herr := h.disk.Head(org, r.ID); herr == nil && head != r.DefaultBranch {
+				if err = h.enqueueDisk(ctx, u, diskTask{Repository: r.ID.String(), Wanted: wantHead}); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	if len(rows) == int(h.cfg.ReconcilePage) {

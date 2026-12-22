@@ -1108,6 +1108,7 @@ func (q *Queries) TrashRepository(ctx context.Context, arg TrashRepositoryParams
 const updateRepository = `-- name: UpdateRepository :one
 UPDATE git.repositories
 SET name = $1, name_key = $2, visibility = $3, default_branch = $4, is_archived = $5,
+    default_push_opened_at = CASE WHEN default_branch = $4 THEN default_push_opened_at END,
     version = version + 1, updated_at = now()
 WHERE org_id = $6 AND id = $7 AND state = 'live' AND version = $8
 RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, default_push_opened_at
@@ -1124,7 +1125,8 @@ type UpdateRepositoryParams struct {
 	Version       int64
 }
 
-// The new values of a live repository, at the version that was read; no row when the version moved.
+// The new values of a live repository, at the version that was read; no row when the version moved. An opened default branch is restricted
+// again when another branch becomes the default one: it was opened for the branch it was then.
 func (q *Queries) UpdateRepository(ctx context.Context, arg UpdateRepositoryParams) (GitRepository, error) {
 	row := q.db.QueryRow(ctx, updateRepository,
 		arg.Name,

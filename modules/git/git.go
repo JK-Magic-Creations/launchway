@@ -66,7 +66,7 @@ func kinds() []entry.Spec {
 		}},
 		{Kind: KindRenamed, Explain: "A repository was renamed; its old name leads to it until another repository takes it.",
 			Fields: []entry.Field{from(nameBound), to(nameBound)}},
-		{Kind: KindDefaultPushChanged, Explain: "An Owner changed who may push to the default branch of a repository: restricted to maintainers and Owners, or open to everyone who may push.", Fields: []entry.Field{from(0), to(0)}},
+		{Kind: KindDefaultPushChanged, Explain: "An Owner changed who may push to the default branch of a repository: restricted to maintainers and Owners, or open to everyone who may push. An opened one is restricted again when another branch becomes the default one.", Fields: []entry.Field{from(0), to(0)}},
 		{Kind: KindVisibilityChanged, Explain: "The visibility of a repository was changed.", Fields: []entry.Field{from(0), to(0)}},
 		{Kind: KindDefaultBranchChanged, Explain: "The default branch of a repository was changed.",
 			Fields: []entry.Field{from(branchBound), to(branchBound)}},
@@ -135,6 +135,9 @@ type Module struct {
 	// its storage. With it the module makes and removes the repositories on disk, by jobs, as their records come and go, and erases
 	// an Organization's repositories from disk when the Organization is deleted. Nil keeps records only.
 	Disk *DiskLink
+	// SecretRefs says which refs may be used for the secrets of a pipeline (SecretRefs), which the server gives from the part that keeps the
+	// pipelines. Nil on a server with none.
+	SecretRefs SecretRefs
 }
 
 // Manifest says what the module brings: its tables, its part of the contract, its kinds of entry and its part in the deletion
@@ -210,6 +213,9 @@ func (h *Hosting) askThrough(kit *module.Kit) {
 	if h.holds == nil {
 		h.holds = kit.AuthorizeFor
 	}
+	if h.may == nil {
+		h.may = kit.Authorize
+	}
 }
 
 // start is Start; recordsOnly lets a repository of the platform's Git server be made with no disk, which only the tests of the
@@ -229,6 +235,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		}
 		h.disk, h.jobs, h.log = m.Disk, kit.Jobs(), kit.Logger()
 	}
+	h.secretRefs = m.SecretRefs
 	h.takeFromKit(kit)
 	h.askThrough(kit)
 	if kj := kit.Jobs(); kj != nil && h.jobs == nil {

@@ -10,7 +10,7 @@ import { LazyEditor } from "./LazyEditor.tsx";
 import { Refused } from "./Refused.tsx";
 import type { Pipeline } from "./reads.ts";
 import { fallbackName, readRunway, tooLong } from "./runway.ts";
-import type { FileSave } from "./SaveBar.tsx";
+import type { SaveTarget } from "./SaveBar.tsx";
 import type { useChecked } from "./useChecked.ts";
 
 export type FileRead = ReturnType<typeof useRead<import("../api/contract.gen.ts").Schemas["GitBlob"] | null>>;
@@ -54,6 +54,7 @@ export function DefinitionTab({
   validate,
   number,
   save,
+  noSave,
 }: {
   readonly pipeline: Pipeline;
   readonly repository: string;
@@ -61,7 +62,9 @@ export function DefinitionTab({
   readonly read: FileRead;
   readonly validate: Parameters<typeof useChecked>[0];
   readonly number: number | undefined;
-  readonly save?: FileSave | undefined;
+  /** Where a save goes, without the commit of the file, which is the one read here. */
+  readonly save?: Omit<SaveTarget, "commit"> | undefined;
+  readonly noSave?: string | undefined;
 }) {
   const open = (
     <Link to={viewAddress(repository, { ref: branch, file: pipeline.definition_path })}>
@@ -111,7 +114,8 @@ export function DefinitionTab({
         fallback={fallbackName(pipeline.definition_path)}
         validate={validate}
         number={number}
-        save={save}
+        {...(save === undefined ? {} : { save: { ...save, commit: blob.commit } })}
+        noSave={noSave}
       />
       <p className="muted">
         <code>{pipeline.definition_path}</code> on <Name>{branch}</Name> of <Name>{repository}</Name>: {open}.

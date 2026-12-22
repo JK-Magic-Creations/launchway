@@ -19,6 +19,8 @@ type handlers struct {
 	*Records
 	*Flights
 	check checker
+	// covered reads what patterns cover in a repository; nil where the server has no Git part.
+	covered CoveredFunc
 }
 
 // PipelineBody is a pipeline as the API shows it. The credential is a reference, present only when one is set.
@@ -39,6 +41,8 @@ type PipelineBody struct {
 	// Can says what the caller may do with the pipeline, so a page can hide or explain an action before it is refused. It is absent
 	// from the answers of the trash, which is not the caller's to run.
 	Can *CanBody `json:"can,omitempty"`
+	// SecretRefsCover is what the refs that were just named for the secrets cover: in the answer of pipelinesSetSecretRefs alone.
+	SecretRefsCover *SecretRefsCover `json:"secret_refs_cover,omitempty"`
 }
 
 // CanBody is what the caller may do with a pipeline, decided as the operation that does it is.
@@ -420,12 +424,6 @@ type SecretRefsBody struct {
 // CredentialBody is the body of pipelinesSetCredential: the reference to the credential that clones the repository; an empty object clears it.
 type CredentialBody struct {
 	Credential keys.SecretRef `json:"credential"`
-}
-
-// setSecretRefs is the change of the refs the pipeline's secrets may be used on: a decision of its own, with a passkey of the last five
-// minutes, since it widens who is given secrets.
-func (h *handlers) setSecretRefs(ctx context.Context, call *api.OrgCall, in SecretRefsBody) (PipelineBody, error) {
-	return h.changeSensitive(ctx, call, Change{SecretRefs: &in.Refs})
 }
 
 // setCredential is the change of the credential reference that clones the repository, a decision like setSecretRefs.

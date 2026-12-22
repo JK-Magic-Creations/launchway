@@ -53,16 +53,9 @@ func (s *Service) sweep(ctx context.Context, scope tenancy.Scope) error {
 	if err != nil {
 		return err
 	}
-	for _, row := range sessions {
-		if err = s.endSessionByID(ctx, scope, row.ID, reasonExpired); err != nil {
-			return fmt.Errorf("ending the session %s: %w", row.ID, err)
-		}
-	}
-	for _, t := range tombstones {
-		if err = s.remove(ctx, scope, t.ID); err != nil {
-			return fmt.Errorf("removing the object %s: %w", t.ID, err)
-		}
-	}
+	// One that cannot be ended or removed does not stop the rest: the errors are collected, and the job fails with them at its end.
+	failed := s.endDue(ctx, scope, sessions, tombstones)
+	retried := failed != nil
 	if err = s.collect(ctx, scope); err != nil {
 		return err
 	}
@@ -73,15 +66,37 @@ func (s *Service) sweep(ctx context.Context, scope tenancy.Scope) error {
 	if err = s.fold(ctx, scope); err != nil {
 		return err
 	}
-	return tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		if err := s.enqueue(ctx, tx, scope, jobReconcile, reconcilePayload{}, dedup("blob.reconcile"), jobRunAt(s.now().Add(s.cfg.ReconcileInterval))); err != nil {
-			return err
+	err = tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		if eerr := s.enqueue(ctx, tx, scope, jobReconcile, reconcilePayload{}, dedup("blob.reconcile"), jobRunAt(s.now().Add(s.cfg.ReconcileInterval))); eerr != nil {
+			return eerr
 		}
-		if len(sessions) == sweepBatch || len(tombstones) == sweepBatch || more {
+		// A sweep that could not do all of its work is tried again as the job it is: queueing another beside it would add a job
+		// at every failure.
+		switch {
+		case retried:
+			return nil
+		case len(sessions) == sweepBatch || len(tombstones) == sweepBatch || more:
 			return s.enqueue(ctx, tx, scope, jobSweep, foldPayload{}, dedup("blob.sweep"))
 		}
 		return s.scheduleSweep(ctx, tx, scope)
 	})
+	return errors.Join(failed, err)
+}
+
+// endDue ends the sessions whose time is up and removes the tombstones that are due.
+func (s *Service) endDue(ctx context.Context, scope tenancy.Scope, sessions []blobdb.NextSessionsRow, tombstones []blobdb.NextTombstonesRow) error {
+	var failed []error
+	for _, row := range sessions {
+		if err := s.endSessionByID(ctx, scope, row.ID, reasonExpired); err != nil {
+			failed = append(failed, fmt.Errorf("ending the session %s: %w", row.ID, err))
+		}
+	}
+	for _, t := range tombstones {
+		if err := s.remove(ctx, scope, t.ID); err != nil {
+			failed = append(failed, fmt.Errorf("removing the object %s: %w", t.ID, err))
+		}
+	}
+	return errors.Join(failed...)
 }
 
 // recheckPayload names what an ended upload may have left at a store.
@@ -98,7 +113,7 @@ func (s *Service) scheduleRecheck(ctx context.Context, tx tenancy.Tx, scope tena
 		return nil
 	}
 	return s.enqueue(ctx, tx, scope, jobRecheck, recheckPayload{Store: row.Store, Key: row.StoreKey, Token: *row.UploadToken},
-		jobRunAt(s.now().Add(MaxGrantTTL+time.Minute)), dedup("blob.recheck:"+row.ID.String()))
+		jobRunAt(s.now().Add(MaxGrantTTL+time.Minute)), dedup("blob.recheck:"+row.StoreKey))
 }
 
 // recheck aborts the upload again and deletes the key, which no session, object or URL can use any more.
@@ -114,10 +129,11 @@ func (s *Service) recheck(ctx context.Context, scope tenancy.Scope, payload []by
 	if !ok {
 		return fmt.Errorf("%w: the key is not one of this Organization's", ErrInvalid)
 	}
+	// The object of the id owns the key only when it names it: another session's bytes under the same id are not the object's.
 	owned := false
 	if err := s.tx(ctx, scope, true, func(ctx context.Context, q *blobdb.Queries, _ tenancy.Tx) error {
-		_, gerr := q.GetObject(ctx, blobdb.GetObjectParams{OrgID: org, ID: id})
-		owned = gerr == nil
+		o, gerr := q.GetObject(ctx, blobdb.GetObjectParams{OrgID: org, ID: id})
+		owned = gerr == nil && o.StoreKey == p.Key
 		if tenancy.IsNoRows(gerr) {
 			return nil
 		}
@@ -132,7 +148,7 @@ func (s *Service) recheck(ctx context.Context, scope tenancy.Scope, payload []by
 	if !ok {
 		return fmt.Errorf("%w: the store %q is not registered", ErrForbiddenStore, p.Store)
 	}
-	if err := storeDo(ctx, s.cfg.StoreTimeout, func(ctx context.Context) error { return spec.Store.AbortUpload(ctx, p.Key, p.Token) }); err != nil {
+	if err := s.abortUpload(ctx, spec, p.Key, p.Token); err != nil {
 		return fmt.Errorf("aborting the upload at the store: %w", err)
 	}
 	if err := storeDo(ctx, s.cfg.StoreTimeout, func(ctx context.Context) error { return spec.Store.Delete(ctx, p.Key) }); err != nil {
@@ -142,7 +158,7 @@ func (s *Service) recheck(ctx context.Context, scope tenancy.Scope, payload []by
 	// abort ran). It is aborted again, and the job fails so that it is run once more and looks again.
 	parts, err := storeCall(ctx, s.cfg.StoreTimeout, func(ctx context.Context) ([]store.Part, error) { return spec.Store.ListParts(ctx, p.Key, p.Token) })
 	switch {
-	case errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrOtherKey):
 		return nil
 	case err != nil:
 		return fmt.Errorf("listing the parts of the aborted upload: %w", err)

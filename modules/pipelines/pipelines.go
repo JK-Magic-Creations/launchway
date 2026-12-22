@@ -34,6 +34,9 @@ type Module struct {
 	store byteStore
 	// check, set by the module's own tests, stands in for the reading of a definition.
 	check checker
+	// Covered reads what the refs named for a pipeline's secrets cover in its repository, which the server gives from the Git part. Nil on a
+	// server with none: then a setting is not told what it covers.
+	Covered CoveredFunc
 }
 
 // Manifest says what the module brings: its table, its part of the contract, its kinds of entry, its settings and its part in the
@@ -44,7 +47,7 @@ func (Module) Manifest() module.Manifest {
 		Explain:       "Keeps the records of an Organization's pipelines: the repository each one reads its definition from, the credential reference it uses and the branch and file it names.",
 		Migrations:    &module.Migrations{FS: migrations},
 		Contract:      contractYAML,
-		Records:       append(append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...), cloneKinds()...),
+		Records:       append(append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...), append(cloneKinds(), secretRefKinds()...)...),
 		Needs:         []string{"git"},
 		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: JobPush}, {Signal: SignalRemoved, Job: JobUnlink}},
 		Jobs: []module.JobKind{
@@ -89,7 +92,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		return fmt.Errorf("pipelines: a server with bytes and no queue of jobs cannot remove a pipeline for good a page at a time")
 	}
 	records.WithBytes(flights.blobs, queue)
-	h := &handlers{Records: records, Flights: flights, check: m.check}
+	h := &handlers{Records: records, Flights: flights, check: m.check, covered: m.Covered}
 	if h.check == nil {
 		h.check = Check
 	}

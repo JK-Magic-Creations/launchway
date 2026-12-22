@@ -109,6 +109,17 @@ type Ref struct {
 	CountsBounded bool `json:"counts_bounded"`
 }
 
+// CoveredRefs is what a pattern of refs covers of a repository.
+type CoveredRefs struct {
+	// Branches and Tags are how many it covers, and AllBranches how many there are.
+	Branches, AllBranches, Tags int
+	// First are the first of them by name, each a full ref and the commit it ends at.
+	First []RefAt
+}
+
+// RefAt is a full ref and the commit it ends at.
+type RefAt struct{ Ref, Commit string }
+
 // RefQuery asks for a page of refs.
 type RefQuery struct {
 	// Kind is "branch" or "tag".

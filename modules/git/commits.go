@@ -269,10 +269,10 @@ type madeCommit struct {
 	c      gitview.Caller
 	repo   Repository
 	branch string
-	// toDefault says that the branch is the default one and asks for the right to push to it.
-	toDefault bool
-	prepared  gitview.Prepared
-	pull      *pulls.New
+	// refusal is the entry of a refusal by the last judgement, which the third step writes.
+	refusal  *entry.Entry
+	prepared gitview.Prepared
+	pull     *pulls.New
 	// id is the intent, and the id of the push the commit is recorded as.
 	id uuid.UUID
 	// floor is the number of the last push recorded before the branches were compared for the pull request.
@@ -308,11 +308,6 @@ func (m *madeCommit) decide(ctx context.Context, call *api.OrgCall) (CommitMadeB
 	if err := m.stillThere(ctx, u); err != nil {
 		return CommitMadeBody{}, err
 	}
-	held, err := heldDefault(ctx, u, m.repo.ID)
-	if err != nil {
-		return CommitMadeBody{}, problem(err)
-	}
-	m.toDefault = held == branchRefPrefix+m.branch
 	plan, err := m.h.judgePush(ctx, u, m.repo.ID, []api.RefChange{m.move()})
 	var refused *api.RefusedPush
 	if errors.As(err, &refused) {
@@ -328,7 +323,28 @@ func (m *madeCommit) decide(ctx context.Context, call *api.OrgCall) (CommitMadeB
 		return CommitMadeBody{}, err
 	}
 	api.LaterUnit(call, m.publish, m.record)
+	api.LastLook(call, m.judgeAgain)
 	return CommitMadeBody{}, nil
+}
+
+// judgeAgain judges the move once more right before Git makes it: the default branch, its right and the rules may have changed since the unit
+// that judged it first. A refusal is kept for the third step, which lets the intent go and puts the refusal on the trail.
+func (m *madeCommit) judgeAgain(ctx context.Context, u *work.Unit) error {
+	_, err := m.h.judgePush(ctx, u, m.repo.ID, []api.RefChange{m.move()})
+	var refused *api.RefusedPush
+	switch {
+	case errors.As(err, &refused):
+		m.refused, m.refusal = api.NewError("unprocessable", refused.Message), refused.Record
+	case errors.Is(err, ErrNotFound):
+		m.refused = problem(err)
+	case err != nil:
+		m.refused = notAuthorised(err)
+	}
+	return nil
+}
+
+func notAuthorised(err error) error {
+	return api.NewError("unavailable", "The request could not be authorised. Nothing was written. Try again.").WithCause(err).WithRetryAfter(1)
 }
 
 // stillThere reads the repository again: it was read before the commit was put together, which takes a while.
@@ -394,18 +410,13 @@ func (m *madeCommit) ask(ctx context.Context) error {
 	if m.pull != nil {
 		needs = append(needs, permissionOpenPull)
 	}
-	if m.toDefault {
-		needs = append(needs, permissionPushDefault)
-	}
 	for _, permission := range needs {
 		ok, err := m.h.holds(ctx, m.who, m.org, permission)
 		switch {
 		case err != nil:
-			return api.NewError("unavailable", "The request could not be authorised. Nothing was written. Try again.").WithCause(err).WithRetryAfter(1)
+			return notAuthorised(err)
 		case !ok && permission == permissionPush:
 			return problem(ErrNotFound) // as for anyone who may not push
-		case !ok && permission == permissionPushDefault:
-			return api.NewError("unprocessable", "The commit was refused, and nothing was changed: "+defaultRefusal+".")
 		case !ok:
 			return mayNotOpen()
 		}
@@ -433,7 +444,7 @@ func mayNotOpen() error {
 // is not made is answered by the third step, which lets its intent go first. Only when it is not known whether it was made does the intent
 // stay, for the job that finds out.
 func (m *madeCommit) publish(ctx context.Context) error {
-	if !m.stillMay(ctx) {
+	if m.refused != nil || !m.stillMay(ctx) { // refused by the last judgement, or by what the caller may do now
 		return nil
 	}
 	var err error
@@ -483,6 +494,11 @@ func (m *madeCommit) record(ctx context.Context, call *api.OrgCall) (any, error)
 	if m.refused != nil {
 		if err := m.h.dropIntent(ctx, u, m.id); err != nil {
 			return nil, err
+		}
+		if m.refusal != nil {
+			if err := u.Record(ctx, *m.refusal); err != nil {
+				return nil, err
+			}
 		}
 		api.KeepAndRefuse(call, m.refused)
 		return CommitMadeBody{}, nil

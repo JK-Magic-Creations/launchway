@@ -497,6 +497,46 @@ func (q *Queries) ListLive(ctx context.Context, arg ListLiveParams) ([]Pipelines
 	return items, nil
 }
 
+const listSecretRefPipelines = `-- name: ListSecretRefPipelines :many
+SELECT id, repository_id, secret_refs FROM pipelines.pipelines
+WHERE org_id = $1 AND id > $2 AND state = 'live' AND repository_id IS NOT NULL AND cardinality(secret_refs) > 0
+ORDER BY id LIMIT $3
+`
+
+type ListSecretRefPipelinesParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	PageSize int32
+}
+
+type ListSecretRefPipelinesRow struct {
+	ID           uuid.UUID
+	RepositoryID *uuid.UUID
+	SecretRefs   []string
+}
+
+// The pipelines of an Organization that are linked to a repository and whose secrets may be used on more refs than its default branch, by id
+// after the one given. An archived one counts, because it can be taken out of the archive; one in the trash does not.
+func (q *Queries) ListSecretRefPipelines(ctx context.Context, arg ListSecretRefPipelinesParams) ([]ListSecretRefPipelinesRow, error) {
+	rows, err := q.db.Query(ctx, listSecretRefPipelines, arg.OrgID, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSecretRefPipelinesRow{}
+	for rows.Next() {
+		var i ListSecretRefPipelinesRow
+		if err := rows.Scan(&i.ID, &i.RepositoryID, &i.SecretRefs); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTrashed = `-- name: ListTrashed :many
 SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at FROM pipelines.pipelines
 WHERE org_id = $1 AND state = 'trashed' AND id > $2::uuid
@@ -804,6 +844,44 @@ func (q *Queries) RestorePipeline(ctx context.Context, arg RestorePipelineParams
 		&i.PurgingAt,
 	)
 	return i, err
+}
+
+const secretRefsOfRepository = `-- name: SecretRefsOfRepository :many
+SELECT name, secret_refs FROM pipelines.pipelines
+WHERE org_id = $1 AND repository_id = $2::uuid AND state = 'live' AND cardinality(secret_refs) > 0
+ORDER BY id
+`
+
+type SecretRefsOfRepositoryParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+}
+
+type SecretRefsOfRepositoryRow struct {
+	Name       string
+	SecretRefs []string
+}
+
+// What the pipelines linked to a repository name for their secrets besides its default branch, archived pipelines included: asked for each
+// push. At most as many as an Organization may hold.
+func (q *Queries) SecretRefsOfRepository(ctx context.Context, arg SecretRefsOfRepositoryParams) ([]SecretRefsOfRepositoryRow, error) {
+	rows, err := q.db.Query(ctx, secretRefsOfRepository, arg.OrgID, arg.RepositoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SecretRefsOfRepositoryRow{}
+	for rows.Next() {
+		var i SecretRefsOfRepositoryRow
+		if err := rows.Scan(&i.Name, &i.SecretRefs); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const trashPipeline = `-- name: TrashPipeline :one

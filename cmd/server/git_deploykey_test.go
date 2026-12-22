@@ -111,9 +111,7 @@ func TestADeployKeyReachesOnlyItsRepositoriesOverRealSSH(t *testing.T) {
 	if out, err := w.git(work, reader, "push", w.url("acme/payments.git"), "HEAD:refs/heads/main"); err == nil {
 		t.Errorf("a read-only key pushed: %s", out)
 	}
-	if out, err := w.git(work, writer, "push", w.url("acme/payments.git"), "HEAD:refs/heads/main"); err != nil {
-		t.Errorf("a write key could not push to the repository it names: %v\n%s", err, out)
-	}
+	w.writesButNotTheDefaultBranch(work, writer)
 	if out, err := w.git(work, writer, "push", w.url("acme/ledger.git"), "HEAD:refs/heads/main"); err == nil {
 		t.Errorf("a write key pushed outside its set: %s", out)
 	}
@@ -197,6 +195,30 @@ func strayLine(t *testing.T, dir string) string {
 	t.Helper()
 	_, line := ownerKey(t, dir, "stray")
 	return line
+}
+
+// writesButNotTheDefaultBranch pushes with a write key: a branch is the key's to push, the default branch is not until an Owner opens it to
+// everyone who may push, and the refusal says what to do instead.
+func (w *deployWorld) writesButNotTheDefaultBranch(work, key string) {
+	w.t.Helper()
+	remote := w.url("acme/payments.git")
+	if out, err := w.git(work, key, "push", remote, "HEAD:refs/heads/topic"); err != nil {
+		w.t.Errorf("a write key could not push to the repository it names: %v\n%s", err, out)
+	}
+	if out, err := w.git(work, key, "push", remote, "HEAD:refs/heads/main"); err == nil || !strings.Contains(out, "open a pull request") {
+		w.t.Errorf("a write key and the default branch: %v\n%s", err, out)
+	}
+	path := "/v1/organizations/acme/git/repositories/payments"
+	status, body, header := w.callFull("GET", path, nil)
+	if status != 200 {
+		w.t.Fatalf("read the repository: %d %s", status, body)
+	}
+	if status, body = w.call("PUT", path+"/default-branch-push", map[string]string{"push": "open"}, "If-Match", header.Get("ETag")); status != 200 {
+		w.t.Fatalf("open the default branch: %d %s", status, body)
+	}
+	if out, err := w.git(work, key, "push", remote, "HEAD:refs/heads/main"); err != nil {
+		w.t.Errorf("a write key and a default branch that is open: %v\n%s", err, out)
+	}
 }
 
 // renameKeepsAccess renames payments to billing and checks that the key that names it by id still reaches it.

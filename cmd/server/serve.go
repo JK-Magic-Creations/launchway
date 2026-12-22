@@ -143,6 +143,9 @@ type wiring struct {
 	// providerOptions, when set, are more options of the HTTP clients that reach the identity providers: a test's certificate authority,
 	// and this machine's addresses, which no flag opens.
 	providerOptions []httpclient.Option
+	// memoryOff, when set, has the identity part answer every question from the database (access.Config.MemoryOff), as it does while its
+	// feed is stale: a test's.
+	memoryOff bool
 	// gitRunner runs Git for the Git transport; main supplies it (gitRunner), a test a fake one.
 	gitRunner role.Runner
 }
@@ -226,7 +229,7 @@ func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
 // serves; nil for every other use of the set, which keeps no repositories on disk. cloneBase and sshAddress are where people reach the
 // server's Git over HTTPS and over SSH, empty when the server was not told.
 func modules(disk *git.DiskLink, cloneBase, sshAddress string) []module.Module {
-	return []module.Module{delivery.Module{}, devices.Module{}, git.Module{Disk: disk, Config: git.Config{CloneBase: cloneBase, MirrorSourceURL: cloneBase, SSHAddress: sshAddress}}, inventory.Module{}, ping.Module{}, pipelines.Module{}, toggles.Module{}, vault.Module{}}
+	return []module.Module{delivery.Module{}, devices.Module{}, git.Module{Disk: disk, SecretRefs: pipelines.SecretRefsAmong, Config: git.Config{CloneBase: cloneBase, MirrorSourceURL: cloneBase, SSHAddress: sshAddress}}, inventory.Module{}, ping.Module{}, pipelines.Module{Covered: coveredRefs(disk)}, toggles.Module{}, vault.Module{}}
 }
 
 // sourcesOf are the modules' migrations as the data layer's runner takes them: one source for each module that has tables, named
@@ -292,6 +295,8 @@ func hostCommand(ctx context.Context, args []string, out, errOut io.Writer, w wi
 		return hostCode(ctx, args[0], args[1:], out, errOut, w), true
 	case "owner-token":
 		return ownerToken(ctx, args[1:], out, errOut, w), true
+	case "branch-rights-report":
+		return branchRightsReport(ctx, args[1:], out, errOut, w), true
 	case "create-organization":
 		return createOrganization(ctx, args[1:], out, errOut, w), true
 	}
@@ -552,7 +557,7 @@ func compose(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a ser
 	if err = queueUp(ctx, log, fwd, late, jobs.QueueOf(queue), svc); err != nil {
 		return nil, err
 	}
-	ids, ops, err := people(ctx, log, clk, a, set, cell, keys, rec, sp, jobs.QueueOf(queue), w.providerOptions)
+	ids, ops, err := people(ctx, log, clk, a, set, cell, keys, rec, sp, jobs.QueueOf(queue), w)
 	if err != nil {
 		return nil, err
 	}
@@ -583,12 +588,12 @@ func projectsPart(a serveArgs, rec *records.Recorder, clk clock.Clock, set *modu
 
 // people builds the identity part, which serves the operators and the people of the Organizations, with the contract's catalogue
 // of permissions, and the operators' part on Organizations on it.
-func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, set *module.Set, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder, sp stationParts, sweeps access.SweepSubscriber, providerOptions []httpclient.Option) (*access.Service, *orgs.Service, error) {
+func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, set *module.Set, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder, sp stationParts, sweeps access.SweepSubscriber, w wiring) (*access.Service, *orgs.Service, error) {
 	doc, err := servedContract(set)
 	if err != nil {
 		return nil, nil, fmt.Errorf("the contract: %w", err)
 	}
-	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, objects: sp.objects, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}, providerOptions: providerOptions})
+	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, objects: sp.objects, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}, providerOptions: w.providerOptions, memoryOff: w.memoryOff})
 	if err != nil {
 		return nil, nil, err
 	}

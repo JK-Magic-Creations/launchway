@@ -173,6 +173,12 @@ func newGitTokenWorld(t *testing.T) *gitTokenWorld { return newGitTokenWorldWith
 // the extra address prefix the transport answers at, as an installation that has one sets it.
 func newGitTokenWorldWith(t *testing.T, public string, extra ...string) *gitTokenWorld {
 	t.Helper()
+	return gitTokenWorldWired(t, public, wiring{}, extra...)
+}
+
+// gitTokenWorldWired is newGitTokenWorldWith on a server with the wiring given besides the world's own.
+func gitTokenWorldWired(t *testing.T, public string, wired wiring, extra ...string) *gitTokenWorld {
+	t.Helper()
 	w := &gitTokenWorld{root: privateRoot(t), binary: testlib.NeedTool(t, "git")}
 	s := newSetup(t)
 	w.dbURL = s.url
@@ -188,18 +194,21 @@ func newGitTokenWorldWith(t *testing.T, public string, extra ...string) *gitToke
 			t.Logf("the server's log:\n%s", logs.String())
 		}
 	})
-	r := launchLogging(ctx, t, s, wiring{gitRunner: gitRunner{clk: gitDoorClock{}}, clock: gitDoorClock{}, composed: func(p *parts) {
+	wired.gitRunner, wired.clock = gitRunner{clk: gitDoorClock{}}, gitDoorClock{}
+	wired.composed = func(p *parts) {
 		mu.Lock()
 		defer mu.Unlock()
 		w.p = *p
-	}, hooksOf: func(svc *access.Service) (api.Authenticator, api.Authorizer) {
+	}
+	wired.hooksOf = func(svc *access.Service) (api.Authenticator, api.Authorizer) {
 		mu.Lock()
 		defer mu.Unlock()
 		w.svc = svc
 		w.rights = &watchedRights{Service: svc, watch: "gitCommitFiles", asked: make(chan struct{}, 64)}
 		w.recheck = &watchedSessions{Service: svc}
 		return w.recheck, w.rights
-	}}, stop, logs)
+	}
+	r := launchLogging(ctx, t, s, wired, stop, logs)
 	w.client, w.base = r.client, r.base
 	operator := map[string]string{}
 	r.registerWith(operator, hostCodeOf(t, s))
