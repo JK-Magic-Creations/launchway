@@ -181,7 +181,7 @@ Every way a Flight or a step can sit idle has a reason code and a sentence (PIPE
 
 | Action | Behavior |
 |---|---|
-| Retry | Built; see [Trying a step again](#trying-a-step-again). Doubling an automatic memory size once after an out-of-memory kill is planned with resources. |
+| Retry | Built; see [Trying a step again](#trying-a-step-again). Doubling an automatic memory size once after an out-of-memory kill is planned. |
 | Allowed failure | Built: with `on_failure: continue` a step that failed for good does not stop the Flight; see [Trying a step again](#trying-a-step-again). |
 | Step timeout | Per attempt; enforced by the Station, which stops the step and reports `timeout`. |
 | Flight timeout | Counts from creation (the setting `flight_timeout_hours`). A Flight that is open at its deadline is canceled by the platform, in the way a person cancels one, with the cause `deadline`. Leaving out the time spent waiting for a person, a lane or a hold, and an installation ceiling, are planned. |

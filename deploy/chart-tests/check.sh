@@ -42,6 +42,16 @@ if ! helm template lw "$chart/charts/station" --namespace launchway -f "$here/st
 	echo "FAIL the Station chart does not pass --step-disk-mib when stepDiskMiB is set"; failed=1
 fi
 
+# The most a step may ask for is passed only when it is set, for the same reason; 0 for the services is a value of its own.
+if grep -q -- '--step-memory-max-mib\|--step-cpus-max\|--services-memory-mib' "$work/station-standalone.yaml"; then
+	echo "FAIL the Station chart passes the most a step may ask for when it is not set"; failed=1
+fi
+helm template lw "$chart/charts/station" --namespace launchway -f "$here/station-ci/standalone.yaml" \
+	--set executor.kubernetes.stepMemoryMaxMiB=8192,executor.kubernetes.stepCPUsMax=4,executor.kubernetes.servicesMemoryMiB=0 >"$work/most.txt"
+for flag in --step-memory-max-mib=8192 --step-cpus-max=4 --services-memory-mib=0; do
+	grep -q -- "\"$flag\"" "$work/most.txt" || { echo "FAIL the Station chart does not pass $flag"; failed=1; }
+done
+
 # The hash of the chart and of what tests it (deploy/chart and deploy/chart-tests, the values files, the refused cases and this script
 # included): the sha256 of every file's sha256 line, in byte order of the paths (cmd/server/chart_test.go computes the same).
 (cd "$here/.." && find chart chart-tests -type f | LC_ALL=C sort | while read -r f; do sha256sum "$f"; done | sha256sum | cut -d' ' -f1) >"$work/chart.sha256"

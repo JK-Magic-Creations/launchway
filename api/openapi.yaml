@@ -7481,14 +7481,14 @@ paths:
           schema:
             type: string
             format: uuid
-        - description: What this Station runs of what was added to a step after the first release, as words with commas between them (outputs). A Station that does not name what a step needs is given, in place of the step, commands that say so and fail, never the step without it.
+        - description: What this Station runs of what was added to a step after the first release, as words with commas between them (outputs, resources, services). A Station that does not name what a step needs is given, in place of the step, commands that say so and fail, never the step without it.
           name: Launchway-Station-Runs
           in: header
           required: false
           schema:
             type: string
             maxLength: 256
-          example: outputs
+          example: outputs,resources,services
       requestBody:
         required: true
         content:
@@ -29992,6 +29992,33 @@ components:
           description: The address of the repository to clone.
           type: string
           maxLength: 2048
+        resources:
+          description: The CPU and memory the step asks for. A part that is absent is the Station's own. A Station whose operator allows less does not run the step.
+          type: object
+          additionalProperties: false
+          properties:
+            cpu_limit_millis:
+              description: The most CPU the step may use, in thousandths.
+              type: integer
+              maximum: 1024000
+              minimum: 1
+            cpu_millis:
+              description: The CPU the step is promised, in thousandths.
+              type: integer
+              maximum: 1024000
+              minimum: 1
+            memory_bytes:
+              description: The memory the step is promised.
+              type: integer
+              format: int64
+              maximum: 17592186044416
+              minimum: 1048576
+            memory_limit_bytes:
+              description: The most memory the step may use.
+              type: integer
+              format: int64
+              maximum: 17592186044416
+              minimum: 1048576
         run:
           description: The commands, run with sh -e.
           type: string
@@ -30037,6 +30064,93 @@ components:
             - no_grant
             - granted_after_start
             - commit_not_on_ref
+        services:
+          description: The containers that run beside the step on one network with it, by name. Absent when it has none.
+          type: array
+          items:
+            required:
+              - name
+              - image
+              - env
+            type: object
+            additionalProperties: false
+            properties:
+              name:
+                type: string
+                maxLength: 40
+              command:
+                description: The command to run in place of the image's own; absent for that one.
+                type: array
+                items:
+                  type: string
+                  maxLength: 262144
+                maxItems: 1000
+              cpu_millis:
+                description: The CPU the service asks for in thousandths; absent when it says none.
+                type: integer
+                maximum: 1024000
+                minimum: 1
+              env:
+                description: The environment the author wrote. These are text, not secrets.
+                type: array
+                items:
+                  required:
+                    - name
+                    - value
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    name:
+                      type: string
+                      maxLength: 256
+                    value:
+                      type: string
+                      maxLength: 4096
+                maxItems: 100
+              image:
+                description: The reference as written. A tag is pinned to a digest by the Station when the step starts.
+                type: string
+                maxLength: 512
+              memory_bytes:
+                description: The memory the service asks for; absent when it says none.
+                type: integer
+                format: int64
+                maximum: 17592186044416
+                minimum: 1048576
+              ready:
+                description: When the service counts as started; absent when it does as soon as it runs. run is a command in its container, tcp a port, http a port and a path that answers 2xx.
+                required:
+                  - kind
+                  - every_seconds
+                  - within_seconds
+                type: object
+                additionalProperties: false
+                properties:
+                  every_seconds:
+                    type: integer
+                    maximum: 600
+                    minimum: 1
+                  kind:
+                    type: string
+                    enum:
+                      - run
+                      - tcp
+                      - http
+                  path:
+                    type: string
+                    maxLength: 2048
+                  port:
+                    type: integer
+                    maximum: 65535
+                    minimum: 1
+                  run:
+                    type: string
+                    maxLength: 262144
+                  within_seconds:
+                    type: integer
+                    maximum: 600
+                    minimum: 1
+          maxItems: 10
         step:
           description: The name of the step.
           type: string

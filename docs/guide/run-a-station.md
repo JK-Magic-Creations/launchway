@@ -145,14 +145,14 @@ A step may be given at most 256 secrets and 1 MiB of them in all, each at most 6
 
 A step runs a container image on the machine the Station runs on. The executor talks to the container runtime's API over a unix socket. Podman and Docker both answer that API, so the same client works with either: Podman's rootless socket, started with `podman system service`, or Docker's socket, `/var/run/docker.sock`.
 
-**Status**: built, as the container executor (`station/container`). The settings are the `station run` flags `--runtime`, `--socket`, `--step-memory-mib`, `--step-cpus` and `--max-step`.
+**Status**: built, as the container executor (`station/container`). The settings are the `station run` flags `--runtime`, `--socket`, `--step-memory-mib`, `--step-cpus`, `--max-step`, and the three of [Services beside a step](#services-beside-a-step).
 
 | Setting | Meaning |
 |---|---|
 | Runtime | `docker` or `podman`. |
 | Socket | The absolute path of the runtime's API socket. |
-| Memory | The memory limit of each step's container, at least 6 MiB. |
-| CPUs | The CPU limit of each step's container, more than zero. |
+| Memory | The memory limit of the container of a step that asks for none, at least 6 MiB. |
+| CPUs | The CPU limit of the container of a step that asks for none, more than zero. |
 | Longest step | The most a step may run, whatever its own timeout says, at most one day. |
 | Poll window | How long one request to the runtime waits before it is made again, less than five minutes; two and a half minutes by default. A step's exit and its output are asked for in such windows, so a step may run for hours. |
 
@@ -184,14 +184,35 @@ A journal that was forwarded elsewhere has to be cleaned there too.
 
 **Timeouts and memory.** A step that runs past its timeout is killed and reported as timed out. A step that the kernel kills for memory fails with the result `other` (there is no result of its own for it yet), and its log says it was killed for memory. Either way the step's container is removed, with its anonymous volumes, before the step ends, whether the step succeeded or not. A container that could not be removed does not change the step's result: the Station's log says so, and it is removed when the Station starts again. A step that is stopped early is killed first.
 
+## Services beside a step
+
+A pipeline's file may give a step a size of its own (`resources`) and containers that run beside it (`services`); the keys are in the [file reference](../reference/pipeline-file.md#a-service-servicesname). Three settings say how far a step may go. By default no step gets more than `--step-memory-mib` and `--step-cpus` give every step.
+
+| Flag | Chart value (passed only when set) | Default | Meaning |
+|---|---|---|---|
+| `--step-memory-max-mib` | `executor.kubernetes.stepMemoryMaxMiB` | `--step-memory-mib` | The most memory a step may ask for. |
+| `--step-cpus-max` | `executor.kubernetes.stepCPUsMax` | `--step-cpus` | The most CPUs a step, or one of its services, may ask for. |
+| `--services-memory-mib` | `executor.kubernetes.servicesMemoryMiB` | 2048 | The memory all the services of one step may have together. A service that does not say has 512 MiB. With 0 the Station runs no step that has services. |
+
+A step that asks for more fails before anything starts, with the result `could_not_run`, and its log names the flag. A service's memory is its request and its limit; one that names no CPU may use what `--step-cpus` gives a step.
+
+**What a service may do.** A service sees no workspace, no variable of the step and no secret, has no new privileges and only its own file system to write to, and is on the step's network alone. How it runs differs in one thing, which matters for images that start as root:
+
+- **In containers** a service starts as its image says. Every capability is dropped but five that let an image which starts as root hand over to a user of its own (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID`), so an ordinary database image runs as it comes.
+- **In Kubernetes** a service runs as the pod's user, 1000, with no capability at all, as the restricted pod security standard asks. Use an image that can run as any user, or point it at a directory that user can make: the PostgreSQL image on Debian runs with `PGDATA: /var/lib/postgresql/data/pgdata`, and its check names the user, `pg_isready -U postgres`, as the pod's user has no name of its own. The variables of a service are in the pod's spec, so anyone who may read the pods of the namespace reads them.
+
+**The checks.** `run` needs `sh` in the service's image. `tcp` needs `cat`, and `http` needs `curl` or `wget`, in the service's image for containers and in the helper image for Kubernetes. A check is given 10 seconds.
+
+**The last lines of a service.** When a service does not start, or the step fails, the step's log has the last 20 lines of each service, with the step's secrets masked. In Kubernetes this needs `get` on `pods/log` in the step namespace, which the chart's Role has; without it the log says so and nothing else changes.
+
 ## Running steps in Kubernetes
 
 **Status**: built, as the Kubernetes executor (`station/kubernetes`). Wired into `station run` as `--executor kubernetes` with `--namespace`, `--kubeconfig`, `--context`, `--helper-image`, `--step-memory-mib`, `--step-cpus`, `--step-disk-mib` and `--max-step`.
 
 | Flag | Chart value | Default | Least | Meaning |
 |---|---|---|---|---|
-| `--step-memory-mib` | `executor.kubernetes.stepMemoryMiB` | 2048 | 128 | The memory request and limit of the step's container. `/tmp` (at most 768 MiB) is part of this memory. |
-| `--step-cpus` | `executor.kubernetes.stepCPUs` | 2 | 0.25 | The CPU limit of the step's container. A step asks the cluster for 0.25 of a CPU. |
+| `--step-memory-mib` | `executor.kubernetes.stepMemoryMiB` | 2048 | 128 | The memory request and limit of the container of a step that asks for none. `/tmp` (at most 768 MiB) is part of this memory. |
+| `--step-cpus` | `executor.kubernetes.stepCPUs` | 2 | 0.25 | The CPU limit of the container of a step that asks for none. Such a step asks the cluster for 0.25 of a CPU. |
 | `--step-disk-mib` | `executor.kubernetes.stepDiskMiB` (passed only when set) | 20480 | 1024 | The ephemeral storage limit: the workspace, the home directory and the caches. |
 
 The helper container that holds the workspace has fixed sizes of its own (128 MiB of memory, a request of 0.05 and a limit of 1 CPU, 64 MiB of ephemeral storage), added to the step's: a LimitRange or ResourceQuota counts both. A pod the namespace can never admit fails the step and names the limit; one it has no room for yet waits. A step the kernel kills for memory fails with the result `other`, and its log names the setting to raise.
@@ -200,7 +221,7 @@ The helper container that holds the workspace has fixed sizes of its own (128 Mi
 
 **Waiting for room.** When the namespace's quota is full, or no node has room for the pod, the Station tries the step again: after 5 seconds, then at growing intervals up to a minute, for up to 30 minutes in all, the time a pod waits to be scheduled included (the Station gives one pod 10 minutes to start). The step's own timeout starts when its pod runs, so the wait does not use it up. The step's log and the Station's log say why it waits. The step keeps its slot on the Station while it waits. The wait ends at once when the step is canceled or the Station stops, and after 30 minutes the step fails with the result `could_not_run`. No other failure is tried again. When a step cannot run, for this or any other reason, such as an image that cannot be pulled or a pod above a LimitRange, its log and the Station's log say why.
 
-**How many steps fit a quota.** With the default sizes one step's pod counts 3 CPU and 2,176Mi of memory against `limits.cpu` and `limits.memory` (the step's 2 CPU and 2,048Mi, and the helper's 1 CPU and 128Mi), 0.3 CPU and 2,176Mi against the requests, and 20,544Mi of ephemeral storage. A quota of `limits.cpu: 16` therefore runs 5 steps at a time; the sixth waits for one of them to end.
+**How many steps fit a quota.** With the default sizes one step's pod counts 3 CPU and 2,176Mi of memory against `limits.cpu` and `limits.memory` (the step's 2 CPU and 2,048Mi, and the helper's 1 CPU and 128Mi), 0.3 CPU and 2,176Mi against the requests, and 20,544Mi of ephemeral storage. Each service adds its memory to both, its CPU (0.1 as the request and `--step-cpus` as the limit when it names none), and 4Gi of ephemeral storage. A quota of `limits.cpu: 16` therefore runs 5 steps at a time; the sixth waits for one of them to end.
 
 A step runs as a pod of its own in a namespace of a cluster, with a helper container that holds the workspace. The host's workspace is never mounted into the pod: it is copied in before the step runs and copied back when the step ends. The step's output comes from the exec stream, and its environment is written into the pod as a file, so no value reaches the API server. The pod is removed when its step ends, and a reaper removes the pods a stopped Station leaves behind.
 

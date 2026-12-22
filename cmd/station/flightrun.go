@@ -29,6 +29,8 @@ type flightFlags struct {
 	executor, runtime, socket      string
 	memoryMiB, diskMiB             int
 	cpus                           float64
+	memoryMaxMiB, servicesMiB      int
+	cpusMax                        float64
 	maxStep                        time.Duration
 	namespace, kubeconfig, kubectx string
 	helperImage                    string
@@ -44,6 +46,9 @@ func addFlightFlags(fs *flag.FlagSet, f *flightFlags) {
 	fs.StringVar(&f.socket, "socket", "", "the absolute path of the container runtime's API socket, for --executor container")
 	fs.IntVar(&f.memoryMiB, "step-memory-mib", 2048, "the memory of one step's container in MiB; /tmp is in that memory")
 	fs.Float64Var(&f.cpus, "step-cpus", 2, "the CPU limit of one step's container")
+	fs.IntVar(&f.memoryMaxMiB, "step-memory-max-mib", 0, "the most memory a step may ask for with resources in the pipeline's file, in MiB (default: --step-memory-mib)")
+	fs.Float64Var(&f.cpusMax, "step-cpus-max", 0, "the most CPUs a step may ask for with resources in the pipeline's file (default: --step-cpus)")
+	fs.IntVar(&f.servicesMiB, "services-memory-mib", defaultServicesMiB, "the memory all the services of one step may have together, in MiB; 0 runs no step that has services")
 	fs.IntVar(&f.diskMiB, "step-disk-mib", 0, "the temporary disk of one step's pod in MiB, for --executor kubernetes (default 20480)")
 	fs.DurationVar(&f.maxStep, "max-step", 6*time.Hour, "the longest a step may run, whatever the pipeline asks (at most 24h)")
 	fs.StringVar(&f.namespace, "namespace", "", "the namespace steps run in, for --executor kubernetes")
@@ -124,10 +129,36 @@ const (
 	minDiskMiB      = 1024
 	defaultDiskMiB  = 20480
 	maxStepMiB      = 1 << 20
+	// defaultServicesMiB is the memory of a step's services together when the operator says nothing.
+	defaultServicesMiB = agent.ServicesMemory >> 20
 )
+
+// checkMost refuses a most that is below what every step is given, and services with no number that can be one.
+func (f flightFlags) checkMost() error {
+	switch {
+	case f.memoryMaxMiB != 0 && (f.memoryMaxMiB < f.memoryMiB || f.memoryMaxMiB > maxStepMiB):
+		return flagError{"--step-memory-max-mib", fmt.Sprintf("is from --step-memory-mib (%d) to %d", f.memoryMiB, maxStepMiB)}
+	case f.cpusMax != 0 && !(f.cpusMax >= f.cpus && f.cpusMax <= 1024):
+		return flagError{"--step-cpus-max", fmt.Sprintf("is from --step-cpus (%v) to 1024", f.cpus)}
+	case f.servicesMiB < 0 || f.servicesMiB > maxStepMiB:
+		return flagError{"--services-memory-mib", fmt.Sprintf("is from 0 to %d", maxStepMiB)}
+	}
+	return nil
+}
+
+// servicesBytes is the memory for services as an executor takes it, where less than zero is none.
+func (f flightFlags) servicesBytes() int64 {
+	if f.servicesMiB == 0 {
+		return -1
+	}
+	return int64(f.servicesMiB) << 20
+}
 
 // executorFor makes the executor the flags name.
 func (f flightFlags) executorFor(station string, log *slog.Logger, clk clock.Clock) (agent.Executor, error) {
+	if err := f.checkMost(); err != nil {
+		return nil, err
+	}
 	switch f.executor {
 	case "container":
 		if f.memoryMiB < 6 || f.memoryMiB > maxStepMiB {
@@ -136,7 +167,8 @@ func (f flightFlags) executorFor(station string, log *slog.Logger, clk clock.Clo
 		if f.diskMiB != 0 {
 			return nil, flagError{"--step-disk-mib", "is for --executor kubernetes: a container runtime here has no limit of a step's disk"}
 		}
-		return container.New(container.Config{Runtime: f.runtime, Socket: f.socket, MemoryBytes: int64(f.memoryMiB) << 20, CPUs: f.cpus, MaxTimeout: f.maxStep, Log: log})
+		return container.New(container.Config{Runtime: f.runtime, Socket: f.socket, MemoryBytes: int64(f.memoryMiB) << 20, CPUs: f.cpus, MaxTimeout: f.maxStep, Log: log,
+			MaxMemoryBytes: int64(f.memoryMaxMiB) << 20, MaxCPUs: f.cpusMax, ServicesMemoryBytes: f.servicesBytes()})
 	default:
 		cfg, err := f.podConfig()
 		if err != nil {
@@ -165,5 +197,6 @@ func (f flightFlags) podConfig() (kubernetes.Config, error) {
 	return kubernetes.Config{
 		Namespace: f.namespace, Kubeconfig: f.kubeconfig, Context: f.kubectx, HelperImage: f.helperImage, MaxTimeout: f.maxStep,
 		Memory: fmt.Sprintf("%dMi", f.memoryMiB), CPULimit: fmt.Sprintf("%dm", int64(f.cpus*1000)), EphemeralStorage: fmt.Sprintf("%dMi", disk),
+		MaxMemoryBytes: int64(f.memoryMaxMiB) << 20, MaxCPUMillis: int64(f.cpusMax * 1000), ServicesMemoryBytes: f.servicesBytes(),
 	}, nil
 }

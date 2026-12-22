@@ -163,6 +163,15 @@ spec:
             {{- with $v.executor.kubernetes.stepDiskMiB }}
             - {{ printf "--step-disk-mib=%d" (int .) | quote }}
             {{- end }}
+            {{- with $v.executor.kubernetes.stepMemoryMaxMiB }}
+            - {{ printf "--step-memory-max-mib=%d" (int .) | quote }}
+            {{- end }}
+            {{- with $v.executor.kubernetes.stepCPUsMax }}
+            - {{ printf "--step-cpus-max=%v" . | quote }}
+            {{- end }}
+            {{- if hasKey $v.executor.kubernetes "servicesMemoryMiB" }}
+            - {{ printf "--services-memory-mib=%d" (int $v.executor.kubernetes.servicesMemoryMiB) | quote }}
+            {{- end }}
             - {{ printf "--namespace=%s" (include "station.executorNamespace" .) | quote }}
             - {{ printf "--helper-image=%s" (include "station.image" $v.helperImage) | quote }}
             - {{ printf "--git=%s" $v.gitProgram | quote }}

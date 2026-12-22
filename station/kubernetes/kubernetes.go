@@ -13,6 +13,7 @@
 package kubernetes
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -86,6 +87,10 @@ var (
 // request and limit (empty means 2Gi), which /tmp is part of, CPULimit its CPU limit (empty means 2), and EphemeralStorage its ephemeral
 // storage limit (empty means 20Gi), which bounds the files a step writes. The helper container has small fixed sizes of its own.
 //
+// MaxMemoryBytes and MaxCPUMillis are the most a step may ask for with a size of its own; zero is Memory and CPULimit, so that by default
+// no step is given more than the operator chose. ServicesMemoryBytes is the memory all the services of one step may have together: zero is
+// 2 GiB, and less than zero refuses services.
+//
 // The copy back of a step's workspace is bounded by three limits, so that a step cannot fill the Station: MaxArchiveBytes is the bytes of
 // the archive, MaxExtractedBytes the bytes of its files, and MaxEntries its number of entries. Zero means 10 GiB, 10 GiB and 1,000,000. A
 // step whose workspace passes one of them fails, and the workspace the Station had is kept.
@@ -114,17 +119,21 @@ type Config struct {
 	Memory            string
 	CPULimit          string
 	EphemeralStorage  string
-	TokenServices     []TokenService
-	MaxArchiveBytes   int64
-	MaxExtractedBytes int64
-	MaxEntries        int
-	MaxTimeout        time.Duration
-	KeepFailed        time.Duration
-	MaxPodAge         time.Duration
-	ReapEvery         time.Duration
-	Clock             clock.Clock
-	Pacer             wait.Pacer
-	Log               *slog.Logger
+	MaxMemoryBytes    int64
+	MaxCPUMillis      int64
+	// ServicesMemoryBytes is for all the services of a step together.
+	ServicesMemoryBytes int64
+	TokenServices       []TokenService
+	MaxArchiveBytes     int64
+	MaxExtractedBytes   int64
+	MaxEntries          int
+	MaxTimeout          time.Duration
+	KeepFailed          time.Duration
+	MaxPodAge           time.Duration
+	ReapEvery           time.Duration
+	Clock               clock.Clock
+	Pacer               wait.Pacer
+	Log                 *slog.Logger
 }
 
 const (
@@ -150,6 +159,8 @@ const (
 	// stepContainer runs the step and helperContainer holds the workspace.
 	stepContainer   = "step"
 	helperContainer = "workspace"
+	// serviceContainer begins the name of each container that runs a service of the step.
+	serviceContainer = "service-"
 	// labelManaged marks every pod this executor makes, so the reaper and the cleanups select them.
 	labelManaged   = "app.kubernetes.io/managed-by"
 	labelRun       = "launchway.dev/run"
@@ -191,6 +202,7 @@ type Executor struct {
 	memory       resource.Quantity
 	ephemeral    resource.Quantity
 	cpuLimit     resource.Quantity
+	most         agent.Most
 	stopGrace    time.Duration
 	startWait    time.Duration
 
@@ -326,6 +338,10 @@ func newExecutor(cfg Config, client kubernetes.Interface, ex execFunc) (*Executo
 	e.registry = reg
 	if e.cpuLimit, err = resource.ParseQuantity(cfg.CPULimit); err != nil {
 		return nil, fmt.Errorf("%w: cpu_limit %q is not a quantity", ErrConfig, cfg.CPULimit)
+	}
+	e.most = agent.Most{
+		MemoryBytes: max(cfg.MaxMemoryBytes, e.memory.Value()), CPUMillis: max(cfg.MaxCPUMillis, e.cpuLimit.MilliValue()),
+		ServicesMemoryBytes: cmp.Or(cfg.ServicesMemoryBytes, int64(agent.ServicesMemory)),
 	}
 	return e, nil
 }

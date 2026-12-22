@@ -342,12 +342,13 @@ func (h *StepHandler) prepare(ctx context.Context, w agent.Work, work stepWork, 
 		run.Branch = strings.TrimPrefix(work.Ref, "refs/heads/") // the full name of the ref, as a rule of the ceiling names a branch
 	}
 	step := agent.Step{Image: work.Image.Ref, Commands: []string{work.Run}, Timeout: time.Duration(work.TimeoutSeconds) * time.Second,
-		Notes: withheldNotes(work)}
-	for _, e := range work.Env {
-		if !envName.MatchString(e.Name) || strings.ContainsRune(e.Value, 0) {
-			return agent.Step{}, stepCouldNotRun
-		}
-		step.Env = append(step.Env, e.Name+"="+e.Value)
+		Notes: withheldNotes(work), Size: agent.Size(work.Resources)}
+	var ok bool
+	if step.Env, ok = environment(work.Env); !ok {
+		return agent.Step{}, stepCouldNotRun
+	}
+	if step.Services, ok = servicesOf(work.Services); !ok {
+		return agent.Step{}, stepCouldNotRun
 	}
 	for _, s := range work.Secrets {
 		// The second line behind the server: a secret is resolved only for a step whose full ref is one the secret may be used on.
@@ -380,6 +381,55 @@ func (h *StepHandler) fetchInputs(ctx context.Context, w agent.Work, work stepWo
 		return err
 	}
 	return placeInputs(ctx, c, limited(w, h.SendLimit), workspace, h.logDir, work.Inputs)
+}
+
+// environment is the variables of a step or a service as NAME=value; ok is false for one that cannot be a variable.
+func environment(env []envWork) (out []string, ok bool) {
+	for _, e := range env {
+		if !envName.MatchString(e.Name) || strings.ContainsRune(e.Value, 0) {
+			return nil, false
+		}
+		out = append(out, e.Name+"="+e.Value)
+	}
+	return out, true
+}
+
+// serviceName is the form of a service's name, which becomes part of the name of a container.
+var serviceName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
+
+// servicesOf are the services to start beside the step; ok is false when one is not well formed, so that no step runs without a service it
+// asked for.
+func servicesOf(work []serviceWork) (out []agent.Service, ok bool) {
+	for _, w := range work {
+		env, fine := environment(w.Env)
+		if !fine || !serviceName.MatchString(w.Name) || w.Image == "" || w.MemoryBytes < 0 || w.CPUMillis < 0 {
+			return nil, false
+		}
+		s := agent.Service{Name: w.Name, Image: w.Image, Env: env, Command: w.Command, CPUMillis: w.CPUMillis, MemoryBytes: w.MemoryBytes}
+		if w.Ready != nil {
+			if s.Ready = readyOf(*w.Ready); s.Ready == nil {
+				return nil, false
+			}
+		}
+		out = append(out, s)
+	}
+	return out, true
+}
+
+// readyOf is the check of a service, nil for one the Station does not know or that lacks what it checks.
+func readyOf(r readyWork) *agent.Ready {
+	out := &agent.Ready{Every: time.Duration(r.EverySeconds) * time.Second, Within: time.Duration(r.WithinSeconds) * time.Second}
+	switch {
+	case r.Kind == "run" && r.Run != "":
+		out.Run = r.Run
+	case r.Kind == "tcp" && r.Port > 0:
+		out.TCP = r.Port
+	case r.Kind == "http" && r.Port > 0:
+		out.HTTP, out.Path = r.Port, r.Path
+	default:
+		return nil
+	}
+	return out
 }
 
 // refAllowed says whether a secret may be used at the ref: the step has a full ref that is not a commit, and one of the secret's patterns

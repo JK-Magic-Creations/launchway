@@ -1916,11 +1916,11 @@ paths:
         - name: Launchway-Station-Runs
           in: header
           required: false
-          description: What this Station runs of what was added to a step after the first release, as words with commas between them (outputs). A Station that does not name what a step needs is given, in place of the step, commands that say so and fail, never the step without it.
+          description: What this Station runs of what was added to a step after the first release, as words with commas between them (outputs, resources, services). A Station that does not name what a step needs is given, in place of the step, commands that say so and fail, never the step without it.
           schema:
             type: string
             maxLength: 256
-          example: outputs
+          example: outputs,resources,services
       requestBody:
         required: true
         content:
@@ -2759,6 +2759,109 @@ components:
           type: string
           maxLength: 1024
           description: For secrets_withheld no_grant, exactly which grant is missing and how it is made; for granted_after_start, how to run it with the secret.
+        services:
+          type: array
+          description: The containers that run beside the step on one network with it, by name. Absent when it has none.
+          maxItems: 10
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, image, env]
+            properties:
+              name:
+                type: string
+                maxLength: 40
+              image:
+                type: string
+                description: The reference as written. A tag is pinned to a digest by the Station when the step starts.
+                maxLength: 512
+              env:
+                type: array
+                description: The environment the author wrote. These are text, not secrets.
+                maxItems: 100
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [name, value]
+                  properties:
+                    name:
+                      type: string
+                      maxLength: 256
+                    value:
+                      type: string
+                      maxLength: 4096
+              command:
+                type: array
+                description: The command to run in place of the image's own; absent for that one.
+                maxItems: 1000
+                items:
+                  type: string
+                  maxLength: 262144
+              ready:
+                type: object
+                description: When the service counts as started; absent when it does as soon as it runs. run is a command in its container, tcp a port, http a port and a path that answers 2xx.
+                additionalProperties: false
+                required: [kind, every_seconds, within_seconds]
+                properties:
+                  kind:
+                    type: string
+                    enum: [run, tcp, http]
+                  run:
+                    type: string
+                    maxLength: 262144
+                  port:
+                    type: integer
+                    minimum: 1
+                    maximum: 65535
+                  path:
+                    type: string
+                    maxLength: 2048
+                  every_seconds:
+                    type: integer
+                    minimum: 1
+                    maximum: 600
+                  within_seconds:
+                    type: integer
+                    minimum: 1
+                    maximum: 600
+              cpu_millis:
+                type: integer
+                minimum: 1
+                maximum: 1024000
+                description: The CPU the service asks for in thousandths; absent when it says none.
+              memory_bytes:
+                type: integer
+                format: int64
+                minimum: 1048576
+                maximum: 17592186044416
+                description: The memory the service asks for; absent when it says none.
+        resources:
+          type: object
+          description: The CPU and memory the step asks for. A part that is absent is the Station's own. A Station whose operator allows less does not run the step.
+          additionalProperties: false
+          properties:
+            cpu_millis:
+              type: integer
+              minimum: 1
+              maximum: 1024000
+              description: The CPU the step is promised, in thousandths.
+            cpu_limit_millis:
+              type: integer
+              minimum: 1
+              maximum: 1024000
+              description: The most CPU the step may use, in thousandths.
+            memory_bytes:
+              type: integer
+              format: int64
+              minimum: 1048576
+              maximum: 17592186044416
+              description: The memory the step is promised.
+            memory_limit_bytes:
+              type: integer
+              format: int64
+              minimum: 1048576
+              maximum: 17592186044416
+              description: The most memory the step may use.
         timeout_seconds:
           type: integer
           minimum: 0

@@ -530,7 +530,7 @@ func TestChartMountsNoServiceAccountTokenWhereItIsNotNeeded(t *testing.T) {
 // and deletes pods of one namespace, opens the exec stream of its pods (a WebSocket opens with GET, the older stream with POST:
 // station/kubernetes/connect.go), and lists limit ranges and resource quotas.
 func TestChartTheExecutorsRightsAreTheOnesItUses(t *testing.T) {
-	want := []string{"/limitranges,resourcequotas:list", "/pods/exec:create,get", "/pods:create,delete,get,list"}
+	want := []string{"/limitranges,resourcequotas:list", "/pods/exec:create,get", "/pods/log:get", "/pods:create,delete,get,list"}
 	found := false
 	for _, r := range chartRenders(t) {
 		for _, o := range r.of("Role") {

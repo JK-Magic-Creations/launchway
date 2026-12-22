@@ -448,6 +448,42 @@
     }
   },
   {
+    "name": "valid/services",
+    "text": "# services beside the steps, and steps that ask for a size\npipeline: services\ndefaults:\n  image: registry.example/golang:1.27\nservices:\n  db:\n    image: registry.example/postgres:17\n    env: { POSTGRES_PASSWORD: test }\n    ready: { tcp: 5432, every: 2s, within: 90s }\n    memory: 512Mi\n  api:\n    image: registry.example/api:1\n    command: [serve, --port, \"8080\"]\n    ready: { http: { path: /health, port: 8080 } }\nsteps:\n  build:\n    run: go build ./...\n    resources: { cpu: 2, memory: 4Gi, memory_limit: 6Gi }\n    services: []\n  test:\n    needs: build\n    run: go test ./...\n    services: [db]\n  browser:\n    needs: build\n    run: go test -tags browser ./...\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "services",
+      "steps": [
+        {
+          "name": "build",
+          "needs": [],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        },
+        {
+          "name": "test",
+          "needs": [
+            "build"
+          ],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        },
+        {
+          "name": "browser",
+          "needs": [
+            "build"
+          ],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        }
+      ]
+    }
+  },
+  {
     "name": "valid/triggers",
     "text": "pipeline: triggers\non:\n  push: { branches: [main], tags: [\"v*\"] }\n  pull_request:\nsteps:\n  s: { image: \"registry.example/t:1\", run: x }\n",
     "key": "",
@@ -516,11 +552,11 @@
   },
   {
     "name": "invalid/not-yet",
-    "text": "pipeline: ci\nsteps:\n  build:\n    image: registry.example/t:1\n    run: make\n    resources: { cpu: 1 }\n    matrix: { os: [a, b] }\n    if: flight.branch == 'main'\n",
+    "text": "pipeline: ci\nsteps:\n  build:\n    image: registry.example/t:1\n    run: make\n    station: { pool: build }\n    matrix: { os: [a, b] }\n    if: flight.branch == 'main'\n",
     "key": "",
     "server": {
       "accepted": false,
-      "problem": "setting CPU and memory is not supported yet"
+      "problem": "choosing a Station for one step is not supported yet"
     }
   },
   {

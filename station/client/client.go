@@ -603,7 +603,7 @@ func (c *Client) request(ctx context.Context, method, path, rawQuery string, bod
 
 // runs names what this Station runs of what was added to a step after the first release. The server gives a step that needs one of them only
 // to a Station that names it; an older server ignores the header.
-const runs = "outputs"
+const runs = "outputs,resources,services"
 
 // answerOf is the error of an answer that is not a success: an *Error when the body is a problem of the server's, and otherwise an *Unreached.
 // It reads and closes the body; a failure to read or close it is joined to the error, so the answer keeps its type.

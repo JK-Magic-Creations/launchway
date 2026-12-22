@@ -37,7 +37,7 @@ func serviceObject() object {
 				item := map[string]any{"type": "string", "minLength": 1}
 				return map[string]any{"oneOf": []any{item, map[string]any{"type": "array", "items": item, "minItems": 1}}}
 			}, example: "[postgres, -c, fsync=off]"},
-		{name: "ready", doc: "When the service is ready: the first step starts only then.", shape: ref("ready"), example: "{ tcp: 5432 }"},
+		{name: "ready", doc: "When the service is ready: the step's commands start only then.", shape: ref("ready"), example: "{ tcp: 5432 }"},
 		{name: "cpu", doc: "CPU the service is promised, such as 500m or 2.", shape: func(Limits) map[string]any { return map[string]any{"type": "string", "pattern": cpuPattern} }, example: "500m"},
 		{name: "memory", doc: "Memory the service is promised, such as 512Mi or 2Gi.", shape: func(Limits) map[string]any { return map[string]any{"type": "string", "pattern": memoryPattern} }, example: "512Mi"},
 	}}

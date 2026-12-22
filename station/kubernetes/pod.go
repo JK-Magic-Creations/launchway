@@ -61,7 +61,7 @@ func (e *Executor) podFor(s agent.Step, name string) *corev1.Pod {
 	step := corev1.Container{
 		Name: stepContainer, Image: s.Image, ImagePullPolicy: corev1.PullIfNotPresent,
 		Command: keepAlive(), WorkingDir: workspaceDir, Env: homeEnv(),
-		Resources: e.resources(), SecurityContext: sandbox, VolumeMounts: stepMounts,
+		Resources: e.resources(s.Size), SecurityContext: sandbox, VolumeMounts: stepMounts,
 	}
 	helper := corev1.Container{
 		Name: helperContainer, Image: e.cfg.HelperImage, ImagePullPolicy: corev1.PullIfNotPresent,
@@ -93,7 +93,7 @@ func (e *Executor) podFor(s agent.Step, name string) *corev1.Pod {
 				// under it inherits that bit. An emptyDir is writable by every user without it.
 				SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 			},
-			Containers: []corev1.Container{step, helper},
+			Containers: append([]corev1.Container{step, helper}, serviceContainers(s.Services, e.cpuLimit)...),
 			Volumes: []corev1.Volume{
 				{Name: "workspace", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 				{Name: "launchway", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{Medium: corev1.StorageMediumMemory, SizeLimit: memory("16Mi")}}},
@@ -108,16 +108,33 @@ func (e *Executor) podFor(s agent.Step, name string) *corev1.Pod {
 	return pod
 }
 
-// resources is what the step's container asks of the cluster: the CPU request, the memory request, which is also the memory limit, and
-// the CPU and ephemeral storage limits. A CPU limit below the request lowers the request to it.
-func (e *Executor) resources() corev1.ResourceRequirements {
-	cpu := e.cpu.DeepCopy()
-	if cpu.Cmp(e.cpuLimit) > 0 {
-		cpu = e.cpuLimit.DeepCopy()
+// resources is what the step's container asks of the cluster: the CPU and memory it is promised and the most it may use, and its ephemeral
+// storage limit. What the step does not say is the operator's: the CPU request, the CPU limit, and the memory, which is both. A request is
+// never above its limit.
+func (e *Executor) resources(z agent.Size) corev1.ResourceRequirements {
+	cpu, cpuLimit := e.cpu.DeepCopy(), e.cpuLimit.DeepCopy()
+	if z.CPUMillis > 0 {
+		cpu = *resource.NewMilliQuantity(int64(z.CPUMillis), resource.DecimalSI)
+	}
+	if c := z.CPULimit(); c > 0 {
+		cpuLimit = *resource.NewMilliQuantity(c, resource.DecimalSI)
+	}
+	memory, memoryLimit := e.memory.DeepCopy(), e.memory.DeepCopy()
+	if z.MemoryBytes > 0 {
+		memory = *resource.NewQuantity(z.MemoryBytes, resource.BinarySI)
+	}
+	if m := z.MemoryLimit(); m > 0 {
+		memoryLimit = *resource.NewQuantity(m, resource.BinarySI)
+	}
+	if cpu.Cmp(cpuLimit) > 0 {
+		cpu = cpuLimit.DeepCopy()
+	}
+	if memory.Cmp(memoryLimit) > 0 {
+		memory = memoryLimit.DeepCopy()
 	}
 	return corev1.ResourceRequirements{
-		Requests: corev1.ResourceList{corev1.ResourceMemory: e.memory.DeepCopy(), corev1.ResourceCPU: cpu},
-		Limits:   corev1.ResourceList{corev1.ResourceMemory: e.memory.DeepCopy(), corev1.ResourceEphemeralStorage: e.ephemeral.DeepCopy(), corev1.ResourceCPU: e.cpuLimit.DeepCopy()},
+		Requests: corev1.ResourceList{corev1.ResourceMemory: memory, corev1.ResourceCPU: cpu},
+		Limits:   corev1.ResourceList{corev1.ResourceMemory: memoryLimit, corev1.ResourceEphemeralStorage: e.ephemeral.DeepCopy(), corev1.ResourceCPU: cpuLimit},
 	}
 }
 

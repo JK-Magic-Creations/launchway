@@ -89,6 +89,24 @@ type StepWork struct {
 	// Outputs are what the step hands on, and Inputs what the steps it needs handed on.
 	Outputs []definition.Output
 	Inputs  []StepOutput
+	// Services are the services the step starts, by name, and Resources what it asks for of CPU and memory, nil when it says nothing.
+	Services  []NamedService
+	Resources *definition.Resources
+}
+
+// NamedService is a service of the definition with its name.
+type NamedService struct {
+	Name string
+	definition.Service
+}
+
+// servicesOf are the services of the definition a step starts.
+func servicesOf(d *definition.Definition, step *definition.Step) []NamedService {
+	out := make([]NamedService, 0, len(step.Services))
+	for _, name := range step.Services {
+		out = append(out, NamedService{Name: name, Service: d.Services[name]})
+	}
+	return out
 }
 
 // StepResult is what a Station reports of a step item.
@@ -394,6 +412,7 @@ func stepWorkOf(s stepOf, gitDefault string, grants []Grant, org string) (StepWo
 		FlightID: s.flight.ID, Step: step.Name, Attempt: int(s.attempt.Attempt), RepositoryURL: s.pipe.RepositoryUrl, Commit: deref(s.flight.Revision),
 		Ref: fullRefOf(s.flight), RefKind: refKindOf(s.flight), Event: eventOf(s.flight), SecretRefs: secretRefPatterns(s.pipe, gitDefault),
 		Checkout: s.def.Checkout, Image: pinnedImage(step.Image, s.attempt.ImagePin), Run: step.Run, Env: step.Env, Secrets: step.Secrets, TimeoutSeconds: step.TimeoutSeconds, Artifacts: step.Artifacts, Outputs: step.Outputs,
+		Services: servicesOf(s.def, step), Resources: step.Resources,
 	}
 	if len(out.Secrets) > 0 {
 		out.Secrets, out.SecretsWithheld, out.Withheld = secretsGiven(s, gitDefault, grants, step.Secrets)

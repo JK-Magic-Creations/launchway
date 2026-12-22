@@ -211,6 +211,17 @@
           "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
           "type": "string"
         },
+        "services": {
+          "additionalProperties": {
+            "$ref": "#/$defs/service"
+          },
+          "description": "Service containers defined once by name (a database for the tests, say). A step names the ones it needs with services: [name].",
+          "maxProperties": 10,
+          "propertyNames": {
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$"
+          },
+          "type": "object"
+        },
         "steps": {
           "description": "The steps: a list that runs top to bottom, each step waiting for the one above, with { parallel: [ ... ] } to run steps together and needs: to wait only for named steps above; or a mapping of step names to steps, where steps without needs start together. At least one.",
           "oneOf": [
@@ -257,7 +268,6 @@
         "inputs": "inputs for a run are not supported yet",
         "lane": "lanes are not supported yet",
         "libraries": "shared libraries are not supported yet; write the steps in this file",
-        "services": "service containers are not supported yet",
         "station": "choosing the Stations that run the pipeline is not supported yet; every step runs on a Station of the Project's pools",
         "timeout": "a limit for the whole Flight is not supported yet; set timeout on each step",
         "uses": "using a pipeline template is not supported yet; write the steps in this file",
@@ -412,6 +422,85 @@
       },
       "type": "object"
     },
+    "ready": {
+      "additionalProperties": false,
+      "description": "a service's ready check",
+      "properties": {
+        "every": {
+          "description": "How often to check, at least 1s. Default 2s.",
+          "minLength": 2,
+          "pattern": "^([0-9]+h)?([0-9]+m)?([0-9]+s)?$",
+          "type": "string"
+        },
+        "http": {
+          "$ref": "#/$defs/ready_http",
+          "description": "A GET on localhost that answers 2xx: { path, port }."
+        },
+        "run": {
+          "description": "A command run inside the service; ready when it exits 0. Exactly one of run, tcp and http.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "tcp": {
+          "description": "A port on localhost that accepts connections.",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "within": {
+          "description": "How long to wait, at most 10m. Default 60s.",
+          "minLength": 2,
+          "pattern": "^([0-9]+h)?([0-9]+m)?([0-9]+s)?$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ready_http": {
+      "additionalProperties": false,
+      "description": "a service's http check",
+      "properties": {
+        "path": {
+          "description": "Starts with /, with no spaces or shell characters. Default /.",
+          "pattern": "^/[A-Za-z0-9._~:@%/+,=-]*$",
+          "type": "string"
+        },
+        "port": {
+          "description": "The port on localhost.",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "resources": {
+      "additionalProperties": false,
+      "description": "resources",
+      "properties": {
+        "cpu": {
+          "description": "CPU promised, such as 500m, 2 or 0.5; at least 1m.",
+          "pattern": "^([0-9]+(\\.[0-9]+)?|[0-9]+m)$",
+          "type": "string"
+        },
+        "cpu_limit": {
+          "description": "The most CPU the step may use. Not below cpu. Default: cpu.",
+          "pattern": "^([0-9]+(\\.[0-9]+)?|[0-9]+m)$",
+          "type": "string"
+        },
+        "memory": {
+          "description": "Memory promised, such as 512Mi, 6Gi or 2G (Ki Mi Gi Ti are powers of 1024, k M G T of 1000).",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$",
+          "type": "string"
+        },
+        "memory_limit": {
+          "description": "The most memory the step may use; above it the step is stopped. Not below memory. Default: memory.",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "retry": {
       "additionalProperties": false,
       "description": "retry",
@@ -477,6 +566,66 @@
         "key",
         "store"
       ],
+      "type": "object"
+    },
+    "service": {
+      "additionalProperties": false,
+      "description": "a service",
+      "properties": {
+        "command": {
+          "description": "The command to run instead of the image's own, one value or a list of arguments.",
+          "oneOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          ]
+        },
+        "cpu": {
+          "description": "CPU the service is promised, such as 500m or 2.",
+          "pattern": "^([0-9]+(\\.[0-9]+)?|[0-9]+m)$",
+          "type": "string"
+        },
+        "env": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "description": "Variables of the service.",
+          "maxProperties": 100,
+          "propertyNames": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "type": "object"
+        },
+        "image": {
+          "description": "The service's image: a registry address with a tag or a digest.",
+          "maxLength": 512,
+          "pattern": "^(localhost|[^\\s/@]*[.:][^\\s/@]*)/\\S+[:@]\\S+$",
+          "type": "string"
+        },
+        "memory": {
+          "description": "Memory the service is promised, such as 512Mi or 2Gi.",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$",
+          "type": "string"
+        },
+        "ready": {
+          "$ref": "#/$defs/ready",
+          "description": "When the service is ready: the step's commands start only then."
+        }
+      },
       "type": "object"
     },
     "step": {
@@ -564,6 +713,10 @@
           },
           "type": "object"
         },
+        "resources": {
+          "$ref": "#/$defs/resources",
+          "description": "CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit)."
+        },
         "retry": {
           "description": "Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried.",
           "oneOf": [
@@ -592,6 +745,17 @@
             "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
           },
           "type": "object"
+        },
+        "services": {
+          "description": "The services this step starts, by the names under the top-level services. Absent: every service. []: none.",
+          "items": {
+            "maxLength": 40,
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$",
+            "type": "string"
+          },
+          "maxItems": 10,
+          "type": "array",
+          "uniqueItems": true
         },
         "timeout": {
           "description": "The longest one attempt may run: a duration such as 10m, from 1s to 24h.",
@@ -635,9 +799,7 @@
         "message": "approval steps are not supported yet",
         "reads": "lookup steps are not supported yet",
         "reports": "test, coverage and finding reports are not supported yet",
-        "resources": "setting CPU and memory is not supported yet",
         "serial": "repeating a step over lists is not supported yet",
-        "services": "service containers are not supported yet",
         "split": "splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: \"tests/**/test_*.py\" }, is not supported yet",
         "station": "choosing a Station for one step is not supported yet",
         "uses": "using a template or a custom step is not supported yet; write run: and image: here",
@@ -734,6 +896,10 @@
           },
           "type": "object"
         },
+        "resources": {
+          "$ref": "#/$defs/resources",
+          "description": "CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit)."
+        },
         "retry": {
           "description": "Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried.",
           "oneOf": [
@@ -762,6 +928,17 @@
             "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
           },
           "type": "object"
+        },
+        "services": {
+          "description": "The services this step starts, by the names under the top-level services. Absent: every service. []: none.",
+          "items": {
+            "maxLength": 40,
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$",
+            "type": "string"
+          },
+          "maxItems": 10,
+          "type": "array",
+          "uniqueItems": true
         },
         "timeout": {
           "description": "The longest one attempt may run: a duration such as 10m, from 1s to 24h.",
@@ -806,9 +983,7 @@
         "message": "approval steps are not supported yet",
         "reads": "lookup steps are not supported yet",
         "reports": "test, coverage and finding reports are not supported yet",
-        "resources": "setting CPU and memory is not supported yet",
         "serial": "repeating a step over lists is not supported yet",
-        "services": "service containers are not supported yet",
         "split": "splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: \"tests/**/test_*.py\" }, is not supported yet",
         "station": "choosing a Station for one step is not supported yet",
         "uses": "using a template or a custom step is not supported yet; write run: and image: here",

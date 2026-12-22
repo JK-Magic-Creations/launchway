@@ -16,7 +16,7 @@ const oomReason = "OOMKilled"
 func memoryNote(spec *corev1.Container) string {
 	if spec != nil {
 		if q, ok := spec.Resources.Limits[corev1.ResourceMemory]; ok {
-			return fmt.Sprintf("the step was killed because it used more memory than its limit (%s): raise the Station's --step-memory-mib (chart value executor.kubernetes.stepMemoryMiB), which /tmp counts against, or reduce parallelism", q.String())
+			return fmt.Sprintf("the step was killed because it used more memory than its limit (%s), which /tmp counts against: give it more with resources: { memory: .. }, up to the Station's --step-memory-max-mib, or raise the Station's --step-memory-mib (chart value executor.kubernetes.stepMemoryMiB), or reduce parallelism", q.String())
 		}
 	}
 	return "the step was killed because it used more memory than its container may use: raise the Station's --step-memory-mib (chart value executor.kubernetes.stepMemoryMiB), which /tmp counts against, or reduce parallelism"

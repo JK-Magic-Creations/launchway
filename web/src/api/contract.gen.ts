@@ -3803,6 +3803,17 @@ export interface Schemas {
     readonly ref_kind?: "branch" | "tag" | "commit";
     /** The address of the repository to clone. */
     readonly repository_url: string;
+    /** The CPU and memory the step asks for. A part that is absent is the Station's own. A Station whose operator allows less does not run the step. */
+    readonly resources?: {
+      /** The most CPU the step may use, in thousandths. */
+      readonly cpu_limit_millis?: number;
+      /** The CPU the step is promised, in thousandths. */
+      readonly cpu_millis?: number;
+      /** The memory the step is promised. */
+      readonly memory_bytes?: number;
+      /** The most memory the step may use. */
+      readonly memory_limit_bytes?: number;
+    };
     /** The commands, run with sh -e. */
     readonly run: string;
     /** The secrets the step reads, by the name of the variable, as references to resolve on the Station. */
@@ -3821,6 +3832,32 @@ export interface Schemas {
       | "no_grant"
       | "granted_after_start"
       | "commit_not_on_ref";
+    /** The containers that run beside the step on one network with it, by name. Absent when it has none. */
+    readonly services?: readonly {
+      readonly name: string;
+      /** The command to run in place of the image's own; absent for that one. */
+      readonly command?: readonly string[];
+      /** The CPU the service asks for in thousandths; absent when it says none. */
+      readonly cpu_millis?: number;
+      /** The environment the author wrote. These are text, not secrets. */
+      readonly env: readonly {
+        readonly name: string;
+        readonly value: string;
+      }[];
+      /** The reference as written. A tag is pinned to a digest by the Station when the step starts. */
+      readonly image: string;
+      /** The memory the service asks for; absent when it says none. */
+      readonly memory_bytes?: number;
+      /** When the service counts as started; absent when it does as soon as it runs. run is a command in its container, tcp a port, http a port and a path that answers 2xx. */
+      readonly ready?: {
+        readonly every_seconds: number;
+        readonly kind: "run" | "tcp" | "http";
+        readonly path?: string;
+        readonly port?: number;
+        readonly run?: string;
+        readonly within_seconds: number;
+      };
+    }[];
     /** The name of the step. */
     readonly step: string;
     /** How long the step may run. */
@@ -5980,7 +6017,7 @@ export interface Operations {
     };
     readonly query: Record<string, never>;
     readonly headers: {
-      /** What this Station runs of what was added to a step after the first release, as words with commas between them (outputs). A Station that does not name what a step needs is given, in place of the step, commands that say so and fail, never the step without it. */
+      /** What this Station runs of what was added to a step after the first release, as words with commas between them (outputs, resources, services). A Station that does not name what a step needs is given, in place of the step, commands that say so and fail, never the step without it. */
       readonly "Launchway-Station-Runs"?: string;
     };
     readonly body: Schemas["PlanFence"];

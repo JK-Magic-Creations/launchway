@@ -125,8 +125,8 @@ func buildGrammar() grammar {
 	return grammar{
 		top: topObject(), on: onObject(), push: pushObject(), pullRequest: pullRequestObject(), checkout: checkoutObject(), supersede: supersedeObject(),
 		defaults: defaultsObject(), step: stepObject(), when: whenObject(), secret: secretObject(), artifact: artifactObject(), output: outputObject(),
-		service: ahead(serviceObject()), ready: ahead(readyObject()), readyHTTP: ahead(readyHTTPObject()), workspace: ahead(workspaceObject()),
-		retry: retryObject(), resources: ahead(resourcesObject()), station: ahead(stationObject()),
+		service: serviceObject(), ready: readyObject(), readyHTTP: readyHTTPObject(), workspace: ahead(workspaceObject()),
+		retry: retryObject(), resources: resourcesObject(), station: ahead(stationObject()),
 		cache: ahead(cacheObject()), cacheKey: ahead(cacheKeyObject()), cacheVersion: ahead(cacheVersionObject()), reports: ahead(reportsObject()),
 		reportsTests: ahead(reportsTestsObject()), reportsCoverage: ahead(reportsCoverageObject()), reportsFailUnder: ahead(reportsFailUnderObject()),
 		reportsHTML: ahead(reportsHTMLObject()), kinds: aheadKinds(attachChecks(kindObjects())),
@@ -202,13 +202,12 @@ func topObject() object {
 		held("choosing what travels between steps is not supported yet",
 			keySpec{name: "workspace", doc: "What travels between steps: exclude lists paths left out of the workspace that is carried from step to step.",
 				shape: ref("workspace"), example: "{ exclude: [node_modules] }"}),
-		held("service containers are not supported yet",
-			keySpec{name: "services", doc: "Service containers defined once by name (a database for the tests, say). A step names the ones it needs with services: [name].",
-				shape: func(l Limits) map[string]any {
-					return map[string]any{"type": "object", "maxProperties": l.Services,
-						"propertyNames":        map[string]any{"pattern": serviceNamePattern},
-						"additionalProperties": ref("service")(l)}
-				}, example: "{ db: { image: \"registry.example/postgres:17\" } }"}),
+		{name: "services", doc: "Service containers defined once by name (a database for the tests, say). A step names the ones it needs with services: [name].",
+			shape: func(l Limits) map[string]any {
+				return map[string]any{"type": "object", "maxProperties": l.Services,
+					"propertyNames":        map[string]any{"pattern": serviceNamePattern},
+					"additionalProperties": ref("service")(l)}
+			}, example: "{ db: { image: \"registry.example/postgres:17\" } }"},
 		held("choosing the Stations that run the pipeline is not supported yet; every step runs on a Station of the Project's pools",
 			keySpec{name: "station", doc: "Which Stations may run the pipeline: a pool, labels a Station must all have, or both.",
 				shape: ref("station"), example: "{ labels: [arm64] }"}),
@@ -338,14 +337,12 @@ func supportedStepKeys() []keySpec {
 			shape: func(Limits) map[string]any { return map[string]any{"enum": []any{"stop", "continue"}} }, example: "continue"},
 		{name: "if_disconnected", doc: "continue (default): the step runs on when its Station cannot reach the server, and its result is taken when it can again. stop: the Station ends the step.",
 			shape: func(Limits) map[string]any { return map[string]any{"enum": []any{"stop", "continue"}} }, example: "stop"},
-		held("setting CPU and memory is not supported yet",
-			keySpec{name: "resources", doc: "CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit).",
-				shape: ref("resources"), example: "{ cpu: 500m, memory: 1Gi }"}),
-		held("service containers are not supported yet",
-			keySpec{name: "services", doc: "The services this step starts, by the names under the top-level services. Absent: every service. []: none.",
-				shape: func(l Limits) map[string]any {
-					return map[string]any{"type": "array", "uniqueItems": true, "maxItems": l.Services, "items": stringShape(serviceNamePattern, 40)}
-				}, example: "[db]"}),
+		{name: "resources", doc: "CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit).",
+			shape: ref("resources"), example: "{ cpu: 500m, memory: 1Gi }"},
+		{name: "services", doc: "The services this step starts, by the names under the top-level services. Absent: every service. []: none.",
+			shape: func(l Limits) map[string]any {
+				return map[string]any{"type": "array", "uniqueItems": true, "maxItems": l.Services, "items": stringShape(serviceNamePattern, 40)}
+			}, example: "[db]"},
 		held("choosing a Station for one step is not supported yet",
 			keySpec{name: "station", doc: "Which Stations may run this step: a pool, labels a Station must all have, or both. The step then has a workspace of its own.",
 				shape: ref("station"), example: "{ pool: build, labels: [arm64] }"}),

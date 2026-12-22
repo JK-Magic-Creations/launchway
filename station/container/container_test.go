@@ -316,6 +316,10 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 		f.inspect(w, c)
 	case r.Method == http.MethodPost && action == "attach":
 		f.attach(w, r, c)
+	case r.Method == http.MethodGet && action == "logs":
+		if _, err := w.Write(c.out); err != nil {
+			f.t.Error(err)
+		}
 	case r.Method == http.MethodDelete && action == "":
 		f.remove(w, r, c)
 	default:

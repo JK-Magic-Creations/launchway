@@ -7,6 +7,7 @@ import (
 	"io"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -55,19 +56,32 @@ type StepOutput struct {
 	SHA256     string
 }
 
-// runsOutputs is what a Station names, in the header Launchway-Station-Runs, when it hands files on between steps.
-const runsOutputs = "outputs"
+// What a Station names of what it runs, in the header Launchway-Station-Runs, for what was added to a step after the first release.
+const (
+	runsOutputs   = "outputs"
+	runsResources = "resources"
+	runsServices  = "services"
+)
 
 // For is the work as a Station that runs the named things is given it. One that does not name what the step needs would leave it out without
 // a word, as it knows no such field: it is given commands that say so and fail, and nothing of the step's own.
 func (w StepWork) For(runs []string) StepWork {
-	if len(w.Outputs)+len(w.Inputs) == 0 || slices.Contains(runs, runsOutputs) {
+	var missing []string
+	for _, need := range []struct {
+		name string
+		is   bool
+	}{{runsOutputs, len(w.Outputs)+len(w.Inputs) > 0}, {runsServices, len(w.Services) > 0}, {runsResources, w.Resources != nil}} {
+		if need.is && !slices.Contains(runs, need.name) {
+			missing = append(missing, need.name)
+		}
+	}
+	if len(missing) == 0 {
 		return w
 	}
 	return StepWork{
 		FlightID: w.FlightID, Step: w.Step, Attempt: w.Attempt, RepositoryURL: w.RepositoryURL, Commit: w.Commit, Ref: w.Ref, RefKind: w.RefKind, Event: w.Event,
 		Checkout: definition.Checkout{Submodules: definition.SubmodulesOff}, Image: w.Image, TimeoutSeconds: w.TimeoutSeconds,
-		Run: "echo 'This Station is older than the server and cannot give the step its outputs. Update the Station, then run the Flight again.' >&2\nexit 1",
+		Run: "echo 'This Station is older than the server and cannot give the step its " + strings.Join(missing, " and ") + ". Update the Station, then run the Flight again.' >&2\nexit 1",
 	}
 }
 

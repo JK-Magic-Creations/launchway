@@ -38,6 +38,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `checkout` | `false` or mapping | shallow clone of the Flight's commit | false, or the options of the clone step. The clone is shallow unless depth says otherwise. |
 | `supersede` | `true`, `false` or mapping | `false` | true: the Flight of a newer push to a branch cancels the Flights that older pushes to the branch started and that have not ended. The default branch and tags are left alone; a mapping can add the default branch. |
 | `defaults` | mapping | none | What every step takes unless it sets its own: image, env, timeout and retry. |
+| `services` | mapping of [service](#a-service-servicesname) name to service | none | Service containers defined once by name (a database for the tests, say). A step names the ones it needs with services: [name]. |
 | `steps` | list of steps, or mapping of step name to step | required, at least one | The steps: a list that runs top to bottom, with `- parallel:` blocks, or a mapping where steps without `needs` start together. See [steps as a list](#steps-as-a-list). |
 
 ### `on`
@@ -106,6 +107,65 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `retry` | whole number or mapping | none | Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried. |
 | `on_failure` | `stop` or `continue` | `stop` | stop (default): a failure that is not retried fails the Flight. continue: the step ends failed (allowed), what needs it runs, and the Flight can still succeed. |
 | `if_disconnected` | `continue` or `stop` | `continue` | What the step does while its Station cannot reach the server. [More below](#if_disconnected). |
+| `resources` | mapping | the Station's | CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit). |
+| `services` | list of service names | every service | The services this step starts, by the names under the top-level services. Absent: every service. []: none. |
+
+### A service (`services.<name>`)
+
+A name is lower-case letters, digits and hyphens, at most 40 characters; `workspace` and names starting `image-` are reserved. At most 10 services. A service is started fresh for each step that uses it, runs beside the step on one network with it, so the step reaches it at `localhost`, and is removed with the step. Two services of one step cannot listen on the same port. The values under `env` are text in the file: a service is given no secret, and it sees neither the workspace nor the step's variables. What the Station does with a service is on [Run a Station](../guide/run-a-station.md#services-beside-a-step).
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `image` | image reference | required | The service's image: a registry address with a tag or a digest. |
+| `env` | mapping of name to text | none | Variables of the service. |
+| `command` | text or list of text | the image's own | The command to run instead of the image's own, one value or a list of arguments. |
+| `ready` | mapping | ready once started | When the service is ready: the step's commands start only then. |
+| `cpu` | quantity | 100m promised, and no more than a step may use | CPU the service is promised, such as 500m or 2. |
+| `memory` | quantity | 512Mi | Memory the service is promised, such as 512Mi or 2Gi. |
+
+```yaml
+services:
+  db:
+    image: registry.example/postgres:17
+    env: { POSTGRES_PASSWORD: test }
+    ready: { tcp: 5432 }
+steps:
+  - name: test
+    image: registry.example/go:1
+    run: make test DATABASE=localhost:5432
+    services: [db]
+    resources: { memory: 4Gi }
+```
+
+### A service's ready check (`services.<name>.ready`)
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `run` | text | one of run, tcp, http | A command run inside the service; ready when it exits 0. Exactly one of run, tcp and http. |
+| `tcp` | port | one of run, tcp, http | A port on localhost that accepts connections. |
+| `http` | mapping | one of run, tcp, http | A GET on localhost that answers 2xx: { path, port }. |
+| `every` | duration | 2s | How often to check, at least 1s. |
+| `within` | duration | 60s | How long to wait, at most 10m. |
+
+When a service ends or is not ready in time, the step's commands do not run: the step fails with the result `could_not_run`, which `retry` counts as `infrastructure`, and its log has the service's last lines. The time a service takes is not part of the step's `timeout`.
+
+### A service's http check (`services.<name>.ready.http`)
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `path` | text | `/` | Starts with /, with no spaces or shell characters. |
+| `port` | port | required | The port on localhost. |
+
+### `resources`
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `cpu` | quantity | the Station's | CPU promised, such as 500m, 2 or 0.5; at least 1m. |
+| `cpu_limit` | quantity | `cpu` | The most CPU the step may use. Not below cpu. |
+| `memory` | quantity | the Station's | Memory promised, such as 512Mi, 6Gi or 2G (Ki Mi Gi Ti are powers of 1024, k M G T of 1000); from 1Mi to 16Ti. |
+| `memory_limit` | quantity | `memory` | The most memory the step may use; above it the step is stopped. Not below memory. |
+
+The operator of a Station says the most a step may ask for. A step that asks for more does not run there and its log names the setting; it is never run with less than it asked for.
 
 ### `retry`
 
@@ -248,13 +308,10 @@ The keys and kinds of step below are written into the parser ahead of the parts 
 | Where | Key or kind | Value | Meaning |
 |---|---|---|---|
 | top level | `workspace` | mapping | What travels between steps: exclude lists paths left out of the workspace that is carried from step to step. |
-| top level | `services` | mapping of service name to service | Service containers defined once by name (a database for the tests, say). A step names the ones it needs with services: [name]. |
 | top level | `station` | mapping | Which Stations may run the pipeline: a pool, labels a Station must all have, or both. |
 | `defaults` | `cache` | list of caches | The caches of a step that sets none, written as for a step. |
 | step | `cache` | list of caches | Directories kept between Flights: restored before the commands and saved after them. At most 10. |
 | step | `reports` | mapping | Files the step writes that the platform reads once it ends, passed or failed: tests, findings, sbom, coverage, html. |
-| step | `resources` | mapping | CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit). |
-| step | `services` | list of service names | The services this step starts, by the names under the top-level services. Absent: every service. []: none. |
 | step | `station` | mapping | Which Stations may run this step: a pool, labels a Station must all have, or both. The step then has a workspace of its own. |
 | step | `kind` | `approval`, `image`, `deploy`, `verify` or `rollback` | A step that does something other than run commands. |
 
@@ -263,45 +320,6 @@ The keys and kinds of step below are written into the parser ahead of the parts 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
 | `exclude` | text or list of patterns | none | Paths left out of the workspace that is carried from step to step, relative to the repository's root. A step's own files there stay in that step. At most 50; not `.`, `*` or `**`. |
-
-### A service (`services.<name>`)
-
-A name is lower-case letters, digits and hyphens, at most 40 characters; `workspace` and names starting `image-` are reserved. At most 10 services.
-
-| Key | Value | Default | Meaning |
-|---|---|---|---|
-| `image` | image reference | required | The service's image: a registry address with a tag or a digest. |
-| `env` | mapping of name to text | none | Variables of the service. |
-| `command` | text or list of text | the image's own | The command to run instead of the image's own, one value or a list of arguments. |
-| `ready` | mapping | ready once started | When the service is ready: the first step starts only then. |
-| `cpu` | quantity | the Station's | CPU the service is promised, such as 500m or 2. |
-| `memory` | quantity | the Station's | Memory the service is promised, such as 512Mi or 2Gi. |
-
-### A service's ready check (`services.<name>.ready`)
-
-| Key | Value | Default | Meaning |
-|---|---|---|---|
-| `run` | text | one of run, tcp, http | A command run inside the service; ready when it exits 0. Exactly one of run, tcp and http. |
-| `tcp` | port | one of run, tcp, http | A port on localhost that accepts connections. |
-| `http` | mapping | one of run, tcp, http | A GET on localhost that answers 2xx: { path, port }. |
-| `every` | duration | 2s | How often to check, at least 1s. |
-| `within` | duration | 60s | How long to wait, at most 10m. |
-
-### A service's http check (`services.<name>.ready.http`)
-
-| Key | Value | Default | Meaning |
-|---|---|---|---|
-| `path` | text | `/` | Starts with /, with no spaces or shell characters. |
-| `port` | port | required | The port on localhost. |
-
-### `resources`
-
-| Key | Value | Default | Meaning |
-|---|---|---|---|
-| `cpu` | quantity | the Station's | CPU promised, such as 500m, 2 or 0.5; at least 1m. |
-| `cpu_limit` | quantity | `cpu` | The most CPU the step may use. Not below cpu. |
-| `memory` | quantity | the Station's | Memory promised, such as 512Mi, 6Gi or 2G (Ki Mi Gi Ti are powers of 1024, k M G T of 1000); from 1Mi to 16Ti. |
-| `memory_limit` | quantity | `memory` | The most memory the step may use; above it the step is stopped. Not below memory. |
 
 ### `station`
 
@@ -698,12 +716,9 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | verify check | `insecure_tls` | Skipping the certificate check is not supported: verification of certificates is never turned off |
 | top level | `station` | Choosing the Stations that run the pipeline is not supported yet; every step runs on a Station of the Project's pools |
 | top level | `workspace` | Choosing what travels between steps is not supported yet |
-| top level | `services` | Service containers are not supported yet |
 | `defaults` | `cache` | Caches are not supported yet |
 | step | `cache` | Caches are not supported yet |
 | step | `reports` | Test, coverage and finding reports are not supported yet |
-| step | `resources` | Setting CPU and memory is not supported yet |
-| step | `services` | Service containers are not supported yet |
 | step | `station` | Choosing a Station for one step is not supported yet |
 
 ## Keys written another way
@@ -837,7 +852,7 @@ Source: the types of `modules/pipelines/definition/model.go`. The JSON form is t
 
 | Field | Meaning |
 |---|---|
-| `schema` | The lowest version of the format that can read the definition. `Decode` refuses a higher one than `SchemaVersion`, which is 3. A definition needs 3 when a step has `after`, otherwise 2 when a step has `retry`, `on_failure` or `if_disconnected`, and 1 without. A key that a released version does not run raises the number, so that a server of that version refuses the definition and does not run it without the key. One that holds a setting [written ahead](#checked-ahead-and-refused) would need 4; the parser gives no such definition. |
+| `schema` | The lowest version of the format that can read the definition. `Decode` refuses a higher one than `SchemaVersion`, which is 3. A definition needs 3 when it has `services`, or a step has `after` or `resources`, otherwise 2 when a step has `retry`, `on_failure` or `if_disconnected`, and 1 without. A key that a released version does not run raises the number, so that a server of that version refuses the definition and does not run it without the key. One that holds a setting [written ahead](#checked-ahead-and-refused) would need 4; the parser gives no such definition. |
 | `name` | The pipeline name. |
 | `on` | An object, always present. `push` and `pull_request` are members only when the file writes them. A `push` has `all_branches` (true when the file lists no branch and no tag: every branch, and no tag), `branches`, `tags`, `paths` and `paths_ignore`, each list present and empty when not written. A `pull_request` has `into`, `paths` and `paths_ignore`. |
 | `checkout` | `enabled`, `depth`, `sparse`, `submodules` (`off`, `on` or `recursive`), `large_files`. |

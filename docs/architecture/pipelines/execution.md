@@ -165,7 +165,13 @@ The `image` step kind builds with a container image builder the Station connects
 
 ### Services
 
-Service containers run in the step pod (or the container engine's pod) beside the step, started fresh per step, with readiness checks. A step lists the services it needs.
+Built. Service containers run beside the step on one network with it, so the step reaches them at `localhost`: in the step's pod on Kubernetes, and with a container runtime in containers that join the network of the first. They are started fresh for each attempt of a step and removed with it. A step lists the services it needs, and has every service of the file when it lists none.
+
+A service has its own image, resolved to a digest like the step's, its own variables from the file and its own size. It has nothing of the step's: not the workspace, not the variables, not a secret. It may write to its own file system, which goes with it.
+
+The Station checks each service until it is ready: a command that exits 0 in its container, a port that something listens on (read from the kernel's table of sockets, so the check opens no connection), or an address that answers 2xx. The times of the services run side by side and are not part of the step's timeout. When one ends first or is not ready in time, the commands do not run: the attempt ends as `could_not_run`, which `retry` counts as infrastructure, with the service's last lines in the log. A step that fails also has the last lines of each of its services in its log.
+
+A step and its services are held to the most the Station's operator allows, and a step that asks for more is not run: it is never given less than it asked for without a word. For the same reason a Station older than the server, which would not know the fields, is given commands that say it must be updated and fail, in place of a step with services or a size of its own. The Station says what it runs in the header `Launchway-Station-Runs` of every request.
 
 ### Logs
 
