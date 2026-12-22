@@ -140,6 +140,14 @@ func tunePullParams(params any) bool {
 	case *gitdb.InsertPullRevisionParams:
 		p.RepositoryID, p.PullRequestID, p.Seq = anchorRepo(p.OrgID), anchorPull(p.OrgID), 9000
 		p.Head, p.Base, p.ActorKind = sha, sha, "person"
+	case *gitdb.StorageWantedParams:
+		p.RepositoryID = anchorRepo(p.OrgID)
+	case *gitdb.StorageFailedParams:
+		p.RepositoryID, p.Reason = anchorRepo(p.OrgID), "tuned"
+	case *gitdb.StorageMadeParams:
+		p.RepositoryID = anchorRepo(p.OrgID)
+	case *gitdb.StorageOfParams:
+		p.Ids = []uuid.UUID{anchorRepo(p.OrgID)}
 	case *gitdb.TakePullNumberParams:
 		p.RepositoryID = anchorRepo(p.OrgID)
 	case *gitdb.InsertPendingPullRevisionsParams:
