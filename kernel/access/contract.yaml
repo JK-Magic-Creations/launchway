@@ -1274,7 +1274,7 @@ paths:
                   summary: A sign-in
                   value:
                     kind: sign_in
-                    return_to: /repositories
+                    return_to: /repositories/payments-api
                 link:
                   summary: An account linked
                   value:

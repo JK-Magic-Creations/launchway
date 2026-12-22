@@ -39,7 +39,7 @@ const saidNoWording: Wording = {
   unauthenticated: {
     title: "Your identity provider did not sign you in",
     advice:
-      "You may have cancelled there, or your account may not be allowed to use Launchway. Try again, sign in with your passkey, or ask whoever runs the provider to give your account access.",
+      "You may have canceled there, or your account may not be allowed to use Launchway. Try again, sign in with your passkey, or ask whoever runs the provider to give your account access.",
   },
 };
 
