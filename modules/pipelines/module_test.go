@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"strings"
 	"testing"
 	"time"
 
@@ -71,6 +72,8 @@ func TestTheWallSuitePassesThePipelinesModule(t *testing.T) {
 				p.Step, p.Attempt, p.Status, p.Needs = "build", 1, "pending", []byte("[]")
 			case *pipelinesdb.InsertArtifactParams:
 				p.Name, p.Manifest = "dist", []byte("[]")
+			case *pipelinesdb.InsertOutputParams:
+				p.Name, p.Type, p.Path, p.Sha256 = "dist", "directory", "dist", strings.Repeat("a", 64)
 			}
 		},
 	})
@@ -101,8 +104,14 @@ func seedFlight(ctx context.Context, q *pipelinesdb.Queries, org, pipeline uuid.
 	if err != nil {
 		return err
 	}
-	_, err = q.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{
+	if _, err = q.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{
 		OrgID: org, ID: uuid.New(), FlightID: f.ID, AttemptID: attempt.ID, Name: "dist", ObjectID: uuid.New(), Files: 0, Bytes: 0, Manifest: []byte("[]"),
+	}); err != nil {
+		return err
+	}
+	_, err = q.InsertOutput(ctx, pipelinesdb.InsertOutputParams{
+		OrgID: org, ID: uuid.New(), FlightID: f.ID, AttemptID: attempt.ID, Name: "dist", Type: "directory", Path: "dist",
+		ObjectID: uuid.New(), Files: 1, Bytes: 10, Sha256: strings.Repeat("a", 64),
 	})
 	return err
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,13 +24,13 @@ import (
 
 const purgeQueries = "modules/pipelines/pipelinesdb"
 
-// rowsOf counts the Flights, attempts and artifacts the Organization holds: in these worlds, those of the pipeline that is purged.
+// rowsOf counts the Flights, attempts, artifacts and outputs the Organization holds: in these worlds, those of the pipeline that is purged.
 func (b *bytesWorld) rowsOf(t *testing.T, _ uuid.UUID) int64 {
 	t.Helper()
 	var n int64
 	if err := b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) error {
 		h, err := pipelinesdb.New(u.Tx()).CountFlightHoldings(ctx, b.a.Organization().ID())
-		n = h.Flights + h.StepAttempts + h.Artifacts
+		n = h.Flights + h.StepAttempts + h.Artifacts + h.Outputs
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -60,7 +61,7 @@ type filled struct {
 	flight, attempt uuid.UUID
 }
 
-// fill gives a pipeline that has ended Flights: flights Flights of perFlight attempts each, every attempt with a log and arts artifacts, and skipped pushes, with the module's own statements in one unit (that records one entry, as the unit's check asks).
+// fill gives a pipeline that has ended Flights: flights Flights of perFlight attempts each, every attempt with a log and arts artifacts and, with artifacts, an output, and skipped pushes, with the module's own statements in one unit (that records one entry, as the unit's check asks).
 func (b *bytesWorld) fill(t *testing.T, p pipelines.Pipeline, flights, perFlight int, arts int32, skips int) filled {
 	t.Helper()
 	var out filled
@@ -92,6 +93,16 @@ func (b *bytesWorld) fill(t *testing.T, p pipelines.Pipeline, flights, perFlight
 						return err
 					}
 					out.objects = append(out.objects, art)
+				}
+				if arts > 0 {
+					handed := uuid.New()
+					if _, err := q.InsertOutput(ctx, pipelinesdb.InsertOutputParams{
+						OrgID: org, ID: uuid.New(), FlightID: flight, AttemptID: attempt, Name: "dist", Type: "directory", Path: "dist",
+						ObjectID: handed, Files: 1, Bytes: 10, Sha256: strings.Repeat("a", 64),
+					}); err != nil {
+						return err
+					}
+					out.objects = append(out.objects, handed)
 				}
 				if f == 0 && a == 0 {
 					out.flight, out.attempt = flight, attempt

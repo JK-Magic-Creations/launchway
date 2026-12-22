@@ -302,7 +302,7 @@ func outputProblem(s stepOf, in StepResult) (definition.Problem, bool) {
 		p.Suggestion = "write it there, or take the output out of the definition"
 	case CodeOutputTooLarge:
 		o, _ := outputOf(s.step(), in.Output)
-		p.Message = fmt.Sprintf("The output %q of the step %q cannot be handed on: it holds more bytes or files than the Organization allows (%s, %s, %s), or a link that leads out of it.", o.Name, step, SettingArtifactMaxBytes, SettingArtifactMaxFlightBytes, SettingArtifactMaxFiles)
+		p.Message = fmt.Sprintf("The output %[1]q of the step %[2]q cannot be handed on: it holds more bytes or files than the Organization allows (%[3]s.%[4]s, %[3]s.%[5]s, %[3]s.%[6]s), or a link that leads out of it.", o.Name, step, Name, SettingArtifactMaxBytes, SettingArtifactMaxFlightBytes, SettingArtifactMaxFiles)
 		p.Suggestion = "hand on less, or have the settings raised"
 	case CodeOutputNotKept:
 		o, _ := outputOf(s.step(), in.Output)

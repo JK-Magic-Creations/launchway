@@ -145,8 +145,11 @@ func (x *Units) HeldIn(ctx context.Context, u *work.Unit, station, item uuid.UUI
 	return x.heldRow(ctx, u, k, station, item, fence)
 }
 
-// HoldsIn is HeldIn for a unit that only reads: the Station is not held in it, so what is decided on the answer must be no more than what the
-// Station may read at this moment. A revoked Station is refused before, where it is authenticated.
+// HoldsIn is HeldIn for a unit that only reads, which cannot hold the Station's row. It decides reads only, never a write and never whether a
+// secret is given: nothing keeps the item with the Station after the answer, so the answer can be old by the time the bytes leave. A revoked
+// Station is refused before, where it is authenticated.
+//
+// It is on the kernel's surface for modules because a Station fetches the files of an earlier step in many parts, and none of them changes data.
 func (x *Units) HoldsIn(ctx context.Context, u *work.Unit, station, item uuid.UUID, fence int64) (Held, error) {
 	if err := x.ready(); err != nil {
 		return Held{}, err

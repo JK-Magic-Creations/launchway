@@ -314,6 +314,9 @@ func unpackInput(root *os.Root, in inputWork, src io.Reader) error {
 }
 
 func unpackEntry(root *os.Root, base, name string, h *tar.Header, body io.Reader) error {
+	if err := root.MkdirAll(path.Dir(name), 0o755); err != nil { // a tar file need not name the directories its files are in
+		return err
+	}
 	mode := h.FileInfo().Mode().Perm()
 	switch h.Typeflag {
 	case tar.TypeDir:
