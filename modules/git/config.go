@@ -182,6 +182,8 @@ type Hosting struct {
 	signals signalSender
 	// stations queues the Station items of push mirrors; nil for a Hosting that keeps records only, whose mirrors stay due.
 	stations *stations.Units
+	// secretsReach says which refs the secrets of a pipeline may be used on and are given on (Module.SecretsReach).
+	secretsReach SecretsReach
 	// browse is a Browser given directly, which the tests of the read operations use; the server gives one through the DiskLink.
 	browse Browser
 	// sealer seals the descriptions of pull requests; nil for a Hosting made with New alone.
@@ -194,8 +196,6 @@ type Hosting struct {
 	holds func(ctx context.Context, who entry.Actor, organization, permission string) (bool, error)
 	// may says whether the actor of an open unit holds a permission, asked in that unit. Nil means it cannot be asked.
 	may func(ctx context.Context, u *work.Unit, permission string) (bool, error)
-	// secretRefs says which refs may be used for the secrets of a pipeline; nil when nothing keeps pipelines.
-	secretRefs SecretRefs
 }
 
 // New makes the module's work with the Config, the defaults filling what it leaves at zero, and refuses a Config whose limits are

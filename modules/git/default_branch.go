@@ -16,6 +16,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/refrule"
 )
 
 const (
@@ -109,41 +110,33 @@ func (d defaultHold) kindOf(c api.RefChange) string {
 	return ""
 }
 
-// SecretRefs says which of the full refs of a repository may be used for the secrets of a pipeline, each with the name of one such pipeline, in
-// the unit given. Archived pipelines count, those in the trash do not.
-type SecretRefs func(ctx context.Context, u *work.Unit, repository uuid.UUID, refs []string) (map[string]string, error)
+// SecretsReach says, of the full refs of a repository with the default branch it has, which the secrets of a pipeline may be used on, each with
+// the name of one such pipeline, and which of them a secret that is granted now reaches; in the unit given. An archived pipeline and one in the
+// trash count, since each can be brought back.
+type SecretsReach func(ctx context.Context, u *work.Unit, repository uuid.UUID, defaultBranch string, refs []string) (usable map[string]string, granted map[string]bool, err error)
 
 // heldRef is a ref a push may not have for a reason that is no rule's: the kind of it for the trail, and the words.
 type heldRef struct{ kind, words string }
 
 // heldFrom says what of a push is refused for the default branch and for the refs that may use secrets, by ref. The deletion of the default
 // branch is refused to everybody; the rest to one who may not move the default branch. The switch that opens the default branch opens it
-// alone. It fails when who may, or which refs may use secrets, cannot be told, and a push that cannot be judged is refused. A deploy key and
-// a credential of an item never hold the permission.
-func (h *Hosting) heldFrom(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (map[string]heldRef, error) {
+// alone. An agent is refused besides what a granted secret reaches, whatever it may, unless a person set the rule of the ref. It fails when who
+// may, or which refs may use secrets, cannot be told, and a push that cannot be judged is refused. A deploy key and a credential of an item never
+// hold the permission.
+func (h *Hosting) heldFrom(ctx context.Context, u *work.Unit, repo uuid.UUID, rules []refrule.Rule, changes []api.RefChange) (map[string]heldRef, error) {
 	hold, err := defaultHoldOf(ctx, u, repo)
 	if err != nil {
 		return nil, err
 	}
-	secret, err := h.secretRefsOf(ctx, u, repo, hold, changes)
+	secret, granted, err := h.secretsReachOf(ctx, u, repo, hold, changes)
 	if err != nil {
 		return nil, err
 	}
-	refused, needs := map[string]heldRef{}, map[string]heldRef{}
-	for _, c := range changes {
-		kind := hold.kindOf(c)
-		_, uses := secret[c.Ref]
-		switch {
-		case kind == kindDefaultDeleted:
-			refused[c.Ref] = heldRef{kind, deletedRefusal}
-		case kind == kindDefaultBranch && !hold.open:
-			needs[c.Ref] = heldRef{kind, defaultRefusal}
-		case kind == kindBesideDefault && !hold.open:
-			needs[c.Ref] = heldRef{kind, besideRefusal}
-		case uses && !isZeroObject(c.New):
-			needs[c.Ref] = heldRef{kindSecretRef, secretRefusal("")}
-		}
+	refused, err := heldFromAgent(u.Actor(), rules, granted)
+	if err != nil {
+		return nil, err
 	}
+	needs := hold.needing(changes, secret, refused)
 	if len(needs) == 0 {
 		return refused, nil
 	}
@@ -153,6 +146,27 @@ func (h *Hosting) heldFrom(ctx context.Context, u *work.Unit, repo uuid.UUID, ch
 	h.nameSecretRefs(ctx, u, needs, secret)
 	maps.Copy(refused, needs)
 	return refused, nil
+}
+
+// needing are the refs of a push that ask for the right to the default branch; the deletion of that branch, which nobody has a right to, goes
+// into refused.
+func (d defaultHold) needing(changes []api.RefChange, secret map[string]string, refused map[string]heldRef) map[string]heldRef {
+	needs := map[string]heldRef{}
+	for _, c := range changes {
+		kind := d.kindOf(c)
+		_, uses := secret[c.Ref]
+		switch {
+		case kind == kindDefaultDeleted:
+			refused[c.Ref] = heldRef{kind, deletedRefusal}
+		case kind == kindDefaultBranch && !d.open:
+			needs[c.Ref] = heldRef{kind, defaultRefusal}
+		case kind == kindBesideDefault && !d.open:
+			needs[c.Ref] = heldRef{kind, besideRefusal}
+		case uses && c.Ref != d.ref && !isZeroObject(c.New):
+			needs[c.Ref] = heldRef{kindSecretRef, secretRefusal("")}
+		}
+	}
+	return needs
 }
 
 // nameSecretRefs names the pipeline in the refusal of each ref that may use its secrets, to one who may read pipelines.
@@ -168,19 +182,54 @@ func (h *Hosting) nameSecretRefs(ctx context.Context, u *work.Unit, held map[str
 	}
 }
 
-// secretRefsOf are the refs of a push that may use the secrets of a pipeline, with the pipeline's name. The default branch is not asked about:
-// it has its own answer.
-func (h *Hosting) secretRefsOf(ctx context.Context, u *work.Unit, repo uuid.UUID, hold defaultHold, changes []api.RefChange) (map[string]string, error) {
+// secretsReachOf asks what the refs a push makes or moves are to the secrets of the pipelines. A server that keeps no pipelines has none to
+// give, and an agent is refused there all the same: nothing says that they are not given elsewhere.
+func (h *Hosting) secretsReachOf(ctx context.Context, u *work.Unit, repo uuid.UUID, hold defaultHold, changes []api.RefChange) (map[string]string, map[string]bool, error) {
 	var refs []string
 	for _, c := range changes {
-		if c.Ref != hold.ref && !isZeroObject(c.New) {
+		if !isZeroObject(c.New) {
 			refs = append(refs, c.Ref)
 		}
 	}
-	if h.secretRefs == nil || len(refs) == 0 {
-		return nil, nil
+	if len(refs) == 0 || h.secretsReach == nil && !u.Actor().DrivenByAgent() {
+		return nil, nil, nil
 	}
-	return h.secretRefs(ctx, u, repo, refs)
+	err := errNoSecretsReach
+	if h.secretsReach != nil {
+		var usable map[string]string
+		var granted map[string]bool
+		if usable, granted, err = h.secretsReach(ctx, u, repo, hold.name, refs); err == nil {
+			return usable, granted, nil
+		}
+	}
+	return nil, nil, api.NewError("unavailable", "It could not be told whether the runs of this ref are given secrets, so nothing was changed. Try again in a moment.").WithCause(err).WithRetryAfter(5)
+}
+
+var errNoSecretsReach = errors.New("git: an agent writes to a ref, and the server gave the module no way to ask whether its runs are given secrets")
+
+// writtenByAgent is what an agent is told of a ref whose runs are given secrets: what to do instead.
+const writtenByAgent = "runs of it are given secrets and nobody has set a rule for it (the rule a repository is made with counts once a person has changed it), so an agent does not write to it: push another branch and open a pull request, or ask a person to set the rule of this ref"
+
+// heldFromAgent are the refs a granted secret reaches that an agent may not write to: no rule that a person made for
+// this repository, or that forbids direct pushes, covers them. A rule of the Organization that lets everyone push says nothing about this ref.
+func heldFromAgent(who entry.Actor, rules []refrule.Rule, granted map[string]bool) (map[string]heldRef, error) {
+	held := map[string]heldRef{}
+	if !who.DrivenByAgent() {
+		return held, nil
+	}
+	set := slices.DeleteFunc(slices.Clone(rules), func(r refrule.Rule) bool {
+		return r.Default || r.Scope == refrule.ScopeOrganization && r.AllowDirect
+	})
+	for ref := range granted {
+		covering, err := refrule.Covering(set, ref)
+		if err != nil {
+			return nil, err
+		}
+		if len(covering) == 0 {
+			held[ref] = heldRef{kindSecretRef, writtenByAgent}
+		}
+	}
+	return held, nil
 }
 
 // mayReadPipelines says whether a refusal may name a pipeline to the one who pushes. When it cannot be told it does not.

@@ -25,6 +25,9 @@ type NewGrantBody struct {
 	AnyPipeline     bool            `json:"any_pipeline,omitempty"`
 	DefinitionPaths []string        `json:"definition_paths,omitempty"`
 	Target          GrantTargetBody `json:"target"`
+	// RepositoryURL and DefinitionPath are where the pipeline a grant is made to reads from, as the one who grants saw it.
+	RepositoryURL  string `json:"repository_url,omitempty"`
+	DefinitionPath string `json:"definition_path,omitempty"`
 }
 
 // GrantBody is a grant as the API shows it: the name of a secret and what it is granted to, never a value.
@@ -58,6 +61,8 @@ func grantProblem(err error) error {
 		return api.NewError("not_found", "There is no such grant.")
 	case errors.Is(err, ErrGrantTaken):
 		return api.NewError("already_exists", "That secret is granted to that target already.")
+	case errors.Is(err, ErrGrantMoved):
+		return api.NewError("conflict", "The pipeline reads from another address or another file than the one you were shown. Nothing was granted. Look at the pipeline again, and decide for what it reads now.")
 	case errors.Is(err, ErrGrantLimit):
 		return api.NewError("unprocessable", sentence(err))
 	}
@@ -72,7 +77,8 @@ func (h *handlers) createSecretGrant(ctx context.Context, call *api.OrgCall, in 
 	if err = api.FreshPasskey(call.Call, stepUpWithin); err != nil {
 		return GrantBody{}, err
 	}
-	g, err := h.CreateGrant(ctx, call.Unit, NewGrant{Store: in.Store, Key: in.Key, Field: in.Field, Use: in.Use, AnyPipeline: in.AnyPipeline, DefinitionPaths: in.DefinitionPaths, TargetKind: in.Target.Kind, TargetID: target})
+	g, err := h.CreateGrant(ctx, call.Unit, NewGrant{Store: in.Store, Key: in.Key, Field: in.Field, Use: in.Use, AnyPipeline: in.AnyPipeline, DefinitionPaths: in.DefinitionPaths, TargetKind: in.Target.Kind, TargetID: target,
+		Seen: PipelineSource{RepositoryURL: in.RepositoryURL, DefinitionPath: in.DefinitionPath}})
 	if err != nil {
 		return GrantBody{}, grantProblem(err)
 	}

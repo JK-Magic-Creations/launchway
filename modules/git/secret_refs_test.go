@@ -17,14 +17,14 @@ import (
 
 // secretsAt makes the pipeline deploy use its secrets at the refs given.
 func (w *judgeWorld) secretsAt(refs ...string) {
-	w.h.SetSecretRefsForTest(func(_ context.Context, _ *work.Unit, repo uuid.UUID, asked []string) (map[string]string, error) {
+	w.h.SetSecretsReachForTest(func(_ context.Context, _ *work.Unit, repo uuid.UUID, _ string, asked []string) (map[string]string, map[string]bool, error) {
 		out := map[string]string{}
 		for _, ref := range asked {
 			if repo == w.repo && slices.Contains(refs, ref) {
 				out[ref] = "deploy"
 			}
 		}
-		return out, nil
+		return out, nil, nil
 	})
 }
 
@@ -71,8 +71,8 @@ func TestARefThatMayUseSecretsAsksForTheRightToTheDefaultBranch(t *testing.T) {
 // When it cannot be told which refs may use secrets the push is refused, with no words of a rule.
 func TestSecretRefsThatCannotBeReadRefuseThePush(t *testing.T) {
 	w := newJudgeWorld(t)
-	w.h.SetSecretRefsForTest(func(context.Context, *work.Unit, uuid.UUID, []string) (map[string]string, error) {
-		return nil, errors.New("no answer")
+	w.h.SetSecretsReachForTest(func(context.Context, *work.Unit, uuid.UUID, string, []string) (map[string]string, map[string]bool, error) {
+		return nil, nil, errors.New("no answer")
 	})
 	_, err := w.judge(t, uuid.New(), update("refs/heads/topic"))
 	var r *api.RefusedPush

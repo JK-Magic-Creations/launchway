@@ -58,6 +58,23 @@ The endpoint decides nothing. `tools/list` asks the server's own `Authorizer`, a
 
 A call through the endpoint is an agent's whoever holds the token. The `Authorizer` that refuses decisions to agents (`api.RefuseAgentDecisions`) also refuses them to any call that came through the endpoint, and records the refusal as a denial in the ledger in the caller's name. The same person with the same token over the plain API is not refused. A tool that would come to a decision on the way is refused as well: a module names the permissions whose use is a decision (`Manifest.Decisions`), and its question about one is answered no for such a call. What a person may do because a rule of refs names them (bypass the rule, make a ref it guards) is not done for them through the endpoint either.
 
+A refusal by the operation itself (one its module makes: a decision on the way, a missing passkey) is a denial in the ledger too when the call came through the endpoint, the first twenty of a caller and operation in a minute one by one and the rest counted.
+
+## Secrets
+
+An agent reads no secret: the platform holds only the names of most secrets, a value is never an answer of the API, and a grant, the refs a pipeline's secrets may be used on, the credential it names and the address of a mirror are decisions, so no tool makes them. What an agent can do is write code, and the code of some runs is given secrets.
+
+| Way | What holds an agent there |
+|---|---|
+| Write to a ref whose runs are given a granted secret (the default branch of a repository with a grant, and the refs named for a pipeline's secrets) | Refused through the endpoint when no rule of refs that a person made covers the ref. The answer says to push another branch and open a pull request, or to ask a person to set the rule of the ref. When it cannot be told which refs are given secrets, the write is refused. The rule a repository is made with for its default branch counts once a person has changed it: before that nobody decided it. |
+| Write to such a ref that a rule covers | The rule decides, and an agent is nobody the rule names. |
+| Change where a pipeline reads from before a person grants it a secret | The person names the address and the file they were shown, and the grant is refused when the pipeline reads something else by then. |
+| Start a run on such a ref | Allowed: the run is of code that is there already. |
+
+**A token on plain Git can do more.** An agent that is handed a person's API token and uses it with `git push`, or calls the plain API with it, is that person to the server: none of the rows above holds it, because nothing tells the server that an agent is at work. Give an agent an identity or a service account of its own, with the role it needs, and never a person's token.
+
+**Set a rule where secrets are given.** For each repository with a grant, change the rule its default branch was made with (`refs/heads/main`) so that it forbids direct pushes (`allow_direct: false`) and names those who may pass it, and make the same rule for every other ref its secrets may be used on. That rule holds for every way in, plain Git included.
+
 A call is made for one operation, and the door holds it to that: the path is made from the tool's inputs, and a value that equals a literal segment of another route (a pipeline called `trash`) would reach that route, so the door answers not found, and records the refusal, when the route that answers is not the tool's operation. The command line refuses such a value too, before it sends anything. The refusal of decisions to a call made through the endpoint is the door's own, below whatever Authorizer the server is given.
 
 A call is made from nothing the client sent: the method, the path, the query, the body, the credential of the call, and the idempotency key and the ETag from the tool's input. No other header of the client's request reaches the operation, and no header can say a call came through MCP; that is a fact only the endpoint can put in the request. The ledger names such a call as made through `mcp`, with the token's id, and the request log carries the tool and the name the client gave itself as an unchecked hint.

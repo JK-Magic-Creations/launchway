@@ -103,7 +103,7 @@ func (r RefRule) judged() refrule.Rule {
 		scope = refrule.ScopeOrganization
 	}
 	return refrule.Rule{ID: r.ID, Scope: scope, Pattern: r.Pattern, AllowDelete: r.AllowDelete, AllowForce: r.AllowForce, AllowDirect: r.AllowDirect,
-		AllowCreate: r.AllowCreate, Creators: r.Creators, Bypass: r.Bypass, BypassReason: r.BypassReason}
+		AllowCreate: r.AllowCreate, Creators: r.Creators, Bypass: r.Bypass, BypassReason: r.BypassReason, Default: r.Default}
 }
 
 func validRefRule(in RefRuleSettings) (RefRuleSettings, error) {

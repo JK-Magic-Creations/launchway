@@ -16814,7 +16814,7 @@ paths:
         - pipelines
       operationId: pipelinesCreateSecretGrant
       summary: Grant the use of a secret
-      description: Grants a repository or a pipeline the use of a secret reference, so that the steps of its pipelines are given the secret, at the refs it may be used on. The key is exact, or ends in /* to grant every key under a prefix; a field may be named, and any is granted when none is. Nothing is granted by default, and a grant holds the name of a secret, never a value. The target must exist in the Organization. Granting is a decision, which an agent may not make, and needs a passkey of the last five minutes (a sign-in through an identity provider is not enough). Send an Idempotency-Key to make a retry safe.
+      description: Grants a repository or a pipeline the use of a secret reference, so that the steps of its pipelines are given the secret, at the refs it may be used on. The key is exact, or ends in /* to grant every key under a prefix; a field may be named, and any is granted when none is. Nothing is granted by default, and a grant holds the name of a secret, never a value. The target must exist in the Organization. A grant to a pipeline names the address and the file the pipeline reads, as you were shown them, and is refused (conflict) when it reads something else by now; a grant to a repository names the definition paths it covers, or any_pipeline. Granting is a decision, which an agent may not make, and needs a passkey of the last five minutes (a sign-in through an identity provider is not enough). Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -16826,6 +16826,8 @@ paths:
             schema:
               $ref: '#/components/schemas/SecretGrantNew'
             example:
+              definition_paths:
+                - .launchway/pipeline.yaml
               key: apps/payments/*
               store: vault
               target:
@@ -16875,6 +16877,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-error-codes:
         - already_exists
+        - conflict
         - unprocessable
         - organization_suspended
         - idempotency_key_reuse
@@ -28684,10 +28687,14 @@ components:
       additionalProperties: false
       properties:
         any_pipeline:
-          description: For a grant to a repository, grant every pipeline linked to it, now and later. It is a choice made out loud and the trail shows it. When it is not set, the grant covers the definition paths below.
+          description: For a grant to a repository, grant every pipeline linked to it, now and later. It is a choice made out loud and the trail shows it. When it is not set, the definition paths below are named.
           type: boolean
+        definition_path:
+          description: For a grant to a pipeline, and required there, the file the pipeline reads as you were shown it.
+          type: string
+          maxLength: 256
         definition_paths:
-          description: For a grant to a repository that is not for any pipeline, the definition paths of the pipelines it covers. When none are given, the definition paths of the pipelines linked to the repository now.
+          description: For a grant to a repository that is not for any pipeline, the definition paths of the pipelines it covers. One of the two is required, and nothing is filled in.
           type: array
           items:
             type: string
@@ -28702,6 +28709,10 @@ components:
           type: string
           maxLength: 200
           minLength: 1
+        repository_url:
+          description: For a grant to a pipeline, and required there, the address the pipeline reads from as you were shown it.
+          type: string
+          maxLength: 2048
         store:
           description: The name of the store the secret is kept in.
           type: string
