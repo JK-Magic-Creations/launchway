@@ -168,10 +168,10 @@ SET status = @status, wait_reason = NULL, cause = sqlc.narg('cause'), problems =
 WHERE org_id = @org_id AND id = @id AND status IN ('queued', 'running')
 RETURNING *;
 
--- name: NoteFlightProblems :execrows
--- The problems of a Flight that has not ended and holds none yet: a step's checkout that could not read the repository says so.
+-- name: SetFlightProblems :execrows
+-- The problems of a Flight that has not ended. The caller holds the Flight's row lock and has read the ones it holds (noteFlight).
 UPDATE pipelines.flights SET problems = @problems::jsonb
-WHERE org_id = @org_id AND id = @id AND status IN ('queued', 'running') AND problems IS NULL;
+WHERE org_id = @org_id AND id = @id AND status IN ('queued', 'running');
 
 -- name: GetStepAttempt :one
 -- One attempt of a step, by its id.

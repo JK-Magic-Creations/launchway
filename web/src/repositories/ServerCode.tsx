@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { lazy, type ReactNode, Suspense, useCallback } from "react";
 import type { Schemas } from "../api/contract.gen.ts";
 import { useRead } from "../app/useRead.ts";
 import { Card } from "../kit/Card.tsx";
@@ -10,17 +10,19 @@ import { Split, Stack, Toolbar } from "../kit/layout.tsx";
 import { type ListRow, RowList } from "../kit/RowList.tsx";
 import { Time } from "../kit/Time.tsx";
 import { type RepositoryView, viewAddress } from "./addresses.ts";
-import { CloneCard } from "./Clone.tsx";
+import { type CloneAddresses, CloneCard, CopyText } from "./Clone.tsx";
 import { hasHidden, orEmpty, shellWord, sizeWords } from "./code.ts";
 import { Failed } from "./Failed.tsx";
-import { FileView } from "./FileView.tsx";
 import { HiddenNote, Name } from "./Name.tsx";
 import { RefPicker } from "./RefPicker.tsx";
 import type { CodeSource } from "./source.ts";
 
+// How a file and a read-me are shown is loaded when the first of them is opened.
+const RepoFile = lazy(() => import("./RepoFile.tsx").then((m) => ({ default: m.RepoFile })));
+const Readme = lazy(() => import("./Readme.tsx").then((m) => ({ default: m.Readme })));
+
 type Repo = Schemas["GitRepository"];
 type Entry = Schemas["GitTreeEntry"];
-type Clone = { readonly https: string; readonly ssh: string };
 
 /** Where each part of a path is, as links from the root of the repository to the place shown. */
 function Path({
@@ -88,32 +90,28 @@ function RootLink({ name, view }: { readonly name: string; readonly view: Reposi
   );
 }
 
-function Directory({
-  source,
+/** readmeOf is the read-me of a folder: the Markdown one before a plain one. */
+function readmeOf(entries: readonly Entry[]): Entry | undefined {
+  const found = entries.filter((e) => e.kind === "file" && /^readme(\.(md|markdown|txt))?$/i.test(e.name));
+  return found.find((e) => /\.(md|markdown)$/i.test(e.name)) ?? found[0];
+}
+
+/** foldersOf are the folders of a list, which a link of the read-me opens as folders. */
+function foldersOf(entries: readonly Entry[]): ReadonlySet<string> {
+  return new Set(entries.filter((e) => e.kind === "dir").map((e) => e.path));
+}
+
+function Files({
+  tree,
   name,
   view,
+  dir,
 }: {
-  readonly source: CodeSource;
+  readonly tree: Schemas["GitTree"];
   readonly name: string;
   readonly view: RepositoryView;
+  readonly dir: string;
 }) {
-  const dir = view.path ?? "";
-  const read = useRead(
-    useCallback((signal: AbortSignal) => source.tree(view.ref, dir, signal), [source, view.ref, dir]),
-  );
-  if (read.state === "loading") {
-    return <Loading what="the files" />;
-  }
-  if (read.state === "failed") {
-    return (
-      <Failed
-        error={read.error}
-        what={dir === "" ? "The repository's file list" : "This folder"}
-        {...(dir === "" ? {} : { action: <RootLink name={name} view={view} /> })}
-      />
-    );
-  }
-  const tree = read.value;
   const rows = tree.entries.map((e) => rowOf(e, name, view.ref));
   return (
     <>
@@ -138,17 +136,52 @@ function Directory({
   );
 }
 
-function File({
-  source,
-  name,
-  view,
-  file,
-}: {
+type At = {
   readonly source: CodeSource;
   readonly name: string;
   readonly view: RepositoryView;
-  readonly file: string;
-}) {
+  /** The heading of the card. */
+  readonly title: string;
+};
+
+function Directory({ source, name, view, title }: At) {
+  const dir = view.path ?? "";
+  const read = useRead(
+    useCallback((signal: AbortSignal) => source.tree(view.ref, dir, signal), [source, view.ref, dir]),
+  );
+  const readme = read.state === "done" ? readmeOf(read.value.entries) : undefined;
+  return (
+    <Stack>
+      <Card title={title} focal={true}>
+        {read.state === "loading" ? <Loading what="the files" /> : null}
+        {read.state === "failed" ? (
+          <Failed
+            error={read.error}
+            what={dir === "" ? "The repository's file list" : "This folder"}
+            {...(dir === "" ? {} : { action: <RootLink name={name} view={view} /> })}
+          />
+        ) : null}
+        {read.state === "done" ? <Files tree={read.value} name={name} view={view} dir={dir} /> : null}
+      </Card>
+      {readme === undefined || read.state !== "done" ? null : (
+        <Suspense fallback={<Loading what="the read-me" />}>
+          <Readme
+            source={source}
+            path={readme.path}
+            place={{
+              repository: name,
+              ...(view.ref === undefined ? {} : { ref: view.ref }),
+              folder: dir,
+              folders: foldersOf(read.value.entries),
+            }}
+          />
+        </Suspense>
+      )}
+    </Stack>
+  );
+}
+
+function File({ source, name, view, title, file }: At & { readonly file: string }) {
   const read = useRead(
     useCallback((signal: AbortSignal) => source.blob(view.ref, file, signal), [source, view.ref, file]),
   );
@@ -158,7 +191,7 @@ function File({
     path: file,
   });
   return (
-    <>
+    <Card title={title} focal={true}>
       <Path name={name} view={view} path={file} isFile={true} />
       {read.state === "loading" ? <Loading what="the file" /> : null}
       {read.state === "failed" ? (
@@ -166,14 +199,14 @@ function File({
       ) : null}
       {hasHidden(file) ? <HiddenNote what="name" /> : null}
       {read.state === "done" ? (
-        <>
-          <FileView blob={read.value} />
+        <Suspense fallback={<Loading what="the file" />}>
+          <RepoFile blob={read.value} where={{ source, repository: name, view }} />
           <p>
             <Link to={history}>History of this file</Link>
           </p>
-        </>
+        </Suspense>
       ) : null}
-    </>
+    </Card>
   );
 }
 
@@ -191,24 +224,63 @@ function About({ repo }: { readonly repo: Repo }) {
   );
 }
 
-function Empty({ repo, clone }: { readonly repo: Repo; readonly clone: Clone }) {
-  // The default branch and the address go into a shell, so each is written as one word whatever characters it holds.
-  const branch = shellWord(orEmpty(repo.default_branch) || "main");
+/** Push is the commands of a first push to one of the two addresses, with a button that copies them. */
+function Push({
+  way,
+  url,
+  branch,
+  children,
+}: {
+  readonly way: "HTTPS" | "SSH";
+  readonly url: string;
+  readonly branch: string;
+  readonly children: ReactNode;
+}) {
   const text = [
     "git init",
     "git add .",
     'git commit -m "First commit"',
     `git branch -M ${branch}`,
-    `git remote add origin ${shellWord(clone.https)}`,
+    `git remote add origin ${shellWord(url)}`,
     `git push -u origin ${branch}`,
   ].join("\n");
   return (
-    <Card title="This repository is empty" focal={true}>
-      <p>Nothing has been pushed to it yet. From a folder of files, push them here:</p>
+    <section className="push" aria-label={`Push over ${way}`}>
+      <h3>Over {way}</h3>
+      <p className="muted">{children}</p>
       <pre className="command">
         <code>{text}</code>
       </pre>
-      <p className="muted">Or, for a repository you have cloned, push its branch to the address on the right.</p>
+      <CopyText label={`Copy the ${way} commands`} text={text} />
+    </section>
+  );
+}
+
+function Empty({ repo, clone }: { readonly repo: Repo; readonly clone: CloneAddresses }) {
+  // The default branch and the address go into a shell, so each is written as one word whatever characters it holds.
+  const branch = shellWord(orEmpty(repo.default_branch) || "main");
+  return (
+    <Card title="This repository is empty" focal={true}>
+      {clone.https === undefined && clone.ssh === undefined ? (
+        <p>Nothing has been pushed to it yet.</p>
+      ) : (
+        <>
+          <p>Nothing has been pushed to it yet. In the folder of your code, run:</p>
+          {clone.ssh === undefined ? null : (
+            <Push way="SSH" url={clone.ssh} branch={branch}>
+              Needs your public key under <Link to="/account/ssh-keys">SSH keys</Link>.
+            </Push>
+          )}
+          {clone.https === undefined ? null : (
+            <Push way="HTTPS" url={clone.https} branch={branch}>
+              When Git asks, give any user name, and an <Link to="/account/tokens">access token</Link> as the password.
+            </Push>
+          )}
+          <p className="muted">
+            In a folder that is a Git repository already, run only the last two commands, with your own branch name.
+          </p>
+        </>
+      )}
     </Card>
   );
 }
@@ -224,7 +296,7 @@ export function ServerCode({
   readonly source: CodeSource;
   readonly repo: Repo;
   readonly view: RepositoryView;
-  readonly clone: Clone;
+  readonly clone: CloneAddresses;
 }) {
   const explicit = view.ref !== undefined;
   // Whether the repository has a branch, and when it has none, whether it has a tag: read once, however often the ref changes.
@@ -295,13 +367,24 @@ export function ServerCode({
         />
       </Toolbar>
       <Split ratio="2:1">
-        <Card title={file === undefined ? `Files on ${shown}` : `File on ${shown}`} focal={true}>
-          {file === undefined ? (
-            <Directory key={`${shown}:${view.path ?? ""}`} source={source} name={repo.name} view={view} />
-          ) : (
-            <File key={`${shown}:${file}`} source={source} name={repo.name} view={view} file={file} />
-          )}
-        </Card>
+        {file === undefined ? (
+          <Directory
+            key={`${shown}:${view.path ?? ""}`}
+            source={source}
+            name={repo.name}
+            view={view}
+            title={`Files on ${shown}`}
+          />
+        ) : (
+          <File
+            key={`${shown}:${file}`}
+            source={source}
+            name={repo.name}
+            view={view}
+            title={`File on ${shown}`}
+            file={file}
+          />
+        )}
         {side}
       </Split>
     </Stack>

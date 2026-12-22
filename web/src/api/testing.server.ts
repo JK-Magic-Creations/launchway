@@ -4,7 +4,12 @@
 import { vi } from "vitest";
 
 /** An answer of the fake server. */
-export type Reply = { readonly status: number; readonly body?: unknown; readonly retryAfter?: number };
+export type Reply = {
+  readonly status: number;
+  readonly body?: unknown;
+  readonly retryAfter?: number;
+  readonly etag?: string;
+};
 
 /** A request the fake server received. */
 type Sent = { readonly route: string; readonly headers: Headers; readonly body: unknown };
@@ -19,6 +24,9 @@ function response(r: Reply): Response {
   const headers = new Headers({ "X-Request-Id": "req-ok" });
   if (r.retryAfter !== undefined) {
     headers.set("Retry-After", String(r.retryAfter));
+  }
+  if (r.etag !== undefined) {
+    headers.set("ETag", r.etag);
   }
   if (r.body === undefined) {
     return new Response(null, { status: r.status, headers });

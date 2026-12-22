@@ -170,6 +170,56 @@
     }
   },
   {
+    "name": "valid/list",
+    "text": "# The list form: top to bottom, with a block of steps that run together.\npipeline: shop\ndefaults:\n  image: registry.example/team/tool:1.2\nsteps:\n  - name: build\n    run: make build\n  - parallel:\n      - name: lint\n        run: make lint\n      - name: test\n        run: make test\n  - name: package\n    run: make package\n  - name: publish\n    run: make publish\n    needs: [build]\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "shop",
+      "steps": [
+        {
+          "name": "build",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "lint",
+          "needs": [
+            "build"
+          ],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "test",
+          "needs": [
+            "build"
+          ],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "package",
+          "needs": [
+            "lint",
+            "test"
+          ],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "publish",
+          "needs": [
+            "build"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
     "name": "valid/minimal",
     "text": "pipeline: hello\nsteps:\n  say:\n    image: registry.example/tools/shell:1\n    run: echo hello\n",
     "key": "",
@@ -1428,7 +1478,7 @@
     "key": "",
     "server": {
       "accepted": false,
-      "problem": "steps is a mapping of step names to steps, but this is a list"
+      "problem": "steps[0] must be a step or a parallel block, but this is text"
     }
   },
   {
@@ -1704,6 +1754,177 @@
           "conditional": false
         }
       ]
+    }
+  },
+  {
+    "name": "list form, flow steps and a block",
+    "text": "pipeline: p\nsteps:\n  - { name: a, image: registry.example/t:1, run: x }\n  - parallel:\n      - { name: b, image: registry.example/t:1, run: y }\n      - { name: c, image: registry.example/t:1, run: z, needs: [] }\n  - { name: d, image: registry.example/t:1, run: w }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "p",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "c",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "d",
+          "needs": [
+            "b",
+            "c"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "list form at the key's indent",
+    "text": "pipeline: p\nsteps:\n- name: a\n  image: registry.example/t:1\n  run: |\n    - name: not a step\n- parallel:\n  - name: b\n    image: registry.example/t:1\n    run: y\n  - name: c\n    image: registry.example/t:1\n    run: z\n-\n  name: d\n  image: registry.example/t:1\n  run: w\n  needs: a\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "p",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "c",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "d",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "list form that needs a step below",
+    "text": "pipeline: p\nsteps:\n  - { name: a, image: registry.example/t:1, run: x, needs: b }\n  - { name: b, image: registry.example/t:1, run: y }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "\"b\" is not above this step: a step waits only for steps that come before it, and steps of one parallel block do not wait for each other"
+    }
+  },
+  {
+    "name": "list form that needs a step of its block",
+    "text": "pipeline: p\nsteps:\n  - parallel:\n      - { name: a, image: registry.example/t:1, run: x }\n      - { name: b, image: registry.example/t:1, run: y, needs: a }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "\"a\" is not above this step: a step waits only for steps that come before it, and steps of one parallel block do not wait for each other"
+    }
+  },
+  {
+    "name": "list form with a block of one",
+    "text": "pipeline: p\nsteps:\n  - parallel:\n      - { name: a, image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "a parallel block is a list of at least two steps"
+    }
+  },
+  {
+    "name": "list form with a block in a block",
+    "text": "pipeline: p\nsteps:\n  - parallel:\n      - parallel:\n          - { name: a, image: registry.example/t:1, run: x }\n          - { name: b, image: registry.example/t:1, run: x }\n      - { name: c, image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "a parallel block cannot hold another parallel block"
+    }
+  },
+  {
+    "name": "list form with a block that has other keys",
+    "text": "pipeline: p\nsteps:\n  - parallel:\n      - { name: a, image: registry.example/t:1, run: x }\n      - { name: b, image: registry.example/t:1, run: x }\n    run: z\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "a parallel block is written alone: - parallel: [ ... ]"
+    }
+  },
+  {
+    "name": "list form with a name used twice",
+    "text": "pipeline: p\nsteps:\n  - { name: a, image: registry.example/t:1, run: x }\n  - { name: a, image: registry.example/t:1, run: y }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "the step name \"a\" is used twice (the first is on line 3)"
+    }
+  },
+  {
+    "name": "list form with the key name twice",
+    "text": "pipeline: p\nsteps:\n  - name: a\n    name: b\n    image: registry.example/t:1\n    run: x\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "the key \"name\" is written twice in one step (the first is on line 3)"
+    }
+  },
+  {
+    "name": "list form with a step without a name",
+    "text": "pipeline: p\nsteps:\n  - image: registry.example/t:1\n    run: x\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "a step in a list needs a name"
+    }
+  },
+  {
+    "name": "list form with a step named gate",
+    "text": "pipeline: p\nsteps:\n  - { name: gate, image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "the step name \"gate\" is reserved: the platform adds that step itself"
+    }
+  },
+  {
+    "name": "list form with a text item",
+    "text": "pipeline: p\nsteps:\n  - build\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "steps[0] must be a step or a parallel block, but this is text"
     }
   },
   {

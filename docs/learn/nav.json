@@ -439,6 +439,10 @@
           "title": "Install on Kubernetes"
         },
         {
+          "slug": "guide/backup-and-restore",
+          "title": "Back up and restore"
+        },
+        {
           "slug": "guide/library",
           "title": "Using the shared library"
         },

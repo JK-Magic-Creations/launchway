@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { memberSession } from "../access/memberSession.ts";
-import { SignedInOnly } from "../access/SignedInOnly.tsx";
+import { SignedInOnly, SignInFirst } from "../access/SignedInOnly.tsx";
 import { forgetSession, readSession, watchSession } from "../access/session.ts";
 import { briefs } from "../pages/briefs.ts";
 import { Crash } from "../pages/Crash.tsx";
@@ -9,6 +9,7 @@ import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { Layout } from "./Layout.tsx";
 import { pageAt } from "./registry.ts";
 import { Params, usePath } from "./router.ts";
+import { usePresence } from "./viewer.ts";
 
 function forgetBoth(): void {
   forgetSession();
@@ -44,6 +45,9 @@ function useFirstSessionRead(): void {
   }, []);
 }
 
+/** The tab's title of the front page. */
+const frontTitle = "Launchway: your code’s runway to production";
+
 const noParams: Readonly<Record<string, string>> = {};
 
 /** focusHeading puts the focus on the page's heading. A page that is still arriving has none yet, so the focus moves when it is drawn;
@@ -67,7 +71,8 @@ function focusHeading(): () => void {
 }
 
 /** App draws the page at the address inside the frame. When the page changes, the tab's title follows and the focus moves to
- * the new page's heading, so a screen reader reads where it arrived. A signed-in page is drawn only for who may open it. */
+ * the new page's heading, so a screen reader reads where it arrived. A signed-in page is drawn only for who may open it, and a
+ * visitor who is not signed in only for the pages for a visitor. */
 export function App() {
   useFirstSessionRead();
   const path = usePath();
@@ -75,22 +80,29 @@ export function App() {
   const page = found?.page;
   const focused = useRef(path);
   const title = page === undefined ? "Not found" : page.title;
+  const presence = usePresence();
+  const front = path === "/" && presence === "visitor";
+  const tab = front ? frontTitle : `${title} · Launchway`;
 
   useEffect(() => {
-    document.title = `${title} · Launchway`;
+    document.title = tab;
     if (focused.current === path) {
       return;
     }
     focused.current = path;
     return focusHeading();
-  }, [path, title]);
+  }, [path, tab]);
 
   const Shown = page === undefined ? NotFound : page.component;
+  // A page that names no one and is not for a visitor is for who is signed in, either way.
+  const closed = page !== undefined && page.access === undefined && page.visitor !== true && presence !== "signed-in";
   return (
-    <Layout path={path} focal={page === undefined ? undefined : briefs[page.path]?.focal}>
+    <Layout path={path} presence={presence} focal={page === undefined ? undefined : briefs[page.path]?.focal}>
       <ErrorBoundary key={path} fallback={(error) => <Crash error={error} />}>
         <Params value={found?.params ?? noParams}>
-          {page?.access === undefined ? (
+          {closed ? (
+            <SignInFirst title={page.title} visitor={presence === "visitor"} />
+          ) : page?.access === undefined ? (
             <Shown />
           ) : (
             <SignedInOnly who={page.access} title={page.title}>

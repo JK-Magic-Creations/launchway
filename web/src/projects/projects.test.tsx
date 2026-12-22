@@ -240,6 +240,7 @@ describe("the sidebar and the search with sample data on", () => {
       await memberSession.read();
     });
     render(<App />);
+    await screen.findByRole("button", { name: /Search or jump to/ });
     fireEvent.keyDown(document, { key: "k", ctrlKey: true });
     const box = await screen.findByRole("combobox");
     fireEvent.change(box, { target: { value: "checkout" } });

@@ -9,6 +9,7 @@ import {
   LazyOperatorAccount,
   LazyOperatorOrganization,
   LazyOrganizationTrail,
+  LazyRegister,
   LazyStations,
 } from "../app/lazyPages.tsx";
 import { pipelineListPages, pipelineSamplePages, pipelineServerPages } from "../pipelines/pages.ts";
@@ -29,11 +30,12 @@ import { Recover } from "./Recover.tsx";
 import { Settings } from "./Settings.tsx";
 import { Setup } from "./Setup.tsx";
 import { SignIn } from "./SignIn.tsx";
+import { LazyTokens } from "./tokens/LazyTokens.tsx";
 
 /** The pages of the application. The Projects pages are in it only when the build shows sample data: no operation of the server
  * gives their content yet. */
 export const pages = definePages([
-  { path: "/", title: "Home", component: Home, nav: { label: "Home", icon: "home", order: 10 } },
+  { path: "/", title: "Home", component: Home, visitor: true, nav: { label: "Home", icon: "home", order: 10 } },
   // The test of the flag is written out in each place, not called, so that a build without it can see the sample pages are never
   // there and leaves them, and what only they use (the editor, the YAML reader), out of the bundle.
   ...(import.meta.env.VITE_SAMPLE_DATA === "1" ? projectSamplePages : []),
@@ -72,16 +74,18 @@ export const pages = definePages([
       order: 10,
     },
   },
-  { path: "/sign-in", title: "Sign in", component: SignIn },
-  { path: "/setup", title: "Set up with a host code", component: Setup },
-  { path: "/organization/sign-in", title: "Sign in to an Organization", component: OrganizationSignIn },
+  { path: "/register", title: "Register", component: LazyRegister, visitor: true },
+  { path: "/sign-in", title: "Sign in", component: SignIn, visitor: true },
+  { path: "/setup", title: "Set up with a host code", component: Setup, visitor: true },
+  { path: "/organization/sign-in", title: "Sign in to an Organization", component: OrganizationSignIn, visitor: true },
   {
     path: "/sign-in/return/:organization/:connection",
     title: "Back from your identity provider",
     component: ProviderReturn,
+    visitor: true,
   },
-  { path: "/join", title: "Join an Organization", component: Join },
-  { path: "/recover", title: "Recover access with a host code", component: Recover },
+  { path: "/join", title: "Join an Organization", component: Join, visitor: true },
+  { path: "/recover", title: "Recover access with a host code", component: Recover, visitor: true },
   {
     path: "/operator/organizations",
     title: "Organizations",
@@ -170,7 +174,7 @@ export const pages = definePages([
       section: "organization",
       label: "Stations",
       icon: "device",
-      description: "Connect the machines that run your pipeline work, and see which are connected.",
+      description: "The machines that run your pipeline work, and which are connected.",
       order: 22,
     },
   },
@@ -198,6 +202,19 @@ export const pages = definePages([
       icon: "shield",
       description: "Let members sign in with their company account, beside their passkeys.",
       order: 23,
+    },
+  },
+  {
+    path: "/account/tokens",
+    title: "Access tokens",
+    component: LazyTokens,
+    access: "member",
+    settings: {
+      section: "organization",
+      label: "Access tokens",
+      icon: "key",
+      description: "What Git and your programs sign in with over HTTPS.",
+      order: 32,
     },
   },
   {

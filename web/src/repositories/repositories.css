@@ -57,28 +57,6 @@
   background: var(--sheet-2);
 }
 
-.code-lines {
-  margin: 0;
-  padding: var(--sp-3) var(--sp-3) var(--sp-3) calc(var(--sp-6) + var(--sp-3));
-  font-family: var(--mono);
-  font-size: var(--fs-small);
-  color: var(--ink);
-}
-
-.code-lines li {
-  padding-inline-start: var(--sp-2);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.code-lines.wide {
-  padding-inline-start: calc(var(--sp-6) + var(--sp-5));
-}
-
-.code-lines.wide.huge {
-  padding-inline-start: calc(var(--sp-6) + var(--sp-6));
-}
-
 .repo-list,
 .pull-list {
   margin: 0;
@@ -237,4 +215,86 @@
     font-weight: 700;
     content: attr(data-heading);
   }
+}
+
+.push h3 {
+  margin: var(--sp-4) 0 0;
+}
+
+.push .command {
+  overflow-wrap: anywhere;
+}
+
+.code-lines {
+  margin: 0;
+  padding: var(--sp-3) var(--sp-3) var(--sp-3) 0;
+  font-family: var(--mono);
+  font-size: var(--fs-small);
+  line-height: var(--sp-5);
+  color: var(--ink);
+  list-style: none;
+}
+
+/* Each line is at least as tall as its number's link must be to be pressed. */
+.code-line {
+  position: relative;
+  min-height: var(--sp-5);
+  padding-inline-start: calc(var(--sp-6) + var(--sp-4));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.code-line.marked {
+  background: var(--signal-wash);
+}
+
+.line-no {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  width: calc(var(--sp-6) + var(--sp-2));
+  height: var(--sp-5);
+  color: var(--ink-2);
+  text-align: end;
+  text-decoration: none;
+  user-select: none;
+}
+
+.code-lines.wide .code-line {
+  padding-inline-start: calc(var(--sp-6) + var(--sp-5) + var(--sp-2));
+}
+
+.code-lines.wide .line-no {
+  width: calc(var(--sp-6) + var(--sp-4));
+}
+
+.code-lines.wide.huge .code-line {
+  padding-inline-start: calc(var(--sp-6) + var(--sp-6) + var(--sp-2));
+}
+
+.code-lines.wide.huge .line-no {
+  width: calc(var(--sp-6) + var(--sp-5));
+}
+
+.raw-text {
+  overflow-wrap: anywhere;
+}
+
+.blame {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.blame-group {
+  border-block-start: 1px solid var(--line);
+  padding-block: var(--sp-2);
+}
+
+.blame-by {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
 }

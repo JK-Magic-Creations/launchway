@@ -100,6 +100,9 @@ function defaultStep(rows: readonly (readonly FlightStep[])[]): string | null {
   );
 }
 
+/** The codes of a problem that is the repository's, not the file's: a Station could not read it at all. */
+const unread: readonly string[] = ["credential_refused", "unreachable", "git_failed"];
+
 function About({ flight, steps }: { readonly flight: Flight; readonly steps: number }) {
   return (
     <Card title="This run">
@@ -157,7 +160,13 @@ function About({ flight, steps }: { readonly flight: Flight; readonly steps: num
         </p>
       )}
       {flight.problems === undefined || flight.problems.length === 0 ? null : (
-        <ul aria-label="Problems with the pipeline file">
+        <ul
+          aria-label={
+            flight.problems.every((p) => unread.includes(p.code))
+              ? "Why the repository could not be read"
+              : "Problems with this run"
+          }
+        >
           {flight.problems.map((p) => (
             <li key={`${p.code}:${p.line ?? 0}:${p.column ?? 0}:${p.path ?? ""}:${p.message}`}>
               <Name>
@@ -172,14 +181,28 @@ function About({ flight, steps }: { readonly flight: Flight; readonly steps: num
   );
 }
 
-function Artifacts({
+function Artifacts(props: {
+  readonly source: PipelineSource;
+  readonly slug: string;
+  readonly flight: string;
+  readonly ended: boolean;
+}) {
+  const [round, setRound] = useState(0);
+  return <Kept key={round} {...props} onAgain={() => setRound(round + 1)} />;
+}
+
+function Kept({
   source,
   slug,
   flight,
+  ended,
+  onAgain,
 }: {
   readonly source: PipelineSource;
   readonly slug: string;
   readonly flight: string;
+  readonly ended: boolean;
+  readonly onAgain: () => void;
 }) {
   const list = useKeyset(
     useCallback(
@@ -191,12 +214,21 @@ function Artifacts({
     <Card title="Artifacts">
       {list.state === "loading" ? <Loading what="the artifacts" /> : null}
       {list.state === "failed" ? (
-        <Refused error={list.error} what="The list of artifacts" permission="pipelines.read" />
+        <Refused
+          error={list.error}
+          what="The list of artifacts"
+          permission="pipelines.read"
+          action={<Button onClick={onAgain}>Try again</Button>}
+        />
       ) : null}
       {list.state === "done" ? (
         <>
           {list.items.length === 0 ? (
-            <EmptyState title="No artifacts">No step of this run kept files.</EmptyState>
+            <EmptyState title={ended ? "No artifacts" : "No artifacts yet"}>
+              {ended
+                ? "No step of this run kept files."
+                : "No step has kept files so far. The list is read again when the run ends."}
+            </EmptyState>
           ) : (
             <ul className="list" aria-label="Artifacts of this run">
               {list.items.map((a) => (
@@ -365,8 +397,13 @@ function Body({
   const [chosen, setChosen] = useState<string | null>(null);
   const { flight } = held;
   const { latest, rows, results, definition } = useRows(held.steps, pipeline);
-  const name = chosen ?? defaultStep(rows);
+  const first = defaultStep(rows);
+  const name = chosen ?? first;
   const step = latest.find((s) => s.step === name);
+  // Once the log shown is of a step that has begun, the page stays on it: only the person changes which log is read.
+  if (chosen === null && step !== undefined && stepBegun(step.status)) {
+    setChosen(step.step);
+  }
   return (
     <Split ratio="2:1">
       <Stack>
@@ -398,7 +435,13 @@ function Body({
       </Stack>
       <Stack>
         <About flight={flight} steps={latest.length} />
-        <Artifacts key={String(flightEnded(flight.status))} source={source} slug={slug} flight={flight.id} />
+        <Artifacts
+          key={String(flightEnded(flight.status))}
+          source={source}
+          slug={slug}
+          flight={flight.id}
+          ended={flightEnded(flight.status)}
+        />
       </Stack>
     </Split>
   );

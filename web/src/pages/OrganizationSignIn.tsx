@@ -140,9 +140,6 @@ export function OrganizationSignIn() {
       <p className="auth-foot">
         Lost every passkey? <Link to="/recover">Use a code from the server's host</Link>
       </p>
-      <p className="auth-foot">
-        Running this installation? <Link to="/sign-in">Sign in as its operator</Link>
-      </p>
     </div>
   );
 }

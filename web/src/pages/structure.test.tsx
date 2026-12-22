@@ -30,6 +30,7 @@ import { Learn } from "./learn/Learn.tsx";
 import { learnSamplePages } from "./learn/pages.ts";
 import { Settings } from "./Settings.tsx";
 import { Stations } from "./stations/Stations.tsx";
+import { Tokens } from "./tokens/Tokens.tsx";
 
 const all = [...pages, ...projectSamplePages, ...repositorySamplePages, ...pipelineSamplePages, ...learnSamplePages];
 
@@ -64,6 +65,7 @@ const drawn: readonly Case[] = [
   { path: "/downloads", page: Downloads },
   { path: "/settings", page: Settings },
   { path: "/account/ssh-keys", page: SshKeys },
+  { path: "/account/tokens", page: Tokens },
   { path: "/deploy-keys", page: DeployKeys },
   { path: "/stations", page: Stations },
 ];
@@ -94,6 +96,7 @@ describe("entrances", () => {
       "/join",
       "/organization/sign-in",
       "/recover",
+      "/register",
       "/setup",
       "/sign-in",
       "/sign-in/return/:organization/:connection",

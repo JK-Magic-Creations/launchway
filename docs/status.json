@@ -218,8 +218,8 @@
       "name": "Install and operations",
       "page": "concepts/next/operations.md",
       "status": "building",
-      "sentence": "A Helm chart installs the server, the Git role and a Station that runs steps on the Kubernetes executor, from images built in the repository, and checks the server's public Git address; backups proven by a restore drill, upgrades and support bundles are planned.",
-      "provides": "A Helm chart with network policies, a migrate job, readiness with draining, a Station image and chart on the Kubernetes executor; backup, upgrade and offline bundles planned."
+      "sentence": "A Helm chart installs the server, the Git role and a Station that runs steps on the Kubernetes executor, from images built in the repository, and checks the server's public Git address; a nightly backup of the database, the blob store and the Git repositories is proven by a weekly restore drill; upgrades and support bundles are planned.",
+      "provides": "A Helm chart with network policies, a migrate job, readiness with draining, a Station image and chart on the Kubernetes executor, and backup of the database, blob store and Git repositories with a restore drill; upgrade and offline bundles planned."
     },
     {
       "name": "Command line, MCP server and skills",
@@ -312,6 +312,10 @@
     {
       "date": "2026-12-21",
       "text": "A person signed in to an Organization is never asked which Organization it is: the answer of who-am-I names its slug, every page and the frame use it, and the top bar and the sidebar show the Organization and the person's role. The slug is typed only on the sign-in page, which offers the one last used on the device."
+    },
+    {
+      "date": "2026-12-21",
+      "text": "A pipeline file may write its steps as a list that runs top to bottom, with blocks of steps that run in parallel. A file that uses a setting the platform does not run yet, such as services, caches or a kind of step other than a script, is refused by name."
     },
     {
       "date": "2026-12-21",

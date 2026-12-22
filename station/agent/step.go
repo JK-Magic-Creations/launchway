@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -27,6 +29,11 @@ type StepHandler struct {
 	Plan       func(w Work) (Step, error)
 	Workspaces string
 	LogDir     string
+	// RoomWait is how long a step waits for room (default DefaultRoomWait), and Wait is what each delay is waited by (default wait.For).
+	RoomWait time.Duration
+	Wait     func(ctx context.Context, reason string, d time.Duration) error
+	// Waiting, when set, is told that a step waits for room, and why.
+	Waiting func(w Work, why error)
 
 	mu      sync.Mutex
 	running map[uuid.UUID]Step
@@ -83,14 +90,7 @@ func (h *StepHandler) Handle(ctx context.Context, w Work) (res Result, err error
 	if err != nil {
 		return Result{}, err
 	}
-	digest, err := h.Exec.Pull(ctx, s.Image)
-	if err != nil {
-		return Result{}, err
-	}
-	s.Image = imageAt(s.Image, digest)
 	s.Workspace = filepath.Join(h.Workspaces, w.Item.String())
-	h.setRunning(w.Item, &s)
-	defer h.setRunning(w.Item, nil)
 	if err = os.MkdirAll(s.Workspace, 0o700); err != nil {
 		return Result{}, fmt.Errorf("agent: making the workspace: %w", err)
 	}
@@ -100,13 +100,37 @@ func (h *StepHandler) Handle(ctx context.Context, w Work) (res Result, err error
 	}
 	// A close that fails may be the loss of the log's last writes, so it is an error of the step like any other.
 	defer func() { err = errors.Join(err, logf.Close()) }()
+	// What the handler itself has to say goes to the log beside the step's output, masked as that is.
+	said := slog.New(slog.NewTextHandler(logf, nil))
+	res, err = h.runLogged(ctx, w, s, masker, logf, said)
+	// An error that is not the result of a cancel is the only account of why a step did not run.
+	if err != nil && ctx.Err() == nil {
+		said.Error("the step could not run", "reason", masker.Hide(err))
+	}
+	return res, err
+}
+
+// runLogged resolves the step's image, runs it with its output in the log, and cleans up after it.
+func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mask.Masker, logf io.Writer, said *slog.Logger) (Result, error) {
+	digest, err := h.Exec.Pull(ctx, s.Image)
+	if err != nil {
+		return Result{}, err
+	}
+	s.Image = imageAt(s.Image, digest)
+	h.setRunning(w.Item, &s)
+	defer h.setRunning(w.Item, nil)
 	if err := writeHead(logf, s); err != nil {
 		return Result{}, err
 	}
 	// Each stream goes to the log through a masking writer of its own, over the one matcher: a secret the step prints whole on a stream is
 	// hidden whatever the other stream writes in between. A secret split between the two streams is not found.
 	stdout, stderr := masker.Writer(logf), masker.Writer(logf)
-	run, runErr := h.Exec.Run(ctx, stdout, stderr, s)
+	run, runErr := h.runWhenRoom(ctx, w, stdout, stderr, s, func(bound time.Duration, why error) {
+		said.Info("the step waits for room", "for_at_most", bound, "reason", masker.Hide(why))
+		if h.Waiting != nil {
+			h.Waiting(w, masker.Hide(why))
+		}
+	})
 	// The executor has stopped the sources of output and waited for them before it returned. The writers are flushed next, and closed:
 	// a byte that still arrives is dropped, never written, so a late write cannot finish a match whose start has gone out. A step that
 	// did not end with a clean exit 0 (any other exit, a signal, a kill, a timeout, a cancel, an out-of-memory stop, or a runtime error) may have been cut in the middle of a value, and its held tails are hidden.

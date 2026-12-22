@@ -61,6 +61,8 @@ a {
 
 .field {
   display: grid;
+  /* As wide as its place, never as wide as the longest choice of a list. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-1);
   max-width: 28rem;
   margin: var(--sp-4) 0;

@@ -4,6 +4,13 @@ import { ApiError } from "../api/http.ts";
 /** How often the page asks again while something runs, in milliseconds: calm, not a stream. */
 export const stepsEvery = 5000;
 export const logEvery = 3000;
+/** How often a list of runs or of pipelines is read again while its page is open. */
+export const listEvery = 15_000;
+
+/** The onFail of a refresh whose failure changes nothing on the page. */
+export function keepShown() {
+  // What is shown stays, and the read is tried again, later each time.
+}
 /** A catch-up read, while more of a log is already there to read: soon, but never in a tight loop. */
 export const catchUp = 250;
 /** The longest wait after answers that did not come. */

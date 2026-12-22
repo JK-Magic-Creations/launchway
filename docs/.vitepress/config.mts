@@ -134,6 +134,7 @@ const guideItems = [{
   items: [
     { text: "Guides", link: '/guide/' },
     { text: "Run the server", link: '/reference/run-the-server' },
+    { text: "Back up and restore", link: '/guide/backup-and-restore' },
     { text: "Using the command line", link: '/guide/command-line' },
     { text: "Install on Kubernetes", link: '/guide/install-on-kubernetes' },
     { text: "Using pipelines", link: '/guide/pipelines' },

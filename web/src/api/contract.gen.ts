@@ -962,7 +962,7 @@ export interface Schemas {
     readonly number: number;
     /** The id of the pipeline the Flight runs. */
     readonly pipeline_id: string;
-    /** The problems of a definition that could not be planned, at most a hundred, with line and column; or why a Station could not read the repository (code credential_refused or unreachable). Absent otherwise. */
+    /** The problems of a definition that could not be planned, at most a hundred, with line and column; or why a Station could not read the repository (code credential_refused or unreachable), or that the log of a step was not kept (log_not_kept). Absent otherwise. */
     readonly problems?: readonly Schemas["FlightProblem"][];
     /** The branch, tag or commit the Flight was asked to run at, as given. */
     readonly ref: string;
@@ -1494,6 +1494,10 @@ export interface Schemas {
     readonly name: string;
     /** Whether the repository is archived. */
     readonly archived: boolean;
+    /** The address to clone the repository from over HTTPS. Left out when the server has not been told its own address. */
+    readonly clone_https?: string;
+    /** The address to clone the repository from over SSH. Left out when the server offers no Git over SSH, or has not been told the name people reach it by. */
+    readonly clone_ssh?: string;
     /** When the repository was made. */
     readonly created_at: string;
     /** The default branch, without refs/heads/. */
@@ -3159,6 +3163,8 @@ export interface Schemas {
     readonly fence: number;
     /** The digest of the image the step ran in. Required with the outcome succeeded. */
     readonly image_digest?: string;
+    /** The server did not take all of the step's log within the Station's limit, so the log is not kept; the Flight says so in its problems. */
+    readonly log_unfinished?: boolean;
     /** How the step ended. */
     readonly outcome: "succeeded" | "failed";
   };

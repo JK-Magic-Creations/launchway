@@ -8,6 +8,12 @@
   min-height: 100vh;
 }
 
+.frame.bare {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "top" "main";
+  grid-template-rows: auto 1fr;
+}
+
 .skip {
   position: absolute;
   left: var(--sp-2);
@@ -192,6 +198,11 @@ main:focus {
   outline: none;
 }
 
+.frame.bare main {
+  width: 100%;
+  margin-inline: auto;
+}
+
 .section {
   margin-bottom: var(--sp-5);
 }
@@ -290,6 +301,13 @@ main:focus {
 
   main {
     padding: var(--sp-4);
+  }
+}
+
+/* On a phone the front page's top bar keeps Sign in; Register stands in the page, under the title. */
+@media (max-width: 26rem) {
+  .frame.bare .top-actions .primary {
+    display: none;
   }
 }
 

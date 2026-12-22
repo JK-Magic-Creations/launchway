@@ -157,6 +157,12 @@ spec:
             - {{ printf "--git-ca-file=/run/station/cfg/%s" $v.ca.configMap.key | quote }}
             {{- end }}
             - "--executor=kubernetes"
+            - {{ printf "--step-memory-mib=%d" (int $v.executor.kubernetes.stepMemoryMiB) | quote }}
+            - {{ printf "--step-cpus=%v" $v.executor.kubernetes.stepCPUs | quote }}
+            {{- /* Only when set: a Station image older than the flag refuses it and does not start. */}}
+            {{- with $v.executor.kubernetes.stepDiskMiB }}
+            - {{ printf "--step-disk-mib=%d" (int .) | quote }}
+            {{- end }}
             - {{ printf "--namespace=%s" (include "station.executorNamespace" .) | quote }}
             - {{ printf "--helper-image=%s" (include "station.image" $v.helperImage) | quote }}
             - {{ printf "--git=%s" $v.gitProgram | quote }}

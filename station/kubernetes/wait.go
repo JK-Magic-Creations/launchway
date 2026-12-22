@@ -8,6 +8,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 )
 
 // Codes of the waits the executor reports; a CapacityError carries one.
@@ -32,8 +34,10 @@ func (e *CapacityError) Error() string { return e.Reason }
 // Unwrap returns the API server's error, if there is one.
 func (e *CapacityError) Unwrap() error { return e.Err }
 
-// Is says a CapacityError is an ErrCapacity.
-func (*CapacityError) Is(target error) bool { return target == ErrCapacity }
+// Is says a CapacityError is an ErrCapacity, and the agent's ErrNoRoom, by which the step is tried again.
+func (*CapacityError) Is(target error) bool {
+	return target == ErrCapacity || target == agent.ErrNoRoom
+}
 
 // AsCapacity returns the capacity wait in err, if it is one.
 func AsCapacity(err error) (*CapacityError, bool) {
@@ -49,8 +53,8 @@ const startPoll = time.Second
 
 // waitRunning waits until the step's containers run, for at most the start wait. It names what the pod waits for, and returns an error at
 // once for an image that cannot be pulled (ImagePullBackOff and its kin), a container that cannot be created, or a pod that stopped. A
-// pod the cluster has no room for, when the start wait is over, is a CapacityError.
-func (e *Executor) waitRunning(ctx context.Context, name string) error {
+// pod the cluster has no room for is a CapacityError when the start wait is over, or sooner when roomLeft, if not zero, is over first.
+func (e *Executor) waitRunning(ctx context.Context, name string, roomLeft time.Duration) error {
 	beat := e.pacer.Beat(startPoll)
 	defer beat.Stop()
 	start := e.clk.Now()
@@ -69,8 +73,10 @@ func (e *Executor) waitRunning(ctx context.Context, name string) error {
 		if ready {
 			return nil
 		}
-		if e.clk.Since(start) >= e.startWait {
-			if unschedulable(pod) {
+		since := e.clk.Since(start)
+		noRoom := unschedulable(pod)
+		if since >= e.startWait || noRoom && roomLeft > 0 && since >= roomLeft {
+			if noRoom {
 				return &CapacityError{Code: WaitClusterFull, Reason: "waiting for room in the cluster: no node has room for the step's pod yet (" + podProblem(pod) + ")"}
 			}
 			return cannotStart("the pod did not start within %s: %s", e.startWait, podProblem(pod))

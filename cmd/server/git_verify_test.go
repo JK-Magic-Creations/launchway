@@ -200,3 +200,18 @@ func TestThePresenceWalkLeavesOutWhatWasMadeAfterItsCutoff(t *testing.T) {
 		t.Errorf("a walk that began after the grace: %+v, want both looked for", got)
 	}
 }
+
+// The check's end is announced once, however often the gate is told: a second close would end the process.
+func TestTheGateSettlesOnceHoweverOftenItIsOpenedOrFailed(t *testing.T) {
+	for _, gate := range []*verifyGate{newVerifyGate(true), newVerifyGate(false)} {
+		gate.fail()
+		gate.open()
+		gate.open()
+		gate.fail()
+		select {
+		case <-gate.settled:
+		default:
+			t.Error("a gate that was told the outcome is not settled")
+		}
+	}
+}

@@ -31,7 +31,7 @@ import (
 // cannot change under it, no request touches the file system, and no name a request carries can reach outside the files it read.
 // The headers come from one file, web/security-headers.json, which the web gates check and the release image carries unchanged.
 
-// Limits of the web directory: the built application is a page, an icon and a handful of hashed scripts and style sheets.
+// Limits of the web directory: the built application is a page, an icon, a handful of hashed scripts and style sheets, and one font.
 const (
 	maxWebFiles = 10_000
 	maxWebBytes = 64 << 20
@@ -61,7 +61,7 @@ type webPolicy struct {
 func requiredPolicy() map[string][]string {
 	none, self := []string{"'none'"}, []string{"'self'"}
 	return map[string][]string{
-		"default-src": none, "script-src": self, "style-src": self, "style-src-attr": none, "img-src": self, "font-src": none,
+		"default-src": none, "script-src": self, "style-src": self, "style-src-attr": none, "img-src": self, "font-src": self,
 		"connect-src": self, "manifest-src": none, "worker-src": none, "frame-src": none, "frame-ancestors": none,
 		"form-action": none, "base-uri": none, "object-src": none, "require-trusted-types-for": {"'script'"}, "trusted-types": none,
 	}

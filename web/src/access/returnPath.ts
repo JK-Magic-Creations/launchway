@@ -4,7 +4,7 @@
 // either.
 
 const longest = 2048;
-const notAfterSignIn = new Set(["/sign-in", "/setup", "/organization/sign-in", "/join", "/recover"]);
+const notAfterSignIn = new Set(["/sign-in", "/setup", "/organization/sign-in", "/join", "/recover", "/register"]);
 
 /** returnPath returns the path of this origin that raw names, or null when it names anything else. */
 export function returnPath(raw: string | null): string | null {
