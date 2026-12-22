@@ -1263,6 +1263,11 @@ export interface Schemas {
     readonly merge_base?: string;
     readonly patch?: Schemas["GitPatch"];
   };
+  /** Who may push to the default branch. */
+  readonly GitDefaultBranchPush: {
+    /** Restricted is maintainers and Owners. Open is everyone who may push, and whoever may push there can use the secrets of this repository's runs. */
+    readonly push: "restricted" | "open";
+  };
   /** A file a commit or a comparison changed. */
   readonly GitFileChange: {
     /** Lines added; 0 for a binary file. */
@@ -1707,6 +1712,13 @@ export interface Schemas {
   };
   /** What applies to one ref and why. */
   readonly GitRefProtection: {
+    /** Given when the ref is the default branch, which asks for more than the right to push unless an Owner opened it. */
+    readonly default_branch?: {
+      /** What that comes to, in words. */
+      readonly consequence: string;
+      /** Who may push to it. */
+      readonly push: "restricted" | "open";
+    };
     /** Whether a rule that covers the ref forbids a direct push, a deletion or a forced update. */
     readonly protected: boolean;
     /** The full name of the ref. */
@@ -1797,6 +1809,8 @@ export interface Schemas {
     readonly created_at: string;
     /** The default branch, without refs/heads/. */
     readonly default_branch: string;
+    /** Who may push to the default branch: restricted is maintainers and Owners (git.push_default), open is everyone who may push. Whoever may push there can use the secrets of this repository's runs. */
+    readonly default_branch_push: "restricted" | "open";
     /** The Git server that holds the repository's data. */
     readonly git_server: string;
     /** The id of the repository; it never changes. */
@@ -1878,6 +1892,8 @@ export interface Schemas {
     readonly created_at: string;
     /** The default branch, without refs/heads/. */
     readonly default_branch: string;
+    /** Who may push to the default branch: restricted is maintainers and Owners (git.push_default), open is everyone who may push. Whoever may push there can use the secrets of this repository's runs. */
+    readonly default_branch_push: "restricted" | "open";
     /** The ETag of the version read, for the If-Match of a restore or a purge. */
     readonly etag: string;
     /** The Git server that holds the repository's data. */
@@ -2433,7 +2449,7 @@ export interface Schemas {
     /** How it became a member: by the invitation of its Organization's first Owner, made by the host's command, or by another member's invitation. */
     readonly origin: "first_owner" | "host" | "invited";
     /** Its role. */
-    readonly role: "owner" | "viewer";
+    readonly role: "owner" | "maintainer" | "developer" | "viewer";
     /** Its state. */
     readonly state: "active";
   };
@@ -2450,7 +2466,7 @@ export interface Schemas {
     /** The member who made it. */
     readonly invited_by: string;
     /** The role it gives. */
-    readonly role: "owner" | "viewer";
+    readonly role: "owner" | "maintainer" | "developer" | "viewer";
   };
   /** The invitations of an Organization. */
   readonly MemberInvitationList: {
@@ -2462,7 +2478,7 @@ export interface Schemas {
     /** What the other members call the person. They may change it. */
     readonly name: string;
     /** The role it gives. */
-    readonly role: "owner" | "viewer";
+    readonly role: "owner" | "maintainer" | "developer" | "viewer";
   };
   /** The caller, as the member of an Organization. */
   readonly MemberMe: {
@@ -2484,7 +2500,7 @@ export interface Schemas {
     /** How they did: with a passkey, or through an identity provider, which is not enough to change passkeys, keys and linked accounts. */
     readonly proved_by: "passkey" | "provider";
     /** The member's role. */
-    readonly role: "owner" | "viewer";
+    readonly role: "owner" | "maintainer" | "developer" | "viewer";
     /** The session the request came with. */
     readonly session: string;
   };
@@ -2583,7 +2599,7 @@ export interface Schemas {
     /** The identity providers of the Organization that are on, oldest first. */
     readonly providers: readonly Schemas["SignInProvider"][];
     /** The role it gives. */
-    readonly role: "owner" | "viewer";
+    readonly role: "owner" | "maintainer" | "developer" | "viewer";
   };
   /** No fields. */
   readonly OrgEmpty: Record<string, never>;
@@ -2659,7 +2675,7 @@ export interface Schemas {
     readonly repository_id?: string;
     /** The address of the repository, as given. */
     readonly repository_url: string;
-    /** The refs the pipeline's secrets may be used on besides the default branch. */
+    /** The refs the pipeline's secrets may be used on besides the default branch. Whoever may push to such a ref can use the secrets, and a developer may push to every ref no rule holds: add a rule of refs for it. */
     readonly secret_refs?: readonly string[];
     readonly settings: Schemas["PipelineSettings"];
     /** When the pipeline was last changed. */
@@ -2763,7 +2779,7 @@ export interface Schemas {
     readonly repository_id?: string;
     /** The address of the repository, as given. */
     readonly repository_url: string;
-    /** The refs the pipeline's secrets may be used on besides the default branch. */
+    /** The refs the pipeline's secrets may be used on besides the default branch. Whoever may push to such a ref can use the secrets, and a developer may push to every ref no rule holds: add a rule of refs for it. */
     readonly secret_refs?: readonly string[];
     readonly settings: Schemas["PipelineSettings"];
     /** When the pipeline was moved to the trash. */
@@ -3019,7 +3035,7 @@ export interface Schemas {
   /** A role to give. */
   readonly RoleChange: {
     /** The role. */
-    readonly role: "owner" | "viewer";
+    readonly role: "owner" | "maintainer" | "developer" | "viewer";
   };
   /** The enrollment of a replica. */
   readonly RoleJoin: {
@@ -6291,6 +6307,26 @@ export interface Operations {
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["GitCompare"];
+  };
+  /** Set who may push to the default branch */
+  readonly gitSetDefaultBranchPush: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["GitDefaultBranchPush"];
+    readonly result: Schemas["GitRepository"];
   };
   /** List the push mirrors of a repository */
   readonly gitListMirrors: {
@@ -10879,6 +10915,17 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitSetDefaultBranchPush: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/default-branch-push",
+    pathParams: ["organization", "repository"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
     timeoutMs: 15000,
   },
   gitListMirrors: {

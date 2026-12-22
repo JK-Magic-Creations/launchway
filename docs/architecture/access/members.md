@@ -18,7 +18,7 @@ Status: building. The API and the web application do all of it. The command line
 
 An Owner must be able to let a person in without knowing anything secret about them, and to shut them out at once. A person can belong to several Organizations with the same passkeys, so what an Organization ends is only what the person had in it.
 
-In scope: invitations of members, the name a member goes by, changes of role, removal, what a removed member leaves behind, and their name afterward. Out of scope: the first Owner's invitation and the recovery of a passkey ([People](people.md)), roles other than `owner` and `viewer`, and erasing a person.
+In scope: invitations of members, the name a member goes by, changes of role, removal, what a removed member leaves behind, and their name afterward. Out of scope: the first Owner's invitation and the recovery of a passkey ([People](people.md)), roles other than `owner`, `maintainer`, `developer` and `viewer`, and erasing a person.
 
 Terms used exactly. A **person** has passkeys and SSH keys. A **member** is a person's place in one Organization, with an id, a role and a name of its own. A **former member** is one who was removed and whose name is still kept.
 

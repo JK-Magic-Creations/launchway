@@ -89,6 +89,7 @@ Six defects that Git hosts have shown are designed out. Each becomes an invarian
 | GIT-11 | After a rename or transfer, the old address keeps working for clone, fetch, push, the web and the API, with a notice, and no other repository may take it, until someone who may rename the repository releases it or it ends after the days the installation sets. | Alias rows. | Clone the old address after a rename. | Building |
 | GIT-12 | A push that adds a detected secret is refused, naming the file and line, unless a person with the right bypasses it with a recorded reason. | Secret scan of new objects in quarantine. | Push a known token pattern. | Planned |
 | GIT-13 | An archived repository and a pull mirror refuse every push. | Policy stage. | Push to each. | Planned |
+| GIT-51 | Moving, making or deleting the default branch by a push or a commit through the API, and naming another branch as the default one, needs `git.push_default` besides `git.push`, unless an Owner opened the default branch of that repository. A bypass of a rule does not give the right. A right that cannot be read refuses the push. | The one judge of a push (`refusesDefault`), over HTTPS, over SSH and through the API; `mayNameDefault`. | `TestTheDefaultBranchAsksForARightOfItsOwn`, `TestARightToTheDefaultBranchThatCannotBeReadRefusesThePush`, `TestTheDefaultBranchIsHeldOverSSH` | Building |
 | GIT-14 | When rules cannot be read, the push is refused. | Fail closed. | Make the rule read fail. | Building |
 
 ## Components

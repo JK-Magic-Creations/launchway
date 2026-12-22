@@ -333,6 +333,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `gitListRefRules` | the route does not take a bearer token |
 | `gitPurgeRepository` | the route does not take a bearer token |
 | `gitReconcileDisk` | the route does not take a bearer token |
+| `gitSetDefaultBranchPush` | the route does not take a bearer token |
 | `gitSyncMirror` | the route does not take a bearer token |
 | `gitUpdateMirror` | the route does not take a bearer token |
 | `gitUpdateOrgRefRule` | the route does not take a bearer token |

@@ -22,7 +22,11 @@ You need the Owner role. Each change asks for your passkey if you have not used 
 
 ## Invite someone
 
-1. Open **Settings**, then **Members**, and choose **Invite someone** (`inviteMember`). Enter the name the other members will see and choose a role. An Owner manages everything. A Viewer reads.
+1. Open **Settings**, then **Members**, and choose **Invite someone** (`inviteMember`). Enter the name the other members will see and choose a role. The roles are:
+   - **Owner:** manages everything, members and secrets included.
+   - **Maintainer:** pushes to every branch, the default one included, and manages repositories and their deploy keys.
+   - **Developer:** pushes branches and opens pull requests. The default branch asks for a Maintainer.
+   - **Viewer:** reads.
 2. Copy the link. It is shown once. Give it to the person in a way only they read, because whoever opens it first can join. It works once, for 72 hours.
 3. The person opens the link and joins with a new passkey, a passkey they already have here, or an account at your [identity provider](connect-an-identity-provider.md). They can change their name in **Your account**.
 
