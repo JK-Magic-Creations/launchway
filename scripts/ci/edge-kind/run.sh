@@ -19,9 +19,11 @@ cleanup() {
 	kind delete cluster --name "$cluster" >/dev/null 2>&1 || say "the cluster $cluster was not deleted: delete it by hand"
 	rm -rf "$work"
 }
-trap cleanup EXIT INT TERM
 say() { printf 'edge-kind: %s\n' "$*"; }
 die() { say "FAIL $*"; exit 1; }
+# A cluster of that name is another run's: it is not used, and not deleted.
+if kind get clusters 2>/dev/null | grep -qx "$cluster"; then die "a cluster named $cluster exists already"; fi
+trap cleanup EXIT INT TERM
 
 kind create cluster --name "$cluster" ${KIND_IMAGE:+--image "$KIND_IMAGE"} --wait 120s >/dev/null
 docker update --memory 6g --memory-swap 6g "$cluster-control-plane" >/dev/null
@@ -85,6 +87,8 @@ edgeProxy:
   clientAuthority: {name: edge-clients}
   from: [{namespace: gateways}]
   drainSeconds: 200
+server:
+  trustedProxies: [[10.244.0.0/16]]
 git:
   enabled: true
   publicURL: https://launchway.example.com
@@ -109,7 +113,7 @@ spec:
     - name: backend
       image: $backend_image
       command: [sh, -c]
-      args: ["git init -q --bare /srv/repo.git && git -C /srv/repo.git config http.receivepack true && printf '#!/bin/sh\nread -r _ _ ref\ncase \$ref in */main) sleep 270 ;; *) sleep 150 ;; esac\n' >/srv/repo.git/hooks/pre-receive && chmod +x /srv/repo.git/hooks/pre-receive && exec python3 -I /opt/backend.py $3"]
+      args: ["git init -q --bare /srv/repo.git && git -C /srv/repo.git config http.receivepack true && printf '#!/bin/sh\nread -r _ _ ref\ncase \$ref in */quick*) ;; */main) sleep 270 ;; *) sleep 150 ;; esac\n' >/srv/repo.git/hooks/pre-receive && chmod +x /srv/repo.git/hooks/pre-receive && exec python3 -I /opt/backend.py $3"]
       ports: [{name: http, containerPort: $3}]
       readinessProbe: {tcpSocket: {port: $3}}
       volumeMounts: [{name: code, mountPath: /opt}]
@@ -125,11 +129,12 @@ POD
 }
 stand_in backend server 8080
 stand_in gitbackend git 8082
+stand_in backend2 server 8080
 for ns in gateways elsewhere; do
 	kubectl -n "$ns" run client --image="$backend_image" --restart=Never --command -- sh -c "mkdir -p /proof && sleep 3600" >/dev/null
 done
 k rollout status deployment/lw-launchway-edge --timeout=180s >/dev/null
-k wait pod/backend pod/gitbackend --for=condition=Ready --timeout=120s >/dev/null
+k wait pod/backend pod/backend2 pod/gitbackend --for=condition=Ready --timeout=120s >/dev/null
 for ns in gateways elsewhere; do
 	kubectl -n "$ns" wait pod/client --for=condition=Ready --timeout=120s >/dev/null
 	kubectl -n "$ns" cp "$pki" client:/proof/pki
@@ -166,6 +171,17 @@ for pod in $pods; do
 done
 say "ok neither the readiness port nor an admin port is reachable"
 
+# The log says who was refused and why, and nothing a caller could have written into a query.
+kubectl -n gateways exec client -- sh -c "curl -s -o /dev/null --max-time 30 -H 'Host: another.example.com' --cacert /proof/pki/server.crt \
+	--cert /proof/pki/good.crt --key /proof/pki/good.key --resolve launchway.example.com:443:$ip \
+	'https://launchway.example.com/nothing?token=do-not-write'" || say "the request for another name was cut off"
+sleep 15
+log=$(k logs -l app.kubernetes.io/component=edge --tail=-1 --prefix=false)
+printf '%s\n' "$log" | grep -q 'refused .*PEER_DID_NOT_RETURN_A_CERTIFICATE' || die "no line for a refused certificate"
+printf '%s\n' "$log" | grep -q ' GET /nothing 404 ' || die "no line for a refused request"
+printf '%s\n' "$log" | grep -q 'do-not-write' && die "a query is in the log"
+say "ok refused certificates are logged and no query is"
+
 # Only the proxy reaches the server: no other pod can hand it a header of its own.
 for part in backend:8080 gitbackend:8082; do
 	address=$(k get pod "${part%:*}" -o jsonpath='{.status.podIP}')
@@ -190,13 +206,12 @@ say "ok forwarded addresses pass as written, the scheme is the proxy's own"
 kubectl -n gateways exec client -- sh -c 'cd /proof && head -c 2000000 /dev/zero >two && head -c 9000000 /dev/zero >nine'
 sent() { # what path file wanted
 	# HTTP/1.1, and the status whatever curl makes of an answer that comes before all of the body is sent.
-	got=$(through "--http1.1 -o /dev/null -w '%{http_code}' -X PUT --data-binary @/proof/$3" "$2") || say "$1: curl ended with an error; the status decides"
+	got=$(through "--http1.1 -o /dev/null -w '%{http_code}' -X PUT --data-binary @/proof/$3" "$2") || say "$1: curl ended with an error; the status decides" >&2
 	[ "$got" = "$4" ] || die "$1: $got, not $4"
 	say "ok $1: $got"
 }
-sent "a large body of an ordinary request" /v1/organizations/acme/echo two 413
+sent "a large body of an ordinary request" /v1/organizations/acme/echo two 200
 sent "a commit of several files" /v1/organizations/acme/git/repositories/r/commits two 200
-sent "a commit over the limit" /v1/organizations/acme/git/repositories/r/commits nine 413
 sent "an uploaded part" /v1/organizations/acme/station-items/i/objects/o/parts/1 nine 200
 
 # push BRANCH: starts a push that the server holds: main for 270 seconds, long enough for a changed Secret to reach the pods
@@ -231,11 +246,17 @@ sleep 10
 cat ours.crt ours2.crt >both.crt
 k create secret tls edge-tls --cert=server2.crt --key=server2.key --dry-run=client -o yaml | k apply -f - >/dev/null 2>&1
 k create secret generic edge-clients --from-file=ca.crt=both.crt --dry-run=client -o yaml | k apply -f - >/dev/null 2>&1
+# one_pod ADDRESS CLIENT SERVERCERT: the status of GET / through the proxy of that address, or "refused".
+one_pod() {
+	kubectl -n gateways exec client -- sh -c "curl -s -o /dev/null -w '%{http_code}' --max-time 10 --cacert /proof/pki/$3.crt --cert /proof/pki/$2.crt \
+		--key /proof/pki/$2.key --resolve launchway.example.com:8443:$1 https://launchway.example.com:8443/ || echo refused" | sed 's/.*refused/refused/'
+}
 until_is() { # what client servercert wanted
-	for _ in $(seq 1 60); do
-		# A connection may reach either replica: ask several times over.
+	for _ in $(seq 1 90); do
 		all=yes
-		for _ in 1 2 3 4 5 6; do [ "$(ask gateways "$2" "$3")" = "$4" ] || all=no; done
+		for address in $(k get pods -l app.kubernetes.io/component=edge -o go-template='{{range .items}}{{if not .metadata.deletionTimestamp}}{{.status.podIP}} {{end}}{{end}}'); do
+			[ "$(one_pod "$address" "$2" "$3")" = "$4" ] || all=no
+		done
 		[ $all = yes ] && { say "ok $1"; return; }
 		sleep 3
 	done
@@ -273,6 +294,91 @@ for _ in $(seq 1 20); do
 	[ "$(ask gateways good server)" = 200 ] || die "a request failed after one proxy was killed"
 done
 say "ok twenty requests in a row after one proxy was killed"
+
+# Thousands of requests whose body never ends, those held at the proxy and those it passes on as they arrive: a newcomer is
+# still answered, and the proxy stays within its memory.
+kubectl -n gateways cp "$root/deploy/chart-tests/edge-kind/hang.js" client:/proof/hang.js
+newcomer() {
+	got=$(through "-o /dev/null -w '%{http_code}' -X POST -d '{}'" /v1/access/passkeys/start || say "$1: curl ended with an error; the status decides" >&2)
+	[ "$got" = 200 ] || die "$1: a newcomer got $got"
+	say "ok $1: a newcomer is answered"
+}
+kubectl -n gateways exec client -- sh -c "
+	cd /proof && node hang.js $ip /v1/access/passkeys/start 3000 90 >held.small 2>&1 &
+	cd /proof && node hang.js $ip /git/repo.git/git-receive-pack 3000 90 >held.streamed 2>&1 &
+"
+for kind in small streamed; do
+	for _ in $(seq 1 60); do
+		kubectl -n gateways exec client -- grep -q held "/proof/held.$kind" && break
+		sleep 2
+	done
+	held=$(kubectl -n gateways exec client -- cat "/proof/held.$kind")
+	[ "${held#held }" -ge 2900 ] || die "only $held of the $kind bodies are held"
+	say "ok $kind bodies: $held"
+done
+for i in 1 2 3 4 5 6; do newcomer "under 6000 hanging bodies ($i)"; done
+for pod in $(k get pods -l app.kubernetes.io/component=edge -o go-template='{{range .items}}{{if not .metadata.deletionTimestamp}}{{.metadata.name}} {{end}}{{end}}'); do
+	bytes=$(docker exec "$node" sh -c "crictl stats -o json --label io.kubernetes.pod.name=$pod" | grep -A1 workingSetBytes | grep -o '[0-9][0-9]*' | tail -1)
+	say "memory of $pod under load: $((bytes / 1048576)) MiB of 1536"
+	[ "$bytes" -lt 939524096 ] || die "the proxy is at its memory limit"
+done
+
+# Bodies of 256 KiB that never finish, 1.5 GiB in all and each far more than a connection's buffers: the proxy holds none of
+# them whole (larger ones would only fill the node this cluster is, at the sender). It stays up at the chart's own sizes, and a
+# sign-in, a clone and a push are answered beside them (the server and the Git role here are stand-ins: what they do beside
+# such a flood of their own is their tests' to show).
+edge_restarts() { k get pods -l app.kubernetes.io/component=edge -o go-template='{{range .items}}{{if not .metadata.deletionTimestamp}}{{.metadata.name}}={{(index .status.containerStatuses 0).restartCount}} {{end}}{{end}}'; }
+# git_at DIRECTORY ARGUMENTS: git through the proxy with our certificate, from the named namespace. It runs on its own in the
+# pod and is waited for, so that a stream of kubectl's that breaks while the node is this busy does not stand for git's answer.
+git_at() {
+	status=""
+	kubectl -n gateways exec client -- sh -c "rm -f /proof/git.exit; cd $1 && (git -c http.sslCAInfo=/proof/pki/servers.crt -c http.sslCert=/proof/pki/good.crt \
+		-c http.sslKey=/proof/pki/good.key -c http.curloptResolve=launchway.example.com:443:$ip $2 >/proof/git.log 2>&1; echo \$? >/proof/git.exit) >/dev/null 2>&1 &"
+	for _ in $(seq 1 90); do
+		status=$(kubectl -n gateways exec client -- cat /proof/git.exit 2>/dev/null) && break
+		sleep 2
+	done
+	[ "${status:-none}" = 0 ] && return 0
+	say "git ended with ${status:-no answer}: $(kubectl -n gateways exec client -- cat /proof/git.log)"
+	return 1
+}
+sleep 100 # the bodies above end
+before=$(edge_restarts)
+kubectl -n gateways exec client -- sh -c "cd /proof && node hang.js $ip /v1/organizations/acme/echo 6000 90 262143 >held.large 2>&1 &"
+sleep 25
+newcomer "beside 6000 bodies of 256 KiB"
+git_at /proof "clone -q https://launchway.example.com/git/repo.git beside" || die "a clone failed beside the large bodies"
+git_at /proof/beside "-c user.name=t -c user.email=t@example.com commit -q --allow-empty -m beside" || die "no commit to push"
+git_at /proof/beside "push -q origin HEAD:refs/heads/quick-beside" || die "a push failed beside the large bodies"
+say "ok a clone and a push beside 6000 bodies of 256 KiB"
+[ "$(edge_restarts)" = "$before" ] || die "a proxy was killed by large bodies: $before then $(edge_restarts)"
+say "ok 6000 bodies of 256 KiB that never finish: no proxy was killed"
+sleep 80
+newcomer "after the large bodies"
+
+# The server restarted under load: one of its pods goes and comes while requests arrive.
+kubectl -n gateways exec client -- sh -c "
+	rm -f /proof/load.stop /proof/load.done
+	(n=0; bad=0; while [ ! -e /proof/load.stop ]; do
+		n=\$((n+1))
+		code=\$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 --cacert /proof/pki/server.crt --cert /proof/pki/good.crt --key /proof/pki/good.key \
+			--resolve launchway.example.com:443:$ip -X POST -d '{}' https://launchway.example.com/v1/access/passkeys/start)
+		[ \"\$code\" = 200 ] || bad=\$((bad+1))
+	done; echo \"\$n \$bad\" >/proof/load.done) >/dev/null 2>&1 &
+"
+sleep 3
+k delete pod backend2 >/dev/null
+stand_in backend2 server 8080
+k wait pod/backend2 --for=condition=Ready --timeout=120s >/dev/null
+sleep 3
+kubectl -n gateways exec client -- touch /proof/load.stop
+for _ in $(seq 1 30); do
+	kubectl -n gateways exec client -- test -e /proof/load.done && break
+	sleep 2
+done
+load=$(kubectl -n gateways exec client -- cat /proof/load.done)
+[ "${load#* }" = 0 ] || die "requests failed while a server restarted: ${load#* } of ${load%% *}"
+say "ok a server restarted under load: ${load%% *} requests, none failed"
 
 # The proxy as the public port itself: its rule admits the named networks only.
 client_ip=$(kubectl -n gateways get pod client -o jsonpath='{.status.podIP}')

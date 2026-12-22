@@ -3,75 +3,28 @@ package main
 import (
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 )
 
-// Every operation whose body may be larger than the edge proxy reads whole has a route of its own there: a new one that is left out
-// would be refused at the edge, though the server takes it.
-func TestTheEdgeProxyLetsEveryLargeBodyThrough(t *testing.T) {
-	var doc struct {
-		Classes map[string]struct {
-			MaxBodyBytes int64 `yaml:"max-body-bytes"`
-		} `yaml:"x-launchway-classes"`
-		Paths map[string]map[string]yaml.Node `yaml:"paths"`
-	}
-	raw, err := os.ReadFile("../../api/openapi.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = yaml.Unmarshal(raw, &doc); err != nil {
-		t.Fatal(err)
-	}
+// The proxy holds no request body: a connection holds its bounded buffers, so that what the proxy holds is bounded by its counts of
+// connections and requests, and slow and unfinished bodies are the server's to end.
+func TestTheEdgeProxyReadsNoBodyWhole(t *testing.T) {
 	template, err := os.ReadFile("../../deploy/chart/templates/edge-proxy.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var routes []*regexp.Regexp
-	for _, m := range regexp.MustCompile(`safe_regex: \{regex: "([^"]+)"\}`).FindAllStringSubmatch(string(template), -1) {
-		routes = append(routes, regexp.MustCompile("^(?:"+m[1]+")$"))
-	}
-	whole := regexp.MustCompile(`http\.buffer\.v3\.Buffer, max_request_bytes: (\d+)`).FindStringSubmatch(string(template))
-	if len(routes) == 0 || whole == nil || whole[1] != "1048576" {
-		t.Fatalf("the proxy's routes and limit are not where the test reads them: %d routes, %v", len(routes), whole)
-	}
-	parameter := regexp.MustCompile(`\{[^}]+\}`)
-	large := 0
-	for path, operations := range doc.Paths {
-		for method, node := range operations {
-			if method != "post" && method != "put" && method != "patch" {
-				continue
-			}
-			var operation struct {
-				Class string `yaml:"x-launchway-class"`
-			}
-			if err = node.Decode(&operation); err != nil {
-				t.Fatal(err)
-			}
-			if doc.Classes[operation.Class].MaxBodyBytes <= 1<<20 {
-				continue
-			}
-			large++
-			sample := parameter.ReplaceAllString(path, "x")
-			if !strings.HasPrefix(sample, "/v1/") || !matchesAny(routes, sample) {
-				t.Errorf("%s %s takes more than the edge proxy reads whole and has no route there", method, path)
-			}
+	for _, holding := range []string{"http.buffer", "max_request_bytes", "with_request_body", "request_body_buffer_limit"} {
+		if strings.Contains(string(template), holding) {
+			t.Errorf("the edge proxy holds a body: %s", holding)
 		}
 	}
-	if large == 0 {
-		t.Fatal("no operation takes a large body: the test reads the contract wrongly")
+	if !strings.Contains(string(template), "alpn_protocols: [http/1.1]") {
+		t.Error("the edge proxy offers more than HTTP/1.1, so that one connection may hold many requests")
 	}
-}
-
-func matchesAny(routes []*regexp.Regexp, path string) bool {
-	for _, r := range routes {
-		if r.MatchString(path) {
-			return true
-		}
-	}
-	return false
 }
 
 // The name a client certificate must carry is part of how the certificate is checked: set beside it, the proxy ignores it and
@@ -111,5 +64,35 @@ func TestTheEdgeProxyChecksTheNameOfAClientCertificate(t *testing.T) {
 			t.Errorf("the client certificate's name is not checked: %s", text)
 		}
 		return
+	}
+}
+
+// The proxy lets through far more than the server holds, so that the server is the one to choose who waits: the least the chart
+// takes is twice the bodies the server holds of callers with no sign-in.
+func TestTheEdgeProxyHoldsMoreThanTheServerDoes(t *testing.T) {
+	source, err := os.ReadFile("../../kernel/api/bodies.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := regexp.MustCompile(`anonymousBodies\s+= (\d+)`).FindStringSubmatch(string(source))
+	schema, err := os.ReadFile("../../deploy/chart/values.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	least := regexp.MustCompile(`"maxUpstream": \{"type": "integer", "minimum": (\d+)\}`).FindStringSubmatch(string(schema))
+	if held == nil || least == nil {
+		t.Fatalf("the two numbers are not where the test reads them: %v %v", held, least)
+	}
+	server, _ := strconv.Atoi(held[1])
+	proxy, _ := strconv.Atoi(least[1])
+	if proxy < 2*server {
+		t.Errorf("the chart takes a proxy that holds %d requests to a server that holds %d bodies", proxy, server)
+	}
+	template, err := os.ReadFile("../../deploy/chart/templates/edge-proxy.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(template), "max_pending_requests: {{ int $e.maxUpstream }}"); got != 2 {
+		t.Errorf("%d of the two clusters have the limit", got)
 	}
 }

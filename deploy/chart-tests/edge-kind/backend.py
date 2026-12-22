@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 # The stand-in for the server behind the edge proxy: a Git repository over HTTP (git http-backend) whose push takes a while, so
 # that a push is under way while the proxy's certificates are changed. Any other GET answers the request's headers.
 import http.server, json, os, subprocess, sys
@@ -27,10 +28,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def serve(self):
         path, _, query = self.path.partition("?")
-        data = self.body()
         if not path.startswith("/git/repo.git/"):
+            # A body is read and dropped a piece at a time: thousands of large ones must not fill this stand-in.
+            left = int(self.headers.get("Content-Length") or 0)
+            while left > 0:
+                piece = self.rfile.read(min(left, 65536))
+                if not piece:
+                    return
+                left -= len(piece)
             self.answer(200, [], json.dumps({k.lower(): v for k, v in self.headers.items()}).encode())
             return
+        data = self.body()
         env = dict(os.environ, GIT_PROJECT_ROOT="/srv", GIT_HTTP_EXPORT_ALL="1", PATH_INFO=path.removeprefix("/git"), QUERY_STRING=query,
                    REQUEST_METHOD=self.command, CONTENT_TYPE=self.headers.get("Content-Type", ""), CONTENT_LENGTH=str(len(data)),
                    REMOTE_USER="pusher", HTTP_CONTENT_ENCODING=self.headers.get("Content-Encoding", ""),
@@ -43,4 +51,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     do_GET = do_POST = do_PUT = serve
 
-http.server.ThreadingHTTPServer(("0.0.0.0", int(sys.argv[1])), Handler).serve_forever()
+class Server(http.server.ThreadingHTTPServer):
+    request_queue_size = 4096
+
+
+Server(("0.0.0.0", int(sys.argv[1])), Handler).serve_forever()
