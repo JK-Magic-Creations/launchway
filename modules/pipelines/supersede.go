@@ -22,6 +22,10 @@ import (
 // not part of the Station's report, which would otherwise wait for every older Flight.
 const JobReplace = "pipelines.flight_replace"
 
+// JobStartWaiting is the job that starts the steps of a Flight that waits for the older ones it replaces. It is not part of JobReplace, which a
+// server before this one takes too, and which has nothing to do when the Flight no longer replaces any.
+const JobStartWaiting = "pipelines.flight_start_waiting"
+
 // CauseReplaced says that a newer push to the same branch started a Flight, and that the pipeline's file has it replace the older ones.
 const CauseReplaced = "replaced"
 
@@ -33,13 +37,15 @@ func replacesOlder(fl pipelinesdb.PipelinesFlight, def *definition.Definition) b
 	return def.Supersede != nil && *def.Supersede && fl.TriggerPushOrder.Valid && deref(fl.TriggerRefKind) == RefBranch
 }
 
-// queueReplace queues the job for a Flight that was planned.
-func (f *Flights) queueReplace(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, def *definition.Definition) error {
+// queueReplace queues the jobs of a Flight that was planned: the one that cancels older ones, and, when it waits for them, the one that starts it.
+func (f *Flights) queueReplace(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, def *definition.Definition, waits bool) error {
 	if f.queue == nil || !replacesOlder(fl, def) {
 		return nil
 	}
-	_, err := f.queue.EnqueueFor(ctx, u, JobReplace, flightJob{Flight: fl.ID})
-	return err
+	if _, err := f.queue.EnqueueFor(ctx, u, JobReplace, flightJob{Flight: fl.ID}); err != nil || !waits {
+		return err
+	}
+	return f.watch(ctx, u, JobStartWaiting, fl.ID, u.Now().Add(olderRecheck))
 }
 
 // Replace is the job of a Flight whose definition replaces older ones. It cancels the Flights of older pushes to the branch; or the Flight
@@ -83,7 +89,43 @@ func (f *Flights) Replace(ctx context.Context, u *work.Unit, raw []byte) error {
 		_, err = f.queue.EnqueueFor(ctx, u, JobReplace, in)
 		return err
 	}
-	return f.startAfterOlder(ctx, u, fl.ID)
+	_, err = f.startAfterOlder(ctx, u, fl.ID) // at once when nothing of them ran; otherwise JobStartWaiting does it
+	return err
+}
+
+// StartWaiting is the job of a Flight that waits for older ones: it starts the steps once those have ended, and looks again later until then.
+func (f *Flights) StartWaiting(ctx context.Context, u *work.Unit, raw []byte) error {
+	var in flightJob
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return fmt.Errorf("the payload of a job about a Flight: %w", err)
+	}
+	waits, err := f.startAfterOlder(ctx, u, in.Flight)
+	if err != nil || !waits {
+		return err
+	}
+	return f.watch(ctx, u, JobStartWaiting, in.Flight, u.Now().Add(olderRecheck))
+}
+
+// wakeWaiting queues the job again for the Flights of a pipeline that wait for older ones although those have ended: the queue gives a job up that
+// failed too often.
+func (f *Flights) wakeWaiting(ctx context.Context, u *work.Unit, pipeline uuid.UUID) error {
+	rows, err := pipelinesdb.New(u.Tx()).FlightsWaitingForOlder(ctx, pipelinesdb.FlightsWaitingForOlderParams{OrgID: u.Organization(), PipelineID: pipeline, WaitReason: flight.WaitOlderStopping, Most: overdueBatch})
+	if err != nil {
+		return err
+	}
+	for _, fl := range rows {
+		older, oerr := hasOpenOlder(ctx, u, fl)
+		if oerr != nil {
+			return oerr
+		}
+		if older {
+			continue
+		}
+		if err = f.watch(ctx, u, JobStartWaiting, fl.ID, u.Now()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // olderRecheck is how often a Flight that waits for the older ones it replaces looks whether they have ended.
@@ -102,22 +144,26 @@ func (f *Flights) waitsForOlder(ctx context.Context, u *work.Unit, fl pipelinesd
 }
 
 func hasOpenOlder(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (bool, error) {
-	return pipelinesdb.New(u.Tx()).HasOpenOlderPush(ctx, pipelinesdb.HasOpenOlderPushParams{OrgID: u.Organization(), PipelineID: fl.PipelineID, Ref: fl.Ref, PushOrder: fl.TriggerPushOrder.Int64})
+	return pipelinesdb.New(u.Tx()).HasOpenOlderPush(ctx, pipelinesdb.HasOpenOlderPushParams{OrgID: u.Organization(), PipelineID: fl.PipelineID, Ref: fl.Ref, PushOrder: fl.TriggerPushOrder.Int64, Now: u.Now()})
 }
 
-// startAfterOlder starts the steps of a Flight that waited for older ones once those have ended, and looks again later while one has not.
-func (f *Flights) startAfterOlder(ctx context.Context, u *work.Unit, id uuid.UUID) error {
+// startAfterOlder starts the steps of a Flight that waited for older ones if those have ended, and says whether it still waits for one.
+func (f *Flights) startAfterOlder(ctx context.Context, u *work.Unit, id uuid.UUID) (waits bool, err error) {
 	fl, open, err := lockOpen(ctx, u, id)
 	if err != nil || !open || fl.IsCancelRequested || deref(fl.WaitReason) != flight.WaitOlderStopping {
-		return err
+		return false, err
 	}
-	if older, oerr := hasOpenOlder(ctx, u, fl); oerr != nil {
-		return oerr
-	} else if older {
-		return f.watch(ctx, u, JobReplace, fl.ID, u.Now().Add(olderRecheck))
+	if waits, err = hasOpenOlder(ctx, u, fl); err != nil || waits {
+		return waits, err
 	}
+	return false, f.startWaited(ctx, u, fl)
+}
+
+// startWaited queues the first steps of a Flight that waits for no older one any more.
+func (f *Flights) startWaited(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) error {
 	db := pipelinesdb.New(u.Tx())
-	if fl, err = db.SetFlightWait(ctx, pipelinesdb.SetFlightWaitParams{OrgID: u.Organization(), ID: fl.ID, WaitReason: flight.WaitNoStation, Was: flight.WaitOlderStopping}); err != nil {
+	fl, err := db.SetFlightWait(ctx, pipelinesdb.SetFlightWaitParams{OrgID: u.Organization(), ID: fl.ID, WaitReason: flight.WaitNoStation, Was: flight.WaitOlderStopping})
+	if err != nil {
 		return err
 	}
 	def, err := definitionOf(ctx, u, *fl.DefinitionID)

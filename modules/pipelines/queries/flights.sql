@@ -46,12 +46,24 @@ LIMIT @most::int
 FOR UPDATE;
 
 -- name: HasOpenOlderPush :one
--- Whether a Flight of a push to a branch before the push of the number order has not ended, one that is stopping included.
-SELECT EXISTS (
-    SELECT 1 FROM pipelines.flights
-    WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND ref = @ref AND trigger_ref_kind = 'branch' AND trigger_push_order < @push_order::bigint
-        AND status IN ('queued', 'running')
-)::boolean AS open;
+-- Whether a step of a Flight of a push to a branch before the push of the number order may still run: the Flight has not ended, one that is
+-- stopping included, or it ended without the word of a Station that may run a step of it for a while yet.
+SELECT (EXISTS (
+    SELECT 1 FROM pipelines.flights f
+    WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id AND f.ref = @ref AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < @push_order::bigint
+        AND f.status IN ('queued', 'running')
+) OR EXISTS (
+    SELECT 1 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
+    WHERE a.org_id = @org_id AND a.may_run_until > @now::timestamptz
+        AND f.pipeline_id = @pipeline_id AND f.ref = @ref AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < @push_order::bigint
+))::boolean AS open;
+
+-- name: FlightsWaitingForOlder :many
+-- The queued Flights of a pipeline that were planned to wait for older ones and that nobody canceled, at most most of them.
+SELECT * FROM pipelines.flights
+WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND status = 'queued' AND wait_reason = @wait_reason::text AND NOT is_cancel_requested
+ORDER BY number
+LIMIT @most::int;
 
 -- name: SetFlightWait :one
 -- Why a queued Flight that was planned waits. No row when it no longer waits for the reason given before.
@@ -270,10 +282,19 @@ WHERE org_id = @org_id AND id = @id AND status IN ('queued', 'running');
 SELECT * FROM pipelines.step_attempts WHERE org_id = @org_id AND id = @id;
 
 -- name: StepMayRunUntil :one
--- Until when a Station that could not be asked may still run the step in a Flight or in one of its repeats: the latest such time after now, no
--- row when there is none.
-SELECT a.may_run_until FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
-WHERE a.org_id = @org_id AND (f.id = @first_id OR f.rerun_of = @first_id) AND a.step = @step AND a.may_run_until > @now::timestamptz
+-- Until when a Station that could not be asked may still run the step in any Flight of the family of the one given: the first, which repeats
+-- none, its repeats and theirs. The latest such time after now, no row when there is none.
+WITH RECURSIVE up AS (
+    SELECT f.id, f.rerun_of FROM pipelines.flights f WHERE f.org_id = @org_id AND f.id = @flight_id
+    UNION
+    SELECT p.id, p.rerun_of FROM up JOIN pipelines.flights p ON p.org_id = @org_id AND p.id = up.rerun_of
+), family AS (
+    SELECT up.id FROM up
+    UNION
+    SELECT c.id FROM family JOIN pipelines.flights c ON c.org_id = @org_id AND c.rerun_of = family.id
+)
+SELECT a.may_run_until FROM family JOIN pipelines.step_attempts a ON a.org_id = @org_id AND a.flight_id = family.id
+WHERE a.step = @step AND a.may_run_until > @now::timestamptz
 ORDER BY a.may_run_until DESC LIMIT 1;
 
 -- name: DelayStepAttempt :execrows

@@ -193,14 +193,14 @@ func (f *Flights) decide(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipel
 	return flight.StepQueued, f.queueStep(ctx, u, fl, r, pool)
 }
 
-// waitForEarlier has a step of a repeat wait while a Station that could not be asked may still run it for the Flight it repeats: two attempts of a
-// step never run at once. It says whether the step waits; the job JobRetry queues it when the time has come.
+// waitForEarlier has a step of a repeat wait while a Station that could not be asked may still run it for the Flight it repeats, or for
+// another repeat of the same first one: two attempts of a step never run at once. It says whether the step waits; the job JobRetry queues it when the time has come.
 func (f *Flights) waitForEarlier(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, r pipelinesdb.PipelinesStepAttempt) (bool, error) {
 	if fl.RerunOf == nil {
 		return false, nil
 	}
 	db := pipelinesdb.New(u.Tx())
-	until, err := db.StepMayRunUntil(ctx, pipelinesdb.StepMayRunUntilParams{OrgID: u.Organization(), FirstID: *fl.RerunOf, Step: r.Step, Now: u.Now()})
+	until, err := db.StepMayRunUntil(ctx, pipelinesdb.StepMayRunUntilParams{OrgID: u.Organization(), FlightID: *fl.RerunOf, Step: r.Step, Now: u.Now()})
 	if tenancy.IsNoRows(err) {
 		return false, nil
 	}

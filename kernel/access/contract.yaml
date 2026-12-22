@@ -3146,6 +3146,13 @@ paths:
             type: integer
             minimum: 0
             maximum: 30
+        - name: Station-Start
+          in: header
+          required: false
+          description: "The run of the Station's program that claims: a UUID of version 7 that the program makes when it starts. What this run claims is left alone by a later word of an earlier run that it is over (station-losses)."
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: "The stream is open. Events are claimed with the items, or empty."

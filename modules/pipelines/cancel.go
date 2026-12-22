@@ -27,10 +27,13 @@ import (
 // and does not end its step is given silentAfter; one that does not answer keeps the step until its lease ends, unless a person forces the end. A person, a deadline and a newer push cancel by this one way.
 
 // JobDeadline is the job that cancels a Flight that has not ended when its deadline comes. It is queued with the Flight, for that time.
-// JobSilent is the job that ends the steps of a canceled Flight whose Stations did not say that they stopped.
+// JobSilent is the job that ends the steps of a canceled Flight whose Stations did not say that they stopped. JobSilentBefore is its name in the
+// servers before this one, which end such a step after two minutes and do not know that its Station may run it for longer: a job they queued is
+// still done here, and none is queued for them.
 const (
-	JobDeadline = "pipelines.flight_deadline"
-	JobSilent   = "pipelines.flight_stop_silent"
+	JobDeadline     = "pipelines.flight_deadline"
+	JobSilent       = "pipelines.flight_stop_unheard"
+	JobSilentBefore = "pipelines.flight_stop_silent"
 )
 
 // KindCancelRequested is the entry of a cancel that was asked for, once for a Flight; the actor of the entry is who asked.
@@ -197,7 +200,8 @@ func (f *Flights) Silent(ctx context.Context, u *work.Unit, raw []byte) error {
 }
 
 // endOverdue cancels the Flights of a pipeline that are past their deadline and that no job ended: those that an earlier build started, which
-// queued no job for it. It runs before the open Flights are counted, so that none of them holds a place for ever.
+// queued no job for it. It runs before the open Flights are counted, so that none of them holds a place for ever. A Flight that waits
+// for older ones that ended, because its job was given up, gets another.
 func (f *Flights) endOverdue(ctx context.Context, u *work.Unit, pipeline uuid.UUID) error {
 	rows, err := pipelinesdb.New(u.Tx()).LockOverdueFlights(ctx, pipelinesdb.LockOverdueFlightsParams{OrgID: u.Organization(), PipelineID: pipeline, Now: u.Now(), Most: overdueBatch})
 	if err != nil {
@@ -214,7 +218,7 @@ func (f *Flights) endOverdue(ctx context.Context, u *work.Unit, pipeline uuid.UU
 			return err
 		}
 	}
-	return nil
+	return f.wakeWaiting(ctx, u, pipeline)
 }
 
 // stop cancels an open Flight that was not canceled before, as the actor of the unit. What no Station works on ends now: the reading of the

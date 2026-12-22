@@ -292,7 +292,7 @@ func (f *Flights) planRead(ctx context.Context, u *work.Unit, fl pipelinesdb.Pip
 	if err = f.plan(ctx, u, fl, pr, res.Definition, in, waits); err != nil {
 		return err
 	}
-	return f.queueReplace(ctx, u, fl, res.Definition)
+	return f.queueReplace(ctx, u, fl, res.Definition, waits)
 }
 
 // planRef is the ref a Station reads the definition at: the commit a push moved the ref to when the Flight was started by a push, the commit

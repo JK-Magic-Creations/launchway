@@ -495,6 +495,7 @@ func (q *Queue) Drop(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, st
 	if what.Item != uuid.Nil {
 		in.Item, in.Fence = &what.Item, what.Fence
 	}
+	in.Start, in.IsStartOver = orNil(what.Start), what.IsStartOver
 	return q.letGo(ctx, tx, scope, in)
 }
 
