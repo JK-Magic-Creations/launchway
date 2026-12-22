@@ -67,6 +67,8 @@ check_set_files "$set_dir" || die "the set's files do not match its checksums, o
 # once, from the connection itself, because libpq may take it from a service file or from the login's name.
 db=$(sql 'select current_database()') || die "the target database could not be asked its name" 2
 export PGDATABASE="$db"
+encoding=$(sql 'select pg_encoding_to_char(encoding) from pg_database where datname = current_database()') || die "the target database could not be asked its encoding" 2
+[ "$encoding" = UTF8 ] || die "the target database is $encoding, not UTF8: make it with ENCODING 'UTF8'" 2
 tables=$(sql "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind in ('r','p') and n.nspname not in ('pg_catalog','information_schema') and n.nspname not like 'pg_toast%'")
 [ "$tables" = 0 ] || die "the target database is not empty ($tables tables): a restore goes into an empty database" 2
 others=$(sql "select count(*) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and backend_type = 'client backend'")

@@ -61,7 +61,7 @@ plain=$(
 [ "$plain" = "$(json_get "$set_dir/manifest.json" plain_sha256)" ] || fail "the dump decrypts to other bytes than the backup recorded"
 
 mkdir -p "$scratch/sock"
-initdb --pgdata "$scratch/data" --username drill --auth trust --no-sync > /dev/null || fail "the scratch server could not be made"
+initdb --pgdata "$scratch/data" --username drill --auth trust --no-sync --encoding=UTF8 > /dev/null || fail "the scratch server could not be made"
 pg_ctl --pgdata "$scratch/data" --wait --log "$scratch/log" -o "-c listen_addresses= -c unix_socket_directories=$scratch/sock -c fsync=off -c max_connections=20" start > /dev/null || fail "the scratch server did not start"
 
 # Everything below talks to the scratch server only: the production login never reaches this script.

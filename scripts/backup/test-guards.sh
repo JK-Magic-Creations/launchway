@@ -25,3 +25,6 @@ sh_in "sed -i 's|^\(./org2/source/src1\t[0-9]*\t\).*|\10000000000000000000000000
 check "the next backup succeeds" backup
 check "and it reads the object again and records its true sum" sh_in "grep org2/source/src1 $(newest)/blob.index | grep -qF \$(sha256sum /blobs/objects/org2/source/src1 | cut -c1-64)"
 sh_in "rm -rf $tampered"
+
+sql "create database ascii template template0 encoding 'SQL_ASCII' locale 'C'" > /dev/null
+refuse_for "a restore refuses a database that is not UTF8" "not UTF8" sh_in "PGDATABASE=ascii sh /opt/backup/restore.sh $(newest)"
