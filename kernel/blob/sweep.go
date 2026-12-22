@@ -114,10 +114,11 @@ func (s *Service) recheck(ctx context.Context, scope tenancy.Scope, payload []by
 	if !ok {
 		return fmt.Errorf("%w: the key is not one of this Organization's", ErrInvalid)
 	}
+	// The object of the id owns the key only when it names it: another session's bytes under the same id are not the object's.
 	owned := false
 	if err := s.tx(ctx, scope, true, func(ctx context.Context, q *blobdb.Queries, _ tenancy.Tx) error {
-		_, gerr := q.GetObject(ctx, blobdb.GetObjectParams{OrgID: org, ID: id})
-		owned = gerr == nil
+		o, gerr := q.GetObject(ctx, blobdb.GetObjectParams{OrgID: org, ID: id})
+		owned = gerr == nil && o.StoreKey == p.Key
 		if tenancy.IsNoRows(gerr) {
 			return nil
 		}

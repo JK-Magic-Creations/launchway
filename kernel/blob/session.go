@@ -36,6 +36,8 @@ type Session struct {
 	ExpiresAt  time.Time
 	// Direct says the store can take the bytes straight from the client by signed URL for this upload.
 	Direct bool
+	// key is where the bytes of this upload go at the store: the row's, which is not to be made again from the ids.
+	key string
 }
 
 func (s *Service) sessionOf(r blobdb.KernelBlobSession) (Session, layout, error) {
@@ -45,7 +47,8 @@ func (s *Service) sessionOf(r blobdb.KernelBlobSession) (Session, layout, error)
 	}
 	spec, _ := s.cfg.Stores.get(r.Store)
 	return Session{ID: r.ID, Kind: r.KindName, Store: r.Store, State: r.State, PlainSize: r.PlainSize, StoredSize: r.Size, PartSize: r.PartSize, Parts: lay.parts(),
-		Multipart: r.IsMultipart, SealMode: r.SealMode, ExpiresAt: r.ExpiresAt, Direct: spec.signs() && r.SealMode != sealHosted}, lay, nil
+		Multipart: r.IsMultipart, SealMode: r.SealMode, ExpiresAt: r.ExpiresAt, Direct: spec.signs() && r.SealMode != sealHosted,
+		key: r.StoreKey}, lay, nil
 }
 
 // CreateSession starts an upload: it checks the placement and the policy, reserves the quota, and records the session, in one
@@ -167,7 +170,7 @@ func (s *Service) createIn(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx
 		parts: int(row.PartCount), seal: pn.seal}); err != nil {
 		return Session{}, err
 	}
-	sess, _, err := s.sessionOf(blobdb.KernelBlobSession{ID: id, KindName: p.Kind, State: SessionOpen, Store: row.Store, Size: row.Size, PlainSize: row.PlainSize,
+	sess, _, err := s.sessionOf(blobdb.KernelBlobSession{ID: id, KindName: p.Kind, State: SessionOpen, Store: row.Store, StoreKey: row.StoreKey, Size: row.Size, PlainSize: row.PlainSize,
 		PartSize: row.PartSize, SealMode: row.SealMode, IsMultipart: row.IsMultipart, ExpiresAt: row.ExpiresAt})
 	return sess, err
 }
@@ -211,13 +214,13 @@ func (*Service) checkSource(ctx context.Context, q *blobdb.Queries, scope tenanc
 // not held for nothing; a session that was closed meanwhile has its upload aborted at once, so no upload is left behind.
 func (s *Service) startUpload(ctx context.Context, scope tenancy.Scope, sess Session) (Session, error) {
 	spec, _ := s.cfg.Stores.get(sess.Store)
-	key := storeKey(scope.Organization().ID(), sess.Kind, sess.ID)
+	key := sess.key
 	token, err := storeCall(ctx, s.cfg.StoreTimeout, func(ctx context.Context) (string, error) { return spec.Store.CreateUpload(ctx, key) })
 	if err == nil {
 		var rows int64
 		err = s.tx(ctx, scope, false, func(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx) error {
 			var serr error
-			rows, serr = q.SetUploadHandle(ctx, blobdb.SetUploadHandleParams{OrgID: scope.Organization().ID(), ID: sess.ID, UploadToken: &token})
+			rows, serr = q.SetUploadHandle(ctx, blobdb.SetUploadHandleParams{OrgID: scope.Organization().ID(), ID: sess.ID, StoreKey: key, UploadToken: &token})
 			if serr != nil || rows == 0 {
 				return serr
 			}

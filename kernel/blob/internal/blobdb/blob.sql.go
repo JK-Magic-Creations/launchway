@@ -309,18 +309,25 @@ func (q *Queries) CommitGrowing(ctx context.Context, arg CommitGrowingParams) (i
 
 const commitSession = `-- name: CommitSession :execrows
 UPDATE kernel.blob_sessions SET state = 'committed', finished_at = $1
-WHERE org_id = $2 AND id = $3 AND state = 'open' AND expires_at > $1
+WHERE org_id = $2 AND id = $3 AND store_key = $4 AND state = 'open' AND expires_at > $1
 `
 
 type CommitSessionParams struct {
-	Now   *time.Time
-	OrgID uuid.UUID
-	ID    uuid.UUID
+	Now      *time.Time
+	OrgID    uuid.UUID
+	ID       uuid.UUID
+	StoreKey string
 }
 
-// The one statement that makes a session committed: it wins only while the session is open and its time is not up.
+// The one statement that makes a session committed: it wins only while the session is open and its time is not up, and only for
+// the upload that was checked (the key: a session begun later under the same id is another upload).
 func (q *Queries) CommitSession(ctx context.Context, arg CommitSessionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, commitSession, arg.Now, arg.OrgID, arg.ID)
+	result, err := q.db.Exec(ctx, commitSession,
+		arg.Now,
+		arg.OrgID,
+		arg.ID,
+		arg.StoreKey,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -600,41 +607,6 @@ func (q *Queries) ErasureDue(ctx context.Context, arg ErasureDueParams) (Erasure
 	var i ErasureDueRow
 	err := row.Scan(&i.EraseDueAt, &i.Fenced, &i.Overdue)
 	return i, err
-}
-
-const existingIDs = `-- name: ExistingIDs :many
-SELECT o.id FROM kernel.blob_objects o WHERE o.org_id = $1 AND o.id = ANY($2::uuid[])
-UNION ALL
-SELECT s.id FROM kernel.blob_sessions s WHERE s.org_id = $1 AND s.id = ANY($2::uuid[])
-UNION ALL
-SELECT g.id FROM kernel.blob_growing_parts g WHERE g.org_id = $1 AND g.id = ANY($2::uuid[])
-`
-
-type ExistingIDsParams struct {
-	OrgID uuid.UUID
-	Ids   []uuid.UUID
-}
-
-// Which of the ids are the id of an object, of a session or of a segment of a growing object of the Organization: the keys in a store
-// are made from these ids.
-func (q *Queries) ExistingIDs(ctx context.Context, arg ExistingIDsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, existingIDs, arg.OrgID, arg.Ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []uuid.UUID{}
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const extendReservation = `-- name: ExtendReservation :execrows
@@ -1678,6 +1650,46 @@ func (q *Queries) MarkErasing(ctx context.Context, arg MarkErasingParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const namedKeys = `-- name: NamedKeys :many
+SELECT o.id, o.store_key FROM kernel.blob_objects o WHERE o.org_id = $1 AND o.id = ANY($2::uuid[])
+UNION ALL
+SELECT s.id, s.store_key FROM kernel.blob_sessions s WHERE s.org_id = $1 AND s.id = ANY($2::uuid[])
+UNION ALL
+SELECT g.id, ''::text FROM kernel.blob_growing_parts g WHERE g.org_id = $1 AND g.id = ANY($2::uuid[])
+`
+
+type NamedKeysParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+type NamedKeysRow struct {
+	ID       uuid.UUID
+	StoreKey string
+}
+
+// What names the keys made from these ids: the key an object or a session of the Organization holds, and ” for a segment of a
+// growing object, whose key is the plain one of its id.
+func (q *Queries) NamedKeys(ctx context.Context, arg NamedKeysParams) ([]NamedKeysRow, error) {
+	rows, err := q.db.Query(ctx, namedKeys, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NamedKeysRow{}
+	for rows.Next() {
+		var i NamedKeysRow
+		if err := rows.Scan(&i.ID, &i.StoreKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const nextAsserted = `-- name: NextAsserted :many
 SELECT id, kind_name, size, plain_size, seal_mode, created_at FROM kernel.blob_objects WHERE org_id = $1 AND state = 'live' AND content_check = 'asserted' AND seal_mode <> 'client' ORDER BY id LIMIT $2
 `
@@ -2555,17 +2567,25 @@ func (q *Queries) SetSessionDigest(ctx context.Context, arg SetSessionDigestPara
 }
 
 const setUploadHandle = `-- name: SetUploadHandle :execrows
-UPDATE kernel.blob_sessions SET upload_token = $1 WHERE org_id = $2 AND id = $3 AND state = 'open' AND upload_token IS NULL
+UPDATE kernel.blob_sessions SET upload_token = $1
+WHERE org_id = $2 AND id = $3 AND store_key = $4 AND state = 'open' AND upload_token IS NULL
 `
 
 type SetUploadHandleParams struct {
 	UploadToken *string
 	OrgID       uuid.UUID
 	ID          uuid.UUID
+	StoreKey    string
 }
 
+// The key says which session of the id is meant: a making of a growing object begins another under the same id.
 func (q *Queries) SetUploadHandle(ctx context.Context, arg SetUploadHandleParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setUploadHandle, arg.UploadToken, arg.OrgID, arg.ID)
+	result, err := q.db.Exec(ctx, setUploadHandle,
+		arg.UploadToken,
+		arg.OrgID,
+		arg.ID,
+		arg.StoreKey,
+	)
 	if err != nil {
 		return 0, err
 	}
