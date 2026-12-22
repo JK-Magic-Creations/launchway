@@ -397,18 +397,27 @@ func TestRealStopEndsTheContainerOfARunningStep(t *testing.T) {
 }
 
 // TestRealShortStepsLoseNoLastLine runs thirty steps that print just before they end, with the driver the executor asks for and with
-// the journald a machine may have as its default, and checks that none lacks its last line, nor the lines before it.
+// the journald a machine may have as its default, and checks that none lacks its last line, nor the lines before it. The image is
+// pulled once: a registry limits how often it is asked.
 func TestRealShortStepsLoseNoLastLine(t *testing.T) {
 	const steps = 30
+	digest, err := realExecutor(t, 64<<20, time.Minute).Pull(t.Context(), alpine)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, driver := range []string{"json-file", "journald"} {
 		t.Run(driver, func(t *testing.T) {
 			e := realExecutor(t, 64<<20, time.Minute)
 			container.UseLogDriver(e, driver)
-			workspace := t.TempDir()
+			s := agent.Step{Image: "docker.io/library/alpine@" + digest, Workspace: t.TempDir(),
+				Commands: []string{"i=0; while [ $i -lt 200 ]; do echo line $i; i=$((i+1)); done", "echo step a ended"}}
 			for i := range steps {
-				_, stdout, _ := runStep(t, e, workspace, 0, "i=0; while [ $i -lt 200 ]; do echo line $i; i=$((i+1)); done", "echo step a ended")
-				if lines := strings.Count(stdout, "\n"); lines != 201 || !strings.HasSuffix(stdout, "step a ended\n") {
-					t.Fatalf("step %d: %d of 201 lines, ending %q", i, lines, stdout[max(0, len(stdout)-60):])
+				var stdout, stderr bytes.Buffer
+				if _, err := e.Run(t.Context(), &stdout, &stderr, s); err != nil {
+					t.Fatal(err)
+				}
+				if got := stdout.String(); strings.Count(got, "\n") != 201 || !strings.HasSuffix(got, "step a ended\n") {
+					t.Fatalf("step %d: %d of 201 lines, ending %q", i, strings.Count(got, "\n"), got[max(0, len(got)-60):])
 				}
 			}
 		})
