@@ -1223,11 +1223,13 @@ func TestAnEarlyRefusalOverARealSocketDoesNotDrainASlowBody(t *testing.T) {
 // the door make the directories themselves (create), and what they look at is the decision, not the jobs.
 type doorDisk struct{}
 
-func (doorDisk) Ensure(context.Context, uuid.UUID, uuid.UUID, string) error { return nil }
-func (doorDisk) Remove(context.Context, uuid.UUID, uuid.UUID) error         { return nil }
-func (doorDisk) Exists(uuid.UUID, uuid.UUID) (bool, error)                  { return true, nil }
-func (doorDisk) List(uuid.UUID, int) ([]uuid.UUID, error)                   { return nil, nil }
-func (doorDisk) SweepRemoved(int) (bool, error)                             { return false, nil }
+func (doorDisk) Ensure(context.Context, uuid.UUID, uuid.UUID, string) error  { return nil }
+func (doorDisk) Remove(context.Context, uuid.UUID, uuid.UUID) error          { return nil }
+func (doorDisk) Exists(uuid.UUID, uuid.UUID) (bool, error)                   { return true, nil }
+func (doorDisk) Head(uuid.UUID, uuid.UUID) (string, error)                   { return "main", nil }
+func (doorDisk) SetHead(context.Context, uuid.UUID, uuid.UUID, string) error { return nil }
+func (doorDisk) List(uuid.UUID, int) ([]uuid.UUID, error)                    { return nil, nil }
+func (doorDisk) SweepRemoved(int) (bool, error)                              { return false, nil }
 func (doorDisk) RemoveOrganization(context.Context, uuid.UUID, int) (bool, error) {
 	return true, nil
 }

@@ -53,6 +53,18 @@ type TransportJudge func(ctx context.Context, u *work.Unit, repository uuid.UUID
 type judgement struct {
 	mu   sync.Mutex
 	plan RefPlan
+	// told says that the refusal of the push is on the trail, or on its way there: the push is judged again while its pack comes in, and one
+	// refusal has one entry.
+	told bool
+}
+
+// tellOnce says whether the refusal is to be written, which it is once.
+func (j *judgement) tellOnce() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	first := !j.told
+	j.told = true
+	return first
 }
 
 func (j *judgement) keep(p RefPlan) {
@@ -67,7 +79,8 @@ func (j *judgement) bypassedOf(ref string) []RefBypass {
 	return append([]RefBypass(nil), j.plan.Bypassed[ref]...)
 }
 
-// judgeFunc closes over values, never the decide unit. The role calls it once the commands of a push are read and before Git starts.
+// judgeFunc closes over values, never the decide unit. The role calls it once the commands of a push are read, again while the pack comes in,
+// and before Git starts. Each time is a short read-only unit of its own, so a right that ended and a rule that was made hold at once.
 func (d *transportDoor) judgeFunc(org tenancy.Organization, repository uuid.UUID, caller door.Caller, judged *judgement) func(context.Context, []RefChange) (RefPlan, error) {
 	return func(request context.Context, changes []RefChange) (RefPlan, error) {
 		ctx, cancel := context.WithTimeout(request, d.cfg.DecideTimeout)
@@ -82,7 +95,10 @@ func (d *transportDoor) judgeFunc(org tenancy.Organization, repository uuid.UUID
 		if err != nil {
 			var refused *RefusedPush
 			if errors.As(err, &refused) {
-				d.recordRefusal(request, org, caller, refused)
+				if judged.tellOnce() {
+					// Whoever asked may give up on the answer, or be ended by it: the entry is written all the same.
+					d.recordRefusal(context.WithoutCancel(request), org, caller, refused)
+				}
 				return RefPlan{}, refused
 			}
 			return RefPlan{}, err

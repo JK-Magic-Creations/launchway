@@ -35,6 +35,9 @@ const diskAttempts = 10
 type Disk interface {
 	// Ensure makes the repository, whose HEAD names defaultBranch, and does nothing if it is already there.
 	Ensure(ctx context.Context, org, repo uuid.UUID, defaultBranch string) error
+	// Head is the branch the HEAD of the repository names, which a clone checks out, and SetHead makes it name another.
+	Head(org, repo uuid.UUID) (string, error)
+	SetHead(ctx context.Context, org, repo uuid.UUID, branch string) error
 	// Remove removes the repository, and does nothing if it is not there.
 	Remove(ctx context.Context, org, repo uuid.UUID) error
 	// RemoveOrganization removes at most limit of one Organization's repositories, with the directories that held them, and says
@@ -98,6 +101,24 @@ func (l *DiskLink) Ensure(ctx context.Context, org, repo uuid.UUID, defaultBranc
 	return d.Ensure(ctx, org, repo, defaultBranch)
 }
 
+// Head is Disk.Head on the disk the link was given.
+func (l *DiskLink) Head(org, repo uuid.UUID) (string, error) {
+	d, err := l.get()
+	if err != nil {
+		return "", err
+	}
+	return d.Head(org, repo)
+}
+
+// SetHead is Disk.SetHead on the disk the link was given.
+func (l *DiskLink) SetHead(ctx context.Context, org, repo uuid.UUID, branch string) error {
+	d, err := l.get()
+	if err != nil {
+		return err
+	}
+	return d.SetHead(ctx, org, repo, branch)
+}
+
 // Remove is Disk.Remove on the disk the link was given.
 func (l *DiskLink) Remove(ctx context.Context, org, repo uuid.UUID) error {
 	d, err := l.get()
@@ -143,8 +164,9 @@ func (l *DiskLink) RemoveOrganization(ctx context.Context, org uuid.UUID, limit 
 	return d.RemoveOrganization(ctx, org, limit)
 }
 
-// The two things a disk job may be asked for.
+// The three things a disk job may be asked for.
 const (
+	wantHead    = "head"
 	wantPresent = "present"
 	wantAbsent  = "absent"
 )
@@ -234,6 +256,8 @@ func (h *Hosting) diskSyncFor(ctx context.Context, org uuid.UUID, attempt int, p
 		}
 		h.tidy()
 		return func(ctx context.Context, u *work.Unit) error { return h.settle(ctx, u, repo) }, nil
+	case wantHead:
+		return func(ctx context.Context, u *work.Unit) error { return h.followHead(ctx, u, repo, last) }, nil
 	case wantAbsent:
 		h.tidy()
 		return func(ctx context.Context, u *work.Unit) error { return h.removeGone(ctx, u, repo, last) }, nil
@@ -283,6 +307,23 @@ func (h *Hosting) settle(ctx context.Context, u *work.Unit, repo uuid.UUID) erro
 		return err // nil: the record is there, and the repository on disk is what it should be
 	}
 	return h.enqueueDisk(ctx, u, diskTask{Repository: repo.String(), Wanted: wantAbsent})
+}
+
+// followHead makes the HEAD on disk name the default branch of the record, which is what a clone checks out. The record is read locked in the
+// unit that sets the disk, so that of two changes of the branch the last one is what the disk ends with, in whatever order their jobs run. A
+// repository that is not live is left: the reconciler looks at it once it is.
+func (h *Hosting) followHead(ctx context.Context, u *work.Unit, repo uuid.UUID, last bool) error {
+	row, err := gitdb.New(u.Tx()).LockLive(ctx, gitdb.LockLiveParams{OrgID: u.Organization(), ID: repo})
+	if tenancy.IsNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err = h.disk.SetHead(ctx, u.Organization(), repo, row.DefaultBranch); err != nil && last {
+		return h.giveUp(ctx, u, repo, wantHead, err)
+	}
+	return err
 }
 
 // removeGone removes a repository from disk when, and only when, its record is gone, in the unit that read the record (a record in

@@ -25,6 +25,9 @@ const (
 
 	// kindDefaultBranch is what the refusal of a push says was forbidden when it asked for the default branch.
 	kindDefaultBranch = "default_branch"
+	// kindDefaultDeleted is what it says when it would have deleted it, and kindBesideDefault when it asked for a name that stands in its place.
+	kindDefaultDeleted = "default_branch_deleted"
+	kindBesideDefault  = "beside_default_branch"
 )
 
 // DefaultPush says who may push to the default branch of a repository.
@@ -48,7 +51,7 @@ func defaultPushOf(opened *time.Time) DefaultPush {
 // consequence is what the setting comes to, in words a page shows beside it.
 func (p DefaultPush) consequence() string {
 	if p == DefaultPushOpen {
-		return "Everyone who may push to this repository may push to the default branch, and whoever may push there can use the secrets of this repository's runs."
+		return "Everyone who may push to this repository may push to the default branch, and whoever may push there can use the secrets of this repository's runs. It is restricted again when another branch becomes the default one."
 	}
 	return "Maintainers and Owners push to the default branch. Everyone else pushes another branch and opens a pull request. Whoever may push there can use the secrets of this repository's runs."
 }
@@ -56,39 +59,89 @@ func (p DefaultPush) consequence() string {
 // defaultRefusal is what one who may not move the default branch is told: what to do instead.
 const defaultRefusal = "it is the default branch, which maintainers and Owners move. Push another branch instead (git push origin HEAD:refs/heads/my-change) and open a pull request"
 
-// heldDefault is the full name of the default branch of a live repository when a push to it asks for git.push_default, and empty when it is
-// open to everyone who may push. It is read in the unit that judges, so a change of the setting or of the branch holds for the next push.
-func heldDefault(ctx context.Context, u *work.Unit, repo uuid.UUID) (string, error) {
-	row, err := gitdb.New(u.Tx()).LiveByID(ctx, gitdb.LiveByIDParams{OrgID: u.Organization(), ID: repo})
-	if tenancy.IsNoRows(err) {
-		return "", ErrNotFound
-	}
-	if err != nil || defaultPushOf(row.DefaultPushOpenedAt) == DefaultPushOpen {
-		return "", err
-	}
-	return branchRefPrefix + row.DefaultBranch, nil
+// besideRefusal is what one who may not move the default branch is told of a name that would stand in its place.
+const besideRefusal = "the name stands in the way of the default branch, or could be taken for it, so maintainers and Owners make it. Choose another name"
+
+// deletedRefusal is what everyone is told who would delete the default branch.
+const deletedRefusal = "it is the default branch, which is never deleted. Name another branch as the default one first, then delete this one"
+
+// defaultHold is what the judge of a push knows of the default branch of a repository: its full name, as the record has it, and whether it is
+// open to everyone who may push.
+type defaultHold struct {
+	name, ref string
+	open      bool
 }
 
-// refusesDefault says whether a push moves, makes or deletes the default branch in the name of one who may not. It fails when that cannot be
-// told, and a push that cannot be judged is refused. A deploy key and a credential of an item never hold the permission.
-func (h *Hosting) refusesDefault(ctx context.Context, u *work.Unit, held string, changes []api.RefChange) (bool, error) {
-	if held == "" {
-		return false, nil
+// defaultHoldOf reads it in the unit that judges, so a change of the setting or of the branch holds for the next judgement.
+func defaultHoldOf(ctx context.Context, u *work.Unit, repo uuid.UUID) (defaultHold, error) {
+	row, err := gitdb.New(u.Tx()).LiveByID(ctx, gitdb.LiveByIDParams{OrgID: u.Organization(), ID: repo})
+	if tenancy.IsNoRows(err) {
+		return defaultHold{}, ErrNotFound
 	}
+	if err != nil {
+		return defaultHold{}, err
+	}
+	return defaultHold{name: row.DefaultBranch, ref: branchRefPrefix + row.DefaultBranch, open: defaultPushOf(row.DefaultPushOpenedAt) == DefaultPushOpen}, nil
+}
+
+// kindOf says what a change is to the default branch: its deletion, its move or making, the making or the move of a name beside it, or nothing
+// (the empty kind). A name is beside it when Git could not hold both (a branch below its name, or the branch its name is below), or when a
+// client asked for the default branch by its short name would be given the other (a tag, or a ref, of its name).
+func (d defaultHold) kindOf(c api.RefChange) string {
+	gone := isZeroObject(c.New)
+	switch {
+	case c.Ref == d.ref && gone:
+		return kindDefaultDeleted
+	case c.Ref == d.ref:
+		return kindDefaultBranch
+	case gone:
+		return ""
+	case strings.HasPrefix(c.Ref, d.ref+"/"), strings.HasPrefix(d.ref, c.Ref+"/") && strings.HasPrefix(c.Ref, branchRefPrefix),
+		c.Ref == "refs/tags/"+d.name, c.Ref == "refs/"+d.name:
+		return kindBesideDefault
+	}
+	return ""
+}
+
+// refusesDefault says what of a push is refused for the default branch, by ref. Its deletion is refused to everybody; the rest to one who may
+// not move it, while it is not open. It fails when who may cannot be told, and a push that cannot be judged is refused. A deploy key and a
+// credential of an item never hold the permission.
+func (h *Hosting) refusesDefault(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (map[string]string, error) {
+	hold, err := defaultHoldOf(ctx, u, repo)
+	if err != nil {
+		return nil, err
+	}
+	refused, asked, may := map[string]string{}, false, hold.open
 	for _, c := range changes {
-		if c.Ref == held {
-			may, err := h.mayPushDefault(ctx, u)
-			return !may, err
+		kind := hold.kindOf(c)
+		if kind != "" && kind != kindDefaultDeleted && !may && !asked {
+			if may, err = h.mayPushDefault(ctx, u); err != nil {
+				return nil, err
+			}
+			asked = true
+		}
+		if kind == kindDefaultDeleted || kind != "" && !may {
+			refused[c.Ref] = kind
 		}
 	}
-	return false, nil
+	return refused, nil
 }
 
 func (h *Hosting) mayPushDefault(ctx context.Context, u *work.Unit) (bool, error) {
-	if h.holds == nil {
+	if h.may == nil {
 		return false, errors.New("git: the default branch asks what its caller may do, and the server gave the module no way to ask")
 	}
-	return h.holds(ctx, u.Actor(), u.Slug(), permissionPushDefault)
+	return h.may(ctx, u, permissionPushDefault)
+}
+
+// defaultBranchEntries are the entries of a change of the default branch: the change, and that the branch is restricted again when the one before
+// was open to everyone who may push (UpdateRepository closes it).
+func defaultBranchEntries(row gitdb.GitRepository, to string) []entry.Entry {
+	out := []entry.Entry{{Kind: KindDefaultBranchChanged, Facts: map[string]any{"from": row.DefaultBranch, "to": to}}}
+	if defaultPushOf(row.DefaultPushOpenedAt) == DefaultPushOpen {
+		out = append(out, entry.Entry{Kind: KindDefaultPushChanged, Facts: map[string]any{"from": string(DefaultPushOpen), "to": string(DefaultPushRestricted)}})
+	}
+	return out
 }
 
 // SetDefaultPush sets who may push to the default branch of a live repository, made against version, and records the change. Setting the

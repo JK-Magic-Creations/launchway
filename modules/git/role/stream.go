@@ -218,7 +218,7 @@ const (
 )
 
 // watchAccess ends a transfer, by cancelling its context with ErrAccessEnded, once its caller may no longer make it: a member who was
-// removed, a token that was revoked. Access is decided before Git starts, and a clone can run for an hour after that. It returns the
+// removed, a token that was revoked. A *Refusal, which is what a push that would no longer be allowed is answered with, ends it as itself. Access is decided before Git starts, and a clone can run for an hour after that. It returns the
 // function that stops the watch.
 func watchAccess(ctx context.Context, cancel context.CancelCauseFunc, log *slog.Logger, clk clock.Clock, pacer wait.Pacer, still func(context.Context) error) (stop func()) {
 	if still == nil {
@@ -232,6 +232,10 @@ func watchAccess(ctx context.Context, cancel context.CancelCauseFunc, log *slog.
 			ask, done := context.WithTimeout(c, accessTimeout)
 			defer done()
 			err := still(ask)
+			if refusal, ok := errors.AsType[*Refusal](err); ok {
+				cancel(refusal)
+				return
+			}
 			switch {
 			case err == nil:
 				good = clk.Now()

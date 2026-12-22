@@ -27,8 +27,10 @@ type scriptDisk struct {
 	removeErr error
 	sweepErr  error
 	existsErr error
-	missing   map[uuid.UUID]bool // repositories the disk does not have
-	listed    []uuid.UUID        // the directories the disk has for any Organization
+	missing   map[uuid.UUID]bool   // repositories the disk does not have
+	heads     map[uuid.UUID]string // what HEAD names, main where nothing is said
+	headErr   error
+	listed    []uuid.UUID // the directories the disk has for any Organization
 }
 
 func (d *scriptDisk) note(call string) {
@@ -64,6 +66,25 @@ func (d *scriptDisk) Exists(_, repo uuid.UUID) (bool, error) {
 	return !d.missing[repo], d.existsErr
 }
 
+func (d *scriptDisk) Head(_, repo uuid.UUID) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if head, ok := d.heads[repo]; ok {
+		return head, nil
+	}
+	return "main", nil
+}
+
+func (d *scriptDisk) SetHead(_ context.Context, _, repo uuid.UUID, branch string) error {
+	d.note("head")
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.headErr == nil {
+		d.heads[repo] = branch
+	}
+	return d.headErr
+}
+
 func (d *scriptDisk) List(uuid.UUID, int) ([]uuid.UUID, error) {
 	d.note("list")
 	return d.listed, nil
@@ -88,7 +109,7 @@ type jobWorld struct {
 func newJobWorld(t *testing.T) *jobWorld {
 	t.Helper()
 	w := newWorld(t)
-	disk := &scriptDisk{missing: map[uuid.UUID]bool{}}
+	disk := &scriptDisk{missing: map[uuid.UUID]bool{}, heads: map[uuid.UUID]string{}}
 	h, err := git.NewOnDisk(git.Config{ReconcilePage: 2}, disk, w.queue)
 	if err != nil {
 		t.Fatal(err)
@@ -245,6 +266,60 @@ func TestTheReconcilerQueuesWhatTheDiskLacksReportsWhatHasNoRecordAndPages(t *te
 		if !w.fails(t, w.reconcile, 1, payload) {
 			t.Errorf("%s was accepted", payload)
 		}
+	}
+}
+
+// A clone checks out what HEAD names, so a change of the default branch queues a job that makes the disk follow. The job sets what the record
+// says when it runs, so two changes end right in whatever order their jobs run; one that cannot is tried again and then gives up on the trail.
+func TestTheHeadOnDiskFollowsTheDefaultBranchOfTheRecord(t *testing.T) {
+	w := newJobWorld(t)
+	repo := w.mustCreate(t, w.a, "shop")
+	change := func(c git.Change) int {
+		before := len(w.queue.kinds())
+		if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) (err error) {
+			repo, err = w.h.Update(ctx, u, repo.ID, repo.Version, c)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return len(w.queue.kinds()) - before
+	}
+	if n := change(git.Change{Name: ptr("store")}); n != 0 {
+		t.Errorf("a rename queued %d jobs", n)
+	}
+	if n := change(git.Change{DefaultBranch: ptr("dev")}) + change(git.Change{DefaultBranch: ptr("next")}); n != 2 {
+		t.Errorf("two changes of the default branch queued %d jobs", n)
+	}
+	head := diskPayload(repo.ID, git.WantHead)
+	for range 2 {
+		if herr, uerr := w.run(t, w.h.DiskSync, 1, head); herr != nil || uerr != nil || w.disk.heads[repo.ID] != "next" {
+			t.Errorf("the job left HEAD at %q: %v, %v", w.disk.heads[repo.ID], herr, uerr)
+		}
+	}
+	if herr, uerr := w.run(t, w.h.DiskSync, 1, diskPayload(uuid.New(), git.WantHead)); herr != nil || uerr != nil || w.disk.called("head") != 2 {
+		t.Errorf("a repository that is gone: %v, %v, the disk was asked %d times", herr, uerr, w.disk.called("head"))
+	}
+	w.disk.headErr = errors.New("the disk is full")
+	if !w.fails(t, w.h.DiskSync, git.DiskAttempts-1, head) {
+		t.Error("a job that is not on its last attempt did not ask to be tried again")
+	}
+	if herr, uerr := w.run(t, w.h.DiskSync, git.DiskAttempts, head); herr != nil || uerr != nil || w.count(string(git.KindDiskGaveUp)) != 1 {
+		t.Errorf("the last attempt: %v, %v, %d give-ups", herr, uerr, w.count(string(git.KindDiskGaveUp)))
+	}
+}
+
+// The reconciler finds a HEAD that does not name the default branch, as every change before this left it, and queues the job for it alone.
+func TestTheReconcilerQueuesAHeadThatIsBehindTheRecord(t *testing.T) {
+	w := newJobWorld(t)
+	behind := w.mustCreate(t, w.a, "behind")
+	w.mustCreate(t, w.a, "right")
+	w.disk.heads[behind.ID] = "old"
+	before := len(w.queue.kinds())
+	if herr, uerr := w.run(t, w.reconcile, 1, `{}`); herr != nil || uerr != nil {
+		t.Fatalf("%v, %v", herr, uerr)
+	}
+	if got := w.queue.kinds()[before:]; len(got) != 2 || got[0] != git.KindDiskSync || got[1] != git.KindReconcile {
+		t.Errorf("queued %v, want one disk job and the next page", got)
 	}
 }
 

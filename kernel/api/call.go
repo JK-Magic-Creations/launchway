@@ -50,6 +50,8 @@ type Call struct {
 	// away and record are the two steps LaterUnit left for after the unit.
 	away   func(ctx context.Context) error
 	record func(ctx context.Context, call *OrgCall) (any, error)
+	// look, when set (LastLook), is run in a read-only unit of its own right before away.
+	look func(ctx context.Context, u *work.Unit) error
 	// may answers, for each operation the call's operation asks about (AlsoAsks), whether the caller could call it (May).
 	may map[string]bool
 	// holds answers, for each permission the call's operation asks about (AlsoHolds), whether the caller holds it (Holds).

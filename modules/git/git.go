@@ -64,7 +64,7 @@ func kinds() []entry.Spec {
 		}},
 		{Kind: KindRenamed, Explain: "A repository was renamed; its old name leads to it until another repository takes it.",
 			Fields: []entry.Field{from(nameBound), to(nameBound)}},
-		{Kind: KindDefaultPushChanged, Explain: "An Owner changed who may push to the default branch of a repository: restricted to maintainers and Owners, or open to everyone who may push.", Fields: []entry.Field{from(0), to(0)}},
+		{Kind: KindDefaultPushChanged, Explain: "An Owner changed who may push to the default branch of a repository: restricted to maintainers and Owners, or open to everyone who may push. An opened one is restricted again when another branch becomes the default one.", Fields: []entry.Field{from(0), to(0)}},
 		{Kind: KindVisibilityChanged, Explain: "The visibility of a repository was changed.", Fields: []entry.Field{from(0), to(0)}},
 		{Kind: KindDefaultBranchChanged, Explain: "The default branch of a repository was changed.",
 			Fields: []entry.Field{from(branchBound), to(branchBound)}},
@@ -200,6 +200,9 @@ func (h *Hosting) askThrough(kit *module.Kit) {
 	}
 	if h.holds == nil {
 		h.holds = kit.AuthorizeFor
+	}
+	if h.may == nil {
+		h.may = kit.Authorize
 	}
 }
 

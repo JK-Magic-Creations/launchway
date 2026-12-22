@@ -192,6 +192,8 @@ type Hosting struct {
 	// holds says whether an actor holds a permission now in the Organization with the slug. It is asked once the unit of the request is over,
 	// when the question may take a connection of its own. Nil means it cannot be asked.
 	holds func(ctx context.Context, who entry.Actor, organization, permission string) (bool, error)
+	// may says whether the actor of an open unit holds a permission, asked in that unit. Nil means it cannot be asked.
+	may func(ctx context.Context, u *work.Unit, permission string) (bool, error)
 }
 
 // New makes the module's work with the Config, the defaults filling what it leaves at zero, and refuses a Config whose limits are

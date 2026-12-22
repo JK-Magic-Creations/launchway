@@ -47,9 +47,11 @@ SELECT * FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = '
 SELECT * FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = 'trashed' AND purging_at IS NULL FOR UPDATE;
 
 -- name: UpdateRepository :one
--- The new values of a live repository, at the version that was read; no row when the version moved.
+-- The new values of a live repository, at the version that was read; no row when the version moved. An opened default branch is restricted
+-- again when another branch becomes the default one: it was opened for the branch it was then.
 UPDATE git.repositories
 SET name = @name, name_key = @name_key, visibility = @visibility, default_branch = @default_branch, is_archived = @is_archived,
+    default_push_opened_at = CASE WHEN default_branch = @default_branch THEN default_push_opened_at END,
     version = version + 1, updated_at = now()
 WHERE org_id = @org_id AND id = @id AND state = 'live' AND version = @version
 RETURNING *;

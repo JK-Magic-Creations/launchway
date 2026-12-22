@@ -22,10 +22,11 @@ func (h *Hosting) GiveUp(ctx context.Context, u *work.Unit, repo uuid.UUID, want
 	return h.giveUp(ctx, u, repo, wanted, cause)
 }
 
-// The two things a disk job wants.
+// The three things a disk job wants.
 const (
 	WantPresent = wantPresent
 	WantAbsent  = wantAbsent
+	WantHead    = wantHead
 )
 
 // DiskSync and Reconcile are the handlers of the two jobs, for the tests that run them with a disk of their own.
@@ -257,7 +258,12 @@ func (h *Hosting) SignatureOf(a entry.Actor) (gitview.Person, *gitview.Person) {
 
 // SetHoldsForTest sets the answer to "does the one who commits hold this permission now".
 func (h *Hosting) SetHoldsForTest(f func(ctx context.Context, who entry.Actor, organization, permission string) (bool, error)) {
-	h.holds = f
+	h.holds, h.may = f, nil
+	if f != nil {
+		h.may = func(ctx context.Context, u *work.Unit, permission string) (bool, error) {
+			return f(ctx, u.Actor(), u.Slug(), permission)
+		}
+	}
 }
 
 // Sealer is what the module seals and opens the descriptions of pull requests with.

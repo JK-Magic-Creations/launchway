@@ -85,8 +85,9 @@ type Decision struct {
 	// request apart from every other request using the same Server. Nil uses Config.Notifier.
 	Notify Notifier
 	// Judge, when set, is this request's judgement of a push: it is asked after the commands of a push are read and the Gate has allowed
-	// them, and before Git starts. A *Refusal refuses the push with its message, any other error refuses it without saying why, and the
-	// Plan it returns says how Git is to run. Nil judges nothing.
+	// them, every two seconds while the pack comes in, and once more right before Git starts, so it may be asked twice at once. A *Refusal
+	// refuses the push with its message, any other error refuses it without saying why, and the Plan it returns says how Git is to run.
+	// Nil judges nothing.
 	Judge Judge
 }
 

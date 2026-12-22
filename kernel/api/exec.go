@@ -179,6 +179,18 @@ func laterUnits(life context.Context) func(run func(ctx context.Context) error) 
 	}
 }
 
+// lastLook runs what LastLook left, in a read-only unit of its own.
+func (p *pipe) lastLook(ctx context.Context, call *Call) error {
+	look := call.look
+	call.look = nil
+	if look == nil {
+		return nil
+	}
+	return door.Org(ctx, p.scope, true, p.s.cfg.Recorder, p.unit(), p.caller(), func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
+		return false, look(ctx, u)
+	})
+}
+
 // secondUnit runs the two steps of LaterUnit: away with no transaction open, and record in a unit of its own that has the life of the
 // server and not of the request, so the caller's leaving does not end it.
 func (p *pipe) secondUnit(ctx context.Context, call *Call) (*response, error) {
@@ -189,6 +201,9 @@ func (p *pipe) secondUnit(ctx context.Context, call *Call) (*response, error) {
 	if e := p.credentialStands(ctx); e != nil {
 		return nil, e
 	}
+	if err := p.lastLook(ctx, call); err != nil {
+		return nil, err
+	}
 	if err := away(ctx); err != nil {
 		return nil, err
 	}
@@ -196,7 +211,7 @@ func (p *pipe) secondUnit(ctx context.Context, call *Call) (*response, error) {
 	err := p.s.laterUnit(func(ctx context.Context) error {
 		return door.Org(ctx, p.scope, false, p.s.cfg.Recorder, p.unit(), p.caller(), func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
 			// A run of record starts with nothing of what was left before it. Nothing runs record twice today: this door asks for no rerun.
-			call.later, call.away, call.record, call.refusal = nil, nil, nil, nil
+			call.later, call.away, call.record, call.look, call.refusal = nil, nil, nil, nil, nil
 			value, err := record(ctx, &OrgCall{Call: call, Unit: u, scope: p.scope})
 			if err == nil && (call.away != nil || call.later != nil) {
 				err = internal().WithCause(fmt.Errorf("the second unit of %s left work for later", p.rt.op.ID))
