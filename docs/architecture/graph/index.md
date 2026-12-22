@@ -68,7 +68,7 @@ The platform must answer what depends on what, what runs where, and what held at
 | GRAPH-35 | Every statement of the write path finds its spans by a key, with or without statistics. | the statements in `kernel/records/queries/graph.sql` | `TestTheWriteStatementsWalkTheKeysWithNoStatistics` |
 No key, file, property or commit holds a control character, a mark that changes the direction of writing or bytes that are not text (`ErrBadWrite`); in the reason of a failed run each becomes a space, so a scope can always record why.
 
-The look at every Organization after a change of build does not write to a suspended Organization: it records that the look is owed and makes it within a beat or so of the Organization being resumed.
+The look at every Organization after a change of build does not write to a suspended Organization: it records that the look is owed and makes it after the Organization is resumed: within a beat (30 s) while no more than a hundred are owed one, and a beat more for each further hundred.
 
 ## What a module can do
 

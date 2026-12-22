@@ -172,7 +172,9 @@ func (r *resweeper) one(ctx context.Context, scope tenancy.Scope) error {
 	return admin.Operate(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return r.look(ctx, tx, scope) })
 }
 
-// payOwed tries, once a beat, a page of the Organizations still owed a look.
+// payOwed tries, once a beat, the next page of the Organizations still owed a look. Nothing tells it of a resume: a resumed
+// Organization is looked at when its page comes round, within a beat while no more than a page of them are owed, and within as
+// many beats as there are pages otherwise.
 func (r *resweeper) payOwed(ctx context.Context, lease operate.Lease, now time.Time) (failed error) {
 	if now.Before(r.owedAt) {
 		return nil
