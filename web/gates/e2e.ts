@@ -671,6 +671,7 @@ function flows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
     ...refusals(),
     ...organizationFlows(origin, ex),
     ...personFlows(origin, ex),
+    ...providerFlows(origin),
     ...trailFlows(origin, ex),
     ...explorerFlows(origin),
   ];
@@ -892,6 +893,130 @@ async function invitationInPage(page: Page, invitation: string, out: string[]): 
   if (kept.some((k) => k.includes(invitation))) {
     out.push("keeps the invitation in the page's markup, address or storage");
   }
+}
+
+// The provider of the contract's examples, where it sends the browser back to, and what it sends with it.
+const provider = "https://id.example.com/authorize?client_id=launchway&response_type=code";
+const cameBack = "/sign-in/return/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1";
+const code = "code-of-the-browser-gate";
+const answered = `${cameBack}?code=${code}&state=example-state&iss=https%3A%2F%2Fid.example.com%2F`;
+
+// codeKept finds the provider's code anywhere the page's markup, its address, its history or its storage would keep it.
+async function codeKept(page: Page, out: string[]): Promise<void> {
+  const kept = await page.evaluate(() => [
+    document.documentElement.outerHTML,
+    location.href,
+    JSON.stringify(history.state),
+    JSON.stringify({ ...localStorage }),
+    JSON.stringify({ ...sessionStorage }),
+  ]);
+  if (kept.some((k) => k.includes(code))) {
+    out.push("keeps the provider's code in the page's markup, address, history or storage");
+  }
+}
+
+// throughProvider opens an address in a tab of its own, does what sends the browser to the provider, which sends it straight back, and
+// checks where it ends. The tab is watched like any other; the one request to another origin it may make is that one, once.
+async function throughProvider(
+  page: Page,
+  origin: string,
+  start: string,
+  end: string,
+  act: (tab: Page) => Promise<void>,
+  out: string[],
+): Promise<void> {
+  const tab = await page.context().newPage();
+  const w: Watch = { findings: [], expected: [me, memberMe] };
+  watch(tab, origin, w);
+  await tab.route("https://id.example.com/**", (r) =>
+    r.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><title>Example ID</title><meta http-equiv="refresh" content="0;url=${(origin + answered).replaceAll("&", "&amp;")}">`,
+    }),
+  );
+  await tab.goto(origin + start);
+  await settle(tab);
+  await act(tab);
+  await arrives(tab, origin, end, out);
+  await settle(tab);
+  await codeKept(tab, out);
+  const leaving = `request to another origin: ${provider}`;
+  if (w.findings.filter((f) => f === leaving).length !== 1) {
+    out.push("does not go to the provider's address exactly once");
+  }
+  out.push(...w.findings.filter((f) => f !== leaving));
+  await tab.close();
+}
+
+// providerFlows check the way to an identity provider and back, against the contract's examples: signing in, linking an account, and
+// the returns that must end on a page that says what to do.
+function providerFlows(origin: string): Flow[] {
+  const finish = "/v1/access/member/provider/finish";
+  const refusedReturn = (name: string, start: string, words: string): Flow => ({
+    name,
+    start,
+    scenario: { ...nobody, finishProviderTrip: "unauthenticated" },
+    expected: [me, memberMe, finish],
+    run: async (page, _, out) => {
+      const alert = page.getByRole("alert").filter({ hasText: words });
+      if (await sees(alert, `"${words}"`, out)) {
+        await sees(page.getByRole("link", { name: "Sign in to an Organization" }), "the way to sign in again", out);
+      }
+      await arrives(page, origin, cameBack, out);
+      await codeKept(page, out);
+    },
+  });
+  return [
+    {
+      name: "signing in through an identity provider",
+      start: "/organization/sign-in",
+      scenario: nobody,
+      expected: [me, memberMe],
+      run: async (page, server, out) => {
+        server.answer(personLater);
+        await throughProvider(
+          page,
+          origin,
+          "/organization/sign-in",
+          "/repositories",
+          async (tab) => {
+            await tab.getByRole("textbox", { name: "Organization" }).fill("acme");
+            await press(tab, "Use an identity provider");
+            await press(tab, "Continue with Example ID");
+          },
+          out,
+        );
+      },
+    },
+    {
+      name: "linking an account at an identity provider",
+      start: "/account",
+      scenario: { listMemberIdentities: { example: "none" }, finishProviderTrip: { example: "link" } },
+      run: async (page, _, out) =>
+        throughProvider(page, origin, "/account", "/account", (tab) => press(tab, "Link Example ID"), out),
+    },
+    refusedReturn("a return whose state belongs to another browser", answered, "The sign-in was not accepted"),
+    refusedReturn(
+      "a return with the provider's error, which is not shown",
+      `${cameBack}?error=access_denied&error_description=Call+this+number&state=example-state`,
+      "Your identity provider did not sign you in",
+    ),
+    {
+      name: "a return with a parameter given twice, which sends nothing",
+      start: `${answered}&code=another`,
+      scenario: nobody,
+      expected: [me, memberMe],
+      run: async (page, _, out) => {
+        await sees(
+          page.getByRole("heading", { name: "Nothing to finish here" }),
+          "that there is nothing to finish",
+          out,
+        );
+        await arrives(page, origin, cameBack, out);
+        await codeKept(page, out);
+      },
+    },
+  ];
 }
 
 function personFlows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
@@ -1532,6 +1657,7 @@ try {
           "/settings",
           "/account/ssh-keys",
           "/deploy-keys",
+          "/identity-providers",
           "/stations",
         ]);
         console.log(`web-e2e: walked ${[...walked.seen].join(", ")} in ${views.length} views each`);
@@ -1539,7 +1665,7 @@ try {
         const out = await inspect(
           browser,
           server.url,
-          ["/sign-in", "/setup", "/organization/sign-in", "/join", "/recover"],
+          ["/sign-in", "/setup", "/organization/sign-in", "/join", "/recover", cameBack],
           [me, memberMe],
         );
         server.answer({});

@@ -118,6 +118,7 @@ export function targets(organization: string): readonly Target[] {
     same("/account"),
     same("/account/ssh-keys"),
     same("/deploy-keys"),
+    same("/identity-providers"),
     same("/stations"),
     same("/installation"),
     same("/api-explorer"),
@@ -133,13 +134,17 @@ export function targets(organization: string): readonly Target[] {
 }
 
 /** The pages that are drawn signed out: the forms that let a person in. They have no data and their focal is their form. */
-export const signedOutTargets: readonly Target[] = [
-  "/sign-in",
-  "/setup",
-  "/organization/sign-in",
-  "/join",
-  "/recover",
-].map((p) => ({ path: p, address: p, expected: ["/v1/access/me", "/v1/access/member/me"], counted: true }));
+export const signedOutTargets: readonly Target[] = ["/sign-in", "/setup", "/organization/sign-in", "/join", "/recover"]
+  .map((p) => ({ path: p, address: p, expected: ["/v1/access/me", "/v1/access/member/me"], counted: true }))
+  .concat([
+    // Opened by hand, with nothing a provider sent: the page says so, and what to do.
+    {
+      path: "/sign-in/return/:organization/:connection",
+      address: "/sign-in/return/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1",
+      expected: ["/v1/access/me", "/v1/access/member/me"],
+      counted: true,
+    },
+  ]);
 
 /** coverage says which routed pages (the keys of the briefs) are not walked, and which walked pages have no brief: the two lists must be the
  * same, so that a page added to the application cannot be left out of the browser checks. */
