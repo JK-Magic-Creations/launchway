@@ -23,26 +23,20 @@ import (
 // when its number is larger: so a push that is delivered twice, or after a later one, moves no tip back.
 //
 // The numbers are given when a push is recorded, which is after Git moved the branch: two pushes that come together can be numbered in the
-// other order than the one Git made them in, and the push with the largest number is then not the one the branch is at. The number alone does
-// not say where a branch is; what shows that the numbers and Git may differ is a push that does not begin where the pull request is (Old is not
-// the tip it held on that side), or one with a smaller number that left the branch at another commit than the pull request holds. For each
-// pull request of which either is so, this job queues the read of the tips that an opening queues (git.pull_retip) at the numbers it leaves the
-// pull request at, and that read, which is made after every push named here was made, brings it to where the branch is. A branch that was made
-// begins at no commit, so it is always read: the signal of its making or deletion moves no tip itself, only the number of the push, and a pull
-// request whose branch was deleted and made again is brought to the new tip by that read (a deletion leaves it as it is). A push that arrives in
-// order begins where the pull request is, and costs no read.
-//
-// One case shows neither sign: two pushes that together leave the branch at the commit the pull request held, numbered in the other order, with
-// the read that the first of them queued made before the second was delivered. The pull request is then one commit behind until the next push
-// to the branch, or a reopening.
+// other order than the one Git made them in, and the push with the largest number is then not the one the branch is at. The numbers alone do
+// not say where a branch is. So every follow that gave a pull request a number queues, in the same unit, one read of the branch (git.pull_branch,
+// one job whatever the number of pull requests), which is made after every push numbered so far moved the branch, and brings the pull requests
+// that name it to where it is. A branch that was made or deleted moves no tip here, only the number of the push: a pull request whose branch
+// was deleted and made again is brought to the new tip by that read (a deletion leaves it as it is).
 //
 // The push that finds the tips it names already in place is followed too, by the number alone (a pull request made from a read of Git that
 // already held the push, and a job that read the tips, see it as a later push than the one it read): a job that read the tips before this push
 // checks the numbers have not moved (retipCurrent), and writes nothing it read when they have.
 //
 // A ref that is not a branch is nothing to follow (the signal of a ref whose name is not text, which Git allows and no pull request can name, is
-// never sent: sendRefUpdated). A repository that is in the trash or being purged is left alone: nothing is pushed to it, and the push that was
-// decided while it was live and recorded after it was trashed is the one race there is.
+// never sent: sendRefUpdated). A repository in the trash is followed as a live one is: nothing new is pushed to it, but the signal of a push made
+// just before may arrive after, and a signal that was dropped then would leave the pull requests behind their branches once the repository is
+// restored, with nothing to bring them back. One that is being purged is left alone.
 const KindPullFollow = "git.pull_follow"
 
 func (h *Hosting) followPush(ctx context.Context, u *work.Unit, raw []byte) error {
@@ -73,7 +67,10 @@ func (h *Hosting) followPushWith(ctx context.Context, u *work.Unit, raw []byte, 
 	if err = h.recordFollowed(ctx, u, ev, branch, moved); err != nil {
 		return err
 	}
-	return h.readUnsure(ctx, u, ev, branch, moved)
+	if len(moved) == 0 {
+		return nil
+	}
+	return h.enqueueBranch(ctx, u, ev.Repository, branch, ev.Order, u.Now(), 0)
 }
 
 // recordFollowed says in the entries that pull requests followed the push, and gives the ones it moved their revisions.
@@ -95,46 +92,12 @@ func (h *Hosting) recordFollowed(ctx context.Context, u *work.Unit, ev RefUpdate
 	return h.reviseFollowed(ctx, u, ev, branch, gave)
 }
 
-// readUnsure queues the read of the tips of each pull request the numbers of the pushes do not place for sure: one the push moved, or only
-// numbered, from another commit than the push says the branch was at, and one that followed a later push and holds another commit than this one
-// left. The caller holds the repository's pull lock.
-func (h *Hosting) readUnsure(ctx context.Context, u *work.Unit, ev RefUpdatedSignal, branch string, moved []gitdb.FollowPushOnPullsRow) error {
-	var unsure []gitdb.GitPullRequest
-	for _, m := range moved {
-		if m.PreviousTip != ev.Old {
-			unsure = append(unsure, gitdb.GitPullRequest{ID: m.ID, RepositoryID: ev.Repository, SourceBranch: m.SourceBranch, TargetBranch: m.TargetBranch, RevisionCount: m.RevisionCount,
-				Head: m.Head, Base: m.Base, SourcePushOrder: m.SourcePushOrder, TargetPushOrder: m.TargetPushOrder})
-		}
-	}
-	if at := leftAt(ev); at != "" {
-		ahead, err := gitdb.New(u.Tx()).PullsAheadOfPush(ctx, gitdb.PullsAheadOfPushParams{OrgID: u.Organization(), RepositoryID: ev.Repository, Branch: branch, PushOrder: ev.Order, LeftAt: at})
-		if err != nil {
-			return err
-		}
-		unsure = append(unsure, ahead...)
-	}
-	for _, row := range unsure {
-		if err := h.enqueueRetip(ctx, u, row, u.Now(), 0); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// leftAt is the commit the push left the branch at, and empty when it deleted it.
-func leftAt(ev RefUpdatedSignal) string {
-	if zeroObject(ev.New) {
-		return ""
-	}
-	return ev.New
-}
-
-// enterFollow asks whether any live pull request has not followed a push as new as this one, or may be past it wrongly (the push to a branch no pull request names takes
-// no lock), warms the keys when it is told to, takes the repository's pull lock, and says whether the repository is live: a repository in
-// the trash or being purged is followed by no one.
+// enterFollow asks whether any live pull request has not followed a push as new as this one (the push to a branch no pull request names takes
+// no lock), warms the keys when it is told to, takes the repository's pull lock, and says whether the repository is there to be followed: one that is
+// gone or being purged is followed by no one, and one in the trash is, as it may be restored.
 func (h *Hosting) enterFollow(ctx context.Context, u *work.Unit, ev RefUpdatedSignal, branch string, warm bool) (bool, error) {
 	q, org := gitdb.New(u.Tx()), u.Organization()
-	follows, err := q.PullsToFollow(ctx, gitdb.PullsToFollowParams{OrgID: org, RepositoryID: ev.Repository, Branch: branch, PushOrder: ev.Order, LeftAt: leftAt(ev)})
+	follows, err := q.PullsToFollow(ctx, gitdb.PullsToFollowParams{OrgID: org, RepositoryID: ev.Repository, Branch: branch, PushOrder: ev.Order})
 	if err != nil || !follows {
 		return false, err
 	}
@@ -148,10 +111,11 @@ func (h *Hosting) enterFollow(ctx context.Context, u *work.Unit, ev RefUpdatedSi
 	if err = lockPullRepository(ctx, u, ev.Repository); err != nil {
 		return false, err
 	}
-	if _, err = q.LiveByID(ctx, gitdb.LiveByIDParams{OrgID: org, ID: ev.Repository}); err != nil {
+	repo, err := q.RepositoryExists(ctx, gitdb.RepositoryExistsParams{OrgID: org, ID: ev.Repository})
+	if err != nil {
 		return false, ignoreNoRows(err)
 	}
-	return true, nil
+	return repo.PurgingAt == nil, nil
 }
 
 // readRefUpdated reads the signal of a ref move and the branch it names: no branch when the ref is not a branch or the push has no number.
@@ -177,19 +141,29 @@ func (h *Hosting) reviseFollowed(ctx context.Context, u *work.Unit, ev RefUpdate
 	if ev.Pusher != uuid.Nil && ev.PusherKind != "" {
 		by = entry.Actor{Kind: entry.ActorKind(ev.PusherKind), Ref: ev.Pusher}
 	}
+	rows := make([]gitdb.SetPullsToBranchTipRow, 0, len(gave))
+	for _, m := range gave {
+		rows = append(rows, gitdb.SetPullsToBranchTipRow{ID: m.ID, RevisionCount: m.RevisionCount, Head: m.Head, Base: m.Base, SourceBranch: m.SourceBranch})
+	}
+	return h.reviseMoved(ctx, u, ev.Repository, branch, by, rows)
+}
+
+// reviseMoved gives pull requests a move of the branch reached their pending revisions, and queues the read of them. The number of statements
+// does not grow with the number of pull requests. The caller holds the repository's pull lock.
+func (h *Hosting) reviseMoved(ctx context.Context, u *work.Unit, repository uuid.UUID, branch string, by entry.Actor, moved []gitdb.SetPullsToBranchTipRow) error {
 	q := gitdb.New(u.Tx())
-	if err := insertPendingRevisions(ctx, u, q, ev.Repository, branch, by, gave); err != nil {
+	if err := insertPendingRevisions(ctx, u, q, repository, branch, by, moved); err != nil {
 		return err
 	}
-	// A push is a reason to try again the revisions of these pull requests that were given up on.
-	pullIDs := make([]uuid.UUID, 0, len(gave))
-	for _, m := range gave {
+	// A move is a reason to try again the revisions of these pull requests that were given up on.
+	pullIDs := make([]uuid.UUID, 0, len(moved))
+	for _, m := range moved {
 		pullIDs = append(pullIDs, m.ID)
 	}
 	if _, err := q.RenewUnreadPullRevisions(ctx, gitdb.RenewUnreadPullRevisionsParams{OrgID: u.Organization(), PullRequestIds: pullIDs}); err != nil {
 		return err
 	}
-	return h.enqueueSettle(ctx, u, ev.Repository, 0)
+	return h.enqueueSettle(ctx, u, repository, 0)
 }
 
 // warmKeys reads the keys of the unit's Organization into memory, so that what the unit seals and opens after calls no key service. It is

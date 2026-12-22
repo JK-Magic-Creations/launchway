@@ -44,6 +44,13 @@ func TestExplainGenericTakesAQueryByNameOnly(t *testing.T) {
 	}
 }
 
+func TestAPlanCountsItsJoins(t *testing.T) {
+	doc := []byte(`[{"Plan":{"Node Type":"Hash Join","Plans":[{"Node Type":"Nested Loop","Plans":[{"Node Type":"Function Scan"},{"Node Type":"Function Scan"}]},{"Node Type":"Hash","Plans":[{"Node Type":"Merge Join"}]}]}}]`)
+	if p := readPlan(t, doc); p.Joins != 3 {
+		t.Errorf("%d joins, want 3", p.Joins)
+	}
+}
+
 func TestAPlanNamesTheIndexesItReadsOnce(t *testing.T) {
 	doc := []byte(`[{"Plan":{"Node Type":"Nested Loop","Actual Rows":1,"Actual Loops":1,"Plans":[{"Node Type":"Index Scan","Index Name":"a_idx","Relation Name":"a","Actual Rows":1,"Actual Loops":1},{"Node Type":"Index Only Scan","Index Name":"b_idx","Relation Name":"b","Actual Rows":1,"Actual Loops":3},{"Node Type":"Index Scan","Index Name":"a_idx","Relation Name":"a","Actual Rows":1,"Actual Loops":1}]}}]`)
 	p := readPlan(t, doc)

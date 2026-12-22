@@ -36,13 +36,12 @@ const (
 )
 
 var (
-	namePattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	branchPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
-	pathPattern   = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
-	scpPattern    = regexp.MustCompile(`^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^\s]+$`)
-	storePattern  = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
-	keyPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
-	fieldPattern  = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+	namePattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	pathPattern  = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
+	scpPattern   = regexp.MustCompile(`^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^\s]+$`)
+	storePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+	keyPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
+	fieldPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 )
 
 // reservedNames are the names a pipeline cannot take, because the Organization's pages sit beside them in an address.
@@ -170,25 +169,28 @@ func validBranch(s string) error {
 		return refuse(ErrInvalid, "the default branch cannot be empty")
 	case len(s) > branchBound:
 		return refuse(ErrInvalid, fmt.Sprintf("the default branch is at most %d characters", branchBound))
-	case !branchPattern.MatchString(s), !validRefName(s):
+	case strings.HasPrefix(s, "refs/"), s == "HEAD", !validRefName(s):
 		return refuse(ErrInvalid, "the default branch is a branch name without refs/heads/, as git accepts it")
 	}
 	return nil
 }
 
-// validRefName is git's check-ref-format for a name made of the characters the branch pattern allows: no ".." and no "@{", no
-// trailing slash or dot, and each part between slashes is not empty, does not start with a dot or a dash, and does not end in .lock.
+// validRefName is git's check-ref-format for a branch name, and no name that starts with a dash, which a command would take for an option: the
+// names the Git module takes for a branch, so a pipeline can name the default branch of any repository it is linked to.
 func validRefName(s string) bool {
-	if s == "@" || strings.Contains(s, "..") || strings.Contains(s, "@{") || strings.HasSuffix(s, ".") {
+	if strings.HasPrefix(s, "-") || strings.HasSuffix(s, ".") || strings.Contains(s, "..") || strings.Contains(s, "@{") || strings.ContainsFunc(s, notInRef) {
 		return false
 	}
-	for _, part := range strings.Split(s, "/") {
-		if part == "" || part[0] == '.' || part[0] == '-' || strings.HasSuffix(part, ".lock") {
+	for part := range strings.SplitSeq(s, "/") {
+		if part == "" || part[0] == '.' || strings.HasSuffix(part, ".lock") {
 			return false
 		}
 	}
 	return true
 }
+
+// notInRef says whether git allows the character in no ref name.
+func notInRef(r rune) bool { return r < 0x20 || r == 0x7f || strings.ContainsRune(" ~^:?*[\\", r) }
 
 // validPath accepts a relative path to a file, in plain characters, that names no folder above the repository. A path that is a
 // folder, such as "." or one ending in a slash, is refused.

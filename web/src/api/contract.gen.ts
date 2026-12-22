@@ -1013,7 +1013,7 @@ export interface Schemas {
   };
   /** What a Flight is started with. */
   readonly FlightStart: {
-    /** The branch, tag or full commit id to run at. The pipeline's default branch when not given. A ref starts with a letter or digit and uses only letters, digits and . _ / @ + -. */
+    /** The branch, tag or full commit id to run at. The pipeline's default branch when not given. A ref uses only letters, digits and . _ / @ + { } -, and does not start with . / + or -. */
     readonly ref?: string;
   };
   /** One attempt of one step of a Flight. The current state of a step is its latest attempt. */

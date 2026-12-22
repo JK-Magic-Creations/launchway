@@ -30,6 +30,8 @@ func TestAPatternCoversTheWholeNameWithStarInOneSegmentAndDoubleStarAcross(t *te
 		{"refs/heads/a*c", "refs/heads/ab", false},
 		{"refs/**/x", "refs/heads/a/x", true},
 		{"refs/**/x", "refs/x", true},
+		{"refs/heads/fix{*}", "refs/heads/fix{12}", true},
+		{"refs/heads/fix{1,2}", "refs/heads/fix1", false},
 		{"main", "refs/heads/main", false},
 		{"refs/heads/ma[a-z]n", "refs/heads/main", false},
 	} {
@@ -41,12 +43,12 @@ func TestAPatternCoversTheWholeNameWithStarInOneSegmentAndDoubleStarAcross(t *te
 
 func TestPatternsThatAreNotRefPatternsAreRefused(t *testing.T) {
 	for _, p := range []string{"", "main", "refs/", "refs/heads/", "refs/heads//x", "refs/heads/.x", "refs/heads/a b", "refs/heads/a**b", "refs/heads/a?",
-		"refs/heads/[a]", "refs/heads/a..b", "refs/heads/x.lock", "refs/heads/\x01", "refs/heads/" + strings.Repeat("a", 200)} {
+		"refs/heads/[a]", "refs/heads/a..b", "refs/heads/a@{b}", "refs/heads/@{", "refs/heads/x.lock", "refs/heads/\x01", "refs/heads/" + strings.Repeat("a", 200)} {
 		if err := ValidPattern(p); !errors.Is(err, ErrPattern) {
 			t.Errorf("%q: %v, want ErrPattern", p, err)
 		}
 	}
-	for _, p := range []string{"refs/heads/main", "refs/heads/release/*", "refs/tags/v*", "refs/**", "refs/heads/feature-1_x"} {
+	for _, p := range []string{"refs/heads/main", "refs/heads/release/*", "refs/tags/v*", "refs/**", "refs/heads/feature-1_x", "refs/heads/fix{1}", "refs/heads/{*}", "refs/heads/@", "refs/heads/a@b"} {
 		if err := ValidPattern(p); err != nil {
 			t.Errorf("%q: %v", p, err)
 		}

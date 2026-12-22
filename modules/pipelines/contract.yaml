@@ -2111,7 +2111,7 @@ components:
       properties:
         ref:
           type: string
-          description: The branch, tag or full commit id to run at. The pipeline's default branch when not given. A ref starts with a letter or digit and uses only letters, digits and . _ / @ + -.
+          description: The branch, tag or full commit id to run at. The pipeline's default branch when not given. A ref uses only letters, digits and . _ / @ + { } -, and does not start with . / + or -.
           minLength: 1
           maxLength: 256
     PlanFence:

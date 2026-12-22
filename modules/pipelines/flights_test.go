@@ -183,19 +183,19 @@ func TestTheStartOfAFlightQueuesItsPlanWork(t *testing.T) {
 func TestARefIsCheckedBeforeAFlightIsStarted(t *testing.T) {
 	w := newFlightWorld(t)
 	w.pipeline(t, w.a, "payments")
-	for _, ref := range []string{"main", "release/1.2", "v1.0.0", "feature/a_b-c+d@e", "0123456789abcdef0123456789abcdef01234567"} {
+	for _, ref := range []string{"main", "release/1.2", "v1.0.0", "feature/a_b-c+d@e", "0123456789abcdef0123456789abcdef01234567", "@", "fix{1}"} {
 		if _, err := w.start(t, w.a, "payments", ref); err != nil {
 			t.Errorf("the ref %q: %v", ref, err)
 		}
 	}
-	for _, ref := range []string{"-rf", "--upload-pack=x", "a..b", "a b", "a\nb", "refs//heads", "a@{1}", "x/", "x.", "x.lock", "~1", "a:b", "a?b", "a*b", "a\\b",
+	for _, ref := range []string{"-rf", "--upload-pack=x", "a..b", "a b", "a\nb", "refs//heads", "a@{1}", "x/", "x.", "x.lock", "~1", "a:b", "a?b", "a*b", "a\\b", "/x", ".x", "+x", "$(x)", "`x`", "a;b",
 		strings.Repeat("a", 257)} {
 		if _, err := w.start(t, w.a, "payments", ref); !errors.Is(err, pipelines.ErrInvalid) {
 			t.Errorf("the ref %q: %v", ref, err)
 		}
 	}
-	if got := len(w.entriesOf(pipelines.KindFlightStarted)); got != 5 {
-		t.Errorf("%d Flights were started, want 5", got)
+	if got := len(w.entriesOf(pipelines.KindFlightStarted)); got != 7 {
+		t.Errorf("%d Flights were started, want 7", got)
 	}
 }
 

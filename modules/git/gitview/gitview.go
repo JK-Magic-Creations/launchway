@@ -25,6 +25,9 @@ var (
 	// for a reader that only asks whether something is there, and something a reader that works on a pull request tells from a commit that
 	// is gone: only a missing commit says a revision can never be read, a missing repository says nothing of it.
 	ErrNoRepository = errors.New("gitview: there is no such repository")
+	// ErrNoPath is a path that is not in the commit that was read, which was there. It is an ErrNotFound for a reader that only asks whether
+	// something is there; a reader that must know that the file is not there (and not that the commit is gone) tests for it.
+	ErrNoPath = errors.New("gitview: there is no such path")
 	// ErrBusy is a read that found the server serving as many reads as it will, or the caller with as many as one caller may.
 	ErrBusy = errors.New("gitview: the server is busy with other reads; try again in a moment")
 	// ErrTooLarge is a read that cannot be answered inside its bounds (a history too deep to page into, a file too large to blame).
@@ -44,6 +47,11 @@ func NoRepository() error {
 	return &Refusal{Reason: ErrNoRepository, Detail: "there is no such repository"}
 }
 
+// NoPath is ErrNoPath with the sentence to show.
+func NoPath(p string) error {
+	return &Refusal{Reason: ErrNoPath, Detail: fmt.Sprintf("there is no %q at that ref", p)}
+}
+
 // Refusal is an error with the sentence to show.
 type Refusal struct {
 	Reason error
@@ -53,8 +61,10 @@ type Refusal struct {
 func (r *Refusal) Error() string { return r.Reason.Error() + ": " + r.Detail }
 func (r *Refusal) Unwrap() error { return r.Reason }
 
-// Is says a refusal of a missing repository is a refusal of something not found as well.
-func (r *Refusal) Is(target error) bool { return r.Reason == ErrNoRepository && target == ErrNotFound }
+// Is says a refusal of a missing repository or path is a refusal of something not found as well.
+func (r *Refusal) Is(target error) bool {
+	return target == ErrNotFound && (r.Reason == ErrNoRepository || r.Reason == ErrNoPath)
+}
 
 // Invalid is ErrInvalid with the sentence to show.
 func Invalid(format string, a ...any) error {
@@ -324,20 +334,27 @@ func CleanPath(p string) (string, error) {
 	return path.Clean(p), nil
 }
 
+// maxRevName is the most bytes of the name of a branch or a tag, without the refs/heads/ or refs/tags/ it may be given with.
+const maxRevName = 200
+
 // CheckRev refuses a ref, a commit id or a name that Git could take for an option, a range, a revision expression or a pathspec: it is
-// a name of a branch or a tag, or a commit id, and nothing more.
+// a name of a branch or a tag, or a commit id, and nothing more. Every branch name the module allows (git.ValidBranch) passes as
+// refs/heads/<name>. An @ or a brace alone is part of a name; @{ begins an expression, which Git allows in no name, and a bare @ is
+// another word for HEAD.
 func CheckRev(rev string) error {
-	if rev == "" || len(rev) > 200 || strings.HasPrefix(rev, "-") || strings.HasSuffix(rev, ".") || strings.HasSuffix(rev, ".lock") ||
-		strings.ContainsAny(rev, "\x00 \t\r\n~^:?*[\\@{}") || strings.Contains(rev, "..") || strings.Contains(rev, "//") || strings.HasPrefix(rev, "/") {
-		return Invalid("%q is not a branch, a tag or a commit", rev)
+	name := strings.TrimPrefix(rev, "refs/heads/")
+	if name == rev {
+		name = strings.TrimPrefix(rev, "refs/tags/")
 	}
-	for _, r := range rev {
-		if r < 0x20 || r == 0x7f {
-			return Invalid("%q is not a branch, a tag or a commit", rev)
-		}
+	if name == "" || len(name) > maxRevName || rev == "@" || strings.HasPrefix(rev, "-") || strings.HasSuffix(rev, ".") || strings.HasSuffix(rev, ".lock") ||
+		strings.ContainsFunc(rev, notInRev) || strings.Contains(rev, "@{") || strings.Contains(rev, "..") || strings.Contains(rev, "//") || strings.HasPrefix(rev, "/") {
+		return Invalid("%q is not a branch, a tag or a commit", rev)
 	}
 	return nil
 }
+
+// notInRev says whether a character may be in no ref name: a space, a control character, or one that Git reads as part of an expression.
+func notInRev(r rune) bool { return r < 0x20 || r == 0x7f || strings.ContainsRune(" ~^:?*[\\", r) }
 
 // CheckCommitID says whether s is a full commit id: 40 or 64 lower-case hexadecimal digits.
 func CheckCommitID(s string) error {

@@ -239,6 +239,12 @@ func (h *Hosting) RetipPull(ctx context.Context, org uuid.UUID, payload []byte) 
 	return h.retipPullFor(ctx, org, payload)
 }
 
+// SettleBranch is the job that reads where a branch is after a push, for the Organization given: it returns the short unit that brings the pull
+// requests there, or nil when there is nothing to write.
+func (h *Hosting) SettleBranch(ctx context.Context, org uuid.UUID, payload []byte) (jobs.Record, error) {
+	return h.settleBranchFor(ctx, org, payload)
+}
+
 // Sealer is what the module seals and opens the descriptions of pull requests with.
 type Sealer = sealerOf
 
