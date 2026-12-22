@@ -21,7 +21,7 @@ import (
 func TestTheWallSuitePassesTheLedger(t *testing.T) {
 	wall.Run(t, wall.Module[recordsdb.Queries]{
 		Name:   "kernel",
-		Tables: []string{"record_entries", "graph_nodes", "graph_edges"},
+		Tables: []string{"record_entries", "graph_nodes", "graph_edges", "graph_scopes", "graph_evidence", "graph_subjects"},
 		New:    func(tx tenancy.Tx) *recordsdb.Queries { return recordsdb.New(tx) },
 		Calls:  recordsCalls(),
 		Seed: func(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, tag string) error {
@@ -32,7 +32,10 @@ func TestTheWallSuitePassesTheLedger(t *testing.T) {
 			if err = q.InsertEntry(ctx, insertParams(org, id, tag)); err != nil {
 				return err
 			}
-			return seedGraph(ctx, q, org, tag)
+			if err = seedGraph(ctx, q, org, tag); err != nil {
+				return err
+			}
+			return seedEvidence(ctx, q, org, tag)
 		},
 		Tune: func(_ string, params any) {
 			switch p := params.(type) {
@@ -93,6 +96,7 @@ func seedGraph(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, tag str
 func tuneGraph(params any) {
 	tuneGraphWrites(params)
 	tuneGraphReads(params)
+	tuneEvidence(params)
 }
 
 // tuneGraphWrites names the rows of the write statements of the graph, each type in one case: those of the nodes, then those of the
@@ -185,6 +189,74 @@ func tuneGraphReads(params any) {
 		p.UntilAt, p.AfterAt, p.AfterID, p.PageSize = wallUntil, wallFrom, uuid.Nil, 100
 	case *recordsdb.GraphEdgesEndedParams:
 		p.UntilAt, p.AfterAt, p.AfterID, p.PageSize = wallUntil, wallFrom, uuid.Nil, 100
+	}
+}
+
+func seedEvidenceID(org uuid.UUID) uuid.UUID { return uuid.NewSHA1(org, []byte("evidence")) }
+
+// The evidence of the wall suite: a scope of an Organization that says its first node once, and a count that has come to nothing.
+func seedScope(org uuid.UUID) uuid.UUID { return uuid.NewSHA1(org, []byte("scope")) }
+
+func seedEvidence(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, tag string) error {
+	id := seedScope(org)
+	if err := q.OpenScope(ctx, recordsdb.OpenScopeParams{OrgID: org, ID: id, Writer: wallWriter, Source: "wall.source", AboutKindName: "wall.node", AboutKey: "a-" + tag}); err != nil {
+		return err
+	}
+	if _, err := q.InsertEvidence(ctx, recordsdb.InsertEvidenceParams{OrgID: org, ScopeID: id, Ids: []uuid.UUID{seedEvidenceID(org)}, Ranks: []int16{0},
+		SubjectIds: []uuid.UUID{seedNode(org, 0)}, FileIds: []uuid.UUID{uuid.Nil}, Files: []string{"f-" + tag}, Kinds: []string{"wall.node"}, Keys: []string{"a-" + tag},
+		FromKinds: []string{""}, FromKeys: []string{""}, ToKinds: []string{""}, ToKeys: []string{""}, Hows: []string{"observed"},
+		Props: [][]byte{[]byte(`{"tag":"` + tag + `"}`)}}); err != nil {
+		return err
+	}
+	if _, err := q.LockSubjects(ctx, recordsdb.LockSubjectsParams{OrgID: org, SubjectIds: []uuid.UUID{seedNode(org, 0), seedNode(org, 1)}}); err != nil {
+		return err
+	}
+	_, err := q.AddSubjects(ctx, recordsdb.AddSubjectsParams{OrgID: org, SubjectIds: []uuid.UUID{seedNode(org, 0)}, Deltas: []int64{1}})
+	return err
+}
+
+// tuneEvidence names the seeded evidence of the Organization the suite gives a statement.
+func tuneEvidence(params any) {
+	tuneScopes(params)
+	tuneEvidenceRows(params)
+}
+
+func tuneScopes(params any) {
+	switch p := params.(type) {
+	case *recordsdb.OpenScopeParams:
+		p.ID, p.Writer, p.Source, p.AboutKindName, p.AboutKey = seedScope(p.OrgID), wallWriter, "wall.source", "wall.node", "probe"
+	case *recordsdb.LockScopeParams:
+		p.ID = seedScope(p.OrgID)
+	case *recordsdb.ReadScopeParams:
+		p.ID = seedScope(p.OrgID)
+	case *recordsdb.SaveScopeParams:
+		p.ID, p.RunCommit = seedScope(p.OrgID), "probe"
+	case *recordsdb.ListScopesOfSourceParams:
+		p.Writer, p.Source, p.AfterID, p.PageSize = wallWriter, "wall.source", uuid.Nil, 100
+	}
+}
+
+func tuneEvidenceRows(params any) {
+	other := []byte(`{"tag":"probe"}`)
+	switch p := params.(type) {
+	case *recordsdb.ListEvidenceRangeParams:
+		p.ScopeID, p.AfterRank, p.ThroughRank, p.Most = seedScope(p.OrgID), -1, 2, 100
+	case *recordsdb.InsertEvidenceParams:
+		p.ScopeID, p.Ids, p.Ranks, p.SubjectIds = seedScope(p.OrgID), []uuid.UUID{uuid.New()}, []int16{0}, []uuid.UUID{seedNode(p.OrgID, 1)}
+		p.FileIds, p.Files, p.Kinds, p.Keys = []uuid.UUID{uuid.Nil}, []string{"probe"}, []string{"wall.node"}, []string{"probe"}
+		p.FromKinds, p.FromKeys, p.ToKinds, p.ToKeys, p.Hows, p.Props = []string{""}, []string{""}, []string{""}, []string{""}, []string{"observed"}, [][]byte{other}
+	case *recordsdb.UpdateEvidenceParams:
+		p.Ids, p.Hows, p.Props = []uuid.UUID{seedEvidenceID(p.OrgID)}, []string{"declared"}, [][]byte{other}
+	case *recordsdb.DeleteEvidenceParams:
+		p.Ids = []uuid.UUID{seedEvidenceID(p.OrgID)}
+	case *recordsdb.LockSubjectsParams:
+		p.SubjectIds = []uuid.UUID{seedNode(p.OrgID, 0)}
+	case *recordsdb.AddSubjectsParams:
+		p.SubjectIds, p.Deltas = []uuid.UUID{seedNode(p.OrgID, 0)}, []int64{1}
+	case *recordsdb.DropSubjectsParams:
+		p.SubjectIds = []uuid.UUID{seedNode(p.OrgID, 1)}
+	case *recordsdb.ScopeSaysNodesParams:
+		p.ScopeID, p.SubjectIds = seedScope(p.OrgID), []uuid.UUID{seedNode(p.OrgID, 0)}
 	}
 }
 

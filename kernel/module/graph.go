@@ -40,6 +40,19 @@ type (
 	// GraphHow says how a fact came to be known.
 	GraphHow = graph.How
 
+	// GraphEvidenceScope is everything one source says about one thing.
+	GraphEvidenceScope = graph.EvidenceScope
+	// GraphEvidence is one thing a source says, and where.
+	GraphEvidence = graph.Evidence
+	// GraphEvidenceCursor is where a run of a scope has come to.
+	GraphEvidenceCursor = graph.EvidenceCursor
+	// GraphEvidencePage is one page of what a source says about its scope.
+	GraphEvidencePage = graph.EvidencePage
+	// GraphEvidenceResult is what a page did.
+	GraphEvidenceResult = graph.EvidenceResult
+	// GraphEvidenceState says how much of a scope can be believed.
+	GraphEvidenceState = graph.EvidenceState
+
 	// GraphNodeSpan is a span of a node as a read shows it.
 	GraphNodeSpan = graph.NodeSpan
 	// GraphEdgeSpan is a span of an edge as a read shows it.
@@ -110,6 +123,11 @@ const (
 	GraphErrNotReadable  GraphErr = graph.ErrNotReadable
 	GraphErrNotFound     GraphErr = graph.ErrNotFound
 	GraphErrBadCursor    GraphErr = graph.ErrBadCursor
+	GraphErrEvidenced    GraphErr = graph.ErrEvidenced
+	GraphErrStaleRun     GraphErr = graph.ErrStaleRun
+	GraphErrOutOfOrder   GraphErr = graph.ErrOutOfOrder
+	GraphErrScopeClosed  GraphErr = graph.ErrScopeClosed
+	GraphErrScopeFull    GraphErr = graph.ErrScopeFull
 )
 
 // Graph is the module's door to the software graph: in its unit of work it upserts and retires nodes and edges of the kinds it

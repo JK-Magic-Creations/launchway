@@ -69,6 +69,9 @@ func (u *Units) WriteIn(ctx context.Context, unit *work.Unit, b Batch) (Result, 
 	if unit.ReadOnly() {
 		return Result{}, ErrReadOnly
 	}
+	if err = g.direct(b); err != nil {
+		return Result{}, err
+	}
 	return g.write(ctx, unit.Tx(), unit.Organization(), unit.Module(), unit.Call(), b)
 }
 

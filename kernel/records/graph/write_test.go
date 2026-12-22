@@ -29,10 +29,12 @@ func decls() map[string]graph.Decl {
 		"notes": {
 			Nodes: []graph.NodeKind{
 				{Name: "notes.repository", Explain: "a repository", Props: []graph.Prop{{Name: "branch", Type: graph.PropString, Max: 40}, {Name: "stars", Type: graph.PropInt}}},
+				{Name: "notes.package", Explain: "a package", Evidenced: true, Props: []graph.Prop{{Name: "license", Type: graph.PropString, Max: 40}}},
 				{Name: "notes.image", Explain: "an image by digest", Props: []graph.Prop{{Name: "built_at", Type: graph.PropTime}, {Name: "signed", Type: graph.PropBool}}},
 			},
 			Edges: []graph.EdgeKind{
 				{Name: "notes.builds", Explain: "a repository builds an image", From: []string{"notes.repository"}, To: []string{"notes.image"}, Props: []graph.Prop{{Name: "step", Type: graph.PropString}}},
+				{Name: "notes.uses", Explain: "a repository uses a package", Evidenced: true, From: []string{"notes.repository"}, To: []string{"notes.package"}},
 				{Name: "notes.depends_on", Explain: "a repository depends on another", From: []string{"notes.repository"}, To: []string{"notes.repository"}},
 				{Name: "notes.runs_in", Explain: "an image runs in an environment", From: []string{"notes.image"}, To: []string{"core.environment"}},
 			},

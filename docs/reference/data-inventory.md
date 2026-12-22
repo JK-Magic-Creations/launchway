@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-130 tables and 1267 columns.
+133 tables and 1305 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 16 |
 | personal | 16 |
 | customer-content | 9 |
-| operational | 1220 |
+| operational | 1258 |
 | public | 6 |
 
 ## Tables
@@ -83,7 +83,10 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.directory_keys` | secret | the wrapped keys that seal the values of the identity part, which belong to no Organization |
 | `kernel.external_identities` | personal | which account at a provider each member signs in with |
 | `kernel.graph_edges` | operational | the spans of the edges of the software graph of each Organization: which thing related to which, how, from when to when, and who recorded it |
+| `kernel.graph_evidence` | operational | what says that a node or an edge of the software graph is: which scope, at which file |
 | `kernel.graph_nodes` | operational | the spans of the nodes of the software graph of each Organization: what thing was known, with which properties, from when to when, and who recorded it |
+| `kernel.graph_scopes` | operational | what each source of the software graph says about one thing: the run it is at and the last it finished |
+| `kernel.graph_subjects` | operational | how many pieces of evidence each node and edge of the software graph has |
 | `kernel.graph_sweeps` | operational | how far the look at every Organization of the cell, made once for each change of build, has come |
 | `kernel.host_codes` | secret | the one-time codes the host issues to make the first operator or to recover one |
 | `kernel.idempotency_keys` | personal | the first answer to a request a caller named with a key, kept for a day so a retry gets it |
@@ -739,6 +742,21 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.graph_edges` | `ended_at` | operational | clear | - | - | - |
 | `kernel.graph_edges` | `ended_request` | operational | clear | - | - | the id of the request or job, made by the server |
 | `kernel.graph_edges` | `spans` | operational | clear | - | - | how many spans this edge has had, this one included, and a span with none counts one |
+| `kernel.graph_evidence` | `org_id` | operational | clear | - | - | - |
+| `kernel.graph_evidence` | `id` | operational | clear | - | - | - |
+| `kernel.graph_evidence` | `scope_id` | operational | clear | - | - | - |
+| `kernel.graph_evidence` | `rank` | operational | clear | - | - | - |
+| `kernel.graph_evidence` | `subject_id` | operational | clear | - | - | - |
+| `kernel.graph_evidence` | `file_id` | operational | clear | - | - | - |
+| `kernel.graph_evidence` | `file` | operational | clear | - | - | a path in a repository |
+| `kernel.graph_evidence` | `kind_name` | operational | clear | - | - | - |
+| `kernel.graph_evidence` | `key` | operational | clear | - | - | the stable external name of a thing of the platform |
+| `kernel.graph_evidence` | `from_key` | operational | clear | - | - | the stable external name of a thing of the platform |
+| `kernel.graph_evidence` | `from_kind_name` | operational | clear | - | - | - |
+| `kernel.graph_evidence` | `to_kind_name` | operational | clear | - | - | - |
+| `kernel.graph_evidence` | `to_key` | operational | clear | - | - | the stable external name of a thing of the platform |
+| `kernel.graph_evidence` | `how` | operational | clear | - | - | - |
+| `kernel.graph_evidence` | `props` | operational | clear | - | - | only the typed properties the kind declares, bounded |
 | `kernel.graph_nodes` | `org_id` | operational | clear | - | - | - |
 | `kernel.graph_nodes` | `id` | operational | clear | - | - | - |
 | `kernel.graph_nodes` | `node_id` | operational | clear | - | - | derived from the Organization, the kind and the key |
@@ -752,6 +770,29 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.graph_nodes` | `begun_at` | operational | clear | - | - | - |
 | `kernel.graph_nodes` | `ended_at` | operational | clear | - | - | - |
 | `kernel.graph_nodes` | `ended_request` | operational | clear | - | - | the id of the request or job, made by the server |
+| `kernel.graph_scopes` | `org_id` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `id` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `writer` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `source` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `about_kind_name` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `about_key` | operational | clear | - | - | the stable external name of a thing of the platform |
+| `kernel.graph_scopes` | `run_number` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `run_commit` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `cursor_rank` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `cursor_subject` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `cursor_file_id` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `is_running` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `is_closed` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `row_count` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `done_number` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `done_commit` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `done_at` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `failed_commit` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `failure` | operational | clear | - | - | why the last try of a run failed, bounded, written by the source, which puts no file contents in it |
+| `kernel.graph_scopes` | `updated_at` | operational | clear | - | - | - |
+| `kernel.graph_subjects` | `org_id` | operational | clear | - | - | - |
+| `kernel.graph_subjects` | `id` | operational | clear | - | - | the id of the node or edge |
+| `kernel.graph_subjects` | `holds` | operational | clear | - | - | - |
 | `kernel.graph_sweeps` | `id` | operational | clear | - | - | - |
 | `kernel.graph_sweeps` | `name` | operational | clear | - | - | - |
 | `kernel.graph_sweeps` | `build` | operational | clear | - | - | a digest of the server program that looks |

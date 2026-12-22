@@ -77,6 +77,8 @@ type Settings struct {
 	// is told nothing. A kind with KeepsEveryGap is never reopened whatever this says. A negative gap, or one past an hour, is
 	// refused (ErrNotReady).
 	ReopenGap *time.Duration
+	// MaxScopeRows is the most pieces of evidence one scope holds (ErrScopeFull past it).
+	MaxScopeRows int
 	// MaxEdgeSpans is the most spans one edge (a kind and its two ends) may have; a write past it is refused (ErrTooManySpans).
 	MaxEdgeSpans int
 	// Page is the items of a page of a read that asks for none; MaxPage the most it may ask for.
@@ -99,7 +101,7 @@ func Gap(d time.Duration) *time.Duration { return &d }
 
 // Defaults are the settings a server has unless its configuration says otherwise.
 func Defaults() Settings {
-	return Settings{MaxBatch: 1000, MaxKeyBytes: CeilingKeyBytes, MaxPropsBytes: 5120, MaxStringBytes: 1024, MaxEndedByRemove: 10000, ReopenGap: Gap(0), MaxEdgeSpans: 1000,
+	return Settings{MaxBatch: 1000, MaxKeyBytes: CeilingKeyBytes, MaxPropsBytes: 5120, MaxStringBytes: 1024, MaxEndedByRemove: 10000, ReopenGap: Gap(0), MaxEdgeSpans: 1000, MaxScopeRows: 200000,
 		Page: 100, MaxPage: 1000, WalkDepth: 8, MaxWalkDepth: 64, WalkRows: 2000, MaxWalkRows: 50000, WalkTime: 5 * time.Second, MaxWalkTime: time.Minute}
 }
 
@@ -108,7 +110,7 @@ func (s Settings) withDefaults() Settings {
 	d := Defaults()
 	for _, f := range []struct{ v, d *int }{
 		{&s.MaxBatch, &d.MaxBatch}, {&s.MaxKeyBytes, &d.MaxKeyBytes}, {&s.MaxPropsBytes, &d.MaxPropsBytes}, {&s.MaxStringBytes, &d.MaxStringBytes},
-		{&s.Page, &d.Page}, {&s.MaxPage, &d.MaxPage}, {&s.WalkDepth, &d.WalkDepth}, {&s.MaxWalkDepth, &d.MaxWalkDepth}, {&s.WalkRows, &d.WalkRows}, {&s.MaxWalkRows, &d.MaxWalkRows},
+		{&s.Page, &d.Page}, {&s.MaxScopeRows, &d.MaxScopeRows}, {&s.MaxPage, &d.MaxPage}, {&s.WalkDepth, &d.WalkDepth}, {&s.MaxWalkDepth, &d.MaxWalkDepth}, {&s.WalkRows, &d.WalkRows}, {&s.MaxWalkRows, &d.MaxWalkRows},
 	} {
 		if *f.v == 0 {
 			*f.v = *f.d
@@ -135,7 +137,7 @@ func (s Settings) withDefaults() Settings {
 }
 
 func (s Settings) valid() bool {
-	return s.validReads() && s.validWrites()
+	return s.validReads() && s.validWrites() && s.validEvidence()
 }
 
 // validReads says whether the limits of the reads are in range: the pages and the walks.
@@ -143,6 +145,8 @@ func (s Settings) validReads() bool {
 	return s.Page >= 1 && s.Page <= s.MaxPage && s.MaxPage <= 10000 && s.WalkDepth >= 1 && s.WalkDepth <= s.MaxWalkDepth && s.MaxWalkDepth <= 1024 &&
 		s.WalkRows >= 1 && s.WalkRows <= s.MaxWalkRows && s.MaxWalkRows <= 1000000 && s.WalkTime > 0 && s.WalkTime <= s.MaxWalkTime && s.MaxWalkTime <= 10*time.Minute
 }
+
+func (s Settings) validEvidence() bool { return s.MaxScopeRows >= 1 && s.MaxScopeRows <= 1000000 }
 
 // validWrites says whether the limits of the writes are in range: the batches, the keys, the properties and the removals.
 func (s Settings) validWrites() bool {
@@ -251,7 +255,40 @@ func (g *Graph) Write(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, w
 		return Result{}, err
 	}
 	call, _ := entry.CallFrom(ctx)
+	if err := g.direct(b); err != nil {
+		return Result{}, err
+	}
 	return g.write(ctx, tx, scope.Organization().ID(), writer, call, b)
+}
+
+// direct refuses a write of a kind that holds by evidence: only what its sources say makes it hold or end.
+func (g *Graph) direct(b Batch) error {
+	node := func(kind string) error {
+		if d, ok := g.reg.node(kind); ok && d.kind.Evidenced {
+			return fmt.Errorf("%w: kind of node %s", ErrEvidenced, kind)
+		}
+		return nil
+	}
+	edge := func(kind string) error {
+		if d, ok := g.reg.edge(kind); ok && d.kind.Evidenced {
+			return fmt.Errorf("%w: kind of edge %s", ErrEvidenced, kind)
+		}
+		return nil
+	}
+	var err error
+	for _, n := range b.Nodes {
+		err = cmp.Or(err, node(n.Kind))
+	}
+	for _, r := range b.Removes {
+		err = cmp.Or(err, node(r.Kind))
+	}
+	for _, e := range b.Edges {
+		err = cmp.Or(err, edge(e.Kind))
+	}
+	for _, e := range b.Ends {
+		err = cmp.Or(err, edge(e.Kind))
+	}
+	return err
 }
 
 // prepared is a batch checked against the catalog and turned into the arrays the statements take.
@@ -590,11 +627,29 @@ func (g *Graph) remove(ctx context.Context, q *recordsdb.Queries, org uuid.UUID,
 	if err = endEdges(ctx, q, org, writer, call, ids, r); err != nil {
 		return err
 	}
-	gone, err := q.DeleteNodesBegunHere(ctx, recordsdb.DeleteNodesBegunHereParams{OrgID: org, NodeIds: p.removes, Writer: writer, Request: call.Request})
+	return endSpans(ctx, q, org, writer, call, p.removes, r)
+}
+
+// endNodes ends nodes whose last evidence went, and nothing else: each edge to such a node is evidence of the same scope (a scope
+// that says an edge says its ends) and ends with its own, in this page or a later one.
+func endNodes(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, ids []uuid.UUID, r *Result) error {
+	if call.Operation == "" || call.Request == "" {
+		return ErrNoCall
+	}
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
+	if _, err := q.LockNodes(ctx, recordsdb.LockNodesParams{OrgID: org, NodeIds: ids}); err != nil {
+		return err
+	}
+	return endSpans(ctx, q, org, writer, call, ids, r)
+}
+
+// endSpans ends the nodes given: a span begun in this transaction is deleted, any other ended now.
+func endSpans(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, ids []uuid.UUID, r *Result) error {
+	gone, err := q.DeleteNodesBegunHere(ctx, recordsdb.DeleteNodesBegunHereParams{OrgID: org, NodeIds: ids, Writer: writer, Request: call.Request})
 	if err != nil {
 		return err
 	}
-	ended, err := q.EndNodes(ctx, recordsdb.EndNodesParams{OrgID: org, NodeIds: p.removes, Request: call.Request})
+	ended, err := q.EndNodes(ctx, recordsdb.EndNodesParams{OrgID: org, NodeIds: ids, Request: call.Request})
 	if err != nil {
 		return err
 	}

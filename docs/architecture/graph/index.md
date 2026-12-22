@@ -14,7 +14,7 @@ question: "How are the nodes and edges of an Organization's software graph decla
 
 ## Problem and scope
 
-The platform must answer what depends on what, what runs where, and what held at a time in the past, from records that cannot drift from the work that made them. The scope is `kernel/records/graph` (the catalog of kinds, the write path, the reads), its statements in `kernel/records/queries/graph.sql`, and the tables `kernel.graph_nodes` and `kernel.graph_edges` (migration `0039_graph.sql`). Callers are kernel parts, through `Graph.Write`, and modules, through the door `Kit.Graph()` (`graph.Units`) with their unit of work: [What a module can do](#what-a-module-can-do). The public query API, the MCP server, the inventory views and the code graph of a repository are not built; they are listed in [Known limits](#known-limits).
+The platform must answer what depends on what, what runs where, and what held at a time in the past, from records that cannot drift from the work that made them. The scope is `kernel/records/graph` (the catalog of kinds, the write path, the reads), its statements in `kernel/records/queries/graph.sql`, and the tables `kernel.graph_nodes` and `kernel.graph_edges` (migration `0039_graph.sql`), with the evidence in `kernel.graph_scopes`, `kernel.graph_evidence` and `kernel.graph_subjects` (migration `0080_graph_evidence.sql`, statements in `evidence.sql`). Callers are kernel parts, through `Graph.Write`, and modules, through the door `Kit.Graph()` (`graph.Units`) with their unit of work: [What a module can do](#what-a-module-can-do). The public query API, the MCP server, the inventory views and the code graph of a repository are not built; they are listed in [Known limits](#known-limits).
 
 ## Model
 
@@ -53,6 +53,14 @@ The platform must answer what depends on what, what runs where, and what held at
 | GRAPH-20 | A module writes and retires only the kinds of its own manifest, and only through the door of its own kit, in a unit of its own module. | `Units.begin`, `Graph.own`, `Graph.ownEdge` | `TestAModuleWritesOnlyTheKindsItsManifestDeclares` |
 | GRAPH-21 | A module reads its own kinds and those of the modules it needs, and no others; a walk does not reach a node of a kind it may not read and does not go through it, and a page leaves out an edge whose other end is such a kind. | `Units.mayNode`, `Units.mayEdge`, the filter of `Graph.walk` and of `Units.NeighborsIn` | `TestAModuleReadsOnlyItsOwnKindsAndTheKindsOfItsNeeds` |
 | GRAPH-22 | A module reads in its unit's transaction, so what it wrote in the unit it reads back, and each read runs in a savepoint that is rolled back when it ends, on success and on error: the planner settings and the statement timeout are the unit's own again, and a statement the database ended (a walk's time ran out) does not abort the unit. The time of a walk in a unit is the database's statement timeout, a share of the budget for each of its at most Depth + 1 statements, never the context's. | `tenancy.HoldToIndexesBriefly`, `Units.open`, `Graph.walk` | `TestAGraphReadInAUnitLeavesTheUnitsOwnStatementsUnheld`, `TestAWalkThatRunsOutOfTimeLeavesTheUnitAliveAndItsWritesKept`, `TestABriefHoldIsUndoneAndSurvivesAStatementItEnded` |
+| GRAPH-23 | A node or an edge of an evidenced kind holds while any evidence of it does: it begins with the first piece of any scope and ends with the last, so what two sources say never takes from each other. Such a node has no properties of its own, and such a kind is not written directly. | `Units.SayIn`, `DropIn`: the counts of `kernel.graph_subjects`; `Graph.direct` (`ErrEvidenced`) | `TestASharedNodeHoldsWhileAnySourceSaysIt`, `TestEvidenceIsHeldToItsRules` |
+| GRAPH-24 | A page replaces exactly its range of its scope. An unchanged run writes no evidence, no count and no span, and a page said again changes nothing. | The order of a run (`SortEvidence`), `ListEvidenceRange`, the difference of what is held and what is said | `TestAnUnchangedScanWritesNothing`, `TestARunIsSaidInBoundedPages` |
+| GRAPH-25 | A run older than the newest a scope has seen changes nothing, however late it starts or finishes. | The run number and commit kept in the locked row of the scope (`ErrStaleRun`, `ErrOutOfOrder`) | `TestAnOlderRunNeverReplacesANewerOne` |
+| GRAPH-26 | A scope that says an edge says its evidenced ends. | `evidence.ends` (`ErrNoNode`); the unit rolls back | `TestEvidenceIsHeldToItsRules` |
+| GRAPH-27 | A dropped scope ends everything it said, a page at a time, edges before nodes, and takes nothing until it is reopened. | `Units.DropIn`, `ReopenIn` (`ErrScopeClosed`) | `TestADroppedScopeTakesNothingUntilItIsReopened` |
+| GRAPH-28 | A scope that is too large is refused before anything changes and keeps the last finished run, and says which run failed and why. | `Total` on the first page (`ErrScopeFull`), `FailIn`, `EvidenceIn` | `TestAFailedRunKeepsTheLastState` |
+| GRAPH-29 | Scans side by side that say and drop the same nodes succeed, one waiting for another or running again; no advisory lock is taken. | The row of each node and edge in `kernel.graph_subjects`, locked in the order of the ids | `TestManyScansSideBySideOnSharedNodes` |
+| GRAPH-30 | Each statement on the evidence walks an index that leads with the Organization and reads a small multiple of its batch. | The statements in `kernel/records/queries/evidence.sql` | `TestEveryStatementOnTheEvidenceWalksOnlyItsIndexes` |
 
 ## What a module can do
 
@@ -68,6 +76,16 @@ The module is given one door, `Kit.Graph()`, which works only inside a unit of w
 | `WalkIn(ctx, unit, query)` | The nodes reached from a node by edges of the kinds named, breadth first, within a budget of depth, rows and time, saying why it stopped. |
 
 The reads are of the module's own kinds and of the modules it needs. A kind of another module is refused (`ErrNotReadable`), and a kernel part's kinds are not read by a module. The limits are the graph's settings (below): a batch, a key, the bytes of the properties and the size of a page are bounded, a walk is bounded in depth, rows and time whatever it asks for, and the properties are the typed values their kind declares, data and never code. The permission to read the graph (`graph.read`) is the one the module's own operation already asked; the public reads of the graph by API, command line and MCP are a later part. No module writes the graph yet.
+
+## Evidence: what holds because a source says so
+
+A kind of node or edge marked `Evidenced` (a package, a manifest's dependency on it) is not written directly. A **source** (a module's name, a dot and a name) says what it found about one thing, the **scope**: everything `notes.manifests` says about one repository. Each piece of evidence is a node or an edge, the file it was seen in, how it is known and, for a node, its properties. A node or an edge holds while any evidence of it does; the commit at which it was seen belongs to the scope, never to the node or the edge.
+
+A scope is said as a **run** in pages, in the order `SortEvidence` gives (nodes, then edges, by id and file). The run has the number of the push that was looked at, and its commit. `SayIn` takes a page: between where the run had come to and the page's last item, the scope then holds the page's items and nothing else. There is no mark-and-sweep, and no staging table. The first page says how many items the run has (`Total`), and a run larger than `MaxScopeRows` is refused there, so the scope keeps what the last finished run said. A source that cannot scan the whole thing (a cut) does not start to say it, and records why with `FailIn`. A run that stops between two pages leaves the scope part old and part new, and `EvidenceIn` says so (`Updating`) until the same run or a newer one finishes. A reader of a scope is told "as of commit X, last try failed because Y" from `Commit`, `Failed` and `Failure`.
+
+When a repository is deleted or put in the trash, a source is turned off, or a repository moves to another Project, `DropIn` ends everything each of its scopes said (`ScopesIn` lists a source's scopes), and `ReopenIn` lets it be said again after a restore. A part that removes a node written directly drops the scopes about it: an edge the removal ended is not begun again while its evidence stands.
+
+The table is for what a repository names: packages, images, manifests, up to 200,000 rows in a scope. Symbols inside code do not go in it; they get a store of their own.
 
 ## Reads and their cost
 
@@ -96,6 +114,7 @@ The plans are held twice. `TestEveryReadAndWriteOfTheGraphWalksOnlyItsIndexes` r
 | `Page`, `MaxPage`: the items of a page | 100 | 10000 |
 | `WalkDepth`, `WalkRows`, `WalkTime`: a walk's budget | 8, 2000, 5 s | `MaxWalkDepth` 64, `MaxWalkRows` 50000, `MaxWalkTime` 1 min |
 | `ReopenGap`: an edge that comes back within this gap of ending reopens its last span. Off by default (every gap is a span), because a reopened span says the edge held through the gap; a kind with `EdgeKind.KeepsEveryGap` (`projects.holds`) is never reopened; a negative gap is refused | 0 | 1 h |
+| `MaxScopeRows`: the most pieces of evidence of one scope | 200000 | 1000000 |
 | `MaxEdgeSpans`: the most spans one edge keeps | 1000 | 1000000 |
 
 ## Decisions
@@ -129,6 +148,8 @@ The plans are held twice. `TestEveryReadAndWriteOfTheGraphWalksOnlyItsIndexes` r
 
 - One module's hook that fails blocks the catch-up of the modules after it: the backfill of the hook marks goes module by module in one order, and a hook that keeps failing holds the later ones at the mark where it stopped. Not built: a catch-up that goes on past a failing module and reports it.
 - A hook makes one round trip to the database for each Project it is told of, in the transaction of the change; a hook that does a lot of work for many Projects is slow. Not built: a hook that receives the Projects of a change as one batch.
+- A read of the graph does not yet leave out what only hidden evidence says. Until it does, no public read of an evidenced kind exists.
+- While a run is between pages, an edge of the scope can point at a node that the run has already taken away.
 - No module writes the graph yet: the door exists (`Kit.Graph`), and the Git, pipelines and inventory modules are to adopt it.
 - A module reads only its own kinds and those of the modules it needs, and the kernel kinds a kernel part marks shared when the module lists them in `Manifest.GraphReads` (checked at load): today `projects.project`, of which a module sees the name and path and no other property, and `projects.holds`. A shared read is filtered in the query, before the page's limit, so a page is as full as what the module may read and says nothing of what it may not. Per-Project permission on a read comes with scoped permissions.
 - The word `graph.AnyResource` stands for at most 64 kinds of resource at one end of an edge kind (`MaxEndKinds`).

@@ -1109,6 +1109,40 @@ type KernelGraphEdge struct {
 	Spans pgtype.Int4
 }
 
+// class=operational; about=what says that a node or an edge of the software graph is: which scope, at which file
+type KernelGraphEvidence struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	ScopeID uuid.UUID
+	// class=operational
+	Rank int16
+	// class=operational
+	SubjectID uuid.UUID
+	// class=operational
+	FileID uuid.UUID
+	// class=operational; note=a path in a repository
+	File string
+	// class=operational
+	KindName string
+	// class=operational; note=the stable external name of a thing of the platform
+	Key string
+	// class=operational; note=the stable external name of a thing of the platform
+	FromKey string
+	// class=operational
+	FromKindName string
+	// class=operational
+	ToKindName string
+	// class=operational; note=the stable external name of a thing of the platform
+	ToKey string
+	// class=operational
+	How string
+	// class=operational; note=only the typed properties the kind declares, bounded
+	Props []byte
+}
+
 // class=operational; about=the spans of the nodes of the software graph of each Organization: what thing was known, with which properties, from when to when, and who recorded it
 type KernelGraphNode struct {
 	// class=operational
@@ -1137,6 +1171,60 @@ type KernelGraphNode struct {
 	EndedAt time.Time
 	// class=operational; note=the id of the request or job, made by the server
 	EndedRequest pgtype.Text
+}
+
+// class=operational; about=what each source of the software graph says about one thing: the run it is at and the last it finished
+type KernelGraphScope struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Writer string
+	// class=operational
+	Source string
+	// class=operational
+	AboutKindName string
+	// class=operational; note=the stable external name of a thing of the platform
+	AboutKey string
+	// class=operational
+	RunNumber int64
+	// class=operational
+	RunCommit string
+	// class=operational
+	CursorRank int16
+	// class=operational
+	CursorSubject uuid.UUID
+	// class=operational
+	CursorFileID uuid.UUID
+	// class=operational
+	IsRunning bool
+	// class=operational
+	IsClosed bool
+	// class=operational
+	RowCount int64
+	// class=operational
+	DoneNumber int64
+	// class=operational
+	DoneCommit string
+	// class=operational
+	DoneAt *time.Time
+	// class=operational
+	FailedCommit string
+	// class=operational; note=why the last try of a run failed, bounded, written by the source, which puts no file contents in it
+	Failure string
+	// class=operational
+	UpdatedAt time.Time
+}
+
+// class=operational; about=how many pieces of evidence each node and edge of the software graph has
+type KernelGraphSubject struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=the id of the node or edge
+	ID uuid.UUID
+	// class=operational
+	Holds int64
 }
 
 // class=operational; about=how far the look at every Organization of the cell, made once for each change of build, has come
