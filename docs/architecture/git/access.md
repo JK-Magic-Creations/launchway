@@ -30,7 +30,7 @@ In scope: clone protocols, keys and tokens, service accounts and agents, webhook
 | Id | Property | Will be held by | Test that must fail it | Status |
 |---|---|---|---|---|
 | GIT-41 | Every credential that reaches Git has an expiry, a scope and an owner, is shown once at creation, and is recorded when used. | Credential types require all three. | Create a token without expiry. | Planned |
-| GIT-42 | A Flight's clone token is read-only, valid for one repository and one Flight, and expires with it. | Minted per attempt; see STN-10. | Use the token after the Flight or on another repository. | Planned |
+| GIT-42 | A Flight's clone token is read-only, valid for one repository and one item of the Flight, and ends with the item. | The read credential of an item; see [STN-10](../pipelines/execution.md#invariants). | Use the token after the item or on another repository. | Built |
 | GIT-43 | A webhook delivery is always signed with the hook's secret; a delivery whose secret cannot be read is not sent and is recorded as failed. | Signing before send. | Break the secret; nothing unsigned leaves. | Planned |
 | GIT-44 | A mirror's or connection's credential is a reference resolved where it is used; the platform stores no value. | Reference types. | Search stores for the value. | Planned |
 | GIT-50 | A push mirror is pushed by a Station using a credential opened only there, and the server never holds that credential. | A vault entry of use git, bound to the target host ([Vault](../vault/index.md)). | Search the server's tables and logs for the credential after a push. | Planned |

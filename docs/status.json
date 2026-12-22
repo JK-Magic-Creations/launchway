@@ -299,6 +299,10 @@
   "changes": [
     {
       "date": "2026-12-21",
+      "text": "A private repository the platform hosts can be built: the Station is given a credential that reads that one repository for the item it holds; an API token starts and reads Flights; a Flight whose repository cannot be read says why; a pipeline made with no pool takes the Organization's only one."
+    },
+    {
+      "date": "2026-12-21",
       "text": "The server checks at start-up that every file it was told to read is there and readable, and says which is not; readiness waits for those files and for the Git listener; the Git server has a disruption budget and its pods start in parallel. A push mirror is not enabled where the server has no address for the Station to read from,, and a malformed address of that kind is refused when the server starts."
     },
     {

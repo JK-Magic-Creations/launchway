@@ -55,7 +55,7 @@ func TestTheReferencePageListsTheParser(t *testing.T) {
 // The worked example of the guide is the file the first slice is built to accept.
 func TestTheGuideExampleIsAValidDefinition(t *testing.T) {
 	guide := readDoc(t, "guide/pipelines.md")
-	start := strings.Index(guide, "# .launchway/pipeline.yaml (planned format)")
+	start := strings.Index(guide, "# .launchway/pipeline.yaml\n")
 	if start < 0 {
 		t.Fatal("the example is not in the guide")
 	}
