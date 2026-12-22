@@ -113,6 +113,14 @@ type PipelinesFlight struct {
 	TriggerPushOrder pgtype.Int8
 	// class=operational; note=the queue item that reads the definition of the Flight, empty for one an earlier build started
 	PlanItemID *uuid.UUID
+	// class=operational; note=when the cancel was asked for, the first time
+	CancelRequestedAt *time.Time
+	// class=operational; note=the kind of the principal that asked for the cancel, system for a deadline
+	CancelRequestedByKind *string
+	// class=operational; note=the id of the principal that asked for the cancel
+	CancelRequestedBy *uuid.UUID
+	// class=operational; note=a code for what the cancel is for, such as canceled or deadline, which the Flight ends with once its steps have stopped
+	CancelCause *string
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes

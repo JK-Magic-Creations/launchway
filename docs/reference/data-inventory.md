@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-128 tables and 1252 columns.
+128 tables and 1256 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 16 |
 | personal | 16 |
 | customer-content | 9 |
-| operational | 1205 |
+| operational | 1209 |
 | public | 6 |
 
 ## Tables
@@ -1307,6 +1307,10 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | `trigger_push` | operational | clear | - | - | the id of the push that started the Flight, the same for every ref of one push |
 | `pipelines.flights` | `trigger_push_order` | operational | clear | - | - | the number the push was given in its Organization, which orders it against another push to the same ref |
 | `pipelines.flights` | `plan_item_id` | operational | clear | - | - | the queue item that reads the definition of the Flight, empty for one an earlier build started |
+| `pipelines.flights` | `cancel_requested_at` | operational | clear | - | - | when the cancel was asked for, the first time |
+| `pipelines.flights` | `cancel_requested_by_kind` | operational | clear | - | - | the kind of the principal that asked for the cancel, system for a deadline |
+| `pipelines.flights` | `cancel_requested_by` | operational | clear | - | - | the id of the principal that asked for the cancel |
+| `pipelines.flights` | `cancel_cause` | operational | clear | - | - | a code for what the cancel is for, such as canceled or deadline, which the Flight ends with once its steps have stopped |
 | `pipelines.grant_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `held` | operational | clear | - | - | the grants held |

@@ -940,11 +940,16 @@ export interface Schemas {
   readonly Empty: Record<string, never>;
   /** One run of a pipeline at a ref. */
   readonly Flight: {
-    /** Why a cancel was asked for. Absent when none was. */
+    /** What the cancel is for: canceled when somebody asked for it, deadline when the Flight had not ended at its deadline. Absent when it was not canceled. */
+    readonly cancel_cause?: string;
+    /** Why, in the words of the one who canceled the Flight. It is text to show, never markup. Absent when no reason was given. */
     readonly cancel_reason?: string;
-    /** Whether a cancel was asked for. */
+    /** Whether the Flight was canceled. */
     readonly cancel_requested: boolean;
-    /** A code that says why the Flight ended failed before or without a step failing, such as definition_invalid or station_lost. Absent otherwise. */
+    /** When the Flight was canceled, the first time. Absent when it was not. */
+    readonly cancel_requested_at?: string;
+    readonly canceled_by?: Schemas["FlightPrincipal"];
+    /** A code that says why the Flight ended failed before or without a step failing, such as definition_invalid or station_lost, or what canceled it, such as deadline. Absent otherwise. */
     readonly cause?: string;
     /** The commit the ref named when a Station read the definition. Absent before that. */
     readonly commit?: string;
@@ -973,12 +978,19 @@ export interface Schemas {
     readonly started_by: Schemas["FlightPrincipal"];
     /** Queued until a step begins, running while any step is open, then one of the three final statuses. */
     readonly status: "queued" | "running" | "succeeded" | "failed" | "canceled";
+    /** True while a canceled Flight waits for the Stations of its steps to stop them. It is open until then. Absent otherwise. */
+    readonly stopping?: boolean;
     /** What started the Flight. push is a push to the repository the pipeline is linked to (the one who pushed is started_by); manual is a person, a service account or an agent who asked for it. */
     readonly trigger: "push" | "manual";
     /** The reason in words. Absent when the Flight does not wait. */
     readonly wait?: string;
     /** A code that says why a queued Flight waits. Absent when it does not. */
     readonly wait_reason?: "definition_pending" | "no_station";
+  };
+  /** Why a Flight is canceled. */
+  readonly FlightCancel: {
+    /** Why, in one line of text for the people who read the Flight. None when not given. */
+    readonly reason?: string;
   };
   /** A page of Flights, newest first. */
   readonly FlightPage: {
@@ -987,7 +999,7 @@ export interface Schemas {
     /** The cursor of the next page, absent on the last one. */
     readonly next_cursor?: string;
   };
-  /** Who started a Flight. */
+  /** Who started or canceled a Flight. The kind system is the platform itself, for a deadline. */
   readonly FlightPrincipal: {
     /** The id of the principal. */
     readonly id: string;
@@ -1022,7 +1034,7 @@ export interface Schemas {
     readonly artifacts: number;
     /** Which try of the step this is, from one. */
     readonly attempt: number;
-    /** A code that says why the attempt failed. */
+    /** A code that says why the attempt failed, or station_silent for one that was canceled and whose Station did not say that it stopped. */
     readonly cause?: string;
     /** The exit code of the step's script. */
     readonly exit_code?: number;
@@ -1050,6 +1062,8 @@ export interface Schemas {
     readonly status: "pending" | "queued" | "claimed" | "running" | "succeeded" | "failed" | "skipped" | "canceled";
     /** The name of the step in the definition. */
     readonly step: string;
+    /** True while the Flight is canceled and the attempt still runs, because its Station has not said that it stopped. Absent otherwise. */
+    readonly stopping?: boolean;
   };
   /** A page of the attempts of the steps of a Flight. */
   readonly FlightStepList: {
@@ -3369,7 +3383,7 @@ export interface Schemas {
   readonly StepResult: {
     /** The artifacts the Station wrote for the step, each by the name the definition gave it. An artifact the definition does not name, or that was not written, is not kept. */
     readonly artifacts?: readonly Schemas["ArtifactResult"][];
-    /** ok with the outcome succeeded; with failed, why the step did not succeed. */
+    /** ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop. */
     readonly code:
       | "ok"
       | "script_exit"
@@ -3379,7 +3393,8 @@ export interface Schemas {
       | "secret_unavailable"
       | "other"
       | "credential_refused"
-      | "unreachable";
+      | "unreachable"
+      | "canceled";
     /** The exit code of the commands, when they ran. */
     readonly exit_code?: number;
     /** The fence of the Station's claim. */
@@ -5618,6 +5633,24 @@ export interface Operations {
     };
     readonly body: undefined;
     readonly result: Uint8Array;
+  };
+  /** Cancel a Flight */
+  readonly pipelinesCancelFlight: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Flight. */
+      readonly flight: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["FlightCancel"];
+    readonly result: Schemas["Flight"];
   };
   /** List the steps of a Flight */
   readonly pipelinesListFlightSteps: {
@@ -10136,6 +10169,17 @@ export const operations = {
     status: 200,
     idempotency: "none",
     timeoutMs: 120000,
+  },
+  pipelinesCancelFlight: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/flights/{flight}/cancel",
+    pathParams: ["organization", "flight"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
   },
   pipelinesListFlightSteps: {
     method: "GET",

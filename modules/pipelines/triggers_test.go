@@ -76,6 +76,8 @@ type recordedJobs struct {
 	jobs []queuedJob
 	// deadlines are the jobs that end a Flight at its deadline, which every start queues: kept apart from what a test looks for.
 	deadlines []queuedJob
+	// silent are the jobs that end what a Station did not stop.
+	silent []queuedJob
 	// again says the queue delivers a job it ran before once more, as it may.
 	again bool
 }
@@ -94,6 +96,9 @@ func (r *recordedJobs) EnqueueFor(_ context.Context, _ *work.Unit, kind string, 
 	list := &r.jobs
 	if kind == pipelines.JobDeadline {
 		list = &r.deadlines
+	}
+	if kind == pipelines.JobSilent {
+		list = &r.silent
 	}
 	*list = append(*list, queuedJob{kind, raw, len(opts)})
 	return jobs.JobID{}, err

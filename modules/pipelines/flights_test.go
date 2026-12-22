@@ -148,7 +148,7 @@ func TestAStartedFlightWaitsForItsDefinitionWithAReason(t *testing.T) {
 	if !f.Deadline.Equal(fixedNow.Add(24*time.Hour)) || f.Commit != "" || f.DefinitionID != uuid.Nil || f.StartedAt != nil || f.FinishedAt != nil {
 		t.Errorf("the Flight's deadline and what it does not know yet: %+v", f)
 	}
-	if f.StartedByKind != entry.ActorPerson || f.StartedBy != person || f.CancelRequested {
+	if f.StartedByKind != entry.ActorPerson || f.StartedBy != person || f.Cancel != nil {
 		t.Errorf("who started it: %+v", f)
 	}
 }

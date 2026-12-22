@@ -225,9 +225,10 @@ func skip(ctx context.Context, db *pipelinesdb.Queries, u *work.Unit, fl pipelin
 	return recordStep(ctx, u, fl, r, flight.StepSkipped, kind)
 }
 
-// finishWhenDone ends the Flight when every step has ended: failed if one failed, else canceled if one was, else succeeded.
+// finishWhenDone ends the Flight when every step has ended: canceled if a cancel ended one of them, else failed if one failed, else
+// succeeded. A cancel that found every step at its end changes nothing of how the Flight ends.
 func finishWhenDone(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, rows []pipelinesdb.PipelinesStepAttempt, status map[string]flight.StepStatus) error {
-	failed, canceled := false, false
+	failed, canceled := false, len(rows) == 0 // one with no steps ends here only when it was canceled before it had any
 	for _, r := range rows {
 		s := status[r.Step]
 		if !s.Final() {
@@ -237,10 +238,10 @@ func finishWhenDone(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesF
 		canceled = canceled || s == flight.StepCanceled
 	}
 	switch {
+	case canceled:
+		return endFlight(ctx, u, fl, flight.Canceled, deref(fl.CancelCause), nil, "", "")
 	case failed:
 		return endFlight(ctx, u, fl, flight.Failed, CauseStepFailed, nil, "", "")
-	case canceled:
-		return endFlight(ctx, u, fl, flight.Canceled, "", nil, "", "")
 	}
 	return endFlight(ctx, u, fl, flight.Succeeded, "", nil, "", "")
 }

@@ -1176,6 +1176,73 @@ paths:
                 created_at: "2026-01-02T03:04:05Z"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/flights/{flight}/cancel:
+    post:
+      operationId: pipelinesCancelFlight
+      summary: Cancel a Flight
+      description: "Cancels a Flight that has not ended. Whoever may start a Flight may cancel one, also one that somebody else or a push started. What no Station works on ends at once. The Station of each step that runs is told to stop it: the step gets the signal to end and ten seconds to do so, then the Station sends its log and its artifacts and reports. Until then the Flight is open and says stopping; a Station that does not report within two minutes is no longer waited for. No other step starts. The reason is shown with the Flight; the ledger says that one was given and not what it says. To cancel a canceled Flight again changes nothing: the first person and the first reason stay. A Flight that has ended is a conflict, which says how it ended."
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: pipelines.run
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [pipelines.flight_cancel_requested]
+      x-launchway-error-codes: [conflict, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/FlightID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FlightCancel"
+            example:
+              reason: The change was withdrawn.
+      responses:
+        "200":
+          description: The Flight, canceled or stopping.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Flight"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                pipeline_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                number: 7
+                status: running
+                ref: main
+                started_by:
+                  kind: person
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                trigger: manual
+                stopping: true
+                cancel_requested: true
+                cancel_requested_at: "2026-01-02T03:05:05Z"
+                canceled_by:
+                  kind: person
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                cancel_cause: canceled
+                cancel_reason: The change was withdrawn.
+                deadline: "2026-01-03T03:04:05Z"
+                created_at: "2026-01-02T03:04:05Z"
+                started_at: "2026-01-02T03:04:35Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
   /v1/organizations/{organization}/flights/{flight}/steps:
     get:
       operationId: pipelinesListFlightSteps
@@ -1719,7 +1786,7 @@ paths:
     put:
       operationId: pipelinesFinishStep
       summary: Report how a step ended
-      description: "Ends the step attempt a Station holds under the fence it names. A success carries the code ok and the digest of the image the step ran in; a failure carries a code that says why (script_exit, timeout, could_not_run, refused, secret_unavailable, other, or, when the checkout could not read the repository, credential_refused or unreachable, which the Flight then says in its problems), with the exit code and the digest when it has them. In the same transaction the platform records the end of the attempt, queues each step whose needs all succeeded, skips each step that can no longer run or whose condition is false, and ends the Flight when every step has ended. The same report sent again under the same fence changes nothing and answers replayed. A report for an attempt that ended already (a cancel reached it first) finishes the item and changes nothing else."
+      description: "Ends the step attempt a Station holds under the fence it names. A success carries the code ok and the digest of the image the step ran in; a failure carries a code that says why (script_exit, timeout, could_not_run, refused, secret_unavailable, other, or, when the checkout could not read the repository, credential_refused or unreachable, which the Flight then says in its problems; canceled when the Station was told to stop the step), with the exit code and the digest when it has them. In the same transaction the platform records the end of the attempt, queues each step whose needs all succeeded, skips each step that can no longer run or whose condition is false, and ends the Flight when every step has ended. The same report sent again under the same fence changes nothing and answers replayed. A report for an attempt that ended already (a cancel reached it first) finishes the item and changes nothing else."
       tags: [pipelines]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2114,6 +2181,15 @@ components:
           description: The branch, tag or full commit id to run at. The pipeline's default branch when not given. A ref uses only letters, digits and . _ / @ + { } -, and does not start with . / + or -.
           minLength: 1
           maxLength: 256
+    FlightCancel:
+      type: object
+      description: Why a Flight is canceled.
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          description: Why, in one line of text for the people who read the Flight. None when not given.
+          maxLength: 200
     PlanFence:
       type: object
       description: The fence of a Station's claim of a plan item.
@@ -2462,8 +2538,8 @@ components:
           description: How the step ended.
         code:
           type: string
-          enum: [ok, script_exit, timeout, could_not_run, refused, secret_unavailable, other, credential_refused, unreachable]
-          description: ok with the outcome succeeded; with failed, why the step did not succeed.
+          enum: [ok, script_exit, timeout, could_not_run, refused, secret_unavailable, other, credential_refused, unreachable, canceled]
+          description: ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop.
         exit_code:
           type: integer
           minimum: 0
@@ -2578,7 +2654,7 @@ components:
           $ref: "#/components/schemas/DefinitionGraph"
     FlightPrincipal:
       type: object
-      description: Who started a Flight.
+      description: Who started or canceled a Flight. The kind system is the platform itself, for a deadline.
       additionalProperties: false
       required: [kind, id]
       properties:
@@ -2635,7 +2711,7 @@ components:
           description: What the ref named when a Station read the definition. Absent before that.
         cause:
           type: string
-          description: A code that says why the Flight ended failed before or without a step failing, such as definition_invalid or station_lost. Absent otherwise.
+          description: A code that says why the Flight ended failed before or without a step failing, such as definition_invalid or station_lost, or what canceled it, such as deadline. Absent otherwise.
           maxLength: 64
         problems:
           type: array
@@ -2649,12 +2725,25 @@ components:
           type: string
           description: What started the Flight. push is a push to the repository the pipeline is linked to (the one who pushed is started_by); manual is a person, a service account or an agent who asked for it.
           enum: [push, manual]
+        stopping:
+          type: boolean
+          description: True while a canceled Flight waits for the Stations of its steps to stop them. It is open until then. Absent otherwise.
         cancel_requested:
           type: boolean
-          description: Whether a cancel was asked for.
+          description: Whether the Flight was canceled.
+        cancel_requested_at:
+          type: string
+          format: date-time
+          description: When the Flight was canceled, the first time. Absent when it was not.
+        canceled_by:
+          $ref: "#/components/schemas/FlightPrincipal"
+        cancel_cause:
+          type: string
+          description: "What the cancel is for: canceled when somebody asked for it, deadline when the Flight had not ended at its deadline. Absent when it was not canceled."
+          maxLength: 64
         cancel_reason:
           type: string
-          description: Why a cancel was asked for. Absent when none was.
+          description: Why, in the words of the one who canceled the Flight. It is text to show, never markup. Absent when no reason was given.
         deadline:
           type: string
           format: date-time
@@ -2842,6 +2931,9 @@ components:
           type: string
           description: Where the attempt is.
           enum: [pending, queued, claimed, running, succeeded, failed, skipped, canceled]
+        stopping:
+          type: boolean
+          description: True while the Flight is canceled and the attempt still runs, because its Station has not said that it stopped. Absent otherwise.
         needs:
           type: array
           description: The names of the steps this one waits for.
@@ -2855,7 +2947,7 @@ components:
           description: The exit code of the step's script.
         cause:
           type: string
-          description: A code that says why the attempt failed.
+          description: A code that says why the attempt failed, or station_silent for one that was canceled and whose Station did not say that it stopped.
         skip_kind:
           type: string
           description: Why a step was skipped.

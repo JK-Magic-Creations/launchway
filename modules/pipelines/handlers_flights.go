@@ -27,26 +27,31 @@ type PrincipalBody struct {
 
 // FlightBody is a Flight as the API shows it. The wait is present only while the Flight waits.
 type FlightBody struct {
-	ID              string        `json:"id"`
-	PipelineID      string        `json:"pipeline_id"`
-	Number          int64         `json:"number"`
-	Status          string        `json:"status"`
-	WaitReason      string        `json:"wait_reason,omitempty"`
-	Wait            string        `json:"wait,omitempty"`
-	Ref             string        `json:"ref"`
-	Commit          string        `json:"commit,omitempty"`
-	DefinitionID    string        `json:"definition_id,omitempty"`
-	RefKind         string        `json:"ref_kind,omitempty"`
-	Cause           string        `json:"cause,omitempty"`
-	Problems        []ProblemBody `json:"problems,omitempty"`
-	StartedBy       PrincipalBody `json:"started_by"`
-	Trigger         string        `json:"trigger"`
-	CancelRequested bool          `json:"cancel_requested"`
-	CancelReason    string        `json:"cancel_reason,omitempty"`
-	Deadline        time.Time     `json:"deadline"`
-	CreatedAt       time.Time     `json:"created_at"`
-	StartedAt       *time.Time    `json:"started_at,omitempty"`
-	FinishedAt      *time.Time    `json:"finished_at,omitempty"`
+	ID           string        `json:"id"`
+	PipelineID   string        `json:"pipeline_id"`
+	Number       int64         `json:"number"`
+	Status       string        `json:"status"`
+	WaitReason   string        `json:"wait_reason,omitempty"`
+	Wait         string        `json:"wait,omitempty"`
+	Ref          string        `json:"ref"`
+	Commit       string        `json:"commit,omitempty"`
+	DefinitionID string        `json:"definition_id,omitempty"`
+	RefKind      string        `json:"ref_kind,omitempty"`
+	Cause        string        `json:"cause,omitempty"`
+	Problems     []ProblemBody `json:"problems,omitempty"`
+	StartedBy    PrincipalBody `json:"started_by"`
+	Trigger      string        `json:"trigger"`
+	// Stopping says the Flight was canceled and a step of it is still being stopped. Who canceled it, when and for what follows.
+	Stopping          bool           `json:"stopping,omitempty"`
+	CancelRequested   bool           `json:"cancel_requested"`
+	CancelRequestedAt *time.Time     `json:"cancel_requested_at,omitempty"`
+	CanceledBy        *PrincipalBody `json:"canceled_by,omitempty"`
+	CancelCause       string         `json:"cancel_cause,omitempty"`
+	CancelReason      string         `json:"cancel_reason,omitempty"`
+	Deadline          time.Time      `json:"deadline"`
+	CreatedAt         time.Time      `json:"created_at"`
+	StartedAt         *time.Time     `json:"started_at,omitempty"`
+	FinishedAt        *time.Time     `json:"finished_at,omitempty"`
 }
 
 // What started a Flight, as the API names it: a push to the pipeline's repository (the push event the Flight keeps says which), or a
@@ -75,10 +80,12 @@ type FlightPage struct {
 
 // StepBody is one attempt of one step as the API shows it.
 type StepBody struct {
-	ID          string   `json:"id"`
-	Step        string   `json:"step"`
-	Attempt     int      `json:"attempt"`
-	Status      string   `json:"status"`
+	ID      string `json:"id"`
+	Step    string `json:"step"`
+	Attempt int    `json:"attempt"`
+	Status  string `json:"status"`
+	// Stopping says the Flight was canceled and the attempt still runs: its Station was told to stop it and has not said that it did.
+	Stopping    bool     `json:"stopping,omitempty"`
 	Needs       []string `json:"needs"`
 	ImageDigest string   `json:"image_digest,omitempty"`
 	ExitCode    *int     `json:"exit_code,omitempty"`
@@ -104,8 +111,14 @@ func flightBodyOf(f Flight) FlightBody {
 	out := FlightBody{
 		ID: f.ID.String(), PipelineID: f.PipelineID.String(), Number: f.Number, Status: string(f.Status), WaitReason: f.WaitReason,
 		Ref: f.Ref, Commit: f.Commit, StartedBy: PrincipalBody{Kind: string(f.StartedByKind), ID: f.StartedBy.String()},
-		CancelRequested: f.CancelRequested, CancelReason: f.CancelReason, Deadline: f.Deadline.UTC(), CreatedAt: f.CreatedAt.UTC(),
+		Stopping: f.Stopping(), Deadline: f.Deadline.UTC(), CreatedAt: f.CreatedAt.UTC(),
 		StartedAt: utc(f.StartedAt), FinishedAt: utc(f.FinishedAt),
+	}
+	if c := f.Cancel; c != nil {
+		out.CancelRequested, out.CancelRequestedAt, out.CancelCause, out.CancelReason = true, utc(c.At), c.Cause, c.Reason
+		if c.ByKind != "" {
+			out.CanceledBy = &PrincipalBody{Kind: string(c.ByKind), ID: c.By.String()}
+		}
 	}
 	out.Trigger = TriggerManual
 	if f.Trigger != nil {
@@ -146,7 +159,7 @@ func utc(t *time.Time) *time.Time {
 
 func stepBodyOf(s Step) StepBody {
 	out := StepBody{
-		ID: s.ID.String(), Step: s.Name, Attempt: s.Attempt, Status: string(s.Status), Needs: s.Needs, ImageDigest: s.ImageDigest,
+		ID: s.ID.String(), Step: s.Name, Attempt: s.Attempt, Status: string(s.Status), Stopping: s.Stopping, Needs: s.Needs, ImageDigest: s.ImageDigest,
 		ExitCode: s.ExitCode, Cause: s.Cause, SkipKind: s.SkipKind, StartedAt: utc(s.StartedAt), FinishedAt: utc(s.FinishedAt),
 		LogBytes: s.LogBytes, HasLog: s.HasLog, LogComplete: s.LogComplete, Artifacts: s.Artifacts,
 	}
@@ -164,6 +177,8 @@ func flightProblem(err error) error {
 	switch {
 	case errors.Is(err, ErrNoFlight):
 		return api.NewError("not_found", "There is no such Flight.")
+	case errors.Is(err, ErrEnded):
+		return api.NewError("conflict", sentence(err))
 	case errors.Is(err, ErrNoLog):
 		return api.NewError("not_found", "The step has no log.")
 	case errors.Is(err, ErrNoArtifact):
@@ -187,6 +202,23 @@ func (h *handlers) startFlight(ctx context.Context, call *api.OrgCall, in StartF
 	}
 	call.SetStatus(201)
 	call.SetLocation("/v1/organizations/" + call.Unit.Slug() + "/flights/" + f.ID.String())
+	return flightBodyOf(f), nil
+}
+
+// CancelFlightBody is the body of pipelinesCancelFlight: why, in the words of the one who asks, or nothing.
+type CancelFlightBody struct {
+	Reason string `json:"reason,omitempty"`
+}
+
+func (h *handlers) cancelFlight(ctx context.Context, call *api.OrgCall, in CancelFlightBody) (FlightBody, error) {
+	id, err := flightID(call)
+	if err != nil {
+		return FlightBody{}, err
+	}
+	f, err := h.Cancel(ctx, call.Unit, id, in.Reason)
+	if err != nil {
+		return FlightBody{}, flightProblem(err)
+	}
 	return flightBodyOf(f), nil
 }
 
