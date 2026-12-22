@@ -13,7 +13,9 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -77,7 +79,36 @@ func countStrings(all []string, want string) int {
 }
 
 // commitWorld is a server whose Git makes the commit made of the branch topic.
-type commitWorld struct{ *heldServer }
+type commitWorld struct {
+	*heldServer
+	rights *rights
+}
+
+// rights answers what the caller holds: everything, but for what a test set. It is asked once the unit of the request is over, when no
+// connection to the database is held.
+type rights struct {
+	t    *testing.T
+	mu   sync.Mutex
+	says map[string]func() (bool, error)
+}
+
+func (r *rights) answer(permission string, holds bool, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.says[permission] = func() (bool, error) { return holds, err }
+}
+
+func (r *rights) ask(_ context.Context, u *work.Unit, permission string) (bool, error) {
+	if u.Err() == nil {
+		r.t.Errorf("%s was asked for while the unit was open", permission)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if say := r.says[permission]; say != nil {
+		return say()
+	}
+	return true, nil
+}
 
 const (
 	saving     = `{"branch":"topic","base":"` + tipSource + `","title":"Change a","body":"Why it is so.","changes":[{"action":"update","path":"a.txt","text":"SECRET-TEXT"}]}`
@@ -89,7 +120,9 @@ func newCommitWorld(t *testing.T) commitWorld {
 	s := newHeldServer(t)
 	s.fb.prepared = gitview.Prepared{Ref: "refs/heads/topic", Old: tipSource, Commit: hex("c"), Parent: tipSource}
 	s.fb.published = gitview.Published{Changed: []string{"a.txt"}, ChangedKnown: true}
-	return commitWorld{s}
+	r := &rights{t: t, says: map[string]func() (bool, error){}}
+	s.h.SetHoldsForTest(r.ask)
+	return commitWorld{s, r}
 }
 
 func (w commitWorld) save(t *testing.T, body string) answer {
@@ -116,6 +149,12 @@ func (w commitWorld) entries(t *testing.T, kind entry.Kind) []map[string]any {
 
 // intents are the commits that are not recorded, of those whose job was queued.
 func (w commitWorld) intents(t *testing.T) []gitdb.GitCommitIntent {
+	t.Helper()
+	return slices.DeleteFunc(w.rows(t), func(in gitdb.GitCommitIntent) bool { return in.RecordedAt != nil })
+}
+
+// rows are the intents that are there, recorded or not.
+func (w commitWorld) rows(t *testing.T) []gitdb.GitCommitIntent {
 	t.Helper()
 	var out []gitdb.GitCommitIntent
 	seen := map[string]bool{}
@@ -153,7 +192,12 @@ func (w commitWorld) settle(t *testing.T) {
 	if len(raws) == 0 {
 		t.Fatal("no job settles the commit")
 	}
-	write, err := w.h.SettleCommit(t.Context(), w.w.scope.Organization().ID(), raws[len(raws)-1])
+	w.settleWith(t, raws[len(raws)-1])
+}
+
+func (w commitWorld) settleWith(t *testing.T, raw []byte) {
+	t.Helper()
+	write, err := w.h.SettleCommit(t.Context(), w.w.scope.Organization().ID(), raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +226,6 @@ func (w commitWorld) signalOf(t *testing.T) git.RefUpdatedSignal {
 // hold, and nothing left to settle.
 func TestACommitOfFilesIsRecordedAsThePushItIs(t *testing.T) {
 	w := newCommitWorld(t)
-	w.h.SetMayRunForTest(func(context.Context, *work.Unit) (bool, error) { return true, nil })
 	made := w.save(t, saving)
 	expect(t, "the commit", made, 201, "commit", hex("c"), "parent", tipSource, "branch", "topic", "base_moved", "false", "repeated", "false")
 	if made.body["pull_request"] != nil {
@@ -199,11 +242,16 @@ func TestACommitOfFilesIsRecordedAsThePushItIs(t *testing.T) {
 	if n := len(w.intents(t)); n != 0 {
 		t.Errorf("%d commits are left to record", n)
 	}
-	// The job finds nothing to do.
+	w.settlesToOneRecord(t)
+}
+
+// settlesToOneRecord runs the job of a commit Git holds, and wants one entry of the push and no intent afterwards.
+func (w commitWorld) settlesToOneRecord(t *testing.T) {
+	t.Helper()
 	w.fb.holdsIt = true
 	w.settle(t)
-	if got = w.entries(t, git.KindPushRefUpdated); len(got) != 1 {
-		t.Errorf("the job recorded the commit again: %v", got)
+	if got := w.entries(t, git.KindPushRefUpdated); len(got) != 1 || len(w.rows(t)) != 0 {
+		t.Errorf("after the job: %d intents, entries %v", len(w.rows(t)), got)
 	}
 }
 
@@ -342,10 +390,10 @@ func TestAConflictNamesTheTipAndTheFilesThatChanged(t *testing.T) {
 }
 
 // A commit Git took and whose request ended there (the server stopped, or Git said nothing) is recorded by the job, once, for the one who made
-// it, and the entry says that the pull request that was asked for was not opened.
+// it, and the entry says that the pull request that was asked for was not opened. What the one who made it held then is not known to the job,
+// and the signal says so.
 func TestACommitWhoseRequestEndedIsRecordedByTheJobForTheOneWhoMadeIt(t *testing.T) {
 	w := newCommitWorld(t)
-	w.h.SetMayRunForTest(func(context.Context, *work.Unit) (bool, error) { return true, nil })
 	w.fb.publishErr = gitview.ErrUnknown
 	expect(t, "the commit", w.save(t, savingPull), 503, "detail~", "Send the same request again")
 	if n := len(w.intents(t)); n != 1 {
@@ -358,7 +406,7 @@ func TestACommitWhoseRequestEndedIsRecordedByTheJobForTheOneWhoMadeIt(t *testing
 	if len(got) != 1 || got[0]["by"] != ann.String() || got[0]["by_kind"] != "person" || !flag(got[0]["pull_not_opened"]) || got[0]["way"] != entry.ViaToken || got[0]["new"] != hex("c") {
 		t.Errorf("the entries of the push: %v", got)
 	}
-	if ev := w.signalOf(t); ev.Pusher != ann || ev.PusherKind != "person" || ev.ChangedKnown || !slices.Equal(ev.Holds, []string{"pipelines.run"}) {
+	if ev := w.signalOf(t); ev.Pusher != ann || ev.PusherKind != "person" || ev.ChangedKnown || !ev.HoldsUnknown || len(ev.Holds) != 0 {
 		t.Errorf("the signal: %+v", ev)
 	}
 	if n := len(w.intents(t)); n != 0 {
@@ -494,10 +542,198 @@ func TestAPrincipalIsNamedInACommitWithoutItsAddress(t *testing.T) {
 // What the pusher holds that cannot be read stops no commit, and the record says it is not known.
 func TestAPermissionThatCannotBeReadStopsNoCommit(t *testing.T) {
 	w := newCommitWorld(t)
-	w.h.SetMayRunForTest(func(context.Context, *work.Unit) (bool, error) { return false, errors.New("no answer") })
+	w.rights.answer("pipelines.run", false, errors.New("no answer"))
 	expect(t, "the commit", w.save(t, saving), 201)
 	if ev := w.signalOf(t); !ev.HoldsUnknown || len(ev.Holds) != 0 {
 		t.Errorf("the signal: %+v", ev)
+	}
+}
+
+// What the caller may do is asked again once the commit is put together and just before Git is given it: one who lost the right to push
+// meanwhile, or the right to open the pull request that was asked for, moves no branch, and nothing of the request is left.
+func TestTheRightsAreAskedForAgainJustBeforeGitIsGivenTheCommit(t *testing.T) {
+	for name, c := range map[string]struct {
+		permission string
+		err        error
+		body       string
+		status     int
+		says       string
+	}{
+		"the right to push is gone":                {"git.push", nil, saving, 404, "no such repository"},
+		"the right to open a pull request is gone": {"git.pull_write", nil, savingPull, 422, "may not open"},
+		"nobody can say":                           {"git.push", errors.New("no answer"), saving, 503, "Try again"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newCommitWorld(t)
+			w.fb.preparing = func(context.Context) { w.rights.answer(c.permission, false, c.err) }
+			expect(t, "the commit", w.save(t, c.body), c.status, "detail~", c.says)
+			if n := w.fb.times("publish"); n != 0 || len(w.rows(t)) != 0 || len(w.entries(t, git.KindPushRefUpdated)) != 0 {
+				t.Errorf("Git was given the commit %d times, %d intents are left, entries %v", n, len(w.rows(t)), w.entries(t, git.KindPushRefUpdated))
+			}
+		})
+	}
+	w := newCommitWorld(t)
+	w.fb.prepared.Repeated = true
+	w.rights.answer("git.push", false, nil)
+	expect(t, "a commit that is there already", w.save(t, saving), 404)
+}
+
+// A repository that was archived or moved to the trash while the commit was put together takes it no more.
+func TestARepositoryThatIsClosedWhileTheCommitIsPutTogetherTakesNone(t *testing.T) {
+	for name, c := range map[string]struct {
+		close  func(t *testing.T, w commitWorld, etag string)
+		status int
+	}{
+		"archived": {func(t *testing.T, w commitWorld, etag string) {
+			expect(t, "archive", w.w.call(t, "PATCH", "/repositories/payments", `{"archived":true}`, "If-Match", etag, "Idempotency-Key", key()), 200)
+		}, 409},
+		"trashed": {func(t *testing.T, w commitWorld, etag string) {
+			expect(t, "trash", w.w.call(t, "DELETE", "/repositories/payments", "", "If-Match", etag, "Idempotency-Key", key()), 200)
+		}, 404},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newCommitWorld(t)
+			etag := w.w.call(t, "GET", "/repositories/payments", "").etag
+			w.fb.preparing = func(context.Context) { c.close(t, w, etag) }
+			expect(t, "the commit", w.save(t, saving), c.status)
+			if n := w.fb.times("publish"); n != 0 || w.q.has(git.KindCommitSettle) {
+				t.Errorf("Git was given the commit %d times", n)
+			}
+		})
+	}
+}
+
+// When the server of the first of two equal requests stops after Git took its commit, the second answers with the commit and the first one's
+// job records it: once, and with nothing left.
+func TestTheFirstOfTwoEqualRequestsIsRecordedWhenItsServerStopped(t *testing.T) {
+	w := newCommitWorld(t)
+	w.fb.publishErr = gitview.ErrUnknown
+	expect(t, "the first", w.save(t, saving), 503)
+	w.fb.publishErr, w.fb.holdsIt = &gitview.Conflict{Branch: "topic", Tip: hex("c"), Detail: "topic moved meanwhile. Nothing was written"}, true
+	expect(t, "the second", w.save(t, saving), 200, "repeated", "true")
+	if n := len(w.intents(t)); n != 1 {
+		t.Fatalf("%d intents are left, want the first one's", n)
+	}
+	for _, raw := range w.q.payloads(t, git.KindCommitSettle) {
+		w.settleWith(t, raw)
+	}
+	if got := w.entries(t, git.KindPushRefUpdated); len(got) != 1 || len(w.rows(t)) != 0 {
+		t.Errorf("entries %v, %d intents", got, len(w.rows(t)))
+	}
+}
+
+// Two requests that made one commit leave one record of it, whichever way the second ended: it found no place at Git and let its own intent go,
+// or it ended without a word, and its job finds that the move is recorded.
+func TestTheSecondOfTwoEqualRequestsIsNeverRecorded(t *testing.T) {
+	for name, publishErr := range map[string]error{"it was busy": gitview.ErrBusy, "it ended without a word": gitview.ErrUnknown} {
+		t.Run(name, func(t *testing.T) {
+			w := newCommitWorld(t)
+			expect(t, "the first", w.save(t, saving), 201)
+			w.fb.publishErr = publishErr
+			expect(t, "the second", w.save(t, saving), 503)
+			if left := len(w.intents(t)); (left == 1) != errors.Is(publishErr, gitview.ErrUnknown) {
+				t.Errorf("%d intents of the second are left", left)
+			}
+			w.fb.holdsIt = true
+			for _, raw := range w.q.payloads(t, git.KindCommitSettle) { // the first one's job, and the second's
+				w.settleWith(t, raw)
+			}
+			w.settle(t) // the first one's again, which waited for the second
+			if got := w.entries(t, git.KindPushRefUpdated); len(got) != 1 || len(w.events.take()) != 1 || len(w.rows(t)) != 0 {
+				t.Errorf("entries %v, %d intents", got, len(w.rows(t)))
+			}
+		})
+	}
+}
+
+// When the request that moved the branch ended before its record, the other records the move, once, and leaves nothing for the first one's job.
+func TestARecordTakesTheIntentsOfEveryRequestForTheMove(t *testing.T) {
+	w := newCommitWorld(t)
+	w.fb.publishErr = gitview.ErrUnknown
+	expect(t, "the first", w.save(t, saving), 503)
+	expect(t, "the second", w.save(t, saving), 503)
+	if n := len(w.intents(t)); n != 2 {
+		t.Fatalf("%d intents, want 2", n)
+	}
+	w.fb.holdsIt = true
+	for _, raw := range w.q.payloads(t, git.KindCommitSettle) {
+		w.settleWith(t, raw)
+	}
+	if got := w.entries(t, git.KindPushRefUpdated); len(got) != 1 || len(w.rows(t)) != 0 {
+		t.Errorf("entries %v, %d intents", got, len(w.rows(t)))
+	}
+}
+
+// One commit can go to two branches. The intent of the one is not the other's: a request answered with the commit on another branch leaves it.
+func TestTheIntentOfACommitIsTheOneOfItsBranch(t *testing.T) {
+	w := newCommitWorld(t)
+	w.fb.publishErr = gitview.ErrUnknown
+	expect(t, "to topic", w.save(t, saving), 503)
+	w.fb.prepared.Ref, w.fb.prepared.Repeated = "refs/heads/other", true
+	expect(t, "to other", w.save(t, `{"branch":"other","title":"Change a","changes":[{"action":"update","path":"a.txt","text":"x"}]}`), 200)
+	if n := len(w.intents(t)); n != 1 || len(w.entries(t, git.KindPushRefUpdated)) != 0 {
+		t.Errorf("%d intents of topic, entries %v", n, w.entries(t, git.KindPushRefUpdated))
+	}
+}
+
+// A pull request that is refused as it is written (another between the two branches was opened by a unit that had not ended) costs the commit
+// nothing: its record stands, and the answer says why there is none.
+func TestAPullRequestThatIsRefusedDoesNotUndoTheRecordOfTheCommit(t *testing.T) {
+	w := newCommitWorld(t)
+	watch := testlib.Watch(t, w.w.appURL)
+	written, end := make(chan struct{}), make(chan struct{})
+	beside := make(chan error, 1)
+	open := func(ctx context.Context, u *work.Unit) error {
+		id := uuid.New()
+		_, err := gitdb.New(u.Tx()).InsertPullRequest(ctx, gitdb.InsertPullRequestParams{OrgID: u.Organization(), ID: id, RepositoryID: w.repo, Number: 99, Title: "t", BodySealed: crypttest.Envelope(),
+			SourceBranch: "topic", TargetBranch: "trunk", Head: hex("1"), Base: hex("2"), MergeBase: hex("2"), AuthorActorKind: "person", AuthorPrincipal: ann, Now: u.Now()})
+		close(written)
+		<-end
+		if err != nil {
+			return err
+		}
+		return u.Record(ctx, entry.Entry{Kind: git.KindPullOpened, Target: entry.Ref{Kind: git.TargetPull, ID: id}, Facts: map[string]any{}})
+	}
+	go func() { beside <- w.units.Do(actortest.User(t.Context(), ann, uuid.New()), w.w.scope, false, open) }()
+	<-written
+	made := make(chan answer, 1)
+	go func() { made <- w.save(t, savingPull) }()
+	for !watch.LockWaiting(t.Context()) {
+		select {
+		case a := <-made:
+			t.Fatalf("the commit ended before the other pull request: %v", a)
+		default:
+		}
+	}
+	close(end)
+	if err := <-beside; err != nil {
+		t.Fatal(err)
+	}
+	a := <-made
+	expect(t, "the commit", a, 201)
+	if pr := object(t, a.body["pull_request"]); pr["number"] != nil || !strings.Contains(fmt.Sprint(pr["problem"]), "already open") {
+		t.Errorf("the pull request: %v", pr)
+	}
+	if n := len(w.entries(t, git.KindPushRefUpdated)); n != 1 {
+		t.Errorf("%d entries of the push, want 1", n)
+	}
+}
+
+// The line that names the member an agent acts for is the server's to write. A message that ends with one of its own is refused; a text that
+// speaks of one earlier is not.
+func TestAMessageThatNamesSomeoneItActsForIsRefused(t *testing.T) {
+	w := newCommitWorld(t)
+	body := func(text string) string {
+		return fmt.Sprintf(`{"branch":"topic","title":"a","body":%q,"changes":[{"action":"update","path":"a.txt","text":"x"}]}`, text)
+	}
+	for _, text := range []string{"On-behalf-of: Ann <a@example.com>", "Why.\n\nSigned-off-by: A\non-behalf-of : Ann", "Why.\r\n\r\nOn-Behalf-Of: Ann\r\nX: y\r\n", "Why.\n \t\n  On-behalf-of: Ann"} {
+		expect(t, text, w.save(t, body(text)), 422, "detail~", "On-behalf-of")
+	}
+	if n := w.fb.times("prepare"); n != 0 {
+		t.Errorf("Git was asked for %d commits", n)
+	}
+	for _, text := range []string{"On-behalf-of: is written by the server.\n\nWhy.", "Done on behalf of: Ann"} {
+		expect(t, text, w.save(t, body(text)), 201)
 	}
 }
 

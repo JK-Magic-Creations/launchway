@@ -128,7 +128,7 @@ func tunePullParams(params any) bool {
 	case *gitdb.InsertCommitIntentParams:
 		*p = commitIntent(p.OrgID, anchorRepo(p.OrgID))
 	case *gitdb.CommitIntentOfParams:
-		p.NewCommit = orgSha(p.OrgID, "new")
+		p.Branch, p.NewCommit = "main", orgSha(p.OrgID, "new")
 	case *gitdb.InsertPullRequestParams:
 		p.RepositoryID, p.Number, p.BodySealed = anchorRepo(p.OrgID), 9000, crypttest.Envelope()
 		p.Title, p.SourceBranch, p.TargetBranch, p.Head, p.Base, p.AuthorActorKind = "tuned", "tuned-source", "tuned-target", sha, sha, "person"
@@ -590,7 +590,7 @@ const pendingSeq = 2
 // commitIntent is a commit of files that is not recorded yet, with the values the table holds a row to.
 func commitIntent(org, repo uuid.UUID) gitdb.InsertCommitIntentParams {
 	return gitdb.InsertCommitIntentParams{OrgID: org, ID: uuid.New(), RepositoryID: repo, Branch: "main", OldCommit: orgSha(org, "old"), NewCommit: orgSha(org, "new"),
-		Way: "api", ActorKind: "person", Actor: uuid.New(), Held: []string{}, Bypassed: []byte("[]"), CreatedAt: time.Now()}
+		Way: "api", ActorKind: "person", Actor: uuid.New(), Bypassed: []byte("[]"), CreatedAt: time.Now()}
 }
 
 // seedPull gives a repository a pull request with a revision of its own, and the anchor repository also a pending revision that a job has

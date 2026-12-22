@@ -255,8 +255,10 @@ func (h *Hosting) SettleCommit(ctx context.Context, org uuid.UUID, payload []byt
 // SignatureOf is how a principal is named in a commit.
 func (h *Hosting) SignatureOf(a entry.Actor) (gitview.Person, *gitview.Person) { return h.signature(a) }
 
-// SetMayRunForTest sets the answer to "does the pusher hold pipelines.run".
-func (h *Hosting) SetMayRunForTest(f func(context.Context, *work.Unit) (bool, error)) { h.mayRun = f }
+// SetHoldsForTest sets the answer to "does the one who commits hold this permission now".
+func (h *Hosting) SetHoldsForTest(f func(ctx context.Context, u *work.Unit, permission string) (bool, error)) {
+	h.holds = f
+}
 
 // Sealer is what the module seals and opens the descriptions of pull requests with.
 type Sealer = sealerOf

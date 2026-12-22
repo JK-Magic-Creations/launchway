@@ -31,6 +31,8 @@ const (
 	maxWritePack = 48 << 20
 	// publishTime is how long Git may take to receive the pack and move the ref.
 	publishTime = 30 * time.Second
+	// publishWait is the longest a commit waits for a place at Git: the caller was asked about just before, and the answer must still be true.
+	publishWait = 5 * time.Second
 	// repeatedWalk is how many commits back an earlier answer to the same request is looked for.
 	repeatedWalk = 20
 )
@@ -467,7 +469,7 @@ func (s *Server) PublishWrite(ctx context.Context, c gitview.Caller, p gitview.P
 		return gitview.Published{}, leaseError(err)
 	}
 	defer l.release()
-	release, err := s.slots.acquire(ctx, c.Key, s.limits.Browse.QueueWait, l.gone())
+	release, err := s.slots.acquire(ctx, c.Key, min(s.limits.Browse.QueueWait, publishWait), l.gone())
 	if err != nil {
 		k.outcome = OutcomeBusy
 		return gitview.Published{}, slotError(err)
@@ -562,6 +564,14 @@ func (s *Server) refusedWrite(ctx context.Context, path string, p gitview.Prepar
 	return gitview.Invalid("Git refused the commit, and nothing was written: %s", why)
 }
 
+// saysAbsent says whether a quiet rev-parse ended as it does for an object that is not there: with its own status and no word. Any other
+// failure (Git could not be started, was killed, or could not read the repository) says nothing of the object.
+func saysAbsent(err error) bool {
+	var failed *gitFailure
+	var status interface{ ExitCode() int }
+	return errors.As(err, &failed) && failed.Stderr == "" && errors.As(failed.Cause, &status) && status.ExitCode() == 1
+}
+
 // Holds says whether a branch holds a commit: it is at it, or at one that follows it.
 func (s *Server) Holds(ctx context.Context, c gitview.Caller, branch, commit string) (bool, error) {
 	if err := errors.Join(gitview.CheckRev(headBranch+branch), gitview.CheckCommitID(commit)); err != nil {
@@ -570,9 +580,8 @@ func (s *Server) Holds(ctx context.Context, c gitview.Caller, branch, commit str
 	held := false
 	err := s.read(ctx, c, func(ctx context.Context, r reader) error {
 		_, err := r.run(ctx, "", "rev-parse", "--verify", "--quiet", "--end-of-options", commit+"^{commit}")
-		var absent *gitFailure
-		if errors.As(err, &absent) {
-			return nil // Git received no such commit
+		if saysAbsent(err) {
+			return nil
 		}
 		if err != nil {
 			return err

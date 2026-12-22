@@ -162,6 +162,63 @@ func TestABranchHoldsAPublishedCommitAlsoOnceItMovedOn(t *testing.T) {
 	}
 }
 
+// Only Git's own word says that a commit is not there. A Git that could not be started, that was killed or that says what is wrong is an error,
+// so whoever asks asks again and does not take the commit for one that was never made.
+func TestAGitThatFailsDoesNotSayThatACommitIsNotThere(t *testing.T) {
+	hs := newHistory(t)
+	_, _, third := hs.standard()
+	p := hs.save(written(third, add("x.txt", "x\n")))
+	inner := hs.h.srv.storage.git.runner
+	for name, fail := range map[string]func(Process) error{
+		"not started":    func(Process) error { return errors.New("fork: resource temporarily unavailable") },
+		"killed":         func(Process) error { return exited(-1) },
+		"another status": func(Process) error { return exited(128) },
+		"its status, a word": func(pr Process) error {
+			_, err := io.WriteString(pr.Stderr, "error: object is corrupt")
+			return errors.Join(err, exited(1))
+		},
+	} {
+		hs.h.srv.storage.git.runner = runnerFunc(func(ctx context.Context, pr Process) error {
+			if slices.Contains(pr.Args, "rev-parse") {
+				return fail(pr)
+			}
+			return inner.Run(ctx, pr)
+		})
+		if held, err := hs.h.srv.Holds(t.Context(), hs.caller, "main", p.Commit); held || err == nil {
+			t.Errorf("%s: %v %v, want an error", name, held, err)
+		}
+	}
+	hs.h.srv.storage.git.runner = inner
+	if held, err := hs.h.srv.Holds(t.Context(), hs.caller, "main", p.Commit); !held || err != nil {
+		t.Errorf("Git answers again: %v %v", held, err)
+	}
+}
+
+// exited is the error of a process that ended with a status.
+type exited int
+
+func (exited) Error() string   { return "the process ended with a status" }
+func (e exited) ExitCode() int { return int(e) }
+
+// A commit waits for a place at Git for seconds at most, whatever a read may wait: what its caller may do was asked just before.
+func TestACommitWaitsForAPlaceAtGitForSecondsOnly(t *testing.T) {
+	hs := newHistory(t, func(c *Config) {
+		c.Limits.MaxConcurrent, c.Limits.MaxPerCaller, c.Limits.Browse.QueueWait = 1, 1, time.Minute
+	})
+	_, _, third := hs.standard()
+	p := hs.prepare(written(third, add("x.txt", "x\n")))
+	release, err := hs.h.srv.slots.acquire(t.Context(), "another", time.Second, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	limit, stop := context.WithTimeout(t.Context(), 20*time.Second)
+	defer stop()
+	if _, err = hs.h.srv.PublishWrite(limit, hs.caller, p); !errors.Is(err, gitview.ErrBusy) {
+		t.Errorf("a commit that found no place: %v, want ErrBusy within 20 seconds", err)
+	}
+}
+
 func TestASaveOfAFileNobodyTouchedGoesOnTheNewTipAndSaysSo(t *testing.T) {
 	hs := newHistory(t)
 	_, second, third := hs.standard()

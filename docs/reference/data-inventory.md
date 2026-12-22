@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-129 tables and 1264 columns.
+129 tables and 1263 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 16 |
 | personal | 16 |
 | customer-content | 9 |
-| operational | 1217 |
+| operational | 1216 |
 | public | 6 |
 
 ## Tables
@@ -306,11 +306,10 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.commit_intents` | `way` | operational | clear | - | - | how the request came in: session, token or mcp |
 | `git.commit_intents` | `actor_kind` | operational | clear | - | - | - |
 | `git.commit_intents` | `actor` | operational | clear | - | - | the id of the principal that made the commit, never a name |
-| `git.commit_intents` | `held` | operational | clear | - | - | the permissions a push asks after that the principal held when the commit was decided |
-| `git.commit_intents` | `is_held_unknown` | operational | clear | - | - | those permissions could not be read |
 | `git.commit_intents` | `bypassed` | operational | clear | - | - | the rules of the refs the principal bypassed, by id, kind, pattern and the reason they may |
 | `git.commit_intents` | `is_pull_asked` | operational | clear | - | - | a pull request was asked for with the commit |
 | `git.commit_intents` | `created_at` | operational | clear | - | - | - |
+| `git.commit_intents` | `recorded_at` | operational | clear | - | - | when the commit was recorded, empty until then |
 | `git.pull_counters` | `org_id` | operational | clear | - | - | - |
 | `git.pull_counters` | `id` | operational | clear | - | - | - |
 | `git.pull_counters` | `repository_id` | operational | clear | - | - | - |

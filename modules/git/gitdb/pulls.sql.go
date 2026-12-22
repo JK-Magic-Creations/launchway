@@ -561,6 +561,7 @@ INSERT INTO git.pull_requests (org_id, id, repository_id, number, is_draft, titl
     author_actor_kind, author_principal, author_on_behalf_of, reverts_number, source_push_order, target_push_order, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
     $13, $14, $15, $16, $17::bigint, $17::bigint, $18, $18)
+ON CONFLICT (org_id, repository_id, source_branch, target_branch) WHERE state IN ('open', 'queued') DO NOTHING
 RETURNING org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at
 `
 
@@ -586,7 +587,8 @@ type InsertPullRequestParams struct {
 }
 
 // A new pull request, open or a draft. Both sides start at the push number that was the last issued before its branches were read: a push
-// numbered at or below it is already in what was read and is ignored when it is followed.
+// numbered at or below it is already in what was read and is ignored when it is followed. No row when another between the two branches is open:
+// that ends no transaction, so what the unit did before stands.
 func (q *Queries) InsertPullRequest(ctx context.Context, arg InsertPullRequestParams) (GitPullRequest, error) {
 	row := q.db.QueryRow(ctx, insertPullRequest,
 		arg.OrgID,

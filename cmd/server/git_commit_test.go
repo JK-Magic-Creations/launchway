@@ -1,12 +1,22 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 )
 
@@ -86,6 +96,114 @@ func TestASaveOverTheServerSaysWhatChangedAndIsHeldToTheRightToPush(t *testing.T
 	}
 	if status, _ := save(w.viewer.Text, "v.txt"); status != http.StatusForbidden && status != http.StatusNotFound {
 		t.Errorf("a viewer's save: %d", status)
+	}
+}
+
+// The body of a request takes as long as its sender makes it take. A token that is revoked meanwhile, a member who is removed, a role
+// that is lowered and a repository that is archived each end the commit: the rest of the body arrives, and no branch moves.
+func TestACommitWhoseBodyIsHeldBackIsHeldToWhatItsCallerMayDoAtItsEnd(t *testing.T) {
+	w := newGitTokenWorld(t)
+	w.repository(t, "payments", gitmodule.Private)
+	dir, first := w.local(t)
+	p := &pushing{t: t, w: w, dir: dir, url: w.url("acme", "payments")}
+	p.push("main")
+	revoked := w.mint(t, w.acme, access.RoleOwner)
+	// A body that is held back costs a caller who may still commit nothing.
+	status, made := w.commitHeldBack(t, revoked.Text, "first.txt", first, func() {})
+	if status != http.StatusCreated {
+		t.Fatalf("a commit whose body was held back: %d %v", status, made)
+	}
+	for _, c := range []struct {
+		name, token string
+		end         func()
+		status      int
+	}{
+		{"the token is revoked", revoked.Text, func() { w.revoke(t, revoked.ID) }, http.StatusNotFound},
+		{"the member is removed", w.owner.Text, func() { w.rights.keep(func(string) bool { return false }) }, http.StatusNotFound},
+		{"the role is lowered", w.owner.Text, func() {
+			w.rights.keep(func(permission string) bool { return strings.HasSuffix(permission, ".read") })
+		}, http.StatusNotFound},
+		{"the repository is archived", w.owner.Text, func() {
+			w.archive(t, "payments")
+		}, http.StatusConflict},
+	} {
+		w.rights.keep(nil)
+		if status, body := w.commitHeldBack(t, c.token, strings.ReplaceAll(c.name, " ", "-"), first, c.end); status != c.status {
+			t.Errorf("%s: %d %v, want %d", c.name, status, body, c.status)
+		}
+	}
+	if got := w.remoteRef(t, dir, "payments", "refs/heads/main"); !strings.HasPrefix(got, text(made["commit"])) {
+		t.Errorf("main moved to %s", got)
+	}
+}
+
+// commitHeldBack sends the first half of a commit of files, runs between once the server has let the caller in, and sends the rest.
+func (w *gitTokenWorld) commitHeldBack(t *testing.T, token, file, base string, between func()) (int, map[string]any) {
+	t.Helper()
+	for len(w.rights.asked) > 0 {
+		<-w.rights.asked
+	}
+	rest, send := io.Pipe()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, w.base+"/v1/organizations/acme/git"+commitsOf, rest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	body := fmt.Sprintf(`{"branch":"main","base":%q,"title":"Late","changes":[{"action":"add","path":%q,"text":"late\n"}]}`, base, file)
+	sent := make(chan error, 1)
+	go func() {
+		_, werr := io.WriteString(send, body[:len(body)/2])
+		<-w.rights.asked
+		between()
+		_, rerr := io.WriteString(send, body[len(body)/2:])
+		sent <- errors.Join(werr, rerr, send.Close())
+	}()
+	res, err := w.client.Do(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]any{}
+	derr := json.NewDecoder(res.Body).Decode(&out)
+	if err = errors.Join(derr, res.Body.Close(), <-sent); err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, out
+}
+
+func (w *gitTokenWorld) revoke(t *testing.T, token uuid.UUID) {
+	t.Helper()
+	if err := wall.InOrg(actortest.User(t.Context(), uuid.New(), uuid.New()), w.acme, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		return w.svc.RevokeToken(ctx, tx, w.acme, token, access.RevokedByMaker)
+	}); err != nil {
+		t.Errorf("revoke the token: %v", err)
+	}
+}
+
+func (w *gitTokenWorld) archive(t *testing.T, name string) {
+	t.Helper()
+	url := w.base + "/v1/organizations/acme/git/repositories/" + name
+	var etag string
+	for _, c := range []struct{ method, body string }{{http.MethodGet, ""}, {http.MethodPatch, `{"archived":true}`}} {
+		req, err := http.NewRequestWithContext(t.Context(), c.method, url, strings.NewReader(c.body))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		req.Header.Set("Authorization", "Bearer "+w.owner.Text)
+		if c.body != "" {
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("If-Match", etag)
+			req.Header.Set("Idempotency-Key", uuid.NewString())
+		}
+		res, err := w.client.Do(t.Context(), req)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if etag = res.Header.Get("ETag"); res.StatusCode != http.StatusOK || res.Body.Close() != nil {
+			t.Errorf("%s: %d", c.method, res.StatusCode)
+		}
 	}
 }
 

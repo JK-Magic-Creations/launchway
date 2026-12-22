@@ -208,28 +208,33 @@ Built: the seven operations. Not built: a download of a file as a stream with it
 
 `gitCommitFiles` (`PUT /repositories/{repository}/commits`, also a command and a tool of an agent) makes one commit that adds, changes, deletes or renames up to 100 text files (1 MiB each, 5 MiB together), on a branch or on a new branch, and opens a pull request with it when asked. The page that edits a pipeline file saves with it. It is a push in every respect: its permission is `git.push`, the rules of the refs judge it, Git receives its objects with the checks and the gate of any push, and the record, the pull requests that follow the branch, the mirrors and the Flights are those of a push. There is no second way round a rule.
 
+**What the caller may do is asked twice.** A body arrives as slowly as its sender likes, and Git takes seconds to put a commit together. So once the commit is ready the repository is read again, and just before Git is given the commit the server asks again whether the caller may push, and may open the pull request that was asked for. A token that was revoked meanwhile, a holder who is gone or whose role was lowered and a repository that was archived or deleted end the request, and no branch moves. The questions are asked while no transaction is open, and a commit waits five seconds at most for a place at Git after them.
+
 **What the caller read.** The caller names the commit it read (`base`) or the version of each file (`blob`). If the branch moved and none of the files of the request changed, the commit goes on the new tip and the answer says `base_moved`. If one did, nothing is written, and the conflict says where the branch is and what each file is now. A new branch starts at the commit that was read.
 
 **The same request again.** Two requests are the same when the caller, the branch, the base, the message and the changes are. The second is answered with the commit the first made, so an answer that was lost is asked for again without harm. Two people who send the same change make two requests: the author is part of the commit.
 
-**Who made it.** The author and the committer are the caller, named by the kind of principal and the start of its id, with the address `<id>@users.noreply.<host>`, which takes no mail. No address of a person is ever written. For an agent the message ends with an `On-behalf-of` line that names the member it acts for. A name in a commit stays in the history after its person is removed or forgotten, as with any Git server: history is not rewritten.
+**Who made it.** The author and the committer are the caller, named by the kind of principal and the start of its id, with the address `<id>@users.noreply.<host>`, which takes no mail. No address of a person is ever written. For an agent the message ends with an `On-behalf-of` line that names the member it acts for. That line is the server's to write: a message whose last paragraph holds one is refused. A name in a commit stays in the history after its person is removed or forgotten, as with any Git server: history is not rewritten.
 
 **A crash leaves nothing half done.** The commit is made in three steps, and no transaction is open while the branch moves:
 
 1. One unit has Git put the commit together beside the repository, asks the rules, and writes the *intent* (`git.commit_intents`: the branch, the two commit ids and who asks, no text of a file) with the job that settles it. No lock is taken before Git is done, and a commit has ten seconds to be put together.
-2. Git receives the commit as a push and moves the branch, if it is where it was.
-3. A second unit takes the intent, records the push and opens the pull request. The caller leaving does not end it.
+2. The server asks again what the caller may do, and Git receives the commit as a push and moves the branch, if it is where it was.
+3. A second unit marks the intent as recorded, records the push and opens the pull request. The caller leaving does not end it. A pull request that cannot be opened is said in the answer (`problem`) and undoes nothing.
+
+Of several intents for one move (the same request sent twice in a second makes one commit) one is recorded and the others are removed. A marked intent stays until its job has looked, so a request that comes late finds that the move is recorded.
 
 | It ends | What is left |
 |---|---|
 | Before step 2 | The branch did not move. The job finds no such commit after two minutes and removes the intent; what was staged is swept. |
-| Between 2 and 3 | The branch moved. The job asks Git, records the push for the one who made it, and its entry says when a pull request was asked for and not opened (`pull_not_opened`). |
+| Git refuses the commit in step 2, or has no place for it | The branch did not move. The third step removes the intent and gives the answer. |
+| Between 2 and 3 | The branch moved. The job asks Git, records the push for the one who made it, and its entry says when a pull request was asked for and not opened (`pull_not_opened`). What the caller held is not known by then, so the push is marked so and starts no Flight; the pipeline says why. |
 | Git says nothing in step 2 | The answer is `unavailable` and says that it is not known. The same request again answers with the commit, or makes it. |
 | Git cannot be asked for a day | One entry, `git.commit_unsettled`, says so, with the commit and who made it. |
 
 **Bounds.** A server puts four commits together at once, two for an Organization, and answers the next with "try again" at once and no wait: each holds a connection of the database meanwhile, so slow Git cannot use them up. That is also the bound on unfinished commits on the Git disk. Text files only: a file that is not UTF-8 text, or is larger, is pushed with Git.
 
-**Known limit.** A commit that was not recorded by its request and is forced off its branch before the job looks is not found, and gets no entry of its own; the entry of the push that forced it off names it as the old commit.
+**Known limit.** It needs a server that stops between step 2 and step 3. A commit that is then forced off its branch, or whose branch is deleted, before the job looks is not found, and gets no entry of its own. The entry of the push that forced it off, or that deleted the branch, names it as the old commit. When the same request was sent twice in that second, the second one answers with the commit and leaves its record to the job of the first, so the same limit holds for both.
 
 ### Push path
 

@@ -167,7 +167,20 @@ func TestAnErrorOfEitherStepIsTheAnswerAndTheFirstUnitStands(t *testing.T) {
 	}
 }
 
-// The second unit is the last: it leaves nothing for later.
+// A record that ends with Later keeps what it wrote and answers the error: how the second unit takes back what the first one left.
+func TestTheSecondUnitCanKeepWhatItWroteAndAnswerAnError(t *testing.T) {
+	w := laterWorld(t, func(_ *world, call *api.PartCall) {
+		api.LaterUnit(call.OrgCall, func(context.Context) error { return nil }, func(ctx context.Context, second *api.OrgCall) (any, error) {
+			api.Later(second.Call, func(context.Context) (any, error) { return nil, api.NewError("not_found", "It is not there.") })
+			return taken{}, recordFile(ctx, second.Unit, fileKept)
+		})
+	})
+	if got := w.putFile(); got.status != http.StatusNotFound || len(w.rowsOf(fileKept)) != 1 {
+		t.Errorf("the answer is %d, %d entries of the second unit, want 404 and one", got.status, len(w.rowsOf(fileKept)))
+	}
+}
+
+// The second unit is the last: it leaves no work for later.
 func TestTheSecondUnitLeavesNothingForLater(t *testing.T) {
 	w := laterWorld(t, func(_ *world, call *api.PartCall) {
 		away := func(context.Context) error { return nil }

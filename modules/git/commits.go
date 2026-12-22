@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -30,11 +31,12 @@ import (
 //  1. The unit of the request has the Git role put the commit together beside the repository, holds it to the rules of the refs as a push is,
 //     and writes the intent: a row that says which commit is about to go to which branch, for whom, and the job that settles it
 //     (KindCommitSettle). It takes no lock before the commit is made, and none that a push, a job of pull requests or another commit waits for.
-//  2. With no transaction open, Git receives the commit as a push and moves the branch if it is where it was.
-//  3. A second unit takes the intent, records the push as the record of any push does, and opens the pull request that was asked for.
+//  2. With no transaction open, the server is asked once more what the caller may do, and Git receives the commit as a push and moves the
+//     branch if it is where it was.
+//  3. A second unit ends the intent, records the push as the record of any push does, and opens the pull request that was asked for.
 //
 // If the third step does not come (the server stopped, the database did not answer), the job does it: it asks Git whether the branch holds the
-// commit, and takes the intent. Whichever takes the row records the push, and the other finds none. The job opens no pull request: that is
+// commit, and ends the intent. Whichever is first records the push, and the other finds that it is recorded. The job opens no pull request: that is
 // asked in a person's name, and its record says that one was asked for and not opened.
 
 // Writer is the part of the Git server that makes a commit of files: it puts the commit together and changes nothing in the repository
@@ -51,6 +53,10 @@ const (
 	// KindCommitUnsettled is the entry of a commit the job could not ask Git about for retipGiveUpAfter.
 	KindCommitUnsettled entry.Kind = "git.commit_unsettled"
 
+	// permissionPush and permissionOpenPull are the permissions of gitCommitFiles and of gitOpenPullRequest in the contract. A commit asks for
+	// them again just before Git is given it: the body and the build before that take as long as their sender and Git make them take.
+	permissionPush     = "git.push"
+	permissionOpenPull = "git.pull_write"
 	// permissionRunPipelines is what a push asks after for the pipelines it starts (the door's RecordPermissions): a commit asks the same.
 	permissionRunPipelines = "pipelines.run"
 
@@ -117,7 +123,7 @@ func (h *Hosting) commitFiles(ctx context.Context, call *api.OrgCall, in CommitF
 		return CommitMadeBody{}, err
 	}
 	if repo.Archived {
-		return CommitMadeBody{}, api.NewError("conflict", "This repository is archived, so nothing can be committed to it. Take the repository out of the archive first.")
+		return CommitMadeBody{}, archivedCommit()
 	}
 	want, err := h.commitWanted(ctx, call, b, c, in)
 	if err != nil {
@@ -128,6 +134,7 @@ func (h *Hosting) commitFiles(ctx context.Context, call *api.OrgCall, in CommitF
 		return CommitMadeBody{}, commitProblem(err, in)
 	}
 	m := &madeCommit{h: h, b: b, c: c, repo: repo, prepared: p, pull: want.pull, branch: want.branch}
+	m.holds = func(ctx context.Context, permission string) (bool, error) { return h.holds(ctx, call.Unit, permission) }
 	if p.Repeated {
 		return m.again(ctx, call)
 	}
@@ -150,6 +157,9 @@ func (h *Hosting) commitWanted(ctx context.Context, call *api.OrgCall, b Browser
 	if err := h.ValidBranch(branch); err != nil {
 		return wanted{}, api.NewError("unprocessable", sentence(err))
 	}
+	if namesBehalf(in.Body) {
+		return wanted{}, api.NewError("unprocessable", "The last paragraph of the message holds a line that begins with On-behalf-of. The server writes that line, for an agent that acts for a member, so nobody else may. Take it out or put it in an earlier paragraph.")
+	}
 	message, err := commitMessage(in.Title, in.Body)
 	if err != nil {
 		return wanted{}, err
@@ -164,7 +174,7 @@ func (h *Hosting) commitWanted(ctx context.Context, call *api.OrgCall, b Browser
 	}
 	who, behalf := h.signature(call.Unit.Actor())
 	if behalf != nil {
-		message += "\nOn-behalf-of: " + behalf.Name + " <" + behalf.Address + ">\n"
+		message += "\n" + trailerBehalf + ": " + behalf.Name + " <" + behalf.Address + ">\n"
 	}
 	return wanted{branch: branch, pull: pull, write: gitview.Write{Branch: in.Branch, NewBranch: in.NewBranch, Base: in.Base, Changes: changes, Message: message, By: who, When: call.Unit.Now()}}, nil
 }
@@ -176,7 +186,7 @@ func (h *Hosting) pullWanted(ctx context.Context, call *api.OrgCall, b Browser, 
 		return nil, nil
 	}
 	if !api.May(call.Call, "gitOpenPullRequest") {
-		return nil, api.NewError("unprocessable", "You may not open a pull request in this Organization. Send the commit without one.")
+		return nil, mayNotOpen()
 	}
 	n := pulls.New{Title: in.PullRequest.Title, Body: in.PullRequest.Body, SourceBranch: branch, TargetBranch: in.PullRequest.TargetBranch, Draft: in.PullRequest.Draft}
 	if n.Title == "" {
@@ -196,6 +206,24 @@ func (h *Hosting) pullWanted(ctx context.Context, call *api.OrgCall, b Browser, 
 		return nil, api.NewError("unprocessable", fmt.Sprintf("The target_branch %q is not a branch of this repository.", n.TargetBranch))
 	}
 	return &n, nil
+}
+
+// trailerBehalf is the line of a commit's message that the server alone writes: the member an agent acts for.
+const trailerBehalf = "On-behalf-of"
+
+// namesBehalf says whether the last paragraph of a message, which is where Git reads such lines, holds one of the server's own.
+func namesBehalf(body string) bool {
+	lines := strings.Split(strings.TrimSpace(body), "\n")
+	for _, line := range slices.Backward(lines) {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			return false
+		}
+		if name, _, ok := strings.Cut(line, ":"); ok && strings.EqualFold(strings.TrimSpace(name), trailerBehalf) {
+			return true
+		}
+	}
+	return false
 }
 
 // commitMessage is the message of a commit from its title and body, as Git keeps one.
@@ -255,6 +283,14 @@ type madeCommit struct {
 	compared bool
 	// beside says that another request made the commit at the same time.
 	beside bool
+	// holds asks what the caller of the request holds now. It is asked once the unit of the request is over, whose actor and Organization are
+	// all it reads (Kit.Authorize).
+	holds func(ctx context.Context, permission string) (bool, error)
+	// held is what the caller holds of what a push asks after, and heldUnknown says that it could not be read.
+	held        []string
+	heldUnknown bool
+	// refused is why the commit was not made, or not made by this request. The intent is let go before it is answered.
+	refused error
 }
 
 func (m *madeCommit) body() CommitMadeBody {
@@ -269,6 +305,9 @@ func (m *madeCommit) move() api.RefChange {
 // decide is the rest of the first unit: the rules of the refs judge the move as they do a push, and the intent and its job are written.
 func (m *madeCommit) decide(ctx context.Context, call *api.OrgCall) (CommitMadeBody, error) {
 	u := call.Unit
+	if err := m.stillThere(ctx, u); err != nil {
+		return CommitMadeBody{}, err
+	}
 	plan, err := m.h.judgePush(ctx, u, m.repo.ID, []api.RefChange{m.move()})
 	var refused *api.RefusedPush
 	if errors.As(err, &refused) {
@@ -285,6 +324,24 @@ func (m *madeCommit) decide(ctx context.Context, call *api.OrgCall) (CommitMadeB
 	}
 	api.LaterUnit(call, m.publish, m.record)
 	return CommitMadeBody{}, nil
+}
+
+// stillThere reads the repository again: it was read before the commit was put together, which takes a while.
+func (m *madeCommit) stillThere(ctx context.Context, u *work.Unit) error {
+	row, err := gitdb.New(u.Tx()).LiveByID(ctx, gitdb.LiveByIDParams{OrgID: u.Organization(), ID: m.repo.ID})
+	switch {
+	case tenancy.IsNoRows(err):
+		return problem(ErrNotFound)
+	case err != nil:
+		return err
+	case row.IsArchived:
+		return archivedCommit()
+	}
+	return nil
+}
+
+func archivedCommit() error {
+	return api.NewError("conflict", "This repository is archived, so nothing can be committed to it. Take the repository out of the archive first.")
 }
 
 // refusedCommit keeps the entry of a refusal, which the unit of the request must commit, and answers the refusal once it has.
@@ -304,7 +361,6 @@ func refusedCommit(ctx context.Context, call *api.OrgCall, refused *api.RefusedP
 func (m *madeCommit) intend(ctx context.Context, u *work.Unit, bypassed []api.RefBypass) error {
 	by := u.Actor()
 	m.id = pushOf(m.repo.ID, u.Call().Request)
-	held, unknown := m.h.heldByPusher(ctx, u)
 	if bypassed == nil {
 		bypassed = []api.RefBypass{}
 	}
@@ -314,7 +370,7 @@ func (m *madeCommit) intend(ctx context.Context, u *work.Unit, bypassed []api.Re
 	}
 	err = gitdb.New(u.Tx()).InsertCommitIntent(ctx, gitdb.InsertCommitIntentParams{
 		OrgID: u.Organization(), ID: m.id, RepositoryID: m.repo.ID, Branch: m.branch, OldCommit: m.prepared.Old, NewCommit: m.prepared.Commit, Way: by.Via,
-		ActorKind: string(by.Kind), Actor: by.Ref, Held: held, IsHeldUnknown: unknown, Bypassed: rules, IsPullAsked: m.pull != nil, CreatedAt: u.Now(),
+		ActorKind: string(by.Kind), Actor: by.Ref, Bypassed: rules, IsPullAsked: m.pull != nil, CreatedAt: u.Now(),
 	})
 	if err != nil {
 		return err
@@ -322,27 +378,71 @@ func (m *madeCommit) intend(ctx context.Context, u *work.Unit, bypassed []api.Re
 	return m.h.enqueueCommitSettle(ctx, u, commitTask{Intent: m.id.String(), Repository: m.repo.ID.String(), Branch: m.branch, Commit: m.prepared.Commit, FirstAt: u.Now()})
 }
 
-// heldByPusher is what a push asks after for the one who pushes. A failure to read it is said and does not stop the commit, as it stops no push.
-func (h *Hosting) heldByPusher(ctx context.Context, u *work.Unit) (held []string, unknown bool) {
-	if h.mayRun == nil {
-		return []string{}, true
+// ask asks what the caller may do now, with no transaction open: the right to push, the right to open the pull request that was asked for, and
+// what a push asks after for the pipelines it starts. A caller who lost one of the first two since the request began is refused. A failure to
+// read the last is said and does not stop the commit, as it stops no push.
+func (m *madeCommit) ask(ctx context.Context) error {
+	if m.h.holds == nil {
+		return errors.New("git: a commit needs to ask what its caller may do, and the server gave the module no way to")
 	}
-	ok, err := h.mayRun(ctx, u)
-	switch {
-	case err != nil:
-		return []string{}, true
-	case ok:
-		return []string{permissionRunPipelines}, false
+	needs := []string{permissionPush}
+	if m.pull != nil {
+		needs = append(needs, permissionOpenPull)
 	}
-	return []string{}, false
+	for _, permission := range needs {
+		ok, err := m.holds(ctx, permission)
+		switch {
+		case err != nil:
+			return api.NewError("unavailable", "The request could not be authorised. Nothing was written. Try again.").WithCause(err).WithRetryAfter(1)
+		case !ok && permission == permissionPush:
+			return problem(ErrNotFound) // as for anyone who may not push
+		case !ok:
+			return mayNotOpen()
+		}
+	}
+	m.held = []string{}
+	ok, err := m.holds(ctx, permissionRunPipelines)
+	if m.heldUnknown = err != nil; ok && err == nil {
+		m.held = []string{permissionRunPipelines}
+	}
+	return nil
+}
+
+// stillMay says whether the caller may still have the commit made, and keeps the refusal when not.
+func (m *madeCommit) stillMay(ctx context.Context) bool {
+	m.refused = m.ask(ctx)
+	return m.refused == nil
+}
+
+func mayNotOpen() error {
+	return api.NewError("unprocessable", "You may not open a pull request in this Organization. Send the commit without one.")
 }
 
 // publish is the second step: Git moves the branch, with no transaction open. When a pull request was asked for, the two branches are then
-// compared, as it is opened at what is read; a comparison that fails costs the pull request and not the commit, which is made.
+// compared, as it is opened at what is read; a comparison that fails costs the pull request and not the commit, which is made. A commit that
+// is not made is answered by the third step, which lets its intent go first. Only when it is not known whether it was made does the intent
+// stay, for the job that finds out.
 func (m *madeCommit) publish(ctx context.Context) error {
+	if !m.stillMay(ctx) {
+		return nil
+	}
 	var err error
-	if m.published, err = m.b.PublishWrite(ctx, m.c, m.prepared); err != nil && !m.madeBeside(ctx, err) {
+	m.published, err = m.b.PublishWrite(ctx, m.c, m.prepared)
+	switch {
+	case errors.Is(err, gitview.ErrUnknown):
 		return commitProblem(err, CommitFilesBody{})
+	case err != nil && !m.madeBeside(ctx, err):
+		m.refused = commitProblem(err, CommitFilesBody{})
+		return nil
+	}
+	m.compare(ctx)
+	return nil
+}
+
+// repeat is the second step of a request whose commit is there already: nothing is given to Git.
+func (m *madeCommit) repeat(ctx context.Context) error {
+	if !m.stillMay(ctx) {
+		return m.refused
 	}
 	m.compare(ctx)
 	return nil
@@ -370,6 +470,13 @@ func (m *madeCommit) compare(ctx context.Context) {
 // record is the third step, in a unit of its own: the push is recorded, unless the job was first, and the pull request opened.
 func (m *madeCommit) record(ctx context.Context, call *api.OrgCall) (any, error) {
 	u := call.Unit
+	if m.refused != nil {
+		if err := m.h.dropIntent(ctx, u, m.id); err != nil {
+			return nil, err
+		}
+		api.Later(call.Call, func(context.Context) (any, error) { return nil, m.refused })
+		return CommitMadeBody{}, nil
+	}
 	ready, err := m.readyPull(ctx, u)
 	if err != nil {
 		return nil, err
@@ -398,37 +505,28 @@ func (m *madeCommit) record(ctx context.Context, call *api.OrgCall) (any, error)
 	return out, nil
 }
 
-// settle takes the intent of the request and records its commit; the commit another request made at the same time is that one's to record.
+// settle ends the intent of the request and records its commit; the commit another request made at the same time is that one's to record.
 func (m *madeCommit) settle(ctx context.Context, u *work.Unit) error {
 	if m.beside {
 		return m.h.dropIntent(ctx, u, m.id)
 	}
-	return m.h.takeIntent(ctx, u, m.id, m.published, false)
+	return m.h.endIntent(ctx, u, m.id, moved{Published: m.published, held: m.held, heldUnknown: m.heldUnknown})
 }
 
 // again answers a request whose commit an earlier one like it made: it records it if that is still to be done, and opens the pull request if
 // there is none.
 func (m *madeCommit) again(ctx context.Context, call *api.OrgCall) (CommitMadeBody, error) {
 	u := call.Unit
-	q := gitdb.New(u.Tx())
 	var err error
 	if m.floor, err = pushFloor(ctx, u); err != nil {
 		return CommitMadeBody{}, err
 	}
-	m.compare(ctx)
-	m.id, err = q.CommitIntentOf(ctx, gitdb.CommitIntentOfParams{OrgID: u.Organization(), RepositoryID: m.repo.ID, NewCommit: m.prepared.Commit})
+	m.id, err = gitdb.New(u.Tx()).CommitIntentOf(ctx, gitdb.CommitIntentOfParams{OrgID: u.Organization(), RepositoryID: m.repo.ID, Branch: m.branch, NewCommit: m.prepared.Commit})
 	if err != nil && !tenancy.IsNoRows(err) {
 		return CommitMadeBody{}, err
 	}
-	got, err := m.record(ctx, call)
-	if err != nil {
-		return CommitMadeBody{}, err
-	}
-	out, ok := got.(CommitMadeBody)
-	if !ok {
-		return CommitMadeBody{}, errors.New("git: the record of a commit answered something else")
-	}
-	return out, nil
+	api.LaterUnit(call, m.repeat, m.record)
+	return CommitMadeBody{}, nil
 }
 
 // sealedPull is the id and the sealed description of the pull request to open, made before any lock is taken.
@@ -471,6 +569,10 @@ func (m *madeCommit) openPull(ctx context.Context, call *api.OrgCall, ready seal
 		return &CommitPullState{Problem: fmt.Sprintf("%s has nothing that %s lacks, so there is nothing to merge.", m.pull.SourceBranch, m.pull.TargetBranch)}, nil
 	}
 	made, err := m.h.insertPull(ctx, call, m.repo, branchRead{n: *m.pull, cmp: m.cmp}, ready.id, ready.sealed, m.floor)
+	if pulls.Words(err) != "" {
+		// A rule of pull requests refused it. The commit is made, and its record stands.
+		return &CommitPullState{Problem: "The commit is made. The pull request was not opened: " + pullSentence(err)}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -528,35 +630,59 @@ func upperFirst(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-// takeIntent takes an intent and records its commit, and does nothing when another unit took it.
-func (h *Hosting) takeIntent(ctx context.Context, u *work.Unit, id uuid.UUID, done gitview.Published, settled bool) error {
-	intent, err := gitdb.New(u.Tx()).TakeCommitIntent(ctx, gitdb.TakeCommitIntentParams{OrgID: u.Organization(), ID: id})
+// moved is what is known of a commit when it is recorded: what it changed, and what the one who made it held. Settled says the job records
+// it, whose unit is the system's: the entry then names who pushed, and that a pull request that was asked for was not opened.
+type moved struct {
+	gitview.Published
+	held        []string
+	heldUnknown bool
+	settled     bool
+}
+
+// endIntent records the commit of an intent, unless its move is recorded: by the job, by the request, or by another request that made the same
+// commit. The other intents of the move go with it, and its own stays, marked, until its job has looked.
+func (h *Hosting) endIntent(ctx context.Context, u *work.Unit, id uuid.UUID, done moved) error {
+	q, org := gitdb.New(u.Tx()), u.Organization()
+	rows, err := q.LockCommitMove(ctx, gitdb.LockCommitMoveParams{OrgID: org, ID: id})
 	if err != nil {
-		return ignoreNoRows(err)
+		return err
 	}
-	return h.recordIntent(ctx, u, intent, done, settled)
+	recorded := slices.ContainsFunc(rows, func(in gitdb.GitCommitIntent) bool { return in.RecordedAt != nil })
+	for _, in := range rows {
+		switch {
+		case in.RecordedAt != nil:
+		case in.ID != id:
+			err = q.DeleteCommitIntent(ctx, gitdb.DeleteCommitIntentParams{OrgID: org, ID: in.ID})
+		case recorded:
+			err = h.dropIntent(ctx, u, id)
+		default:
+			err = errors.Join(q.MarkCommitRecorded(ctx, gitdb.MarkCommitRecordedParams{OrgID: org, ID: id, RecordedAt: u.Now()}), h.recordIntent(ctx, u, in, done))
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // dropIntent lets an intent go whose commit is not to be recorded.
 func (*Hosting) dropIntent(ctx context.Context, u *work.Unit, id uuid.UUID) error {
-	_, err := gitdb.New(u.Tx()).TakeCommitIntent(ctx, gitdb.TakeCommitIntentParams{OrgID: u.Organization(), ID: id})
-	return ignoreNoRows(err)
+	return gitdb.New(u.Tx()).DeleteCommitIntent(ctx, gitdb.DeleteCommitIntentParams{OrgID: u.Organization(), ID: id})
 }
 
-// recordIntent records the commit of an intent that was taken, as the push it is, for the one who made it. settled says the job does it, whose
-// unit is the system's: the entry then names who pushed, and that a pull request that was asked for was not opened.
-func (h *Hosting) recordIntent(ctx context.Context, u *work.Unit, in gitdb.GitCommitIntent, done gitview.Published, settled bool) error {
+// recordIntent records the commit of an intent as the push it is, for the one who made it.
+func (h *Hosting) recordIntent(ctx context.Context, u *work.Unit, in gitdb.GitCommitIntent, done moved) error {
 	var bypassed []api.RefBypass
 	if err := json.Unmarshal(in.Bypassed, &bypassed); err != nil {
 		return fmt.Errorf("git: the rules a commit bypassed: %w", err)
 	}
 	facts := map[string]any{"way": in.Way}
-	if settled {
+	if done.settled {
 		facts["by_kind"], facts["by"], facts["pull_not_opened"] = in.ActorKind, in.Actor, in.IsPullAsked
 	}
 	by := pusher{kind: in.ActorKind, id: in.Actor, push: in.ID, facts: facts}
 	return h.recordPush(ctx, u, in.RepositoryID, map[string]api.RefUpdate{branchRefPrefix + in.Branch: {
-		Old: in.OldCommit, New: in.NewCommit, Changed: done.Changed, ChangedKnown: done.ChangedKnown, Held: in.Held, HeldUnknown: in.IsHeldUnknown, Bypassed: bypassed,
+		Old: in.OldCommit, New: in.NewCommit, Changed: done.Changed, ChangedKnown: done.ChangedKnown, Held: done.held, HeldUnknown: done.heldUnknown, Bypassed: bypassed,
 	}}, by)
 }
 
@@ -615,30 +741,56 @@ func (h *Hosting) settleCommitFor(ctx context.Context, org uuid.UUID, raw []byte
 		return h.settleCommitLater(repository, id, t), nil
 	}
 	return func(ctx context.Context, u *work.Unit) error {
+		if done, err := h.settled(ctx, u, id, t); done || err != nil {
+			return err
+		}
 		if !held {
 			return h.dropIntent(ctx, u, id)
 		}
-		return h.takeIntent(ctx, u, id, gitview.Published{}, true)
+		if err := h.endIntent(ctx, u, id, moved{held: []string{}, heldUnknown: true, settled: true}); err != nil {
+			return err
+		}
+		_, err := h.settled(ctx, u, id, t)
+		return err
 	}, nil
+}
+
+// settled ends the job of a commit that is recorded, or whose intent is gone, and says whether it did. A recorded intent is removed, once no
+// other of the same move waits for its own job, which must find it.
+func (h *Hosting) settled(ctx context.Context, u *work.Unit, id uuid.UUID, t commitTask) (bool, error) {
+	rows, err := gitdb.New(u.Tx()).LockCommitMove(ctx, gitdb.LockCommitMoveParams{OrgID: u.Organization(), ID: id})
+	if err != nil {
+		return false, err
+	}
+	own := slices.IndexFunc(rows, func(in gitdb.GitCommitIntent) bool { return in.ID == id })
+	switch {
+	case own < 0:
+		return true, nil
+	case rows[own].RecordedAt == nil:
+		return false, nil
+	case len(rows) == 1:
+		return true, h.dropIntent(ctx, u, id)
+	}
+	t.Retries++
+	return true, h.enqueueCommitSettle(ctx, u, t)
 }
 
 // settleCommitLater queues the next try while the commit is not recorded, and says so in an entry, once, when the tries have gone on for a day.
 func (h *Hosting) settleCommitLater(repository, id uuid.UUID, t commitTask) jobs.Record {
 	return func(ctx context.Context, u *work.Unit) error {
-		q := gitdb.New(u.Tx())
-		intent, err := q.GetCommitIntent(ctx, gitdb.GetCommitIntentParams{OrgID: u.Organization(), ID: id})
-		if tenancy.IsNoRows(err) {
-			return nil
-		}
-		if err != nil {
+		if done, err := h.settled(ctx, u, id, t); done || err != nil {
 			return err
 		}
 		if u.Now().Sub(t.FirstAt) < retipGiveUpAfter {
 			t.Retries++
 			return h.enqueueCommitSettle(ctx, u, t)
 		}
-		if _, err = q.TakeCommitIntent(ctx, gitdb.TakeCommitIntentParams{OrgID: u.Organization(), ID: id}); err != nil {
+		intent, err := gitdb.New(u.Tx()).GetCommitIntent(ctx, gitdb.GetCommitIntentParams{OrgID: u.Organization(), ID: id})
+		if err != nil {
 			return ignoreNoRows(err)
+		}
+		if err = h.dropIntent(ctx, u, id); err != nil {
+			return err
 		}
 		facts := map[string]any{"old": intent.OldCommit, "new": intent.NewCommit, "by_kind": intent.ActorKind, "by": intent.Actor}
 		putRefName(facts, branchRefPrefix+intent.Branch)

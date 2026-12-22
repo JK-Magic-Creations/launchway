@@ -184,11 +184,14 @@ func (p *pipe) secondUnit(ctx context.Context, call *Call) (*response, error) {
 	err := p.s.laterUnit(func(ctx context.Context) error {
 		return door.Org(ctx, p.scope, false, p.s.cfg.Recorder, p.unit(), p.caller(), func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
 			value, err := record(ctx, &OrgCall{Call: call, Unit: u, scope: p.scope})
-			if err == nil && (call.later != nil || call.away != nil) {
+			if err == nil && call.away != nil {
 				err = internal().WithCause(fmt.Errorf("the second unit of %s left work for later", p.rt.op.ID))
 			}
 			if err != nil {
 				return false, err
+			}
+			if call.later != nil {
+				return false, nil
 			}
 			out, err = p.success(call, value)
 			return false, err
@@ -197,6 +200,13 @@ func (p *pipe) secondUnit(ctx context.Context, call *Call) (*response, error) {
 	if err != nil {
 		p.s.cfg.Logger.Error("a change was made and its record was not written; the job of the operation records it", "operation", p.rt.op.ID, "request", p.rq.id, "error", err)
 		return nil, err
+	}
+	if call.later != nil {
+		value, err := call.later(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return p.success(call, value)
 	}
 	return out, nil
 }

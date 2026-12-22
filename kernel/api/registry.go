@@ -202,7 +202,7 @@ const LaterUnitTime = 10 * time.Second
 //
 // What record may assume. The first unit committed, and away returned no error. Its unit is of the same Organization, module, principal and
 // request as the first, so its entries carry them. The permission the request was given stands and is not asked for again: what away did is
-// done, and is to be recorded even if the principal lost the right meanwhile. What the first unit read may have changed since: record reads it
+// done, and is to be recorded even if the principal lost the right meanwhile; an away that waits asks for itself before it does it. What the first unit read may have changed since: record reads it
 // again, under the locks it needs. It may be run again from the start when the database asks for it, so it does database work only.
 //
 // When the caller has gone. away has the context of the request, which ends with the caller and with the time of the operation's class; what
@@ -216,7 +216,9 @@ const LaterUnitTime = 10 * time.Second
 // the same work done sooner. The first of the two to run ends the other's.
 //
 // The operation changes something, belongs to an Organization and declares x-launchway-idempotency: none, as the answer is not known in the
-// unit that would keep it: the server refuses to answer any other. Neither step may leave more for later.
+// unit that would keep it: the server refuses to answer any other. Neither step may leave more work for later. record may end with Later
+// for its answer alone: an error record returns undoes what it wrote, and one that Later returns does not, so that is how it takes back what
+// the first unit left and still answers why.
 func LaterUnit(c *OrgCall, away func(ctx context.Context) error, record func(ctx context.Context, call *OrgCall) (any, error)) {
 	c.away, c.record = away, record
 }

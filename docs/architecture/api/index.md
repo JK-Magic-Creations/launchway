@@ -191,10 +191,10 @@ If the first request fails, its claim rolls back with its transaction, the secon
 Some changes are made where no transaction of the database reaches: a ref of a Git repository is moved by Git. The handler of such an operation must not hold its transaction while that happens, and the change must not be left without its record. The operation runs in three steps (`api.LaterUnit`):
 
 1. The unit of the request decides, writes down what is about to be done, queues a job that will look whether it was done, and commits.
-2. The server does the work with no transaction open. An error here is the answer.
+2. The server asks again what may have changed since the first unit, such as the right of the caller, and does the work, with no transaction open. An error here is the answer. When the work is known not to be done, the third step can take back what the first one wrote and answer the error (`api.Later`), so that no job looks for it.
 3. The server records what was done in a second unit, of the same Organization, principal and request, and answers.
 
-The permission of the request stands for the second unit and is not asked for again, since what was done is to be recorded whoever may do it now. Once the second step is done the caller's leaving ends nothing: the second unit runs to its end, for ten seconds at most. It is still not a promise: a server may stop between the steps, and an Organization may be suspended there. The job of the first step alone is therefore enough: it finds out whether the work was done and does all that the second unit does, and the first of the two to run ends the other's. Such an operation takes no `Idempotency-Key`, since its answer is not known in the unit that would keep it; it has to know a repeated request by what it finds.
+The permission of the request stands for the third step and is not asked for again, since what was done is to be recorded whoever may do it now. Once the second step is done the caller's leaving ends nothing: the second unit runs to its end, for ten seconds at most. It is still not a promise: a server may stop between the steps, and an Organization may be suspended there. The job of the first step alone is therefore enough: it finds out whether the work was done and does all that the second unit does, and the first of the two to run ends the other's. Such an operation takes no `Idempotency-Key`, since its answer is not known in the unit that would keep it; it has to know a repeated request by what it finds.
 
 ### Optimistic concurrency
 

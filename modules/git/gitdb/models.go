@@ -46,16 +46,14 @@ type GitCommitIntent struct {
 	ActorKind string
 	// class=operational; note=the id of the principal that made the commit, never a name
 	Actor uuid.UUID
-	// class=operational; note=the permissions a push asks after that the principal held when the commit was decided
-	Held []string
-	// class=operational; note=those permissions could not be read
-	IsHeldUnknown bool
 	// class=operational; note=the rules of the refs the principal bypassed, by id, kind, pattern and the reason they may
 	Bypassed []byte
 	// class=operational; note=a pull request was asked for with the commit
 	IsPullAsked bool
 	// class=operational
 	CreatedAt time.Time
+	// class=operational; note=when the commit was recorded, empty until then
+	RecordedAt *time.Time
 }
 
 // class=operational; about=the next pull request number of each repository
