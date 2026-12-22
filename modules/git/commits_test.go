@@ -38,11 +38,8 @@ type fakeWriter struct {
 }
 
 func (f *fakeBrowser) PrepareWrite(ctx context.Context, c gitview.Caller, w gitview.Write) (gitview.Prepared, error) {
-	f.note("prepare", c)
-	f.mu.Lock()
-	f.lastWrite = w
-	wait := f.preparing
-	f.mu.Unlock()
+	var wait func(context.Context)
+	f.note("prepare", c, func() { f.lastWrite, wait = w, f.preparing })
 	if wait != nil {
 		wait(ctx)
 	}
