@@ -382,7 +382,7 @@ func chargeItems(ctx context.Context, u *work.Unit, claimed time.Time, items []r
 		}
 		rows, err := gitdb.New(u.Tx()).ChargePullRevisions(ctx, gitdb.ChargePullRevisionsParams{
 			OrgID: u.Organization(), MaxAttempts: settleAttempts, Reason: reason, ClaimedAt: claimed, Ids: ids,
-			After: u.Now().Add(backoffAfter(key.attempts, settleChargeBackoff, settleBackoffMax)),
+			After: u.Now().Add(jobs.RetryDelay(int(key.attempts)+1, settleChargeBackoff, settleBackoffMax)),
 		})
 		if err != nil {
 			return err
@@ -412,7 +412,7 @@ func recordUnread(ctx context.Context, u *work.Unit, it readItem, attempts int32
 func deferItems(ctx context.Context, u *work.Unit, claimed time.Time, items []readItem) error {
 	byWait := map[time.Duration][]readItem{}
 	for _, it := range items {
-		wait := backoffAfter(it.Deferrals, settleBackoff, settleBackoffMax)
+		wait := jobs.RetryDelay(int(it.Deferrals)+1, settleBackoff, settleBackoffMax)
 		byWait[wait] = append(byWait[wait], it)
 	}
 	for _, wait := range slices.Sorted(maps.Keys(byWait)) {

@@ -19,6 +19,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -339,6 +340,12 @@ func RunAt(t time.Time) Option { return func(o *options) { o.runAt = &t } }
 
 // Delay makes the job wait for the duration, counted on the database's clock.
 func Delay(d time.Duration) Option { return func(o *options) { o.delay = d } }
+
+// RetryDelay is how long to wait before try number attempt (the first retry is 1): base, doubled for each earlier one and never
+// above limit (kernel/wait.Backoff), spread over the upper half of that (kernel/wait.Jitter).
+func RetryDelay(attempt int, base, limit time.Duration) time.Duration {
+	return wait.Jitter(wait.Backoff(attempt, base, limit))
+}
 
 // DedupKey makes the job unique for its Organization and kind while it is waiting: another Enqueue with the same key finds
 // this job and returns its id instead of making a second one. A job that has started no longer holds the key.

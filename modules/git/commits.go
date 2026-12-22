@@ -713,7 +713,7 @@ func (h *Hosting) enqueueCommitSettle(ctx context.Context, u *work.Unit, t commi
 	}
 	wait := commitSettleAfter
 	if t.Retries > 0 {
-		wait = backoffAfter(t.Retries, retipBackoff, retipBackoffMax)
+		wait = jobs.RetryDelay(int(t.Retries)+1, retipBackoff, retipBackoffMax)
 	}
 	_, err := h.jobs.EnqueueFor(ctx, u, KindCommitSettle, t, jobs.Delay(wait), jobs.DedupKey(fmt.Sprintf("commit-settle/%s/%d", t.Intent, t.Retries)))
 	return err

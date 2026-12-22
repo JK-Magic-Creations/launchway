@@ -85,6 +85,12 @@ func RunAt(t time.Time) Option { return operate.RunAt(t) }
 // Delay makes a job wait this long.
 func Delay(d time.Duration) Option { return operate.Delay(d) }
 
+// RetryDelay is how long a module waits before it tries something again that it keeps the time of itself, or queues with Delay:
+// doubled up to limit, with jitter (see operate.RetryDelay).
+func RetryDelay(attempt int, base, limit time.Duration) time.Duration {
+	return operate.RetryDelay(attempt, base, limit)
+}
+
 // DedupKey allows one waiting job of the kind with this key in the Organization.
 func DedupKey(key string) Option { return operate.DedupKey(key) }
 

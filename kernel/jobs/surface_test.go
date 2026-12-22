@@ -14,7 +14,7 @@ import (
 // a design decision: it puts that name in the hands of every module.
 func wantNames() []string {
 	return []string{
-		"DedupKey", "Delay", "Fenced", "MaxAttempts", "PayloadVersion", "Priority", "RunAt", "Timeout", "QueueOf", "RegistryOf",
+		"DedupKey", "Delay", "Fenced", "MaxAttempts", "PayloadVersion", "Priority", "RetryDelay", "RunAt", "Timeout", "QueueOf", "RegistryOf",
 		"DefaultLongTimeout", "DefaultTxTimeout", "MaxHandBacks", "MaxLongTimeout", "MaxPayloadBytes", "MaxTxTimeout", "MinPeriod", "RecordTimeout",
 		"ErrDuplicateName", "ErrInvalid", "ErrLeaseLost", "ErrNotPeriodic", "ErrPayloadTooLarge", "ErrSealed", "ErrStopSchedule", "ErrUnknownKind", "ErrWrongOrganization",
 		"Err", "Handler", "JobID", "KindOptions", "Lease", "LongHandler", "Option", "Queue", "Record", "Registry", "Stats", "Stuck",

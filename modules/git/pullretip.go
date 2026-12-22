@@ -67,18 +67,6 @@ type retipTask struct {
 	FirstAt     time.Time `json:"first_at"`
 }
 
-// backoffAfter is how long a read waits to be tried again after it has been tried n times without being made: doubling from base, up to max.
-func backoffAfter(n int32, base, limit time.Duration) time.Duration {
-	d := base
-	for range n {
-		if d >= limit/2 {
-			return limit
-		}
-		d *= 2
-	}
-	return min(d, limit)
-}
-
 // enqueueRetip queues the read of the tips of a pull request that was made live, in the unit that made it live.
 func (h *Hosting) enqueueRetip(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, first time.Time, retries int32) error {
 	if h.jobs == nil {
@@ -86,7 +74,7 @@ func (h *Hosting) enqueueRetip(ctx context.Context, u *work.Unit, row gitdb.GitP
 	}
 	var opts []jobs.Option
 	if retries > 0 {
-		opts = append(opts, jobs.Delay(backoffAfter(retries, retipBackoff, retipBackoffMax)))
+		opts = append(opts, jobs.Delay(jobs.RetryDelay(int(retries)+1, retipBackoff, retipBackoffMax)))
 	}
 	// One job waits for a pull request at a revision and a pair of push numbers: queued twice for the same, it is read once.
 	opts = append(opts, jobs.DedupKey(fmt.Sprintf("pull-retip/%s/%d/%d/%d/%d", row.ID, row.RevisionCount, row.SourcePushOrder, row.TargetPushOrder, retries)))
