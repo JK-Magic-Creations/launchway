@@ -28,14 +28,13 @@ const connections = "/v1/organizations/acme/identity-connections"
 // newProviderWorld is a world with a provider on this machine, which its servers allow by name.
 func newProviderWorld(t *testing.T) (*world, *server) {
 	t.Helper()
-	return newProviderWorldHolding(t, "")
+	return newProviderWorldOn(t, "")
 }
 
-// newProviderWorldHolding is newProviderWorld during a rollout: its servers find the removing migration named not applied.
-func newProviderWorldHolding(t *testing.T, held string) (*world, *server) {
+// newProviderWorldOn is newProviderWorld on the database given (testlib.DatabaseURLAwaitingKernel); "" makes a fully migrated one.
+func newProviderWorldOn(t *testing.T, database string) (*world, *server) {
 	t.Helper()
-	w := newWorld(t)
-	w.held = held
+	w := newWorldWith(t, wall.Pool{Database: database})
 	p, err := idprovidertest.New(w.clk.Now)
 	if err != nil {
 		t.Fatal(err)
