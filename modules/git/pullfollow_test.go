@@ -100,8 +100,34 @@ func TestAPushThatLeavesTheBranchWhereThePullRequestHoldsItMovesOnlyItsNumber(t 
 	}
 }
 
-// A repository in the trash, or being purged, is followed by no one: the signal of a push is ignored, with no pull request row written.
-func TestTheSubscriberDoesNothingForARepositoryInTheTrashOrBeingPurged(t *testing.T) {
+// The signal of a push may arrive once its repository is in the trash. It is followed there, so a repository that is restored has its pull requests
+// where their branches are.
+func TestAPushWhoseSignalArrivesInTheTrashIsFollowedSoARestoreShowsIt(t *testing.T) {
+	w := newMirrorWorld(t)
+	w.h.SetBrowserForTest(&cmpBrowser{tip: hex("4"), got: gitview.Compare{MergeBase: hex("9")}})
+	w.pull(t, 1, "topic", "main", "open")
+	repo := w.repo
+	late := w.recordedEvents(t, "refs/heads/topic", hex("1"), hex("3"))
+	w.do(t, func(ctx context.Context, u *work.Unit) (err error) {
+		repo, err = w.h.Trash(ctx, u, repo.ID, repo.Version)
+		return err
+	})
+	w.deliver(t, late...)
+	w.do(t, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.h.Restore(ctx, u, repo.ID, repo.Version, "")
+		return err
+	})
+	if got := w.row(t, 1).Head; got != hex("3") {
+		t.Errorf("after the restore the pull request is at %s, want the push's %s", got, hex("3"))
+	}
+	w.do(t, w.readBranch(t))
+	if got := w.row(t, 1).Head; got != hex("4") {
+		t.Errorf("after the read of the branch it is at %s, want %s", got, hex("4"))
+	}
+}
+
+// A repository that is being purged is followed by no one: the signal of a push is ignored, with no pull request row written.
+func TestTheSubscriberDoesNothingForARepositoryBeingPurged(t *testing.T) {
 	w := newMirrorWorldWith(t, git.Config{EraseBatch: 1})
 	w.h.SetBrowserForTest(&cmpBrowser{got: gitview.Compare{MergeBase: hex("9")}})
 	w.pull(t, 1, "topic", "main", "open")
@@ -111,8 +137,6 @@ func TestTheSubscriberDoesNothingForARepositoryInTheTrashOrBeingPurged(t *testin
 		trashed, err = w.h.Trash(ctx, u, trashed.ID, trashed.Version)
 		return err
 	})
-	inTrash := w.recordedEvents(t, "refs/heads/topic", hex("1"), hex("3"))
-	w.deliver(t, inTrash...)
 	var done bool
 	w.do(t, func(ctx context.Context, u *work.Unit) (err error) {
 		done, err = w.h.Purge(ctx, u, trashed.ID, trashed.Version, trashed.Name)
@@ -121,20 +145,19 @@ func TestTheSubscriberDoesNothingForARepositoryInTheTrashOrBeingPurged(t *testin
 	if done {
 		t.Fatal("a purge of two pull requests in batches of one was done in its first unit")
 	}
-	purging := w.recordedEvents(t, "refs/heads/other", hex("1"), hex("3"))
-	w.deliver(t, purging...)
+	w.deliver(t, append(w.recordedEvents(t, "refs/heads/topic", hex("1"), hex("3")), w.recordedEvents(t, "refs/heads/other", hex("1"), hex("3"))...)...)
 	for _, number := range []int32{1, 2} {
 		w.do(t, func(ctx context.Context, u *work.Unit) error {
 			// A pull request the first batch of the purge erased is not there to be followed.
 			row, err := gitdb.New(u.Tx()).GetPullRequest(ctx, gitdb.GetPullRequestParams{OrgID: u.Organization(), RepositoryID: w.repo.ID, Number: number})
 			if err == nil && (row.RevisionCount != 1 || row.SourcePushOrder != 0) {
-				t.Errorf("pull request %d was followed in a repository that is not live: %+v", number, row)
+				t.Errorf("pull request %d was followed in a repository that is being purged: %+v", number, row)
 			}
 			return nil
 		})
 	}
 	if n := w.entriesOf(git.KindPullsMoved); n != 0 {
-		t.Errorf("%d entries of a push followed in a repository that is not live", n)
+		t.Errorf("%d entries of a push followed in a repository that is being purged", n)
 	}
 }
 

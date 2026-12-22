@@ -235,9 +235,10 @@ func TestAReadOfABranchThatCannotBeMadeIsTriedAgainForADay(t *testing.T) {
 	}
 }
 
-// Two reads of a branch after the same push are one job to the queue; another push or another branch is another, and a name as long as a name may
-// be still gives a key the queue takes.
-func TestTheReadsOfABranchAfterOnePushShareAKey(t *testing.T) {
+// The reads of a branch that are to run now are one job to the queue, whatever the push, so a burst of pushes costs one; another branch is another.
+// A read that is tried again has a key of its own, so a new push never waits out its delay. A name as long as a name may be still gives a key
+// the queue takes.
+func TestABurstOfPushesToABranchQueuesOneReadThatWaitsBehindNoRetry(t *testing.T) {
 	w := newMirrorWorld(t)
 	w.h.SetBrowserForTest(&cmpBrowser{tipErr: gitview.ErrBusy})
 	long := strings.Repeat("b", git.DefaultConfig().MaxBranchLength)
@@ -247,11 +248,39 @@ func TestTheReadsOfABranchAfterOnePushShareAKey(t *testing.T) {
 	w.moved(t, "refs/heads/"+long, hex("3"), hex("4"))
 	w.moved(t, "refs/heads/main", hex("2"), hex("5"))
 	keys := w.jobs.dedups(git.KindPullBranch)
-	if len(keys) != 4 || keys[0] == "" || keys[0] != keys[1] {
+	if len(keys) != 4 || keys[0] == "" || keys[0] == keys[1] {
 		t.Fatalf("the keys of a read and of its next try: %q", keys)
 	}
-	if rest := slices.Compact(slices.Sorted(slices.Values(keys))); len(rest) != 3 {
+	if keys[2] != keys[0] || keys[3] == keys[0] {
 		t.Errorf("the keys of two pushes to a branch and one to another: %q", keys)
+	}
+	if longest := slices.MaxFunc(keys, func(a, b string) int { return len(a) - len(b) }); len(longest) > 200 {
+		t.Errorf("a key of %d bytes", len(longest))
+	}
+}
+
+// The one read of a burst carries the number of its first push. The later pushes are recorded in the other order than Git made them in, so the pull
+// request is left at a commit that is not the branch's: the read finds it and is made again at the last number, which settles it.
+func TestTheOneReadOfABurstSettlesThePushesThatCameAfterIt(t *testing.T) {
+	w := newMirrorWorld(t)
+	w.h.SetBrowserForTest(&cmpBrowser{tip: hex("4")})
+	w.pull(t, 1, "topic", "main", "open")
+	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
+	first := w.readBranch(t)
+	w.moved(t, "refs/heads/topic", hex("5"), hex("4"))
+	w.moved(t, "refs/heads/topic", hex("3"), hex("5"))
+	if got := w.row(t, 1).Head; got != hex("5") {
+		t.Fatalf("the pull request follows the largest number: it is at %s", got)
+	}
+	queued := len(w.branchJobs()) // the queue of the tests keeps the jobs the real one finds waiting under the same key
+	w.do(t, first)
+	raws := w.branchJobs()
+	if order, _ := orderOf(t, raws[len(raws)-1]); len(raws) != queued+1 || order != w.row(t, 1).SourcePushOrder {
+		t.Fatalf("the read of the burst queued %d more, the last after push %d", len(raws)-queued, order)
+	}
+	w.do(t, w.readBranch(t))
+	if got := w.row(t, 1).Head; got != hex("4") {
+		t.Errorf("after the read of the burst the pull request is at %s, want the branch's %s", got, hex("4"))
 	}
 }
 

@@ -34,8 +34,9 @@ import (
 // checks the numbers have not moved (retipCurrent), and writes nothing it read when they have.
 //
 // A ref that is not a branch is nothing to follow (the signal of a ref whose name is not text, which Git allows and no pull request can name, is
-// never sent: sendRefUpdated). A repository that is in the trash or being purged is left alone: nothing is pushed to it, and the push that was
-// decided while it was live and recorded after it was trashed is the one race there is.
+// never sent: sendRefUpdated). A repository in the trash is followed as a live one is: nothing new is pushed to it, but the signal of a push made
+// just before may arrive after, and a signal that was dropped then would leave the pull requests behind their branches once the repository is
+// restored, with nothing to bring them back. One that is being purged is left alone.
 const KindPullFollow = "git.pull_follow"
 
 func (h *Hosting) followPush(ctx context.Context, u *work.Unit, raw []byte) error {
@@ -92,8 +93,8 @@ func (h *Hosting) recordFollowed(ctx context.Context, u *work.Unit, ev RefUpdate
 }
 
 // enterFollow asks whether any live pull request has not followed a push as new as this one (the push to a branch no pull request names takes
-// no lock), warms the keys when it is told to, takes the repository's pull lock, and says whether the repository is live: a repository in
-// the trash or being purged is followed by no one.
+// no lock), warms the keys when it is told to, takes the repository's pull lock, and says whether the repository is there to be followed: one that is
+// gone or being purged is followed by no one, and one in the trash is, as it may be restored.
 func (h *Hosting) enterFollow(ctx context.Context, u *work.Unit, ev RefUpdatedSignal, branch string, warm bool) (bool, error) {
 	q, org := gitdb.New(u.Tx()), u.Organization()
 	follows, err := q.PullsToFollow(ctx, gitdb.PullsToFollowParams{OrgID: org, RepositoryID: ev.Repository, Branch: branch, PushOrder: ev.Order})
@@ -110,10 +111,11 @@ func (h *Hosting) enterFollow(ctx context.Context, u *work.Unit, ev RefUpdatedSi
 	if err = lockPullRepository(ctx, u, ev.Repository); err != nil {
 		return false, err
 	}
-	if _, err = q.LiveByID(ctx, gitdb.LiveByIDParams{OrgID: org, ID: ev.Repository}); err != nil {
+	repo, err := q.RepositoryExists(ctx, gitdb.RepositoryExistsParams{OrgID: org, ID: ev.Repository})
+	if err != nil {
 		return false, ignoreNoRows(err)
 	}
-	return true, nil
+	return repo.PurgingAt == nil, nil
 }
 
 // readRefUpdated reads the signal of a ref move and the branch it names: no branch when the ref is not a branch or the push has no number.

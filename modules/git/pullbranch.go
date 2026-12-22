@@ -26,6 +26,15 @@ import (
 // pull request made while the job ran may hold a newer commit than the one read, and the later read settles it. A read that moves nothing ends
 // the series, so it does not go on for longer than the branch moves.
 //
+// The read must see every push that was recorded: it is a promise about the order of two things, and the disk of the Git server that took the
+// pushes keeps it. A copy of the repository that lags behind that disk may not serve this read: it would answer with an older commit, which
+// would be written over the newer one. If reads are ever spread over copies, this one goes to the one that takes the pushes, or to a copy that
+// is known to hold the push numbered Order.
+//
+// A burst of pushes to one branch queues one read: while a read of the branch waits to start, the next push queues no other (branchKey). The
+// one that waits carries the smaller number, and reads after the later push all the same: if that push left a pull request at another commit
+// than the one read, the read is queued again at the last number, as above.
+//
 // The read has no transaction open; the short unit that writes takes the repository's pull lock first. A branch that is gone leaves the pull
 // requests as they are. A read that cannot be made now is tried again as a retip is: after a wait that grows, at no cost of an attempt of the
 // queue, for retipGiveUpAfter in all, and only while a live pull request names the branch.
@@ -43,17 +52,24 @@ type branchTask struct {
 	FirstAt    time.Time `json:"first_at"`
 }
 
-// branchKey is the deduplication key of the read of a branch after a push: a name may be longer than a key, so the key holds a digest of it.
-func branchKey(repository uuid.UUID, branch string, order int64) string {
-	return fmt.Sprintf("pull-branch/%s/%d", uuid.NewSHA1(repository, []byte(branch)), order)
+// branchKey is the deduplication key of the read of a branch: a name may be longer than a key, so the key holds a digest of it. A read that is to
+// run now has one key for the branch, whatever the push. A read that is tried again has a key of its own, with the number of its push: it
+// waits out a delay, and a new push must not be taken for it and wait too.
+func branchKey(repository uuid.UUID, branch string, order int64, retries int32) string {
+	key := "pull-branch/" + uuid.NewSHA1(repository, []byte(branch)).String()
+	if retries > 0 {
+		key = fmt.Sprintf("%s/retry/%d", key, order)
+	}
+	return key
 }
 
-// enqueueBranch queues the read of a branch after the push with the number given. One job waits for a branch and a number.
+// enqueueBranch queues the read of a branch after the push with the number given. One job that runs now waits for a branch, and one that is
+// tried again for a branch and a number.
 func (h *Hosting) enqueueBranch(ctx context.Context, u *work.Unit, repository uuid.UUID, branch string, order int64, first time.Time, retries int32) error {
 	if h.jobs == nil {
 		return nil
 	}
-	opts := []jobs.Option{jobs.DedupKey(branchKey(repository, branch, order))}
+	opts := []jobs.Option{jobs.DedupKey(branchKey(repository, branch, order, retries))}
 	if retries > 0 {
 		opts = append(opts, jobs.Delay(backoffAfter(retries, retipBackoff, retipBackoffMax)))
 	}
