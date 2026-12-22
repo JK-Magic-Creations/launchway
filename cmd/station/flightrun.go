@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
@@ -32,7 +33,9 @@ type flightFlags struct {
 	maxStep                        time.Duration
 	namespace, kubeconfig, kubectx string
 	helperImage                    string
-	workDir, gitProgram            string
+	// blockMetadata is --block-metadata; guardProgram is what it came to for a container Station.
+	blockMetadata, guardProgram string
+	workDir, gitProgram         string
 	// caFile is the bundle of certificate authorities Git verifies HTTPS servers with, made from --git-ca-file; empty when none was given.
 	caFile string
 }
@@ -49,6 +52,7 @@ func addFlightFlags(fs *flag.FlagSet, f *flightFlags) {
 	fs.StringVar(&f.namespace, "namespace", "", "the namespace steps run in, for --executor kubernetes")
 	fs.StringVar(&f.kubeconfig, "kubeconfig", "", "the kubeconfig file, for --executor kubernetes (default: the pod's own account, or the usual rules)")
 	fs.StringVar(&f.kubectx, "context", "", "the context of the kubeconfig, for --executor kubernetes")
+	fs.StringVar(&f.blockMetadata, "block-metadata", "auto", "keep the steps of --executor container from the cloud metadata service: auto (when one answers), on or off")
 	fs.StringVar(&f.helperImage, "helper-image", "", "the image that copies a step's workspace into its pod, for --executor kubernetes (required there: it has no default)")
 	fs.StringVar(&f.workDir, "work-dir", "", "the directory the Station makes workspaces and Git's scratch space in (required)")
 	fs.StringVar(&f.gitProgram, "git", "", "the absolute path of the git program (required)")
@@ -63,6 +67,8 @@ func (f flightFlags) fault() string {
 		return "--work-dir is an absolute path"
 	case f.gitProgram == "" || !filepath.IsAbs(f.gitProgram):
 		return "--git is the absolute path of the git program"
+	case !slices.Contains([]string{"", "auto", "on", "off"}, f.blockMetadata):
+		return "--block-metadata is auto, on or off"
 	case f.executor == "container" && (f.runtime == "" || f.socket == ""):
 		return "--executor container needs --runtime and --socket"
 	case f.executor == "kubernetes" && (f.namespace == "" || f.helperImage == ""):
@@ -73,6 +79,12 @@ func (f flightFlags) fault() string {
 
 // registerFlight makes the executor and the Git client the flags name and registers the plan and step handlers with the agent.
 func registerFlight(ctx context.Context, a *agent.Agent, f flightFlags, station string, log *slog.Logger, clk clock.Clock, layer *secrets.Layer) error {
+	if f.executor == "container" {
+		var gerr error
+		if f.guardProgram, gerr = guardProgram(ctx, f.blockMetadata, false, log); gerr != nil {
+			return fmt.Errorf("--block-metadata: %w", gerr)
+		}
+	}
 	exec, err := f.executorFor(station, log, clk)
 	if err != nil {
 		return err
@@ -136,7 +148,7 @@ func (f flightFlags) executorFor(station string, log *slog.Logger, clk clock.Clo
 		if f.diskMiB != 0 {
 			return nil, flagError{"--step-disk-mib", "is for --executor kubernetes: a container runtime here has no limit of a step's disk"}
 		}
-		return container.New(container.Config{Runtime: f.runtime, Socket: f.socket, MemoryBytes: int64(f.memoryMiB) << 20, CPUs: f.cpus, MaxTimeout: f.maxStep, Log: log})
+		return container.New(container.Config{Runtime: f.runtime, Socket: f.socket, MemoryBytes: int64(f.memoryMiB) << 20, CPUs: f.cpus, MaxTimeout: f.maxStep, Log: log, GuardProgram: f.guardProgram})
 	default:
 		cfg, err := f.podConfig()
 		if err != nil {

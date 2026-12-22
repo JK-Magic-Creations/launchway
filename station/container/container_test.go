@@ -2,6 +2,7 @@ package container_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -82,6 +83,9 @@ type fakeEngine struct {
 	// not the container has ended: what a runtime does whose stream breaks.
 	out       []byte
 	cutOutput bool
+	// guardSays is what a holder writes (empty is its ready line), and removed the containers removed, in order.
+	guardSays string
+	removed   []string
 }
 
 // frameOut is one frame of a container's output.
@@ -254,6 +258,11 @@ func (f *fakeEngine) create(w http.ResponseWriter, r *http.Request) {
 		c.out = f.out
 	}
 	c.cut = f.cutOutput
+	if labels["launchway.station.guard"] != "" {
+		var heard bytes.Buffer
+		frame(f.t, &heard, 1, cmp.Or(f.guardSays, container.GuardReady+"\n"))
+		c.out, c.cut, c.exit, c.hang, c.later = heard.Bytes(), false, 0, false, false
+	}
 	f.containers[id] = c
 	w.WriteHeader(http.StatusCreated)
 	writeJSON(f.t, w, map[string]any{"Id": id})
@@ -340,6 +349,7 @@ func (f *fakeEngine) remove(w http.ResponseWriter, r *http.Request, c *fakeConta
 	}
 	f.deletes = append(f.deletes, r.URL.Query())
 	c.deleted = true
+	f.removed = append(f.removed, c.id)
 	w.WriteHeader(http.StatusNoContent)
 }
 

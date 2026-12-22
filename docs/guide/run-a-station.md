@@ -169,6 +169,18 @@ The one setting that is not a restriction is that SELinux labelling is turned of
 
 **A step's output is not kept by the runtime.** The executor joins the container's output before it starts the step and reads it as the step writes it, and tells the runtime to keep no copy (the log driver `none`). The step log you read is the one the Station writes, with secrets masked; nothing on the machine holds the output unmasked, and `podman logs` or `docker logs` shows nothing for a step's container. A Station that cannot keep up holds the step back, so no line is dropped. If the stream breaks, or the step log cannot be written, the step is ended and fails with an error that says so.
 
+### Steps and the cloud's metadata service
+
+On a cloud machine, whoever asks the instance metadata service from the machine's network is given the machine's role. A step must not be, so the container executor keeps its steps from it (`--block-metadata`). Each step joins the network of a holder container that has made these addresses unreachable first: `169.254.169.254`, `169.254.170.23`, `169.254.170.2`, `100.100.100.200`, `fd00:ec2::254` and `fd00:ec2::23`. The holder runs the Station's own program, read-only, with no environment, no workspace and no key; it has `NET_ADMIN` only while it adds the routes. A step has no capability, so it cannot take them away. DNS and every other address work as before. The holder adds well under a second to each step. If it cannot be had, the step does not run, and says why.
+
+| `--block-metadata` | |
+|---|---|
+| `auto` (default) | On when a metadata address answers (any answer), or when asking fails in any way other than "no route", "refused" or silence. Off otherwise. |
+| `on` | Always. |
+| `off` | Never. Where a metadata service answers, the Station warns at every start that steps can take the machine's role. |
+
+The Station says at its start which it chose and why. The program must be a static one, as the released Station is. In Kubernetes the steps' network policy keeps them from these addresses instead (chart `executor.kubernetes.stepNetwork`), so the cluster must enforce network policy.
+
 When the Station starts it removes the containers that an earlier run of it left behind, those made for workspaces under its `--work-dir`. So give every Station its own `--work-dir`: two Stations that share one would remove each other's running steps.
 
 A machine that ran steps with an earlier version and whose runtime defaults to `journald` (Podman on several distributions) still holds that unmasked output in its journal. Delete it, and rotate any secret a step may have printed. Vacuuming removes the whole journal of the machine, not only the Station's entries, so save first what you must keep:

@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -58,6 +59,10 @@ type Config struct {
 	// seconds, at most a minute).
 	StopGrace time.Duration
 	Poll      time.Duration
+	// GuardProgram, when set, is the Station's own program on the runtime's machine: each step then shares the network of a holder
+	// that runs it, so the step cannot reach the machine's cloud metadata service (guard.go). Empty, steps have the runtime's
+	// default network as it is.
+	GuardProgram string
 	// Log receives what the executor cannot tell its caller, such as a step that could not be asked to end; nil logs nothing.
 	Log *slog.Logger
 }
@@ -209,7 +214,19 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	defer e.untrack(st)
 	endWatch := e.watchStop(rctx, s, st)
 	defer endWatch()
-	id, cerr := e.create(ctx, s)
+	network := "bridge"
+	if e.cfg.GuardProgram != "" {
+		holder, gerr := e.guard(rctx, s)
+		if holder != "" {
+			// Deferred before the step's own removal, so it runs after it.
+			defer func() { err = errors.Join(err, e.remove(ctx, holder)) }()
+		}
+		if gerr != nil {
+			return out, gerr
+		}
+		network = "container:" + holder
+	}
+	id, cerr := e.create(ctx, s, network)
 	if cerr != nil {
 		return out, cerr
 	}
@@ -481,25 +498,16 @@ func (e *Executor) Sweep(ctx context.Context, workspaces string) (int, error) {
 	if !filepath.IsAbs(workspaces) {
 		return 0, fmt.Errorf("%w: the directory of the workspaces is an absolute path", ErrStep)
 	}
-	filters, err := json.Marshal(map[string][]string{"label": {labelWorkspace}})
+	list, err := e.labelled(ctx, labelWorkspace)
 	if err != nil {
-		return 0, err
-	}
-	var list []struct {
-		ID     string            `json:"Id"`
-		Labels map[string]string `json:"Labels"`
-	}
-	if err := e.call(ctx, http.MethodGet, "/containers/json", url.Values{"all": {"1"}, "filters": {string(filters)}}, nil, &list); err != nil {
 		return 0, err
 	}
 	under := filepath.Clean(workspaces) + string(filepath.Separator)
 	removed := 0
 	var errs []error
-	for _, c := range list {
-		if !strings.HasPrefix(c.Labels[labelWorkspace], under) {
-			continue
-		}
-		if err := e.remove(ctx, c.ID); err != nil && !isStatus(err, http.StatusNotFound) {
+	ours := slices.DeleteFunc(list, func(c listed) bool { return !strings.HasPrefix(c.Labels[labelWorkspace], under) })
+	for _, id := range guardsLast(ours) {
+		if err := e.remove(ctx, id); err != nil && !isStatus(err, http.StatusNotFound) {
 			errs = append(errs, err)
 			continue
 		}
@@ -545,12 +553,7 @@ func (e *Executor) EndLeft(ctx context.Context, workspaces string) error {
 	if err != nil {
 		return err
 	}
-	var ids []string
-	for _, c := range list {
-		if filepath.Dir(c.Labels[labelWorkspace]) == filepath.Clean(workspaces) {
-			ids = append(ids, c.ID)
-		}
-	}
+	ids := guardsLast(slices.DeleteFunc(list, func(c listed) bool { return filepath.Dir(c.Labels[labelWorkspace]) != filepath.Clean(workspaces) }))
 	if len(ids) > 0 {
 		e.cfg.Log.Warn("ending the containers of steps that an earlier run of the Station left", "containers", len(ids))
 	}
@@ -581,11 +584,7 @@ func (e *Executor) containersOf(ctx context.Context, s agent.Step) ([]string, er
 	if err != nil {
 		return nil, err
 	}
-	ids := make([]string, 0, len(list))
-	for _, c := range list {
-		ids = append(ids, c.ID)
-	}
-	return ids, nil
+	return guardsLast(list), nil
 }
 
 // listed is a container in the runtime's list.
@@ -657,7 +656,7 @@ type logConfig struct {
 }
 
 // create makes the step's container: the workspace as its only bind mount, the sandbox flags, the limits and the script.
-func (e *Executor) create(ctx context.Context, s agent.Step) (string, error) {
+func (e *Executor) create(ctx context.Context, s agent.Step, network string) (string, error) {
 	type hostConfig struct {
 		Binds          []string          `json:"Binds"`
 		Memory         int64             `json:"Memory"`
@@ -697,7 +696,7 @@ func (e *Executor) create(ctx context.Context, s agent.Step) (string, error) {
 			// old executor disabled the label for the same reason. It is the one sandbox setting that is not a restriction.
 			SecurityOpt:    []string{"no-new-privileges", "label=disable"},
 			ReadonlyRootfs: true,
-			NetworkMode:    "bridge",
+			NetworkMode:    network,
 			Tmpfs:          map[string]string{"/tmp": tmpfs},
 			// The runtime keeps no copy of the output: it comes through the attached stream alone (attach). A copy would be the raw
 			// output, secrets not yet masked, in the machine's journal or in a file with no limit.
