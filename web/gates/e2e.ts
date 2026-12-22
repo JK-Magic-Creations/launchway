@@ -308,10 +308,10 @@ function examples(): {
       (o, k) => (typeof o === "object" && o !== null ? (o as Record<string | number, unknown>)[k] : undefined),
       v,
     );
-  // A response's example, or the one named default when it names several, as the test server answers.
-  const ok = (p: string, m: string) => {
+  // A response's example, or, when it names several, the one asked for: default, as the test server answers.
+  const ok = (p: string, m: string, name = "default") => {
     const media = at(c, "paths", p, m, "responses", "200", "content", "application/json");
-    return at(media, "example") ?? at(media, "examples", "default", "value");
+    return at(media, "example") ?? at(media, "examples", name, "value");
   };
   const rpId = at(ok("/v1/access/setup/start", "post"), "rp", "id");
   const user = at(ok("/v1/access/setup/start", "post"), "user", "id");
@@ -325,7 +325,7 @@ function examples(): {
   const invitation = secretOf(at(made("/v1/operator/organizations"), "invitation", "link"));
   const memberInvitation = secretOf(at(made("/v1/organizations/{organization}/invitations"), "link"));
   const [owner, member] = [0, 1].map((i) =>
-    at(ok("/v1/organizations/{organization}/members", "get"), "items", i, "id"),
+    at(ok("/v1/organizations/{organization}/members", "get", "invited"), "items", i, "id"),
   );
   const other = Array.isArray(sessions)
     ? at(
