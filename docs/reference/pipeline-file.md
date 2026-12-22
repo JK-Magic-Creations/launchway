@@ -260,9 +260,9 @@ A key needs `files` or `text`.
 | Key | Value | Default | Meaning |
 |---|---|---|---|
 | `tests` | patterns or mapping | none | Test results in JUnit XML, go test -json and other formats: files, or { paths, attachments }. |
-| `findings` | text or list of patterns | none | Security scanner results in SARIF 2.1.0. |
+| `findings` | text or list of patterns | none | Security scanner results in `SARIF` 2.1.0. |
 | `sbom` | text or list of patterns | none | Software bills of materials in CycloneDX JSON, kept as the step's artifacts. |
-| `coverage` | patterns or mapping | none | Coverage reports (Cobertura, JaCoCo, LCOV, Go coverprofile): files, or { paths, fail_under }. |
+| `coverage` | patterns or mapping | none | Coverage reports (Cobertura, JaCoCo, LCOV, Go `coverprofile`): files, or { paths, fail_under }. |
 | `html` | mapping or list of mappings | none | Directories of HTML reports, hosted sandboxed: { name, path, index } or a list of them. At most 10. |
 
 ### `reports.tests` as a mapping
