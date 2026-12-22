@@ -30,7 +30,7 @@ func (r reading) Authorize(ctx context.Context, req api.AuthzRequest) error {
 // second connection while the request holds the first, and a pool that is full of such requests answers none of them.
 func TestAPipelineIsReadAndWrittenWhenThePoolHasOneConnection(t *testing.T) {
 	s := newFlightServerOn(t, pipelines.Module{}, wall.Pool{MaxConns: 1, AcquireTimeout: 2 * time.Second},
-		func(scope tenancy.Scope) api.Authorizer { return reading{roles: flightRoles, scope: scope} })
+		func(scope tenancy.Scope) api.UnitAuthorizer { return reading{roles: flightRoles, scope: scope} })
 	made, header := s.send(t, "owner", "POST", "/pipelines", `{"name":"payments","repository_url":"https://git.example.com/acme/payments.git"}`)
 	if made.status != 201 || !shownRun(t, made.body) {
 		t.Fatalf("the creation: %d %v", made.status, made.body)
@@ -94,7 +94,7 @@ func TestADefinitionIsCheckedOutsideTheUnitOfTheRequest(t *testing.T) {
 		}
 		return pipelines.Check(ctx, definition, path, name)
 	})
-	s := newFlightServerOn(t, mod, wall.Pool{MaxConns: 1, AcquireTimeout: 2 * time.Second}, func(of tenancy.Scope) api.Authorizer {
+	s := newFlightServerOn(t, mod, wall.Pool{MaxConns: 1, AcquireTimeout: 2 * time.Second}, func(of tenancy.Scope) api.UnitAuthorizer {
 		scope = of
 		return flightRoles
 	})

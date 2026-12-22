@@ -68,6 +68,10 @@ func (h roles) Authorize(_ context.Context, req api.AuthzRequest) error {
 	return api.ErrDenied
 }
 
+func (h roles) AuthorizeIn(ctx context.Context, _ *work.Unit, req api.AuthzRequest) error {
+	return h.Authorize(ctx, req)
+}
+
 // The owner holds every permission of the contract, a developer reads and manages, and a viewer only reads.
 var contractRoles = roles{byCaller: map[uuid.UUID][]string{
 	owner:     {"toggles.read", "toggles.manage", "toggles.protect"},

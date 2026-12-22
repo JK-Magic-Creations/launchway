@@ -264,8 +264,9 @@ func TestAModuleAsksWhetherTheActorOfItsUnitHoldsAPermission(t *testing.T) {
 func TestAModuleAsksForTheActorOfAUnitThatIsOver(t *testing.T) {
 	w := newSignalWorld(t)
 	var asked []api.AuthzRequest
+	var inside []uuid.UUID
 	answer := error(nil)
-	kit := askingKit(t, authzAnswering{answer: &answer, asked: &asked}, w.a)
+	kit := askingKit(t, authzAnswering{answer: &answer, asked: &asked, inside: &inside}, w.a)
 	var who entry.Actor
 	var org string
 	if err := w.units.Do(actortest.User(t.Context(), uuid.New(), uuid.New()), w.a, true, func(ctx context.Context, u *work.Unit) error {
@@ -276,9 +277,6 @@ func TestAModuleAsksForTheActorOfAUnitThatIsOver(t *testing.T) {
 		// Inside the unit it is refused whatever the authorizer would say, so that a module that asks so fails at its first call.
 		if held, err := kit.AuthorizeFor(ctx, who, org, "things.write"); held || !errors.Is(err, module.ErrAuthorize) {
 			t.Errorf("asked for values inside a unit: %v %v", held, err)
-		}
-		if asked[0].Within != u {
-			t.Error("the question of a unit does not carry the unit")
 		}
 		return nil
 	}); err != nil {
@@ -303,17 +301,50 @@ func TestAModuleAsksForTheActorOfAUnitThatIsOver(t *testing.T) {
 // wantTheSameQuestion fails the test unless the values a unit had were asked about as the unit was, without carrying it.
 func wantTheSameQuestion(t *testing.T, of, by api.AuthzRequest) {
 	t.Helper()
-	if by.Within != nil {
-		t.Error("the question of values carries a unit")
+	if len(inside) != 1 || inside[0] != w.a.Organization().ID() {
+		t.Errorf("asked inside a unit of %v, want once, for the first question", inside)
 	}
 	if by.Principal.ID != of.Principal.ID || by.Principal.Kind != of.Principal.Kind || by.Principal.Organization != of.Principal.Organization || by.Organization.ID() != of.Organization.ID() || by.Permission != of.Permission {
 		t.Errorf("the unit asked %+v and the values %+v", of, by)
 	}
 }
 
+// Through the authorizer the modules are given and the rule for agents, a question inside a unit stays one: it reaches the Authorizer as
+// AuthorizeIn, never as Authorize, which would take a second connection.
+func TestAQuestionInsideAUnitIsNeverAskedOutsideOne(t *testing.T) {
+	w := newSignalWorld(t)
+	late := &module.LateAuthorizer{}
+	if err := late.Set(api.RefuseAgentDecisions(onlyInside{t})); err != nil {
+		t.Fatal(err)
+	}
+	kit := askingKit(t, late, w.a)
+	if err := w.units.Do(actortest.User(t.Context(), uuid.New(), uuid.New()), w.a, true, func(ctx context.Context, u *work.Unit) error {
+		if held, err := kit.Authorize(ctx, u, "things.read"); err != nil || !held {
+			t.Errorf("a permission that is held: %v %v", held, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// onlyInside is an Authorizer that says yes inside a unit and fails the test when it is asked outside one.
+type onlyInside struct{ t *testing.T }
+
+func (o onlyInside) Authorize(context.Context, api.AuthzRequest) error {
+	o.t.Error("asked outside the unit")
+	return nil
+}
+
+func (onlyInside) AuthorizeIn(_ context.Context, u *work.Unit, _ api.AuthzRequest) error {
+	return u.Err()
+}
+
 type authzAnswering struct {
 	answer *error
 	asked  *[]api.AuthzRequest
+	// inside, when set, is told the Organization of the unit of each question asked inside one.
+	inside *[]uuid.UUID
 }
 
 func (a authzAnswering) Authorize(_ context.Context, req api.AuthzRequest) error {
@@ -321,8 +352,15 @@ func (a authzAnswering) Authorize(_ context.Context, req api.AuthzRequest) error
 	return *a.answer
 }
 
+func (a authzAnswering) AuthorizeIn(ctx context.Context, u *work.Unit, req api.AuthzRequest) error {
+	if a.inside != nil {
+		*a.inside = append(*a.inside, u.Organization())
+	}
+	return a.Authorize(ctx, req)
+}
+
 // askingKit starts a module of its own that has the authorizer given and returns its kit.
-func askingKit(t *testing.T, authz api.Authorizer, scope tenancy.Scope) *module.Kit {
+func askingKit(t *testing.T, authz api.UnitAuthorizer, scope tenancy.Scope) *module.Kit {
 	t.Helper()
 	var kit *module.Kit
 	asker := plain{man: module.Manifest{Name: "asker", Explain: "Asks."}, start: func(_ context.Context, k *module.Kit) error { kit = k; return nil }}

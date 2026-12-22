@@ -33,6 +33,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 )
@@ -148,6 +149,14 @@ func (r *watchedRights) Authorize(ctx context.Context, req api.AuthzRequest) err
 	return err
 }
 
+func (r *watchedRights) AuthorizeIn(ctx context.Context, u *work.Unit, req api.AuthzRequest) error {
+	err := r.Service.AuthorizeIn(ctx, u, req)
+	if slices.Contains(r.watch, req.OperationID) {
+		r.asked <- struct{}{}
+	}
+	return err
+}
+
 // mint makes a token of the role for the Owner of the Organization, as the Owner would.
 func (w *gitTokenWorld) mint(t *testing.T, scope tenancy.Scope, grant string) access.Minted {
 	t.Helper()
@@ -218,7 +227,7 @@ func gitTokenWorldOf(t *testing.T, s setup, public string, wired wiring, extra .
 		defer mu.Unlock()
 		w.p = *p
 	}
-	wired.hooksOf = func(svc *access.Service) (api.Authenticator, api.Authorizer) {
+	wired.hooksOf = func(svc *access.Service) (api.Authenticator, api.UnitAuthorizer) {
 		mu.Lock()
 		defer mu.Unlock()
 		w.svc = svc
