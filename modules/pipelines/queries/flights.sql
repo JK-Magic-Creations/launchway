@@ -13,10 +13,10 @@ RETURNING (next_number - 1)::bigint AS number;
 
 -- name: CountOpenFlights :one
 -- How many Flights of a pipeline are not final, counted up to most and no further. A Flight a push started that still waits for its
--- definition to be read is not counted: it has not been wanted yet.
+-- definition to be read is not counted: it has not been wanted yet. Nor is one that was canceled and is stopping: it starts nothing more.
 SELECT count(*)::bigint AS open FROM (
     SELECT 1 FROM pipelines.flights WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND status IN ('queued', 'running')
-        AND NOT (trigger_event IS NOT NULL AND definition_id IS NULL) LIMIT @most::int
+        AND NOT (trigger_event IS NOT NULL AND definition_id IS NULL) AND NOT is_cancel_requested LIMIT @most::int
 ) AS held;
 
 -- name: CountWaitingPushes :one
@@ -44,6 +44,20 @@ WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND ref = @ref AND trigger
 ORDER BY trigger_push_order
 LIMIT @most::int
 FOR UPDATE;
+
+-- name: HasOpenOlderPush :one
+-- Whether a Flight of a push to a branch before the push of the number order has not ended, one that is stopping included.
+SELECT EXISTS (
+    SELECT 1 FROM pipelines.flights
+    WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND ref = @ref AND trigger_ref_kind = 'branch' AND trigger_push_order < @push_order::bigint
+        AND status IN ('queued', 'running')
+)::boolean AS open;
+
+-- name: SetFlightWait :one
+-- Why a queued Flight that was planned waits. No row when it no longer waits for the reason given before.
+UPDATE pipelines.flights SET wait_reason = @wait_reason::text, version = version + 1
+WHERE org_id = @org_id AND id = @id AND status = 'queued' AND wait_reason = @was::text
+RETURNING *;
 
 -- name: NewerPushes :many
 -- The Flights of the pushes to a branch after the push of the number order that the definition wanted and nobody canceled, open or ended,
@@ -255,6 +269,17 @@ WHERE org_id = @org_id AND id = @id AND status IN ('queued', 'running');
 -- One attempt of a step, by its id.
 SELECT * FROM pipelines.step_attempts WHERE org_id = @org_id AND id = @id;
 
+-- name: StepMayRunUntil :one
+-- Until when a Station that could not be asked may still run the step in a Flight or in one of its repeats: the latest such time after now, no
+-- row when there is none.
+SELECT a.may_run_until FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
+WHERE a.org_id = @org_id AND (f.id = @first_id OR f.rerun_of = @first_id) AND a.step = @step AND a.may_run_until > @now::timestamptz
+ORDER BY a.may_run_until DESC LIMIT 1;
+
+-- name: DelayStepAttempt :execrows
+-- A pending attempt that is not queued before the time given.
+UPDATE pipelines.step_attempts SET due_at = @due_at::timestamptz WHERE org_id = @org_id AND id = @id AND status = 'pending';
+
 -- name: LatestAttempts :many
 -- The latest attempt of each step of a Flight, by step name: what the graph's
 -- advance reads. A Flight has at most the step limit of steps, so this is a bounded read.
@@ -279,7 +304,7 @@ RETURNING *;
 -- An attempt that has not ended, ended failed with the code that says why and whether the Flight goes on without it. No row when it had
 -- ended.
 UPDATE pipelines.step_attempts SET status = 'failed', cause = @cause, failure_allowed_at = CASE WHEN sqlc.arg(is_failure_allowed)::boolean THEN now() END,
-    after_failure = sqlc.narg('after_failure'), finished_at = now()
+    after_failure = sqlc.narg('after_failure'), may_run_until = sqlc.narg('may_run_until'), finished_at = now()
 WHERE org_id = @org_id AND id = @id AND status IN ('pending', 'queued', 'claimed', 'running')
 RETURNING *;
 
@@ -296,7 +321,7 @@ RETURNING *;
 -- name: CancelStepAttempt :execrows
 -- An attempt that has not ended, ended canceled, with a cause when the cancel had to end it without its Station. No row changes when it had
 -- ended.
-UPDATE pipelines.step_attempts SET status = 'canceled', cause = sqlc.narg('cause'), finished_at = now()
+UPDATE pipelines.step_attempts SET status = 'canceled', cause = sqlc.narg('cause'), may_run_until = sqlc.narg('may_run_until'), finished_at = now()
 WHERE org_id = @org_id AND id = @id AND status IN ('pending', 'queued', 'claimed', 'running');
 
 -- name: GetDefinition :one

@@ -84,6 +84,12 @@ func judge(fl pipelinesdb.PipelinesFlight, step definition.Step, attempt int32, 
 	return v
 }
 
+// repeats says whether the definition has a step that failed in an attempt with a cause run again.
+func repeats(step definition.Step, attempt int32, cause string) bool {
+	r := step.Retry
+	return r != nil && int(attempt) <= r.Times && retried(r.On, cause)
+}
+
 // orNil is a text of a column that is null when there is none.
 func orNil(s string) *string {
 	if s == "" {
@@ -209,6 +215,15 @@ func (s stepOf) step() definition.Step {
 // its time, and that a failure did not stop the Flight. It is empty when there is nothing to add.
 func (s Step) explain() string {
 	switch {
+	case s.Silent != nil && s.Stopping:
+		return fmt.Sprintf("The Station has not answered since %s, so it could not be told to stop the step. It ends the step by %s at the latest, unless it answers before. ", clockTime(s.Silent.Renewed), clockTime(s.Silent.Until)) +
+			"If you know that its machine is gone, cancel the Flight again with force."
+	case s.Silent != nil:
+		return fmt.Sprintf("The Station has not answered since %s. The step may be running there: its result is taken when the Station answers again, until %s.", clockTime(s.Silent.Renewed), clockTime(s.Silent.Until))
+	case s.MayRunUntil != nil && s.Cause == CauseStationSilent:
+		return fmt.Sprintf("The step was ended here without its Station, which did not answer. It may still have been running there until %s. ", clockTime(*s.MayRunUntil))
+	case s.Status == flight.StepPending && s.NotBefore != nil && s.Attempt == 1:
+		return fmt.Sprintf("A Station that does not answer may still be running this step from before. It is queued at %s, when that is over for certain.", clockTime(*s.NotBefore))
 	case s.Status == flight.StepPending && s.NotBefore != nil:
 		return fmt.Sprintf("Attempt %d failed. This one is queued when the pause between the attempts is over.", s.Attempt-1)
 	case s.Status == flight.StepFailed && s.FailureAllowed:
@@ -219,12 +234,15 @@ func (s Step) explain() string {
 	return ""
 }
 
+// clockTime is a time as an explanation says it.
+func clockTime(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") }
+
 // lost is what to know about an attempt whose Station did not come back.
 func (s Step) lost() string {
 	var how string
 	switch s.Cause {
 	case CauseStationLost:
-		how = "The Station that ran this attempt stopped answering"
+		how = "The Station that ran this attempt stopped answering, or started again,"
 	case CauseStationRevoked:
 		how = "The Station that ran this attempt was revoked"
 	default:

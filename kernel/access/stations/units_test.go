@@ -287,7 +287,9 @@ func TestStopInAsksTheStationThatWorksOnAnItemAndLeavesItTheItem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.mustStation(f.acme, st, func(ctx context.Context, u *work.Unit) error { return f.units().BeginIn(ctx, u, st, item, claim.Fence) })
+	f.mustStation(f.acme, st, func(ctx context.Context, u *work.Unit) error {
+		return f.units().BeginIn(ctx, u, st, item, claim.Fence, 0)
+	})
 	if renew(claim).Stop {
 		t.Error("the Station was asked to stop before anyone asked for it")
 	}

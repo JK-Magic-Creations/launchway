@@ -20,7 +20,7 @@ type Lost struct {
 	Fence   int64
 	// Code is the result code the loss took: station_revoked for an item its revoked Station had begun, else empty.
 	Code string
-	// Until is when the last lease of the Station that held the item ends. One that was revoked and cannot be reached may work on until then.
+	// Until is when the lease the Station was given last ends. A Station that cannot be reached may work on the item until then, and no longer.
 	Until time.Time
 }
 

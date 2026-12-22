@@ -144,6 +144,7 @@ An image reference names its registry and carries a tag or a digest: `registry.e
 | `timeout` | Per attempt. | 1 hour |
 | `retry` | A count, or `times`, `wait`, `backoff`, `on` (`exit`, `timeout`, `infrastructure`). | 0 |
 | `on_failure` | `continue` lets a final failure not fail the Flight; it counts as passed for `needs`. | `stop` |
+| `if_disconnected` | `stop` has the Station end the step when it cannot reach the server; `continue` lets it run on and report later. | `continue` |
 | `env` | Variables. Names starting `LAUNCHWAY_` are reserved. | none |
 | `secrets` | Variable name to a reference: `store`, `key`, `field`, resolved on the Station (PIPE-25). | none |
 | `outputs` | Declared, typed outputs the step writes to its outputs file, and files or directories handed to later steps: `outputs: { dist: { type: directory, path: dist } }`. A later step finds them at `.launchway/from/<step>/<name>`. | none |

@@ -997,10 +997,12 @@ export interface Schemas {
     /** The reason in words. Absent when the Flight does not wait. */
     readonly wait?: string;
     /** A code that says why a queued Flight waits. Absent when it does not. */
-    readonly wait_reason?: "definition_pending" | "no_station";
+    readonly wait_reason?: "definition_pending" | "no_station" | "older_stopping";
   };
   /** Why a Flight is canceled. */
   readonly FlightCancel: {
+    /** True ends a Flight that was canceled and is stopping although a Station does not answer. The step may still be running on that Station until the time in its may_run_until, so use it only when its machine is known to be gone. It takes no reason, and is a conflict for a Flight that was not canceled and for one whose Stations answer. */
+    readonly force?: boolean;
     /** Why, in one line of text for the people who read the Flight. None when not given. */
     readonly reason?: string;
   };
@@ -1094,9 +1096,11 @@ export interface Schemas {
     readonly log_bytes: number;
     /** True when the Station ended the log; false when it did not and the log is kept as far as it went. */
     readonly log_complete: boolean;
+    /** Until when a Station that does not answer may run the attempt. It ends the step then by its own clock. Also on an attempt that was ended here without its Station. */
+    readonly may_run_until?: string;
     /** The names of the steps this one waits for. */
     readonly needs: readonly string[];
-    /** When an attempt that follows a failed one is queued, for a step that waits between its attempts. Absent once it is queued. */
+    /** When an attempt that follows a failed one is queued, for a step that waits between its attempts. Also when an earlier run of the step may still be going on at a Station that does not answer: it is not run twice at once. Absent once it is queued. */
     readonly not_before?: string;
     /** Why a step was skipped. */
     readonly skip_kind?: "condition" | "upstream";
@@ -1104,6 +1108,8 @@ export interface Schemas {
     readonly started_at?: string;
     /** The Station that ran the attempt. */
     readonly station_id?: string;
+    /** When the Station that runs the attempt was last heard of. Set only while the Station does not answer. */
+    readonly station_silent_since?: string;
     /** Where the attempt is. */
     readonly status: "pending" | "queued" | "claimed" | "running" | "succeeded" | "failed" | "skipped" | "canceled";
     /** The name of the step in the definition. */
@@ -3418,6 +3424,18 @@ export interface Schemas {
     /** The id of the ceremony, sent back to finish it. */
     readonly ceremony: string;
     readonly options: Schemas["RequestOptions"];
+  };
+  /** What a Station no longer works on: the item and the fence of its claim, or neither for everything it held. */
+  readonly StationDrop: {
+    /** The fence the claim of the item gave. */
+    readonly fence?: number;
+    /** The item. Its fence goes with it. */
+    readonly item?: string;
+  };
+  /** What changed. */
+  readonly StationDropped: {
+    /** How many items the Station held and holds no more. */
+    readonly items: number;
   };
   /** The answer of a cancel. */
   readonly StationEchoCanceled: {
@@ -8732,6 +8750,17 @@ export interface Operations {
     readonly body: Schemas["Empty"];
     readonly result: Schemas["StationKeyVersion"];
   };
+  /** Say as a Station that it no longer works on what it held */
+  readonly dropStationItems: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["StationDrop"];
+    readonly result: Schemas["StationDropped"];
+  };
   /** List the pools of Stations of an Organization */
   readonly listStationPools: {
     readonly path: {
@@ -11587,6 +11616,14 @@ export const operations = {
   rotateStationKey: {
     method: "PUT",
     path: "/v1/organizations/{organization}/station-key",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  dropStationItems: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/station-losses",
     answer: "json",
     status: 200,
     idempotency: "none",

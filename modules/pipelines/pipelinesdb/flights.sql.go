@@ -14,20 +14,26 @@ import (
 )
 
 const cancelStepAttempt = `-- name: CancelStepAttempt :execrows
-UPDATE pipelines.step_attempts SET status = 'canceled', cause = $1, finished_at = now()
-WHERE org_id = $2 AND id = $3 AND status IN ('pending', 'queued', 'claimed', 'running')
+UPDATE pipelines.step_attempts SET status = 'canceled', cause = $1, may_run_until = $2, finished_at = now()
+WHERE org_id = $3 AND id = $4 AND status IN ('pending', 'queued', 'claimed', 'running')
 `
 
 type CancelStepAttemptParams struct {
-	Cause *string
-	OrgID uuid.UUID
-	ID    uuid.UUID
+	Cause       *string
+	MayRunUntil *time.Time
+	OrgID       uuid.UUID
+	ID          uuid.UUID
 }
 
 // An attempt that has not ended, ended canceled, with a cause when the cancel had to end it without its Station. No row changes when it had
 // ended.
 func (q *Queries) CancelStepAttempt(ctx context.Context, arg CancelStepAttemptParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cancelStepAttempt, arg.Cause, arg.OrgID, arg.ID)
+	result, err := q.db.Exec(ctx, cancelStepAttempt,
+		arg.Cause,
+		arg.MayRunUntil,
+		arg.OrgID,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -68,7 +74,7 @@ func (q *Queries) CountFlightHoldings(ctx context.Context, orgID uuid.UUID) (Cou
 const countOpenFlights = `-- name: CountOpenFlights :one
 SELECT count(*)::bigint AS open FROM (
     SELECT 1 FROM pipelines.flights WHERE org_id = $1 AND pipeline_id = $2 AND status IN ('queued', 'running')
-        AND NOT (trigger_event IS NOT NULL AND definition_id IS NULL) LIMIT $3::int
+        AND NOT (trigger_event IS NOT NULL AND definition_id IS NULL) AND NOT is_cancel_requested LIMIT $3::int
 ) AS held
 `
 
@@ -79,7 +85,7 @@ type CountOpenFlightsParams struct {
 }
 
 // How many Flights of a pipeline are not final, counted up to most and no further. A Flight a push started that still waits for its
-// definition to be read is not counted: it has not been wanted yet.
+// definition to be read is not counted: it has not been wanted yet. Nor is one that was canceled and is stopping: it starts nothing more.
 func (q *Queries) CountOpenFlights(ctx context.Context, arg CountOpenFlightsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countOpenFlights, arg.OrgID, arg.PipelineID, arg.Most)
 	var open int64
@@ -108,6 +114,25 @@ func (q *Queries) CountWaitingPushes(ctx context.Context, arg CountWaitingPushes
 	var waiting int64
 	err := row.Scan(&waiting)
 	return waiting, err
+}
+
+const delayStepAttempt = `-- name: DelayStepAttempt :execrows
+UPDATE pipelines.step_attempts SET due_at = $1::timestamptz WHERE org_id = $2 AND id = $3 AND status = 'pending'
+`
+
+type DelayStepAttemptParams struct {
+	DueAt time.Time
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// A pending attempt that is not queued before the time given.
+func (q *Queries) DelayStepAttempt(ctx context.Context, arg DelayStepAttemptParams) (int64, error) {
+	result, err := q.db.Exec(ctx, delayStepAttempt, arg.DueAt, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const endFlight = `-- name: EndFlight :one
@@ -273,15 +298,16 @@ func (q *Queries) EraseFlights(ctx context.Context, arg EraseFlightsParams) (int
 
 const failStepAttempt = `-- name: FailStepAttempt :one
 UPDATE pipelines.step_attempts SET status = 'failed', cause = $1, failure_allowed_at = CASE WHEN $2::boolean THEN now() END,
-    after_failure = $3, finished_at = now()
-WHERE org_id = $4 AND id = $5 AND status IN ('pending', 'queued', 'claimed', 'running')
-RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure
+    after_failure = $3, may_run_until = $4, finished_at = now()
+WHERE org_id = $5 AND id = $6 AND status IN ('pending', 'queued', 'claimed', 'running')
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until
 `
 
 type FailStepAttemptParams struct {
 	Cause            *string
 	IsFailureAllowed bool
 	AfterFailure     *string
+	MayRunUntil      *time.Time
 	OrgID            uuid.UUID
 	ID               uuid.UUID
 }
@@ -293,6 +319,7 @@ func (q *Queries) FailStepAttempt(ctx context.Context, arg FailStepAttemptParams
 		arg.Cause,
 		arg.IsFailureAllowed,
 		arg.AfterFailure,
+		arg.MayRunUntil,
 		arg.OrgID,
 		arg.ID,
 	)
@@ -323,6 +350,7 @@ func (q *Queries) FailStepAttempt(ctx context.Context, arg FailStepAttemptParams
 		&i.DueAt,
 		&i.FailureAllowedAt,
 		&i.AfterFailure,
+		&i.MayRunUntil,
 	)
 	return i, err
 }
@@ -332,7 +360,7 @@ UPDATE pipelines.step_attempts
 SET status = $1, exit_code = $2::int, image_reference = $3, cause = $4,
     failure_allowed_at = CASE WHEN $5::boolean THEN now() END, after_failure = $6, finished_at = now()
 WHERE org_id = $7 AND id = $8 AND (status = 'running' OR ($1::text <> 'succeeded' AND status IN ('queued', 'claimed')))
-RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until
 `
 
 type FinishStepAttemptParams struct {
@@ -386,6 +414,7 @@ func (q *Queries) FinishStepAttempt(ctx context.Context, arg FinishStepAttemptPa
 		&i.DueAt,
 		&i.FailureAllowedAt,
 		&i.AfterFailure,
+		&i.MayRunUntil,
 	)
 	return i, err
 }
@@ -572,7 +601,7 @@ func (q *Queries) GetPipelineByID(ctx context.Context, arg GetPipelineByIDParams
 }
 
 const getStepAttempt = `-- name: GetStepAttempt :one
-SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure FROM pipelines.step_attempts WHERE org_id = $1 AND id = $2
+SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until FROM pipelines.step_attempts WHERE org_id = $1 AND id = $2
 `
 
 type GetStepAttemptParams struct {
@@ -610,8 +639,37 @@ func (q *Queries) GetStepAttempt(ctx context.Context, arg GetStepAttemptParams) 
 		&i.DueAt,
 		&i.FailureAllowedAt,
 		&i.AfterFailure,
+		&i.MayRunUntil,
 	)
 	return i, err
+}
+
+const hasOpenOlderPush = `-- name: HasOpenOlderPush :one
+SELECT EXISTS (
+    SELECT 1 FROM pipelines.flights
+    WHERE org_id = $1 AND pipeline_id = $2 AND ref = $3 AND trigger_ref_kind = 'branch' AND trigger_push_order < $4::bigint
+        AND status IN ('queued', 'running')
+)::boolean AS open
+`
+
+type HasOpenOlderPushParams struct {
+	OrgID      uuid.UUID
+	PipelineID uuid.UUID
+	Ref        string
+	PushOrder  int64
+}
+
+// Whether a Flight of a push to a branch before the push of the number order has not ended, one that is stopping included.
+func (q *Queries) HasOpenOlderPush(ctx context.Context, arg HasOpenOlderPushParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOpenOlderPush,
+		arg.OrgID,
+		arg.PipelineID,
+		arg.Ref,
+		arg.PushOrder,
+	)
+	var open bool
+	err := row.Scan(&open)
+	return open, err
 }
 
 const insertFlight = `-- name: InsertFlight :one
@@ -697,7 +755,7 @@ const insertNextAttempt = `-- name: InsertNextAttempt :one
 INSERT INTO pipelines.step_attempts (org_id, id, flight_id, step, attempt, status, needs, image_pin, due_at, created_at)
 SELECT a.org_id, $1, a.flight_id, a.step, a.attempt + 1, 'pending', a.needs, COALESCE(a.image_reference, a.image_pin), $2, now()
 FROM pipelines.step_attempts a WHERE a.org_id = $3 AND a.id = $4 AND a.status = 'failed'
-RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until
 `
 
 type InsertNextAttemptParams struct {
@@ -743,6 +801,7 @@ func (q *Queries) InsertNextAttempt(ctx context.Context, arg InsertNextAttemptPa
 		&i.DueAt,
 		&i.FailureAllowedAt,
 		&i.AfterFailure,
+		&i.MayRunUntil,
 	)
 	return i, err
 }
@@ -862,7 +921,7 @@ const insertStepAttempt = `-- name: InsertStepAttempt :one
 INSERT INTO pipelines.step_attempts (org_id, id, flight_id, step, attempt, status, needs, created_at)
 SELECT f.org_id, $1, f.id, $2, $3, $4, $5::jsonb, now()
 FROM pipelines.flights f WHERE f.org_id = $6 AND f.id = $7
-RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until
 `
 
 type InsertStepAttemptParams struct {
@@ -913,6 +972,7 @@ func (q *Queries) InsertStepAttempt(ctx context.Context, arg InsertStepAttemptPa
 		&i.DueAt,
 		&i.FailureAllowedAt,
 		&i.AfterFailure,
+		&i.MayRunUntil,
 	)
 	return i, err
 }
@@ -1041,7 +1101,7 @@ func (q *Queries) KeepDefinition(ctx context.Context, arg KeepDefinitionParams) 
 }
 
 const latestAttempts = `-- name: LatestAttempts :many
-SELECT DISTINCT ON (step) org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2
+SELECT DISTINCT ON (step) org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2
 ORDER BY step, attempt DESC
 LIMIT 1000
 `
@@ -1088,6 +1148,7 @@ func (q *Queries) LatestAttempts(ctx context.Context, arg LatestAttemptsParams) 
 			&i.DueAt,
 			&i.FailureAllowedAt,
 			&i.AfterFailure,
+			&i.MayRunUntil,
 		); err != nil {
 			return nil, err
 		}
@@ -1100,7 +1161,7 @@ func (q *Queries) LatestAttempts(ctx context.Context, arg LatestAttemptsParams) 
 }
 
 const listFlightSteps = `-- name: ListFlightSteps :many
-SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2
+SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2
   AND ($3::text = '' OR (step, attempt) > ($3::text, $4::int))
 ORDER BY step, attempt
 LIMIT $5::int
@@ -1157,6 +1218,7 @@ func (q *Queries) ListFlightSteps(ctx context.Context, arg ListFlightStepsParams
 			&i.DueAt,
 			&i.FailureAllowedAt,
 			&i.AfterFailure,
+			&i.MayRunUntil,
 		); err != nil {
 			return nil, err
 		}
@@ -1829,7 +1891,7 @@ func (q *Queries) PlanFlight(ctx context.Context, arg PlanFlightParams) (Pipelin
 const queueStepAttempt = `-- name: QueueStepAttempt :one
 UPDATE pipelines.step_attempts SET status = 'queued', item_id = $1
 WHERE org_id = $2 AND id = $3 AND status = 'pending'
-RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until
 `
 
 type QueueStepAttemptParams struct {
@@ -1868,6 +1930,7 @@ func (q *Queries) QueueStepAttempt(ctx context.Context, arg QueueStepAttemptPara
 		&i.DueAt,
 		&i.FailureAllowedAt,
 		&i.AfterFailure,
+		&i.MayRunUntil,
 	)
 	return i, err
 }
@@ -2006,10 +2069,76 @@ func (q *Queries) SetFlightProblems(ctx context.Context, arg SetFlightProblemsPa
 	return result.RowsAffected(), nil
 }
 
+const setFlightWait = `-- name: SetFlightWait :one
+UPDATE pipelines.flights SET wait_reason = $1::text, version = version + 1
+WHERE org_id = $2 AND id = $3 AND status = 'queued' AND wait_reason = $4::text
+RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number, allowed_failures
+`
+
+type SetFlightWaitParams struct {
+	WaitReason string
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+	Was        string
+}
+
+// Why a queued Flight that was planned waits. No row when it no longer waits for the reason given before.
+func (q *Queries) SetFlightWait(ctx context.Context, arg SetFlightWaitParams) (PipelinesFlight, error) {
+	row := q.db.QueryRow(ctx, setFlightWait,
+		arg.WaitReason,
+		arg.OrgID,
+		arg.ID,
+		arg.Was,
+	)
+	var i PipelinesFlight
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.PipelineID,
+		&i.Number,
+		&i.Status,
+		&i.WaitReason,
+		&i.Ref,
+		&i.Revision,
+		&i.DefinitionID,
+		&i.StartedByKind,
+		&i.StartedBy,
+		&i.IsCancelRequested,
+		&i.CancelReason,
+		&i.DeadlineAt,
+		&i.Version,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.RefKind,
+		&i.Cause,
+		&i.Problems,
+		&i.TriggerEvent,
+		&i.TriggerCommit,
+		&i.TriggerRefKind,
+		&i.TriggerChanged,
+		&i.TriggerPush,
+		&i.TriggerPushOrder,
+		&i.PlanItemID,
+		&i.CancelRequestedAt,
+		&i.CancelRequestedByKind,
+		&i.CancelRequestedBy,
+		&i.CancelCause,
+		&i.Event,
+		&i.RerunOf,
+		&i.RerunOfNumber,
+		&i.SecretsWithheld,
+		&i.ReplacedBy,
+		&i.ReplacedByNumber,
+		&i.AllowedFailures,
+	)
+	return i, err
+}
+
 const skipStepAttempt = `-- name: SkipStepAttempt :one
 UPDATE pipelines.step_attempts SET status = 'skipped', skip_kind = $1, finished_at = now()
 WHERE org_id = $2 AND id = $3 AND status = 'pending'
-RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until
 `
 
 type SkipStepAttemptParams struct {
@@ -2049,6 +2178,7 @@ func (q *Queries) SkipStepAttempt(ctx context.Context, arg SkipStepAttemptParams
 		&i.DueAt,
 		&i.FailureAllowedAt,
 		&i.AfterFailure,
+		&i.MayRunUntil,
 	)
 	return i, err
 }
@@ -2115,7 +2245,7 @@ func (q *Queries) StartFlight(ctx context.Context, arg StartFlightParams) (Pipel
 const startStepAttempt = `-- name: StartStepAttempt :one
 UPDATE pipelines.step_attempts SET status = 'running', station_id = $1, started_at = now()
 WHERE org_id = $2 AND id = $3 AND status IN ('queued', 'claimed')
-RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until
 `
 
 type StartStepAttemptParams struct {
@@ -2155,8 +2285,36 @@ func (q *Queries) StartStepAttempt(ctx context.Context, arg StartStepAttemptPara
 		&i.DueAt,
 		&i.FailureAllowedAt,
 		&i.AfterFailure,
+		&i.MayRunUntil,
 	)
 	return i, err
+}
+
+const stepMayRunUntil = `-- name: StepMayRunUntil :one
+SELECT a.may_run_until FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
+WHERE a.org_id = $1 AND (f.id = $2 OR f.rerun_of = $2) AND a.step = $3 AND a.may_run_until > $4::timestamptz
+ORDER BY a.may_run_until DESC LIMIT 1
+`
+
+type StepMayRunUntilParams struct {
+	OrgID   uuid.UUID
+	FirstID uuid.UUID
+	Step    string
+	Now     time.Time
+}
+
+// Until when a Station that could not be asked may still run the step in a Flight or in one of its repeats: the latest such time after now, no
+// row when there is none.
+func (q *Queries) StepMayRunUntil(ctx context.Context, arg StepMayRunUntilParams) (*time.Time, error) {
+	row := q.db.QueryRow(ctx, stepMayRunUntil,
+		arg.OrgID,
+		arg.FirstID,
+		arg.Step,
+		arg.Now,
+	)
+	var may_run_until *time.Time
+	err := row.Scan(&may_run_until)
+	return may_run_until, err
 }
 
 const takeFlightNumber = `-- name: TakeFlightNumber :one
@@ -2223,7 +2381,7 @@ SELECT a.org_id, $1, $2, a.step, 1,
     a.failure_allowed_at, a.after_failure
 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
 WHERE a.org_id = $3 AND a.id = $4
-RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until
 `
 
 type TakeOverStepParams struct {
@@ -2270,6 +2428,7 @@ func (q *Queries) TakeOverStep(ctx context.Context, arg TakeOverStepParams) (Pip
 		&i.DueAt,
 		&i.FailureAllowedAt,
 		&i.AfterFailure,
+		&i.MayRunUntil,
 	)
 	return i, err
 }

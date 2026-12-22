@@ -78,7 +78,8 @@
       "retry": {
         "times": 0,
         "on": []
-      }
+      },
+      "if_disconnected": "stop"
     }
   ]
 }

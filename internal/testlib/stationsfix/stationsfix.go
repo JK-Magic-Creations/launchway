@@ -170,6 +170,20 @@ func (f *Fixture) Renew(t testing.TB, st Station, item uuid.UUID, fence int64) s
 	return out
 }
 
+// Drop says for the Station that it no longer works on the item under the fence, or with the nil id on anything it held, as its route does.
+func (f *Fixture) Drop(t testing.TB, st Station, item uuid.UUID, fence int64) int64 {
+	t.Helper()
+	var n int64
+	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		n, err = f.Queue.Drop(ctx, tx, f.scope, st.ID, stations.Dropped{Item: item, Fence: fence})
+		return err
+	}))
+	return n
+}
+
+// AdvanceTo moves the fixture's clock on to a time, which makes it the one of units on a clock of their own.
+func (f *Fixture) AdvanceTo(at time.Time) { f.clk.Advance(at.Sub(f.clk.Now())) }
+
 // Advance moves the fixture's clock on, which ends the leases that have run out.
 func (f *Fixture) Advance(d time.Duration) { f.clk.Advance(d) }
 

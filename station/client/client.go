@@ -399,6 +399,21 @@ func (c *Client) Release(ctx context.Context, item uuid.UUID, fence int64) error
 	return err
 }
 
+// Drop says that the Station no longer works on an item it held under the fence, or with no item (uuid.Nil) on anything it held. The server then
+// calls what had begun lost and does not wait for the lease to end. What the Station does not hold is left as it is.
+func (c *Client) Drop(ctx context.Context, item uuid.UUID, fence int64) error {
+	in := map[string]any{}
+	if item != uuid.Nil {
+		in["item"], in["fence"] = item, fence
+	}
+	body, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	_, err = c.call(ctx, http.MethodPut, c.orgPath("/station-losses"), "", nil, body)
+	return err
+}
+
 // RotateKey moves the Station to next. The request is signed by the current key and its token names the new one; the new key signs
 // that token, as the proof the server asks for. On success the client uses the new key and the version the server answered.
 func (c *Client) RotateKey(ctx context.Context, next ed25519.PrivateKey) (int, error) {

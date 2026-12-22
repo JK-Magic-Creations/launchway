@@ -33,7 +33,7 @@ type LostPayload struct {
 	Code string `json:"code,omitempty"`
 	// Item is the id of the item, the one the module's row names as its own.
 	Item uuid.UUID `json:"item"`
-	// Until is when the last lease of the Station ends: one that cannot be reached may work on the item until then.
+	// Until is when the Station's last lease ends: one that cannot be reached may work on the item until then.
 	Until time.Time `json:"until,omitzero"`
 }
 

@@ -488,6 +488,13 @@
           },
           "type": "object"
         },
+        "if_disconnected": {
+          "description": "continue (default): the step runs on when its Station cannot reach the server, and its result is taken when it can again. stop: the Station ends the step.",
+          "enum": [
+            "stop",
+            "continue"
+          ]
+        },
         "image": {
           "description": "The image the commands run in: a registry address with a tag or a digest. Defaults to defaults.image.",
           "maxLength": 512,
@@ -625,6 +632,13 @@
             "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
           },
           "type": "object"
+        },
+        "if_disconnected": {
+          "description": "continue (default): the step runs on when its Station cannot reach the server, and its result is taken when it can again. stop: the Station ends the step.",
+          "enum": [
+            "stop",
+            "continue"
+          ]
         },
         "image": {
           "description": "The image the commands run in: a registry address with a tag or a digest. Defaults to defaults.image.",

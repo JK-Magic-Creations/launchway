@@ -3659,6 +3659,10 @@ type KernelStationItem struct {
 	BegunAt pgtype.Timestamptz
 	// class=operational; note=when the Station that works on the item was asked to stop it
 	StoppedAt pgtype.Timestamptz
+	// class=operational; note=the length of the lease from the first renewal after the item was begun, when it is not the length every item has
+	HoldSeconds pgtype.Int4
+	// class=operational; note=when the lease was given last, which is when the Station was last heard of about the item
+	RenewedAt pgtype.Timestamptz
 }
 
 // class=secret; about=the one-time codes a Station joins a pool with

@@ -7700,7 +7700,7 @@ paths:
         - pipelines
       operationId: pipelinesCancelFlight
       summary: Cancel a Flight
-      description: 'Cancels a Flight that has not ended. Whoever may start a Flight may cancel one, also one that somebody else or a push started. What no Station works on ends at once. The Station of each step that runs is told to stop it: the step gets the signal to end and ten seconds to do so, then the Station sends its log and its artifacts and reports. Until then the Flight is open and says stopping; a Station that does not report within two minutes is no longer waited for. No other step starts. The reason is shown with the Flight; the ledger says that one was given and not what it says. To cancel a canceled Flight again changes nothing: the first person and the first reason stay. A Flight that has ended is a conflict, which says how it ended.'
+      description: 'Cancels a Flight that has not ended. Whoever may start a Flight may cancel one, also one that somebody else or a push started. What no Station works on ends at once. The Station of each step that runs is told to stop it: the step gets the signal to end and ten seconds to do so, then the Station sends its log and its artifacts and reports. Until then the Flight is open and says stopping; a Station that answers and does not report within two minutes is no longer waited for. One that does not answer cannot be told: it ends the step when its lease ends (station_silent_since and may_run_until of the step), and the Flight says stopping until then. A person who knows that its machine is gone ends the wait by a second cancel with force true; the step may still be running there, which the ledger records with who forced it. No other step starts. The reason is shown with the Flight; the ledger says that one was given and not what it says. To cancel a canceled Flight again without force changes nothing: the first person and the first reason stay. A Flight that has ended is a conflict, which says how it ended.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -7768,6 +7768,7 @@ paths:
       x-launchway-permission: pipelines.run
       x-launchway-records:
         - pipelines.flight_cancel_requested
+        - pipelines.flight_stop_forced
       x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/flights/{flight}/rerun:
@@ -17486,7 +17487,7 @@ paths:
         - access
       operationId: renewStationItem
       summary: Renew the lease of an item a Station holds
-      description: 'Extends the lease of an item the calling Station holds under the fence it names, to a full lease from now, and answers the new end. The answer also says whether the item was stopped (a person canceled its run, or its time is up): the Station then ends the work, sends what it has and reports the end, still under its fence. An item the Station does not hold under that fence (its lease was taken, it finished, it never held it, or there is no such item) is a conflict, and nothing changes.'
+      description: 'Extends the lease of an item the calling Station holds under the fence it names, to a full lease from now, and answers the new end and the length of the lease. The length can differ between items: work that nothing repeats by itself when it is lost is left with its Station for longer, so that it survives an outage. The answer also says whether the item was stopped (a person canceled its run, or its time is up): the Station then ends the work, sends what it has and reports the end, still under its fence. An item the Station does not hold under that fence (its lease was taken, it finished, it never held it, or there is no such item) is a conflict, and nothing changes.'
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/Item'
@@ -17902,6 +17903,55 @@ paths:
       x-launchway-records:
         - access.station.key_rotated
       x-launchway-safety: decision
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/station-losses:
+    put:
+      tags:
+        - access
+      operationId: dropStationItems
+      summary: Say as a Station that it no longer works on what it held
+      description: 'A Station says that nothing of an item it held runs on it any more: the item and the fence of its claim, or neither for everything it held, which is what it says when it starts again and when it stops. Work that had begun is lost at once, not when its lease ends, and work that had not begun is queued again. An item the calling Station does not hold, or not under that fence, is left as it is, so the same word sent again changes nothing. The answer is how many items changed.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StationDrop'
+            example: {}
+      responses:
+        "200":
+          description: What the Station held of it is no longer its own.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StationDropped'
+              example:
+                items: 2
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: station
+      x-launchway-error-codes:
+        - unprocessable
+        - organization_suspended
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: stations.work
+      x-launchway-records:
+        - access.station_items.released
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/station-pools:
     get:
@@ -23013,11 +23063,15 @@ components:
           enum:
             - definition_pending
             - no_station
+            - older_stopping
     FlightCancel:
       description: Why a Flight is canceled.
       type: object
       additionalProperties: false
       properties:
+        force:
+          description: True ends a Flight that was canceled and is stopping although a Station does not answer. The step may still be running on that Station until the time in its may_run_until, so use it only when its machine is known to be gone. It takes no reason, and is a conflict for a Flight that was not canceled and for one whose Stations answer.
+          type: boolean
         reason:
           description: Why, in one line of text for the people who read the Flight. None when not given.
           type: string
@@ -23233,13 +23287,17 @@ components:
         log_complete:
           description: True when the Station ended the log; false when it did not and the log is kept as far as it went.
           type: boolean
+        may_run_until:
+          description: Until when a Station that does not answer may run the attempt. It ends the step then by its own clock. Also on an attempt that was ended here without its Station.
+          type: string
+          format: date-time
         needs:
           description: The names of the steps this one waits for.
           type: array
           items:
             type: string
         not_before:
-          description: When an attempt that follows a failed one is queued, for a step that waits between its attempts. Absent once it is queued.
+          description: 'When an attempt that follows a failed one is queued, for a step that waits between its attempts. Also when an earlier run of the step may still be going on at a Station that does not answer: it is not run twice at once. Absent once it is queued.'
           type: string
           format: date-time
         skip_kind:
@@ -23256,6 +23314,10 @@ components:
           description: The Station that ran the attempt.
           type: string
           format: uuid
+        station_silent_since:
+          description: When the Station that runs the attempt was last heard of. Set only while the Station does not answer.
+          type: string
+          format: date-time
         status:
           description: Where the attempt is.
           type: string
@@ -28759,6 +28821,34 @@ components:
           format: uuid
         options:
           $ref: '#/components/schemas/RequestOptions'
+    StationDrop:
+      description: 'What a Station no longer works on: the item and the fence of its claim, or neither for everything it held.'
+      type: object
+      additionalProperties: false
+      properties:
+        fence:
+          description: The fence the claim of the item gave.
+          type: integer
+          format: int64
+          maximum: 9.007199254740991e+15
+          minimum: 1
+        item:
+          description: The item. Its fence goes with it.
+          type: string
+          format: uuid
+    StationDropped:
+      description: What changed.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: How many items the Station held and holds no more.
+          type: integer
+          format: int64
+          maximum: 9.007199254740991e+15
+          minimum: 0
     StationEchoCanceled:
       description: The answer of a cancel.
       required:

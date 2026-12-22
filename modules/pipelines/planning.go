@@ -285,7 +285,11 @@ func (f *Flights) planRead(ctx context.Context, u *work.Unit, fl pipelinesdb.Pip
 	if err != nil || !wanted {
 		return err
 	}
-	if err = f.plan(ctx, u, fl, pr, res.Definition, in); err != nil {
+	waits, err := f.waitsForOlder(ctx, u, fl, pr, res.Definition)
+	if err != nil {
+		return err
+	}
+	if err = f.plan(ctx, u, fl, pr, res.Definition, in, waits); err != nil {
 		return err
 	}
 	return f.queueReplace(ctx, u, fl, res.Definition)
@@ -364,8 +368,8 @@ func unreadable(code string) definition.Problem {
 	return definition.Problem{Severity: definition.SeverityError, Code: definition.Code(code), Message: words[code]}
 }
 
-// plan keeps the definition, writes the steps of a Flight and queues those that need nothing.
-func (f *Flights) plan(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, def *definition.Definition, in PlanResult) error {
+// plan keeps the definition, writes the steps of a Flight and queues those that need nothing, unless the Flight waits for older ones.
+func (f *Flights) plan(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, def *definition.Definition, in PlanResult, waits bool) error {
 	p, err := plan.Manual(def)
 	if err != nil {
 		return fmt.Errorf("planning a definition that was read: %w", err)
@@ -385,6 +389,9 @@ func (f *Flights) plan(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipelin
 		return err
 	}
 	wait := flight.WaitNoStation
+	if waits {
+		wait = flight.WaitOlderStopping
+	}
 	refKind := in.RefKind
 	commit := in.Commit
 	if _, err = db.PlanFlight(ctx, pipelinesdb.PlanFlightParams{
@@ -395,6 +402,9 @@ func (f *Flights) plan(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipelin
 	fl.Revision, fl.RefKind = &commit, &refKind
 	if err = f.makeSteps(ctx, u, fl, p, nil, nil); err != nil {
 		return err
+	}
+	if waits {
+		return nil // Replace starts it when the older Flights have ended
 	}
 	return f.advance(ctx, u, fl, pr.PoolID, def, "")
 }
@@ -529,7 +539,7 @@ func (f *Flights) StepLost(ctx context.Context, u *work.Unit, raw []byte) error 
 	}
 	if fl.IsCancelRequested && !flight.StepStatus(att.Status).Final() {
 		// Its Station was told to stop it and is gone: the step ends as canceled, not as failed.
-		if err = f.cancelStep(ctx, u, fl, att, CauseStationSilent); err != nil {
+		if err = f.cancelStep(ctx, u, fl, att, CauseStationSilent, in.Until); err != nil {
 			return err
 		}
 		return settle(ctx, u, fl)
@@ -540,7 +550,7 @@ func (f *Flights) StepLost(ctx context.Context, u *work.Unit, raw []byte) error 
 	}
 	// The Station may not have heard of its revocation: it runs the step until its lease ends, and no other attempt begins before that.
 	v := judge(fl, s.step(), att.Attempt, cause, u.Now(), in.Until)
-	if _, err = pipelinesdb.New(u.Tx()).FailStepAttempt(ctx, pipelinesdb.FailStepAttemptParams{OrgID: u.Organization(), ID: att.ID, Cause: &cause, IsFailureAllowed: v.allowed, AfterFailure: orNil(v.after)}); err != nil {
+	if _, err = pipelinesdb.New(u.Tx()).FailStepAttempt(ctx, pipelinesdb.FailStepAttemptParams{OrgID: u.Organization(), ID: att.ID, Cause: &cause, IsFailureAllowed: v.allowed, AfterFailure: orNil(v.after), MayRunUntil: later(in.Until, u.Now())}); err != nil {
 		if tenancy.IsNoRows(err) {
 			return nil // it had ended
 		}
@@ -556,4 +566,12 @@ func (f *Flights) StepLost(ctx context.Context, u *work.Unit, raw []byte) error 
 		return err
 	}
 	return f.follow(ctx, u, s, cause, v)
+}
+
+// later is a time that is still to come, or nil.
+func later(at, now time.Time) *time.Time {
+	if !at.After(now) {
+		return nil
+	}
+	return &at
 }

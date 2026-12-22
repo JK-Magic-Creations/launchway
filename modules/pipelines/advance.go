@@ -11,6 +11,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/expression"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
@@ -186,7 +187,30 @@ func (f *Flights) decide(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipel
 	case !ok:
 		return flight.StepSkipped, skip(ctx, db, u, fl, r, skipCondition)
 	}
+	if waits, werr := f.waitForEarlier(ctx, u, fl, r); werr != nil || waits {
+		return "", werr
+	}
 	return flight.StepQueued, f.queueStep(ctx, u, fl, r, pool)
+}
+
+// waitForEarlier has a step of a repeat wait while a Station that could not be asked may still run it for the Flight it repeats: two attempts of a
+// step never run at once. It says whether the step waits; the job JobRetry queues it when the time has come.
+func (f *Flights) waitForEarlier(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, r pipelinesdb.PipelinesStepAttempt) (bool, error) {
+	if fl.RerunOf == nil {
+		return false, nil
+	}
+	db := pipelinesdb.New(u.Tx())
+	until, err := db.StepMayRunUntil(ctx, pipelinesdb.StepMayRunUntilParams{OrgID: u.Organization(), FirstID: *fl.RerunOf, Step: r.Step, Now: u.Now()})
+	if tenancy.IsNoRows(err) {
+		return false, nil
+	}
+	if err != nil || until == nil {
+		return false, err
+	}
+	if _, err = db.DelayStepAttempt(ctx, pipelinesdb.DelayStepAttemptParams{OrgID: u.Organization(), ID: r.ID, DueAt: *until}); err != nil {
+		return false, err
+	}
+	return true, f.wakeAt(ctx, u, retryJob{Flight: fl.ID, Attempt: r.ID}, *until)
 }
 
 // queueStep queues a pending attempt for a Station of the pool.

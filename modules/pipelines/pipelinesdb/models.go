@@ -311,4 +311,6 @@ type PipelinesStepAttempt struct {
 	FailureAllowedAt *time.Time
 	// class=operational; note=what followed a failed attempt: again (another attempt), used_up (it was the last the definition allows), not_asked (the definition does not repeat this cause) or deadline (another could not begin before the deadline of the Flight)
 	AfterFailure *string
+	// class=operational; note=until when a Station that could not be asked may still run the attempt, for one that ended without its word, before which the same step is not run again
+	MayRunUntil *time.Time
 }

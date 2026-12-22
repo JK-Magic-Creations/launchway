@@ -97,7 +97,7 @@
   },
   {
     "name": "valid/failure",
-    "text": "# retry, defaults.retry and on_failure\npipeline: failure\ndefaults:\n  image: registry.example/golang:1.27\n  retry: 1\nsteps:\n  lint:\n    run: make lint\n    on_failure: continue\n  test:\n    needs: lint\n    run: make test\n    retry: { times: 3, wait: 20s, backoff: 2, on: [timeout, infrastructure] }\n  publish:\n    needs: test\n    run: make publish\n    retry: 0\n    on_failure: stop\n",
+    "text": "# retry, defaults.retry, on_failure and if_disconnected\npipeline: failure\ndefaults:\n  image: registry.example/golang:1.27\n  retry: 1\nsteps:\n  lint:\n    run: make lint\n    on_failure: continue\n    if_disconnected: continue\n  test:\n    needs: lint\n    run: make test\n    retry: { times: 3, wait: 20s, backoff: 2, on: [timeout, infrastructure] }\n  publish:\n    needs: test\n    run: make publish\n    retry: 0\n    on_failure: stop\n    if_disconnected: stop\n",
     "key": "",
     "server": {
       "accepted": true,
@@ -420,7 +420,7 @@
   },
   {
     "name": "invalid/values",
-    "text": "pipeline: ci\nsteps:\n  a:\n    image: registry.example/t:1\n    run: x\n    timeout: 25h\n    description: \"one\n      two\"\n    artifacts:\n      - name: a\n        paths: [../etc/passwd]\n",
+    "text": "pipeline: ci\nsteps:\n  a:\n    image: registry.example/t:1\n    run: x\n    timeout: 25h\n    if_disconnected: retry\n    description: \"one\n      two\"\n    artifacts:\n      - name: a\n        paths: [../etc/passwd]\n",
     "key": "",
     "server": {
       "accepted": false,

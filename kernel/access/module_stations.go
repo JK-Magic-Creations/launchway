@@ -63,6 +63,18 @@ type StationLease struct {
 	LeaseSeconds int `json:"lease_seconds"`
 }
 
+// StationDrop is the body of a Station's word that it no longer works on what it held: the item and the fence of its claim, or neither, which
+// is everything it held.
+type StationDrop struct {
+	Item  *uuid.UUID `json:"item,omitempty"`
+	Fence int64      `json:"fence,omitempty"`
+}
+
+// StationDropped is the answer: how many items the Station held and holds no more.
+type StationDropped struct {
+	Items int64 `json:"items"`
+}
+
 // StationResult is the body of a finish.
 type StationResult struct {
 	Fence   int64  `json:"fence"`
@@ -118,6 +130,7 @@ func (s *Service) registerStations(r *api.Registry) error {
 		api.HandlePart(r, "renewStationItem", s.renewItemCall),
 		api.HandlePart(r, "finishStationItem", s.finishItemCall),
 		api.HandlePart(r, "releaseStationItem", s.releaseItemCall),
+		api.HandlePart(r, "dropStationItems", s.dropItemsCall),
 		api.HandlePart(r, "rotateStationKey", s.rotateKeyCall),
 		s.registerObjects(r),
 	)
@@ -433,7 +446,7 @@ func (s *Service) renewItemCall(ctx context.Context, call *api.PartCall, in Stat
 	if err != nil {
 		return StationLease{}, stationAnswer(err)
 	}
-	return StationLease{LeaseExpiresAt: got.LeaseExpires.UTC(), Stop: got.Stop, RenewInSeconds: renewSeconds(queue), LeaseSeconds: leaseSeconds(queue)}, nil
+	return StationLease{LeaseExpiresAt: got.LeaseExpires.UTC(), Stop: got.Stop, RenewInSeconds: renewSeconds(queue), LeaseSeconds: int(got.Lease / time.Second)}, nil
 }
 
 // renewSeconds is how many seconds a Station waits before it renews the lease of an item, one at least.
@@ -441,6 +454,36 @@ func renewSeconds(q *stations.Queue) int { return max(1, int(q.Limits().RenewEve
 
 // leaseSeconds is how long a lease lasts, in whole seconds, rounded down so that a Station never counts on more than it has.
 func leaseSeconds(q *stations.Queue) int { return int(q.Limits().Lease / time.Second) }
+
+// dropIn is what the Station's word does in the transaction of its unit of work, as the operations above.
+func (s *Service) dropIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, what stations.Dropped) (int64, error) {
+	queue, err := s.queueFor()
+	if err != nil {
+		return 0, err
+	}
+	if err = s.holdStation(ctx, tx, scope, p); err != nil {
+		return 0, err
+	}
+	if err = queue.Seen(ctx, tx, scope, p.ID); err != nil {
+		return 0, err
+	}
+	return queue.Drop(ctx, tx, scope, p.ID, what)
+}
+
+func (s *Service) dropItemsCall(ctx context.Context, call *api.PartCall, in StationDrop) (StationDropped, error) {
+	if (in.Item != nil) != (in.Fence > 0) {
+		return StationDropped{}, api.NewError("unprocessable", "Name the item and its fence, or neither for everything the Station held.")
+	}
+	var what stations.Dropped
+	if in.Item != nil {
+		what = stations.Dropped{Item: *in.Item, Fence: in.Fence}
+	}
+	n, err := s.dropIn(ctx, call.Tx, call.Scope, call.Principal, what)
+	if err != nil {
+		return StationDropped{}, stationAnswer(err)
+	}
+	return StationDropped{Items: n}, nil
+}
 
 func (s *Service) finishItemCall(ctx context.Context, call *api.PartCall, in StationResult) (StationFinished, error) {
 	item, err := itemOf(call.Call)

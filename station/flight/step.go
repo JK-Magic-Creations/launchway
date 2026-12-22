@@ -117,6 +117,9 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 	if err = readWork(ctx, c, w, "step", &work); err != nil {
 		return readFailed(ctx, err)
 	}
+	if w.Began != nil {
+		w.Began(ctx)
+	}
 	workspace := filepath.Join(h.Workspaces, w.Item.String())
 	// The workspace goes after the result is accepted, whether it was or not: a Station keeps no checkout of work it has finished with.
 	defer func() { err = errors.Join(err, os.RemoveAll(workspace)) }()

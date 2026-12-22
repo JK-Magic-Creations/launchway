@@ -45,7 +45,7 @@ const (
 )
 
 // sendLimit is how long one call that sends a step's log or an artifact is tried again while the server does not take it. Past it the
-// step reports its outcome without what could not be sent.
+// step reports its outcome without what could not be sent. A step that outlives a longer outage waits for as long as its lease.
 const sendLimit = 5 * time.Minute
 
 // limited gives each call made through the retry a limit of its own: a part of a log or an artifact, not the whole of an upload.
@@ -56,6 +56,9 @@ func limited(w agent.Work, limit time.Duration) agent.Work {
 	}
 	if limit <= 0 {
 		limit = sendLimit
+	}
+	if w.Lease != nil {
+		limit = max(limit, w.Lease())
 	}
 	w.Retry = func(ctx context.Context, what string, call func(context.Context) error) error {
 		ctx, cancel := context.WithTimeout(ctx, limit)

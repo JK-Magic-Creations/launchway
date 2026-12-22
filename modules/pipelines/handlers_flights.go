@@ -119,8 +119,12 @@ type StepBody struct {
 	// FailureAllowed says the step failed for good and the Flight goes on without it; NotBefore is when an attempt that waits is queued.
 	FailureAllowed bool       `json:"failure_allowed,omitempty"`
 	NotBefore      *time.Time `json:"not_before,omitempty"`
-	SkipKind       string     `json:"skip_kind,omitempty"`
-	StationID      string     `json:"station_id,omitempty"`
+	// SilentSince is when the Station of an attempt that runs was last heard of, when it does not answer; MayRunUntil is until when it may run the
+	// attempt there, also after the attempt was ended here without it.
+	SilentSince *time.Time `json:"station_silent_since,omitempty"`
+	MayRunUntil *time.Time `json:"may_run_until,omitempty"`
+	SkipKind    string     `json:"skip_kind,omitempty"`
+	StationID   string     `json:"station_id,omitempty"`
 	// TakenFrom is the Flight the step ran in, when this one took it over and did not run it.
 	TakenFrom *FlightRefBody `json:"taken_from,omitempty"`
 	// LogBytes is how long the attempt's log is, set once its result was accepted; HasLog says it has one and LogComplete that the Station ended it.
@@ -201,6 +205,10 @@ func stepBodyOf(s Step) StepBody {
 	if s.Status == flight.StepPending {
 		out.NotBefore = utc(s.NotBefore)
 	}
+	out.MayRunUntil = utc(s.MayRunUntil)
+	if s.Silent != nil {
+		out.SilentSince, out.MayRunUntil = utc(&s.Silent.Renewed), utc(&s.Silent.Until)
+	}
 	if out.Needs == nil {
 		out.Needs = []string{}
 	}
@@ -248,6 +256,8 @@ func (h *handlers) startFlight(ctx context.Context, call *api.OrgCall, in StartF
 // CancelFlightBody is the body of pipelinesCancelFlight: why, in the words of the one who asks, or nothing.
 type CancelFlightBody struct {
 	Reason string `json:"reason,omitempty"`
+	// Force ends the steps of a canceled Flight whose Stations do not answer, which may still be running there.
+	Force bool `json:"force,omitempty"`
 }
 
 func (h *handlers) cancelFlight(ctx context.Context, call *api.OrgCall, in CancelFlightBody) (FlightBody, error) {
@@ -255,7 +265,15 @@ func (h *handlers) cancelFlight(ctx context.Context, call *api.OrgCall, in Cance
 	if err != nil {
 		return FlightBody{}, err
 	}
-	f, err := h.Cancel(ctx, call.Unit, id, in.Reason)
+	var f Flight
+	switch {
+	case in.Force && in.Reason != "":
+		return FlightBody{}, api.NewError("unprocessable", "The reason goes with the cancel, not with force: the Flight keeps the first one.")
+	case in.Force:
+		f, err = h.Force(ctx, call.Unit, id)
+	default:
+		f, err = h.Cancel(ctx, call.Unit, id, in.Reason)
+	}
 	if err != nil {
 		return FlightBody{}, flightProblem(err)
 	}

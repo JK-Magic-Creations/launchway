@@ -319,7 +319,7 @@ func (h *Hosting) held(ctx context.Context, u *work.Unit, item uuid.UUID, fence 
 	// The Station has read what to push, so the push may have effects from here: the item is begun, which is never handed back to
 	// another Station when its lease ends (it is failed as lost and the mirror is pushed again after the backoff). A second read of the
 	// same Station under the same fence finds it begun already, which is no reason to refuse it.
-	if err = h.stations.BeginIn(ctx, u, u.Actor().Ref, item, fence); err != nil && !errors.Is(err, stations.ErrBegun) {
+	if err = h.stations.BeginIn(ctx, u, u.Actor().Ref, item, fence, 0); err != nil && !errors.Is(err, stations.ErrBegun) {
 		return MirrorPushHeld{}, stationItemError(err)
 	}
 	return out, nil

@@ -1325,7 +1325,7 @@ paths:
     post:
       operationId: pipelinesCancelFlight
       summary: Cancel a Flight
-      description: "Cancels a Flight that has not ended. Whoever may start a Flight may cancel one, also one that somebody else or a push started. What no Station works on ends at once. The Station of each step that runs is told to stop it: the step gets the signal to end and ten seconds to do so, then the Station sends its log and its artifacts and reports. Until then the Flight is open and says stopping; a Station that does not report within two minutes is no longer waited for. No other step starts. The reason is shown with the Flight; the ledger says that one was given and not what it says. To cancel a canceled Flight again changes nothing: the first person and the first reason stay. A Flight that has ended is a conflict, which says how it ended."
+      description: "Cancels a Flight that has not ended. Whoever may start a Flight may cancel one, also one that somebody else or a push started. What no Station works on ends at once. The Station of each step that runs is told to stop it: the step gets the signal to end and ten seconds to do so, then the Station sends its log and its artifacts and reports. Until then the Flight is open and says stopping; a Station that answers and does not report within two minutes is no longer waited for. One that does not answer cannot be told: it ends the step when its lease ends (station_silent_since and may_run_until of the step), and the Flight says stopping until then. A person who knows that its machine is gone ends the wait by a second cancel with force true; the step may still be running there, which the ledger records with who forced it. No other step starts. The reason is shown with the Flight; the ledger says that one was given and not what it says. To cancel a canceled Flight again without force changes nothing: the first person and the first reason stay. A Flight that has ended is a conflict, which says how it ended."
       tags: [pipelines]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -1335,7 +1335,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: change
-      x-launchway-records: [pipelines.flight_cancel_requested]
+      x-launchway-records: [pipelines.flight_cancel_requested, pipelines.flight_stop_forced]
       x-launchway-error-codes: [conflict, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -2337,6 +2337,9 @@ components:
           type: string
           description: Why, in one line of text for the people who read the Flight. None when not given.
           maxLength: 200
+        force:
+          type: boolean
+          description: "True ends a Flight that was canceled and is stopping although a Station does not answer. The step may still be running on that Station until the time in its may_run_until, so use it only when its machine is known to be gone. It takes no reason, and is a conflict for a Flight that was not canceled and for one whose Stations answer."
     PlanFence:
       type: object
       description: The fence of a Station's claim of a plan item.
@@ -2838,7 +2841,7 @@ components:
         wait_reason:
           type: string
           description: A code that says why a queued Flight waits. Absent when it does not.
-          enum: [definition_pending, no_station]
+          enum: [definition_pending, no_station, older_stopping]
         wait:
           type: string
           description: The reason in words. Absent when the Flight does not wait.
@@ -3203,7 +3206,15 @@ components:
         not_before:
           type: string
           format: date-time
-          description: When an attempt that follows a failed one is queued, for a step that waits between its attempts. Absent once it is queued.
+          description: "When an attempt that follows a failed one is queued, for a step that waits between its attempts. Also when an earlier run of the step may still be going on at a Station that does not answer: it is not run twice at once. Absent once it is queued."
+        station_silent_since:
+          type: string
+          format: date-time
+          description: When the Station that runs the attempt was last heard of. Set only while the Station does not answer.
+        may_run_until:
+          type: string
+          format: date-time
+          description: Until when a Station that does not answer may run the attempt. It ends the step then by its own clock. Also on an attempt that was ended here without its Station.
         skip_kind:
           type: string
           description: Why a step was skipped.

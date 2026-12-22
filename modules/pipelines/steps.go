@@ -185,7 +185,11 @@ func (f *Flights) HeldStep(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	if flight.Status(s.flight.Status).Final() || !s.readable(item) {
 		return StepWork{}, ErrNotHeld
 	}
-	if err = f.units.BeginIn(ctx, u, u.Actor().Ref, item, fence); errors.Is(err, stations.ErrBegun) {
+	hold, err := f.holdOf(ctx, u, s)
+	if err != nil {
+		return StepWork{}, err
+	}
+	if err = f.units.BeginIn(ctx, u, u.Actor().Ref, item, fence, hold); errors.Is(err, stations.ErrBegun) {
 		return StepWork{}, ErrNotHeld
 	} else if err != nil {
 		return StepWork{}, err
@@ -206,6 +210,18 @@ func (f *Flights) HeldStep(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 		return StepWork{}, err
 	}
 	return f.stepWorkFor(ctx, u, s, item, fence)
+}
+
+// holdOf is how long the Station of a step works on when it cannot reach the server: as long as the setting says for a step that nothing runs again
+// by itself when its Station is lost, so that an outage of the server or of a line ends no work; and zero, which is the length of a common
+// lease, for one that another attempt follows, which waits for that lease, or whose definition says if_disconnected: stop.
+func (f *Flights) holdOf(ctx context.Context, u *work.Unit, s stepOf) (time.Duration, error) {
+	step := s.step()
+	if step.IfDisconnected == definition.IfDisconnectedStop || repeats(step, s.attempt.Attempt, CauseStationLost) {
+		return 0, nil
+	}
+	minutes, err := f.records.settings.Int(ctx, u, SettingSilentStationMinutes)
+	return time.Duration(minutes) * time.Minute, err
 }
 
 // stepWorkFor makes the work of a step a Station has read: what to run, and which of its secrets it is given, by the repository's default

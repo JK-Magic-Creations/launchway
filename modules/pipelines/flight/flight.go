@@ -171,6 +171,8 @@ const (
 	WaitDefinitionPending = "definition_pending"
 	// WaitNoStation: the steps are planned and no Station of the pool has claimed one.
 	WaitNoStation = "no_station"
+	// WaitOlderStopping: the steps are planned, and the Flight of an older push that this one replaces has not ended.
+	WaitOlderStopping = "older_stopping"
 )
 
 // WaitSentence says in words why a Flight waits, for a person who reads the API. An unknown code is returned as it is.
@@ -180,6 +182,8 @@ func WaitSentence(reason string) string {
 		return "Waiting for a Station of the pool to read the definition at the ref."
 	case WaitNoStation:
 		return "The steps are planned and wait for a Station of the pool to claim one."
+	case WaitOlderStopping:
+		return "Waiting for the Flights of older pushes to this branch to end: this one replaces them, and does not run beside them."
 	}
 	return reason
 }

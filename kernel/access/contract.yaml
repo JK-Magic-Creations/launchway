@@ -3169,7 +3169,7 @@ paths:
     put:
       operationId: renewStationItem
       summary: Renew the lease of an item a Station holds
-      description: "Extends the lease of an item the calling Station holds under the fence it names, to a full lease from now, and answers the new end. The answer also says whether the item was stopped (a person canceled its run, or its time is up): the Station then ends the work, sends what it has and reports the end, still under its fence. An item the Station does not hold under that fence (its lease was taken, it finished, it never held it, or there is no such item) is a conflict, and nothing changes."
+      description: "Extends the lease of an item the calling Station holds under the fence it names, to a full lease from now, and answers the new end and the length of the lease. The length can differ between items: work that nothing repeats by itself when it is lost is left with its Station for longer, so that it survives an outage. The answer also says whether the item was stopped (a person canceled its run, or its time is up): the Station then ends the work, sends what it has and reports the end, still under its fence. An item the Station does not hold under that fence (its lease was taken, it finished, it never held it, or there is no such item) is a conflict, and nothing changes."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -3306,6 +3306,50 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /v1/organizations/{organization}/station-losses:
+    put:
+      operationId: dropStationItems
+      summary: Say as a Station that it no longer works on what it held
+      description: "A Station says that nothing of an item it held runs on it any more: the item and the fence of its claim, or neither for everything it held, which is what it says when it starts again and when it stops. Work that had begun is lost at once, not when its lease ends, and work that had not begun is queued again. An item the calling Station does not hold, or not under that fence, is left as it is, so the same word sent again changes nothing. The answer is how many items changed."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-credential: station
+      x-launchway-permission: stations.work
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [access.station_items.released]
+      x-launchway-error-codes: [unprocessable, organization_suspended, not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StationDrop"
+            example: {}
+      responses:
+        "200":
+          description: "What the Station held of it is no longer its own."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StationDropped"
+              example:
+                items: 2
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
   /v1/organizations/{organization}/station-items/{item}/objects/{name}/parts:
     put:
       operationId: appendStationObject
@@ -6452,6 +6496,20 @@ components:
       required: [fence]
       properties:
         fence: {type: integer, format: int64, description: "The fence the claim gave.", minimum: 1, maximum: 9007199254740991}
+    StationDrop:
+      type: object
+      description: "What a Station no longer works on: the item and the fence of its claim, or neither for everything it held."
+      additionalProperties: false
+      properties:
+        item: {type: string, format: uuid, description: "The item. Its fence goes with it."}
+        fence: {type: integer, format: int64, description: "The fence the claim of the item gave.", minimum: 1, maximum: 9007199254740991}
+    StationDropped:
+      type: object
+      description: "What changed."
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: integer, format: int64, description: "How many items the Station held and holds no more.", minimum: 0, maximum: 9007199254740991}
     StationLease:
       type: object
       description: "The new end of a lease, and what the Station does next."

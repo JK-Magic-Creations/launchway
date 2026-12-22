@@ -346,6 +346,8 @@ func (o *oneItem) Finish(context.Context, uuid.UUID, int64, string, string) (boo
 	return false, nil
 }
 
+func (*oneItem) Drop(context.Context, uuid.UUID, int64) error { return nil }
+
 func (o *oneItem) Release(context.Context, uuid.UUID, int64) error {
 	return nil
 }
@@ -426,6 +428,8 @@ func (o *cutOff) Finish(context.Context, uuid.UUID, int64, string, string) (bool
 	o.reported.Add(1)
 	return false, nil
 }
+
+func (*cutOff) Drop(context.Context, uuid.UUID, int64) error { return nil }
 
 func (o *cutOff) Release(context.Context, uuid.UUID, int64) error {
 	o.reported.Add(1)

@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
 )
 
@@ -79,8 +81,54 @@ func (f *Flights) Replace(ctx context.Context, u *work.Unit, raw []byte) error {
 	}
 	if len(older) == replaceBatch {
 		_, err = f.queue.EnqueueFor(ctx, u, JobReplace, in)
+		return err
 	}
-	return err
+	return f.startAfterOlder(ctx, u, fl.ID)
+}
+
+// olderRecheck is how often a Flight that waits for the older ones it replaces looks whether they have ended.
+const olderRecheck = 10 * time.Second
+
+// waitsForOlder says whether a Flight that is being planned waits with its steps: it replaces the Flights of older pushes to its branch, and one of
+// them has not ended. Other branches and other pipelines wait for nothing.
+func (f *Flights) waitsForOlder(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, def *definition.Definition) (bool, error) {
+	if f.queue == nil || !replacesOlder(fl, def) {
+		return false, nil
+	}
+	if on, err := f.replacesOn(ctx, u, fl, pr, def); err != nil || !on {
+		return false, err
+	}
+	return hasOpenOlder(ctx, u, fl)
+}
+
+func hasOpenOlder(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (bool, error) {
+	return pipelinesdb.New(u.Tx()).HasOpenOlderPush(ctx, pipelinesdb.HasOpenOlderPushParams{OrgID: u.Organization(), PipelineID: fl.PipelineID, Ref: fl.Ref, PushOrder: fl.TriggerPushOrder.Int64})
+}
+
+// startAfterOlder starts the steps of a Flight that waited for older ones once those have ended, and looks again later while one has not.
+func (f *Flights) startAfterOlder(ctx context.Context, u *work.Unit, id uuid.UUID) error {
+	fl, open, err := lockOpen(ctx, u, id)
+	if err != nil || !open || fl.IsCancelRequested || deref(fl.WaitReason) != flight.WaitOlderStopping {
+		return err
+	}
+	if older, oerr := hasOpenOlder(ctx, u, fl); oerr != nil {
+		return oerr
+	} else if older {
+		return f.watch(ctx, u, JobReplace, fl.ID, u.Now().Add(olderRecheck))
+	}
+	db := pipelinesdb.New(u.Tx())
+	if fl, err = db.SetFlightWait(ctx, pipelinesdb.SetFlightWaitParams{OrgID: u.Organization(), ID: fl.ID, WaitReason: flight.WaitNoStation, Was: flight.WaitOlderStopping}); err != nil {
+		return err
+	}
+	def, err := definitionOf(ctx, u, *fl.DefinitionID)
+	if err != nil {
+		return err
+	}
+	pr, err := db.GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: fl.PipelineID})
+	if err != nil {
+		return notFound(err)
+	}
+	return f.advance(ctx, u, fl, pr.PoolID, def, "")
 }
 
 // newerReplacing is the Flight of the newest push after the one of the Flight that takes its place, or nil. The definition of the newer one
@@ -116,12 +164,20 @@ func (f *Flights) replaceBy(ctx context.Context, u *work.Unit, id uuid.UUID, new
 // says so for that too. The default branch is the one Git says now.
 func (f *Flights) replacesHere(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (bool, error) {
 	def, err := definitionOf(ctx, u, *fl.DefinitionID)
-	if err != nil || !replacesOlder(fl, def) || def.SupersedeDefaultBranch {
-		return err == nil && replacesOlder(fl, def), err
+	if err != nil || !replacesOlder(fl, def) {
+		return false, err
 	}
 	pr, err := pipelinesdb.New(u.Tx()).GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: fl.PipelineID})
 	if err != nil {
 		return false, err
+	}
+	return f.replacesOn(ctx, u, fl, pr, def)
+}
+
+// replacesOn is replacesHere for a definition that replaces older Flights, with the pipeline read.
+func (f *Flights) replacesOn(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, def *definition.Definition) (bool, error) {
+	if def.SupersedeDefaultBranch {
+		return true, nil
 	}
 	branch, _, _, err := f.linkAndGrants(ctx, u, pr)
 	if branch == "" {

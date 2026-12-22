@@ -333,6 +333,8 @@ func supportedStepKeys() []keySpec {
 				shape: ref("reports"), example: "{ tests: reports/junit.xml }"}),
 		{name: "on_failure", doc: "stop (default): a failure that is not retried fails the Flight. continue: the step ends failed (allowed), what needs it runs, and the Flight can still succeed.",
 			shape: func(Limits) map[string]any { return map[string]any{"enum": []any{"stop", "continue"}} }, example: "continue"},
+		{name: "if_disconnected", doc: "continue (default): the step runs on when its Station cannot reach the server, and its result is taken when it can again. stop: the Station ends the step.",
+			shape: func(Limits) map[string]any { return map[string]any{"enum": []any{"stop", "continue"}} }, example: "stop"},
 		held("setting CPU and memory is not supported yet",
 			keySpec{name: "resources", doc: "CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit).",
 				shape: ref("resources"), example: "{ cpu: 500m, memory: 1Gi }"}),

@@ -17,7 +17,8 @@ import (
 // uses a key that an older reader would misread, so a definition written today stays readable as the format
 // grows. A reader that meets a higher version refuses the definition and leaves it alone (PIPE-14).
 //
-// Version 2 added retry and on_failure: a reader of version 1 would run such a step once and fail the Flight.
+// Version 2 added retry, on_failure and if_disconnected: a reader of version 1 would run such a step once, fail the Flight, and let a step
+// that has to end with its connection run on.
 const SchemaVersion = 2
 
 // heldSchema is the version of a definition that holds a setting written ahead of what runs it. Parse gives no
@@ -128,6 +129,8 @@ type Step struct {
 	Retry *Retry `json:"retry,omitempty"`
 	// OnFailure is OnFailureContinue or empty, which is stop.
 	OnFailure string `json:"on_failure,omitempty"`
+	// IfDisconnected is IfDisconnectedStop or empty, which is continue.
+	IfDisconnected string `json:"if_disconnected,omitempty"`
 	// Station is the step's own Station; nil means the pipeline's.
 	Station *Station `json:"station,omitempty"`
 	// Body holds the keys of a step that does not run commands, read and checked by kind (see body.go): numbers are
@@ -193,6 +196,9 @@ type Resources struct {
 
 // OnFailureContinue is the OnFailure of a step whose failure does not stop the pipeline.
 const OnFailureContinue = "continue"
+
+// IfDisconnectedStop is the IfDisconnected of a step that its Station ends when it cannot reach the server.
+const IfDisconnectedStop = "stop"
 
 // Retry is how a failed step is tried again.
 type Retry struct {
@@ -333,7 +339,7 @@ func schemaRequired(d *Definition) int {
 		if s.Kind != "" {
 			return heldSchema
 		}
-		if s.Retry != nil || s.OnFailure != "" {
+		if s.Retry != nil || s.OnFailure != "" || s.IfDisconnected != "" {
 			version = 2
 		}
 	}

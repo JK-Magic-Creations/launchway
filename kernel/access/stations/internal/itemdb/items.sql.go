@@ -10,25 +10,28 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const beginItem = `-- name: BeginItem :execrows
-UPDATE kernel.station_items SET begun_at = $1::timestamptz
-WHERE org_id = $2 AND id = $3 AND fence = $4 AND state = 'leased' AND station_id = $5 AND begun_at IS NULL
+UPDATE kernel.station_items SET begun_at = $1::timestamptz, hold_seconds = $2
+WHERE org_id = $3 AND id = $4 AND fence = $5 AND state = 'leased' AND station_id = $6 AND begun_at IS NULL
 `
 
 type BeginItemParams struct {
-	Now       time.Time
-	OrgID     uuid.UUID
-	ID        uuid.UUID
-	Fence     int64
-	StationID *uuid.UUID
+	Now         time.Time
+	HoldSeconds pgtype.Int4
+	OrgID       uuid.UUID
+	ID          uuid.UUID
+	Fence       int64
+	StationID   *uuid.UUID
 }
 
-// Marks an item the Station holds under this fence as begun, once: from then on it is not handed back.
+// Marks an item the Station holds under this fence as begun, once: from then on it is not handed back. The hold counts from the next renewal.
 func (q *Queries) BeginItem(ctx context.Context, arg BeginItemParams) (int64, error) {
 	result, err := q.db.Exec(ctx, beginItem,
 		arg.Now,
+		arg.HoldSeconds,
 		arg.OrgID,
 		arg.ID,
 		arg.Fence,
@@ -70,14 +73,14 @@ func (q *Queries) CancelItem(ctx context.Context, arg CancelItemParams) (int64, 
 
 const claimItems = `-- name: ClaimItems :many
 WITH c AS MATERIALIZED (
-    SELECT q.org_id, q.id, (q.state = 'leased' AND (q.attempts >= q.max_attempts OR q.begun_at IS NOT NULL)) AS lost
+    SELECT q.org_id, q.id, (q.attempts >= q.max_attempts OR q.begun_at IS NOT NULL) AS lost
     FROM kernel.station_items q
     WHERE q.org_id = $4
         AND q.pool_id = (SELECT s.pool_id FROM kernel.stations s WHERE s.org_id = $4 AND s.id = $1 AND s.revoked_at IS NULL)
-        AND q.state IN ('queued', 'leased') AND q.due_at <= $3
+        AND q.state IN ('queued', 'leased') AND q.due_at <= $3 AND (q.state = 'queued' OR $5::boolean)
         AND q.labels <@ (SELECT s.labels FROM kernel.stations s WHERE s.org_id = $4 AND s.id = $1)
     ORDER BY q.due_at
-    LIMIT $5
+    LIMIT $6
     FOR UPDATE SKIP LOCKED
 )
 UPDATE kernel.station_items i SET
@@ -87,6 +90,7 @@ UPDATE kernel.station_items i SET
     lease_expires_at = CASE WHEN c.lost THEN NULL ELSE $2::timestamptz END,
     due_at = CASE WHEN c.lost THEN i.due_at ELSE $2::timestamptz END,
     attempts = CASE WHEN c.lost THEN i.attempts ELSE i.attempts + 1 END,
+    renewed_at = CASE WHEN c.lost THEN i.renewed_at ELSE $3::timestamptz END,
     outcome = CASE WHEN c.lost THEN 'lost' END,
     finished_at = CASE WHEN c.lost THEN $3::timestamptz END
 FROM c
@@ -99,6 +103,7 @@ type ClaimItemsParams struct {
 	LeaseUntil time.Time
 	Now        time.Time
 	OrgID      uuid.UUID
+	Expire     bool
 	Want       int32
 }
 
@@ -116,7 +121,8 @@ type ClaimItemsRow struct {
 // with a lease that has ended, oldest due first, skipping the rows another transaction holds. Each gets a fence one larger and a
 // lease to lease_until; an item whose lease ended with no claim left is failed as lost in the same statement, under a larger
 // fence, and returned with state failed so the caller drops it; so is an item whose lease ended after its module began it (the work
-// may have had effects and is not run again). A revoked Station claims nothing.
+// may have had effects and is not run again). A revoked Station claims nothing. With expire false the leases that ended are left alone:
+// a server that has just started gives every Station the time to renew first.
 // The Station's pool and labels are read once, before the scan, so the scan is an ordered range of the pool's index that stops at
 // the first want rows it can lock; the Station's row is read, not locked.
 // The rows to take are chosen in a materialized step, which the update reads: a subquery joined to the update can be run again for
@@ -127,6 +133,7 @@ func (q *Queries) ClaimItems(ctx context.Context, arg ClaimItemsParams) ([]Claim
 		arg.LeaseUntil,
 		arg.Now,
 		arg.OrgID,
+		arg.Expire,
 		arg.Want,
 	)
 	if err != nil {
@@ -219,8 +226,46 @@ func (q *Queries) FinishItem(ctx context.Context, arg FinishItemParams) (int64, 
 	return result.RowsAffected(), nil
 }
 
+const getHolds = `-- name: GetHolds :many
+SELECT id, renewed_at, lease_expires_at FROM kernel.station_items
+WHERE org_id = $1 AND id = ANY($2::uuid[]) AND state = 'leased' AND topic = ANY($3::text[]) ORDER BY id
+`
+
+type GetHoldsParams struct {
+	OrgID  uuid.UUID
+	Ids    []uuid.UUID
+	Topics []string
+}
+
+type GetHoldsRow struct {
+	ID             uuid.UUID
+	RenewedAt      *time.Time
+	LeaseExpiresAt *time.Time
+}
+
+// When each of the items named that a Station holds was renewed last, and when its lease ends.
+func (q *Queries) GetHolds(ctx context.Context, arg GetHoldsParams) ([]GetHoldsRow, error) {
+	rows, err := q.db.Query(ctx, getHolds, arg.OrgID, arg.Ids, arg.Topics)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetHoldsRow{}
+	for rows.Next() {
+		var i GetHoldsRow
+		if err := rows.Scan(&i.ID, &i.RenewedAt, &i.LeaseExpiresAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getItem = `-- name: GetItem :one
-SELECT id, pool_id, topic, subject, state, fence, station_id, lease_expires_at, attempts, max_attempts, outcome, result_code, finished_at, begun_at
+SELECT id, pool_id, topic, subject, state, fence, station_id, lease_expires_at, attempts, max_attempts, outcome, result_code, finished_at, begun_at, renewed_at
 FROM kernel.station_items WHERE org_id = $1 AND id = $2
 `
 
@@ -244,6 +289,7 @@ type GetItemRow struct {
 	ResultCode     *string
 	FinishedAt     *time.Time
 	BegunAt        *time.Time
+	RenewedAt      *time.Time
 }
 
 // An item of the Organization: its state, holder, fence and result.
@@ -265,12 +311,13 @@ func (q *Queries) GetItem(ctx context.Context, arg GetItemParams) (GetItemRow, e
 		&i.ResultCode,
 		&i.FinishedAt,
 		&i.BegunAt,
+		&i.RenewedAt,
 	)
 	return i, err
 }
 
 const getItemRead = `-- name: GetItemRead :one
-SELECT i.topic, (i.stopped_at IS NOT NULL)::boolean AS stopped, i.state, i.fence, i.station_id, i.lease_expires_at, (s.id IS NULL OR s.revoked_at IS NOT NULL)::boolean AS station_revoked
+SELECT i.topic, (i.stopped_at IS NOT NULL)::boolean AS stopped, i.state, i.fence, i.station_id, i.lease_expires_at, i.renewed_at, (s.id IS NULL OR s.revoked_at IS NOT NULL)::boolean AS station_revoked
 FROM kernel.station_items i LEFT JOIN kernel.stations s ON s.org_id = i.org_id AND s.id = i.station_id
 WHERE i.org_id = $1 AND i.id = $2
 `
@@ -287,6 +334,7 @@ type GetItemReadRow struct {
 	Fence          int64
 	StationID      *uuid.UUID
 	LeaseExpiresAt *time.Time
+	RenewedAt      *time.Time
 	StationRevoked bool
 }
 
@@ -302,6 +350,7 @@ func (q *Queries) GetItemRead(ctx context.Context, arg GetItemReadParams) (GetIt
 		&i.Fence,
 		&i.StationID,
 		&i.LeaseExpiresAt,
+		&i.RenewedAt,
 		&i.StationRevoked,
 	)
 	return i, err
@@ -407,31 +456,45 @@ func (q *Queries) ReleaseItem(ctx context.Context, arg ReleaseItemParams) (int64
 const releaseStationItems = `-- name: ReleaseStationItems :many
 UPDATE kernel.station_items SET
     fence = fence + 1,
-    state = CASE WHEN begun_at IS NOT NULL THEN 'failed' ELSE state END,
+    state = CASE WHEN begun_at IS NOT NULL THEN 'failed' ELSE 'queued' END,
     outcome = CASE WHEN begun_at IS NOT NULL THEN 'lost' ELSE outcome END,
-    result_code = CASE WHEN begun_at IS NOT NULL THEN 'station_revoked' ELSE result_code END,
-    finished_at = CASE WHEN begun_at IS NOT NULL THEN $1::timestamptz ELSE finished_at END,
-    lease_expires_at = CASE WHEN begun_at IS NOT NULL THEN NULL ELSE lease_expires_at END,
-    station_id = CASE WHEN begun_at IS NOT NULL THEN NULL ELSE station_id END,
-    due_at = CASE WHEN begun_at IS NOT NULL THEN due_at ELSE $1::timestamptz END
-WHERE org_id = $2 AND state = 'leased' AND station_id = $3 AND (begun_at IS NOT NULL OR due_at > $1::timestamptz)
+    result_code = CASE WHEN begun_at IS NOT NULL THEN $1 ELSE result_code END,
+    finished_at = CASE WHEN begun_at IS NOT NULL THEN $2::timestamptz ELSE finished_at END,
+    lease_expires_at = NULL,
+    station_id = NULL,
+    due_at = CASE WHEN begun_at IS NOT NULL AND NOT $3::boolean THEN due_at ELSE $2::timestamptz END
+WHERE org_id = $4 AND state = 'leased' AND station_id = $5 AND (begun_at IS NOT NULL OR due_at > $2::timestamptz)
+    AND ($6::uuid IS NULL OR id = $6::uuid AND fence = $7)
 RETURNING state
 `
 
 type ReleaseStationItemsParams struct {
-	Now       time.Time
-	OrgID     uuid.UUID
-	StationID *uuid.UUID
+	ResultCode *string
+	Now        time.Time
+	IsOver     bool
+	OrgID      uuid.UUID
+	StationID  *uuid.UUID
+	Item       *uuid.UUID
+	Fence      int64
 }
 
-// What a Station's revocation does to the items it holds, in one statement, so no change of an item falls between two. An item that was
+// What a Station's revocation does to the items it holds, and what its own word does that it no longer works on them (all of them, or the one
+// it names under its fence), in one statement, so no change of an item falls between two. An item that was
 // not begun is made claimable now (each claim counts); the fence grows at once, so the Station's renewal, finish and hand-back are
-// refused from here on, whoever claims the item next. An item its module began is failed as lost, with the result code station_revoked,
-// whether or not its lease ended: its work may have had effects and is not run again; the module is told by the lost hand-off, with the end of
-// the lease the Station was given last (due_at), until which one that does not hear of the revocation may work on. The state each row ends in
-// is returned.
+// refused from here on, whoever claims the item next. An item its module began is failed as lost, with the result code given,
+// whether or not its lease ended: its work may have had effects and is not run again; the module is told by the lost hand-off, with the time
+// until which the Station may still work on it (due_at, the end of the lease it was given; now when it said that the work is over). The state
+// each row ends in is returned.
 func (q *Queries) ReleaseStationItems(ctx context.Context, arg ReleaseStationItemsParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, releaseStationItems, arg.Now, arg.OrgID, arg.StationID)
+	rows, err := q.db.Query(ctx, releaseStationItems,
+		arg.ResultCode,
+		arg.Now,
+		arg.IsOver,
+		arg.OrgID,
+		arg.StationID,
+		arg.Item,
+		arg.Fence,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -451,12 +514,15 @@ func (q *Queries) ReleaseStationItems(ctx context.Context, arg ReleaseStationIte
 }
 
 const renewLease = `-- name: RenewLease :one
-UPDATE kernel.station_items SET lease_expires_at = GREATEST(lease_expires_at, $1::timestamptz), due_at = GREATEST(due_at, $1::timestamptz)
-WHERE org_id = $2 AND id = $3 AND fence = $4 AND state = 'leased' AND station_id = $5
-RETURNING lease_expires_at, (stopped_at IS NOT NULL)::boolean AS stopped
+UPDATE kernel.station_items SET renewed_at = $1::timestamptz,
+    lease_expires_at = GREATEST(lease_expires_at, CASE WHEN hold_seconds IS NULL THEN $2::timestamptz ELSE hold_seconds * interval '1 second' + $1::timestamptz END),
+    due_at = GREATEST(due_at, CASE WHEN hold_seconds IS NULL THEN $2::timestamptz ELSE hold_seconds * interval '1 second' + $1::timestamptz END)
+WHERE org_id = $3 AND id = $4 AND fence = $5 AND state = 'leased' AND station_id = $6
+RETURNING lease_expires_at, (stopped_at IS NOT NULL)::boolean AS stopped, hold_seconds
 `
 
 type RenewLeaseParams struct {
+	Now        time.Time
 	LeaseUntil time.Time
 	OrgID      uuid.UUID
 	ID         uuid.UUID
@@ -467,12 +533,15 @@ type RenewLeaseParams struct {
 type RenewLeaseRow struct {
 	LeaseExpiresAt *time.Time
 	Stopped        bool
+	HoldSeconds    pgtype.Int4
 }
 
 // Extends the lease of an item the Station holds under this fence; it never shortens one. The fence is the judge, not the time: a lease that ended and
 // that no other Station has claimed yet is still the holder's. It also says whether the item was stopped, which is how its Station hears of it.
+// An item with a hold of its own gets a lease of that length.
 func (q *Queries) RenewLease(ctx context.Context, arg RenewLeaseParams) (RenewLeaseRow, error) {
 	row := q.db.QueryRow(ctx, renewLease,
+		arg.Now,
 		arg.LeaseUntil,
 		arg.OrgID,
 		arg.ID,
@@ -480,7 +549,7 @@ func (q *Queries) RenewLease(ctx context.Context, arg RenewLeaseParams) (RenewLe
 		arg.StationID,
 	)
 	var i RenewLeaseRow
-	err := row.Scan(&i.LeaseExpiresAt, &i.Stopped)
+	err := row.Scan(&i.LeaseExpiresAt, &i.Stopped, &i.HoldSeconds)
 	return i, err
 }
 

@@ -311,3 +311,175 @@ func TestTheLengthOfALease(t *testing.T) {
 		}
 	}
 }
+
+// setLease changes the length the server gives a lease from the next renewal on.
+func (r *leaseRig) setLease(seconds int) {
+	r.srv.mu.Lock()
+	defer r.srv.mu.Unlock()
+	r.srv.lease.LeaseSeconds = seconds
+}
+
+// Work whose lease is long goes on while the server cannot be reached for three minutes, and is reported once the server answers again.
+func TestWorkWithALongLeaseOutlastsAnOutageAndIsReported(t *testing.T) {
+	h := newOutside()
+	r := newLeaseRig(t, h, nil)
+	r.setLease(1800)
+	r.beat()
+	r.setErr(errCutOff)
+	for range 18 {
+		r.beat()
+	}
+	if got := h.noted(); !slices.Equal(got, []string{"recovered"}) {
+		t.Fatalf("after three minutes: %v, want work that runs on", got)
+	}
+	r.setErr(nil)
+	r.beat()
+	h.kill() // the work ends
+	until(t, "the report", func() bool { _, n, _ := r.srv.counts(); return n == 1 })
+	r.stop()
+	if err := <-r.done; err != nil {
+		t.Fatal(err)
+	}
+	if got := r.srv.dropped(); len(got) != 1 {
+		t.Errorf("the Station said %+v, want only that it started", got)
+	}
+}
+
+// A Station that ended the work of an item by itself says so once the work has ended, and goes on saying it until the server hears it.
+func TestAStationThatEndedWorkByItselfTellsTheServer(t *testing.T) {
+	h := newOutside()
+	r := newLeaseRig(t, h, nil)
+	r.beat()
+	r.setErr(errCutOff)
+	r.srv.mu.Lock()
+	r.srv.dropErr = []error{errCutOff, errCutOff}
+	r.srv.mu.Unlock()
+	for range 7 {
+		r.beat()
+	}
+	until(t, "the word that got through", func() bool { return len(r.srv.dropped()) == 4 })
+	r.end()
+	got := r.srv.dropped()
+	if got[0] != (dropCall{}) || got[1].item == uuid.Nil || got[1].fence == 0 || got[3] != got[1] {
+		t.Errorf("the Station said %+v, want that it started, and three times that it ended the item", got)
+	}
+}
+
+// A Station that the server told that an item is lost has nothing to tell.
+func TestAStationThatWasToldSaysNothing(t *testing.T) {
+	h := newOutside()
+	r := newLeaseRig(t, h, &client.Error{Status: http.StatusConflict, Code: "conflict"})
+	<-h.begun
+	r.beat()
+	until(t, "the work to be ended", func() bool { return slices.Contains(h.noted(), "StopItem") })
+	r.end()
+	if got := r.srv.dropped(); len(got) != 1 {
+		t.Errorf("the Station said %+v, want only that it started", got)
+	}
+}
+
+// Before its first claim a Station says that nothing runs of what an earlier run held, and claims nothing until the server heard it. A server
+// that does not know the call is not asked again; one that refuses the Station ends it.
+func TestAStationSaysThatItStartedBeforeItClaims(t *testing.T) {
+	for name, c := range map[string]struct {
+		errs   []error
+		words  int
+		claims int
+		ends   error
+	}{
+		"heard at once":             {nil, 1, 1, nil},
+		"heard at the third try":    {[]error{errCutOff, errCutOff}, 3, 1, nil},
+		"a server without the call": {[]error{&client.Error{Status: http.StatusNotFound, Code: "not_found"}}, 1, 1, nil},
+		"a Station it refuses":      {[]error{&client.Error{Status: http.StatusUnauthorized, Code: "unauthenticated"}}, 1, 0, client.ErrRefused},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+			srv := &fakeServer{dropErr: c.errs}
+			early := 0
+			a := newAgent(t, srv, clk, Config{Wait: func(ctx context.Context, _ string, _ time.Duration) error {
+				srv.mu.Lock()
+				defer srv.mu.Unlock()
+				early += srv.claims
+				return ctx.Err()
+			}})
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := runAgent(ctx, a)
+			if c.ends == nil {
+				until(t, "a claim", func() bool { srv.mu.Lock(); defer srv.mu.Unlock(); return srv.claims == c.claims })
+				cancel()
+			}
+			if err := <-done; !errors.Is(err, c.ends) {
+				t.Fatalf("the agent ended with %v, want %v", err, c.ends)
+			}
+			if got := srv.dropped(); len(got) != c.words || slices.ContainsFunc(got, func(d dropCall) bool { return d != dropCall{} }) || early != 0 {
+				t.Errorf("the Station said %+v, and claimed %d times before that", got, early)
+			}
+		})
+	}
+}
+
+// A Station that stops with work it had begun ends the work, makes sure of that, and says that it works on nothing any more. When it cannot
+// make sure, it says nothing: the lease is waited for.
+func TestAStationThatStopsSaysWhatItLeftBehind(t *testing.T) {
+	for name, c := range map[string]struct {
+		recoverErr error
+		words      int
+	}{"it ended everything": {nil, 2}, "something may still run": {errors.New("the runtime does not answer"), 1}} {
+		t.Run(name, func(t *testing.T) {
+			clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+			srv := &fakeServer{script: [][]client.Item{{item(clk, "test.step")}}}
+			h := newOutside()
+			a := newAgent(t, srv, clk, Config{Grace: time.Millisecond})
+			a.Register("test.step", stopsWith{h})
+			done := runAgent(t.Context(), a)
+			<-h.begun
+			h.mu.Lock()
+			h.recoverErr = []error{c.recoverErr}
+			h.mu.Unlock()
+			a.Stop()
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if got := srv.dropped(); len(got) != c.words || got[len(got)-1] != (dropCall{}) {
+				t.Errorf("the Station said %+v, want %d times that nothing runs", got, c.words)
+			}
+		})
+	}
+}
+
+// stopsWith is work outside that has begun and ends with the program.
+type stopsWith struct{ *outside }
+
+func (s stopsWith) Handle(ctx context.Context, _ Work) (Result, error) {
+	close(s.begun)
+	<-ctx.Done()
+	return Result{Started: true}, ctx.Err()
+}
+
+// A handler that has read what to do has the lease renewed at once, and knows from then on how long the server waits.
+func TestTheLeaseIsRenewedAtOnceWhenTheWorkBegins(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	it := item(clk, "test.step")
+	it.LeaseSeconds, it.RenewInSeconds = 90, 3600
+	srv := &fakeServer{script: [][]client.Item{{it}}, lease: client.Lease{LeaseSeconds: 1800, RenewInSeconds: 3600}}
+	a := newAgent(t, srv, clk, Config{Pacer: wait.NewFakePacer()})
+	var before, after time.Duration
+	a.Register("test.step", handle(func(ctx context.Context, w Work) (Result, error) {
+		before = w.Lease()
+		w.Began(ctx)
+		after = w.Lease()
+		return Result{Outcome: "succeeded", Code: "ok"}, nil
+	}))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := runAgent(ctx, a)
+	until(t, "the finish", func() bool { _, n, _ := srv.counts(); return n == 1 })
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if n, _, _ := srv.counts(); n != 1 || before != 90*time.Second || after != 30*time.Minute {
+		t.Errorf("%d renewals, and a lease of %s before and %s after", n, before, after)
+	}
+}

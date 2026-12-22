@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -32,8 +33,34 @@ type fakeServer struct {
 	finishErr []error
 	releases  []uuid.UUID
 	renews    int
+	// drops are the calls of Drop, and dropErr their errors in turn.
+	drops   []dropCall
+	dropErr []error
 	// lease is the answer of each renewal.
 	lease client.Lease
+}
+
+type dropCall struct {
+	item  uuid.UUID
+	fence int64
+}
+
+func (f *fakeServer) Drop(_ context.Context, item uuid.UUID, fence int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.drops = append(f.drops, dropCall{item, fence})
+	if len(f.dropErr) > 0 {
+		err := f.dropErr[0]
+		f.dropErr = f.dropErr[1:]
+		return err
+	}
+	return nil
+}
+
+func (f *fakeServer) dropped() []dropCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.drops)
 }
 
 type finishCall struct {
@@ -909,7 +936,7 @@ func TestAnItemWhoseWorkBeganIsNotHandedBackWhenTheProgramStops(t *testing.T) {
 			cancel()
 			runErr = <-done
 			synctest.Wait()
-			decided = lines.has("left to its lease") || lines.has("item handed back")
+			decided = lines.has("the item is given up") || lines.has("left to its lease") || lines.has("item handed back")
 			_, _, handedBack = srv.counts()
 		})
 		if runErr != nil {

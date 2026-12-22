@@ -63,7 +63,7 @@ Every later request carries `Authorization: Station <assertion>`. The assertion 
 
 ### Claims
 
-The queue is one table, `kernel.station_items`, with one partial index on `(org_id, pool_id, due_at)` over the rows that are queued or leased. A leased row's `due_at` is the end of its lease, so the one claim statement takes items that are queued and items whose lease ended alike, oldest first, `FOR UPDATE SKIP LOCKED`, raises their fence and counts the claim; an item whose claims are spent fails as `lost` in that statement. No sweeper is needed for expiry. Renewal, finish and hand-back match the fence, the Station and the state; the time does not judge them.
+The queue is one table, `kernel.station_items`, with one partial index on `(org_id, pool_id, due_at)` over the rows that are queued or leased. A leased row's `due_at` is the end of its lease, so the one claim statement takes items that are queued and items whose lease ended alike, oldest first, `FOR UPDATE SKIP LOCKED`, raises their fence and counts the claim; an item whose claims are spent fails as `lost` in that statement. No sweeper is needed for expiry. A server that has just started finds no lease ended for the length of a common one (`Queue.started`), since no Station could renew while it was away; what was handed back is queued and is offered at once. Renewal, finish and hand-back match the fence, the Station and the state; the time does not judge them.
 
 ### Waiting
 
@@ -97,7 +97,8 @@ Members call five operations with the permissions of their role (`stations.read`
 | `revokeStation` | `DELETE .../stations/{station}` | member, `stations.manage` | Releases the items the Station held, in the same transaction. |
 | `joinStation` | `POST /v1/stations/join` | nobody (a ceremony step, `station_join`) | The route the address's tries and the refused-credential limits of every ceremony hold. |
 | `claimStationItems` | `GET .../station-claims?limit&wait` | Station | A stream: claims, waits holding no transaction, sends `claimed` or `empty`, and closes. |
-| `renewStationItem` | `PUT .../station-items/{item}/lease` | Station | Under the fence. The answer, and the claim, give the length of the lease (`lease_seconds`), which the Station counts on its own clock (STN-61). |
+| `renewStationItem` | `PUT .../station-items/{item}/lease` | Station | Under the fence. The answer, and the claim, give the length of the lease (`lease_seconds`), which the Station counts on its own clock (STN-61). An item its module began with a hold (`Units.BeginIn`) has a longer one from its first renewal on. |
+| `dropStationItems` | `PUT .../station-losses` | Station | The Station's word that it no longer works on an item it held under a fence, or on anything: what had begun is lost now and not when its lease ends, the rest is claimable. What it does not hold is left as it is. |
 | `finishStationItem` | `PUT .../station-items/{item}/result` | Station | Once, under the fence. |
 | `releaseStationItem` | `DELETE .../station-items/{item}/claim?fence` | Station | Under the fence. |
 | `rotateStationKey` | `PUT .../station-key` | Station | The proof of the new key is in the `Station-Key-Proof` header, because the token binds the body and the proof signs the token. |
@@ -130,7 +131,7 @@ The kernel's job `access.station-items-lost` runs for each Organization with a S
 {"v": 1, "kind": "ping.station_echo", "subject": "<the id of the module's row>", "attempt": 3, "fence": 4, "item": "<the id of the item>", "until": "2026-01-02T03:04:05Z"}
 ```
 
-`kind` is the kind of item, `subject` the id of the module's row the item is for, `attempt` the claims the item had, `fence` the fence the loss took and `item` the item's own id, which the module checks against the one its row names. `until` is the end of the last lease the Station was given: a Station that cannot be reached may work on the item until then. A `code` of `station_revoked` is added when the loss is not a lease that ran out but the revocation of the Station that had begun the work. The hand-off records no entry: the module's job records what it does with the loss.
+`kind` is the kind of item, `subject` the id of the module's row the item is for, `attempt` the claims the item had, `fence` the fence the loss took and `item` the item's own id, which the module checks against the one its row names. `until` is the end of the last lease the Station was given, or the time of the loss when the Station said that it works on the item no more: a Station that cannot be reached may work on until then. A `code` of `station_revoked` is added when the loss is not a lease that ran out but the revocation of the Station that had begun the work. The hand-off records no entry: the module's job records what it does with the loss.
 
 ### Background jobs
 

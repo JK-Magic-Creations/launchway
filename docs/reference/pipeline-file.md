@@ -104,6 +104,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `artifacts` | list of artifacts | none | Files to keep from the workspace, by name. |
 | `retry` | whole number or mapping | none | Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried. |
 | `on_failure` | `stop` or `continue` | `stop` | stop (default): a failure that is not retried fails the Flight. continue: the step ends failed (allowed), what needs it runs, and the Flight can still succeed. |
+| `if_disconnected` | `continue` or `stop` | `continue` | What the step does while its Station cannot reach the server. [More below](#if_disconnected). |
 
 ### `retry`
 
@@ -134,6 +135,15 @@ Name them for a step that may run twice without harm, such as a build or a test:
 ### `on_failure`
 
 With `continue`, a step that failed after its last attempt does not stop the Flight, whose `status` can be `succeeded` with `allowed_failures` 1 or more. **Do not write it on a security scan**, or on any other check that must hold: the pipeline would then pass with the check failed, and only the count says so. Use it for a step whose failure changes nothing for the change under test, such as a report.
+
+### `if_disconnected`
+
+A server that restarts, or a line that is cut, does not end your build. While a Station cannot reach the server, a step that nothing repeats by itself keeps running, keeps its log and its files on the Station, and reports when the server answers again. The Flight shows since when the Station is silent. After 30 minutes without the Station (the setting `pipelines.silent_station_minutes` of the Organization, 2 minutes to a day) the step has failed.
+
+Two kinds of step are ended by their Station about 70 seconds after it last reached the server:
+
+- one whose `retry` names `infrastructure` and that has an attempt left, because the next attempt must not run beside this one;
+- one that says `if_disconnected: stop`. Write it on a step that must not go on unseen, such as one that changes a production system.
 
 ### `when`
 
@@ -776,7 +786,7 @@ Source: the types of `modules/pipelines/definition/model.go`. The JSON form is t
 
 | Field | Meaning |
 |---|---|
-| `schema` | The lowest version of the format that can read the definition. `Decode` refuses a higher one than `SchemaVersion`, which is 2. A definition needs 2 when a step has `retry` or `on_failure`, and 1 without. One that holds a setting [written ahead](#checked-ahead-and-refused) would need 3; the parser gives no such definition. |
+| `schema` | The lowest version of the format that can read the definition. `Decode` refuses a higher one than `SchemaVersion`, which is 2. A definition needs 2 when a step has `retry`, `on_failure` or `if_disconnected`, and 1 without. One that holds a setting [written ahead](#checked-ahead-and-refused) would need 3; the parser gives no such definition. |
 | `name` | The pipeline name. |
 | `on` | An object, always present. `push` and `pull_request` are members only when the file writes them. A `push` has `all_branches` (true when the file lists no branch and no tag: every branch, and no tag), `branches`, `tags`, `paths` and `paths_ignore`, each list present and empty when not written. A `pull_request` has `into`, `paths` and `paths_ignore`. |
 | `checkout` | `enabled`, `depth`, `sparse`, `submodules` (`off`, `on` or `recursive`), `large_files`. |
@@ -784,7 +794,7 @@ Source: the types of `modules/pipelines/definition/model.go`. The JSON form is t
 | `workspace` | Present only when the file writes it: `exclude`, sorted. |
 | `services` | Present only when the file defines services: by name, each with `image`, `env`, and when written `command`, `ready` (`kind`, `run` or `port`, `path`, `every_seconds`, `within_seconds`), `cpu_millis`, `memory_bytes`. |
 | `station` | Present only when the file writes it: `pool` and `labels`. |
-| `steps` | The steps in the order written (a list is flattened with every `needs` written out). Each has `name`, `kind` when it is not a script, `body` for the keys of a kind, `description`, `image`, `run`, `needs`, `when`, `timeout_seconds`, `env`, `secrets`, `artifacts`, and when written or defaulted `services` (the names the step starts, every service when the step names none), `resources` (`cpu_millis`, `cpu_limit_millis`, `memory_bytes`, `memory_limit_bytes`; a limit that is not written equals what is promised), `retry` (`times`, `wait_seconds`, `backoff`, `on`), `cache` (sorted by name; `name`, `paths`, `key`, `fallback`, `save`, `sensitive`, `share`, `max_age_seconds`), `reports` (`tests`, `findings`, `sbom`, `coverage`, `html`; each only when written), `on_failure` (`continue` only) and `station`. |
+| `steps` | The steps in the order written (a list is flattened with every `needs` written out). Each has `name`, `kind` when it is not a script, `body` for the keys of a kind, `description`, `image`, `run`, `needs`, `when`, `timeout_seconds`, `env`, `secrets`, `artifacts`, and when written or defaulted `services` (the names the step starts, every service when the step names none), `resources` (`cpu_millis`, `cpu_limit_millis`, `memory_bytes`, `memory_limit_bytes`; a limit that is not written equals what is promised), `retry` (`times`, `wait_seconds`, `backoff`, `on`), `cache` (sorted by name; `name`, `paths`, `key`, `fallback`, `save`, `sensitive`, `share`, `max_age_seconds`), `reports` (`tests`, `findings`, `sbom`, `coverage`, `html`; each only when written), `on_failure` (`continue` only), `if_disconnected` (`stop` only) and `station`. |
 | `steps[].image` | `ref`, `registry`, `repository`, `tag`, `digest`, `pinned`. |
 | `steps[].needs` | Step names, sorted. |
 | `steps[].env` | `defaults.env` with the step's own variables over it. |

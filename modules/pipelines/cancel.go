@@ -23,8 +23,8 @@ import (
 
 // A Flight is canceled in two steps. In the unit that asks for it, everything that no Station works on ends at once, and the Station of each
 // step that runs is told to stop it. The Flight stays open, and shows as stopping, until each of those Stations has said that its step
-// stopped, so what a step did until then is in its log and nobody reads "canceled" while something still runs. A Station that says nothing
-// is given silentAfter; its steps are then ended without it. A person, a deadline and a newer push cancel by this one way.
+// stopped, so what a step did until then is in its log and nobody reads "canceled" while something still runs. A Station that answers
+// and does not end its step is given silentAfter; one that does not answer keeps the step until its lease ends, unless a person forces the end. A person, a deadline and a newer push cancel by this one way.
 
 // JobDeadline is the job that cancels a Flight that has not ended when its deadline comes. It is queued with the Flight, for that time.
 // JobSilent is the job that ends the steps of a canceled Flight whose Stations did not say that they stopped.
@@ -46,7 +46,8 @@ const (
 	CauseStationSilent = "station_silent"
 )
 
-// silentAfter is how long a Station has to stop a step and to send its log and artifacts. It hears of the stop within the time between two
+// silentAfter is how long a Station that answers has to stop a step and to send its log and artifacts; one that does not answer is waited for until
+// its lease ends (endSilent). It hears of the stop within the time between two
 // renewals (stations.Limits.RenewEvery) and gives the step ten seconds to end by itself; the rest is for the sending.
 const silentAfter = 2 * time.Minute
 
@@ -184,7 +185,15 @@ func (f *Flights) Silent(ctx context.Context, u *work.Unit, raw []byte) error {
 	if fl.CancelRequestedAt != nil && u.Now().Before(fl.CancelRequestedAt.Add(silentAfter)) {
 		return f.watch(ctx, u, JobSilent, fl.ID, fl.CancelRequestedAt.Add(silentAfter))
 	}
-	return f.endSilent(ctx, u, fl)
+	left, err := f.endSilent(ctx, u, fl)
+	if err != nil || left.IsZero() {
+		return err
+	}
+	// The end of the lease ends the wait, and so does a Station that answers again and still does not say that it stopped the step.
+	if again := u.Now().Add(silentAfter); again.Before(left) {
+		left = again
+	}
+	return f.watch(ctx, u, JobSilent, fl.ID, left)
 }
 
 // endOverdue cancels the Flights of a pipeline that are past their deadline and that no job ended: those that an earlier build started, which
@@ -199,7 +208,7 @@ func (f *Flights) endOverdue(ctx context.Context, u *work.Unit, pipeline uuid.UU
 		case !fl.IsCancelRequested:
 			err = f.stop(ctx, u, fl, Cancel{Cause: CauseDeadline})
 		case fl.CancelRequestedAt == nil || !u.Now().Before(fl.CancelRequestedAt.Add(silentAfter)):
-			err = f.endSilent(ctx, u, fl)
+			_, err = f.endSilent(ctx, u, fl)
 		}
 		if err != nil {
 			return err
@@ -262,7 +271,7 @@ func (f *Flights) stopSteps(ctx context.Context, u *work.Unit, fl pipelinesdb.Pi
 			stopping++
 			continue
 		}
-		if err = f.cancelStep(ctx, u, fl, r, ""); err != nil {
+		if err = f.cancelStep(ctx, u, fl, r, "", time.Time{}); err != nil {
 			return 0, err
 		}
 	}
@@ -284,21 +293,86 @@ func (f *Flights) tellToStop(ctx context.Context, u *work.Unit, r pipelinesdb.Pi
 	return told, err
 }
 
-// endSilent ends what is left of a canceled Flight without its Stations, which are refused from then on.
-func (f *Flights) endSilent(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) error {
+// endSilent ends the steps of a canceled Flight that their Stations did not end in time. A Station that answers and does not end its step is
+// refused from now on, which has it end the step by force. One that does not answer cannot be told, and runs the step until its lease ends: the
+// step is left as it is until then, so that nothing which waits for the Flight runs beside it. left is when the first of those leases ends, zero
+// when none is left.
+func (f *Flights) endSilent(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (left time.Time, err error) {
 	rows, err := pipelinesdb.New(u.Tx()).LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: fl.ID})
 	if err != nil {
-		return err
+		return left, err
+	}
+	kept, err := f.keptBy(ctx, u, rows)
+	if err != nil {
+		return left, err
 	}
 	for _, r := range rows {
-		if flight.StepStatus(r.Status).Final() {
+		k := kept[r.ID]
+		switch {
+		case flight.StepStatus(r.Status).Final():
+			continue
+		case k.Silent && k.Until.After(u.Now()):
+			if left.IsZero() || k.Until.Before(left) {
+				left = k.Until
+			}
 			continue
 		}
-		if err = f.cancelStep(ctx, u, fl, r, CauseStationSilent); err != nil {
-			return err
+		if err = f.cancelStep(ctx, u, fl, r, CauseStationSilent, k.Until); err != nil {
+			return left, err
 		}
 	}
-	return settle(ctx, u, fl)
+	return left, settle(ctx, u, fl)
+}
+
+// KindStopForced is the entry of a canceled Flight that a person ended although a Station that did not answer may still run a step of it.
+const KindStopForced entry.Kind = "pipelines.flight_stop_forced"
+
+// Force ends the steps of a canceled Flight whose Stations do not answer, for a person who knows that the machine is gone. The steps may still
+// run there: the entry says so and until when, and the same step is not run again in a repeat of the Flight before. A Flight that nobody
+// canceled, and one whose Stations answer, are refused: the first cancel is what says that something still runs.
+func (f *Flights) Force(ctx context.Context, u *work.Unit, id uuid.UUID) (Flight, error) {
+	fl, err := pipelinesdb.New(u.Tx()).LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: id})
+	if err != nil {
+		return Flight{}, notFound(err)
+	}
+	switch s := flight.Status(fl.Status); {
+	case s.Final():
+		return Flight{}, refuse(ErrEnded, fmt.Sprintf("Flight %d has ended already: it %s", fl.Number, endedAs(s)))
+	case !fl.IsCancelRequested:
+		return Flight{}, refuse(ErrEnded, fmt.Sprintf("Flight %d was not canceled: cancel it first, and use force only when a Station does not answer", fl.Number))
+	}
+	rows, err := pipelinesdb.New(u.Tx()).LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: fl.ID})
+	if err != nil {
+		return Flight{}, err
+	}
+	kept, err := f.keptBy(ctx, u, rows)
+	if err != nil {
+		return Flight{}, err
+	}
+	var ended int64
+	var until time.Time
+	for _, r := range rows {
+		k, runs := kept[r.ID]
+		if !runs || !k.Silent {
+			continue
+		}
+		if err = f.cancelStep(ctx, u, fl, r, CauseStationSilent, k.Until); err != nil {
+			return Flight{}, err
+		}
+		if ended++; k.Until.After(until) {
+			until = k.Until
+		}
+	}
+	if ended == 0 {
+		return Flight{}, refuse(ErrEnded, fmt.Sprintf("the Stations of Flight %d answer and are ending its steps: there is nothing to force", fl.Number))
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindStopForced, Target: flightTarget(fl.ID), Facts: map[string]any{"flight": fl.ID, "steps": ended, "may_run_until": until.UTC().Format(time.RFC3339)}}); err != nil {
+		return Flight{}, err
+	}
+	if err = settle(ctx, u, fl); err != nil {
+		return Flight{}, err
+	}
+	return f.GetFlight(ctx, u, id)
 }
 
 // settle ends a canceled Flight if every step of it has ended.
@@ -315,9 +389,9 @@ func settle(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) e
 }
 
 // cancelStep ends an attempt that has not ended as canceled, and lets go of what a Station wrote for it. why is the cause the attempt keeps
-// when it was ended without its Station; the entry of one that keeps none says what the cancel was for.
-func (f *Flights) cancelStep(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, r pipelinesdb.PipelinesStepAttempt, why string) error {
-	params := pipelinesdb.CancelStepAttemptParams{OrgID: u.Organization(), ID: r.ID}
+// when it was ended without its Station, and until is when that Station's lease ends; the entry of one that keeps none says what the cancel was for.
+func (f *Flights) cancelStep(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, r pipelinesdb.PipelinesStepAttempt, why string, until time.Time) error {
+	params := pipelinesdb.CancelStepAttemptParams{OrgID: u.Organization(), ID: r.ID, MayRunUntil: later(until, u.Now())}
 	cause := deref(fl.CancelCause)
 	if why != "" {
 		params.Cause, cause = &why, why
