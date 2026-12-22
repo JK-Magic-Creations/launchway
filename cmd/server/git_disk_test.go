@@ -223,7 +223,7 @@ func newDiskWorld(t *testing.T, o diskOptions) *diskWorld {
 	if err != nil {
 		t.Fatal(err)
 	}
-	units := wall.Checker(t, cell)
+	units := wall.Checker(t, cell, man.Bookkeeping...)
 	srv, err := api.NewServer(t.Context(), api.Config{
 		Modules: append(started.API(), diskStationPermission{}), Units: units, Organizations: api.CellOrganizations(cell), Authenticator: diskAnyone{}, Authorizer: diskEverything{},
 		Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), Logger: slog.New(slog.DiscardHandler),
