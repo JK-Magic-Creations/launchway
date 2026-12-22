@@ -1,0 +1,506 @@
+{
+  "light-1440": {
+    "viewport": [1440, 900],
+    "entries": [
+      {
+        "id": "main:Your code’s runway to production.",
+        "kind": "main",
+        "box": [0, 60, 1440, 2984],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "72px",
+        "ink": "ink on bg",
+        "contrast": 15.8
+      },
+      {
+        "id": "split",
+        "kind": "split",
+        "box": [224, 536, 1056, 132],
+        "cols": "2-11",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "split #2",
+        "kind": "split",
+        "box": [224, 700, 1056, 276],
+        "cols": "2-11",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "split #3",
+        "kind": "split",
+        "box": [224, 1008, 1056, 108],
+        "cols": "2-11",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "split #4",
+        "kind": "split",
+        "box": [224, 1144, 1056, 104],
+        "cols": "2-11",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "split #5",
+        "kind": "split",
+        "box": [224, 1280, 1056, 148],
+        "cols": "2-11",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "grid",
+        "kind": "grid",
+        "box": [160, 1608, 1120, 308],
+        "cols": "2-11",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "cell",
+        "kind": "cell",
+        "box": [160, 1608, 552, 108],
+        "cols": "2-6",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "cell #2",
+        "kind": "cell",
+        "box": [728, 1608, 552, 132],
+        "cols": "7-11",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "cell #3",
+        "kind": "cell",
+        "box": [160, 1760, 552, 156],
+        "cols": "2-6",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "cell #4",
+        "kind": "cell",
+        "box": [728, 1760, 552, 132],
+        "cols": "7-11",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      }
+    ]
+  },
+  "light-390": {
+    "viewport": [390, 844],
+    "entries": [
+      {
+        "id": "main:Your code’s runway to production.",
+        "kind": "main",
+        "box": [0, 60, 392, 4320],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "40px",
+        "ink": "ink on bg",
+        "contrast": 15.8
+      },
+      {
+        "id": "split",
+        "kind": "split",
+        "box": [80, 544, 296, 344],
+        "cols": "3-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "split #2",
+        "kind": "split",
+        "box": [80, 920, 296, 468],
+        "cols": "3-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "split #3",
+        "kind": "split",
+        "box": [80, 1420, 296, 296],
+        "cols": "3-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "split #4",
+        "kind": "split",
+        "box": [80, 1748, 296, 228],
+        "cols": "3-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "split #5",
+        "kind": "split",
+        "box": [80, 2008, 296, 292],
+        "cols": "3-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "grid",
+        "kind": "grid",
+        "box": [16, 2468, 360, 704],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "cell",
+        "kind": "cell",
+        "box": [16, 2468, 360, 132],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "cell #2",
+        "kind": "cell",
+        "box": [16, 2616, 360, 156],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "cell #3",
+        "kind": "cell",
+        "box": [16, 2788, 360, 232],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "cell #4",
+        "kind": "cell",
+        "box": [16, 3036, 360, 132],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      }
+    ]
+  },
+  "dark-1440": {
+    "viewport": [1440, 900],
+    "entries": [
+      {
+        "id": "main:Your code’s runway to production.",
+        "kind": "main",
+        "box": [0, 60, 1440, 2984],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "72px",
+        "ink": "ink on bg",
+        "contrast": 15.7
+      },
+      {
+        "id": "split",
+        "kind": "split",
+        "box": [224, 536, 1056, 132],
+        "cols": "2-11",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "split #2",
+        "kind": "split",
+        "box": [224, 700, 1056, 276],
+        "cols": "2-11",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "split #3",
+        "kind": "split",
+        "box": [224, 1008, 1056, 108],
+        "cols": "2-11",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "split #4",
+        "kind": "split",
+        "box": [224, 1144, 1056, 104],
+        "cols": "2-11",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "split #5",
+        "kind": "split",
+        "box": [224, 1280, 1056, 148],
+        "cols": "2-11",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "grid",
+        "kind": "grid",
+        "box": [160, 1608, 1120, 308],
+        "cols": "2-11",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "cell",
+        "kind": "cell",
+        "box": [160, 1608, 552, 108],
+        "cols": "2-6",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "cell #2",
+        "kind": "cell",
+        "box": [728, 1608, 552, 132],
+        "cols": "7-11",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "cell #3",
+        "kind": "cell",
+        "box": [160, 1760, 552, 156],
+        "cols": "2-6",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "cell #4",
+        "kind": "cell",
+        "box": [728, 1760, 552, 132],
+        "cols": "7-11",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      }
+    ]
+  },
+  "dark-390": {
+    "viewport": [390, 844],
+    "entries": [
+      {
+        "id": "main:Your code’s runway to production.",
+        "kind": "main",
+        "box": [0, 60, 392, 4320],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "40px",
+        "ink": "ink on bg",
+        "contrast": 15.7
+      },
+      {
+        "id": "split",
+        "kind": "split",
+        "box": [80, 544, 296, 344],
+        "cols": "3-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "split #2",
+        "kind": "split",
+        "box": [80, 920, 296, 468],
+        "cols": "3-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "split #3",
+        "kind": "split",
+        "box": [80, 1420, 296, 296],
+        "cols": "3-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "split #4",
+        "kind": "split",
+        "box": [80, 1748, 296, 228],
+        "cols": "3-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "split #5",
+        "kind": "split",
+        "box": [80, 2008, 296, 292],
+        "cols": "3-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "grid",
+        "kind": "grid",
+        "box": [16, 2468, 360, 704],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "cell",
+        "kind": "cell",
+        "box": [16, 2468, 360, 132],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "cell #2",
+        "kind": "cell",
+        "box": [16, 2616, 360, 156],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "cell #3",
+        "kind": "cell",
+        "box": [16, 2788, 360, 232],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "cell #4",
+        "kind": "cell",
+        "box": [16, 3036, 360, 132],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      }
+    ]
+  }
+}

@@ -3,6 +3,7 @@ package access_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -143,7 +144,7 @@ func TestWhatTheCallerMayDoIsAskedOfTheRealIdentityPartOutsideTheUnit(t *testing
 			s := w.server()
 			_, b, _ := s.owner("acme", webauthntest.New(origin, "launchway.test"))
 			got := s.do(b, "GET", "/v1/organizations/acme/probe", nil)
-			if got.status != 200 || string(got.body) != `{"run":true}`+"\n" {
+			if got.status != 200 || strings.TrimSpace(string(got.body)) != `{"run":true}` {
 				t.Errorf("the look: %d %s", got.status, got.body)
 			}
 		})
