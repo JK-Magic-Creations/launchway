@@ -64,6 +64,20 @@ func (c *ProtocolCall) Allowed(ctx context.Context, permission string) (bool, er
 	return c.holds(ctx, permission)
 }
 
+// Reask is Allowed with the Authorizer asked afresh: for a handler that is about to make lasting what arrived in a body, or over a
+// time, since the door asked. A caller removed meanwhile, or a token revoked, no longer holds the permission. Like every question it
+// is asked outside any unit: an Authorizer reads in a transaction of its own, which cannot be opened inside another (ErrUnitOpen).
+func (c *ProtocolCall) Reask(ctx context.Context, permission string) (bool, error) {
+	if err := c.guard.openUnit(); err != nil {
+		return false, err
+	}
+	c.guard.closeUnit()
+	c.mu.Lock()
+	delete(c.answers, permission)
+	c.mu.Unlock()
+	return c.Allowed(ctx, permission)
+}
+
 // holds is Allowed for a permission the route lists: the answer is asked once for a call, so a handler's questions and the door's own
 // are the one answer, and an Authorizer that fails is never taken for a denial.
 func (c *ProtocolCall) holds(ctx context.Context, permission string) (bool, error) {

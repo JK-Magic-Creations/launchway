@@ -1054,3 +1054,37 @@ func TestTwoRoutesThatShareAMethodAndSomeAddressAreRefusedWhenTheModuleLoadsWhat
 		}
 	}
 }
+
+// A handler about to make something lasting has the Authorizer asked again: what it said when the request came is not enough for a
+// caller removed since. It is asked outside any unit only.
+func TestAProtocolCallAsksTheAuthorizerAgain(t *testing.T) {
+	w := newProtocolWorld(t)
+	gone := false
+	w.authz = func(api.AuthzRequest) error {
+		if gone {
+			return api.ErrDenied
+		}
+		return nil
+	}
+	w.handle = func(rw http.ResponseWriter, r *http.Request, call *api.ProtocolCall) {
+		first, err := call.Allowed(r.Context(), "example.read")
+		gone = true
+		cached, cerr := call.Allowed(r.Context(), "example.read")
+		again, aerr := call.Reask(r.Context(), "example.read")
+		after, ferr := call.Allowed(r.Context(), "example.read")
+		if failed := errors.Join(err, cerr, aerr, ferr); failed != nil || !first || !cached || again || after {
+			t.Errorf("first %v, cached %v, asked again %v, then %v, error %v", first, cached, again, after, failed)
+		}
+		if uerr := call.Read(r.Context(), func(ctx context.Context, _ *work.Unit) error {
+			_, rerr := call.Reask(ctx, "example.read")
+			return rerr
+		}); !errors.Is(uerr, api.ErrUnitOpen) {
+			t.Errorf("asked again inside a unit: %v", uerr)
+		}
+		rw.WriteHeader(http.StatusNoContent)
+	}
+	gone = false
+	if res := w.do(w.door(), http.MethodGet, "/v2/acme/app/blobs/sha256:abc", "Bearer good", nil); res.Code != http.StatusNoContent {
+		t.Errorf("answered %d", res.Code)
+	}
+}
