@@ -20,14 +20,13 @@ import (
 // disk is not mounted: missingIsLost tells them apart.
 var errContentMissing = errors.New("blob: the store does not hold the bytes")
 
-// missingAt is errContentMissing with the key that was asked for.
+// missingAt is an errContentMissing with the key that was asked for.
 type missingAt struct {
-	key   string
-	cause error
+	error
+	key string
 }
 
-func (m *missingAt) Error() string   { return fmt.Sprintf("%v: %v", errContentMissing, m.cause) }
-func (m *missingAt) Unwrap() []error { return []error{errContentMissing, m.cause} }
+func (m *missingAt) Unwrap() error { return m.error }
 
 // damaged says whether a failure to read content shows the content is wrong: bytes that do not authenticate or match, or that
 // end early. A temporary failure of the store never does.

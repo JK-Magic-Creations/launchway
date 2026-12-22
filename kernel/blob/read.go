@@ -215,7 +215,7 @@ func (s *Service) openAtStore(ctx context.Context, spec StoreSpec, key string, o
 	if err != nil {
 		cancel()
 		if errors.Is(err, store.ErrNotFound) {
-			err = &missingAt{key: key, cause: err}
+			err = &missingAt{key: key, error: fmt.Errorf("%w: %w", errContentMissing, err)}
 		}
 		return nil, fmt.Errorf("opening the object at the store: %w", err)
 	}
