@@ -83,6 +83,7 @@ describe("a new repository", () => {
   it("sets another visibility after it is made", async () => {
     const sent = await open({
       [`POST ${list}`]: { status: 201, body: made },
+      [`GET ${list}/tools`]: { status: 200, body: made, etag: '"v1"' },
       [`PUT ${list}/tools/visibility`]: { status: 200, body: { ...made, visibility: "public" } },
     });
     await startNew();
@@ -92,12 +93,14 @@ describe("a new repository", () => {
     await waitFor(() => expect(window.location.pathname).toBe("/repositories/tools"));
     const set = sent.find((s) => s.route.endsWith("/tools/visibility"));
     expect(set?.body).toEqual({ visibility: "public" });
-    expect(set?.headers.get("If-Match")).toBe("*");
+    // The version read: the server refuses "*".
+    expect(set?.headers.get("If-Match")).toBe('"v1"');
   });
 
   it("says the repository was made and stayed private when the visibility is refused", async () => {
     await open({
       [`POST ${list}`]: { status: 201, body: made },
+      [`GET ${list}/tools`]: { status: 200, body: made, etag: '"v1"' },
       [`PUT ${list}/tools/visibility`]: problem(403, "forbidden"),
     });
     await startNew();
