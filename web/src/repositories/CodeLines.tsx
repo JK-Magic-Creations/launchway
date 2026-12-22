@@ -7,6 +7,12 @@ import { type Marked, markedIn, useHash } from "./lineMarks.ts";
 /** How many lines are drawn at first, and how many more each press adds: a file of a million short lines is never drawn whole at once. */
 const page = 5000;
 
+/** The stretch of lines drawn: the page that holds the line the address points at, else the first. */
+function pageOf(from: number): { readonly start: number; readonly end: number } {
+  const start = Math.floor(Math.max(from - 1, 0) / page) * page;
+  return { start, end: start + page };
+}
+
 /** linesOf splits a file's text into its lines, without the end of line each keeps. */
 function linesOf(text: string): readonly string[] {
   const all = text.split("\n").map((l) => l.replace(/\r$/, ""));
@@ -30,11 +36,19 @@ function extend(event: MouseEvent, marked: Marked, n: number): void {
 export function CodeLines({ path, text }: { readonly path: string; readonly text: string }) {
   const lines = useMemo(() => linesOf(text), [text]);
   const marked = markedIn(useHash());
-  const [asked, setAsked] = useState(page);
-  // A line the address points at is drawn, however far down it is.
-  const shown = Math.max(asked, marked === null ? 0 : marked.to);
-  const drawn = Math.min(shown, lines.length);
-  const colored = useMemo(() => highlight(lines.slice(0, drawn), languageOf(path)), [lines, drawn, path]);
+  // The address is someone's to write, so it chooses which page is drawn and never how much.
+  const at = marked !== null && marked.from <= lines.length ? marked.from : 0;
+  const [span, setSpan] = useState(() => pageOf(at));
+  const [seen, setSeen] = useState(at);
+  if (at !== seen) {
+    setSeen(at);
+    if (at !== 0 && (at <= span.start || at > span.end)) {
+      setSpan(pageOf(at));
+    }
+  }
+  const from = span.start;
+  const drawn = Math.min(span.end, lines.length);
+  const colored = useMemo(() => highlight(lines.slice(from, drawn), languageOf(path)), [lines, from, drawn, path]);
   const list = useRef<HTMLOListElement>(null);
   const first = useRef(marked?.from);
   useEffect(() => {
@@ -43,12 +57,21 @@ export function CodeLines({ path, text }: { readonly path: string; readonly text
       list.current?.querySelector(`#L${first.current}`)?.scrollIntoView?.({ block: "center" });
     }
   }, []);
-  const numbered = colored.map((runs, i) => ({ n: i + 1, runs }));
+  const numbered = colored.map((runs, i) => ({ n: from + i + 1, runs }));
   // The gutter fits the largest number drawn: a width for five digits, and a wider one for six.
   const width = drawn >= 100000 ? "code-lines wide huge" : drawn >= 10000 ? "code-lines wide" : "code-lines";
   return (
     <section className="code-view" aria-label={`Contents of ${path}`}>
-      <ol className={width} ref={list}>
+      {from > 0 ? (
+        <div className="actions">
+          <p className="muted">
+            Lines {(from + 1).toLocaleString("en-US")} to {drawn.toLocaleString("en-US")} of{" "}
+            {lines.length.toLocaleString("en-US")} are shown.
+          </p>
+          <Button onClick={() => setSpan({ start: from - page, end: span.end })}>Show earlier lines</Button>
+        </div>
+      ) : null}
+      <ol className={width} ref={list} start={from + 1}>
         {numbered.map(({ n, runs }) => (
           <li
             key={n}
@@ -64,10 +87,12 @@ export function CodeLines({ path, text }: { readonly path: string; readonly text
       </ol>
       {drawn < lines.length ? (
         <div className="actions">
-          <p className="muted">
-            The first {drawn.toLocaleString("en-US")} of {lines.length.toLocaleString("en-US")} lines are shown.
-          </p>
-          <Button onClick={() => setAsked(drawn + page)}>Show more lines</Button>
+          {from > 0 ? null : (
+            <p className="muted">
+              The first {drawn.toLocaleString("en-US")} of {lines.length.toLocaleString("en-US")} lines are shown.
+            </p>
+          )}
+          <Button onClick={() => setSpan({ start: from, end: drawn + page })}>Show more lines</Button>
         </div>
       ) : null}
     </section>

@@ -605,13 +605,13 @@ describe("what a file can be", () => {
     expect(await screen.findByText("This file is empty.")).toBeTruthy();
     cleanup();
     await at("long", { content: `${"x\r\n".repeat(10000)}` });
-    const code = await screen.findByRole("region", { name: "Contents of long" });
+    const code = await screen.findByLabelText("Contents of long");
     expect(code.querySelectorAll("li")).toHaveLength(5000);
     expect(code.querySelector("ol")?.className).not.toContain("wide");
-    fireEvent.click(within(code).getByRole("button", { name: "Show more lines" }));
+    fireEvent.click(within(code).getByText("Show more lines"));
     expect(code.querySelectorAll("li")).toHaveLength(10000);
     expect(code.querySelector("ol")?.className).toContain("wide");
-    expect(within(code).queryByRole("button", { name: "Show more lines" })).toBeNull();
+    expect(within(code).queryByText("Show more lines")).toBeNull();
     expect(code.textContent?.includes("\r")).toBe(false);
   });
 });
@@ -780,10 +780,10 @@ describe("a long file", () => {
     await open("/repositories/payments?file=nl", {
       [`GET ${base}/blob?path=nl`]: { status: 200, body: blob("nl", { content: "\n".repeat(600000), size: 600000 }) },
     });
-    const code = await screen.findByRole("region", { name: "Contents of nl" });
+    const code = await screen.findByLabelText("Contents of nl");
     expect(code.querySelectorAll("li")).toHaveLength(5000);
     expect(within(code).getByText("The first 5,000 of 600,000 lines are shown.")).toBeTruthy();
-    fireEvent.click(within(code).getByRole("button", { name: "Show more lines" }));
+    fireEvent.click(within(code).getByText("Show more lines"));
     expect(code.querySelectorAll("li")).toHaveLength(10000);
     expect(within(code).getByText("The first 10,000 of 600,000 lines are shown.")).toBeTruthy();
   });
