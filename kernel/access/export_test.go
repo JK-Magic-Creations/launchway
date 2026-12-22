@@ -927,3 +927,6 @@ func (s *Service) CountCeremonies(ctx context.Context) (int, error) {
 	})
 	return int(n), err
 }
+
+// NotACopyForTest is what a question inside a unit that only reads makes of the answer of the database it is on.
+func NotACopyForTest(follows bool, err error) error { return notACopy(follows, err) }
