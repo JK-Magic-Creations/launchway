@@ -52,6 +52,8 @@ type gitCensus struct {
 	log    *slog.Logger
 	// grace is how long a record must have stood before the check looks for its directory; zero is censusGrace.
 	grace time.Duration
+	// settle is how long the search for leftovers waits before it looks again at what it found; zero is leftoverSettle.
+	settle time.Duration
 	// repoPage is how many repositories one transaction reads; zero is censusRepoPage (the tests make it small).
 	repoPage int32
 }
