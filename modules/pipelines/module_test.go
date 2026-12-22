@@ -52,31 +52,33 @@ func TestTheWallSuitePassesThePipelinesModule(t *testing.T) {
 			}
 			return nil
 		},
-		Tune: func(_ string, params any) {
-			// The values the table's checks hold a row to; the suite's own values are not ones a pipeline can have.
-			switch p := params.(type) {
-			case *pipelinesdb.CreatePipelineParams:
-				p.Name, p.NameKey, p.RepositoryUrl = "tuned", []byte("tuned"), "https://git.example.com/tuned.git"
-				p.CredentialStore, p.CredentialKey, p.CredentialField = nil, nil, nil
-				p.DefaultBranch, p.DefinitionPath, p.Settings = "main", ".launchway/pipeline.yaml", []byte("{}")
-			case *pipelinesdb.UpdatePipelineParams:
-				p.RepositoryUrl, p.DefaultBranch, p.DefinitionPath, p.Settings = "https://git.example.com/tuned.git", "main", ".launchway/pipeline.yaml", []byte("{}")
-				p.CredentialStore, p.CredentialKey, p.CredentialField = nil, nil, nil
-			case *pipelinesdb.InsertFlightParams:
-				p.Number, p.Ref, p.StartedByKind = 1, "main", "person"
-			case *pipelinesdb.KeepDefinitionParams:
-				p.Sha256, p.Body, p.SchemaVersion = bytes.Repeat([]byte{7}, 32), []byte("{}"), 1
-			case *pipelinesdb.InsertGrantParams:
-				p.Store, p.KeyPattern, p.Field, p.Use, p.DefinitionPaths, p.TargetKind, p.GrantedByKind = "vault", "tuned", "", "secret", []string{}, "pipeline", "person"
-			case *pipelinesdb.InsertStepAttemptParams:
-				p.Step, p.Attempt, p.Status, p.Needs = "build", 1, "pending", []byte("[]")
-			case *pipelinesdb.InsertArtifactParams:
-				p.Name, p.Manifest = "dist", []byte("[]")
-			case *pipelinesdb.InsertOutputParams:
-				p.Name, p.Type, p.Path, p.Sha256 = "dist", "directory", "dist", strings.Repeat("a", 64)
-			}
-		},
+		Tune: tuned,
 	})
+}
+
+// tuned sets the values the tables' checks hold a row to; the suite's own values are not ones a pipeline can have.
+func tuned(_ string, params any) {
+	switch p := params.(type) {
+	case *pipelinesdb.CreatePipelineParams:
+		p.Name, p.NameKey, p.RepositoryUrl = "tuned", []byte("tuned"), "https://git.example.com/tuned.git"
+		p.CredentialStore, p.CredentialKey, p.CredentialField = nil, nil, nil
+		p.DefaultBranch, p.DefinitionPath, p.Settings = "main", ".launchway/pipeline.yaml", []byte("{}")
+	case *pipelinesdb.UpdatePipelineParams:
+		p.RepositoryUrl, p.DefaultBranch, p.DefinitionPath, p.Settings = "https://git.example.com/tuned.git", "main", ".launchway/pipeline.yaml", []byte("{}")
+		p.CredentialStore, p.CredentialKey, p.CredentialField = nil, nil, nil
+	case *pipelinesdb.InsertFlightParams:
+		p.Number, p.Ref, p.StartedByKind = 1, "main", "person"
+	case *pipelinesdb.KeepDefinitionParams:
+		p.Sha256, p.Body, p.SchemaVersion = bytes.Repeat([]byte{7}, 32), []byte("{}"), 1
+	case *pipelinesdb.InsertGrantParams:
+		p.Store, p.KeyPattern, p.Field, p.Use, p.DefinitionPaths, p.TargetKind, p.GrantedByKind = "vault", "tuned", "", "secret", []string{}, "pipeline", "person"
+	case *pipelinesdb.InsertStepAttemptParams:
+		p.Step, p.Attempt, p.Status, p.Needs = "build", 1, "pending", []byte("[]")
+	case *pipelinesdb.InsertArtifactParams:
+		p.Name, p.Manifest = "dist", []byte("[]")
+	case *pipelinesdb.InsertOutputParams:
+		p.Name, p.Type, p.Path, p.Sha256 = "dist", "directory", "dist", strings.Repeat("a", 64)
+	}
 }
 
 // seedFlight writes a Flight of a pipeline, a definition and a step attempt of the Flight.

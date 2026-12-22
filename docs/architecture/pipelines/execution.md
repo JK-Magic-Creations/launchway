@@ -187,7 +187,7 @@ Not built for logs and artifacts: the server does not yet read an artifact's tar
 
 ### Files between steps
 
-An output is a file or a directory that a step hands to the steps that need it. The rules a person sees are in [the pipeline file](../../reference/pipeline-file.md#an-output-outputs-name); this is how it works.
+An output is a file or a directory that a step hands to the steps that need it. The rules a person sees are in [the pipeline file](../../reference/pipeline-file.md#an-output-outputsname); this is how it works.
 
 ```mermaid
 sequenceDiagram

@@ -66,7 +66,12 @@ func TestAFlightRunsOnTwoStationsAndTheFilesGoWithIt(t *testing.T) {
 	cloud, _ := w.station(t, pool)
 	walkStation(t, w, cloud, &oneStation{does: map[string]func(string) error{
 		"deploy": func(dir string) error {
-			got, err := os.ReadFile(filepath.Join(dir, "out/dist/index.html"))
+			root, err := os.OpenRoot(dir)
+			if err != nil {
+				return err
+			}
+			got, rerr := root.ReadFile("out/dist/index.html")
+			err = errors.Join(rerr, root.Close())
 			n := deploys.Add(1)
 			if err != nil || string(got) != page {
 				return fmt.Errorf("the page has %d bytes, want %d: %w", len(got), len(page), err)

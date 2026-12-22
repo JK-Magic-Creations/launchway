@@ -102,7 +102,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `env` | mapping of name to text | none | Variables of the step. Names starting LAUNCHWAY_ are reserved. |
 | `secrets` | mapping of name to secret reference | none | Variable name to a reference (store, key, field) resolved on the Station. Never a value. |
 | `artifacts` | list of artifacts | none | Files to keep from the workspace, by name. |
-| `outputs` | mapping of name to output | none | Files and directories handed to the steps that need this one, by name: each finds them at the same path, on whichever Station it runs. A step that did not write one has failed. [More below](#an-output-outputs-name). |
+| `outputs` | mapping of name to output | none | Files and directories handed to the steps that need this one, by name: each finds them at the same path, on whichever Station it runs. A step that did not write one has failed. [More below](#an-output-outputsname). |
 | `retry` | whole number or mapping | none | Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried. |
 | `on_failure` | `stop` or `continue` | `stop` | stop (default): a failure that is not retried fails the Flight. continue: the step ends failed (allowed), what needs it runs, and the Flight can still succeed. |
 | `if_disconnected` | `continue` or `stop` | `continue` | What the step does while its Station cannot reach the server. [More below](#if_disconnected). |

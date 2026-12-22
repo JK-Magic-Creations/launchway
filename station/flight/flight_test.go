@@ -324,7 +324,7 @@ func newRig(t *testing.T, mutate func(*stepWork), run func(io.Writer, agent.Step
 	if run == nil {
 		r.e.run = func(io.Writer, agent.Step) (agent.Outcome, error) { return agent.Outcome{}, nil }
 	}
-	r.dirs.ws, r.dirs.logs = t.TempDir(), t.TempDir()
+	r.dirs.ws, r.dirs.logs = t.TempDir(), filepath.Join(t.TempDir(), "logs") // which a new Station does not have yet
 	r.h = NewStepHandler(r.e, r.g, callerOfModule(r.m), r.dirs.ws, r.dirs.logs)
 	return r
 }

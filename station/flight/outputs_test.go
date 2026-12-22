@@ -26,7 +26,11 @@ func handed(t *testing.T, files map[string]string, change func(*rig, *fakeObject
 	r := newRig(t, distOutput, func(_ io.Writer, s agent.Step) (agent.Outcome, error) {
 		writeWorkspace(t, s.Workspace, files)
 		if _, ok := files["out/dist/run.sh"]; ok {
-			return agent.Outcome{}, os.Chmod(filepath.Join(s.Workspace, "out/dist/run.sh"), 0o755)
+			root, err := os.OpenRoot(s.Workspace)
+			if err != nil {
+				return agent.Outcome{}, err
+			}
+			return agent.Outcome{}, errors.Join(root.Chmod("out/dist/run.sh", 0o755), root.Close())
 		}
 		return agent.Outcome{}, nil
 	})
@@ -83,14 +87,18 @@ func TestFilesPassFromOneStepToAnother(t *testing.T) {
 
 // checkSite says what of the site is not as the first step left it.
 func checkSite(dir string) error {
-	info, err := os.Stat(filepath.Join(dir, "out/dist/run.sh"))
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
-	link, err := os.Readlink(filepath.Join(dir, "out/dist/bin/run"))
-	app, aerr := os.ReadFile(filepath.Join(dir, "out/dist/latest/app"))
-	version, verr := os.ReadFile(filepath.Join(dir, "version.txt"))
-	if err = errors.Join(err, aerr, verr); err != nil {
+	info, err := root.Stat("out/dist/run.sh")
+	if err != nil {
+		return errors.Join(err, root.Close())
+	}
+	link, err := root.Readlink("out/dist/bin/run")
+	app, aerr := root.ReadFile("out/dist/latest/app")
+	version, verr := root.ReadFile("version.txt")
+	if err = errors.Join(err, aerr, verr, root.Close()); err != nil {
 		return err
 	}
 	if info.Mode().Perm() != 0o755 || link != "../run.sh" || len(app) != 2100 || string(version) != "2.1\n" {

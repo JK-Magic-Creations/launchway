@@ -61,6 +61,19 @@ type filled struct {
 	flight, attempt uuid.UUID
 }
 
+// handOn gives an attempt that kept artifacts an output too, and answers its object.
+func handOn(ctx context.Context, q *pipelinesdb.Queries, org, flight, attempt uuid.UUID, arts int32) ([]uuid.UUID, error) {
+	if arts == 0 {
+		return nil, nil
+	}
+	object := uuid.New()
+	_, err := q.InsertOutput(ctx, pipelinesdb.InsertOutputParams{
+		OrgID: org, ID: uuid.New(), FlightID: flight, AttemptID: attempt, Name: "dist", Type: "directory", Path: "dist",
+		ObjectID: object, Files: 1, Bytes: 10, Sha256: strings.Repeat("a", 64),
+	})
+	return []uuid.UUID{object}, err
+}
+
 // fill gives a pipeline that has ended Flights: flights Flights of perFlight attempts each, every attempt with a log and arts artifacts and, with artifacts, an output, and skipped pushes, with the module's own statements in one unit (that records one entry, as the unit's check asks).
 func (b *bytesWorld) fill(t *testing.T, p pipelines.Pipeline, flights, perFlight int, arts int32, skips int) filled {
 	t.Helper()
@@ -94,16 +107,11 @@ func (b *bytesWorld) fill(t *testing.T, p pipelines.Pipeline, flights, perFlight
 					}
 					out.objects = append(out.objects, art)
 				}
-				if arts > 0 {
-					handed := uuid.New()
-					if _, err := q.InsertOutput(ctx, pipelinesdb.InsertOutputParams{
-						OrgID: org, ID: uuid.New(), FlightID: flight, AttemptID: attempt, Name: "dist", Type: "directory", Path: "dist",
-						ObjectID: handed, Files: 1, Bytes: 10, Sha256: strings.Repeat("a", 64),
-					}); err != nil {
-						return err
-					}
-					out.objects = append(out.objects, handed)
+				handed, err := handOn(ctx, q, org, flight, attempt, arts)
+				if err != nil {
+					return err
 				}
+				out.objects = append(out.objects, handed...)
 				if f == 0 && a == 0 {
 					out.flight, out.attempt = flight, attempt
 				}

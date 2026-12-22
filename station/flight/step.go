@@ -271,7 +271,12 @@ func (h *StepHandler) handOn(ctx context.Context, w agent.Work, stream *running,
 
 // addNote writes a line of the Station's own at the end of the log of a step that has ended.
 func addNote(file, note string) (err error) {
-	f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
+	root, err := os.OpenRoot(filepath.Dir(file))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	f, err := root.OpenFile(filepath.Base(file), os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		return err
 	}

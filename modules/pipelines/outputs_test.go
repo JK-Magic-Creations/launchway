@@ -92,8 +92,10 @@ func TestAStepReadsTheFilesOfTheStepItNeeds(t *testing.T) {
 		t.Fatalf("the inputs of deploy: %+v", deploy.work.Inputs)
 	}
 	in := deploy.work.Inputs[0]
-	if in.Step != "build" || in.Name != "dist" || in.Type != "directory" || in.Path != "out/dist" || in.Files != 2 || in.Bytes != int64(len(packed)) || in.SHA256 != sumOf(packed) {
-		t.Errorf("the input: %+v", in)
+	want := in
+	want.Step, want.Name, want.Type, want.Path, want.Files, want.Bytes, want.SHA256 = "build", "dist", "directory", "out/dist", 2, int64(len(packed)), sumOf(packed)
+	if in != want {
+		t.Errorf("the input: %+v, want %+v", in, want)
 	}
 	if got, err := b.readInput(t, b.station, deploy.item, deploy.fence, in.ID, api.ByteRange{}); err != nil || got != packed {
 		t.Errorf("the input as read: %q %v", got, err)

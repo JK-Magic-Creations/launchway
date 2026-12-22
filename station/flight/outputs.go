@@ -231,6 +231,9 @@ func placeInput(ctx context.Context, c Caller, w agent.Work, workspace, dir stri
 	if in.Bytes < 1 || in.Bytes > DefaultArtifactBytes || !validRelative(in.Path) || inside(".git", in.Path) {
 		return errors.New("the server's word on it is not one that can be used")
 	}
+	if err = os.MkdirAll(dir, 0o700); err != nil { // a Station's first step finds no directory of logs yet
+		return err
+	}
 	tmp, err := os.CreateTemp(dir, "input-*.tar")
 	if err != nil {
 		return err

@@ -795,6 +795,12 @@ func TestTheModulesDeclarationsOfItsBytesAreComplete(t *testing.T) {
 			t.Errorf("the output slot %d is declared as %+v", i+1, w)
 		}
 	}
+	checkLifetimes(t, set)
+}
+
+// checkLifetimes checks how long the kinds of the module's objects live, and for how long each can be taken back.
+func checkLifetimes(t *testing.T, set *module.Set) {
+	t.Helper()
 	for _, k := range set.BlobKinds() {
 		if want := map[string]int{pipelines.BlobLog: 90, pipelines.BlobArtifact: 90, pipelines.BlobOutput: 7}[k.Kind]; k.LifetimeDays != want || !k.Encrypted {
 			t.Errorf("the kind %s lives %d days, encrypted %v; want %d days and encrypted", k.Kind, k.LifetimeDays, k.Encrypted, want)
