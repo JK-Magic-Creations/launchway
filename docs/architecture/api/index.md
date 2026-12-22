@@ -44,7 +44,7 @@ The framework turns an HTTP request into one of three outcomes: a refusal that n
 | API-13 | A cursor is accepted only for the operation, Organization, path, sort and filter it was made for, and only within 24 hours; a list walk skips and repeats no row | `CursorCodec.Decode` | `TestATamperedOrExpiredCursorIsRefused`, `TestAListIsReadPageByPageWithNoRowSkippedOrRepeated`, `TestASortAndAFilterAreHonouredAndBoundIntoTheCursor` |
 | API-14 | A refused credential is always counted; when it cannot be counted the attempt is answered `429`, not `401` | `pipe.recordRefusal` | `TestRefusedCredentialsAreNeverLeftUncountedWhenTheTablesAreFull` |
 | API-15 | The server answers at once past its caps instead of queueing; the limiter holds a bounded number of keys and spends a bounded number of steps per call | `flight.enter`, `shard.makeRoom` | `TestTheServerShedsRequestsPastTheCapsInsteadOfQueueingThem`, `TestOnlyAKeyThatOwesNothingIsForgottenAndTheTableIsBounded`, `TestACallCostsABoundedNumberOfStepsHoweverManyKeysAreTracked` |
-| API-16 | `X-Forwarded-For` is read only when the peer is in `Config.TrustedProxies`, and from the right | `Server.clientAddress` | `TestTheForwardedHeaderIsBelievedOnlyFromATrustedProxyAndReadFromTheRight` |
+| API-16 | `X-Forwarded-For` is read only when the peer is the first of `Config.TrustedProxies`, from the right, past one entry for each further proxy named and no more | `forwarded.Network.Client` | `TestTheVisitorBehindTwoProxiesIsBelievedAndAForgedHopIsNot`, `TestTheForwardedHeaderIsBelievedOnlyFromATrustedProxyAndReadFromTheRight` |
 | API-17 | An operation declared `x-launchway-concurrency: etag` is refused without `If-Match`, and a stale `If-Match` is refused | `pipe.parameters`, `Call.CheckIfMatch` | `TestAnUpdateNeedsTheVersionItChanges` (missing and stale `If-Match`) |
 | API-21 | A caller who loses a right after their request was let in changes nothing with it, and neither does one whose session ended or whose step-up ran out: once the body is read, the `Authenticator` is asked whether the credential still holds, the `Authorizer` what the caller may do, and the step-up is measured again; the transaction of the change asks all of it once more and holds the answer to its end. A stored answer is given to nobody who may no longer ask | `pipe.stillAllowed`, `CredentialRechecker`, `pipe.holdCaller`, `CallerHolder`, `StillProved` | `TestTheCredentialIsAskedAboutAgainOnceTheBodyIsRead`, `TestABodyThatComesAfterTheOperatorsSessionEndedChangesNothing`, `TestTheCallerIsAskedAboutAgainOnceTheBodyIsRead`, `TestTheCallerOfAChangeIsHeldInItsTransaction`, `TestABodyThatComesAfterTheCallerLostTheRightChangesNothing`, `TestEveryChangeAMemberMakesHoldsItsCaller` |
 
@@ -207,7 +207,7 @@ An answer that a page turns into an action (a button, a menu entry) may carry a 
 
 ### Rate limiting and shedding
 
-The default `RateLimiter` is the generic cell rate algorithm with one table for each of five kinds of key, in 64 shards each. [Limits and cursors](../../internals/api/limits-and-cursors.md) describes the algorithm; the numbers are below.
+The default `RateLimiter` is the generic cell rate algorithm with one table for each kind of key, in 64 shards each. [Limits and cursors](../../internals/api/limits-and-cursors.md) describes the algorithm; the numbers are below.
 
 | Kind of key | Counted for | Rate | Burst |
 |---|---|---|---|
@@ -217,7 +217,7 @@ The default `RateLimiter` is the generic cell rate algorithm with one table for 
 | Caller | One `Principal.ID` | 50 per second | 100 |
 | Organization | All callers of one Organization | 200 per second | 400 |
 
-An accepted credential is never counted against its address, because callers behind one address often share it. Past `MaxKeys` (100,000 for each kind, rounded up to the shards) the limiter forgets only a key that owes nothing, looking at no more than eight least recently used keys of the full shard. A shard that holds only keys that still owe time refuses a key it has not seen. The refusal lasts as long as the soonest of the looked-at keys still owes: at least one interval of the new key and never longer than its window. Caps on requests in flight, `MaxInFlight` (4096) and `MaxInFlightPerOrganization` (256), answer `503` with `Retry-After` at once.
+An accepted credential is never counted against its address, because callers behind one address often share it, and one accepted in the last ten minutes is still looked at when its address has had too many others refused. Past `MaxKeys` (100,000 for each kind, rounded up to the shards) the limiter forgets only a key that owes nothing, looking at no more than eight least recently used keys of the full shard. A shard that holds only keys that still owe time refuses a key it has not seen. The refusal lasts as long as the soonest of the looked-at keys still owes: at least one interval of the new key and never longer than its window. Caps on requests in flight, `MaxInFlight` (4096) and `MaxInFlightPerOrganization` (256), answer `503` with `Retry-After` at once. Requests that need no credential, health, readiness and the contract apart, have a cap of their own, `MaxAnonymousInFlight` (the server program sets it below the database pool), of which one address may have two thirds. A place is taken once the body is in, just before the handler, and waited for up to 100 ms; bodies being read are held apart (4096, 64 of one address, 256 of one IPv6 `/48`) and given 2 seconds; where there is no room, the body that has waited longest of whoever holds the most is dropped, so a newcomer is never refused because of what others send.
 
 ### Timeouts
 
@@ -234,7 +234,7 @@ An accepted credential is never counted against its address, because callers beh
 
 ### Trusted proxies
 
-The client address is the peer of the connection. The header `X-Forwarded-For` is read only when the peer is in `Config.TrustedProxies` (`-trusted-proxies` of `cmd/server`, CIDR networks). The hops are read from the right, hops that are trusted proxies are skipped, and the first address that is not one is the client's. From any other peer the header is ignored whole. An IPv6 client counts as its `/64`.
+The client address is the peer of the connection. The header `X-Forwarded-For` is read only when the peer is the first proxy of `Config.TrustedProxies`: from the right, one entry is read past for each further proxy named, when it is in that proxy's networks, and the next is the client (`forwarded.Network`). Credentials read at the database are few at a time, below the pool, with half the places kept for ids lately found good, and a code of the host or a recovery carries its row's id, so only tries that name it count against it. A ceremony started before anybody is signed in keeps nothing on the server, so there is no count of ceremonies for anybody to fill.
 
 ## Data model
 

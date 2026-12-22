@@ -99,7 +99,7 @@ var (
 	// errNoKeyParticipant: the parts that take part in the deletion of an Organization do not start with the one that destroys
 	// its keys. The cell accepts a list without it; this server does not, because its key service keeps every Organization's keys.
 	errNoKeyParticipant = errors.New("server: the deletion of an Organization must begin with the destruction of its keys")
-	errUsage            = errors.New("usage: server [-listen addr] [-cell name] [-trusted-proxies cidr,...] [-check] [-probe-listen addr] [-drain duration] -database-url-file file " +
+	errUsage            = errors.New("usage: server [-listen addr] [-cell name] [-trusted-proxies cidr,...]... [-check] [-probe-listen addr] [-drain duration] -database-url-file file " +
 		"-erase-database-url-file file -erase-login name -cursor-key-file file -keyring-file file -key-ref ref -public-origin url -web-dir dir " +
 		"-web-headers-file file (-blob-dir dir | -blob-s3-endpoint url -blob-s3-bucket name -blob-s3-credentials-file file) | server migrate ... | " +
 		"server database-script ... | server backup-mac -key-file file -file file | server git-restore -git-root dir -git-bundle-dir dir [-git-binary path] | server contract | server setup-code [host flags] | server recovery-code -operator id -reason text [host flags] | server owner-token [host flags] | server create-organization [host flags]")
@@ -302,15 +302,54 @@ func hostCommand(ctx context.Context, args []string, out, errOut io.Writer, w wi
 	return 0, false
 }
 
+// The bounds of the pool's size: Git's writes hold two connections each and leave one.
+const (
+	minDBConns = 2*role.WritesAtOnce + 2
+	maxDBConns = 1000
+)
+
+func (a serveArgs) checkPool() error {
+	if a.dbConns != 0 && (a.dbConns < minDBConns || a.dbConns > maxDBConns) {
+		return fmt.Errorf("%w: -database-max-connections is %d to %d", errUsage, minDBConns, maxDBConns)
+	}
+	return nil
+}
+
+// poolSize is the size asked of the pool; zero leaves it at the default.
+func (a serveArgs) poolSize() int32 {
+	if a.dbConns > 0 && a.dbConns <= maxDBConns {
+		return int32(a.dbConns)
+	}
+	return 0
+}
+
+// anonymousAtOnce is how many requests that need no credential are served at once: below the pool, which they would else fill.
+func (a serveArgs) anonymousAtOnce() int { return max(4, a.connections()*6/10) }
+
+// readPlaces is how many reads of one kind of credential run at once: three tenths of the pool, so that sessions, tokens and
+// Stations together leave a connection free.
+func (a serveArgs) readPlaces() int { return max(2, a.connections()*3/10) }
+
+// connections is the size of the pool of the application login.
+func (a serveArgs) connections() int {
+	if a.dbConns == 0 {
+		return int(data.DefaultMaxConns)
+	}
+	return a.dbConns
+}
+
 // serveArgs are what the command line says.
 type serveArgs struct {
 	listen, cell                  string
 	dbFile, eraseFile, eraseLogin string
 	keyFile, keyringFile, keyRef  string
 	origin                        string
-	trusted                       []netip.Prefix
-	providers                     []access.PrivateProvider
-	more                          moreArgs
+	// trusted are the proxies in front of the server, in order, the one that connects to it first.
+	trusted [][]netip.Prefix
+	// dbConns is the most connections the server's own pool opens; zero is the default.
+	dbConns   int
+	providers []access.PrivateProvider
+	more      moreArgs
 }
 
 // configure reads the command line, and refuses one that leaves out what the server cannot run without, naming it.
@@ -327,8 +366,13 @@ func configure(args []string) (serveArgs, error) {
 	fs.StringVar(&a.keyringFile, "keyring-file", "", "a keyring file (readable by its owner only) that holds the key-encryption keys")
 	fs.StringVar(&a.keyRef, "key-ref", "", "the reference of the key-encryption key that wraps new keys")
 	fs.StringVar(&a.origin, "public-origin", "", "the installation's public origin, https://host[:port], as browsers reach it")
-	proxies := fs.String("trusted-proxies", "", "networks (CIDR, separated by commas) whose X-Forwarded-For header is believed; empty believes none")
+	var proxies []string
+	fs.Func("trusted-proxies", "the networks (CIDR, separated by commas) of one proxy whose X-Forwarded-For is believed; give it once for each proxy a request passes, the one that connects to this server first; none believes none", func(v string) error {
+		proxies = append(proxies, v)
+		return nil
+	})
 	providers := fs.String("identity-provider-networks", "", "hosts inside your network that an Organization's OpenID Connect provider may be on, each with its port and the network its address is in, host:port=cidr, separated by commas; @ and the ids of Organizations joined by + after one lets only those use it; empty allows public addresses only")
+	fs.IntVar(&a.dbConns, "database-max-connections", 0, fmt.Sprintf("the most connections the server opens to the database as the application login, at least %d; 0 is %d", minDBConns, data.DefaultMaxConns))
 	a.more.register(fs)
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return serveArgs{}, errUsage
@@ -348,11 +392,13 @@ func configure(args []string) (serveArgs, error) {
 	if err := a.more.validate(); err != nil {
 		return serveArgs{}, err
 	}
-	trusted, err := parseProxies(*proxies)
-	if err != nil {
+	if err := a.checkPool(); err != nil {
+		return serveArgs{}, err
+	}
+	var err error
+	if a.trusted, err = parseProxyChain(proxies); err != nil {
 		return serveArgs{}, fmt.Errorf("the trusted proxies: %w", err)
 	}
-	a.trusted = trusted
 	if a.providers, err = parseProviderNetworks(*providers); err != nil {
 		return serveArgs{}, err
 	}
@@ -415,6 +461,21 @@ func readSecret(path string) ([]byte, error) {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
 	return []byte(strings.TrimSpace(string(text))), nil
+}
+
+// parseProxyChain reads each proxy's networks, in the order they were given.
+func parseProxyChain(lists []string) ([][]netip.Prefix, error) {
+	var out [][]netip.Prefix
+	for _, list := range lists {
+		networks, err := parseProxies(list)
+		if err != nil {
+			return nil, err
+		}
+		if len(networks) > 0 {
+			out = append(out, networks)
+		}
+	}
+	return out, nil
 }
 
 // parseProxies reads the list of networks whose forwarded-for header is believed.
@@ -659,7 +720,7 @@ func openPools(ctx context.Context, a serveArgs) (*data.Pool, *data.Pool, error)
 	if err != nil {
 		return nil, nil, err
 	}
-	pool, err := data.Open(ctx, data.Config{URL: string(url), Name: "launchway-server"})
+	pool, err := data.Open(ctx, data.Config{URL: string(url), Name: "launchway-server", MaxConns: a.poolSize()})
 	if err != nil {
 		return nil, nil, fmt.Errorf("open the database: %w", err)
 	}
@@ -786,7 +847,7 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	srv, err := api.NewServer(base, api.Config{
 		Modules: append(p.started.API(), trailModule, p.orgs, p.places), Units: p.units, Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
 		Recorder: p.rec, Crypt: p.keys, Jobs: jobs.QueueOf(p.queue), Web: web, MCP: mcp.New(a.more.mcp.options(mcp.Options{Clock: clk, Origins: []string{a.origin}})),
-		Ready: ready, ReadyCacheFor: readyCacheFor, Logger: log, Clock: clk, CursorKeys: [][]byte{key}, TrustedProxies: a.trusted,
+		Ready: ready, ReadyCacheFor: readyCacheFor, Logger: log, Clock: clk, CursorKeys: [][]byte{key}, TrustedProxies: a.trusted, MaxAnonymousInFlight: a.anonymousAtOnce(),
 	})
 	if err != nil {
 		return fmt.Errorf("build the server: %w", err)
@@ -827,7 +888,7 @@ func startAuxiliary(ctx, base context.Context, log *slog.Logger, clk clock.Clock
 	gitLaunch.ssh.access = p.access
 	gitLaunch.pool = p.pool
 	gitLaunch.census = &gitCensus{cell: p.cell, clock: clk, log: log}
-	stopGit, err := startGit(base, log, clk, gitLaunch, w.gitRunner, bindBrowser(a.more.git.disk, gitDoorFactory(p, authz, clk, log, a.more.git.addressPrefixes(), a.trusted)))
+	stopGit, err := startGit(base, log, clk, gitLaunch, w.gitRunner, bindBrowser(a.more.git.disk, gitDoorFactory(p, authz, clk, log, a.more.git.addressPrefixes(), a.trusted, a.anonymousAtOnce())))
 	if err != nil {
 		return auxiliary{}, err
 	}

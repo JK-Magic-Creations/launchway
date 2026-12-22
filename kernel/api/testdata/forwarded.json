@@ -1,5 +1,5 @@
 {
-  "trusted": ["10.0.0.0/8", "fd00::/8"],
+  "trusted": [["10.0.0.0/8", "fd00::/8"], ["10.2.0.0/16"]],
   "cases": [
     {"name": "no proxy", "peer": "192.0.2.9:1234", "forwarded": [], "want": "192.0.2.9", "key": "192.0.2.9"},
     {"name": "a header from a stranger is ignored", "peer": "192.0.2.9:1234", "forwarded": ["203.0.113.5"], "want": "192.0.2.9", "key": "192.0.2.9"},
@@ -10,7 +10,10 @@
     {"name": "a hop that is not an address, last", "peer": "10.1.1.1:80", "forwarded": ["203.0.113.5, nonsense"], "want": "10.1.1.1", "key": "10.1.1.1"},
     {"name": "a hop that is not an address behind a trusted hop ends the walk at the peer", "peer": "10.1.1.1:80", "forwarded": ["nonsense, 10.2.2.2"], "want": "10.1.1.1", "key": "10.1.1.1"},
     {"name": "a hop that is not an address in front of a client address", "peer": "10.1.1.1:80", "forwarded": ["nonsense, 203.0.113.5"], "want": "203.0.113.5", "key": "203.0.113.5"},
-    {"name": "only proxies", "peer": "10.1.1.1:80", "forwarded": ["10.3.3.3"], "want": "10.1.1.1", "key": "10.1.1.1"},
+    {"name": "a single entry is the client, whatever it is", "peer": "10.1.1.1:80", "forwarded": ["10.2.3.3"], "want": "10.2.3.3", "key": "10.2.3.3"},
+    {"name": "a client inside the second proxy's networks is not looked past", "peer": "10.1.1.1:80", "forwarded": ["198.51.100.1, 10.2.9.9, 10.2.2.2"], "want": "10.2.9.9", "key": "10.2.9.9"},
+    {"name": "no more entries are skipped than proxies are named", "peer": "10.1.1.1:80", "forwarded": ["203.0.113.5, 10.9.9.9, 10.2.2.2"], "want": "10.9.9.9", "key": "10.9.9.9"},
+    {"name": "an entry that is not the second proxy's is the client", "peer": "10.1.1.1:80", "forwarded": ["198.51.100.1, 10.9.9.9"], "want": "10.9.9.9", "key": "10.9.9.9"},
     {"name": "an IPv4 address in IPv6 form is IPv4", "peer": "[::ffff:192.0.2.9]:80", "forwarded": [], "want": "192.0.2.9", "key": "192.0.2.9"},
     {"name": "a hop in IPv6 form of a client is IPv4", "peer": "10.1.1.1:80", "forwarded": ["::ffff:203.0.113.5"], "want": "203.0.113.5", "key": "203.0.113.5"},
     {"name": "a trusted hop in IPv6 form of a proxy is skipped", "peer": "10.1.1.1:80", "forwarded": ["203.0.113.5, ::ffff:10.2.2.2"], "want": "203.0.113.5", "key": "203.0.113.5"},

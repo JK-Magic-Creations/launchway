@@ -5,19 +5,14 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/netip"
+	"slices"
 	"sync"
 )
 
-// clientAddress is the network address a request is counted against before anyone is known. It is the peer of the connection.
-// Only when the peer is one of Config.TrustedProxies is the header X-Forwarded-For read, and then from the right: the hops that
-// are themselves trusted proxies are skipped and the first address that is not one is the client's. From any other peer the
-// header is ignored whole, so a client cannot choose its own address. An IPv6 address counts as its /64, the smallest network a
-// single customer is given, so that rotating through the addresses of one network does not escape the limit.
-func (s *Server) clientAddress(r *http.Request) string {
-	return addressOfPeer(s.network.Client(r))
-}
-
-// addressOfPeer is the key an address is counted under: "unknown" for none, an IPv6 address as its /64, any other as itself.
+// addressOfPeer is the key an address is counted under: "unknown" for none, an IPv6 address as its /64 (the smallest network a
+// single customer is given, so that rotating through the addresses of one does not escape the limit), any other as itself. The
+// address is the peer of the connection, or, only when the peer is one of Config.TrustedProxies, the one X-Forwarded-For names,
+// read from the right past every trusted hop (kernel/forwarded).
 func addressOfPeer(addr netip.Addr) string {
 	if !addr.IsValid() {
 		return "unknown"
@@ -80,14 +75,34 @@ func (f *flight) once(undo func()) func() {
 
 // credentialFingerprint names what a request sent as a credential, in 16 hex digits of a hash (never the credential): the key by
 // which refused credentials are counted, so that one client that keeps sending a bad one is told apart from the others behind
-// the same address. A request with none has the fingerprint of nothing, and sent is false.
-func credentialFingerprint(r *http.Request) (fingerprint string, sent bool) {
+// the same address. Only the credential used is read: the Authorization header when there is one, else the other headers and
+// of the cookies those the Authenticator names as credentials (all of them when it names none), so that a cookie beside a
+// credential, which anybody may set or a proxy in front may change, makes it no other. A request with none has the fingerprint
+// of nothing, and sent is false.
+func credentialFingerprint(r *http.Request, cookies []string) (fingerprint string, sent bool) {
 	h := sha256.New()
-	// These are the headers an Authenticator may read a credential from.
-	for _, name := range []string{"Authorization", "Proxy-Authorization", "Cookie", "X-Api-Key"} {
-		for _, v := range r.Header.Values(name) {
-			sent = true
-			_, _ = h.Write([]byte(name + "\x00" + v + "\x00"))
+	add := func(name, v string) {
+		sent = true
+		_, _ = h.Write([]byte(name + "\x00" + v + "\x00"))
+	}
+	for _, v := range r.Header.Values("Authorization") {
+		add("Authorization", v)
+	}
+	if !sent {
+		for _, name := range []string{"Proxy-Authorization", "X-Api-Key"} {
+			for _, v := range r.Header.Values(name) {
+				add(name, v)
+			}
+		}
+		if len(cookies) == 0 {
+			for _, v := range r.Header.Values("Cookie") {
+				add("Cookie", v)
+			}
+		}
+		for _, c := range r.Cookies() {
+			if slices.Contains(cookies, c.Name) {
+				add(c.Name, c.Value)
+			}
 		}
 	}
 	return hex.EncodeToString(h.Sum(nil)[:8]), sent

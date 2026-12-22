@@ -308,8 +308,8 @@ type GitRepository struct {
 type GitRepositoryStorage struct {
 	// class=operational
 	OrgID uuid.UUID
-	// class=operational
-	RepositoryID uuid.UUID
+	// class=operational; note=the id of the repository
+	ID uuid.UUID
 	// class=operational; note=preparing or failed
 	State string
 	// class=operational; note=why the making failed, in one of a few fixed sentences

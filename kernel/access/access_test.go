@@ -219,9 +219,9 @@ func TestAllAddressesTogetherAreHeldToACapThatNeverVoidsAHostCode(t *testing.T) 
 	}
 }
 
-// wrongCode is another code of the same shape: the first character of the body carries 5 bits of the secret.
+// wrongCode is another secret for the same code: the 29th character of the body is past the id, in the secret.
 func wrongCode(code string) string {
-	first := len("lwc_")
+	first := len("lwc_") + 28 + 7
 	return code[:first] + map[bool]string{true: "b", false: "a"}[code[first] == 'a'] + code[first+1:]
 }
 
@@ -249,7 +249,7 @@ func TestAHostCodeHasOneSpelling(t *testing.T) {
 // A host code is read in its own alphabet only: ASCII letters in either case, the digits 2 to 7, dashes and spaces. A character
 // that only folds to one of them, such as the Kelvin sign for k, and space that is not ASCII are refused.
 func TestAHostCodeIsReadInItsOwnAlphabetOnly(t *testing.T) {
-	const text = "lwc_kkkk-aaaa-bbbb-cccc-dddd-eeee-ee"
+	const text = "lwc_kkkk-aaaa-bbbb-cccc-dddd-eeee-ffff-gggg-kkkk-aaaa-bbbb-cccc-ddda"
 	secret, ok := access.ParseCode(text)
 	if !ok {
 		t.Fatal("the code as printed is not read")
@@ -326,6 +326,28 @@ func TestARecoveryCodeRegistersAPasskeyAndEndsTheOperatorsSessions(t *testing.T)
 	}
 }
 
+// refusesChangedCeremonies fails the test if a sign-in finishes with the sealed cookie changed in any way.
+func (s *server) refusesChangedCeremonies(ceremony string, finish map[string]any) {
+	s.t.Helper()
+	otherByte := func(at int) string {
+		return ceremony[:at] + map[bool]string{true: "B", false: "A"}[ceremony[at] == 'A'] + ceremony[at+1:]
+	}
+	elsewhere, err := s.svc.CarriedOfOrigin(s.t.Context(), ceremony, "https://other.test")
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	for name, value := range map[string]string{
+		"another id": otherByte(4), "a changed envelope": otherByte(len(ceremony) / 2), "cut short": ceremony[:len(ceremony)-8],
+		"of another origin": elsewhere,
+	} {
+		forged := newBrowser("192.0.2.47")
+		forged.cookies[access.CeremonyCookie] = value
+		if got := s.do(forged, "POST", "/v1/access/sign-in/finish", finish); got.status != 401 {
+			s.t.Errorf("%s: %d %s", name, got.status, got.body)
+		}
+	}
+}
+
 // A ceremony is bound to the browser that started it and is used once: its cookie in another browser, a replay of a finished
 // one, a step of another ceremony and an expired one are refused.
 func TestACeremonyIsBoundToItsBrowserUsedOnceOfOneKindAndShortLived(t *testing.T) {
@@ -350,11 +372,7 @@ func TestACeremonyIsBoundToItsBrowserUsedOnceOfOneKindAndShortLived(t *testing.T
 		t.Errorf("no ceremony: %d", got.status)
 	}
 	ceremony := b.cookies[access.CeremonyCookie]
-	forged := newBrowser("192.0.2.47")
-	forged.cookies[access.CeremonyCookie] = ceremony[:40] + strings.Repeat(map[bool]string{true: "B", false: "A"}[ceremony[40] == 'A'], 24)
-	if got := s.do(forged, "POST", "/v1/access/sign-in/finish", map[string]any{"credential": as}); got.status != 401 {
-		t.Errorf("the ceremony's id with another secret: %d", got.status)
-	}
+	s.refusesChangedCeremonies(ceremony, map[string]any{"credential": as})
 	if got := s.do(b, "POST", "/v1/access/sign-in/finish", map[string]any{"credential": as}); got.status != 204 {
 		t.Fatalf("the browser's own: %d %s", got.status, got.body)
 	}
@@ -928,7 +946,7 @@ func TestRefusedSignInsAreRecordedWithinABound(t *testing.T) {
 	w := newWorld(t)
 	s := w.server()
 	for i := range 25 {
-		b := newBrowser("192.0.2." + string(rune('0'+i%10)) + "0")
+		b := newBrowser("192.0.2.1" + string(rune('0'+i%10)))
 		if got := s.do(b, "POST", "/v1/access/sign-in/finish", map[string]any{"credential": map[string]any{"id": "AA", "rawId": "AA", "type": "public-key", "response": map[string]string{"clientDataJSON": "AA", "authenticatorData": "AA", "signature": "AA", "userHandle": "AA"}}}); got.status != 401 && got.status != 429 {
 			t.Fatalf("%d %s", got.status, got.body)
 		}
@@ -940,6 +958,10 @@ func TestRefusedSignInsAreRecordedWithinABound(t *testing.T) {
 		t.Errorf("refusals recorded: %v", kinds)
 	}
 	for _, e := range w.trail() {
+		// Where it came from, without the person's address.
+		if e.Kind == access.KindSignInRefused && !strings.Contains(string(e.Facts), `"network":"192.0.2.0/24"`) {
+			t.Errorf("a refusal: %s", e.Facts)
+		}
 		if e.Kind == access.KindRefusalsCounted && !strings.Contains(string(e.Facts), `"count":5`) {
 			t.Errorf("the count: %s", e.Facts)
 		}

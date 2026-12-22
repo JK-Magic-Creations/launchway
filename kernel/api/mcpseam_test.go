@@ -361,8 +361,8 @@ func TestTheOuterCallersAddressReachesTheInnerRequestsLimits(t *testing.T) {
 		t.Fatalf("the addresses asked about: %v", spy.seen)
 	}
 	for _, n := range spy.seen {
-		if n < 4 {
-			t.Errorf("the address was asked about %d times: the outer call and the inner one should each ask twice", n)
+		if n != 3 {
+			t.Errorf("the address was asked about %d times: the outer call should ask twice and the inner one, whose credential was just accepted, once", n)
 		}
 	}
 }

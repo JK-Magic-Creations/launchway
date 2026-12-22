@@ -50,8 +50,10 @@ func (s *Server) pipeline(ctx context.Context, r *http.Request, rq *reqState, pa
 	for k, v := range pathValues {
 		p.values["path:"+k] = v
 	}
+	// A handler may note where a request came from, such as one of a ceremony that fails.
+	ctx = withAddress(ctx, rq.addr)
 	steps := []func(context.Context) *Error{
-		p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.readBody, p.stillAllowed, p.bindBody, p.checkBody, p.asked,
+		p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.readBody, p.stillAllowed, p.bindBody, p.checkBody, p.asked, p.anonymousSlot,
 	}
 	if rq.route.stream != nil {
 		steps = []func(context.Context) *Error{p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.noBody, p.bindBody, p.slots}
@@ -77,10 +79,14 @@ func (p *pipe) authenticate(ctx context.Context) *Error {
 	// A credential that was refused too often from this address is not looked at again (the check of a credential is work too),
 	// and neither is any from an address that has had too many refused: the first counts one client, so a bad one does not shut
 	// out the others behind its address; the second is the backstop against guessing with a different credential each time.
-	fingerprint, sent := credentialFingerprint(p.r)
+	fingerprint, sent := credentialFingerprint(p.r, p.s.credentialCookies)
 	pair := RateKey{Address: p.rq.addr, Failed: true, Credential: fingerprint}
 	whole := RateKey{Address: p.rq.addr, Failed: true}
-	peeks := []RateKey{pair, whole}
+	peeks := []RateKey{pair}
+	if !sent || !p.s.accepted.has(fingerprint) {
+		// One that was lately accepted is not held to what others behind its address had refused.
+		peeks = append(peeks, whole)
+	}
 	if !sent {
 		// A request that carries no credential is from nobody: its address is asked first, so a flood of them costs no check.
 		peeks = append(peeks, RateKey{Address: p.rq.addr})
@@ -99,12 +105,19 @@ func (p *pipe) authenticate(ctx context.Context) *Error {
 		// The ledger could not name this caller: the authenticator is at fault, and nothing is done in a name nobody can read.
 		return NewError("unavailable", "The caller could not be identified. Try again.").WithCause(errAuthenticatorPrincipal).WithRetryAfter(1)
 	}
+	p.accept(fingerprint, sent)
 	p.principal = who
 	if _, inner := innerFactOf(ctx); inner && who.Via == entry.ViaToken {
 		p.mcp = true
 	}
 	p.rq.setPrincipal(who.ID.String())
 	return nil
+}
+
+func (p *pipe) accept(fingerprint string, sent bool) {
+	if sent {
+		p.s.accepted.add(fingerprint, p.s.cfg.Clock.Now())
+	}
 }
 
 // refusal is the answer for what the Authenticator said of the caller, nil when it named one.
@@ -146,11 +159,14 @@ func (p *pipe) recordRefusal(ctx context.Context, pair, whole RateKey) *Error {
 
 // ceremony is the gate of a step of a passkey ceremony, which is someone proving who they are: it is held to the limits of
 // credentials, because a ceremony that fails is a credential refused. An address that has had too many refused is not served,
-// and every request of a ceremony is counted against its address like a request from nobody; a ceremony that fails is counted
-// as a refusal (see execute).
+// and every request of a ceremony is counted against its address, once: at the door when its route needs no credential, here
+// when it needs one. A ceremony that fails is counted as a refusal (see execute).
 func (p *pipe) ceremony(ctx context.Context) *Error {
 	if d := p.s.cfg.Limiter.Allow(ctx, RateKey{Address: p.rq.addr, Failed: true, Peek: true}); !d.Allowed {
 		return NewError("rate_limited", "Too many credentials were refused. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
+	}
+	if p.rt.op.Auth == "none" {
+		return nil
 	}
 	d := p.s.cfg.Limiter.Allow(ctx, RateKey{Address: p.rq.addr})
 	p.rq.noteRate(d)
@@ -484,7 +500,7 @@ func (p *pipe) forbidden(ctx context.Context) bool {
 }
 
 // readBody reads the body within the class's size, and refuses one on an operation that takes none.
-func (p *pipe) readBody(_ context.Context) *Error {
+func (p *pipe) readBody(ctx context.Context) *Error {
 	op := p.rt.op
 	limit := p.rt.class.MaxBodyBytes
 	if op.Body == nil {
@@ -493,6 +509,10 @@ func (p *pipe) readBody(_ context.Context) *Error {
 	if op.Body != nil && p.r.ContentLength > limit {
 		// A body that says it is larger than the class allows is refused without a byte of it read.
 		return NewError("payload_too_large", "The body is larger than this route allows.")
+	}
+	if p.rt.op.Auth == "none" && p.r.ContentLength != 0 {
+		done := p.s.holdBody(ctx, p.rq)
+		defer done()
 	}
 	data, err := io.ReadAll(io.LimitReader(p.r.Body, limit+1))
 	var netErr net.Error
@@ -510,6 +530,15 @@ func (p *pipe) readBody(_ context.Context) *Error {
 	return nil
 }
 
+// anonymousSlot counts a request that needs no credential against the places such requests run in, once its body is in: the
+// last step, so that a place is held only while there is work to do.
+func (p *pipe) anonymousSlot(ctx context.Context) *Error {
+	if takesAnonymousSlot(p.rt) && !p.s.waitAnonymous(ctx, p.rq) {
+		return NewError("unavailable", "The server is busy. Try again.").WithRetryAfter(1)
+	}
+	return nil
+}
+
 // bindBody gives the Authenticator the body that was read (nil for a stream, which has none) when the route accepts a Station's
 // credential and the Authenticator binds it (StationBodyChecker): a credential made for another body is a credential refused,
 // counted like any, and no handler runs.
@@ -523,7 +552,7 @@ func (p *pipe) bindBody(ctx context.Context) *Error {
 	case err == nil:
 		return nil
 	case errors.Is(err, ErrUnauthenticated):
-		fingerprint, _ := credentialFingerprint(p.r)
+		fingerprint, _ := credentialFingerprint(p.r, p.s.credentialCookies)
 		if e := p.recordRefusal(ctx, RateKey{Address: p.rq.addr, Failed: true, Credential: fingerprint}, RateKey{Address: p.rq.addr, Failed: true}); e != nil {
 			return e
 		}

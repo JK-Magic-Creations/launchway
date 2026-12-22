@@ -63,6 +63,9 @@ func TestTheWallSuitePassesTheGitModule(t *testing.T) {
 				if err != nil {
 					return err
 				}
+				if err = q.StorageWanted(ctx, gitdb.StorageWantedParams{OrgID: org, RepositoryID: r.ID, At: time.Now()}); err != nil {
+					return err
+				}
 				if err = seedMirror(ctx, q, org, r.ID, strings.HasSuffix(name, "-one")); err != nil {
 					return err
 				}

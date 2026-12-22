@@ -113,6 +113,8 @@ type server struct {
 
 // world is an installation of one cell, whose servers share a database and a clock.
 type world struct {
+	// anonymousAtOnce is the server's cap on requests with no credential; zero is its default.
+	anonymousAtOnce int
 	// modules are served besides the identity part: a test's own.
 	modules  []api.Module
 	t        testing.TB
@@ -242,7 +244,7 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 	}
 	srv, err := api.NewServer(w.t.Context(), api.Config{
 		Identity: svc, Modules: w.modules, Units: wall.Checker(w.t, w.cell), Authenticator: svc, Authorizer: authz, Organizations: w.orgs, Platform: w.platform,
-		Recorder: w.rec, Crypt: keys, Clock: w.clk, Logger: log, DenialPacer: wait.NewFakePacer(), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
+		Recorder: w.rec, Crypt: keys, Clock: w.clk, Logger: log, DenialPacer: wait.NewFakePacer(), MaxAnonymousInFlight: w.anonymousAtOnce, CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
 		Pause: func(ctx context.Context, _ time.Duration) error {
 			select {
 			case <-pace:

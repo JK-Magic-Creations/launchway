@@ -14,7 +14,7 @@ import (
 
 const storageFailed = `-- name: StorageFailed :exec
 UPDATE git.repository_storage SET state = 'failed', reason = $1, since = $2
-WHERE org_id = $3 AND repository_id = $4
+WHERE org_id = $3 AND id = $4::uuid
 `
 
 type StorageFailedParams struct {
@@ -35,7 +35,7 @@ func (q *Queries) StorageFailed(ctx context.Context, arg StorageFailedParams) er
 }
 
 const storageMade = `-- name: StorageMade :exec
-DELETE FROM git.repository_storage WHERE org_id = $1 AND repository_id = $2
+DELETE FROM git.repository_storage WHERE org_id = $1 AND id = $2::uuid
 `
 
 type StorageMadeParams struct {
@@ -49,7 +49,7 @@ func (q *Queries) StorageMade(ctx context.Context, arg StorageMadeParams) error 
 }
 
 const storageOf = `-- name: StorageOf :many
-SELECT repository_id, state, reason, since FROM git.repository_storage WHERE org_id = $1 AND repository_id = ANY($2::uuid[])
+SELECT id AS repository_id, state, reason, since FROM git.repository_storage WHERE org_id = $1 AND id = ANY($2::uuid[])
 `
 
 type StorageOfParams struct {
@@ -91,9 +91,9 @@ func (q *Queries) StorageOf(ctx context.Context, arg StorageOfParams) ([]Storage
 }
 
 const storageWanted = `-- name: StorageWanted :exec
-INSERT INTO git.repository_storage (org_id, repository_id, state, reason, since)
-VALUES ($1, $2, 'preparing', '', $3)
-ON CONFLICT (org_id, repository_id) DO UPDATE SET state = 'preparing', reason = '', since = EXCLUDED.since
+INSERT INTO git.repository_storage (org_id, id, state, reason, since)
+VALUES ($1, $2::uuid, 'preparing', '', $3)
+ON CONFLICT (org_id, id) DO UPDATE SET state = 'preparing', reason = '', since = EXCLUDED.since
 `
 
 type StorageWantedParams struct {

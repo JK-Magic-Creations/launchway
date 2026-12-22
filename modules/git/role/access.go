@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -264,6 +265,8 @@ type Observation struct {
 	// Push is what is known of a push's refs, from Git's report, whatever the Outcome says of why the request ended: a push that
 	// timed out after the pack was received is PushUnknown, and the Outcome is timeout. It is zero for every other request.
 	Push PushState
+	// Client is the address the request came from, as the server believes it: for the log, and never a label of a count.
+	Client netip.Addr
 }
 
 // An Observer receives an Observation of every request. It must not block.

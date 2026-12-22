@@ -143,7 +143,7 @@ func (s *Service) startMemberSignIn(ctx context.Context, call *api.Call, in Memb
 func (s *Service) finishMemberSignIn(ctx context.Context, call *api.Call, in AssertionRequest) (api.None, error) {
 	cookie, _ := call.Cookie(PersonCeremonyCookie)
 	old, _ := call.Cookie(PersonCookie)
-	token, err := s.FinishMemberSignIn(ctx, call.ClientAddress(), cookie, in.Credential, old)
+	token, err := s.FinishMemberSignIn(ctx, cookie, in.Credential, old)
 	return memberSignedIn(call, token, err)
 }
 

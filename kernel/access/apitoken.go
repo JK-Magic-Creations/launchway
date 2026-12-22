@@ -347,6 +347,7 @@ func (s *Service) MintToken(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 	if err != nil {
 		return Minted{}, err
 	}
+	s.tokenFallback.good(id) // a new token is read before a stranger's guess
 	return Minted{ID: id, Text: text, ExpiresAt: expires}, nil
 }
 
