@@ -148,6 +148,10 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.request(w, strings.TrimPrefix(p, "/exec/term-"))
 	case strings.HasPrefix(p, "/containers/"):
 		id, action, _ := strings.Cut(strings.TrimPrefix(p, "/containers/"), "/")
+		if action != "" && action == f.refuse {
+			http.Error(w, "refused", http.StatusInternalServerError)
+			return
+		}
 		f.container(w, r, id, action)
 	default:
 		http.Error(w, "no route", http.StatusNotFound)
@@ -264,10 +268,6 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 	c, ok := f.containers[id]
 	if !ok {
 		http.Error(w, "no such container", http.StatusNotFound)
-		return
-	}
-	if action != "" && action == f.refuse {
-		http.Error(w, "refused", http.StatusInternalServerError)
 		return
 	}
 	switch {

@@ -458,7 +458,13 @@ func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Tim
 	dropped, stopped := make(chan struct{}), make(chan struct{})
 	k := &keeper{r: r, it: it, log: log, lease: leaseOf(it.LeaseSeconds, it.RenewInSeconds, it.LeaseExpiresAt, claimedAt), cancel: cancel, lost: dropped, stop: sync.OnceFunc(func() { close(stopped) })}
 	k.until = claimedAt.Add(k.lease)
-	k.outside, _ = h.(ItemStopper)
+	if s, is := h.(ItemStopper); is {
+		k.stopNow = func() error { // under the program's own context, as the handler's may have ended
+			sctx, end := context.WithTimeout(root, hardStopWait)
+			defer end()
+			return s.StopItem(sctx, it.Item)
+		}
+	}
 	r.mu.Lock()
 	l.lose = k.drop
 	r.mu.Unlock()
@@ -512,8 +518,8 @@ type keeper struct {
 	until time.Time
 	// stop tells the handler to end the work and report it; cancel ends the handler's context.
 	stop, cancel func()
-	// outside ends what the handler runs outside its own calls; nil when there is nothing of the kind.
-	outside ItemStopper
+	// stopNow ends by force what the handler runs outside its own calls; nil when there is nothing of the kind.
+	stopNow func() error
 
 	mu sync.Mutex
 	// lost is closed, once, when the item is no longer held. over is set when nothing of the item runs any more.
@@ -561,7 +567,7 @@ func (k *keeper) drop() {
 	if !k.lose() {
 		return
 	}
-	if k.outside != nil {
+	if k.stopNow != nil {
 		if err := k.stopNow(); err != nil {
 			k.log.Warn("the work of a lost item could not be ended yet; it is tried again", "error", err)
 		}
@@ -583,7 +589,7 @@ func (k *keeper) lapse(ctx context.Context) {
 		return
 	}
 	k.log.Warn("the lease could not be renewed and is about to end; the work is ended, as another Station may be given the item")
-	if k.outside == nil {
+	if k.stopNow == nil {
 		k.cancel()
 		return
 	}
@@ -598,17 +604,10 @@ func (k *keeper) lapse(ctx context.Context) {
 	k.cancel()
 }
 
-// stopNow ends what the handler runs outside its own calls, under the run's own context, as the handler's may have ended.
-func (k *keeper) stopNow() error {
-	ctx, cancel := context.WithTimeout(k.r.root, hardStopWait)
-	defer cancel()
-	return k.outside.StopItem(ctx, k.it.Item)
-}
-
 // stopOutside makes sure that nothing of a lost item runs on once its handler has ended, and tries until it works or the program stops: the
 // item keeps its slot meanwhile, as what runs keeps the machine busy.
 func (k *keeper) stopOutside() {
-	for attempt := 1; k.outside != nil; attempt++ {
+	for attempt := 1; k.stopNow != nil; attempt++ {
 		err := k.stopNow()
 		if err == nil {
 			return

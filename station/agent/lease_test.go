@@ -123,7 +123,10 @@ func newLeaseRig(t *testing.T, h Handler, renewErr error) *leaseRig {
 	it.LeaseSeconds, it.RenewInSeconds = 90, 10
 	it.LeaseExpiresAt = clk.Now().Add(-time.Hour) // a clock of the server's that is far behind: the length counts, not the time
 	r := &leaseRig{t: t, clk: clk, pacer: wait.NewFakePacer(), srv: &fakeServer{script: [][]client.Item{{it}}, renewErr: renewErr, lease: client.Lease{LeaseSeconds: 90, RenewInSeconds: 10}}}
-	o, _ := h.(*outside)
+	o, is := h.(*outside)
+	if !is {
+		t.Fatalf("the rig runs work that is outside, not %T", h)
+	}
 	a := newAgent(t, r.srv, clk, Config{Pacer: r.pacer, Wait: func(ctx context.Context, what string, d time.Duration) error {
 		err := r.waits.wait(ctx, what, d)
 		if d == 15*time.Second && !o.ignoresStop {

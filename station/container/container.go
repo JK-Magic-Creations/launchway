@@ -175,8 +175,8 @@ func (e *Executor) Pull(ctx context.Context, image string) (string, error) {
 
 // Run runs the step's container and returns when it has ended and been removed. It owns the container's whole lifetime: the step's own
 // context ends at the step's timeout, at a Cancel, or when ctx ends. When that happens before the container ends, the step is asked to end
-// with TERM and the container is killed after the grace, under ctx; its exit status is waited for, and the container is removed under ctx before Run returns. A container of this run never
-// outlives Run; if ctx has ended by then, the kill or the removal fails, and the error says so.
+// with TERM and the container is killed after the grace, under ctx; its exit status is waited for, and the container is removed under ctx before Run
+// returns. A container that could not be killed is an error; one that ended and could not be removed is said in the Station's log.
 func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.Step) (out agent.Outcome, err error) {
 	if cerr := checkStep(s); cerr != nil {
 		return out, cerr
@@ -204,11 +204,7 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	if reason := e.cancelled(st); reason != "" {
 		return out, fmt.Errorf("%w: %s", ErrCancelled, reason)
 	}
-	if serr := e.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil); serr != nil {
-		var refused *refusal
-		if ctx.Err() == nil && !errors.As(serr, &refused) {
-			serr = fmt.Errorf("%w: %w", agent.ErrBegun, serr) // the runtime did not answer, and may have started it
-		}
+	if serr := e.start(ctx, id); serr != nil {
 		return out, serr
 	}
 	// A Cancel that came while the container was being started may have found it not yet running: it is killed, as nothing of it has run long.
@@ -230,17 +226,25 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	}
 	drained, drainCancel := context.WithTimeout(ctx, drainWait)
 	defer drainCancel()
-	if lerr := logs.Wait(drained); lerr != nil {
+	lerr := logs.Wait(drained)
+	if lerr == nil && out.OOM {
+		// The output has ended, so the note is the last thing written.
+		_, lerr = fmt.Fprintf(stderr, "the step was killed because it used more memory than its limit (%d MiB): raise the Station's --step-memory-mib, which /tmp counts against, or reduce parallelism\n", e.cfg.MemoryBytes>>20)
+	}
+	if lerr != nil {
 		return out, fmt.Errorf("%w: %w", agent.ErrOutput, lerr)
 	}
-	if out.OOM {
-		// The output has ended, so the note is the last thing written.
-		_, werr := fmt.Fprintf(stderr, "the step was killed because it used more memory than its limit (%d MiB): raise the Station's --step-memory-mib, which /tmp counts against, or reduce parallelism\n", e.cfg.MemoryBytes>>20)
-		if werr != nil {
-			return out, fmt.Errorf("%w: %w", agent.ErrOutput, werr)
-		}
-	}
 	return out, nil
+}
+
+// start starts a container. A runtime that did not answer may have started it, which the error says; one that refused has not.
+func (e *Executor) start(ctx context.Context, id string) error {
+	err := e.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil)
+	var refused *refusal
+	if err != nil && ctx.Err() == nil && !errors.As(err, &refused) {
+		return fmt.Errorf("%w: %w", agent.ErrBegun, err)
+	}
+	return err
 }
 
 // endLogs stops the copy of the output and waits for it to end, for at most drainWait and not past ctx. The writers are the caller's, and a

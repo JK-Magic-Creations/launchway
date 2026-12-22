@@ -160,6 +160,13 @@ func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mas
 	if cleanErr := h.Exec.Cleanup(ctx, s); cleanErr != nil && ctx.Err() == nil && h.Left != nil {
 		h.Left(w, masker.Hide(cleanErr))
 	}
+	res, err := resultFrom(ctx, w, masker, said, run, runErr, flushErr, stdout.Dropped()+stderr.Dropped() > 0)
+	res.Digest = digest
+	return res, err
+}
+
+// resultFrom is the result of a step whose executor returned, from how it ended, what went wrong and whether output came too late for the log.
+func resultFrom(ctx context.Context, w Work, masker *mask.Masker, said *slog.Logger, run Outcome, runErr, flushErr error, dropped bool) (Result, error) {
 	if runErr != nil && w.IsStopped() && ctx.Err() == nil {
 		// It was stopped before it ran: while it waited for room, or while its container was made.
 		said.Info("the step was stopped before it ran", "reason", masker.Hide(runErr))
@@ -168,18 +175,18 @@ func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mas
 	// A value found after part of it was written may have left a piece of a secret in the log: the step fails with a reason of its own, whatever
 	// else happened, so that somebody looks.
 	if errors.Is(flushErr, mask.ErrLateMatch) {
-		return Result{Outcome: "failed", Code: CodeOutputLost, Digest: digest}, nil
+		return Result{Outcome: "failed", Code: CodeOutputLost}, nil
 	}
 	if runErr != nil && !errors.Is(runErr, ErrOutput) {
-		return Result{Digest: digest}, runErr
+		return Result{}, runErr
 	}
 	// The commands ended, and how they did is the step's result: output that was lost is said in the log and changes nothing, as repeating the
 	// commands would repeat what they did.
-	if runErr != nil || flushErr != nil || stdout.Dropped()+stderr.Dropped() > 0 {
+	if runErr != nil || flushErr != nil || dropped {
 		said.Warn("some of the step's output is missing from this log", "reason", masker.Hide(errors.Join(runErr, flushErr)))
 	}
 	outcome, code := resultOf(run)
-	res := Result{Outcome: outcome, Code: code, Digest: digest}
+	res := Result{Outcome: outcome, Code: code}
 	if run.Exit >= 0 && run.Exit <= maxExit {
 		res.Exit = &run.Exit
 	}

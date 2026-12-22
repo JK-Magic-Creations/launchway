@@ -522,7 +522,7 @@ func TestAStepThatWasLostIsNotReported(t *testing.T) {
 			return agent.Outcome{}, nil
 		})
 		res, err := r.h.Handle(t.Context(), w)
-		if got := r.m.parts(); err != nil || !res.Started || len(got) != c.parts || asked == c.during {
+		if got := r.m.parts(); err != nil || res.Started == res.Reported || len(got) != c.parts || asked == c.during {
 			t.Errorf("%s: %+v, %v after the calls %v; asked %v", name, res, err, got, asked)
 		}
 	}

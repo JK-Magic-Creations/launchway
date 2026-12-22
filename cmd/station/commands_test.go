@@ -439,8 +439,8 @@ func emptyRuntime(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := os.RemoveAll(dir); err != nil {
-			t.Error(err)
+		if rmErr := os.RemoveAll(dir); rmErr != nil {
+			t.Error(rmErr)
 		}
 	})
 	socket := filepath.Join(dir, "podman.sock")

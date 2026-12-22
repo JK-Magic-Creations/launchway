@@ -44,7 +44,7 @@ const stepDefinition = "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  
 func startStepBytes(t *testing.T, settings ...string) *stepWorld {
 	t.Helper()
 	w := planStepBytes(t, settings...)
-	w.hold(w.st, true)
+	w.hold(w.st)
 	return w
 }
 
@@ -70,7 +70,7 @@ func planStepBytes(t *testing.T, settings ...string) *stepWorld {
 
 // hold has the Station claim the step item and, when read is set, read it, which begins the step: a begun step is never handed to another
 // Station, one that was only claimed is.
-func (w *stepWorld) hold(st *program, read bool) {
+func (w *stepWorld) hold(st *program) {
 	w.t.Helper()
 	status, claimed := st.claim(w.r, "?wait=0")
 	if status != 200 || len(claimed) != 1 || claimed[0].Kind != "pipelines.step" {
@@ -79,9 +79,6 @@ func (w *stepWorld) hold(st *program, read bool) {
 	w.item, w.fence = claimed[0].Item, claimed[0].Fence
 	w.target = "/v1/organizations/acme/station-items/" + w.item.String() + "/objects/"
 	w.st = st
-	if !read {
-		return
-	}
 	if status, held := st.do(w.r, "PUT", "/v1/organizations/acme/flight-work/"+w.item.String()+"/step", map[string]int64{"fence": w.fence}); status != 200 {
 		w.t.Fatalf("read the step: %d %s", status, held)
 	}
@@ -429,14 +426,14 @@ func (w *stepWorld) objectsOf(fence int64) map[string][]byte {
 }
 
 // A Station that loses its hold of a step in the middle of an upload never gets a byte into the finished step. The Station holds the item
-// under a fence and has written part of the log and an artifact; its lease ends, and the next claim fails the item as lost (a step is
-// offered once: it may have had effects). A part of the Station whose request had passed the check just before still lands, in an object
+// under a fence and has written part of the log and an artifact; its lease ends, and the next claim fails the item as lost (a step
+// that was begun is offered once: it may have had effects). A part of the Station whose request had passed the check just before still lands, in an object
 // of its own fence, and the Station even ends the log; what it sends afterwards, and its result, are refused at once. The step has no
 // log and no artifact: what the Station wrote is read by nothing.
 func TestAStationThatLostItsHoldNeverGetsAByteIntoTheFinishedStep(t *testing.T) {
 	w := planStepBytes(t)
 	first := w.st
-	w.hold(first, false) // the Station holds the item and has not read it
+	w.hold(first) // the Station holds the item and has read it: one that nobody began would be offered again
 	old := w.fence
 	staleOne, staleTwo := []byte("first Station, first part\n"), []byte("first Station, a part that was already on its way\n")
 	if status, body := w.appendLog(old, 0, staleOne); status != 200 {
