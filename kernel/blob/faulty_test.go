@@ -21,6 +21,36 @@ type faultyStore struct {
 	Err error
 	// Calls counts the calls that reached the method, failed or not.
 	calls map[string]int
+	// cut is how many of the next reads are cut off part way, as a connection that drops.
+	cut int
+}
+
+// Cut makes the next n reads of Open end with the connection gone after the first bytes.
+func (f *faultyStore) Cut(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cut = n
+}
+
+func (f *faultyStore) takeCut() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cut--
+	return f.cut >= 0
+}
+
+type cutReader struct {
+	io.ReadCloser
+	left int
+}
+
+func (r *cutReader) Read(p []byte) (int, error) {
+	if r.left <= 0 {
+		return 0, io.ErrUnexpectedEOF
+	}
+	n, err := r.ReadCloser.Read(p[:min(len(p), r.left)])
+	r.left -= n
+	return n, err
 }
 
 // newFaultyStore wraps a store.
@@ -111,7 +141,11 @@ func (f *faultyStore) Open(ctx context.Context, key string, offset, length int64
 	if err := f.hit("Open"); err != nil {
 		return nil, err
 	}
-	return f.Store.Open(ctx, key, offset, length)
+	r, err := f.Store.Open(ctx, key, offset, length)
+	if err == nil && f.takeCut() {
+		return &cutReader{ReadCloser: r, left: 10}, nil
+	}
+	return r, err
 }
 
 // Stat fails or stats.

@@ -118,7 +118,7 @@ stateDiagram-v2
   tombstoned --> live: "Restore, inside the undo window"
   tombstoned --> removing: "undo window over: ClaimRemoval"
   removing --> [*]: "store delete, then rows and quota"
-  live --> live: "verifyOne: quarantined_at set"
+  live --> live: "verifyOne: quarantined_at set, cleared by blob.release"
 ```
 
 *Figure: an object becomes a tombstone by collection or by expiry, and its bytes are removed only after its undo window.*
@@ -217,6 +217,9 @@ All ten tables start every key with `org_id` and are registered with `kernel.wal
 | The ledger entry cannot be written | The change is rolled back. | `ErrNoAudit` | `TestAFailedEntryRefusesTheChange` |
 | Stored bytes were changed | The read fails; the content is not returned. | `ErrIntegrity` | `TestBytesChangedAtTheStoreAreCaughtOnEveryKindOfRead` |
 | The content is not the digest declared | The object is quarantined and an entry is recorded. | `ErrQuarantined` on read | `TestAnAssertedDigestIsVerifiedByTheJobAndAWrongOneQuarantinesTheObject` |
+| The store fails a read: refused, timed out or cut off | Nothing is set apart; the job is tried again. | `store.ErrTemporary` | `TestAFailedReadAtTheStoreDoesNotQuarantineAnObjectUnderVerification` |
+| The store says it does not hold the bytes | Lost, and quarantined, only if the store shows other bytes of the Organization; otherwise tried again, since a disk that is not mounted answers the same. | `ErrQuarantined` on read | `TestAPartTheStoreLostQuarantinesTheGrowingObject` |
+| A quarantined object reads right again | `blob.release` puts it back and records `blob.object.released`; content that is not what was declared stays. | none | `TestAQuarantinedObjectIsPutBackOnlyWhenItIsWhatWasDeclared` |
 | A store fails its self-check at start | It is not used for new writes. | `ErrStoreNotUsable` | `TestAStoreThatListsWrongOrCannotReadBackFailsItsCheck` |
 | The keys were destroyed | Nothing sealed under them opens, and nothing new is sealed. | `crypt.ErrDestroyed` | `TestAnOrganizationWhoseKeysAreDestroyedCannotSealOrOpenAgain` |
 
