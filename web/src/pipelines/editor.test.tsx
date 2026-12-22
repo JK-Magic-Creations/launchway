@@ -120,6 +120,25 @@ describe("the runway and the file, one text", () => {
     expect(within(chips).getByLabelText("Only when")).toBeTruthy();
   });
 
+  it("says which container a step runs in, and has no box for an image it cannot have", async () => {
+    open("both", {
+      initial:
+        "defaults:\n  container: go\ncontainers:\n  go:\n    image: a.example/go:1\nsteps:\n  - name: build\n    container: go\n    run: make\n  - name: lint\n    run: make lint\n",
+    });
+    fireEvent.click(marker("build"));
+    const chips = screen.getByRole("region", { name: "Main options of build" });
+    expect(within(chips).queryByLabelText("Image")).toBeNull();
+    press("more…");
+    expect(screen.getByText(/It runs in the container go/)).toBeTruthy();
+    expect(screen.queryByLabelText("In which image?")).toBeNull();
+    fireEvent.click(marker("lint"));
+    expect(
+      within(screen.getByRole("region", { name: "Main options of lint" }))
+        .getByLabelText("Image")
+        .getAttribute("placeholder"),
+    ).toBe("the container go, from the defaults");
+  });
+
   it("redraws the runway as the file is typed, and keeps the last one when it cannot be drawn", async () => {
     open("both");
     type(text.replaceAll("package", "publish"));

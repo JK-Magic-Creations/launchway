@@ -5,13 +5,13 @@ package definition
 // name, and a step names the ones it starts.
 
 const (
-	serviceNamePattern = `^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`
-	poolNamePattern    = `^[a-z0-9][a-z0-9._-]{0,62}$`
-	cpuPattern         = `^([0-9]+(\.[0-9]+)?|[0-9]+m)$`
-	memoryPattern      = `^[0-9]+(\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$`
-	httpPathPattern    = `^/[A-Za-z0-9._~:@%/+,=-]*$`
-	maxRetries         = 10
-	maxLabels          = 16
+	containerNamePattern = `^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`
+	poolNamePattern      = `^[a-z0-9][a-z0-9._-]{0,62}$`
+	cpuPattern           = `^([0-9]+(\.[0-9]+)?|[0-9]+m)$`
+	memoryPattern        = `^[0-9]+(\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$`
+	httpPathPattern      = `^/[A-Za-z0-9._~:@%/+,=-]*$`
+	maxRetries           = 10
+	maxLabels            = 16
 )
 
 func wholeShape(lo, hi int) map[string]any {
@@ -28,18 +28,20 @@ func textList(item map[string]any, maxItems int) map[string]any {
 	return map[string]any{"type": "array", "items": item, "maxItems": maxItems, "uniqueItems": true}
 }
 
-func serviceObject() object {
-	return object{id: "service", title: "a service", keys: []keySpec{
-		{name: "image", doc: "The service's image: a registry address with a tag or a digest.", shape: imageShape(), example: "registry.example/postgres:17"},
-		{name: "env", doc: "Variables of the service.", shape: envShape(), example: "{ POSTGRES_PASSWORD: test }"},
-		{name: "command", doc: "The command to run instead of the image's own, one value or a list of arguments.",
+func containerObject() object {
+	return object{id: "container", title: "a container", keys: []keySpec{
+		{name: "image", doc: "The image: a registry address with a tag or a digest.", shape: imageShape(), example: "registry.example/postgres:17"},
+		{name: "env", doc: "Variables of the service, or of every step that runs in the container; a step's own value wins.", shape: envShape(), example: "{ POSTGRES_PASSWORD: test }"},
+		{name: "service", doc: "true: it runs beside the steps, started fresh for each. Without it, steps run in it by naming it.",
+			shape: func(Limits) map[string]any { return map[string]any{"type": "boolean"} }, example: "true"},
+		{name: "command", doc: "For a service: the command to run instead of the image's own, one value or a list of arguments.",
 			shape: func(Limits) map[string]any {
 				item := map[string]any{"type": "string", "minLength": 1}
 				return map[string]any{"oneOf": []any{item, map[string]any{"type": "array", "items": item, "minItems": 1}}}
 			}, example: "[postgres, -c, fsync=off]"},
-		{name: "ready", doc: "When the service is ready: the step's commands start only then.", shape: ref("ready"), example: "{ tcp: 5432 }"},
-		{name: "cpu", doc: "CPU the service is promised, such as 500m or 2.", shape: func(Limits) map[string]any { return map[string]any{"type": "string", "pattern": cpuPattern} }, example: "500m"},
-		{name: "memory", doc: "Memory the service is promised, such as 512Mi or 2Gi.", shape: func(Limits) map[string]any { return map[string]any{"type": "string", "pattern": memoryPattern} }, example: "512Mi"},
+		{name: "ready", doc: "For a service: when it is ready. The step's commands start only then.", shape: ref("ready"), example: "{ tcp: 5432 }"},
+		{name: "cpu", doc: "CPU promised, such as 500m or 2: the service's, or that of a step in it that writes no resources.", shape: func(Limits) map[string]any { return map[string]any{"type": "string", "pattern": cpuPattern} }, example: "500m"},
+		{name: "memory", doc: "Memory promised, such as 512Mi or 2Gi, in the same way.", shape: func(Limits) map[string]any { return map[string]any{"type": "string", "pattern": memoryPattern} }, example: "512Mi"},
 	}}
 }
 

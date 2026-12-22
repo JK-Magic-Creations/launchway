@@ -82,7 +82,7 @@ sequenceDiagram
 
    There is no clone step to write: every step starts with a checkout of the Flight's commit. A pipeline whose image already holds its code sets `checkout: false`.
 
-   Tests that need a database name it under `services`: it runs beside the step, which reaches it at `localhost`. See [a service](../reference/pipeline-file.md#a-service-servicesname).
+   An image that several steps run in is named once under `containers`, and a step picks it with `container: name`. A database for the tests is a container with `service: true`: it runs beside the step, which reaches it at `localhost`. See [a container](../reference/pipeline-file.md#a-container-containersname).
 
 3. **Register the pipeline.** Read the repository's id, then make the pipeline and link it to the repository. The address is the repository's own, as the server publishes it:
 

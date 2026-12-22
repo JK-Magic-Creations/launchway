@@ -146,6 +146,45 @@
     }
   },
   {
+    "name": "valid/containers",
+    "text": "# containers named once: steps pick one with container, and those with service: true run beside them\npipeline: containers\ndefaults:\n  container: go\n  env: { TZ: UTC, FROM: defaults }\ncontainers:\n  go:\n    image: registry.example/golang:1.27\n    env: { FROM: container, GOFLAGS: -mod=readonly }\n    cpu: 1\n    memory: 2Gi\n  node:\n    image: registry.example/node:26\n  db:\n    image: registry.example/postgres:17\n    service: true\n    env: { POSTGRES_PASSWORD: test }\n    ready: { tcp: 5432 }\nsteps:\n  build:\n    run: make\n    env: { FROM: step }\n  test:\n    container: go\n    run: make test\n    resources: { memory: 4Gi }\n  web:\n    container: node\n    services: []\n    run: npm test\n  other:\n    image: registry.example/tool:1\n    run: tool\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "containers",
+      "steps": [
+        {
+          "name": "build",
+          "needs": [],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        },
+        {
+          "name": "test",
+          "needs": [],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        },
+        {
+          "name": "web",
+          "needs": [],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        },
+        {
+          "name": "other",
+          "needs": [],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        }
+      ]
+    }
+  },
+  {
     "name": "valid/defaults",
     "text": "# What defaults give every step, and what a step's own value does to it.\npipeline: with-defaults\ndefaults:\n  image: registry.example/tools/base:1.4\n  env:\n    TZ: UTC\n    LOG_LEVEL: info\n  timeout: 30m\nsteps:\n  lint:\n    run: make lint\n  test:\n    needs: lint\n    env:\n      LOG_LEVEL: debug\n      GO_VERSION: 1.10\n    timeout: 1h30m\n    run: make test\n  package:\n    needs: [test, lint]\n    image: registry.example/tools/builder@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n    run: make package\n",
     "key": "",
@@ -449,7 +488,7 @@
   },
   {
     "name": "valid/services",
-    "text": "# services beside the steps, and steps that ask for a size\npipeline: services\ndefaults:\n  image: registry.example/golang:1.27\nservices:\n  db:\n    image: registry.example/postgres:17\n    env: { POSTGRES_PASSWORD: test }\n    ready: { tcp: 5432, every: 2s, within: 90s }\n    memory: 512Mi\n  api:\n    image: registry.example/api:1\n    command: [serve, --port, \"8080\"]\n    ready: { http: { path: /health, port: 8080 } }\nsteps:\n  build:\n    run: go build ./...\n    resources: { cpu: 2, memory: 4Gi, memory_limit: 6Gi }\n    services: []\n  test:\n    needs: build\n    run: go test ./...\n    services: [db]\n  browser:\n    needs: build\n    run: go test -tags browser ./...\n",
+    "text": "# services beside the steps, and steps that ask for a size\npipeline: services\ndefaults:\n  image: registry.example/golang:1.27\ncontainers:\n  db:\n    service: true\n    image: registry.example/postgres:17\n    env: { POSTGRES_PASSWORD: test }\n    ready: { tcp: 5432, every: 2s, within: 90s }\n    memory: 512Mi\n  api:\n    service: true\n    image: registry.example/api:1\n    command: [serve, --port, \"8080\"]\n    ready: { http: { path: /health, port: 8080 } }\nsteps:\n  build:\n    run: go build ./...\n    resources: { cpu: 2, memory: 4Gi, memory_limit: 6Gi }\n    services: []\n  test:\n    needs: build\n    run: go test ./...\n    services: [db]\n  browser:\n    needs: build\n    run: go test -tags browser ./...\n",
     "key": "",
     "server": {
       "accepted": true,

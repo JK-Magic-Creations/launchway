@@ -11,9 +11,9 @@ import (
 
 const withDatabase = `checkout: false
 defaults: {image: 'registry.example/tool:1'}
-services:
-  db: {image: 'registry.example/postgres:17', env: {POSTGRES_PASSWORD: test}, ready: {tcp: 5432}, memory: 1Gi}
-  queue: {image: 'registry.example/queue:1'}
+containers:
+  db: {service: true, image: 'registry.example/postgres:17', env: {POSTGRES_PASSWORD: test}, ready: {tcp: 5432}, memory: 1Gi}
+  queue: {service: true, image: 'registry.example/queue:1'}
 steps:
   a: {run: make, services: [db], resources: {memory: 4Gi}}
 `

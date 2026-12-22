@@ -38,7 +38,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `checkout` | `false` or mapping | shallow clone of the Flight's commit | false, or the options of the clone step. The clone is shallow unless depth says otherwise. |
 | `supersede` | `true`, `false` or mapping | `false` | true: the Flight of a newer push to a branch cancels the Flights that older pushes to the branch started and that have not ended. The default branch and tags are left alone; a mapping can add the default branch. |
 | `defaults` | mapping | none | What every step takes unless it sets its own: image, env, timeout and retry. |
-| `services` | mapping of [service](#a-service-servicesname) name to service | none | Service containers defined once by name (a database for the tests, say). A step names the ones it needs with services: [name]. |
+| `containers` | mapping of [container](#a-container-containersname) name to container | none | Containers named once: images steps run in, which they pick with container: name, and with service: true those that run beside the steps, such as a database for the tests. |
 | `steps` | list of steps, or mapping of step name to step | required, at least one | The steps: a list that runs top to bottom, with `- parallel:` blocks, or a mapping where steps without `needs` start together. See [steps as a list](#steps-as-a-list). |
 
 ### `on`
@@ -85,6 +85,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | Key | Value | Default | Meaning |
 |---|---|---|---|
 | `image` | image reference | `defaults.image`; required if that is not set | The image of a step that names none. |
+| `container` | container name | none | The container of a step that names neither one nor an image. Not with image. |
 | `env` | mapping of name to text | none | Variables every step gets; a step's own value wins. |
 | `timeout` | duration | `defaults.timeout`, then 1 hour | The timeout of a step that sets none. |
 | `retry` | whole number or mapping | none | The retry of a step that sets none, written as for a step. |
@@ -96,6 +97,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `kind` | `step` | `step` | What the step is: a script step. The other kinds are [written ahead and refused](#checked-ahead-and-refused). |
 | `description` | one line of text | none | One line saying what the step is for. |
 | `image` | image reference | `defaults.image`; required if that is not set | The image the commands run in: a registry address with a tag or a digest. Defaults to defaults.image. |
+| `container` | container name | `defaults.container` | The container the commands run in, by its name under the top-level containers: its image, variables and size. Not with image. |
 | `run` | text | required | The commands, run with sh -e. Nothing is ever placed into this text. |
 | `needs` | step name or list of step names | none | The step or steps that must finish first. |
 | `when` | `failed`, `always` or mapping | after every success | When the step runs: failed (a step before it failed), always (however those ended), or a mapping such as { if: "flight.branch == 'main'" }. |
@@ -108,36 +110,49 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `on_failure` | `stop` or `continue` | `stop` | stop (default): a failure that is not retried fails the Flight. continue: the step ends failed (allowed), what needs it runs, and the Flight can still succeed. |
 | `if_disconnected` | `continue` or `stop` | `continue` | What the step does while its Station cannot reach the server. [More below](#if_disconnected). |
 | `resources` | mapping | the Station's | CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit). |
-| `services` | list of service names | every service | The services this step starts, by the names under the top-level services. Absent: every service. []: none. |
+| `services` | list of service names, or `all` | every service | The services this step starts, by their names under the top-level containers. Absent: every service. []: none. |
 
-### A service (`services.<name>`)
+### A container (`containers.<name>`)
 
-A name is lower-case letters, digits and hyphens, at most 40 characters; `workspace` and names starting `image-` are reserved. At most 10 services. A service is started fresh for each step that uses it, runs beside the step on one network with it, so the step reaches it at `localhost`, and is removed with the step. Two services of one step cannot listen on the same port. The values under `env` are text in the file: a service is given no secret, and it sees neither the workspace nor the step's variables. What the Station does with a service is on [Run a Station](../guide/run-a-station.md#services-beside-a-step).
+A name is lower-case letters, digits and hyphens, at most 40 characters; `workspace` and names starting `image-` are reserved. At most 20 containers, 10 of them services.
+
+A step runs in a container by naming it: it takes the image and the variables, and the size when it writes no `resources` of its own. What a step writes itself wins over its container, and the container over `defaults`.
+
+With `service: true` a container is a service, and no step runs in it. It is started fresh for each step that uses it, runs beside the step on one network with it, so the step reaches it at `localhost`, and is removed with the step. A step that writes no `services` starts every service of the file. Two services of one step cannot listen on the same port. The values under `env` are text in the file: a service is given no secret, and it sees neither the workspace nor the step's variables. What the Station does with a service is on [Run a Station](../guide/run-a-station.md#services-beside-a-step).
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
-| `image` | image reference | required | The service's image: a registry address with a tag or a digest. |
-| `env` | mapping of name to text | none | Variables of the service. |
-| `command` | text or list of text | the image's own | The command to run instead of the image's own, one value or a list of arguments. |
-| `ready` | mapping | ready once started | When the service is ready: the step's commands start only then. |
-| `cpu` | quantity | 100m promised, and no more than a step may use | CPU the service is promised, such as 500m or 2. |
-| `memory` | quantity | 512Mi | Memory the service is promised, such as 512Mi or 2Gi. |
+| `image` | image reference | required | The image: a registry address with a tag or a digest. |
+| `env` | mapping of name to text | none | Variables of the service, or of every step that runs in the container; a step's own value wins. |
+| `service` | `true` or `false` | `false` | true: it runs beside the steps, started fresh for each. Without it, steps run in it by naming it. |
+| `command` | text or list of text | the image's own | For a service: the command to run instead of the image's own, one value or a list of arguments. |
+| `ready` | mapping | ready once started | For a service: when it is ready. The step's commands start only then. |
+| `cpu` | quantity | for a service 100m promised, and no more than a step may use | CPU promised, such as 500m or 2: the service's, or that of a step in it that writes no resources. |
+| `memory` | quantity | for a service 512Mi | Memory promised, such as 512Mi or 2Gi, in the same way. |
 
 ```yaml
-services:
+containers:
+  go:
+    image: registry.example/go:1
+    env: { GOFLAGS: -mod=readonly }
   db:
     image: registry.example/postgres:17
+    service: true
     env: { POSTGRES_PASSWORD: test }
     ready: { tcp: 5432 }
 steps:
+  - name: lint
+    container: go
+    run: make lint
+    services: []
   - name: test
-    image: registry.example/go:1
+    container: go
     run: make test DATABASE=localhost:5432
     services: [db]
     resources: { memory: 4Gi }
 ```
 
-### A service's ready check (`services.<name>.ready`)
+### A service's ready check (`containers.<name>.ready`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
@@ -149,7 +164,7 @@ steps:
 
 When a service ends or is not ready in time, the step's commands do not run: the step fails with the result `could_not_run`, which `retry` counts as `infrastructure`, and its log has the service's last lines. The time a service takes is not part of the step's `timeout`.
 
-### A service's http check (`services.<name>.ready.http`)
+### A service's http check (`containers.<name>.ready.http`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
@@ -669,7 +684,6 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | Mapping | Key | What is missing |
 |---|---|---|
 | top level | `libraries` | Shared libraries are not supported yet; write the steps in this file |
-| top level | `containers` | Named containers are not supported yet; write image: on each step, or set defaults.image |
 | top level | `inputs` | Inputs for a run are not supported yet |
 | top level | `timeout` | A limit for the whole Flight is not supported yet; set timeout on each step |
 | top level | `lane` | Lanes are not supported yet |
@@ -680,8 +694,6 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | `on` | `schedule` | Schedules are not supported yet |
 | `on` | `webhook` | Named webhooks are not supported yet |
 | `checkout` | `ref` | Cloning a ref other than the Flight's commit is not supported yet; the clone is always the Flight's commit |
-| `defaults` | `container` | Named containers are not supported yet |
-| step | `container` | Named containers are not supported yet; write the image with image: |
 | step | `interpreter` | Choosing the interpreter of the commands, as interpreter: python3, is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py |
 | step | `split` | Splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: "tests/**/test_*.py" }, is not supported yet |
 | step | `uses` | Using a template or a custom step is not supported yet; write run: and image: here |
@@ -804,6 +816,7 @@ Source: `DefaultLimits` in `modules/pipelines/definition/limits.go`. Each is a f
 | `patterns` | `Patterns` | 100 |
 | `pattern_bytes` | `PatternBytes` | 256 |
 | `image_bytes` | `ImageBytes` | 512 |
+| `containers` | `Containers` | 20 |
 | `services` | `Services` | 10 |
 | `normalized_bytes` | `NormalizedBytes` | 4 MiB |
 | none (an `invalid_value` problem) | `MinTimeout`, `DefaultTimeout`, `MaxTimeout` | 1 second, 1 hour, 24 hours |
@@ -862,12 +875,12 @@ Source: the types of `modules/pipelines/definition/model.go`. The JSON form is t
 | `checkout` | `enabled`, `depth`, `sparse`, `submodules` (`off`, `on` or `recursive`), `large_files`. |
 | `supersede`, `supersede_default_branch` | `supersede` is present only when the file writes the key, and says whether a newer push replaces older Flights. `supersede_default_branch` is present, and true, only when the file says so for the default branch too. |
 | `workspace` | Present only when the file writes it: `exclude`, sorted. |
-| `services` | Present only when the file defines services: by name, each with `image`, `env`, and when written `command`, `ready` (`kind`, `run` or `port`, `path`, `every_seconds`, `within_seconds`), `cpu_millis`, `memory_bytes`. |
+| `services` | Present only when a container of the file has `service: true`: those containers by name, each with `image`, `env`, and when written `command`, `ready` (`kind`, `run` or `port`, `path`, `every_seconds`, `within_seconds`), `cpu_millis`, `memory_bytes`. |
 | `station` | Present only when the file writes it: `pool` and `labels`. |
 | `steps` | The steps in the order written (a list is flattened with every `needs` written out). Each has `name`, `kind` when it is not a script, `body` for the keys of a kind, `description`, `image`, `run`, `needs`, `when`, `timeout_seconds`, `env`, `secrets`, `artifacts`, and when written or defaulted `services` (the names the step starts, every service when the step names none), `resources` (`cpu_millis`, `cpu_limit_millis`, `memory_bytes`, `memory_limit_bytes`; a limit that is not written equals what is promised), `retry` (`times`, `wait_seconds`, `backoff`, `on`), `cache` (sorted by name; `name`, `paths`, `key`, `fallback`, `save`, `sensitive`, `share`, `max_age_seconds`), `reports` (`tests`, `findings`, `sbom`, `coverage`, `html`; each only when written), `on_failure` (`continue` only), `after` (`failed` or `always`), `if_disconnected` (`stop` only) and `station`. |
 | `steps[].image` | `ref`, `registry`, `repository`, `tag`, `digest`, `pinned`. |
 | `steps[].needs` | Step names, sorted. |
-| `steps[].env` | `defaults.env` with the step's own variables over it. |
+| `steps[].env` | `defaults.env`, then the variables of the container the step names, then the step's own: a later one wins. |
 | `steps[].secrets` | Variable name to `store`, `key` and `field`: where to find the value, never the value. |
 | `steps[].when` | `if` and `language`, the version of the expression language it was checked under. |
 | `steps[].artifacts` | `name` and `paths`, sorted by name. |

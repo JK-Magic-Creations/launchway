@@ -2,6 +2,7 @@ package definition
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -44,24 +45,27 @@ func TestOperationalKeysAreChecked(t *testing.T) {
 		{"retry cause twice", withTop("", "    retry:\n      times: 2\n      on: [exit, ‹exit]\n"), []want{{code: CodeValue, path: "steps.s.retry.on[1]", msg: "listed twice"}}},
 		{"defaults retry too many", withTop("defaults:\n  retry: ‹40\n", ""), []want{{code: CodeValue, path: "defaults.retry", msg: "between 0 and 10"}}},
 		{"on_failure other word", withTop("", "    on_failure: ‹ignore\n"), []want{{code: CodeValue, path: "steps.s.on_failure", msg: "not stop or continue"}}},
-		{"service without an image", withTop("services:\n  ‹db: { env: { A: b } }\n", ""), []want{{code: CodeRequired, path: "services.db.image", msg: "no image"}}},
-		{"service name invalid", withTop("services:\n  ‹DB: { image: "+okImage+" }\n", ""), []want{{code: CodeValue, path: "services.DB", msg: "not a valid service name"}}},
-		{"service name reserved", withTop("services:\n  ‹workspace: { image: "+okImage+" }\n", ""), []want{{code: CodeReserved, path: "services.workspace", msg: "reserved"}}},
-		{"service name reserved prefix", withTop("services:\n  ‹image-x: { image: "+okImage+" }\n", ""), []want{{code: CodeReserved, path: "services.image-x", msg: "reserved"}}},
-		{"service ready needs one check", withTop("services:\n  db:\n    image: "+okImage+"\n    ready: ‹{ tcp: 5432, run: x }\n", ""), []want{{code: CodeValue, path: "services.db.ready", msg: "exactly one of"}}},
-		{"service ready none", withTop("services:\n  db:\n    image: "+okImage+"\n    ready: ‹{ every: 2s }\n", ""), []want{{code: CodeValue, path: "services.db.ready", msg: "exactly one of"}}},
-		{"service ready port out of range", withTop("services:\n  db:\n    image: "+okImage+"\n    ready: { tcp: ‹70000 }\n", ""), []want{{code: CodeValue, path: "services.db.ready.tcp", msg: "between 1 and 65535"}}},
-		{"service ready http path", withTop("services:\n  db:\n    image: "+okImage+"\n    ready: { http: { path: ‹\"/a b\", port: 80 } }\n", ""), []want{{code: CodeValue, path: "services.db.ready.http.path", msg: "not a path to check"}}},
-		{"service ready http port", withTop("services:\n  db:\n    image: "+okImage+"\n    ready: { http: ‹{ path: /x } }\n", ""), []want{{code: CodeRequired, path: "services.db.ready.http.port", msg: "needs a port"}}},
-		{"service ready every too short", withTop("services:\n  db:\n    image: "+okImage+"\n    ready: { tcp: 1, every: ‹0s }\n", ""), []want{{code: CodeValue, path: "services.db.ready.every", msg: "from 1s"}}},
-		{"service ready within too long", withTop("services:\n  db:\n    image: "+okImage+"\n    ready: { tcp: 1, within: ‹11m }\n", ""), []want{{code: CodeValue, path: "services.db.ready.within", msg: "to 600s"}}},
-		{"service ready every after within", withTop("services:\n  db:\n    image: "+okImage+"\n    ready: ‹{ tcp: 1, every: 30s, within: 10s }\n", ""), []want{{code: CodeValue, path: "services.db.ready.every", msg: "longer than within"}}},
-		{"service command empty", withTop("services:\n  db:\n    image: "+okImage+"\n    command: ‹[]\n", ""), []want{{code: CodeRequired, path: "services.db.command", msg: "command is empty"}}},
-		{"step names an unknown service", withTop("services:\n  db: { image: "+okImage+" }\n", "    services: [‹cache]\n"), []want{{code: CodeValue, path: "steps.s.services[0]", msg: "the services are db"}}},
-		{"step names a service of a file with none", withTop("", "    services: [‹db]\n"), []want{{code: CodeValue, path: "steps.s.services[0]", msg: "defines no services"}}},
-		{"step names a service twice", withTop("services:\n  db: { image: "+okImage+" }\n", "    services: [db, ‹db]\n"), []want{{code: CodeValue, path: "steps.s.services[1]", msg: "listed twice"}}},
-		{"step services as text", withTop("services:\n  db: { image: "+okImage+" }\n", "    services: ‹db\n"), []want{{code: CodeType, path: "steps.s.services", msg: "list of service names"}}},
-		{"the old containers key", withTop("‹containers:\n  db: { image: "+okImage+", service: true }\n", ""), []want{{code: CodeNotYet, path: "containers", msg: "named containers"}}},
+		{"service without an image", withTop("containers:\n  ‹db: { env: { A: b } }\n", ""), []want{{code: CodeRequired, path: "containers.db.image", msg: "no image"}}},
+		{"service name invalid", withTop("containers:\n  ‹DB: { service: true, image: "+okImage+" }\n", ""), []want{{code: CodeValue, path: "containers.DB", msg: "not a valid container name"}}},
+		{"service name reserved", withTop("containers:\n  ‹workspace: { service: true, image: "+okImage+" }\n", ""), []want{{code: CodeReserved, path: "containers.workspace", msg: "reserved"}}},
+		{"service name reserved prefix", withTop("containers:\n  ‹image-x: { service: true, image: "+okImage+" }\n", ""), []want{{code: CodeReserved, path: "containers.image-x", msg: "reserved"}}},
+		{"service ready needs one check", withTop("containers:\n  db:\n    service: true\n    image: "+okImage+"\n    ready: ‹{ tcp: 5432, run: x }\n", ""), []want{{code: CodeValue, path: "containers.db.ready", msg: "exactly one of"}}},
+		{"service ready none", withTop("containers:\n  db:\n    service: true\n    image: "+okImage+"\n    ready: ‹{ every: 2s }\n", ""), []want{{code: CodeValue, path: "containers.db.ready", msg: "exactly one of"}}},
+		{"service ready port out of range", withTop("containers:\n  db:\n    service: true\n    image: "+okImage+"\n    ready: { tcp: ‹70000 }\n", ""), []want{{code: CodeValue, path: "containers.db.ready.tcp", msg: "between 1 and 65535"}}},
+		{"service ready http path", withTop("containers:\n  db:\n    service: true\n    image: "+okImage+"\n    ready: { http: { path: ‹\"/a b\", port: 80 } }\n", ""), []want{{code: CodeValue, path: "containers.db.ready.http.path", msg: "not a path to check"}}},
+		{"service ready http port", withTop("containers:\n  db:\n    service: true\n    image: "+okImage+"\n    ready: { http: ‹{ path: /x } }\n", ""), []want{{code: CodeRequired, path: "containers.db.ready.http.port", msg: "needs a port"}}},
+		{"service ready every too short", withTop("containers:\n  db:\n    service: true\n    image: "+okImage+"\n    ready: { tcp: 1, every: ‹0s }\n", ""), []want{{code: CodeValue, path: "containers.db.ready.every", msg: "from 1s"}}},
+		{"service ready within too long", withTop("containers:\n  db:\n    service: true\n    image: "+okImage+"\n    ready: { tcp: 1, within: ‹11m }\n", ""), []want{{code: CodeValue, path: "containers.db.ready.within", msg: "to 600s"}}},
+		{"service ready every after within", withTop("containers:\n  db:\n    service: true\n    image: "+okImage+"\n    ready: ‹{ tcp: 1, every: 30s, within: 10s }\n", ""), []want{{code: CodeValue, path: "containers.db.ready.every", msg: "longer than within"}}},
+		{"service command empty", withTop("containers:\n  db:\n    service: true\n    image: "+okImage+"\n    command: ‹[]\n", ""), []want{{code: CodeRequired, path: "containers.db.command", msg: "command is empty"}}},
+		{"step names an unknown service", withTop("containers:\n  db: { service: true, image: "+okImage+" }\n", "    services: [‹cache]\n"), []want{{code: CodeValue, path: "steps.s.services[0]", msg: "the services are db"}}},
+		{"step names a service of a file with none", withTop("", "    services: [‹db]\n"), []want{{code: CodeValue, path: "steps.s.services[0]", msg: "names no services"}}},
+		{"step names a service twice", withTop("containers:\n  db: { service: true, image: "+okImage+" }\n", "    services: [db, ‹db]\n"), []want{{code: CodeValue, path: "steps.s.services[1]", msg: "listed twice"}}},
+		{"step services as text", withTop("containers:\n  db: { service: true, image: "+okImage+" }\n", "    services: ‹db\n"), []want{{code: CodeType, path: "steps.s.services", msg: "list of service names"}}},
+		{"the services key of another form", withTop("‹services:\n  db: { image: "+okImage+" }\n", ""), []want{{code: CodeUnknownKey, path: "services", msg: "with service: true"}}},
+		{"service that is not true or false", withTop("containers:\n  db: { image: "+okImage+", service: ‹maybe }\n", ""), []want{{code: CodeType, path: "containers.db.service", msg: "true or false"}}},
+		{"command of a container steps run in", withTop("containers:\n  go: { image: "+okImage+", ‹command: [x] }\n", ""), []want{{code: CodeValue, path: "containers.go.command", msg: "is for a service"}}},
+		{"ready of a container steps run in", withTop("containers:\n  go: { image: "+okImage+", ‹ready: { tcp: 1 } }\n", ""), []want{{code: CodeValue, path: "containers.go.ready", msg: "is for a service"}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { expectOpen(t, c.src, c.want...) })
@@ -69,12 +73,16 @@ func TestOperationalKeysAreChecked(t *testing.T) {
 }
 
 func TestTooManyServicesAreRefused(t *testing.T) {
-	top := "services:\n"
+	top := "containers:\n"
 	for _, n := range []string{"a", "b", "c"} {
-		top += "  " + n + ": { image: " + okImage + " }\n"
+		top += "  " + n + ": { image: " + okImage + ", service: true }\n"
 	}
 	r := openParse([]byte(withTop(top, "")), Options{File: DefaultPath, Limits: Limits{Services: 2}})
 	if !slices.ContainsFunc(r.Problems, func(p Problem) bool { return p.Code == CodeLimitExceeded && p.Limit == "services" }) {
+		t.Fatalf("got %v", r.Problems)
+	}
+	r = openParse([]byte(withTop(strings.ReplaceAll(top, ", service: true", ""), "")), Options{File: DefaultPath, Limits: Limits{Containers: 2}})
+	if !slices.ContainsFunc(r.Problems, func(p Problem) bool { return p.Code == CodeLimitExceeded && p.Limit == "containers" }) {
 		t.Fatalf("got %v", r.Problems)
 	}
 }
@@ -84,15 +92,16 @@ func TestOperationalKeysAreNormalized(t *testing.T) {
 workspace: { exclude: [web/node_modules, backend/dist] }
 station: { pool: build, labels: [b, a] }
 defaults: { retry: 2 }
-services:
+containers:
   db:
+    service: true
     image: `+okImage+`
     env: { POSTGRES_PASSWORD: test }
     command: serve
     ready: { http: { port: 8080 }, within: 30s }
     cpu: 500m
     memory: 1Gi
-  cache: { image: `+okImage+` }
+  cache: { image: `+okImage+`, service: true }
 `, `    resources: { cpu: 2, memory: 1Gi, memory_limit: 2Gi }
     on_failure: continue
     station: { labels: [arm64] }
@@ -175,7 +184,8 @@ func TestEachNewKeyAloneRaisesTheSchema(t *testing.T) {
 		want int
 	}{
 		"workspace":      {withTop("workspace: { exclude: [a] }\n", ""), heldSchema},
-		"services":       {withTop("services: { db: { image: "+okImage+" } }\n", ""), 3},
+		"services":       {withTop("containers: { db: { image: "+okImage+", service: true } }\n", ""), 3},
+		"a container":    {withTop("containers: { go: { image: "+okImage+" } }\n", ""), 1},
 		"station":        {withTop("station: { pool: p }\n", ""), heldSchema},
 		"resources":      {withTop("", "    resources: { cpu: 1 }\n"), 3},
 		"step station":   {withTop("", "    station: { pool: p }\n"), heldSchema},

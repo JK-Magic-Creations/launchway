@@ -479,7 +479,7 @@ func TestAStepWithServicesReachesOnlyAStationThatSaysItRunsThem(t *testing.T) {
 			f.start(developer, "start-plan-1", ``)
 			_, claimed := st.claim(f.r, "?wait=0")
 			result := map[string]any{"fence": claimed[0].Fence, "outcome": "succeeded", "code": "read", "commit": strings.Repeat("ab", 20), "ref_kind": "branch",
-				"definition": "defaults: {image: 'registry.example/tool:1'}\ncheckout: false\nservices: {db: {image: 'registry.example/postgres:17'}}\nsteps:\n  build: {run: make}\n"}
+				"definition": "defaults: {image: 'registry.example/tool:1'}\ncheckout: false\ncontainers: {db: {image: 'registry.example/postgres:17', service: true}}\nsteps:\n  build: {run: make}\n"}
 			base := "/v1/organizations/acme/flight-work/"
 			f.readPlanWork(st, base+claimed[0].Item.String(), claimed[0].Fence)
 			if status, body := st.do(f.r, "PUT", base+claimed[0].Item.String()+"/plan-result", result); status != 200 {

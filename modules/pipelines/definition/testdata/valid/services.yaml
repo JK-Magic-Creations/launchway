@@ -2,13 +2,15 @@
 pipeline: services
 defaults:
   image: registry.example/golang:1.27
-services:
+containers:
   db:
+    service: true
     image: registry.example/postgres:17
     env: { POSTGRES_PASSWORD: test }
     ready: { tcp: 5432, every: 2s, within: 90s }
     memory: 512Mi
   api:
+    service: true
     image: registry.example/api:1
     command: [serve, --port, "8080"]
     ready: { http: { path: /health, port: 8080 } }

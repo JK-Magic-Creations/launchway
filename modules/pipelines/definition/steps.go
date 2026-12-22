@@ -65,15 +65,15 @@ func (p *parser) parseSteps(d *Definition, n *yaml.Node, def defaultsRead) {
 
 // stepFields are what reading the keys of a step found, before defaults are applied.
 type stepFields struct {
-	imageNode, runNode, secretsNode, envNode, servicesNode *yaml.Node
-	image                                                  *Image
-	runOK                                                  bool
-	timeout                                                int
-	hasTimeout                                             bool
-	env                                                    map[string]string
-	retry                                                  *Retry
-	cache                                                  []Cache
-	hasCache                                               bool
+	imageNode, containerNode, runNode, secretsNode, envNode, servicesNode *yaml.Node
+	image                                                                 *Image
+	runOK                                                                 bool
+	timeout                                                               int
+	hasTimeout                                                            bool
+	env                                                                   map[string]string
+	retry                                                                 *Retry
+	cache                                                                 []Cache
+	hasCache                                                              bool
 }
 
 func (p *parser) parseStep(k, v *yaml.Node, def defaultsRead) *stepRead {
@@ -223,6 +223,8 @@ func (p *parser) stepField(r *stepRead, f *stepFields, key string, val *yaml.Nod
 		} else {
 			f.runOK = false
 		}
+	case "container":
+		f.containerNode = val
 	case "needs":
 		r.needs, _ = p.stringList(val, kp)
 		r.hasNeeds = true
@@ -270,17 +272,10 @@ func (p *parser) operationField(r *stepRead, f *stepFields, key string, val *yam
 // finishStep applies defaults to a step and checks what a step must have.
 func (p *parser) finishStep(r *stepRead, f *stepFields, def defaultsRead) {
 	k, name, at := r.key, r.step.Name, r.path
-	switch {
-	case f.image != nil:
-		r.step.Image = *f.image
-	case f.imageNode != nil:
-		// written but refused: already reported
-	case def.image != nil:
-		r.step.Image = *def.image
-	default:
-		p.fail(k, at+".image", CodeRequired, fmt.Sprintf("the step %q has no image to run in", name),
-			"write image: registry.example/team/tool:1.2 on the step, or set defaults.image once for every step")
-	}
+	// environment: defaults first, then the container's, and the step's own value wins
+	maps.Copy(r.step.Env, def.env)
+	p.stepContainer(r, f, def)
+	maps.Copy(r.step.Env, f.env)
 	switch {
 	case f.runNode == nil:
 		p.fail(k, at+".run", CodeRequired, fmt.Sprintf("the step %q has no commands to run", name), "write run: with the commands, for example run: make test")
@@ -295,9 +290,6 @@ func (p *parser) finishStep(r *stepRead, f *stepFields, def defaultsRead) {
 	default:
 		r.step.TimeoutSeconds = int(p.limits.DefaultTimeout.Seconds())
 	}
-	// environment: defaults first, the step's own value wins
-	maps.Copy(r.step.Env, def.env)
-	maps.Copy(r.step.Env, f.env)
 	p.envLimits(r, f.envNode, k)
 	if f.secretsNode != nil {
 		r.step.Secrets = p.parseSecrets(f.secretsNode, at+".secrets", r.step.Env)
@@ -317,9 +309,9 @@ func (p *parser) finishStep(r *stepRead, f *stepFields, def defaultsRead) {
 	}
 	switch {
 	case f.servicesNode != nil:
-		r.step.Services = p.stepServices(r, f.servicesNode, def.services)
+		r.step.Services = p.stepServices(r, f.servicesNode, def.containers.services)
 	default:
-		r.step.Services = slices.Clone(def.services)
+		r.step.Services = slices.Clone(def.containers.services)
 	}
 }
 
