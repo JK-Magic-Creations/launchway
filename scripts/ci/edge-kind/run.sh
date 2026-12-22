@@ -15,7 +15,9 @@ backend=${BACKEND_IMAGE:-docker.io/library/node:26.15.0-bookworm@sha256:b355f0cc
 work=$(mktemp -d)
 export KUBECONFIG="$work/kubeconfig"
 cleanup() {
-	[ -n "${KEEP:-}" ] || { kind delete cluster --name "$cluster" >/dev/null 2>&1 || true; rm -rf "$work"; }
+	[ -z "${KEEP:-}" ] || return 0
+	kind delete cluster --name "$cluster" >/dev/null 2>&1 || say "the cluster $cluster was not deleted: delete it by hand"
+	rm -rf "$work"
 }
 trap cleanup EXIT INT TERM
 say() { printf 'edge-kind: %s\n' "$*"; }
@@ -43,11 +45,12 @@ mkdir -p "$pki"
 cd "$pki"
 request() { openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes "$@" 2>/dev/null; }
 authority() { request -x509 -keyout "$1.key" -out "$1.crt" -days 30 -subj "/CN=$2"; }
-client() { # name authority validity [name in the certificate]
-	request -keyout "$1.key" -out "$1.csr" -subj "/CN=$1"
-	printf 'basicConstraints=CA:FALSE\nextendedKeyUsage=clientAuth\nsubjectAltName=DNS:%s\n' "${4:-launchway.example.com}" >ext
-	# shellcheck disable=SC2086
-	openssl x509 -req -in "$1.csr" -CA "$2.crt" -CAkey "$2.key" -CAcreateserial -out "$1.crt" -extfile ext $3 2>/dev/null
+client() { # name authority name-in-the-certificate validity-arguments...
+	name=$1 issuer=$2
+	request -keyout "$name.key" -out "$name.csr" -subj "/CN=$name"
+	printf 'basicConstraints=CA:FALSE\nextendedKeyUsage=clientAuth\nsubjectAltName=DNS:%s\n' "$3" >ext
+	shift 3
+	openssl x509 -req -in "$name.csr" -CA "$issuer.crt" -CAkey "$issuer.key" -CAcreateserial -out "$name.crt" -extfile ext "$@" 2>/dev/null
 }
 server() {
 	request -x509 -keyout "$1.key" -out "$1.crt" -days 30 -subj /CN=launchway.example.com \
@@ -56,12 +59,13 @@ server() {
 authority ours ours
 authority ours2 ours-next
 authority other origin-pull.cloudflare.net
-client good ours "-days 10"
-client good2 ours2 "-days 10"
-client stranger other "-days 10"
-client shared other "-days 10" origin-pull.cloudflare.net
-client unnamed ours "-days 10" another.example.com
-client expired ours "-not_before 20200101000000Z -not_after 20200102000000Z"
+ours=launchway.example.com
+client good ours "$ours" -days 10
+client good2 ours2 "$ours" -days 10
+client stranger other "$ours" -days 10
+client shared other origin-pull.cloudflare.net -days 10
+client unnamed ours another.example.com -days 10
+client expired ours "$ours" -not_before 20200101000000Z -not_after 20200102000000Z
 server server
 server server2
 cat server.crt server2.crt >servers.crt
@@ -105,7 +109,7 @@ spec:
     - name: backend
       image: $backend_image
       command: [sh, -c]
-      args: ["git init -q --bare /srv/repo.git && git -C /srv/repo.git config http.receivepack true && printf '#!/bin/sh\nsleep 150\n' >/srv/repo.git/hooks/pre-receive && chmod +x /srv/repo.git/hooks/pre-receive && exec python3 -I /opt/backend.py $3"]
+      args: ["git init -q --bare /srv/repo.git && git -C /srv/repo.git config http.receivepack true && printf '#!/bin/sh\nread -r _ _ ref\ncase \$ref in */main) sleep 270 ;; *) sleep 150 ;; esac\n' >/srv/repo.git/hooks/pre-receive && chmod +x /srv/repo.git/hooks/pre-receive && exec python3 -I /opt/backend.py $3"]
       ports: [{name: http, containerPort: $3}]
       readinessProbe: {tcpSocket: {port: $3}}
       volumeMounts: [{name: code, mountPath: /opt}]
@@ -122,13 +126,13 @@ POD
 stand_in backend server 8080
 stand_in gitbackend git 8082
 for ns in gateways elsewhere; do
-	kubectl -n "$ns" run client --image="$backend_image" --restart=Never --command -- sleep 3600 >/dev/null
+	kubectl -n "$ns" run client --image="$backend_image" --restart=Never --command -- sh -c "mkdir -p /proof && sleep 3600" >/dev/null
 done
 k rollout status deployment/lw-launchway-edge --timeout=180s >/dev/null
 k wait pod/backend pod/gitbackend --for=condition=Ready --timeout=120s >/dev/null
 for ns in gateways elsewhere; do
 	kubectl -n "$ns" wait pod/client --for=condition=Ready --timeout=120s >/dev/null
-	kubectl -n "$ns" cp "$pki" client:/tmp/pki
+	kubectl -n "$ns" cp "$pki" client:/proof/pki
 done
 pods=$(k get pods -l app.kubernetes.io/component=edge -o name | sort)
 [ "$(printf '%s\n' "$pods" | wc -l)" = 2 ] || die "two replicas"
@@ -137,8 +141,8 @@ ip=$(k get service lw-launchway-edge -o jsonpath='{.spec.clusterIP}')
 # ask NAMESPACE CLIENT SERVERCERT: the status of GET / through the proxy, or "refused".
 ask() {
 	cert=""
-	[ "$2" = none ] || cert="--cert /tmp/pki/$2.crt --key /tmp/pki/$2.key"
-	kubectl -n "$1" exec client -- sh -c "curl -s -o /dev/null -w '%{http_code}' --max-time 10 --cacert /tmp/pki/$3.crt $cert \
+	[ "$2" = none ] || cert="--cert /proof/pki/$2.crt --key /proof/pki/$2.key"
+	kubectl -n "$1" exec client -- sh -c "curl -s -o /dev/null -w '%{http_code}' --max-time 10 --cacert /proof/pki/$3.crt $cert \
 		--resolve launchway.example.com:443:$ip https://launchway.example.com/ || echo refused" | sed 's/.*refused/refused/'
 }
 expect() { # what namespace client servercert wanted
@@ -174,8 +178,8 @@ say "ok the server takes no connection from another pod"
 
 # through CURL-ARGUMENTS PATH: a request with our certificate from the named namespace.
 through() {
-	kubectl -n gateways exec client -- sh -c "curl -s --max-time 60 --cacert /tmp/pki/server.crt --cert /tmp/pki/good.crt \
-		--key /tmp/pki/good.key --resolve launchway.example.com:443:$ip $1 https://launchway.example.com$2"
+	kubectl -n gateways exec client -- sh -c "curl -s --max-time 60 --cacert /proof/pki/server.crt --cert /proof/pki/good.crt \
+		--key /proof/pki/good.key --resolve launchway.example.com:443:$ip $1 https://launchway.example.com$2"
 }
 # The visitor's address is the last entry, which the public proxy adds; the proxy of our own passes the header on as it came.
 through "-H 'X-Forwarded-For: 198.51.100.9, 203.0.113.7' -H 'X-Forwarded-Proto: http'" / >"$work/headers"
@@ -183,10 +187,10 @@ grep -q '"x-forwarded-for": "198.51.100.9, 203.0.113.7"' "$work/headers" || die 
 grep -q '"x-forwarded-proto": "https"' "$work/headers" || die "the scheme a client wrote was passed on: $(cat "$work/headers")"
 say "ok forwarded addresses pass as written, the scheme is the proxy's own"
 
-kubectl -n gateways exec client -- sh -c 'cd /tmp && head -c 2000000 /dev/zero >two && head -c 9000000 /dev/zero >nine'
+kubectl -n gateways exec client -- sh -c 'cd /proof && head -c 2000000 /dev/zero >two && head -c 9000000 /dev/zero >nine'
 sent() { # what path file wanted
 	# HTTP/1.1, and the status whatever curl makes of an answer that comes before all of the body is sent.
-	got=$(through "--http1.1 -o /dev/null -w '%{http_code}' -X PUT --data-binary @/tmp/$3" "$2" || true)
+	got=$(through "--http1.1 -o /dev/null -w '%{http_code}' -X PUT --data-binary @/proof/$3" "$2") || say "$1: curl ended with an error; the status decides"
 	[ "$got" = "$4" ] || die "$1: $got, not $4"
 	say "ok $1: $got"
 }
@@ -195,27 +199,28 @@ sent "a commit of several files" /v1/organizations/acme/git/repositories/r/commi
 sent "a commit over the limit" /v1/organizations/acme/git/repositories/r/commits nine 413
 sent "an uploaded part" /v1/organizations/acme/station-items/i/objects/o/parts/1 nine 200
 
-# push BRANCH: starts a push that the server holds for 150 seconds.
+# push BRANCH: starts a push that the server holds: main for 270 seconds, long enough for a changed Secret to reach the pods
+# (the kubelet looks now and then), another branch for 150, less than the time a pod that is to stop is given.
 push() {
 	kubectl -n gateways exec client -- sh -c "
-	rm -rf /tmp/work /tmp/push.exit
+	rm -rf /proof/work /proof/push.exit
 
-	cd /tmp && git init -q work && cd work && head -c 20000000 /dev/urandom >blob && git add blob &&
+	cd /proof && git init -q work && cd work && head -c 20000000 /dev/urandom >blob && git add blob &&
 	git -c user.name=t -c user.email=t@example.com commit -qm one &&
-	cat /tmp/pki/servers.crt >/tmp/pki/trust.crt &&
-	git config http.sslCAInfo /tmp/pki/trust.crt && git config http.sslCert /tmp/pki/good.crt && git config http.sslKey /tmp/pki/good.key &&
+	cat /proof/pki/servers.crt >/proof/pki/trust.crt &&
+	git config http.sslCAInfo /proof/pki/trust.crt && git config http.sslCert /proof/pki/good.crt && git config http.sslKey /proof/pki/good.key &&
 	git config http.curloptResolve launchway.example.com:443:$ip &&
-	(git push -q https://launchway.example.com/git/repo.git HEAD:refs/heads/$1 >/tmp/push.log 2>&1; echo \$? >/tmp/push.exit) >/dev/null 2>&1 &
+	(git push -q https://launchway.example.com/git/repo.git HEAD:refs/heads/$1 >/proof/push.log 2>&1; echo \$? >/proof/push.exit) >/dev/null 2>&1 &
 "
 }
 # finished BRANCH WHAT: waits for the push and holds that it arrived.
 finished() {
-	for _ in $(seq 1 100); do
-		kubectl -n gateways exec client -- test -e /tmp/push.exit && break
+	for _ in $(seq 1 120); do
+		kubectl -n gateways exec client -- test -e /proof/push.exit && break
 		sleep 3
 	done
-	status=$(kubectl -n gateways exec client -- cat /tmp/push.exit)
-	[ "$status" = 0 ] || die "$2: the push failed: $(kubectl -n gateways exec client -- cat /tmp/push.log)"
+	status=$(kubectl -n gateways exec client -- cat /proof/push.exit)
+	[ "$status" = 0 ] || die "$2: the push failed: $(kubectl -n gateways exec client -- cat /proof/push.log)"
 	k exec gitbackend -- git -C /srv/repo.git rev-parse --verify -q "refs/heads/$1" >/dev/null || die "$2: the push is not in the repository"
 	say "ok the push under way $2 finished"
 }
@@ -238,7 +243,7 @@ until_is() { # what client servercert wanted
 }
 until_is "the new server certificate and the next authority are taken up" good2 server2 200
 expect "the old client certificate while both authorities are named" gateways good server2 200
-under_way=$(kubectl -n gateways exec client -- sh -c 'test -e /tmp/push.exit && echo no || echo yes')
+under_way=$(kubectl -n gateways exec client -- sh -c 'test -e /proof/push.exit && echo no || echo yes')
 [ "$under_way" = yes ] || die "the push ended before the certificates had changed: it proves nothing"
 k create secret generic edge-clients --from-file=ca.crt=ours2.crt --dry-run=client -o yaml | k apply -f - >/dev/null 2>&1
 until_is "the old authority is dropped" good server2 refused
@@ -259,8 +264,9 @@ finished upgraded "over the replacement of both proxies"
 k rollout status deployment/lw-launchway-edge --timeout=400s >/dev/null
 
 # One proxy is killed outright: the other answers.
-k wait pod -l app.kubernetes.io/component=edge --for=condition=Ready --timeout=300s >/dev/null 2>&1 || true
-victim=$(k get pods -l app.kubernetes.io/component=edge --field-selector=status.phase=Running -o name | head -1)
+# A pod of the old set may still be finishing: the one killed is one that serves.
+victim=$(k get pods -l app.kubernetes.io/component=edge \
+	-o go-template='{{range .items}}{{if not .metadata.deletionTimestamp}}pod/{{.metadata.name}}{{"\n"}}{{end}}{{end}}' | head -1)
 k delete "$victim" --force --grace-period=0 >/dev/null 2>&1
 sleep 3
 for _ in $(seq 1 20); do
