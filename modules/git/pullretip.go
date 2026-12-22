@@ -178,6 +178,10 @@ func (h *Hosting) writeRetip(ctx context.Context, u *work.Unit, repository uuid.
 	if err != nil {
 		return err
 	}
+	// The unit seals the payload of the job it queues under the lock: the keys are in memory before it.
+	if err = h.warmKeys(ctx, u); err != nil {
+		return err
+	}
 	if err = lockPullRepository(ctx, u, repository); err != nil {
 		return err
 	}

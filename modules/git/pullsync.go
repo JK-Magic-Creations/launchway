@@ -288,8 +288,12 @@ func (h *Hosting) readPullsFor(ctx context.Context, org uuid.UUID, raw []byte) (
 // writeRead writes what a read found, in one short unit that does database work only: each revision that is still pending under the claim
 // is settled, the revisions whose read failed for their own cause are charged an attempt (and given up on at the cap), those that could not
 // be read for another cause are put off, and those that were not reached are freed. It takes the repository's pull lock first, as every
-// unit that writes several pull requests does (the invariant at the top of this file), and writes the pull requests in the order of their ids.
+// unit that writes several pull requests does (the invariant at the top of this file), after it warmed the keys, which seal the next job it
+// queues, and writes the pull requests in the order of their ids.
 func (h *Hosting) writeRead(ctx context.Context, u *work.Unit, repository uuid.UUID, claimed time.Time, results []readResult) error {
+	if err := h.warmKeys(ctx, u); err != nil {
+		return err
+	}
 	if err := lockPullRepository(ctx, u, repository); err != nil {
 		return err
 	}

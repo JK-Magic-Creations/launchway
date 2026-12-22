@@ -701,9 +701,9 @@ func TestAPushInOrderQueuesNoReadOfTheTips(t *testing.T) {
 	}
 }
 
-// The subscriber and the purge call the key service before any lock, so a key service that answers slowly holds up the one call and no one else:
+// The subscriber, the writes of the two reads of Git and the purge call the key service before any lock, so a key service that answers slowly holds up the one call and no one else:
 // the first call to the provider is held while the repository's pull lock is taken and let go by another unit, which would wait if it were held.
-func TestAHeldKeyServiceHoldsNoLockOfTheSubscriberOrOfAPurge(t *testing.T) {
+func TestAHeldKeyServiceHoldsNoLockOfTheSubscriberOfTheWriteOfAReadOrOfAPurge(t *testing.T) {
 	s := newHeldServerWith(t, git.Config{EraseBatch: 1})
 	s.withEarlierPull(t)
 	expect(t, "another", openPull(t, s.w, openFresh), 201, "number", "2")
@@ -720,7 +720,13 @@ func TestAHeldKeyServiceHoldsNoLockOfTheSubscriberOrOfAPurge(t *testing.T) {
 		s.keys.armed.Store(true)
 		ended := make(chan error, 1)
 		go func() { ended <- beside(call) }()
-		<-s.keys.reading
+		select {
+		case <-s.keys.reading:
+		case err := <-ended:
+			s.keys.armed.Store(false)
+			t.Errorf("%s: it ended with no call to the key service: %v", name, err)
+			return
+		}
 		s.keys.armed.Store(false)
 		if err := beside(func(ctx context.Context, u *work.Unit) error { return s.h.HoldPullLock(ctx, u, s.repo) }); err != nil {
 			t.Errorf("%s: the pull lock could not be taken while the key service was held: %v", name, err)
@@ -745,6 +751,7 @@ func TestAHeldKeyServiceHoldsNoLockOfTheSubscriberOrOfAPurge(t *testing.T) {
 	events := s.recordPush(t, "topic", tipSource, hex("c"))
 	holdThen("the subscriber", func(ctx context.Context, u *work.Unit) error { return s.h.FollowPush(ctx, u, events[0]) })
 	expect(t, "followed", s.w.call(t, "GET", "/repositories/payments/pulls/1", ""), 200, "head", hex("c"), "revisions", "2")
+	s.holdTheWrites(t, holdThen)
 	var trashed git.Repository
 	if err := beside(func(ctx context.Context, u *work.Unit) (err error) {
 		trashed, err = s.h.Trash(ctx, u, s.repo, 1)
@@ -764,6 +771,36 @@ func TestAHeldKeyServiceHoldsNoLockOfTheSubscriberOrOfAPurge(t *testing.T) {
 		t.Fatal("the purge queued no step")
 	}
 	holdThen("a step of the purge", func(ctx context.Context, u *work.Unit) error { return s.h.PurgeStep(ctx, u, steps[0]) })
+}
+
+// holdTheWrites holds the key service in the units that write what the two jobs that read Git found: of a read that is put off, which queues the
+// next run, and of a retip that found a branch moved, which queues the read of the revision it gives.
+func (s *heldServer) holdTheWrites(t *testing.T, holdThen func(name string, call func(ctx context.Context, u *work.Unit) error)) {
+	t.Helper()
+	org := s.w.scope.Organization().ID()
+	if err := s.units.Do(t.Context(), s.w.scope, false, func(ctx context.Context, u *work.Unit) error {
+		return s.h.SettlePulls(ctx, u, []byte(`{"repository":"`+s.repo.String()+`"}`))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reads := s.q.payloads(t, git.KindPullRead)
+	if len(reads) != 1 {
+		t.Fatalf("%d reads of revisions queued, want 1", len(reads))
+	}
+	s.fb.compareErr = gitview.ErrBusy
+	write, err := s.h.ReadPulls(t.Context(), org, reads[0])
+	if err != nil || write == nil {
+		t.Fatalf("the read of a revision: %v", err)
+	}
+	s.fb.compareErr = nil
+	holdThen("the write of a read", write)
+	s.fb.setTip("fresh", hex("d"))
+	retips := s.q.payloads(t, git.KindPullRetip)
+	if write, err = s.h.RetipPull(t.Context(), org, retips[1]); err != nil || write == nil {
+		t.Fatalf("the retip of the second pull request: %v", err)
+	}
+	holdThen("the write of a retip", write)
+	expect(t, "retipped", s.w.call(t, "GET", "/repositories/payments/pulls/2", ""), 200, "head", hex("d"), "revisions", "2")
 }
 
 // firstPull is the id of the pull request with the number 1.
