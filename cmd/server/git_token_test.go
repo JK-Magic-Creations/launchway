@@ -174,8 +174,13 @@ func newGitTokenWorld(t *testing.T) *gitTokenWorld { return newGitTokenWorldWith
 // the extra address prefix the transport answers at, as an installation that has one sets it.
 func newGitTokenWorldWith(t *testing.T, public string, extra ...string) *gitTokenWorld {
 	t.Helper()
+	return newGitTokenWorldOn(t, newSetup(t), public, extra...)
+}
+
+// newGitTokenWorldOn is newGitTokenWorldWith on a setup made by the test, such as one whose database is in the middle of a rollout.
+func newGitTokenWorldOn(t *testing.T, s setup, public string, extra ...string) *gitTokenWorld {
+	t.Helper()
 	w := &gitTokenWorld{root: privateRoot(t), binary: testlib.NeedTool(t, "git")}
-	s := newSetup(t)
 	w.dbURL = s.url
 	w.addr = freeAddress(t)
 	s.args = append(s.args, "-git-listen", w.addr, "-git-root", w.root, "-git-binary", w.binary, "-git-public-url", public)

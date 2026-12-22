@@ -97,7 +97,7 @@ export function PullRuns({
   return (
     <>
       {rows.length === 0 ? (
-        <EmptyState title={none ? "No pipeline is linked to this repository" : "No run of the newest commit"}>
+        <EmptyState title={none ? "No pipeline is linked to this repository" : "None found"}>
           {none
             ? "A run shows here once a pipeline of this repository starts one."
             : "No pipeline's latest runs are at the head of this pull request."}

@@ -5,6 +5,7 @@ import { useParam, useQuery } from "../app/router.ts";
 import { useAction } from "../app/useAction.ts";
 import { useKeyset } from "../app/useKeyset.ts";
 import { useRead } from "../app/useRead.ts";
+import { useMayChange } from "../app/viewer.ts";
 import { Button } from "../kit/Button.tsx";
 import { Card } from "../kit/Card.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
@@ -319,6 +320,9 @@ type Held = {
   readonly more: boolean;
   /** Whether the caller may start a run of the pipeline, as the pipeline's answer says. */
   readonly mayRun: boolean;
+  /** Who may run may also stop. An archived pipeline starts nothing, so `can.run` says no of it, and its open runs may still be
+   * stopped: the answer has no word of its own for that. */
+  readonly stops: boolean;
   /** Where the pipeline's file is, when its repository is one this server can look up. */
   readonly file: PipelineFile | null;
 };
@@ -576,6 +580,7 @@ function Loaded({
         steps: steps.items,
         more: steps.more,
         mayRun: pipeline.can?.run === true,
+        stops: pipeline.can?.run === true || pipeline.archived,
         file: fileOf(pipeline),
       };
     },
@@ -678,7 +683,8 @@ function Followed({
   const again = run.held.mayRun && ended && refPattern.test(flight.ref);
   // The server repeats a run that ended at a commit it knows, and that its definition wanted.
   const repeats = run.held.mayRun && ended && flight.commit !== undefined && flight.cause !== "not_triggered";
-  const cancels = run.held.mayRun && !ended && !flight.cancel_requested;
+  // A Viewer stops nothing; of an archived pipeline the server is left to decide.
+  const cancels = useMayChange() && run.held.stops && !ended && !flight.cancel_requested;
   const [asked, setAsked] = useState<Asked>(null);
   const [said, setSaid] = useState<string | null>(null);
   const actions = (
@@ -719,7 +725,7 @@ function Followed({
         onFrom={repeats ? (from) => setAsked({ what: "repeat", from }) : undefined}
       />
       {asked === null ? null : (
-        <Suspense fallback={<Loading what="what can be done" />}>
+        <Suspense fallback={<Loading what="the run" />}>
           <Controls
             asked={asked}
             source={source}
@@ -729,7 +735,7 @@ function Followed({
             onClose={() => setAsked(null)}
             onCanceled={() => {
               setAsked(null);
-              setSaid("The cancel was asked for.");
+              setSaid("Cancel asked for.");
               run.refresh();
             }}
           />
