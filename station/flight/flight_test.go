@@ -522,7 +522,12 @@ func TestAStepThatWasLostIsNotReported(t *testing.T) {
 			}
 			return agent.Outcome{}, nil
 		})
+		objs := newFakeObjects()
+		r.withObjects(objs)
 		res, err := r.h.Handle(t.Context(), w)
+		if ended := len(objs.callsOf("commit")) != 0; ended == c.during {
+			t.Errorf("%s: its log was ended: %v", name, ended)
+		}
 		if got := r.m.parts(); err != nil || res.Started == res.Reported || len(got) != c.parts || asked == c.during {
 			t.Errorf("%s: %+v, %v after the calls %v; asked %v", name, res, err, got, asked)
 		}
