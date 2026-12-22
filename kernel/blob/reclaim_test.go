@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -27,6 +28,8 @@ type heldCleanup struct {
 	hold         string
 	reached, let chan struct{}
 	key, token   string
+	// aborted is the keys whose uploads were aborted.
+	aborted keySet
 	// lose makes the next completion of an upload fail.
 	lose atomic.Bool
 }
@@ -63,6 +66,7 @@ func (h *heldCleanup) CreateUpload(ctx context.Context, key string) (string, err
 
 func (h *heldCleanup) AbortUpload(ctx context.Context, key, id string) error {
 	h.wait("AbortUpload")
+	h.aborted.add(key)
 	return h.Store.AbortUpload(ctx, key, id)
 }
 
@@ -75,6 +79,36 @@ func (h *heldCleanup) Stat(ctx context.Context, key string) (int64, error) {
 func (h *heldCleanup) Delete(ctx context.Context, key string) error {
 	h.wait("Delete")
 	return h.Store.Delete(ctx, key)
+}
+
+// keySet is the distinct keys something was done to.
+type keySet struct {
+	mu   sync.Mutex
+	seen map[string]bool
+}
+
+func (k *keySet) add(key string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.seen == nil {
+		k.seen = map[string]bool{}
+	}
+	// Only the key of a making counts: a cleanup of one asks for the object's plain key too.
+	if strings.LastIndex(key, "-") > strings.LastIndex(key, "/") {
+		k.seen[key] = true
+	}
+}
+
+func (k *keySet) forget() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.seen = nil
+}
+
+func (k *keySet) keys() int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return len(k.seen)
 }
 
 // A cleanup of a making that was given up, delayed until the object has been made by a later one, leaves the object whole. The

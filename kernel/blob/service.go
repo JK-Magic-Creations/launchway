@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -100,6 +101,13 @@ func attemptKey(org uuid.UUID, kind string, id uuid.UUID) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("%s-%x", storeKey(org, kind, id), attempt[:]), nil
+}
+
+// plainKey is a key without the id of the making after it (attemptKey): the key of the object's id.
+func plainKey(key string) string {
+	at := strings.LastIndex(key, "/") + 1
+	name, _, _ := strings.Cut(key[at:], "-")
+	return key[:at] + name
 }
 
 // newID makes an id for a row.

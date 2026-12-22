@@ -189,7 +189,8 @@ func seedMore(ctx context.Context, q *blobdb.Queries, org, id uuid.UUID, i int, 
 		SliceBytes: []int64{1}, SliceObjects: []int64{1}, Now: now, ExpiresAt: now.Add(time.Duration(i) * time.Second)}); err != nil {
 		return err
 	}
-	if _, err := q.ClaimPart(ctx, blobdb.ClaimPartParams{OrgID: org, ID: uuid.New(), SessionID: id, PartNumber: 1, Size: 100, Checksum: make([]byte, 32), Etag: "e", Now: now}); err != nil {
+	if _, err := q.ClaimPart(ctx, blobdb.ClaimPartParams{OrgID: org, ID: uuid.New(), SessionID: id, PartNumber: 1, Size: 100, Checksum: make([]byte, 32), Etag: "e", Now: now,
+		StoreKey: fmt.Sprintf("%s/s/%s", org, id)}); err != nil {
 		return err
 	}
 	if i%3 == 1 {
@@ -280,12 +281,12 @@ func objectPlanCases(org, object, session uuid.UUID, now time.Time) []planCase {
 		{"getPlacement", "getPlacement", []string{o, "'source'"}, 1, 20},
 		{"listPlacements", "listPlacements", []string{o}, 1, 20},
 		{"tombstoneObject", "tombstoneObject", []string{at, at, o, ob}, 1, 0},
-		{"claimSession", "claimSession", []string{"'aborted'", o, se, at}, 0, 0},
+		{"claimSession", "claimSession", []string{"'aborted'", o, se, "'k'", at}, 0, 0},
 		{"commitSession", "commitSession", []string{at, o, se, "'k'"}, 0, 0},
-		{"finishSession", "finishSession", []string{at, o, se}, 0, 0},
+		{"finishSession", "finishSession", []string{at, o, se, "'k'"}, 0, 0},
 		{"setUploadHandle", "setUploadHandle", []string{"'t'", o, se, "'k'"}, 0, 0},
-		{"setContentDigest", "setContentDigest", []string{zeros, o, se, "'asserted'"}, 0, 0},
-		{"setPartETag", "setPartETag", []string{"'e'", o, se, "1", zeros}, 0, 0},
+		{"setContentDigest", "setContentDigest", []string{zeros, o, se, "'k'", "'asserted'"}, 0, 0},
+		{"setPartETag", "setPartETag", []string{"'e'", o, se, "1", zeros, "'k'"}, 0, 0},
 		{"markErasing", "markErasing", []string{"NULL", "1000", o}, 0, 5},
 		{"deleteRef", "deleteRef", []string{o, ob, "'r'", ob}, 0, 0},
 		{"deleteRefsOfObject", "deleteRefsOfObject", []string{o, ob}, 0, 0},
@@ -302,8 +303,8 @@ func objectPlanCases(org, object, session uuid.UUID, now time.Time) []planCase {
 		{"setExpiry", "setExpiry", []string{at, o, ob}, 0, 0},
 		{"touchTotalsForSync", "touchTotalsForSync", []string{at, o}, 0, 5},
 		{"touchObjects", "touchObjects", []string{at, late, o, "ARRAY[" + ob + "]", "'cache'"}, 0, 5},
-		{"deleteSession", "deleteSession", []string{o, se}, 0, 0},
-		{"deleteSessionParts", "deleteSessionParts", []string{o, se}, 0, 0},
+		{"deleteSession", "deleteSession", []string{o, se, "'k'"}, 0, 0},
+		{"deleteSessionParts", "deleteSessionParts", []string{o, se, "'k'"}, 0, 0},
 		{"deleteObject", "deleteObject", []string{o, ob}, 0, 0},
 		{"eraseSession", "eraseSession", []string{o, se}, 0, 0},
 		{"eraseObject", "eraseObject", []string{o, ob}, 0, 0},

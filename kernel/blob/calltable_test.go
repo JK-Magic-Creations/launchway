@@ -572,6 +572,7 @@ func makeblobdbClaimSessionParams(v call.Values) blobdb.ClaimSessionParams {
 	out.Reason = call.Ptr(v.Text())
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
+	out.StoreKey = v.Text()
 	return out
 }
 
@@ -579,6 +580,7 @@ func collectblobdbClaimSessionParams(dst *[]string, v blobdb.ClaimSessionParams)
 	call.TextPtr(dst, v.Reason)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+	call.Text(dst, v.StoreKey)
 }
 
 func collectblobdbKernelBlobSession(dst *[]string, v blobdb.KernelBlobSession) {
@@ -698,29 +700,34 @@ func makeblobdbDeleteSessionParams(v call.Values) blobdb.DeleteSessionParams {
 	var out blobdb.DeleteSessionParams
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
+	out.StoreKey = v.Text()
 	return out
 }
 
 func collectblobdbDeleteSessionParams(dst *[]string, v blobdb.DeleteSessionParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+	call.Text(dst, v.StoreKey)
 }
 
 func makeblobdbDeleteSessionPartsParams(v call.Values) blobdb.DeleteSessionPartsParams {
 	var out blobdb.DeleteSessionPartsParams
 	out.OrgID = v.OrgID()
 	out.SessionID = v.ID()
+	out.StoreKey = v.Text()
 	return out
 }
 
 func collectblobdbDeleteSessionPartsParams(dst *[]string, v blobdb.DeleteSessionPartsParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.SessionID)
+	call.Text(dst, v.StoreKey)
 }
 
 func collectblobdbFinishSessionParams(dst *[]string, v blobdb.FinishSessionParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+	call.Text(dst, v.StoreKey)
 }
 
 func makeblobdbGetObjectParams(v call.Values) blobdb.GetObjectParams {
@@ -1183,6 +1190,7 @@ func makeFinishSessionParams(v call.Values) blobdb.FinishSessionParams {
 	out.Now = call.Ptr(callTime())
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
+	out.StoreKey = v.Text()
 	return out
 }
 
