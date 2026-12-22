@@ -795,7 +795,7 @@ paths:
     post:
       operationId: gitCreateMirror
       summary: Make a push mirror
-      description: "Makes a push mirror of a live repository: every push to the repository is then copied to the address, by a Station of the pool, with a credential that the Station resolves in its own stores. The address is https with a public host and no user part; the credential is a reference (store and key), never a value. The first push is queued at once. A repository has a bounded number of mirrors. A mirror that is enabled is refused (unprocessable) when the server has no address of its own Git for a Station to read from (-git-public-url); one made disabled is not. Send an Idempotency-Key to make a retry safe."
+      description: "Makes a push mirror of a live repository: every push to the repository is then copied to the address, by a Station of the pool, with a credential that the Station resolves in its own stores. The address is https with a public host and no user part; the credential is a reference (store and key), never a value. The first push is queued at once. A repository has a bounded number of mirrors. A mirror that is enabled is refused (unprocessable) when the server has no address of its own Git for a Station to read from (-git-public-url); one made disabled is not. It sends the repository and a credential of a store to a place outside, so it is a decision that needs a passkey assertion of the last five minutes. Send an Idempotency-Key to make a retry safe."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -803,8 +803,9 @@ paths:
       x-launchway-permission: git.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-records: [git.push_mirror_created, git.push_mirror_queued, git.push_mirror_no_pool, access.station_item.queued]
+      x-launchway-step-up: 300
       x-launchway-error-codes: [unprocessable, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -902,7 +903,7 @@ paths:
     patch:
       operationId: gitUpdateMirror
       summary: Change a push mirror
-      description: "Replaces the settings of a push mirror. A change of the address, the credential reference, the pool or the refs, or enabling it, makes the target out of date and queues a push; disabling it takes back the push that is out. Enabling it is refused (unprocessable) when the server has no address of its own Git for a Station to read from. Send an Idempotency-Key to make a retry safe."
+      description: "Replaces the settings of a push mirror. A change of the address, the credential reference, the pool or the refs, or enabling it, makes the target out of date and queues a push; disabling it takes back the push that is out. Enabling it is refused (unprocessable) when the server has no address of its own Git for a Station to read from. Another address, another credential or another pool, or the choice of an address inside a network, needs a passkey assertion of the last five minutes (step_up_required); disabling the mirror, and a change of anything else, does not. Send an Idempotency-Key to make a retry safe."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -910,7 +911,7 @@ paths:
       x-launchway-permission: git.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-records: [git.push_mirror_changed, git.push_mirror_queued, git.push_mirror_no_pool, access.station_item.queued]
       x-launchway-error-codes: [unprocessable, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
       parameters:

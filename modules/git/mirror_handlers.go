@@ -51,7 +51,7 @@ type MirrorSettingsBody struct {
 	IntervalSecs int64          `json:"interval_seconds,omitempty"`
 	Refs         []string       `json:"refs,omitempty"`
 	Enabled      *bool          `json:"enabled,omitempty"`
-	// AllowInternal is the choice to push to a name or private address inside a network; it needs a passkey asserted in the last 5 minutes.
+	// AllowInternal is the choice to push to a name or private address inside a network.
 	AllowInternal bool `json:"allow_internal,omitempty"`
 }
 
@@ -177,9 +177,6 @@ func (h *Hosting) createMirror(ctx context.Context, call *api.OrgCall, in Mirror
 	if err != nil {
 		return MirrorBody{}, problem(err)
 	}
-	if err = freshPasskey(call, s.AllowInternal); err != nil {
-		return MirrorBody{}, err
-	}
 	m, err := h.CreateMirror(ctx, call.Unit, r.ID, s)
 	if err != nil {
 		return MirrorBody{}, mirrorProblem(err)
@@ -187,7 +184,19 @@ func (h *Hosting) createMirror(ctx context.Context, call *api.OrgCall, in Mirror
 	return mirrorBodyOf(m), nil
 }
 
-// stepUpSeconds is how recent the caller's last passkey assertion must be for a choice that widens what a mirror may reach.
+// sendsElsewhere says whether a change of a mirror sends the repository, or a credential of a store, where nobody with a fresh passkey
+// sent it before: another address, another credential, another pool (whose Stations are given the credential), or the choice of an address
+// inside a network, taken or taken up again. The request names the credential whenever it names an address, so there is none that stays
+// named for a place it was not named for. Stopping a mirror asks for no passkey, nor does a change of anything else.
+func sendsElsewhere(old gitdb.GitPushMirror, in MirrorSettings) bool {
+	if old.TargetUrl != in.URL || old.CredentialStore != in.Credential.Store || old.CredentialKey != in.Credential.Key || old.PoolID != in.Pool {
+		return true
+	}
+	return in.AllowInternal && (!old.AllowInternal || in.Enabled && !old.IsEnabled)
+}
+
+// stepUpSeconds is how recent the caller's last passkey assertion must be for a change that sends a mirror
+// elsewhere; gitCreateMirror asks for the same in its contract.
 const stepUpSeconds = 300
 
 // freshPasskey refuses a widening choice (needed true) from a caller whose last passkey assertion is older than five minutes, or that has
@@ -232,7 +241,11 @@ func (h *Hosting) updateMirror(ctx context.Context, call *api.OrgCall, in Mirror
 	if err != nil {
 		return MirrorBody{}, problem(err)
 	}
-	if err = freshPasskey(call, s.AllowInternal); err != nil {
+	was, err := lockMirror(ctx, call.Unit, r.ID, id)
+	if err != nil {
+		return MirrorBody{}, mirrorProblem(err)
+	}
+	if err = freshPasskey(call, sendsElsewhere(was.set, s)); err != nil {
 		return MirrorBody{}, err
 	}
 	m, err := h.UpdateMirror(ctx, call.Unit, r.ID, id, s)
