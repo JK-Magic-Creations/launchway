@@ -83,8 +83,14 @@ func TestTheEdgeProxyHoldsMoreThanTheServerDoes(t *testing.T) {
 	if held == nil || least == nil {
 		t.Fatalf("the two numbers are not where the test reads them: %v %v", held, least)
 	}
-	server, _ := strconv.Atoi(held[1])
-	proxy, _ := strconv.Atoi(least[1])
+	server, err := strconv.Atoi(held[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, err := strconv.Atoi(least[1])
+	if err != nil {
+		t.Fatal(err)
+	}
 	if proxy < 2*server {
 		t.Errorf("the chart takes a proxy that holds %d requests to a server that holds %d bodies", proxy, server)
 	}
