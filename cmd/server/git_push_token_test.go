@@ -164,6 +164,23 @@ func TestAGitPushWithATokenStartsAQueuedFlightOfTheLinkedPipeline(t *testing.T) 
 	}
 }
 
+// A repository is pushed to, and a pipeline is linked to it right after, as the page that makes a pipeline does: the push it was made with starts
+// no Flight, and the next one starts the first.
+func TestAPushRightBeforeThePipelineIsMadeStartsNoFlight(t *testing.T) {
+	w := newGitTokenWorld(t)
+	w.repository(t, "open", gitmodule.Private)
+	dir := t.TempDir()
+	w.must(t, dir, "", "init", "-q", ".")
+	w.commit(t, dir, "one", map[string]string{"a.txt": "one"})
+	w.must(t, dir, w.owner.Text, "push", "-q", w.url("acme", "open"), "main")
+	w.makePipelines(t, "open", "made")
+	second := w.commit(t, dir, "two", map[string]string{"a.txt": "two"})
+	w.must(t, dir, w.owner.Text, "push", "-q", w.url("acme", "open"), "main")
+	if f := w.waitForNumber(t, "made", 1); f.Number != 1 || f.Trigger == nil || f.Trigger.Commit != second {
+		t.Errorf("the newest Flight of the new pipeline: %+v %+v, want the first, of the push after it was made", f, f.Trigger)
+	}
+}
+
 // checkPushOrder checks that the second push was numbered after the first.
 func checkPushOrder(t *testing.T, first, second pipelines.Flight) {
 	t.Helper()

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -36,6 +37,9 @@ var pushes atomic.Int64
 // nextPushOrder is the number the next push of a test is given.
 func nextPushOrder() int64 { return pushes.Add(1) }
 
+// lastPushOrder is the number of the last push of the tests, or of one after it: tests run side by side.
+func lastPushOrder() int64 { return pushes.Load() }
+
 // pusherID is the person who pushes in these tests.
 var pusherID = uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61")
 
@@ -49,6 +53,8 @@ type fakeRepos struct {
 	// gone are the commits a ref holds no more, each as the key of the question; asked are the keys that were asked for.
 	gone  map[string]bool
 	asked []string
+	// last is the number of the last push Git has recorded.
+	last int64
 }
 
 func (r *fakeRepos) FindByKey(_ context.Context, _ *work.Unit, kind, key string) (module.Found, bool, error) {
@@ -72,7 +78,8 @@ func (r *fakeRepos) Find(_ context.Context, u *work.Unit, kind string, id uuid.U
 	if branch == "" {
 		branch = "main"
 	}
-	return module.Found{Name: name, DefaultBranch: branch, Address: "https://git.example.com/" + u.Slug() + "/" + name}, ok, nil
+	return module.Found{Name: name, DefaultBranch: branch, Address: "https://git.example.com/" + u.Slug() + "/" + name,
+		Attributes: map[string]string{pipelines.AttributeLastPush: strconv.FormatInt(r.last, 10)}}, ok, nil
 }
 
 // fakeAuth answers what the actor of a unit holds, as the server does, for the tests of this module: everything, except what is denied.
@@ -253,6 +260,76 @@ func TestAPushStartsOneFlightOfEachLinkedPipelineAndNoMore(t *testing.T) {
 	}
 	if got := w.flightsOf(t, "one"); len(got) != 2 {
 		t.Errorf("%d Flights after a second push to another ref", len(got))
+	}
+}
+
+// A push made before a pipeline was linked starts nothing, however late its signal comes and whatever the clocks say; the next push does. A
+// pipeline linked by an earlier build says nothing of the pushes before it, and every push starts it.
+func TestAPushFromBeforeTheLinkStartsNothing(t *testing.T) {
+	w := newFlightWorld(t)
+	repo := uuid.New()
+	w.linked(t, "old", repo)
+	before := push(t, uuid.New(), repo, "refs/heads/main", pushA, pushB, nil, true)
+	w.repos.last = lastPushOrder()
+	made := w.linked(t, "new", repo)
+	w.clk.Advance(time.Hour)
+	if err := w.onPush(t, before); err != nil {
+		t.Fatal(err)
+	}
+	if old, late := w.flightsOf(t, "old"), w.flightsOf(t, "new"); len(old) != 1 || len(late) != 0 {
+		t.Errorf("a push from before the second link started %d and %d Flights, want 1 and none", len(old), len(late))
+	}
+	if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/main", pushB, pushA, nil, true)); err != nil {
+		t.Fatal(err)
+	}
+	if late := w.flightsOf(t, "new"); len(late) != 1 {
+		t.Errorf("a push after the link started %d Flights, want 1", len(late))
+	}
+	// A change that leaves the link as it is does not move it, and a new link counts from its own moment.
+	between := push(t, uuid.New(), repo, "refs/heads/dev", pushA, pushB, nil, true)
+	w.repos.last = lastPushOrder()
+	address, none := strings.TrimSuffix(made.RepositoryURL, ".git"), uuid.Nil
+	made = w.change(t, made, pipelines.Change{RepositoryURL: &address, RepositoryID: &repo})
+	if err := w.onPush(t, between); err != nil {
+		t.Fatal(err)
+	}
+	if late := w.flightsOf(t, "new"); len(late) != 2 {
+		t.Errorf("a push before a change that kept the link left %d Flights, want 2", len(late))
+	}
+	made = w.change(t, made, pipelines.Change{RepositoryID: &none})
+	between = push(t, uuid.New(), repo, "refs/heads/other", pushA, pushB, nil, true)
+	w.repos.last = lastPushOrder()
+	w.change(t, made, pipelines.Change{RepositoryID: &repo})
+	if err := w.onPush(t, between); err != nil {
+		t.Fatal(err)
+	}
+	if late := w.flightsOf(t, "new"); len(late) != 2 {
+		t.Errorf("a push made while there was no link left %d Flights, want 2", len(late))
+	}
+}
+
+// A pipeline that is linked anew after a push was handed to it, and before its Flight was started, is not started by that push.
+func TestALinkMadeAnewBeforeTheStartKeepsAnOlderPushOut(t *testing.T) {
+	w := newFlightWorld(t)
+	repo, other := uuid.New(), uuid.New()
+	made := w.linked(t, "one", repo)
+	w.repos.names[other] = "repo"
+	raw := push(t, uuid.New(), repo, "refs/heads/main", pushA, pushB, nil, true)
+	w.queued.jobs = nil
+	if err := w.units.Do(actortest.Job(t.Context(), pipelines.JobPush, uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error {
+		return w.flights.OnPush(ctx, u, raw)
+	}); err != nil || len(w.queued.jobs) != 1 {
+		t.Fatalf("the push queued %d starts: %v", len(w.queued.jobs), err)
+	}
+	w.repos.last = lastPushOrder()
+	w.change(t, made, pipelines.Change{RepositoryID: &other})
+	if err := w.units.Do(actortest.Job(t.Context(), pipelines.JobPushStart, uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error {
+		return w.flights.StartPush(ctx, u, w.queued.jobs[0].payload)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.flightsOf(t, "one"); len(got) != 0 {
+		t.Errorf("a push to the repository the pipeline left started %d Flights", len(got))
 	}
 }
 

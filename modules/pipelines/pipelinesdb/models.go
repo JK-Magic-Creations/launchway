@@ -247,6 +247,8 @@ type PipelinesPipeline struct {
 	SecretRefs []string
 	// class=operational; note=when the removal for good of the pipeline began, empty until then
 	PurgingAt *time.Time
+	// class=operational; note=the number of the last push of the Organization when the pipeline was linked to its hosted repository: only a push with a larger one starts it
+	LinkedPushOrder pgtype.Int8
 }
 
 // class=operational; about=the pushes that started no Flight of a pipeline, one row for each, so that the skip is recorded once however often the job is delivered

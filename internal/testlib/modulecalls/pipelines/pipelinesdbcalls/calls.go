@@ -1427,6 +1427,7 @@ func makepipelinesdbCreatePipelineParams(v call.Values) pipelinesdb.CreatePipeli
 	out.Settings = []byte(nil)
 	out.PoolID = call.Ptr(v.ID())
 	out.RepositoryID = call.Ptr(v.ID())
+	out.LinkedPushOrder = int64(100)
 	out.SecretRefs = v.Texts()
 	return out
 }
@@ -2806,6 +2807,7 @@ func makepipelinesdbUpdatePipelineParams(v call.Values) pipelinesdb.UpdatePipeli
 	out.Settings = []byte(nil)
 	out.PoolID = call.Ptr(v.ID())
 	out.RepositoryID = call.Ptr(v.ID())
+	out.LinkedPushOrder = int64(100)
 	out.SecretRefs = v.Texts()
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()

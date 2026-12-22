@@ -347,7 +347,7 @@ func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error
 	if f.units == nil {
 		return ErrNoQueue
 	}
-	row, ok, err := startable(ctx, u, in.Pipeline, t.Event)
+	row, ok, err := startable(ctx, u, in.Pipeline, t)
 	if err != nil || !ok {
 		return err
 	}
@@ -374,17 +374,17 @@ func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error
 }
 
 // startable finds the pipeline a push is to start a Flight of, held against a change while it is started, and says whether there is one to
-// start: not when the event started a Flight of it before (the job is delivered again), and not when the pipeline was archived, trashed or
-// removed since the push was queued.
-func startable(ctx context.Context, u *work.Unit, pipeline, event uuid.UUID) (pipelinesdb.PipelinesPipeline, bool, error) {
+// start: not when the event started a Flight of it before (the job is delivered again), and not when the pipeline was archived, trashed,
+// or removed since the push was queued, or was linked to its repository after the push.
+func startable(ctx context.Context, u *work.Unit, pipeline uuid.UUID, t PushTrigger) (pipelinesdb.PipelinesPipeline, bool, error) {
 	db := pipelinesdb.New(u.Tx())
-	if _, err := db.TriggeredFlight(ctx, pipelinesdb.TriggeredFlightParams{OrgID: u.Organization(), PipelineID: pipeline, TriggerEvent: &event}); err == nil {
+	if _, err := db.TriggeredFlight(ctx, pipelinesdb.TriggeredFlightParams{OrgID: u.Organization(), PipelineID: pipeline, TriggerEvent: &t.Event}); err == nil {
 		return pipelinesdb.PipelinesPipeline{}, false, nil
 	} else if !tenancy.IsNoRows(err) {
 		return pipelinesdb.PipelinesPipeline{}, false, err
 	}
 	row, err := db.LockLiveShared(ctx, pipelinesdb.LockLiveSharedParams{OrgID: u.Organization(), ID: pipeline})
-	if tenancy.IsNoRows(err) || err == nil && row.IsArchived {
+	if tenancy.IsNoRows(err) || err == nil && (row.IsArchived || t.Order <= row.LinkedPushOrder.Int64) {
 		return row, false, nil
 	}
 	return row, err == nil, err

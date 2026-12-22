@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -169,6 +170,9 @@ type finder interface {
 // LookupRepository is the lookup of the Git module that says whether an id names a live repository of the Organization.
 const LookupRepository = "git.repository"
 
+// AttributeLastPush is the attribute of a found repository with the number of the last push (the Git module's AttributeLastPush, read by name).
+const AttributeLastPush = "last_push_order"
+
 // ErrNoRepository means the repository a pipeline is to be linked to is not one of the Organization.
 var ErrNoRepository = errors.New("pipelines: no such repository")
 
@@ -180,38 +184,42 @@ func (r *Records) WithLookups(f finder) *Records {
 
 // checkLink holds a pipeline's link to a hosted repository to the repository: it exists in the unit's Organization, and the address the
 // pipeline reads it from names it (the path of the address ends with the Organization's slug and the repository's name, a .git after
-// it or not). A pipeline with no link is not asked.
-func (r *Records) checkLink(ctx context.Context, u *work.Unit, link uuid.UUID, address, branch string) error {
+// it or not). A pipeline with no link is not asked. It answers the number of the last push, after which the link counts: a push made before
+// it starts nothing, however late its signal comes. It is 0 with no link, and before the first push.
+func (r *Records) checkLink(ctx context.Context, u *work.Unit, link uuid.UUID, address, branch string) (after int64, err error) {
 	if link == uuid.Nil {
-		return nil
+		return 0, nil
 	}
 	if r.lookups == nil {
-		return fmt.Errorf("%w: there is no way to ask the Git module", ErrNoRepository)
+		return 0, fmt.Errorf("%w: there is no way to ask the Git module", ErrNoRepository)
 	}
 	found, ok, err := r.lookups.Find(ctx, u, LookupRepository, link)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if !ok {
-		return ErrNoRepository
+		return 0, ErrNoRepository
 	}
 	held, err := r.authorized(ctx, u, PermissionGitRead)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if !held {
-		return ErrNoRepository // a repository the caller may not read is one that is not there
+		return 0, ErrNoRepository // a repository the caller may not read is one that is not there
 	}
 	if found.Address == "" {
-		return refuse(ErrInvalid, "the server does not know its own Git address (-git-public-url), so nothing can be linked to a repository of it")
+		return 0, refuse(ErrInvalid, "the server does not know its own Git address (-git-public-url), so nothing can be linked to a repository of it")
 	}
 	if strings.TrimSuffix(strings.TrimSuffix(address, "/"), ".git") != found.Address {
-		return refuse(ErrInvalid, fmt.Sprintf("the repository_url is not the address of the repository, which is %s (a .git after it is fine)", found.Address))
+		return 0, refuse(ErrInvalid, fmt.Sprintf("the repository_url is not the address of the repository, which is %s (a .git after it is fine)", found.Address))
 	}
 	if branch != found.DefaultBranch {
-		return refuse(ErrInvalid, fmt.Sprintf("the default branch of the pipeline is not that of the repository, which is %s", found.DefaultBranch))
+		return 0, refuse(ErrInvalid, fmt.Sprintf("the default branch of the pipeline is not that of the repository, which is %s", found.DefaultBranch))
 	}
-	return nil
+	if after, err = strconv.ParseInt(found.Attributes[AttributeLastPush], 10, 64); err != nil {
+		return 0, fmt.Errorf("the number of the last push of the repository: %w", err)
+	}
+	return after, nil
 }
 
 // PermissionGitRead is the permission to read a hosted repository, which linking a pipeline to one asks of the one who links it.
@@ -325,7 +333,8 @@ func (r *Records) Create(ctx context.Context, u *work.Unit, in NewPipeline) (Pip
 	if err != nil {
 		return Pipeline{}, err
 	}
-	if err = r.checkNew(ctx, u, in); err != nil {
+	after, err := r.checkNew(ctx, u, in)
+	if err != nil {
 		return Pipeline{}, err
 	}
 	if in.PoolID, err = r.choosePool(ctx, u, in.PoolID); err != nil {
@@ -358,7 +367,7 @@ func (r *Records) Create(ctx context.Context, u *work.Unit, in NewPipeline) (Pip
 	row, err := q.CreatePipeline(ctx, pipelinesdb.CreatePipelineParams{
 		OrgID: org, ID: id, Name: in.Name, NameKey: nameKey(in.Name), RepositoryUrl: in.RepositoryURL,
 		CredentialStore: nullable(in.Credential.Store), CredentialKey: nullable(in.Credential.Key), CredentialField: nullable(in.Credential.Field),
-		DefaultBranch: in.DefaultBranch, DefinitionPath: in.DefinitionPath, Settings: settings, PoolID: poolColumn(in.PoolID), RepositoryID: poolColumn(in.RepositoryID), SecretRefs: secretRefsColumn(in.SecretRefs),
+		DefaultBranch: in.DefaultBranch, DefinitionPath: in.DefinitionPath, Settings: settings, PoolID: poolColumn(in.PoolID), RepositoryID: poolColumn(in.RepositoryID), LinkedPushOrder: after, SecretRefs: secretRefsColumn(in.SecretRefs),
 	})
 	if err != nil {
 		if tenancy.IsDuplicate(err) {
@@ -373,20 +382,20 @@ func (r *Records) Create(ctx context.Context, u *work.Unit, in NewPipeline) (Pip
 }
 
 // checkNew holds the values of a new pipeline to their rules, and its link to a hosted repository to the repository.
-func (r *Records) checkNew(ctx context.Context, u *work.Unit, in NewPipeline) error {
+func (r *Records) checkNew(ctx context.Context, u *work.Unit, in NewPipeline) (after int64, err error) {
 	for _, check := range []error{validName(in.Name), validURL(in.RepositoryURL), validCredential(in.Credential),
 		validBranch(in.DefaultBranch), validPath(in.DefinitionPath), validSecretRefs(in.SecretRefs)} {
 		if check != nil {
-			return check
+			return 0, check
 		}
 	}
 	if len(in.SecretRefs) > 0 {
-		return refuse(ErrInvalid, "the refs secrets may be used on are set by an administrator, in a change of the pipeline, not when it is made")
+		return 0, refuse(ErrInvalid, "the refs secrets may be used on are set by an administrator, in a change of the pipeline, not when it is made")
 	}
-	if err := r.checkLink(ctx, u, in.RepositoryID, in.RepositoryURL, in.DefaultBranch); err != nil {
-		return err
+	if after, err = r.checkLink(ctx, u, in.RepositoryID, in.RepositoryURL, in.DefaultBranch); err != nil {
+		return 0, err
 	}
-	return r.checkSecrets(ctx, u, Pipeline{}, Pipeline{Credential: in.Credential, RepositoryID: in.RepositoryID, DefinitionPath: in.DefinitionPath}, in.Proof)
+	return after, r.checkSecrets(ctx, u, Pipeline{}, Pipeline{Credential: in.Credential, RepositoryID: in.RepositoryID, DefinitionPath: in.DefinitionPath}, in.Proof)
 }
 
 // Find finds a live pipeline of the unit's Organization by its name, in any case.
@@ -446,9 +455,14 @@ func (r *Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 	if err != nil || len(entries) == 0 {
 		return fromRow(row), err
 	}
+	linked := row.LinkedPushOrder.Int64
 	if c.RepositoryID != nil || c.RepositoryURL != nil || c.DefaultBranch != nil {
-		if err = r.checkLink(ctx, u, next.RepositoryID, next.RepositoryURL, next.DefaultBranch); err != nil {
-			return Pipeline{}, err
+		after, lerr := r.checkLink(ctx, u, next.RepositoryID, next.RepositoryURL, next.DefaultBranch)
+		if lerr != nil {
+			return Pipeline{}, lerr
+		}
+		if next.RepositoryID != poolOf(row.RepositoryID) {
+			linked = after
 		}
 	}
 	if err = r.checkSecrets(ctx, u, fromRow(row), next, c.Proof); err != nil {
@@ -458,7 +472,7 @@ func (r *Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 		OrgID: org, ID: id, Version: version, RepositoryUrl: next.RepositoryURL,
 		CredentialStore: nullable(next.Credential.Store), CredentialKey: nullable(next.Credential.Key),
 		CredentialField: nullable(next.Credential.Field), DefaultBranch: next.DefaultBranch, DefinitionPath: next.DefinitionPath,
-		Settings: next.Settings, PoolID: poolColumn(next.PoolID), RepositoryID: poolColumn(next.RepositoryID), SecretRefs: secretRefsColumn(next.SecretRefs), IsArchived: next.Archived,
+		Settings: next.Settings, PoolID: poolColumn(next.PoolID), RepositoryID: poolColumn(next.RepositoryID), LinkedPushOrder: linked, SecretRefs: secretRefsColumn(next.SecretRefs), IsArchived: next.Archived,
 	})
 	if err != nil {
 		return Pipeline{}, err

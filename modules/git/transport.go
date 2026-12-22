@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -241,8 +242,13 @@ func (h *Hosting) sendRemoved(ctx context.Context, u *work.Unit, repository uuid
 	return h.signals.Send(ctx, u, SignalRemoved, repository, RemovedSignal{Repository: repository})
 }
 
-// LookupRepository is the lookup of a live repository by id, for the modules that link to one.
+// LookupRepository is the lookup of a live repository by id, for the modules that link to one. Beside the name, the default branch, the address
+// and the protected refs it says the number of the last push (AttributeLastPush).
 const LookupRepository = "git.repository"
+
+// AttributeLastPush is the attribute of a found repository that holds, in decimal, the number (RefUpdatedSignal.Order) of the last push recorded in
+// the Organization, 0 before the first: every push recorded later has a larger one, and every one before has not, whenever its signal arrives.
+const AttributeLastPush = "last_push_order"
 
 // lookupRepository says whether an id names a live repository of the unit's Organization.
 func (h *Hosting) lookupRepository(ctx context.Context, u *work.Unit, id uuid.UUID) (module.Found, bool, error) {
@@ -269,5 +275,10 @@ func (h *Hosting) lookupRepository(ctx context.Context, u *work.Unit, id uuid.UU
 	if h.cfg.CloneBase != "" {
 		found.Address = strings.TrimSuffix(h.cfg.cloneHTTPS(u.Slug(), row.Name), ".git")
 	}
+	last, err := pushFloor(ctx, u)
+	if err != nil {
+		return module.Found{}, false, err
+	}
+	found.Attributes = map[string]string{AttributeLastPush: strconv.FormatInt(last, 10)}
 	return found, true, nil
 }
