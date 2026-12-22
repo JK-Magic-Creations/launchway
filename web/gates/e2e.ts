@@ -145,7 +145,9 @@ async function inspectPage(browser: Browser, origin: string, address: string, ex
       for (const file of new Set(all.filter((l) => l.startsWith("/v1/")))) {
         const answer = await context.request.get(origin + file);
         if (!answer.ok() || (answer.headers()["content-type"] ?? "").startsWith("text/html")) {
-          findings.push(`${address}: the file ${file} is answered ${answer.status()} as ${answer.headers()["content-type"]}`);
+          findings.push(
+            `${address}: the file ${file} is answered ${answer.status()} as ${answer.headers()["content-type"]}`,
+          );
         }
       }
     }
