@@ -182,3 +182,16 @@ func TestABlindIndexNoManifestDeclaresFailsTheGate(t *testing.T) {
 		}
 	}
 }
+
+func TestADeclaredSealedColumnOfAClassThatIsHeldInTheClearIsRefused(t *testing.T) {
+	for _, class := range []string{"public", "operational"} {
+		files, whole := declaredFixture(t, "sealed-declared", class)
+		if !slices.ContainsFunc(whole, func(f Finding) bool { return f.Rule == RuleClassAttributes }) {
+			t.Errorf("%s: the class rules did not refuse a sealed column: %v", class, whole)
+		}
+		got := CheckSealedDeclarations(files, probeSealed)
+		if len(got) != 1 || got[0].Rule != RuleSealedDeclared || !strings.Contains(got[0].Message, "in class secret, personal or customer_content") {
+			t.Errorf("%s: findings %v, want one of %s", class, got, RuleSealedDeclared)
+		}
+	}
+}
