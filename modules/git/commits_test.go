@@ -88,6 +88,7 @@ type commitWorld struct {
 // connection to the database is held.
 type rights struct {
 	t    *testing.T
+	org  string
 	mu   sync.Mutex
 	says map[string]func() (bool, error)
 }
@@ -98,9 +99,9 @@ func (r *rights) answer(permission string, holds bool, err error) {
 	r.says[permission] = func() (bool, error) { return holds, err }
 }
 
-func (r *rights) ask(_ context.Context, u *work.Unit, permission string) (bool, error) {
-	if u.Err() == nil {
-		r.t.Errorf("%s was asked for while the unit was open", permission)
+func (r *rights) ask(_ context.Context, who entry.Actor, organization, permission string) (bool, error) {
+	if who.Ref != ann || organization != r.org {
+		r.t.Errorf("%s was asked for %+v in %q", permission, who, organization)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -120,7 +121,7 @@ func newCommitWorld(t *testing.T) commitWorld {
 	s := newHeldServer(t)
 	s.fb.prepared = gitview.Prepared{Ref: "refs/heads/topic", Old: tipSource, Commit: hex("c"), Parent: tipSource}
 	s.fb.published = gitview.Published{Changed: []string{"a.txt"}, ChangedKnown: true}
-	r := &rights{t: t, says: map[string]func() (bool, error){}}
+	r := &rights{t: t, org: s.w.scope.Organization().Slug(), says: map[string]func() (bool, error){}}
 	s.h.SetHoldsForTest(r.ask)
 	return commitWorld{s, r}
 }
@@ -226,6 +227,12 @@ func (w commitWorld) signalOf(t *testing.T) git.RefUpdatedSignal {
 // hold, and nothing left to settle.
 func TestACommitOfFilesIsRecordedAsThePushItIs(t *testing.T) {
 	w := newCommitWorld(t)
+	w.rights.says["git.push"] = func() (bool, error) {
+		if n := len(w.intents(t)); n != 1 { // another connection sees the intent once the first unit is over
+			t.Errorf("the right to push is asked for with %d intents written, want 1", n)
+		}
+		return true, nil
+	}
 	made := w.save(t, saving)
 	expect(t, "the commit", made, 201, "commit", hex("c"), "parent", tipSource, "branch", "topic", "base_moved", "false", "repeated", "false")
 	if made.body["pull_request"] != nil {

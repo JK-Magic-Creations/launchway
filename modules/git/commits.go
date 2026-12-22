@@ -133,8 +133,7 @@ func (h *Hosting) commitFiles(ctx context.Context, call *api.OrgCall, in CommitF
 	if err != nil {
 		return CommitMadeBody{}, commitProblem(err, in)
 	}
-	m := &madeCommit{h: h, b: b, c: c, repo: repo, prepared: p, pull: want.pull, branch: want.branch}
-	m.holds = func(ctx context.Context, permission string) (bool, error) { return h.holds(ctx, call.Unit, permission) }
+	m := &madeCommit{h: h, b: b, c: c, repo: repo, prepared: p, pull: want.pull, branch: want.branch, who: call.Unit.Actor(), org: call.Unit.Slug()}
 	if p.Repeated {
 		return m.again(ctx, call)
 	}
@@ -283,9 +282,9 @@ type madeCommit struct {
 	compared bool
 	// beside says that another request made the commit at the same time.
 	beside bool
-	// holds asks what the caller of the request holds now. It is asked once the unit of the request is over, whose actor and Organization are
-	// all it reads (Kit.Authorize).
-	holds func(ctx context.Context, permission string) (bool, error)
+	// who and org are the caller of the request and the slug of its Organization, to ask what they hold once the unit of the request is over.
+	who entry.Actor
+	org string
 	// held is what the caller holds of what a push asks after, and heldUnknown says that it could not be read.
 	held        []string
 	heldUnknown bool
@@ -390,7 +389,7 @@ func (m *madeCommit) ask(ctx context.Context) error {
 		needs = append(needs, permissionOpenPull)
 	}
 	for _, permission := range needs {
-		ok, err := m.holds(ctx, permission)
+		ok, err := m.h.holds(ctx, m.who, m.org, permission)
 		switch {
 		case err != nil:
 			return api.NewError("unavailable", "The request could not be authorised. Nothing was written. Try again.").WithCause(err).WithRetryAfter(1)
@@ -401,7 +400,7 @@ func (m *madeCommit) ask(ctx context.Context) error {
 		}
 	}
 	m.held = []string{}
-	ok, err := m.holds(ctx, permissionRunPipelines)
+	ok, err := m.h.holds(ctx, m.who, m.org, permissionRunPipelines)
 	if m.heldUnknown = err != nil; ok && err == nil {
 		m.held = []string{permissionRunPipelines}
 	}
