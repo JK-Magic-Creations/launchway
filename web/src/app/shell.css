@@ -226,6 +226,18 @@ main:focus {
   color: var(--bad-ink);
 }
 
+/* The front page's top bar keeps the name as that page sets it. */
+.frame.bare:has(.front) .brand {
+  gap: var(--sp-3);
+  width: 12.5rem;
+  padding-inline-start: 0;
+  font-family: var(--font);
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: normal;
+  line-height: inherit;
+}
+
 @media (max-width: 48rem) {
   .frame {
     grid-template-columns: minmax(0, 1fr);
@@ -246,6 +258,10 @@ main:focus {
     width: auto;
     margin-inline-end: auto;
     padding-inline-start: 0;
+  }
+
+  .frame.bare:has(.front) .brand {
+    width: auto;
   }
 
   .search-text,
