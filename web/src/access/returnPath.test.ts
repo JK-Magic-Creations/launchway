@@ -17,6 +17,8 @@ describe("returnPath", () => {
     ["an empty value", ""],
     ["another site", "https://example.org/"],
     ["another site without a scheme", "//example.org/x"],
+    ["a dot segment that resolves to two slashes", "/..//example.org"],
+    ["an escaped dot segment that resolves to two slashes", "/%2e%2e//example.org/x"],
     ["a backslash that browsers read as a slash", "/\\example.org"],
     ["a backslash later on", "/x\\y"],
     ["a tab before the slashes", "/\t/example.org"],
