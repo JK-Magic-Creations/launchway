@@ -279,3 +279,77 @@ SELECT name, after_id FROM kernel.graph_sweeps WHERE starts_with(name, @prefix::
 
 -- name: DeleteSweep :exec
 DELETE FROM kernel.graph_sweeps WHERE name = @name;
+
+-- name: InsertReport :exec
+-- One report of a run, not yet added into the sums. No report waits for another.
+INSERT INTO kernel.resource_reports (org_id, id, resource_id, run_id, run_number, status, on_default, tolerated, at)
+VALUES (@org_id, @id, @resource_id, @run_id, @run_number, @status, @on_default, @tolerated, @at::timestamptz);
+
+-- name: TryLockWork :one
+-- Takes the lock under which a resource's reports are added into its sums, for the rest of the transaction, if nobody holds it.
+SELECT pg_try_advisory_xact_lock(hashtextextended(@key::text, 0))::boolean AS locked;
+
+-- name: LockWork :exec
+-- Waits for the lock of TryLockWork: for a recount, which no run's report waits for.
+SELECT pg_advisory_xact_lock(hashtextextended(@key::text, 0));
+
+-- name: ReportsOf :many
+-- The reports of a resource not yet added, oldest first: at most row_limit.
+SELECT id, run_id, run_number, status, on_default, tolerated, at FROM kernel.resource_reports
+WHERE org_id = @org_id AND resource_id = @resource_id ORDER BY id LIMIT @row_limit;
+
+-- name: DeleteReports :exec
+DELETE FROM kernel.resource_reports WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: DeleteReportsOfRuns :exec
+-- The reports that a recount's reading of the runs already says: every report of a run it saw ended, and the start of one it saw
+-- going on, whose end may have been reported since.
+DELETE FROM kernel.resource_reports WHERE org_id = @org_id AND resource_id = @resource_id
+    AND (run_id = ANY(@ended_ids::uuid[]) OR (status = '' AND run_id = ANY(@going_ids::uuid[])));
+
+-- name: GetWork :many
+SELECT id, last_run_id, last_run_number, last_run_status, last_run_at, decided_number, is_failing, has_tolerated FROM kernel.resource_work
+WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: UpsertWork :exec
+INSERT INTO kernel.resource_work (org_id, id, last_run_id, last_run_number, last_run_status, last_run_at, decided_number, is_failing, has_tolerated)
+VALUES (@org_id, @id, @last_run_id, @last_run_number, @last_run_status, @last_run_at::timestamptz, @decided_number, @is_failing, @has_tolerated)
+ON CONFLICT (org_id, id) DO UPDATE SET last_run_id = excluded.last_run_id, last_run_number = excluded.last_run_number, last_run_status = excluded.last_run_status,
+    last_run_at = excluded.last_run_at, decided_number = excluded.decided_number, is_failing = excluded.is_failing, has_tolerated = excluded.has_tolerated;
+
+-- name: AddDay :exec
+-- Adds the runs that ended on a day to what is held of it.
+INSERT INTO kernel.resource_days (org_id, id, resource_id, day, runs, failed)
+VALUES (@org_id, @id, @resource_id, @day, @runs, @failed)
+ON CONFLICT (org_id, resource_id, day) DO UPDATE SET runs = kernel.resource_days.runs + excluded.runs, failed = kernel.resource_days.failed + excluded.failed;
+
+-- name: DeleteDays :exec
+-- Removes what a resource ran before a day (the days no longer kept), or from it on (a recount writes them again).
+DELETE FROM kernel.resource_days WHERE org_id = @org_id AND resource_id = @resource_id AND (day >= @from_day::int4) = @is_from::boolean;
+
+-- name: WorkRows :many
+-- All that says what the runs of the resources named add up to, in one statement, so that reports added meanwhile are counted once:
+-- the sums (part 1), the days from since on (part 2) and the reports not yet added (part 3), oldest first, at most row_limit.
+SELECT 1::int4 AS part, w.id AS resource_id, w.id AS row_id, w.last_run_id AS run_id, w.last_run_number AS run_number, w.last_run_status AS status,
+    false AS on_default, w.has_tolerated AS tolerated, w.is_failing AS failing, w.last_run_at AS at, w.decided_number AS decided,
+    0::int4 AS day, 0::int8 AS runs, 0::int8 AS failed
+FROM kernel.resource_work w WHERE w.org_id = @org_id AND w.id = ANY(@ids::uuid[])
+UNION ALL
+SELECT 2, d.resource_id, d.id, d.id, 0, '', false, false, false, now(), 0, d.day, d.runs, d.failed
+FROM kernel.resource_days d WHERE d.org_id = @org_id AND d.resource_id = ANY(@ids::uuid[]) AND d.day >= @since
+UNION ALL
+(SELECT 3, r.resource_id, r.id, r.run_id, r.run_number, r.status, r.on_default, r.tolerated, false, r.at, 0, 0, 0, 0
+FROM kernel.resource_reports r WHERE r.org_id = @org_id AND r.resource_id = ANY(@ids::uuid[]) ORDER BY r.id LIMIT @row_limit)
+ORDER BY 1, 3;
+
+-- name: DeleteWork :exec
+-- Removes the sums of a resource that was removed.
+DELETE FROM kernel.resource_work WHERE org_id = @org_id AND id = @id;
+
+-- name: DeleteReportsOfResource :exec
+-- Removes the reports not yet added of a resource that was removed.
+DELETE FROM kernel.resource_reports WHERE org_id = @org_id AND resource_id = @resource_id;
+
+-- name: DeleteDaysOfResource :exec
+-- Removes the days of a resource that was removed.
+DELETE FROM kernel.resource_days WHERE org_id = @org_id AND resource_id = @resource_id;

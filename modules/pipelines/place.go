@@ -152,6 +152,9 @@ func (r *Records) PlaceJob(ctx context.Context, u *work.Unit, raw []byte) error 
 		if err = r.keep(ctx, u, row.ID, row.IsTrashed); err != nil {
 			return err
 		}
+		if err = r.recount(ctx, u, row.ID); err != nil {
+			return err
+		}
 	}
 	if len(rows) < placePage {
 		return nil
@@ -161,4 +164,59 @@ func (r *Records) PlaceJob(ctx context.Context, u *work.Unit, raw []byte) error 
 	}
 	_, err = r.queue.EnqueueFor(ctx, u, KindPlace, placeTask{After: ids[len(ids)-1]})
 	return err
+}
+
+// recountDays is how far back the Flights a recount reads ended, the days the sums keep; recountFlights the most it reads.
+const (
+	recountDays    = 14
+	recountFlights = 5000
+)
+
+// onDefaultBranch says a Flight ran at the default branch of its pipeline.
+func onDefaultBranch(kind, ref, branch string) bool {
+	return (kind == RefBranch || kind == "") && (ref == branch || ref == "refs/heads/"+branch)
+}
+
+// report tells the register that a Flight started (no status) or ended, so that the Project's sums say it. It is part of the unit
+// that starts or ends the Flight.
+func (r *Records) report(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, status string) error {
+	if r.register.places == nil {
+		return nil
+	}
+	branch, err := pipelinesdb.New(u.Tx()).DefaultBranchOf(ctx, pipelinesdb.DefaultBranchOfParams{OrgID: u.Organization(), ID: fl.PipelineID})
+	if err != nil {
+		return notFound(err)
+	}
+	return r.register.places.ReportIn(ctx, u, fl.PipelineID, projects.Report{RunID: fl.ID, Number: fl.Number, Status: status,
+		OnDefaultBranch: onDefaultBranch(refKindOf(fl), fl.Ref, branch), At: u.Now()})
+}
+
+// recount writes the sums of a pipeline anew from its Flights: a server of an earlier build reported none of those it ran.
+func (r *Records) recount(ctx context.Context, u *work.Unit, id uuid.UUID) error {
+	q := pipelinesdb.New(u.Tx())
+	branch, err := q.DefaultBranchOf(ctx, pipelinesdb.DefaultBranchOfParams{OrgID: u.Organization(), ID: id})
+	if err != nil {
+		return notFound(err)
+	}
+	if err = r.register.places.RecountStartIn(ctx, u, id); err != nil {
+		return err
+	}
+	rows, err := q.FlightsToRecount(ctx, pipelinesdb.FlightsToRecountParams{OrgID: u.Organization(), PipelineID: id, DefaultBranch: branch,
+		Since: u.Now().AddDate(0, 0, -recountDays), RowLimit: recountFlights})
+	if err != nil {
+		return err
+	}
+	runs := make([]projects.Report, 0, len(rows))
+	for _, fl := range rows {
+		kind := deref(fl.TriggerRefKind)
+		if kind == "" {
+			kind = deref(fl.RefKind)
+		}
+		run := projects.Report{RunID: fl.ID, Number: fl.Number, OnDefaultBranch: onDefaultBranch(kind, fl.Ref, branch), At: fl.CreatedAt}
+		if fl.FinishedAt != nil {
+			run.Status, run.At = fl.Status, *fl.FinishedAt
+		}
+		runs = append(runs, run)
+	}
+	return r.register.places.RecountIn(ctx, u, id, runs)
 }

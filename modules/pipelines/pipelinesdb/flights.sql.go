@@ -110,6 +110,23 @@ func (q *Queries) CountWaitingPushes(ctx context.Context, arg CountWaitingPushes
 	return waiting, err
 }
 
+const defaultBranchOf = `-- name: DefaultBranchOf :one
+SELECT default_branch FROM pipelines.pipelines WHERE org_id = $1 AND id = $2
+`
+
+type DefaultBranchOfParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// The default branch of a pipeline.
+func (q *Queries) DefaultBranchOf(ctx context.Context, arg DefaultBranchOfParams) (string, error) {
+	row := q.db.QueryRow(ctx, defaultBranchOf, arg.OrgID, arg.ID)
+	var default_branch string
+	err := row.Scan(&default_branch)
+	return default_branch, err
+}
+
 const endFlight = `-- name: EndFlight :one
 UPDATE pipelines.flights
 SET status = $1, wait_reason = NULL, cause = $2, problems = COALESCE($3::jsonb, problems),
@@ -366,6 +383,71 @@ func (q *Queries) FinishStepAttempt(ctx context.Context, arg FinishStepAttemptPa
 		&i.ImagePin,
 	)
 	return i, err
+}
+
+const flightsToRecount = `-- name: FlightsToRecount :many
+SELECT f.id, f.number, f.status, f.ref, f.ref_kind, f.trigger_ref_kind, f.finished_at, f.created_at FROM pipelines.flights f
+WHERE f.org_id = $1 AND f.pipeline_id = $2 AND (f.finished_at IS NULL OR f.finished_at >= $3::timestamptz
+    OR f.number = (SELECT max(n.number) FROM pipelines.flights n WHERE n.org_id = $1 AND n.pipeline_id = $2)
+    OR f.number = (SELECT max(d.number) FROM pipelines.flights d WHERE d.org_id = $1 AND d.pipeline_id = $2
+        AND d.status IN ('succeeded', 'failed') AND d.ref IN ($4::text, 'refs/heads/' || $4::text)))
+ORDER BY f.number DESC LIMIT $5
+`
+
+type FlightsToRecountParams struct {
+	OrgID         uuid.UUID
+	PipelineID    uuid.UUID
+	Since         time.Time
+	DefaultBranch string
+	RowLimit      int32
+}
+
+type FlightsToRecountRow struct {
+	ID             uuid.UUID
+	Number         int64
+	Status         string
+	Ref            string
+	RefKind        *string
+	TriggerRefKind *string
+	FinishedAt     *time.Time
+	CreatedAt      time.Time
+}
+
+// The Flights of a pipeline that its sums are made of: those going on, those ended from since on, the newest, and the newest on the
+// default branch that ran to an end; at most row_limit, newest first.
+func (q *Queries) FlightsToRecount(ctx context.Context, arg FlightsToRecountParams) ([]FlightsToRecountRow, error) {
+	rows, err := q.db.Query(ctx, flightsToRecount,
+		arg.OrgID,
+		arg.PipelineID,
+		arg.Since,
+		arg.DefaultBranch,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FlightsToRecountRow{}
+	for rows.Next() {
+		var i FlightsToRecountRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Status,
+			&i.Ref,
+			&i.RefKind,
+			&i.TriggerRefKind,
+			&i.FinishedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getDefinition = `-- name: GetDefinition :one

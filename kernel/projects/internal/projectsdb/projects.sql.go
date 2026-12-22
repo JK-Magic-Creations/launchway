@@ -12,6 +12,34 @@ import (
 	"github.com/google/uuid"
 )
 
+const addDay = `-- name: AddDay :exec
+INSERT INTO kernel.resource_days (org_id, id, resource_id, day, runs, failed)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (org_id, resource_id, day) DO UPDATE SET runs = kernel.resource_days.runs + excluded.runs, failed = kernel.resource_days.failed + excluded.failed
+`
+
+type AddDayParams struct {
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+	ResourceID uuid.UUID
+	Day        int32
+	Runs       int64
+	Failed     int64
+}
+
+// Adds the runs that ended on a day to what is held of it.
+func (q *Queries) AddDay(ctx context.Context, arg AddDayParams) error {
+	_, err := q.db.Exec(ctx, addDay,
+		arg.OrgID,
+		arg.ID,
+		arg.ResourceID,
+		arg.Day,
+		arg.Runs,
+		arg.Failed,
+	)
+	return err
+}
+
 const anyChildOf = `-- name: AnyChildOf :one
 SELECT EXISTS (SELECT 1 FROM kernel.projects WHERE org_id = $1 AND parent_id = $2)
 `
@@ -192,6 +220,43 @@ func (q *Queries) DeleteAliasesIn(ctx context.Context, arg DeleteAliasesInParams
 	return result.RowsAffected(), nil
 }
 
+const deleteDays = `-- name: DeleteDays :exec
+DELETE FROM kernel.resource_days WHERE org_id = $1 AND resource_id = $2 AND (day >= $3::int4) = $4::boolean
+`
+
+type DeleteDaysParams struct {
+	OrgID      uuid.UUID
+	ResourceID uuid.UUID
+	FromDay    int32
+	IsFrom     bool
+}
+
+// Removes what a resource ran before a day (the days no longer kept), or from it on (a recount writes them again).
+func (q *Queries) DeleteDays(ctx context.Context, arg DeleteDaysParams) error {
+	_, err := q.db.Exec(ctx, deleteDays,
+		arg.OrgID,
+		arg.ResourceID,
+		arg.FromDay,
+		arg.IsFrom,
+	)
+	return err
+}
+
+const deleteDaysOfResource = `-- name: DeleteDaysOfResource :exec
+DELETE FROM kernel.resource_days WHERE org_id = $1 AND resource_id = $2
+`
+
+type DeleteDaysOfResourceParams struct {
+	OrgID      uuid.UUID
+	ResourceID uuid.UUID
+}
+
+// Removes the days of a resource that was removed.
+func (q *Queries) DeleteDaysOfResource(ctx context.Context, arg DeleteDaysOfResourceParams) error {
+	_, err := q.db.Exec(ctx, deleteDaysOfResource, arg.OrgID, arg.ResourceID)
+	return err
+}
+
 const deleteProject = `-- name: DeleteProject :execrows
 DELETE FROM kernel.projects WHERE org_id = $1 AND id = $2
 `
@@ -208,6 +273,59 @@ func (q *Queries) DeleteProject(ctx context.Context, arg DeleteProjectParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteReports = `-- name: DeleteReports :exec
+DELETE FROM kernel.resource_reports WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type DeleteReportsParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+func (q *Queries) DeleteReports(ctx context.Context, arg DeleteReportsParams) error {
+	_, err := q.db.Exec(ctx, deleteReports, arg.OrgID, arg.Ids)
+	return err
+}
+
+const deleteReportsOfResource = `-- name: DeleteReportsOfResource :exec
+DELETE FROM kernel.resource_reports WHERE org_id = $1 AND resource_id = $2
+`
+
+type DeleteReportsOfResourceParams struct {
+	OrgID      uuid.UUID
+	ResourceID uuid.UUID
+}
+
+// Removes the reports not yet added of a resource that was removed.
+func (q *Queries) DeleteReportsOfResource(ctx context.Context, arg DeleteReportsOfResourceParams) error {
+	_, err := q.db.Exec(ctx, deleteReportsOfResource, arg.OrgID, arg.ResourceID)
+	return err
+}
+
+const deleteReportsOfRuns = `-- name: DeleteReportsOfRuns :exec
+DELETE FROM kernel.resource_reports WHERE org_id = $1 AND resource_id = $2
+    AND (run_id = ANY($3::uuid[]) OR (status = '' AND run_id = ANY($4::uuid[])))
+`
+
+type DeleteReportsOfRunsParams struct {
+	OrgID      uuid.UUID
+	ResourceID uuid.UUID
+	EndedIds   []uuid.UUID
+	GoingIds   []uuid.UUID
+}
+
+// The reports that a recount's reading of the runs already says: every report of a run it saw ended, and the start of one it saw
+// going on, whose end may have been reported since.
+func (q *Queries) DeleteReportsOfRuns(ctx context.Context, arg DeleteReportsOfRunsParams) error {
+	_, err := q.db.Exec(ctx, deleteReportsOfRuns,
+		arg.OrgID,
+		arg.ResourceID,
+		arg.EndedIds,
+		arg.GoingIds,
+	)
+	return err
 }
 
 const deleteResource = `-- name: DeleteResource :execrows
@@ -235,6 +353,21 @@ DELETE FROM kernel.graph_sweeps WHERE name = $1
 
 func (q *Queries) DeleteSweep(ctx context.Context, name string) error {
 	_, err := q.db.Exec(ctx, deleteSweep, name)
+	return err
+}
+
+const deleteWork = `-- name: DeleteWork :exec
+DELETE FROM kernel.resource_work WHERE org_id = $1 AND id = $2
+`
+
+type DeleteWorkParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// Removes the sums of a resource that was removed.
+func (q *Queries) DeleteWork(ctx context.Context, arg DeleteWorkParams) error {
+	_, err := q.db.Exec(ctx, deleteWork, arg.OrgID, arg.ID)
 	return err
 }
 
@@ -509,6 +642,56 @@ func (q *Queries) GetSettings(ctx context.Context, orgID uuid.UUID) (GetSettings
 	return i, err
 }
 
+const getWork = `-- name: GetWork :many
+SELECT id, last_run_id, last_run_number, last_run_status, last_run_at, decided_number, is_failing, has_tolerated FROM kernel.resource_work
+WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type GetWorkParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+type GetWorkRow struct {
+	ID            uuid.UUID
+	LastRunID     uuid.UUID
+	LastRunNumber int64
+	LastRunStatus string
+	LastRunAt     time.Time
+	DecidedNumber int64
+	IsFailing     bool
+	HasTolerated  bool
+}
+
+func (q *Queries) GetWork(ctx context.Context, arg GetWorkParams) ([]GetWorkRow, error) {
+	rows, err := q.db.Query(ctx, getWork, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetWorkRow{}
+	for rows.Next() {
+		var i GetWorkRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.LastRunID,
+			&i.LastRunNumber,
+			&i.LastRunStatus,
+			&i.LastRunAt,
+			&i.DecidedNumber,
+			&i.IsFailing,
+			&i.HasTolerated,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertAlias = `-- name: InsertAlias :exec
 INSERT INTO kernel.project_aliases (org_id, id, path, project_id, created_at) VALUES ($1, $2, $3, $4, $5::timestamptz)
 ON CONFLICT (org_id, path) DO UPDATE SET project_id = excluded.project_id, created_at = excluded.created_at
@@ -594,6 +777,39 @@ func (q *Queries) InsertProject(ctx context.Context, arg InsertProjectParams) er
 		arg.Depth,
 		arg.IsDefault,
 		arg.Now,
+	)
+	return err
+}
+
+const insertReport = `-- name: InsertReport :exec
+INSERT INTO kernel.resource_reports (org_id, id, resource_id, run_id, run_number, status, on_default, tolerated, at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz)
+`
+
+type InsertReportParams struct {
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+	ResourceID uuid.UUID
+	RunID      uuid.UUID
+	RunNumber  int64
+	Status     string
+	OnDefault  bool
+	Tolerated  bool
+	At         time.Time
+}
+
+// One report of a run, not yet added into the sums. No report waits for another.
+func (q *Queries) InsertReport(ctx context.Context, arg InsertReportParams) error {
+	_, err := q.db.Exec(ctx, insertReport,
+		arg.OrgID,
+		arg.ID,
+		arg.ResourceID,
+		arg.RunID,
+		arg.RunNumber,
+		arg.Status,
+		arg.OnDefault,
+		arg.Tolerated,
+		arg.At,
 	)
 	return err
 }
@@ -1506,6 +1722,16 @@ func (q *Queries) LockSweep(ctx context.Context, name string) (LockSweepRow, err
 	return i, err
 }
 
+const lockWork = `-- name: LockWork :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
+`
+
+// Waits for the lock of TryLockWork: for a recount, which no run's report waits for.
+func (q *Queries) LockWork(ctx context.Context, key string) error {
+	_, err := q.db.Exec(ctx, lockWork, key)
+	return err
+}
+
 const moveDescendants = `-- name: MoveDescendants :execrows
 UPDATE kernel.projects AS p SET path = n.path, ancestors = $1::uuid[] || p.ancestors[$2::int4 : 64],
     depth = p.depth + $3::int2, version = p.version + 1, updated_at = $4::timestamptz
@@ -1634,6 +1860,56 @@ func (q *Queries) ReopenHookMark(ctx context.Context, arg ReopenHookMarkParams) 
 		arg.Module,
 	)
 	return err
+}
+
+const reportsOf = `-- name: ReportsOf :many
+SELECT id, run_id, run_number, status, on_default, tolerated, at FROM kernel.resource_reports
+WHERE org_id = $1 AND resource_id = $2 ORDER BY id LIMIT $3
+`
+
+type ReportsOfParams struct {
+	OrgID      uuid.UUID
+	ResourceID uuid.UUID
+	RowLimit   int32
+}
+
+type ReportsOfRow struct {
+	ID        uuid.UUID
+	RunID     uuid.UUID
+	RunNumber int64
+	Status    string
+	OnDefault bool
+	Tolerated bool
+	At        time.Time
+}
+
+// The reports of a resource not yet added, oldest first: at most row_limit.
+func (q *Queries) ReportsOf(ctx context.Context, arg ReportsOfParams) ([]ReportsOfRow, error) {
+	rows, err := q.db.Query(ctx, reportsOf, arg.OrgID, arg.ResourceID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReportsOfRow{}
+	for rows.Next() {
+		var i ReportsOfRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RunID,
+			&i.RunNumber,
+			&i.Status,
+			&i.OnDefault,
+			&i.Tolerated,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const saveSweep = `-- name: SaveSweep :exec
@@ -1831,6 +2107,18 @@ func (q *Queries) SubtreeSize(ctx context.Context, arg SubtreeSizeParams) (Subtr
 	return i, err
 }
 
+const tryLockWork = `-- name: TryLockWork :one
+SELECT pg_try_advisory_xact_lock(hashtextextended($1::text, 0))::boolean AS locked
+`
+
+// Takes the lock under which a resource's reports are added into its sums, for the rest of the transaction, if nobody holds it.
+func (q *Queries) TryLockWork(ctx context.Context, key string) (bool, error) {
+	row := q.db.QueryRow(ctx, tryLockWork, key)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
+}
+
 const unfollow = `-- name: Unfollow :exec
 UPDATE kernel.resources SET follows_id = NULL, is_following = true WHERE org_id = $1 AND follows_id = $2
 `
@@ -1944,4 +2232,118 @@ func (q *Queries) UpsertSettings(ctx context.Context, arg UpsertSettingsParams) 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const upsertWork = `-- name: UpsertWork :exec
+INSERT INTO kernel.resource_work (org_id, id, last_run_id, last_run_number, last_run_status, last_run_at, decided_number, is_failing, has_tolerated)
+VALUES ($1, $2, $3, $4, $5, $6::timestamptz, $7, $8, $9)
+ON CONFLICT (org_id, id) DO UPDATE SET last_run_id = excluded.last_run_id, last_run_number = excluded.last_run_number, last_run_status = excluded.last_run_status,
+    last_run_at = excluded.last_run_at, decided_number = excluded.decided_number, is_failing = excluded.is_failing, has_tolerated = excluded.has_tolerated
+`
+
+type UpsertWorkParams struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	LastRunID     uuid.UUID
+	LastRunNumber int64
+	LastRunStatus string
+	LastRunAt     time.Time
+	DecidedNumber int64
+	IsFailing     bool
+	HasTolerated  bool
+}
+
+func (q *Queries) UpsertWork(ctx context.Context, arg UpsertWorkParams) error {
+	_, err := q.db.Exec(ctx, upsertWork,
+		arg.OrgID,
+		arg.ID,
+		arg.LastRunID,
+		arg.LastRunNumber,
+		arg.LastRunStatus,
+		arg.LastRunAt,
+		arg.DecidedNumber,
+		arg.IsFailing,
+		arg.HasTolerated,
+	)
+	return err
+}
+
+const workRows = `-- name: WorkRows :many
+SELECT 1::int4 AS part, w.id AS resource_id, w.id AS row_id, w.last_run_id AS run_id, w.last_run_number AS run_number, w.last_run_status AS status,
+    false AS on_default, w.has_tolerated AS tolerated, w.is_failing AS failing, w.last_run_at AS at, w.decided_number AS decided,
+    0::int4 AS day, 0::int8 AS runs, 0::int8 AS failed
+FROM kernel.resource_work w WHERE w.org_id = $1 AND w.id = ANY($2::uuid[])
+UNION ALL
+SELECT 2, d.resource_id, d.id, d.id, 0, '', false, false, false, now(), 0, d.day, d.runs, d.failed
+FROM kernel.resource_days d WHERE d.org_id = $1 AND d.resource_id = ANY($2::uuid[]) AND d.day >= $3
+UNION ALL
+(SELECT 3, r.resource_id, r.id, r.run_id, r.run_number, r.status, r.on_default, r.tolerated, false, r.at, 0, 0, 0, 0
+FROM kernel.resource_reports r WHERE r.org_id = $1 AND r.resource_id = ANY($2::uuid[]) ORDER BY r.id LIMIT $4)
+ORDER BY 1, 3
+`
+
+type WorkRowsParams struct {
+	OrgID    uuid.UUID
+	Ids      []uuid.UUID
+	Since    int32
+	RowLimit int32
+}
+
+type WorkRowsRow struct {
+	Part       int32
+	ResourceID uuid.UUID
+	RowID      uuid.UUID
+	RunID      uuid.UUID
+	RunNumber  int64
+	Status     string
+	OnDefault  bool
+	Tolerated  bool
+	Failing    bool
+	At         time.Time
+	Decided    int64
+	Day        int32
+	Runs       int64
+	Failed     int64
+}
+
+// All that says what the runs of the resources named add up to, in one statement, so that reports added meanwhile are counted once:
+// the sums (part 1), the days from since on (part 2) and the reports not yet added (part 3), oldest first, at most row_limit.
+func (q *Queries) WorkRows(ctx context.Context, arg WorkRowsParams) ([]WorkRowsRow, error) {
+	rows, err := q.db.Query(ctx, workRows,
+		arg.OrgID,
+		arg.Ids,
+		arg.Since,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorkRowsRow{}
+	for rows.Next() {
+		var i WorkRowsRow
+		if err := rows.Scan(
+			&i.Part,
+			&i.ResourceID,
+			&i.RowID,
+			&i.RunID,
+			&i.RunNumber,
+			&i.Status,
+			&i.OnDefault,
+			&i.Tolerated,
+			&i.Failing,
+			&i.At,
+			&i.Decided,
+			&i.Day,
+			&i.Runs,
+			&i.Failed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

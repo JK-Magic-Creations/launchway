@@ -126,7 +126,7 @@ func (f *Flights) advance(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipe
 			todo = append(todo, g.dependents[name]...)
 		}
 	}
-	return finishWhenDone(ctx, u, fl, rows, g.status)
+	return f.finishWhenDone(ctx, u, fl, rows, g.status)
 }
 
 // graph is the steps of a Flight as advance reads them: the definition's steps with the latest attempt of each, and for each step the
@@ -234,7 +234,7 @@ func skip(ctx context.Context, db *pipelinesdb.Queries, u *work.Unit, fl pipelin
 
 // finishWhenDone ends the Flight when every step has ended: canceled if a cancel ended one of them, else failed if one failed, else
 // succeeded. A cancel that found every step at its end changes nothing of how the Flight ends.
-func finishWhenDone(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, rows []pipelinesdb.PipelinesStepAttempt, status map[string]flight.StepStatus) error {
+func (f *Flights) finishWhenDone(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, rows []pipelinesdb.PipelinesStepAttempt, status map[string]flight.StepStatus) error {
 	failed, canceled := false, len(rows) == 0 // one with no steps ends here only when it was canceled before it had any
 	for _, r := range rows {
 		s := status[r.Step]
@@ -246,11 +246,11 @@ func finishWhenDone(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesF
 	}
 	switch {
 	case canceled:
-		return endFlight(ctx, u, fl, flight.Canceled, deref(fl.CancelCause), nil, "", "")
+		return f.endFlight(ctx, u, fl, flight.Canceled, deref(fl.CancelCause), nil, "", "")
 	case failed:
-		return endFlight(ctx, u, fl, flight.Failed, CauseStepFailed, nil, "", "")
+		return f.endFlight(ctx, u, fl, flight.Failed, CauseStepFailed, nil, "", "")
 	}
-	return endFlight(ctx, u, fl, flight.Succeeded, "", nil, "", "")
+	return f.endFlight(ctx, u, fl, flight.Succeeded, "", nil, "", "")
 }
 
 func deref(s *string) string {

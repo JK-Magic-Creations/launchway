@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-136 tables and 1355 columns.
+139 tables and 1379 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 17 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1305 |
+| operational | 1329 |
 | public | 6 |
 
 ## Tables
@@ -129,6 +129,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.record_entries` | personal | the ledger of each Organization, one entry for each fact recorded in the transaction of the change |
 | `kernel.record_private` | personal | the private fields of an entry, sealed, in a row that can be erased without the entry |
 | `kernel.reserved_slugs` | operational | the words no Organization may take as its address |
+| `kernel.resource_days` | operational | how many runs of each resource ended on each day and how many failed |
+| `kernel.resource_reports` | operational | reports of runs of a resource that are not yet added into its sums |
+| `kernel.resource_work` | operational | the newest run of each resource and whether its default branch is failing |
 | `kernel.resources` | operational | which Project each resource of a module lives in, and who may read it beyond its grants |
 | `kernel.role_join_codes` | secret | join code verifiers for replicas of one server |
 | `kernel.role_old_key_uses` | operational | how often the key a replica left was used since, counted at most once a minute |
@@ -1167,6 +1170,30 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.reserved_slugs` | `word` | operational | clear | - | - | - |
 | `kernel.reserved_slugs` | `reason` | operational | clear | - | - | why a word is reserved, written by the operator |
 | `kernel.reserved_slugs` | `added_at` | operational | clear | - | - | - |
+| `kernel.resource_days` | `org_id` | operational | clear | - | - | - |
+| `kernel.resource_days` | `id` | operational | clear | - | - | - |
+| `kernel.resource_days` | `resource_id` | operational | clear | - | - | - |
+| `kernel.resource_days` | `day` | operational | clear | - | - | the day in UTC, as days since 1970-01-01 |
+| `kernel.resource_days` | `runs` | operational | clear | - | - | - |
+| `kernel.resource_days` | `failed` | operational | clear | - | - | - |
+| `kernel.resource_reports` | `org_id` | operational | clear | - | - | - |
+| `kernel.resource_reports` | `id` | operational | clear | - | - | ordered by the time it was made |
+| `kernel.resource_reports` | `resource_id` | operational | clear | - | - | - |
+| `kernel.resource_reports` | `run_id` | operational | clear | - | - | the id the module gives the run |
+| `kernel.resource_reports` | `run_number` | operational | clear | - | - | - |
+| `kernel.resource_reports` | `status` | operational | clear | - | - | empty while the run goes on |
+| `kernel.resource_reports` | `on_default` | operational | clear | - | - | whether it ran at the default branch |
+| `kernel.resource_reports` | `tolerated` | operational | clear | - | - | whether a step failed that the run goes on after |
+| `kernel.resource_reports` | `at` | operational | clear | - | - | - |
+| `kernel.resource_work` | `org_id` | operational | clear | - | - | - |
+| `kernel.resource_work` | `id` | operational | clear | - | - | the id of the resource |
+| `kernel.resource_work` | `last_run_id` | operational | clear | - | - | - |
+| `kernel.resource_work` | `last_run_number` | operational | clear | - | - | - |
+| `kernel.resource_work` | `last_run_status` | operational | clear | - | - | - |
+| `kernel.resource_work` | `last_run_at` | operational | clear | - | - | - |
+| `kernel.resource_work` | `decided_number` | operational | clear | - | - | the number of the run that last said whether it is failing |
+| `kernel.resource_work` | `is_failing` | operational | clear | - | - | - |
+| `kernel.resource_work` | `has_tolerated` | operational | clear | - | - | - |
 | `kernel.resources` | `org_id` | operational | clear | - | - | - |
 | `kernel.resources` | `id` | operational | clear | - | - | the id the module gives the resource |
 | `kernel.resources` | `kind_name` | operational | clear | - | - | - |

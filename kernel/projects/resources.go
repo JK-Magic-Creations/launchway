@@ -344,6 +344,9 @@ func (s *Service) Remove(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	if err != nil {
 		return err
 	}
+	if err := forgetWork(ctx, q, org, id); err != nil {
+		return err
+	}
 	n, err := q.DeleteResource(ctx, projectsdb.DeleteResourceParams{OrgID: org, ID: id, KindName: full})
 	if err != nil {
 		return err

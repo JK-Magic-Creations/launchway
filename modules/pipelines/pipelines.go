@@ -113,7 +113,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		kit.Job(JobPushStart, h.StartPush, jobs.KindOptions{}),
 		kit.Job(JobUnlink, Unlink, jobs.KindOptions{}),
 		kit.Job(KindPlace, records.PlaceJob, jobs.KindOptions{}),
-		kit.Job(JobPlanLost, PlanLost, jobs.KindOptions{}),
+		kit.Job(JobPlanLost, flights.PlanLost, jobs.KindOptions{}),
 		kit.Job(JobStepLost, h.StepLost, jobs.KindOptions{}),
 		kit.Job(JobDeadline, h.Deadline, jobs.KindOptions{}),
 		kit.Job(JobReplace, h.Replace, jobs.KindOptions{}),
