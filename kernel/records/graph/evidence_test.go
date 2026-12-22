@@ -65,6 +65,7 @@ func (w *world) say(scope tenancy.Scope, s graph.EvidenceScope, run int64, size 
 		}
 		total.NodesBegun, total.NodesEnded = total.NodesBegun+r.Graph.NodesBegun, total.NodesEnded+r.Graph.NodesEnded
 		total.EdgesBegun, total.EdgesEnded = total.EdgesBegun+r.Graph.EdgesBegun, total.EdgesEnded+r.Graph.EdgesEnded
+		total.EdgesAtLimit += r.Graph.EdgesAtLimit
 		if r.Done {
 			return total, nil
 		}

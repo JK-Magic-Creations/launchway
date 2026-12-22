@@ -239,6 +239,8 @@ func (b Batch) size() int { return len(b.Nodes) + len(b.Edges) + len(b.Ends) + l
 type Result struct {
 	NodesBegun, NodesEnded, NodesChanged int64
 	EdgesBegun, EdgesEnded, EdgesChanged int64
+	// EdgesAtLimit are those of EdgesBegun that had the most spans they may and hold by their last again (evidenced kinds only).
+	EdgesAtLimit int64
 }
 
 // Changed says whether the write changed anything.
@@ -457,15 +459,17 @@ func (g *Graph) writeEdgesOnce(ctx context.Context, q *recordsdb.Queries, org uu
 			return err
 		}
 	}
-	if err = g.refuseTooManySpans(ctx, q, org, writer, p); err != nil {
+	held, err := g.holdToTheSpanLimit(ctx, q, org, writer, p)
+	if err != nil {
 		return err
 	}
+	r.EdgesAtLimit += held
 	begun, err := q.InsertEdges(ctx, recordsdb.InsertEdgesParams{OrgID: org, Writer: writer, Operation: call.Operation, Request: call.Request,
 		Ids: p.edges.ids, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows})
 	if err != nil {
 		return err
 	}
-	r.EdgesChanged, r.EdgesEnded, r.EdgesBegun = r.EdgesChanged+changed, r.EdgesEnded+ended, r.EdgesBegun+begun+reopened
+	r.EdgesChanged, r.EdgesEnded, r.EdgesBegun = r.EdgesChanged+changed, r.EdgesEnded+ended, r.EdgesBegun+begun+reopened+held
 	return nil
 }
 
@@ -485,42 +489,69 @@ func (g *Graph) reopen(ctx context.Context, q *recordsdb.Queries, org uuid.UUID,
 	return q.ReopenEdges(ctx, a)
 }
 
-// refuseTooManySpans (and counts, logs and records it: see refuse) refuses a batch that would begin a span of an edge that already has the most spans it may: the edge is named in
-// the error, so a writer that makes an edge flap is told which, and nothing is written (the caller's transaction ends with the error).
-func (g *Graph) refuseTooManySpans(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, p *prepared) error {
-	// An edge is held to the cap of its kind when the kind says one, else to the setting: the edges of each cap are probed together.
-	type group struct {
-		from, to []uuid.UUID
-		kinds    []string
-	}
-	groups := map[int]*group{}
+// spanLimit is the edges of a batch whose kinds allow the same most spans, and whether they hold by evidence.
+type spanLimit struct {
+	most      int
+	evidenced bool
+}
+
+type edgeGroup struct {
+	from, to []uuid.UUID
+	kinds    []string
+}
+
+// bySpanLimit puts the edges of a batch with those of the same limit, to probe them together: the limit of an edge is its kind's
+// when the kind says one, else the setting's.
+func (g *Graph) bySpanLimit(p *prepared) map[spanLimit]*edgeGroup {
+	groups := map[spanLimit]*edgeGroup{}
 	for i, k := range p.edges.kinds {
-		most := g.set.MaxEdgeSpans
+		limit := spanLimit{most: g.set.MaxEdgeSpans, evidenced: g.holdsByEvidence(k)}
 		if d, ok := g.reg.edge(k); ok && d.kind.MaxSpans > 0 {
-			most = d.kind.MaxSpans
+			limit.most = d.kind.MaxSpans
 		}
-		gr := groups[most]
+		gr := groups[limit]
 		if gr == nil {
-			gr = &group{}
-			groups[most] = gr
+			gr = &edgeGroup{}
+			groups[limit] = gr
 		}
 		gr.from, gr.kinds, gr.to = append(gr.from, p.edges.from[i]), append(gr.kinds, k), append(gr.to, p.edges.to[i])
 	}
-	for most, gr := range groups {
-		limit, err := int32Of(most)
+	return groups
+}
+
+// holdToTheSpanLimit keeps every edge of a batch within the most spans it may have. A batch that would begin one more span of an
+// edge written directly is refused (and counted, logged and recorded: see refuse): the edge is named in the error, so a writer that
+// makes an edge flap is told which, and nothing is written (the caller's transaction ends with the error). An edge that evidence says
+// is never refused, or one edge would stop its whole scope from being said: its last span holds again, the gap since it ended is
+// lost from its history, and the write says how many did so.
+func (g *Graph) holdToTheSpanLimit(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, p *prepared) (held int64, err error) {
+	for limit, gr := range g.bySpanLimit(p) {
+		most, err := int32Of(limit.most)
 		if err != nil {
-			return err
+			return 0, err
 		}
-		kinds, err := q.EdgeAtTheCap(ctx, recordsdb.EdgeAtTheCapParams{OrgID: org, FromIds: gr.from, Kinds: gr.kinds, ToIds: gr.to, Most: limit})
+		if limit.evidenced {
+			n, err := q.ReopenEdgesAtTheCap(ctx, recordsdb.ReopenEdgesAtTheCapParams{OrgID: org, FromIds: gr.from, Kinds: gr.kinds, ToIds: gr.to, Most: most})
+			if err != nil {
+				return 0, err
+			}
+			if n > 0 {
+				held += n
+				g.log.Warn("graph: edges have had the most spans they may; their last span holds again and the gap is not kept",
+					"organization", org, "owner", writer, "edges", n)
+			}
+			continue
+		}
+		kinds, err := q.EdgeAtTheCap(ctx, recordsdb.EdgeAtTheCapParams{OrgID: org, FromIds: gr.from, Kinds: gr.kinds, ToIds: gr.to, Most: most})
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if len(kinds) > 0 {
 			g.refuse(org, writer, kinds[0])
-			return fmt.Errorf("%w: an edge of kind %s has had %d spans, the most it may", ErrTooManySpans, kinds[0], most)
+			return 0, fmt.Errorf("%w: an edge of kind %s has had %d spans, the most it may", ErrTooManySpans, kinds[0], limit.most)
 		}
 	}
-	return nil
+	return held, nil
 }
 
 // endStaleEdges ends the edges that other owners left pointing at a node that ended, when a write begins that node again: the node

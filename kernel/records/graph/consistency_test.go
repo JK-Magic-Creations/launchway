@@ -168,3 +168,20 @@ func (w *world) dropAndReopen(s graph.EvidenceScope) {
 		w.t.Fatal(err)
 	}
 }
+
+// An edge that has flapped to the most spans it may does not stop its scope from being said: its last span holds again, and the
+// write says so.
+func TestAnEdgeAtItsMostSpansHoldsAgainAndDoesNotRefuseTheScope(t *testing.T) {
+	w := newWorld(t, graph.Settings{ReopenGap: graph.Gap(0), MaxEdgeSpans: 2})
+	w.repos("one")
+	with, without := uses("one", "go.mod", "a", "b"), uses("one", "go.mod", "b")
+	for run, said := range [][]graph.Evidence{with, without, with, without} {
+		w.mustSay("one", int64(run+1), 100, said)
+	}
+	got := w.mustSay("one", 5, 100, with)
+	if got.EdgesAtLimit != 1 || got.EdgesBegun != 1 {
+		t.Errorf("the fifth run changed %+v", got)
+	}
+	w.wantHolding(2, 2)
+	w.agree("a flapping edge", []graph.EvidenceScope{manifests("one")})
+}

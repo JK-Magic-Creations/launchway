@@ -519,7 +519,8 @@ func (w evidence) record(ctx context.Context, u *work.Unit, c graphChange) (Resu
 
 func (r Result) plus(o Result) Result {
 	return Result{NodesBegun: r.NodesBegun + o.NodesBegun, NodesEnded: r.NodesEnded + o.NodesEnded, NodesChanged: r.NodesChanged + o.NodesChanged,
-		EdgesBegun: r.EdgesBegun + o.EdgesBegun, EdgesEnded: r.EdgesEnded + o.EdgesEnded, EdgesChanged: r.EdgesChanged + o.EdgesChanged}
+		EdgesBegun: r.EdgesBegun + o.EdgesBegun, EdgesEnded: r.EdgesEnded + o.EdgesEnded, EdgesChanged: r.EdgesChanged + o.EdgesChanged,
+		EdgesAtLimit: r.EdgesAtLimit + o.EdgesAtLimit}
 }
 
 // writing begins a call that changes evidence in the unit's transaction.

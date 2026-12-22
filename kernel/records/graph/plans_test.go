@@ -275,6 +275,7 @@ func writeCases(s shape, org uuid.UUID, id func(string) uuid.UUID) []planCase {
 		{"a batch of edges ended", "endChangedEdges", []string{request, uid(org), uids(from...), texts(edgeKinds...), uids(to...), jsons(edgeProps), texts(hows...), writer}, append(edgeProbe, edgeByID...), most},
 		{"a batch of edges begun", "insertEdges", []string{uid(org), writer, op, request, uids(edgeIDs...), uids(from...), texts(edgeKinds...), uids(to...), jsons(edgeProps), texts(hows...)}, edgeProbe, most},
 		{"a batch of edges reopened", "reopenEdges", []string{uid(org), uids(from...), texts(edgeKinds...), uids(to...), jsons(edgeProps), texts(hows...), "60"}, append([]string{edgesNew}, edgeByID...), most},
+		{"the edges at their most spans held again", "reopenEdgesAtTheCap", []string{uid(org), uids(from...), texts(edgeKinds...), uids(to...), "1000"}, append([]string{edgesNew}, edgeByID...), most},
 		{"the edges at their most spans", "edgeAtTheCap", []string{uids(from...), texts(edgeKinds...), uids(to...), uid(org), "1000"}, []string{edgesNew}, most},
 		{"the nodes begun again", "recreatedNodes", []string{uids(nodes...), uid(org)}, []string{nodesKey}, 2 * most},
 		{"the edges between ends", "liveEdgeIDs", []string{uids(from...), texts(edgeKinds...), uids(to...), uid(org)}, edgeProbe, most},

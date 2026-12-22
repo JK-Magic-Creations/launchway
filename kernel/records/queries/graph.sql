@@ -140,6 +140,22 @@ WHERE e.org_id = @org_id AND e.ended_at < 'infinity'::timestamptz AND e.id = ANY
     WHERE h.ended_at < 'infinity'::timestamptz AND h.ended_at >= now() - make_interval(secs => @gap_seconds::float8) AND h.props = w.props AND h.how = w.how
 ));
 
+-- name: ReopenEdgesAtTheCap :execrows
+-- Of the edges given, those that hold no span and whose last is the most they may have are held by that span again, whatever the
+-- gap: what an edge that evidence says does at the limit, where a next span would be refused.
+UPDATE kernel.graph_edges AS e SET ended_at = 'infinity'::timestamptz, ended_request = NULL
+WHERE e.org_id = @org_id AND e.ended_at < 'infinity'::timestamptz AND e.id = ANY (ARRAY(
+    SELECT h.id
+    FROM (SELECT unnest(@from_ids::uuid[]) AS from_id, unnest(@kinds::text[]) AS kind, unnest(@to_ids::uuid[]) AS to_id) AS w
+    CROSS JOIN LATERAL (
+        SELECT x.id, x.ended_at, x.spans FROM kernel.graph_edges AS x
+        WHERE x.org_id = @org_id AND x.from_id = w.from_id AND x.kind_name = w.kind AND x.to_id = w.to_id
+        ORDER BY x.ended_at DESC
+        LIMIT 1
+    ) AS h
+    WHERE h.ended_at < 'infinity'::timestamptz AND h.spans >= @most::int
+));
+
 -- name: EdgeAtTheCap :many
 -- The kind of an edge among those given that holds no span and whose last span is the most it may have: a next span is refused.
 SELECT h.kind_name FROM (SELECT unnest(@from_ids::uuid[]) AS from_id, unnest(@kinds::text[]) AS kind, unnest(@to_ids::uuid[]) AS to_id) AS w

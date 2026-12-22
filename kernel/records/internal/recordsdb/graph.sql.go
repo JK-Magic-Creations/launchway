@@ -1848,3 +1848,42 @@ func (q *Queries) ReopenEdges(ctx context.Context, arg ReopenEdgesParams) (int64
 	}
 	return result.RowsAffected(), nil
 }
+
+const reopenEdgesAtTheCap = `-- name: ReopenEdgesAtTheCap :execrows
+UPDATE kernel.graph_edges AS e SET ended_at = 'infinity'::timestamptz, ended_request = NULL
+WHERE e.org_id = $1 AND e.ended_at < 'infinity'::timestamptz AND e.id = ANY (ARRAY(
+    SELECT h.id
+    FROM (SELECT unnest($2::uuid[]) AS from_id, unnest($3::text[]) AS kind, unnest($4::uuid[]) AS to_id) AS w
+    CROSS JOIN LATERAL (
+        SELECT x.id, x.ended_at, x.spans FROM kernel.graph_edges AS x
+        WHERE x.org_id = $1 AND x.from_id = w.from_id AND x.kind_name = w.kind AND x.to_id = w.to_id
+        ORDER BY x.ended_at DESC
+        LIMIT 1
+    ) AS h
+    WHERE h.ended_at < 'infinity'::timestamptz AND h.spans >= $5::int
+))
+`
+
+type ReopenEdgesAtTheCapParams struct {
+	OrgID   uuid.UUID
+	FromIds []uuid.UUID
+	Kinds   []string
+	ToIds   []uuid.UUID
+	Most    int32
+}
+
+// Of the edges given, those that hold no span and whose last is the most they may have are held by that span again, whatever the
+// gap: what an edge that evidence says does at the limit, where a next span would be refused.
+func (q *Queries) ReopenEdgesAtTheCap(ctx context.Context, arg ReopenEdgesAtTheCapParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reopenEdgesAtTheCap,
+		arg.OrgID,
+		arg.FromIds,
+		arg.Kinds,
+		arg.ToIds,
+		arg.Most,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}

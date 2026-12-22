@@ -143,6 +143,8 @@ func tuneGraphEdgeWrites(params any) {
 	case *recordsdb.InsertEdgesParams:
 		p.Writer, p.Operation, p.Request, p.Ids, p.FromIds, p.ToIds = wallWriter, "wall.probe", "probe", []uuid.UUID{uuid.New()}, []uuid.UUID{seedNode(p.OrgID, 1)}, []uuid.UUID{seedNode(p.OrgID, 0)}
 		p.Kinds, p.Props, p.Hows = []string{"wall.edge"}, [][]byte{other}, []string{"observed"}
+	case *recordsdb.ReopenEdgesAtTheCapParams:
+		p.FromIds, p.Kinds, p.ToIds, p.Most = []uuid.UUID{seedNode(p.OrgID, 0)}, []string{"wall.edge"}, []uuid.UUID{seedNode(p.OrgID, 1)}, 1
 	case *recordsdb.EdgeAtTheCapParams:
 		p.FromIds, p.Kinds, p.ToIds, p.Most = []uuid.UUID{seedNode(p.OrgID, 0)}, []string{"wall.edge"}, []uuid.UUID{seedNode(p.OrgID, 1)}, 1000
 	case *recordsdb.ReopenEdgesParams:
