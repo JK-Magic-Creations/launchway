@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -36,7 +37,7 @@ import (
 )
 
 // alpine is the image of the runtime tests. Its digest is taken from the runtime by Pull, so no test names a digest it did not see.
-const alpine = "docker.io/library/alpine:latest"
+const alpine = "public.ecr.aws/docker/library/alpine:latest"
 
 // runtimeSocket returns the runtime and the socket of the first one that answers: podman's rootless socket, then Docker's.
 func runtimeSocket(t *testing.T) (string, string) {
@@ -472,5 +473,19 @@ func localAlpine(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return "docker.io/library/alpine@" + digest
+	return "public.ecr.aws/docker/library/alpine@" + digest
+}
+
+// An image the runtime holds is given by its digest without a pull, and one it does not hold is asked of its registry.
+func TestRealHeldDigestAndAbsentDigest(t *testing.T) {
+	e := realExecutor(t, 64<<20, time.Minute)
+	held := localAlpine(t)
+	digest, err := e.Pull(t.Context(), held)
+	if err != nil || !strings.HasSuffix(held, digest) {
+		t.Errorf("a held image %s: %q, %v", held, digest, err)
+	}
+	absent := "registry.invalid/none@sha256:" + strings.Repeat("0", 64)
+	if _, err := e.Pull(t.Context(), absent); !errors.Is(err, container.ErrPull) {
+		t.Errorf("an image that is nowhere: %v, want ErrPull", err)
+	}
 }

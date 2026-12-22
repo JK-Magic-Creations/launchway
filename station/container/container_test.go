@@ -144,8 +144,17 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	switch {
 	case r.Method == http.MethodPost && p == "/images/create":
+		f.pulls++
+		if f.pullStatus != 0 {
+			http.Error(w, `{"message":"toomanyrequests: You have reached your pull rate limit"}`, f.pullStatus)
+			return
+		}
 		f.pull(w, r)
 	case r.Method == http.MethodGet && strings.HasPrefix(p, "/images/") && strings.HasSuffix(p, "/json"):
+		if f.absent && strings.Contains(p, "@") {
+			http.Error(w, `{"message":"no such image"}`, http.StatusNotFound)
+			return
+		}
 		writeJSON(f.t, w, map[string]any{"RepoDigests": f.digests})
 	case r.Method == http.MethodPost && p == "/containers/create":
 		f.create(w, r)
@@ -990,6 +999,42 @@ func TestPullReturnsTheDigest(t *testing.T) {
 	}
 	if digest != "sha256:2222" {
 		t.Fatalf("a digest reference gave %q", digest)
+	}
+}
+
+// An image named by a digest the runtime holds is not asked of its registry; a tag is, and so is a digest it does not hold.
+func TestAHeldDigestAsksNoRegistry(t *testing.T) {
+	f := newFakeEngine(t)
+	e := executor(t, f)
+	for _, c := range []struct {
+		image  string
+		absent bool
+		pulls  int
+	}{{"docker.io/library/alpine@sha256:2222", false, 0}, {"docker.io/library/alpine:3.20", false, 1}, {"docker.io/library/alpine@sha256:3333", true, 2}} {
+		f.locked(func() { f.absent = c.absent })
+		if _, err := e.Pull(t.Context(), c.image); err != nil {
+			t.Fatal(err)
+		}
+		f.locked(func() {
+			if f.pulls != c.pulls {
+				t.Errorf("after %s: %d pulls, want %d", c.image, f.pulls, c.pulls)
+			}
+		})
+	}
+}
+
+// A refused pull names the registry, and for a pull limit says so and what to do.
+func TestARefusedPullNamesTheRegistry(t *testing.T) {
+	f := newFakeEngine(t)
+	f.pullStatus = http.StatusTooManyRequests
+	_, err := executor(t, f).Pull(t.Context(), "registry.example.test/team/tool:1")
+	if !errors.Is(err, container.ErrPull) {
+		t.Fatalf("got %v, want ErrPull", err)
+	}
+	for _, want := range []string{"registry.example.test", "pull limit", "toomanyrequests"} {
+		if !strings.Contains(fmt.Sprint(err), want) {
+			t.Errorf("the refusal %v does not say %q", err, want)
+		}
 	}
 }
 
