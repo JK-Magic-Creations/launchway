@@ -27,15 +27,13 @@ const (
 	skipUpstream  = "upstream"
 )
 
-// eventManual is the event of a Flight started by a person or a program, as a condition reads it.
-const eventManual = "manual"
-
 // shortCommit is how many characters of the commit a condition reads as short_commit.
 const shortCommit = 7
 
-// flightFacts are the values a step condition reads from flight: all text, and empty for what does not apply.
-func flightFacts(ref, refKind, commit string) map[string]string {
-	facts := map[string]string{"event": eventManual, "ref": ref, "commit": commit, "branch": "", "tag": "", "short_commit": commit}
+// flightFacts are the values a step condition reads from flight: all text, and empty for what does not apply. event is what started the
+// Flight, the same word its steps are told (eventOf).
+func flightFacts(event, ref, refKind, commit string) map[string]string {
+	facts := map[string]string{"event": event, "ref": ref, "commit": commit, "branch": "", "tag": "", "short_commit": commit}
 	if len(commit) > shortCommit {
 		facts["short_commit"] = commit[:shortCommit]
 	}
@@ -109,7 +107,7 @@ func (f *Flights) advance(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipe
 	}
 	g := newGraph(def, rows)
 	todo := g.start(from)
-	facts := flightFacts(fl.Ref, deref(fl.RefKind), deref(fl.Revision))
+	facts := flightFacts(eventOf(fl), fl.Ref, deref(fl.RefKind), deref(fl.Revision))
 	for len(todo) > 0 {
 		name := todo[0]
 		todo = todo[1:]

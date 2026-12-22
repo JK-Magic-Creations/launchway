@@ -417,6 +417,42 @@ func TestAStepIsToldTheRefItsKindAndTheEventThatStartedTheFlight(t *testing.T) {
 	}
 }
 
+// A condition reads what started the Flight: a step for pushes runs after a push and is skipped in a Flight started by hand, and a step
+// for Flights started by hand the other way round, also once the steps before them have ended.
+func TestAConditionReadsTheEventThatStartedTheFlight(t *testing.T) {
+	const source = head + "  first: {run: make}\n  pushed: {run: make, needs: first, when: {if: \"flight.event == 'push'\"}}\n  byhand: {run: make, needs: first, when: {if: \"flight.event == 'manual'\"}}\n" +
+		"on: {push: {}}\n"
+	for event, skipped := range map[string]string{pipelines.EventPush: "byhand", pipelines.EventManual: "pushed"} {
+		t.Run(event, func(t *testing.T) {
+			w := newFlightWorld(t)
+			var f pipelines.Flight
+			if event == pipelines.EventPush {
+				repo := uuid.New()
+				w.linked(t, "p", repo)
+				if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/main", pushA, testCommit, nil, false)); err != nil {
+					t.Fatal(err)
+				}
+				f = w.flightsOf(t, "p")[0]
+				item, fence := w.fix.ClaimQueued(t, w.station)
+				in := readResult(fence, source)
+				in.RefKind = pipelines.RefCommit
+				if _, err := w.report(t, item, in); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				f = w.planFlight(t, "p", source)
+			}
+			h := w.take(t)
+			w.mustEnd(t, h, okResult(h))
+			for name, s := range w.stepsOf(t, f.ID) {
+				if name != "first" && (s.SkipKind == "condition") != (name == skipped) {
+					t.Errorf("%s: %s %q", name, s.Status, s.SkipKind)
+				}
+			}
+		})
+	}
+}
+
 // A Flight a push started runs as the one who pushed, and a push by someone who does not hold pipelines.run starts none and says why: the
 // right to push is not the right to run what the pushed file names.
 func TestAPushStartsAFlightOnlyAsAPusherWhoMayRunIt(t *testing.T) {
