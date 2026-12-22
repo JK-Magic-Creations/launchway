@@ -656,6 +656,7 @@ func openPools(ctx context.Context, a serveArgs) (*data.Pool, *data.Pool, error)
 		pool.Close()
 		return nil, nil, fmt.Errorf("open the database as the erase login: %w", err)
 	}
+	a.more.git.roots.pool.Store(pool)
 	return pool, erase, nil
 }
 
@@ -738,7 +739,6 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	}
 	defer erase.Close()
 	defer pool.Close()
-	a.more.git.roots.pool.Store(pool)
 	schema, state, err := checkedSchema(ctx, log, pool, set)
 	if err != nil {
 		return err

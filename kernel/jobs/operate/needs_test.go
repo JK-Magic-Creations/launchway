@@ -391,8 +391,9 @@ func TestNoJobWaitsLongForTheOnlyServerThatCanRunIt(t *testing.T) {
 		scopes[i] = w.org("needs-wait-" + strconv.Itoa(i))
 	}
 	w.obs.target, w.obs.done = jobs, make(chan struct{})
-	defer startFor(t, w.q)()
-	defer startFor(t, git)()
+	stopOrdinary, stopGit := startFor(t, w.q), startFor(t, git)
+	defer stopOrdinary()
+	defer stopGit()
 	for _, s := range scopes {
 		w.enqueueQuietly(s, "disk", nil)
 	}

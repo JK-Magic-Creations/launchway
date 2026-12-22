@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -57,6 +58,23 @@ func deletionComes(t *testing.T, what string, yes func(ctx context.Context) bool
 	}
 }
 
+// sweepsInVain has a server with no disk win the sweep again and again: the parts before Git end their share, and then it stands still.
+func sweepsInVain(t *testing.T, cell *admin.Cell, id uuid.UUID) {
+	t.Helper()
+	waited := 0
+	for range 50 {
+		res, err := cell.Sweep(t.Context(), id, admin.SweepOptions{})
+		if errors.Is(err, gitmodule.ErrDiskElsewhere) {
+			waited++
+		} else if err != nil || res.Done || waited > 0 {
+			t.Fatalf("the sweep of an ordinary server: %+v, %v; want it to wait for the server with the disk", res, err)
+		}
+	}
+	if waited == 0 {
+		t.Fatal("no sweep of the ordinary server got as far as the repositories")
+	}
+}
+
 // An ordinary server that carries on the deletion of an Organization has no disk: it erases nothing of the repositories and says why, and
 // their records stay, until the Git role removed the directories. Only then is the Organization reported deleted. That holds as well for
 // an Organization with no record of a repository, whose directories only the Git role could see.
@@ -71,19 +89,7 @@ func TestADeletedOrganizationsRepositoriesLeaveTheDiskBeforeItIsReportedDeleted(
 		if _, err := w.p.cell.BeginDeletion(t.Context(), id); err != nil {
 			t.Fatal(err)
 		}
-		// The ordinary server wins the sweep, again and again: the parts before this one end their share, and then it stands still.
-		waited := 0
-		for range 50 {
-			res, err := other.cell.Sweep(t.Context(), id, admin.SweepOptions{})
-			if errors.Is(err, gitmodule.ErrDiskElsewhere) {
-				waited++
-			} else if err != nil || res.Done || waited > 0 {
-				t.Fatalf("the sweep of an ordinary server: %+v, %v; want it to wait for the server with the disk", res, err)
-			}
-		}
-		if waited == 0 {
-			t.Fatal("no sweep of the ordinary server got as far as the repositories")
-		}
+		sweepsInVain(t, other.cell, id)
 		if s := deletionState(t.Context(), t, w.p.cell, id); s != tenancy.Deleting {
 			t.Fatalf("the Organization is %s", s)
 		}
@@ -187,8 +193,7 @@ func TestAPurgeThroughAnOrdinaryServerRemovesTheRepositoryFromTheDisk(t *testing
 	etag, made := ask(http.MethodGet, "/repositories/leaving", "", "", 200)
 	etag, _ = ask(http.MethodDelete, "/repositories/leaving", "", etag, 200)
 	w.session.stepUp(t, ordinary)
-	id, _ := made["id"].(string)
-	ask(http.MethodPost, "/trash/"+id+"/purge", `{"confirm":"leaving"}`, etag, 204)
+	ask(http.MethodPost, fmt.Sprintf("/trash/%v/purge", made["id"]), `{"confirm":"leaving"}`, etag, 204)
 	deletionComes(t, "the directory to leave the disk", func(context.Context) bool { return gone(dir) })
 }
 
