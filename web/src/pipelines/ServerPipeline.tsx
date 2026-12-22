@@ -29,7 +29,7 @@ import { fallbackName, readRunway } from "./runway.ts";
 import { Saved } from "./Saved.tsx";
 import { StartFailed } from "./StartFailed.tsx";
 import { useStartRun } from "./useStartRun.ts";
-import { flightWords } from "./words.ts";
+import { stateWords } from "./words.ts";
 import "./pipelines.css";
 
 /** useNewest reads the newest runs again now and then while the page is open, so that a run a push started shows, and one that ran
@@ -170,7 +170,7 @@ function summaryOf(pipeline: Pipeline, repository: string | null, branch: string
 function badgeOf(pipeline: Pipeline, latest: Flight | undefined) {
   return (
     <>
-      {latest === undefined ? null : <Pill>Last run: {flightWords[latest.status].toLowerCase()}</Pill>}
+      {latest === undefined ? null : <Pill>Last run: {stateWords(latest).toLowerCase()}</Pill>}
       {pipeline.archived ? <Pill>Archived</Pill> : null}
     </>
   );

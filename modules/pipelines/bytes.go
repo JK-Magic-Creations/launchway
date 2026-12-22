@@ -56,7 +56,8 @@ const (
 	SettingArtifactMaxBytes = "artifact_max_bytes"
 	// SettingLogMaxFlightBytes is the most the logs of one Flight hold, all its steps and attempts together: the first logs are kept.
 	SettingLogMaxFlightBytes = "log_max_flight_bytes"
-	// SettingArtifactMaxFlightBytes is the most the artifacts of one Flight hold, all its attempts together: the first ones are kept.
+	// SettingArtifactMaxFlightBytes is the most the artifacts of one Flight hold, those of the latest attempt of each step together: the first
+	// ones are kept.
 	SettingArtifactMaxFlightBytes = "artifact_max_flight_bytes"
 	// SettingArtifactMaxFiles is the most files one artifact lists.
 	SettingArtifactMaxFiles = "artifact_max_files"
@@ -156,7 +157,7 @@ func byteSettings() []module.Setting {
 		Name: SettingArtifactMaxBytes, Explain: "The most one named artifact holds, in bytes: the files of a set together, as the Station packs them.",
 		Class: blob.ClassOperational, Type: module.SettingInt, Default: "1073741824", Min: 1 << 20, Max: 1 << 32, Organization: true,
 	}, {
-		Name: SettingArtifactMaxFlightBytes, Explain: "The most the artifacts of one Flight hold, in bytes, all its steps and attempts together. The first artifacts are kept and one that would pass it is not.",
+		Name: SettingArtifactMaxFlightBytes, Explain: "The most the artifacts of one Flight hold, in bytes, those of the latest attempt of each step together. The first artifacts are kept and one that would pass it is not.",
 		Class: blob.ClassOperational, Type: module.SettingInt, Default: "4294967296", Min: 1 << 20, Max: 1 << 36, Organization: true,
 	}, {
 		Name: SettingArtifactMaxFiles, Explain: "The most files one named artifact lists. An artifact that lists more is not kept.",

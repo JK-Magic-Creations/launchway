@@ -73,6 +73,10 @@ var ErrUnauthenticated = errors.New("api: not authenticated")
 // caller is told why (sign_in_required), rather than that a credential is missing. A credential that is not good is ErrUnauthenticated.
 var ErrNeedsSignIn = errors.New("api: the operation needs a signed-in person")
 
+// ErrClockSkew is what an Authenticator returns for a credential that is good and was made at a time too far from the server's clock: its holder
+// is told to set the clock, and not that the credential is refused. It is told only once everything else about the credential holds.
+var ErrClockSkew = errors.New("api: the credential was made at a time too far from the server's clock")
+
 // errAuthenticatorPrincipal is the cause of a request whose authenticator returned a principal the ledger cannot name (no id, an
 // unknown kind or way in, or the system).
 var errAuthenticatorPrincipal = errors.New("api: the authenticator returned a principal the ledger cannot name")

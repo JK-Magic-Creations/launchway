@@ -9,17 +9,25 @@ package kubernetes
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+	"github.com/jk-magic-creations/launchway-kernel/station/client"
 )
 
 // shells are images whose /bin/sh is a different program each: dash, busybox and bash. What stops a step is written in the shell of its image.
@@ -115,4 +123,139 @@ func TestRealStepThatEndsLeavesItsBackgroundBehind(t *testing.T) {
 			}
 		})
 	}
+}
+
+// cutOff is a server that hands out one item and then answers no renewal, as one the network does not reach, or says that the lease is lost.
+type cutOff struct {
+	item     client.Item
+	answer   error
+	given    atomic.Bool
+	reported atomic.Int32
+}
+
+func (o *cutOff) Claim(ctx context.Context, _, _ int) ([]client.Item, error) {
+	if o.given.CompareAndSwap(false, true) {
+		return []client.Item{o.item}, nil
+	}
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func (o *cutOff) Renew(ctx context.Context, _ uuid.UUID, _ int64) (client.Lease, error) {
+	if o.answer != nil {
+		return client.Lease{}, o.answer
+	}
+	<-ctx.Done() // nothing comes back
+	return client.Lease{}, ctx.Err()
+}
+
+func (o *cutOff) Finish(context.Context, uuid.UUID, int64, string, string) (bool, error) {
+	o.reported.Add(1)
+	return false, nil
+}
+
+func (*cutOff) Drop(context.Context, uuid.UUID, int64) error { return nil }
+
+func (*cutOff) DropEarlier(context.Context, bool) error { return nil }
+
+func (o *cutOff) Release(context.Context, uuid.UUID, int64) error {
+	o.reported.Add(1)
+	return nil
+}
+
+// podsOf counts the pods of the tests' Station that are still there.
+func podsOf(t *testing.T, e *Executor) int {
+	t.Helper()
+	list, err := e.client.CoreV1().Pods("default").List(t.Context(), metav1.ListOptions{LabelSelector: e.stationSelector()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(list.Items)
+}
+
+// awaitReal waits until a thing is so, at the latest until the time given.
+func awaitReal(t *testing.T, what string, limit time.Time, is func() bool) {
+	t.Helper()
+	for !is() {
+		if time.Now().After(limit) {
+			t.Fatalf("waited too long for %s", what)
+		}
+		if err := wait.For(t.Context(), what, 200*time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// The pod of a step that ignores TERM is gone before the lease of a Station that is cut off ends, and nothing is reported for it.
+func TestRealPodIsEndedWithItsLease(t *testing.T) { podIsEnded(t, nil, nil) }
+
+// The pod of a step is gone, too, when the server no longer knows the Station.
+func TestRealPodIsEndedWhenItsStationIsRevoked(t *testing.T) {
+	podIsEnded(t, &client.Error{Status: http.StatusUnauthorized, Code: "unauthenticated"}, client.ErrRefused)
+}
+
+// begunSteps are steps whose work the server has begun, as those of a Flight are: such a one is never handed back.
+type begunSteps struct{ *agent.StepHandler }
+
+func (h begunSteps) Handle(ctx context.Context, w agent.Work) (agent.Result, error) {
+	res, err := h.StepHandler.Handle(ctx, w)
+	res.Started = true
+	return res, err
+}
+
+// podIsEnded runs a step on a Station whose renewals get the answer given (none when it is nil), and checks that the pod is gone before the
+// lease ends, that the agent ends with the error given and that nothing was reported.
+func podIsEnded(t *testing.T, answer, ends error) {
+	t.Helper()
+	const lease = 60
+	dir := t.TempDir()
+	e := realExecutor(t, time.Minute, io.Discard)
+	srv := &cutOff{answer: answer, item: client.Item{Item: uuid.New(), Kind: "test.step", Subject: uuid.New(), Fence: 1, Attempt: 1, LeaseSeconds: lease, RenewInSeconds: 10}}
+	h := agent.NewStepHandler(e, func(agent.Work) (agent.Step, error) {
+		return agent.Step{Image: shells["busybox"], Commands: []string{"trap '' TERM", "echo began", "sleep 300"}}, nil
+	}, filepath.Join(dir, "work"), filepath.Join(dir, "logs"))
+	a, err := agent.New(agent.Config{Server: srv, Clock: clock.Real(), Slots: 1, Grace: time.Second, Pacer: wait.Real()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Register("test.step", begunSteps{h})
+	done := make(chan error, 1)
+	claimed := time.Now()
+	go func() { done <- a.Run(t.Context()) }()
+	awaitReal(t, "the step to begin", claimed.Add(lease/2*time.Second), func() bool {
+		log, err := os.ReadFile(filepath.Join(dir, "logs", srv.item.Item.String()+".log"))
+		return err == nil && strings.Contains(string(log), "began")
+	})
+	if n := podsOf(t, e); n != 1 {
+		t.Fatalf("%d pods while the step runs", n)
+	}
+	awaitReal(t, "the pod to be gone", claimed.Add(lease*time.Second), func() bool { return podsOf(t, e) == 0 })
+	t.Logf("gone %s after the claim", time.Since(claimed).Round(time.Second))
+	a.Stop()
+	if err := <-done; !errors.Is(err, ends) || srv.reported.Load() != 0 {
+		t.Errorf("the agent ended with %v, and reported %d times", err, srv.reported.Load())
+	}
+}
+
+// A new executor ends the pod that another one, as an earlier run of the program, left running.
+func TestRealPodsOfAnEarlierRunAreEnded(t *testing.T) {
+	began, ended := make(chan struct{}), make(chan struct{})
+	s := stepOf(t, "echo began", "sleep 300")
+	s.Image = shells["busybox"]
+	old := realExecutor(t, time.Minute, io.Discard)
+	go func() {
+		defer close(ended)
+		_, _ = old.Run(t.Context(), &firstOutput{then: func() { close(began) }}, io.Discard, s)
+	}()
+	select {
+	case <-began:
+	case <-ended:
+		t.Fatal("the step did not run")
+	}
+	e := realExecutor(t, time.Minute, io.Discard)
+	if err := e.EndLeft(t.Context(), t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	awaitReal(t, "the pod to be gone", time.Now().Add(30*time.Second), func() bool { return podsOf(t, e) == 0 })
+	<-ended
 }

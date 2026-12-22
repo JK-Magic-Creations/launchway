@@ -206,6 +206,12 @@ export function artifactAddress(organization: string, flight: string, artifact: 
   return address(operations.pipelinesDownloadArtifact.path, { path: { organization, flight, artifact } });
 }
 
+/** Every attempt of the step of the latest one given, the latest first. */
+export function triesOf(steps: readonly FlightStep[], latest: FlightStep): readonly [FlightStep, ...FlightStep[]] {
+  const earlier = steps.filter((s) => s.step === latest.step && s.attempt < latest.attempt);
+  return [latest, ...earlier.sort((a, b) => b.attempt - a.attempt)];
+}
+
 /** The latest attempt of each step, in the order the server listed the steps. */
 export function latestAttempts(steps: readonly FlightStep[]): readonly FlightStep[] {
   const latest = new Map<string, FlightStep>();

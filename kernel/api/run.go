@@ -135,6 +135,11 @@ func (p *pipe) refusal(ctx context.Context, who Principal, err error, pair, whol
 			return NewError("rate_limited", "Too many requests from this address. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
 		}
 		return NewError("unauthenticated", "A valid credential is required.")
+	case errors.Is(err, ErrClockSkew):
+		if e := p.limit(ctx, RateKey{Address: p.rq.addr}); e != nil {
+			return e
+		}
+		return NewError("clock_skew", "The request was made at a time too far from this server's clock. Set the clock of the machine that made it.")
 	case errors.Is(err, ErrNeedsSignIn):
 		if e := p.limit(ctx, RateKey{Address: p.rq.addr}); e != nil {
 			return e

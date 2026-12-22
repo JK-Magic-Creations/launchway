@@ -227,40 +227,66 @@ func TestSurfaceIsPinned(t *testing.T) {
 	})
 }
 
-// A client that streams lets a body outlast its timeout, over a unix socket alone and with a context that ends; every other client
-// still ends the whole request at its timeout, and the headers are bounded for both.
-func TestOnlyAClientThatStreamsLetsABodyOutlastTheTimeout(t *testing.T) {
-	if _, err := httpclient.New(time.Second, httpclient.WithStreams()); !errors.Is(err, httpclient.ErrBadOption) {
-		t.Fatalf("a client of the network was let stream: %v", err)
-	}
+// slowSocket is a server on a unix socket that answers in two halves, the second after three times the limit, and never at /silent.
+func slowSocket(t *testing.T, limit time.Duration) string {
+	t.Helper()
 	// A unix socket's path is short, which a test's temporary directory may not be.
 	dir, err := os.MkdirTemp("", "hc")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Cleanup(func() {
+		if rerr := os.RemoveAll(dir); rerr != nil {
+			t.Error(rerr)
+		}
+	})
 	socket := filepath.Join(dir, "s")
 	var lc net.ListenConfig
 	l, err := lc.Listen(t.Context(), "unix", socket)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const limit = 200 * time.Millisecond
 	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/silent" {
 			<-r.Context().Done()
 			return
 		}
-		_, _ = io.WriteString(w, "first,")
-		_ = http.NewResponseController(w).Flush()
+		_, werr := io.WriteString(w, "first,")
+		if ferr := errors.Join(werr, http.NewResponseController(w).Flush()); ferr != nil {
+			t.Error(ferr)
+		}
 		later, stop := context.WithTimeout(r.Context(), 3*limit)
 		defer stop()
 		<-later.Done()
-		_, _ = io.WriteString(w, "last")
+		// A client that ends the request at its timeout has gone by now, and the write may say so.
+		if _, lerr := io.WriteString(w, "last"); lerr != nil && r.Context().Err() == nil {
+			t.Error(lerr)
+		}
 	}))
 	s.Listener = l
 	s.Start()
 	t.Cleanup(s.Close)
+	return socket
+}
+
+// readAll gives the whole body of an answer.
+func readAll(ctx context.Context, c *httpclient.Client, path string) (string, error) {
+	res, err := c.Get(ctx, "http://socket"+path)
+	if err != nil {
+		return "", err
+	}
+	body, err := io.ReadAll(res.Body)
+	return string(body), errors.Join(err, res.Body.Close())
+}
+
+// A client that streams lets a body outlast its timeout, over a unix socket alone and with a context that ends; every other client
+// still ends the whole request at its timeout, and the headers are bounded for both.
+func TestOnlyAClientThatStreamsLetsABodyOutlastTheTimeout(t *testing.T) {
+	if _, err := httpclient.New(time.Second, httpclient.WithStreams()); !errors.Is(err, httpclient.ErrBadOption) {
+		t.Fatalf("a client of the network was let stream: %v", err)
+	}
+	const limit = 200 * time.Millisecond
+	socket := slowSocket(t, limit)
 	plain, err := httpclient.New(limit, httpclient.WithUnixSocket(socket))
 	if err != nil {
 		t.Fatal(err)
@@ -269,29 +295,20 @@ func TestOnlyAClientThatStreamsLetsABodyOutlastTheTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	read := func(c *httpclient.Client, ctx context.Context, path string) (string, error) {
-		res, err := c.Get(ctx, "http://socket"+path)
-		if err != nil {
-			return "", err
-		}
-		defer func() { _ = res.Body.Close() }()
-		body, err := io.ReadAll(res.Body)
-		return string(body), err
-	}
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
-	if body, err := read(streaming, ctx, "/"); err != nil || body != "first,last" {
+	if body, err := readAll(ctx, streaming, "/"); err != nil || body != "first,last" {
 		t.Errorf("a stream: %q, %v", body, err)
 	}
-	if body, err := read(plain, ctx, "/"); err == nil {
+	if body, err := readAll(ctx, plain, "/"); err == nil {
 		t.Errorf("a client that does not stream read past its timeout: %q", body)
 	}
 	for name, c := range map[string]*httpclient.Client{"plain": plain, "streaming": streaming} {
-		if _, err := read(c, ctx, "/silent"); err == nil {
+		if _, err := readAll(ctx, c, "/silent"); err == nil {
 			t.Errorf("%s: an answer with no headers was waited for", name)
 		}
 	}
-	if _, err := read(streaming, context.Background(), "/"); !errors.Is(err, httpclient.ErrBadOption) {
+	if _, err := readAll(context.Background(), streaming, "/"); !errors.Is(err, httpclient.ErrBadOption) {
 		t.Errorf("a context that never ends was taken: %v", err)
 	}
 }

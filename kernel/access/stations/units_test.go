@@ -135,7 +135,7 @@ func (f *unitFixture) claim(scope tenancy.Scope, station uuid.UUID) stations.Cla
 	var got []stations.Claim
 	f.inOrg(scope, func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
-		got, err = f.q.Claim(ctx, tx, scope, station, 1)
+		got, err = f.q.Claim(ctx, tx, scope, stations.Claimer{Station: station}, 1)
 		return err
 	})
 	if len(got) != 1 {
@@ -287,7 +287,9 @@ func TestStopInAsksTheStationThatWorksOnAnItemAndLeavesItTheItem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.mustStation(f.acme, st, func(ctx context.Context, u *work.Unit) error { return f.units().BeginIn(ctx, u, st, item, claim.Fence) })
+	f.mustStation(f.acme, st, func(ctx context.Context, u *work.Unit) error {
+		return f.units().BeginIn(ctx, u, st, item, claim.Fence, 0)
+	})
 	if renew(claim).Stop {
 		t.Error("the Station was asked to stop before anyone asked for it")
 	}

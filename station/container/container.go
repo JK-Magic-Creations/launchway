@@ -193,8 +193,8 @@ func (e *Executor) Pull(ctx context.Context, image string) (string, error) {
 
 // Run runs the step's container and returns when it has ended and been removed. It owns the container's whole lifetime: the step's own
 // context ends at the step's timeout, at a Cancel, or when ctx ends. When that happens before the container ends, the step is asked to end
-// with TERM and the container is killed after the grace, under ctx; its exit status is waited for, and the container is removed under ctx before Run returns. A container of this run never
-// outlives Run; if ctx has ended by then, the kill or the removal fails, and the error says so.
+// with TERM and the container is killed after the grace, under ctx; its exit status is waited for, and the container is removed under ctx before Run
+// returns. A container that could not be killed is an error; one that ended and could not be removed is said in the Station's log.
 func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.Step) (out agent.Outcome, err error) {
 	if cerr := checkStep(s); cerr != nil {
 		return out, cerr
@@ -213,7 +213,12 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	if cerr != nil {
 		return out, cerr
 	}
-	defer func() { err = errors.Join(err, e.remove(ctx, id)) }()
+	defer func() {
+		// How the step ended does not depend on this: what is left is removed by Cleanup, or when the Station starts again.
+		if rerr := e.remove(ctx, id); rerr != nil {
+			e.cfg.Log.Warn("the container of a step was not removed", "container", id, "error", rerr)
+		}
+	}()
 	if reason := e.cancelled(st); reason != "" {
 		return out, fmt.Errorf("%w: %s", ErrCancelled, reason)
 	}
@@ -223,27 +228,50 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 		return out, fmt.Errorf("container: the step's output could not be joined, so it was not started: %w", aerr)
 	}
 	// Whatever way Run returns, the copy of the output is stopped and waited for before it does.
-	defer func() { err = errors.Join(err, endOutput(ctx, output, stopOutput)) }()
-	if serr := e.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil); serr != nil {
+	defer func() {
+		if lerr := endOutput(ctx, output, stopOutput); lerr != nil && err == nil {
+			err = fmt.Errorf("%w: %w", agent.ErrOutput, lerr)
+		}
+	}()
+	if serr := e.start(ctx, id); serr != nil {
 		return out, serr
 	}
 	// A step stopped while it was being started is stopped as a running one is (outcome): asked to end, then killed after the grace. Its
 	// output is attached, so it may have run, and said so, before the start was answered.
 	if out, err = e.outcome(ctx, rctx, id, st); err != nil {
-		return out, err
+		return out, fmt.Errorf("%w: %w", agent.ErrBegun, err)
 	}
-	drained, drainCancel := context.WithTimeout(ctx, drainWait)
-	defer drainCancel()
-	if lerr := output.Wait(drained); lerr != nil {
-		// The exit status of a step whose output was lost says nothing to rely on: it may have been ended for that.
-		return agent.Outcome{}, lerr
+	return e.ended(ctx, output, out, stderr)
+}
+
+// ended waits for the copy of the output of a container that has ended, and says last that the memory was used up. A step whose output was lost
+// keeps the exit status it ended with, unless it was killed: that may have been for the lost output (attach), and says nothing of the step.
+func (e *Executor) ended(ctx context.Context, output *spawn.Task, out agent.Outcome, stderr io.Writer) (agent.Outcome, error) {
+	drained, cancel := context.WithTimeout(ctx, drainWait)
+	defer cancel()
+	switch err := output.Wait(drained); {
+	case err != nil && out.OOM:
+		return agent.Outcome{}, fmt.Errorf("%w: %w", agent.ErrBegun, err)
+	case err != nil:
+		return out, fmt.Errorf("%w: %w", agent.ErrOutput, err)
+	case !out.OOM:
+		return out, nil
 	}
-	if out.OOM {
-		// The output has ended, so the note is the last thing written.
-		_, werr := fmt.Fprintf(stderr, "the step was killed because it used more memory than its limit (%d MiB): raise the Station's --step-memory-mib, which /tmp counts against, or reduce parallelism\n", e.cfg.MemoryBytes>>20)
-		return out, werr
+	// The output has ended, so the note is the last thing written.
+	if _, err := fmt.Fprintf(stderr, "the step was killed because it used more memory than its limit (%d MiB): raise the Station's --step-memory-mib, which /tmp counts against, or reduce parallelism\n", e.cfg.MemoryBytes>>20); err != nil {
+		return out, fmt.Errorf("%w: %w", agent.ErrOutput, err)
 	}
 	return out, nil
+}
+
+// start starts a container. A runtime that did not answer may have started it, which the error says; one that refused has not.
+func (e *Executor) start(ctx context.Context, id string) error {
+	err := e.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil)
+	var refused *refusal
+	if err != nil && ctx.Err() == nil && !errors.As(err, &refused) {
+		return fmt.Errorf("%w: %w", agent.ErrBegun, err)
+	}
+	return err
 }
 
 // endOutput stops the copy of the output and waits for it to end, for at most drainWait and not past ctx. The writers are the caller's,
@@ -381,7 +409,7 @@ func (e *Executor) terminate(ctx context.Context, id string) (asked bool, err er
 // output nobody will see, and the task's error says so.
 func (e *Executor) attach(ctx context.Context, id string, stdout, stderr io.Writer) (*spawn.Task, context.CancelFunc, error) {
 	streamCtx, cancel := context.WithCancel(ctx)
-	resp, err := e.openWith(streamCtx, e.streams, http.MethodPost, "/containers/"+id+"/attach",
+	resp, err := openWith(streamCtx, e.streams, http.MethodPost, "/containers/"+id+"/attach",
 		url.Values{"stream": {"1"}, "stdout": {"1"}, "stderr": {"1"}}, nil)
 	if err != nil {
 		cancel()
@@ -393,8 +421,10 @@ func (e *Executor) attach(ctx context.Context, id string, stdout, stderr io.Writ
 			err = e.endedWithItsOutput(c, id)
 		}
 		closeErr := resp.Body.Close()
-		if c.Err() != nil {
+		select {
+		case <-c.Done():
 			return nil // the caller stopped the copy
+		default:
 		}
 		if err == nil {
 			return closeErr
@@ -505,9 +535,33 @@ func (e *Executor) ForceCleanup(ctx context.Context, s agent.Step) error {
 	if err != nil {
 		return err
 	}
+	return e.endAll(ctx, ids)
+}
+
+// EndLeft ends and removes the containers that were made for the workspaces under the directory given. The program that made them is gone, so
+// nobody waits for how they end. It is called before this process runs any step.
+func (e *Executor) EndLeft(ctx context.Context, workspaces string) error {
+	list, err := e.labelled(ctx, labelWorkspace)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for _, c := range list {
+		if filepath.Dir(c.Labels[labelWorkspace]) == filepath.Clean(workspaces) {
+			ids = append(ids, c.ID)
+		}
+	}
+	if len(ids) > 0 {
+		e.cfg.Log.Warn("ending the containers of steps that an earlier run of the Station left", "containers", len(ids))
+	}
+	return e.endAll(ctx, ids)
+}
+
+// endAll kills and removes containers. One that has ended or is gone is not an error.
+func (e *Executor) endAll(ctx context.Context, ids []string) error {
 	var errs []error
 	for _, id := range ids {
-		if err := e.kill(ctx, id); err != nil {
+		if err := e.kill(ctx, id); err != nil && !isStatus(err, http.StatusNotFound) {
 			errs = append(errs, err)
 			continue
 		}
@@ -523,14 +577,8 @@ func (e *Executor) containersOf(ctx context.Context, s agent.Step) ([]string, er
 	if s.Workspace == "" {
 		return nil, fmt.Errorf("%w: a workspace is needed to find the step's containers", ErrStep)
 	}
-	filters, err := json.Marshal(map[string][]string{"label": {labelWorkspace + "=" + s.Workspace}})
+	list, err := e.labelled(ctx, labelWorkspace+"="+s.Workspace)
 	if err != nil {
-		return nil, err
-	}
-	var list []struct {
-		ID string `json:"Id"`
-	}
-	if err := e.call(ctx, http.MethodGet, "/containers/json", url.Values{"all": {"1"}, "filters": {string(filters)}}, nil, &list); err != nil {
 		return nil, err
 	}
 	ids := make([]string, 0, len(list))
@@ -538,6 +586,23 @@ func (e *Executor) containersOf(ctx context.Context, s agent.Step) ([]string, er
 		ids = append(ids, c.ID)
 	}
 	return ids, nil
+}
+
+// listed is a container in the runtime's list.
+type listed struct {
+	ID     string            `json:"Id"`
+	Labels map[string]string `json:"Labels"`
+}
+
+// labelled lists the containers, stopped or not, with a label: its name, or its name and value.
+func (e *Executor) labelled(ctx context.Context, label string) ([]listed, error) {
+	filters, err := json.Marshal(map[string][]string{"label": {label}})
+	if err != nil {
+		return nil, err
+	}
+	var list []listed
+	err = e.call(ctx, http.MethodGet, "/containers/json", url.Values{"all": {"1"}, "filters": {string(filters)}}, nil, &list)
+	return list, err
 }
 
 // isStatus says whether err is the runtime's refusal with the status code given.
@@ -837,11 +902,11 @@ func (e *Executor) call(ctx context.Context, method, path string, query url.Valu
 // open makes a request to the runtime and returns its answer when it is a success. The caller closes the body. A failure is the
 // runtime's message, read from its answer.
 func (e *Executor) open(ctx context.Context, method, path string, query url.Values, body any) (*http.Response, error) {
-	return e.openWith(ctx, e.http, method, path, query, body)
+	return openWith(ctx, e.http, method, path, query, body)
 }
 
 // openWith is open with the client that makes the request.
-func (e *Executor) openWith(ctx context.Context, client *httpclient.Client, method, path string, query url.Values, body any) (*http.Response, error) {
+func openWith(ctx context.Context, client *httpclient.Client, method, path string, query url.Values, body any) (*http.Response, error) {
 	target := engine + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
