@@ -90,7 +90,8 @@ function SignOut({ who, label }: { readonly who: readonly Who[]; readonly label:
 }
 
 /** SessionMenu is the foot of the navigation: who is signed in, as the operator and as a person in an Organization, each with
- * the way to sign out; and the ways to sign in that are left. */
+ * the way to sign out; and the ways to sign in that are left. A way to sign in is offered only once the server has said
+ * that session is signed out, never while it has not answered. */
 export function SessionMenu({ path }: { readonly path: string }) {
   const operator = operatorSession.useSession();
   const member = memberSession.useSession();
@@ -124,18 +125,18 @@ export function SessionMenu({ path }: { readonly path: string }) {
           <SignOut who={["member"]} label={asOperator ? `Sign out of ${member.me.organization.slug}` : "Sign out"} />
         </div>
       ) : null}
-      {asOperator || asMember ? null : (
+      {operator.state === "signed-out" && member.state === "signed-out" ? (
         <Link to="/sign-in" current={path === "/sign-in"}>
           <Icon name="user" />
           <span>Sign in</span>
         </Link>
-      )}
-      {asMember ? null : (
+      ) : null}
+      {member.state === "signed-out" ? (
         <Link to="/organization/sign-in" current={path === "/organization/sign-in"}>
           <Icon name="building" />
           <span>Sign in to an Organization</span>
         </Link>
-      )}
+      ) : null}
     </>
   );
 }
