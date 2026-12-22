@@ -182,8 +182,8 @@ function MirrorList({
   );
 }
 
-/** Mirrors lists where the repository is copied to and how each copy stands. A mirror is added through the API or the command
- * line: it names a Station pool and a place in a secret store, which this page has no way to choose from yet. */
+/** Mirrors lists where the repository is copied to and how each copy stands. A mirror is added through the API, by a person who
+ * is signed in and confirms with a passkey: it names a Station pool and a place in a secret store, which this page has no way to choose from yet. */
 export function Mirrors({
   slug,
   repository,

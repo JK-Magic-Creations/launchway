@@ -853,7 +853,7 @@ func (w *flightWorld) setSecretRefs(t *testing.T, p pipelines.Pipeline, refs []s
 		return
 	}
 	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
-		_, err := w.records.Update(ctx, u, p.ID, p.Version, pipelines.Change{SecretRefs: &refs})
+		_, err := w.records.Update(ctx, u, p.ID, p.Version, pipelines.Change{SecretRefs: &refs, Proof: proved})
 		return err
 	}); err != nil {
 		t.Fatal(err)

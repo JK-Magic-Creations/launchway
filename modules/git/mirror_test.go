@@ -52,6 +52,7 @@ type mirrorWorld struct {
 // newMirrorServerWorld is a server whose Git has an address of its own, as one that enables mirrors has.
 func newMirrorServerWorld(t *testing.T, tune ...func(*api.Config)) *serverWorld {
 	t.Helper()
+	tune = append([]func(*api.Config){func(c *api.Config) { c.Authenticator = freshWhenAsked{} }}, tune...)
 	return newServerWorldWith(t, git.RecordsOnly(git.Module{Config: git.Config{MirrorSourceURL: "https://git.example.com"}}), tune...)
 }
 
@@ -236,8 +237,9 @@ func (w *mirrorWorld) checkPushedEntries(t *testing.T) {
 		t.Errorf("the entries: %v, want %v", k, want)
 	}
 	for _, e := range w.rec.Entries() {
-		if strings.Contains(string(e.Facts), "mirrors/github") || strings.Contains(string(e.Facts), "token") {
-			t.Errorf("an entry holds the credential reference: %s", e.Facts)
+		// The entry of the choice names the credential that was chosen; the entries of the pushes have no business with it.
+		if e.Kind != git.KindMirrorCreated && strings.Contains(string(e.Facts), "mirrors/github") || strings.Contains(string(e.Facts), "token") {
+			t.Errorf("an entry of a push names the credential: %s", e.Facts)
 		}
 	}
 }
@@ -566,15 +568,15 @@ func TestTheMirrorOperationsAnswerAsTheContractSays(t *testing.T) {
 	expect(t, "create a repository", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
 	pool := uuid.NewString()
 	body := `{"url":"https://github.com/example/payments.git","credential_ref":{"store":"vault","key":"mirrors/github"},"pool":"` + pool + `"}`
-	made := w.call(t, "POST", "/repositories/payments/mirrors", body, "Idempotency-Key", key())
+	made := w.call(t, "POST", "/repositories/payments/mirrors", body, "Idempotency-Key", key(), "X-Test-Fresh", "yes")
 	expect(t, "make a mirror", made, 201, "state", "due", "enabled", "true", "pool", pool, "url", "https://github.com/example/payments.git")
 	id := fmt.Sprint(made.body["id"])
 	if cred := object(t, made.body["credential_ref"]); cred["key"] != "mirrors/github" || cred["store"] != "vault" {
 		t.Errorf("the credential reference: %v", cred)
 	}
 	expect(t, "a password in the address", w.call(t, "POST", "/repositories/payments/mirrors",
-		`{"url":"https://u:p@github.com/a/b.git","credential_ref":{"store":"vault","key":"k"},"pool":"`+pool+`"}`, "Idempotency-Key", key()), 422)
-	expect(t, "a mirror of a repository that is not there", w.call(t, "POST", "/repositories/nothing/mirrors", body, "Idempotency-Key", key()), 404)
+		`{"url":"https://u:p@github.com/a/b.git","credential_ref":{"store":"vault","key":"k"},"pool":"`+pool+`"}`, "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 422)
+	expect(t, "a mirror of a repository that is not there", w.call(t, "POST", "/repositories/nothing/mirrors", body, "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 404)
 	list := w.call(t, "GET", "/repositories/payments/mirrors", "")
 	expect(t, "list", list, 200)
 	if n := len(items(t, list)); n != 1 {
@@ -970,16 +972,16 @@ func TestAMirrorIsNotEnabledWhereTheServerHasNoSourceAddress(t *testing.T) {
 
 // Over the API the refusal is a plain 422 with a sentence that says what to set, in making and in enabling, and a mirror made disabled is made.
 func TestTheApiRefusesToEnableAMirrorWhereTheServerHasNoSourceAddress(t *testing.T) {
-	w := newServerWorld(t)
-	expect(t, "create a repository", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
+	w := newServerWorldTuned(t, func(c *api.Config) { c.Authenticator = freshWhenAsked{} })
+	expect(t, "create a repository", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 201)
 	pool := uuid.NewString()
 	body := func(enabled bool) string {
 		return fmt.Sprintf(`{"url":"https://github.com/example/payments.git","credential_ref":{"store":"vault","key":"k"},"pool":%q,"enabled":%v}`, pool, enabled)
 	}
-	expect(t, "an enabled mirror", w.call(t, "POST", "/repositories/payments/mirrors", body(true), "Idempotency-Key", key()), 422, "detail~", "-git-public-url")
-	made := w.call(t, "POST", "/repositories/payments/mirrors", body(false), "Idempotency-Key", key())
+	expect(t, "an enabled mirror", w.call(t, "POST", "/repositories/payments/mirrors", body(true), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 422, "detail~", "-git-public-url")
+	made := w.call(t, "POST", "/repositories/payments/mirrors", body(false), "Idempotency-Key", key(), "X-Test-Fresh", "yes")
 	expect(t, "a disabled mirror", made, 201, "enabled", "false")
-	expect(t, "enabling it", w.call(t, "PATCH", "/repositories/payments/mirrors/"+fmt.Sprint(made.body["id"]), body(true), "Idempotency-Key", key()), 422, "detail~", "-git-public-url")
+	expect(t, "enabling it", w.call(t, "PATCH", "/repositories/payments/mirrors/"+fmt.Sprint(made.body["id"]), body(true), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 422, "detail~", "-git-public-url")
 }
 
 // The door's decision for a name and an operation: a public repository may be fetched by anyone, a private one by who holds the permission,

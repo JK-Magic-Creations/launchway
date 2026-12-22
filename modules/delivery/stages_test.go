@@ -172,3 +172,39 @@ func TestATierInUseIsNotRemoved(t *testing.T) {
 		t.Errorf("entries %v", got)
 	}
 }
+
+// Removing a tier can loosen what comes after. An Organization's own tier may stand over a built-in one of its key and be stricter; with it
+// gone the built-in meaning is back, and the next environment of the same tier is held to less. So the operation is a decision
+// (TestTheDecisionsAreTheOnesTheRulingNames), as is the change of a tier.
+func TestRemovingATierLoosensTheNextEnvironmentOfItsKey(t *testing.T) {
+	w := newWorld(t)
+	own := w.mustStage(t, w.a, delivery.StageStaging, true)
+	strict, err := w.create(t, w.a, delivery.NewEnvironment{Name: "staging-1", Stage: delivery.StageStaging})
+	if err != nil {
+		t.Fatal(err)
+	}
+	like := func(e delivery.Environment) (out string) {
+		if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
+			f, _, ferr := w.finder.FindByKey(ctx, u, delivery.LookupEnvironment, e.Name)
+			out = f.Attributes["production_like"]
+			return ferr
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	before := like(strict)
+	if _, err = w.protect(t, w.a, strict.ID, strict.Version, delivery.ProtectionChange{Stage: ptr("dev")}); err != nil {
+		t.Fatal(err)
+	}
+	if err = w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.r.DeleteStage(ctx, u, own.Key, own.Version) }); err != nil {
+		t.Fatal(err)
+	}
+	loose, err := w.create(t, w.a, delivery.NewEnvironment{Name: "staging-2", Stage: delivery.StageStaging})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after := like(loose); before != "true" || after != "false" {
+		t.Errorf("production-like before the removal: %s, and after: %s: the removal loosens nothing, and need not be a decision", before, after)
+	}
+}

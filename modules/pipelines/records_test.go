@@ -149,7 +149,7 @@ func TestAChangeRecordsTheFieldsAndNeverTheCredential(t *testing.T) {
 	before := len(w.kinds())
 	var got pipelines.Pipeline
 	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) (err error) {
-		got, err = w.r.Update(ctx, u, p.ID, p.Version, pipelines.Change{Credential: &secretRef, DefaultBranch: &branch})
+		got, err = w.r.Update(ctx, u, p.ID, p.Version, pipelines.Change{Credential: &secretRef, DefaultBranch: &branch, Proof: proved})
 		return err
 	}); err != nil {
 		t.Fatal(err)

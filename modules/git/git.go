@@ -99,12 +99,12 @@ func kinds() []entry.Spec {
 		{Kind: KindImported, Explain: "A repository was imported onto the disk and proved: every ref on disk equals the ref given, and Git's full check of the repository passed.",
 			Fields: []entry.Field{{Name: "refs", Type: entry.FieldInt}, {Name: "compared", Type: entry.FieldInt},
 				{Name: "pack_bytes", Type: entry.FieldInt}, {Name: "resumed", Type: entry.FieldBool}}},
-		{Kind: KindMirrorCreated, Explain: "A push mirror was made for a repository: where it pushes, the store its credential is in (never the credential) and the pool of Stations that pushes.",
-			Fields: []entry.Field{{Name: "repository", Type: entry.FieldUUID}, {Name: "url", Type: entry.FieldString, Max: 256}, {Name: "store", Type: entry.FieldString, Max: 64}, {Name: "pool", Type: entry.FieldUUID},
+		{Kind: KindMirrorCreated, Explain: "A push mirror was made for a repository: where it pushes, the store its credential is in and the name it has there (never the credential) and the pool of Stations that pushes.",
+			Fields: []entry.Field{{Name: "repository", Type: entry.FieldUUID}, {Name: "url", Type: entry.FieldString, Max: 256}, {Name: "store", Type: entry.FieldString, Max: 64}, {Name: "key", Type: entry.FieldString, Max: 256}, {Name: "pool", Type: entry.FieldUUID},
 				{Name: "prune", Type: entry.FieldString, Max: 16}, {Name: "allow_internal", Type: entry.FieldBool}}},
-		{Kind: KindMirrorChanged, Explain: "The settings of a push mirror were changed.",
-			Fields: []entry.Field{{Name: "url", Type: entry.FieldString, Max: 256}, {Name: "store", Type: entry.FieldString, Max: 64}, {Name: "pool", Type: entry.FieldUUID}, {Name: "enabled", Type: entry.FieldBool},
-				{Name: "prune", Type: entry.FieldString, Max: 16}, {Name: "allow_internal", Type: entry.FieldBool}}},
+		{Kind: KindMirrorChanged, Explain: "The settings of a push mirror were changed: what they are now, the address and the pool from before, and whether another credential was named (never the credential).",
+			Fields: []entry.Field{{Name: "url", Type: entry.FieldString, Max: 256}, {Name: "store", Type: entry.FieldString, Max: 64}, {Name: "key", Type: entry.FieldString, Max: 256}, {Name: "pool", Type: entry.FieldUUID}, {Name: "enabled", Type: entry.FieldBool},
+				{Name: "prune", Type: entry.FieldString, Max: 16}, {Name: "allow_internal", Type: entry.FieldBool}, {Name: "old_url", Type: entry.FieldString, Max: 256}, {Name: "old_pool", Type: entry.FieldUUID}, {Name: "credential_changed", Type: entry.FieldBool}}},
 		{Kind: KindMirrorDeleted, Explain: "A push mirror was removed.", Fields: []entry.Field{{Name: "repository", Type: entry.FieldUUID}}},
 		{Kind: KindMirrorDisabled, Explain: "A push mirror was turned off by the module, with the reason: its repository went to the trash.",
 			Fields: []entry.Field{{Name: "reason", Type: entry.FieldString, Max: 64}}},
@@ -151,6 +151,7 @@ func (m Module) Manifest() module.Manifest {
 		Explain:       "Hosts the Git repositories of an Organization: their names, settings, trash and the Git servers that hold them.",
 		Migrations:    &module.Migrations{FS: migrations},
 		Contract:      contractYAML,
+		Asks:          []string{PermissionPulls, permissionPush, permissionOpenPull, permissionPushDefault, permissionRunPipelines, permissionReadPipelines},
 		Records:       append(kinds(), pullKinds()...),
 		Sealed:        []module.SealedColumn{{Table: "git.pull_requests", Column: "body_sealed"}},
 		Lookups:       []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}, {Kind: LookupCommitOnRef, Explain: "Whether a commit is in the history of a branch or a tag of a repository now, by the key of the three."}},
@@ -204,7 +205,7 @@ func (h *Hosting) pullJobs(kit *module.Kit) error {
 // askThrough gives the Hosting the questions it asks of what the actor of a unit holds, unless a test gave them.
 func (h *Hosting) askThrough(kit *module.Kit) {
 	if h.maintainer == nil {
-		h.maintainer = func(ctx context.Context, u *work.Unit) (bool, error) { return kit.Authorize(ctx, u, PermissionAdmin) }
+		h.maintainer = func(ctx context.Context, u *work.Unit) (bool, error) { return kit.Authorize(ctx, u, PermissionPulls) }
 	}
 	if h.holds == nil {
 		h.holds = kit.AuthorizeFor

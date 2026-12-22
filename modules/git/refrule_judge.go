@@ -26,7 +26,7 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 	if err != nil {
 		return api.RefPlan{}, err // who may move the default branch could not be told, which is no allowance
 	}
-	who := refrule.Actor{ID: u.Actor().Ref}
+	who := ruleActor(u.Actor())
 	var plan api.RefPlan
 	var lines []string
 	var first *refusedRef
@@ -71,6 +71,15 @@ func (h *Hosting) judgedRules(ctx context.Context, u *work.Unit, repo uuid.UUID)
 		rules = append(rules, r.judged())
 	}
 	return refrule.Prepare(rules)
+}
+
+// ruleActor is who the rules judge a push by. A rule names people who may create a ref or bypass the rule, and they decide it themselves: an
+// agent, and whoever comes in through the tools endpoint, is judged as nobody the rule names, whatever id the credential acts as.
+func ruleActor(by entry.Actor) refrule.Actor {
+	if by.DrivenByAgent() {
+		return refrule.Actor{}
+	}
+	return refrule.Actor{ID: by.Ref}
 }
 
 // MaxRulesNamed is the most rules one line of a refusal names; the rest are counted.

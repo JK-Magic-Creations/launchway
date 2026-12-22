@@ -4,8 +4,8 @@ import (
 	"context"
 	"path"
 	"slices"
-	"time"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -159,9 +159,9 @@ func coverOf(c CoveredRefs) *SecretRefsCover {
 // minutes, since it widens who is given secrets. What the refs cover is read first: the entry keeps the commit each was at, because the
 // secrets go to what someone pushed there before the ref was protected.
 func (h *handlers) setSecretRefs(ctx context.Context, call *api.OrgCall, in SecretRefsBody) (PipelineBody, error) {
-	p, err := h.Find(ctx, call.Unit, call.Path("pipeline"))
+	p, err := h.asSeen(ctx, call, in.RepositoryURL)
 	if err != nil {
-		return PipelineBody{}, problem(err)
+		return PipelineBody{}, err
 	}
 	if err = validSecretRefs(in.Refs); err != nil {
 		return PipelineBody{}, problem(err)
@@ -175,7 +175,7 @@ func (h *handlers) setSecretRefs(ctx context.Context, call *api.OrgCall, in Secr
 		cover = &got
 	}
 	changed := !slices.Equal(in.Refs, p.SecretRefs)
-	if p, err = h.Update(ctx, call.Unit, p.ID, p.Version, Change{SecretRefs: &in.Refs}); err != nil {
+	if p, err = h.Update(ctx, call.Unit, p.ID, p.Version, Change{SecretRefs: &in.Refs, Proof: fresh(call)}); err != nil {
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))

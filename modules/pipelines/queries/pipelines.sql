@@ -6,6 +6,13 @@ VALUES (@org_id, @id, @name, @name_key, @repository_url, sqlc.narg('credential_s
     sqlc.narg('credential_field'), @default_branch, @definition_path, @settings::jsonb, sqlc.narg('pool_id'), sqlc.narg('repository_id'), sqlc.narg('secret_refs')::text[], now(), now())
 RETURNING *;
 
+-- name: ClearAccessOfRepository :many
+-- Takes the credential off every pipeline of the Organization linked to a hosted repository that is going, trashed ones too, and answers
+-- which: another repository may be made at the address the credential was named for.
+UPDATE pipelines.pipelines SET credential_store = NULL, credential_key = NULL, credential_field = NULL, version = version + 1, updated_at = now()
+WHERE org_id = @org_id AND repository_id = @repository_id AND credential_store IS NOT NULL
+RETURNING id;
+
 -- name: UnlinkRepository :many
 -- Takes the link to a hosted repository off every pipeline of the Organization that has it, trashed ones too, and answers which.
 UPDATE pipelines.pipelines SET repository_id = NULL, version = version + 1, updated_at = now()
@@ -110,10 +117,6 @@ DELETE FROM pipelines.secret_grants WHERE org_id = @org_id AND id = @id RETURNIN
 -- name: DeleteGrantsOfTarget :many
 -- Takes away the grants made to a repository or a pipeline, when it is removed for good, and answers them.
 DELETE FROM pipelines.secret_grants WHERE org_id = @org_id AND target_kind = @target_kind AND target_id = @target_id RETURNING *;
-
--- name: CountGrantsOfRepository :one
--- How many grants are made to a repository, counted up to one: whether there are any.
-SELECT count(*)::bigint AS held FROM (SELECT 1 FROM pipelines.secret_grants WHERE org_id = @org_id AND target_kind = 'repository' AND target_id = @repository_id LIMIT 1) AS g;
 
 -- name: ReserveGrantSlot :one
 -- One more grant counted for the Organization, when it holds fewer than most; no row when it holds its limit. The count is moved in the

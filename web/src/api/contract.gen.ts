@@ -2724,6 +2724,8 @@ export interface Schemas {
     /** When the pipeline was made. */
     readonly created_at: string;
     readonly credential?: Schemas["SecretReference"];
+    /** True in the answer of a change that took the credential reference off because the pipeline now reads from another place; name it again with pipelinesSetCredential, for the new place. Absent otherwise. */
+    readonly credential_cleared?: boolean;
     /** The default branch, without refs/heads/. */
     readonly default_branch: string;
     /** The path of the definition file in the repository. */
@@ -2770,6 +2772,8 @@ export interface Schemas {
       readonly key?: string;
       readonly store?: string;
     };
+    /** The address the pipeline reads from, as the one who decides was shown it. It changes nothing; the request is refused when the pipeline reads from another. */
+    readonly repository_url: string;
   };
   /** An empty body; the operation takes no fields. */
   readonly PipelineEmpty: Record<string, never>;
@@ -2806,6 +2810,8 @@ export interface Schemas {
   readonly PipelineSecretRefs: {
     /** Patterns on full ref names (refs/heads/release/*, refs/tags/v*) besides the default branch of the repository. Empty means the default branch only. */
     readonly refs: readonly string[];
+    /** The address the pipeline reads from, as the one who decides was shown it. It changes nothing; the request is refused when the pipeline reads from another. */
+    readonly repository_url: string;
   };
   /** What the refs that were just named for the pipeline's secrets cover in its repository. It is in the answer of pipelinesSetSecretRefs alone, for a pipeline that is linked to a hosted repository. */
   readonly PipelineSecretRefsCover: {
@@ -7922,6 +7928,8 @@ export interface Operations {
     readonly headers: {
       /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
       readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
       /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
       readonly "Idempotency-Key"?: string;
     };
@@ -7995,6 +8003,8 @@ export interface Operations {
     readonly headers: {
       /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
       readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
       /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
       readonly "Idempotency-Key"?: string;
     };
