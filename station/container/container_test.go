@@ -599,6 +599,44 @@ func TestCancelKillsARunningStep(t *testing.T) {
 	}
 }
 
+// TestAStopEndsItsStepAlone checks that a step whose Stop closes is asked to end and is canceled, while another one of the same executor goes on.
+func TestAStopEndsItsStepAlone(t *testing.T) {
+	f := newFakeEngine(t)
+	f.hang = true
+	e := executor(t, f)
+	stop := make(chan struct{})
+	stopped, other := step(t, 0), step(t, 0)
+	stopped.Stop = stop
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	first, second := make(chan agent.Outcome, 1), make(chan struct{})
+	go func() {
+		out, err := e.Run(ctx, &bytes.Buffer{}, &bytes.Buffer{}, stopped)
+		if err != nil {
+			t.Error(err)
+		}
+		first <- out
+	}()
+	waitForStart(t, f)
+	go func() {
+		defer close(second)
+		if _, err := e.Run(ctx, &bytes.Buffer{}, &bytes.Buffer{}, other); err == nil {
+			t.Error("the other step ended by itself")
+		}
+	}()
+	close(stop)
+	if out := <-first; !out.Canceled || out.TimedOut || out.OOM {
+		t.Errorf("the stopped step gave %+v", out)
+	}
+	select {
+	case <-second:
+		t.Error("the stop of one step ended the other")
+	default:
+	}
+	cancel()
+	<-second
+}
+
 // TestACancelledStepThatExitsZeroIsNotASuccess checks that a step stopped by a Cancel is cancelled, whatever its exit status says.
 func TestACancelledStepThatExitsZeroIsNotASuccess(t *testing.T) {
 	f := newFakeEngine(t)

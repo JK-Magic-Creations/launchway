@@ -378,6 +378,16 @@ func (e *Executor) Cancel(reason string) {
 	}
 }
 
+// watchStop cancels one step when its Stop closes. The caller defers what it returns.
+func (e *Executor) watchStop(ctx context.Context, s agent.Step, st *stepRun) (end func()) {
+	return agent.OnStop(ctx, filepath.Base(s.Workspace), s.Stop, func() {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		st.cancelled = "the server asked for the step to be stopped"
+		st.cancel()
+	})
+}
+
 // track registers a step for Cancel and the reaper; untrack removes it when Run ends.
 func (e *Executor) track(cancel context.CancelFunc, pod string) *stepRun {
 	e.mu.Lock()

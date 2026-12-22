@@ -305,6 +305,29 @@ func TestACancelledStepIsNotTimedOutNorOutOfMemory(t *testing.T) {
 	}
 }
 
+func TestAStepThatIsStoppedGetsTermAndIsCanceled(t *testing.T) {
+	host := newFakeHost(t)
+	e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, nil)
+	stop := make(chan struct{})
+	var got []string
+	host.script = func(ctx context.Context, _ io.Writer, _ io.Writer) (int, error) {
+		close(stop)
+		select {
+		case sig := <-host.signals:
+			got = append(got, sig)
+			return 143, nil
+		case <-ctx.Done():
+			return -1, ctx.Err()
+		}
+	}
+	s := stepOf(t, "sleep 100")
+	s.Stop = stop
+	out, err := e.Run(t.Context(), io.Discard, io.Discard, s)
+	if err != nil || !out.Canceled || out.TimedOut || out.OOM || len(got) != 1 || got[0] != "TERM" {
+		t.Errorf("outcome %+v, %v, signals %v: want canceled after TERM alone", out, err, got)
+	}
+}
+
 func TestACancelWhileThePodStartsIsAnError(t *testing.T) {
 	pending := func(*corev1.Pod) corev1.PodStatus { return corev1.PodStatus{Phase: corev1.PodPending} }
 	client := fakeCluster(pending)

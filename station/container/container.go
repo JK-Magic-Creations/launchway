@@ -175,6 +175,8 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	defer cancel()
 	st := e.track(cancel)
 	defer e.untrack(st)
+	endWatch := e.watchStop(rctx, s, st)
+	defer endWatch()
 	id, cerr := e.create(ctx, s)
 	if cerr != nil {
 		return out, cerr
@@ -205,10 +207,9 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 		}
 	}
 	out.Exit = code
-	canceled := e.cancelled(st) != ""
-	out.Canceled = canceled
-	out.TimedOut = out.TimedOut && !canceled
-	out.OOM = code == oomStatus && !out.TimedOut && !canceled
+	out.Canceled = e.cancelled(st) != ""
+	out.TimedOut = out.TimedOut && !out.Canceled
+	out.OOM = code == oomStatus && !out.TimedOut && !out.Canceled
 	drained, drainCancel := context.WithTimeout(ctx, drainWait)
 	defer drainCancel()
 	if lerr := logs.Wait(drained); lerr != nil {
@@ -314,6 +315,16 @@ func (e *Executor) Cancel(reason string) {
 		st.cancelled = reason
 		st.cancel()
 	}
+}
+
+// watchStop cancels one step when its Stop closes. The caller defers what it returns.
+func (e *Executor) watchStop(ctx context.Context, s agent.Step, st *stepRun) (end func()) {
+	return agent.OnStop(ctx, filepath.Base(s.Workspace), s.Stop, func() {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		st.cancelled = "the server asked for the step to be stopped"
+		st.cancel()
+	})
 }
 
 // Cleanup removes the containers left for the step's workspace, with their volumes. Run removes its own container before it returns, so

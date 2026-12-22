@@ -23,7 +23,7 @@ type programServer struct {
 	renews atomic.Int64
 }
 
-func (p *programServer) Renew(ctx context.Context, item uuid.UUID, fence int64) (time.Time, error) {
+func (p *programServer) Renew(ctx context.Context, item uuid.UUID, fence int64) (client.Lease, error) {
 	at, err := p.Client.Renew(ctx, item, fence)
 	if err == nil {
 		p.renews.Add(1)

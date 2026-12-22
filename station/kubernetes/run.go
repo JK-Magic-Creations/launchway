@@ -49,6 +49,8 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	}
 	st := e.track(stop, name)
 	defer e.untrack(st)
+	endWatch := e.watchStop(sctx, s, st)
+	defer endWatch()
 	if reason := e.cancelled(st); reason != "" {
 		return out, fmt.Errorf("%w: %s", ErrCancelled, reason)
 	}

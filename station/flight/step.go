@@ -107,7 +107,7 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 	workspace := filepath.Join(h.Workspaces, w.Item.String())
 	// The workspace goes after the result is accepted, whether it was or not: a Station keeps no checkout of work it has finished with.
 	defer func() { err = errors.Join(err, os.RemoveAll(workspace)) }()
-	step, failure := h.prepare(ctx, w, work, workspace)
+	step, failure := h.prepareUntilStopped(ctx, w, work, workspace)
 	var out stepResult
 	if failure != "" {
 		out = stepResult{Outcome: outcomeFailed, Code: failure}
@@ -228,6 +228,17 @@ func orDefault(v, def int64) int64 {
 		return def
 	}
 	return v
+}
+
+// prepareUntilStopped is prepare, ended at once when the server asks for the step to be stopped: nothing of the step runs yet.
+func (h *StepHandler) prepareUntilStopped(ctx context.Context, w agent.Work, work stepWork, workspace string) (agent.Step, string) {
+	stopping, end := agent.UntilStopped(ctx, w)
+	defer end()
+	step, failure := h.prepare(stopping, w, work, workspace)
+	if w.IsStopped() {
+		return agent.Step{}, stepCanceled
+	}
+	return step, failure
 }
 
 // digestPattern is the form of an image digest the module takes.
@@ -390,6 +401,8 @@ func resultOf(r agent.Result, err error) stepResult {
 	switch {
 	case r.Outcome == outcomeSucceeded && r.Code == "exit_0" && digestPattern.MatchString(r.Digest):
 		out.Outcome, out.Code = outcomeSucceeded, stepOK
+	case r.Code == agent.CodeCanceled:
+		out.Outcome, out.Code = outcomeFailed, stepCanceled
 	case r.Code == "timed_out":
 		out.Outcome, out.Code = outcomeFailed, stepTimeout
 	case strings.HasPrefix(r.Code, "exit_"):

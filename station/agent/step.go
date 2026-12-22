@@ -112,10 +112,17 @@ func (h *StepHandler) Handle(ctx context.Context, w Work) (res Result, err error
 
 // runLogged resolves the step's image, runs it with its output in the log, and cleans up after it.
 func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mask.Masker, logf io.Writer, said *slog.Logger) (Result, error) {
-	digest, err := h.Exec.Pull(ctx, s.Image)
+	stopping, end := UntilStopped(ctx, w)
+	defer end()
+	digest, err := h.Exec.Pull(stopping, s.Image)
+	if w.IsStopped() {
+		said.Info("the step was stopped before it started")
+		return Result{Outcome: "failed", Code: CodeCanceled}, nil
+	}
 	if err != nil {
 		return Result{}, err
 	}
+	s.Stop = w.Stopped
 	s.Image = imageAt(s.Image, digest)
 	h.setRunning(w.Item, &s)
 	defer h.setRunning(w.Item, nil)
@@ -134,13 +141,17 @@ func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mas
 	// The executor has stopped the sources of output and waited for them before it returned. The writers are flushed next, and closed:
 	// a byte that still arrives is dropped, never written, so a late write cannot finish a match whose start has gone out. A step that
 	// did not end with a clean exit 0 (any other exit, a signal, a kill, a timeout, a cancel, an out-of-memory stop, or a runtime error) may have been cut in the middle of a value, and its held tails are hidden.
-	var flushErr error
-	if runErr != nil || run.Exit != 0 || run.Canceled || run.TimedOut || run.OOM {
-		flushErr = errors.Join(stdout.FlushTruncated(), stderr.FlushTruncated())
-	} else {
-		flushErr = errors.Join(stdout.Flush(), stderr.Flush())
+	flush := func(w *mask.Writer) error { return w.Flush() }
+	if runErr != nil || !run.clean() {
+		flush = func(w *mask.Writer) error { return w.FlushTruncated() }
 	}
+	flushErr := errors.Join(flush(stdout), flush(stderr))
 	cleanErr := h.Exec.Cleanup(ctx, s)
+	if runErr != nil && w.IsStopped() && ctx.Err() == nil {
+		// It was stopped before it ran: while it waited for room, or while its container was made.
+		said.Info("the step was stopped before it ran", "reason", masker.Hide(runErr))
+		runErr, run = nil, Outcome{Canceled: true}
+	}
 	// A value found after part of it was written, or output that came after the end and was dropped, is output lost: the step fails with
 	// a reason of its own, whatever else happened.
 	if errors.Is(flushErr, mask.ErrLateMatch) || stdout.Dropped()+stderr.Dropped() > 0 {
@@ -157,12 +168,15 @@ func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mas
 // arrived after the log had been closed and was dropped. The log may be short of what the step wrote, so the step is failed.
 const CodeOutputLost = "output_lost"
 
+// clean says whether the step ended by itself, with success.
+func (o Outcome) clean() bool { return o.Exit == 0 && !o.Canceled && !o.TimedOut && !o.OOM }
+
 // resultOf maps a step's outcome to the outcome and result code the server takes.
 func resultOf(o Outcome) (string, string) {
 	switch {
 	case o.Canceled:
-		return "failed", "cancelled"
-	case o.Exit == 0 && !o.TimedOut && !o.OOM:
+		return "failed", CodeCanceled
+	case o.clean():
 		return "succeeded", "exit_0"
 	case o.TimedOut:
 		return "failed", "timed_out"

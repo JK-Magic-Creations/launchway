@@ -232,6 +232,8 @@ type Item struct {
 	Fence          int64     `json:"fence"`
 	Attempt        int       `json:"attempt"`
 	LeaseExpiresAt time.Time `json:"lease_expires_at"`
+	// RenewInSeconds is when the server wants the first renewal; a server that does not say gives zero.
+	RenewInSeconds int `json:"renew_in_seconds"`
 }
 
 // Claim takes up to limit items of the Station's pool whose labels it has, waiting up to wait seconds when there are none. It
@@ -342,23 +344,29 @@ func (c *Client) Module(ctx context.Context, method, tail string, body []byte) (
 	return c.call(ctx, method, c.orgPath(tail), "", nil, body)
 }
 
-// Renew extends the lease of an item the Station holds under the fence, and answers the new end of the lease.
-func (c *Client) Renew(ctx context.Context, item uuid.UUID, fence int64) (time.Time, error) {
+// Lease is the answer to a renewal: when the lease ends now, whether the server asks the Station to stop the work, and when it wants the
+// next renewal (zero from a server that does not say).
+type Lease struct {
+	LeaseExpiresAt time.Time `json:"lease_expires_at"`
+	Stop           bool      `json:"stop"`
+	RenewInSeconds int       `json:"renew_in_seconds"`
+}
+
+// Renew extends the lease of an item the Station holds under the fence.
+func (c *Client) Renew(ctx context.Context, item uuid.UUID, fence int64) (Lease, error) {
 	body, err := json.Marshal(map[string]int64{"fence": fence})
 	if err != nil {
-		return time.Time{}, err
+		return Lease{}, err
 	}
 	raw, err := c.call(ctx, http.MethodPut, c.itemPath(item)+"/lease", "", nil, body)
 	if err != nil {
-		return time.Time{}, err
+		return Lease{}, err
 	}
-	var out struct {
-		LeaseExpiresAt time.Time `json:"lease_expires_at"`
-	}
+	var out Lease
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return time.Time{}, fmt.Errorf("client: the renewal answer: %w", err)
+		return Lease{}, fmt.Errorf("client: the renewal answer: %w", err)
 	}
-	return out.LeaseExpiresAt, nil
+	return out, nil
 }
 
 // Finish ends an item the Station holds under the fence, with its outcome and code. It answers whether the same finish was made

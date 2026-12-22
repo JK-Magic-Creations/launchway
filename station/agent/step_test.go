@@ -34,11 +34,14 @@ type fakeExecutor struct {
 	outcome   Outcome
 	runErr    error
 	block     bool
-	cancelCh  chan struct{}
-	started   chan struct{}
-	steps     []Step
-	pulled    int
-	cleanups  []Step
+	// stopErr is the error of a Run that its Stop ended; pull, if set, is what Pull does.
+	stopErr  error
+	pull     func(ctx context.Context) error
+	cancelCh chan struct{}
+	started  chan struct{}
+	steps    []Step
+	pulled   int
+	cleanups []Step
 	// forced records whether the context of each ForceCleanup had ended when the call was made.
 	forced []bool
 }
@@ -47,7 +50,12 @@ func newFakeExecutor() *fakeExecutor {
 	return &fakeExecutor{digest: "sha256:abc", cancelCh: make(chan struct{}), started: make(chan struct{}, 4)}
 }
 
-func (f *fakeExecutor) Pull(_ context.Context, _ string) (string, error) {
+func (f *fakeExecutor) Pull(ctx context.Context, _ string) (string, error) {
+	if f.pull != nil {
+		if err := f.pull(ctx); err != nil {
+			return "", err
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.pulled++
@@ -79,6 +87,8 @@ func (f *fakeExecutor) Run(ctx context.Context, stdout, stderr io.Writer, s Step
 		select {
 		case <-f.cancelCh:
 			return Outcome{Exit: 137}, nil
+		case <-s.Stop:
+			return Outcome{Exit: 143, Canceled: true}, f.stopErr
 		case <-ctx.Done():
 			return Outcome{}, ctx.Err()
 		}
@@ -344,7 +354,7 @@ func TestTheResultCodesOfAStep(t *testing.T) {
 		"exit 7":    {Outcome{Exit: 7}, "failed", "exit_7"},
 		"timed out": {Outcome{Exit: 137, TimedOut: true}, "failed", "timed_out"},
 		"memory":    {Outcome{Exit: 137, OOM: true}, "failed", "out_of_memory"},
-		"cancelled": {Outcome{Exit: 0, Canceled: true}, "failed", "cancelled"},
+		"canceled":  {Outcome{Exit: 0, Canceled: true}, "failed", "canceled"},
 	}
 	for name, c := range cases {
 		ex := newFakeExecutor()
@@ -408,6 +418,48 @@ func TestCancelStopsARunningStep(t *testing.T) {
 
 // TestTheImageOfADigestReplacesItsTag checks the reference the step runs: the name of the image with the digest in place of the tag,
 // with a registry port and a path kept.
+// A step that is stopped ends as canceled wherever it was: with its image half pulled, while its container was made, or running. What it
+// printed is kept, and it is cleaned up after.
+func TestAStoppedStepIsCanceledWhereverItWas(t *testing.T) {
+	for name, c := range map[string]struct {
+		set      func(ex *fakeExecutor, stop func())
+		cleanups int
+		output   string
+	}{
+		"its image is pulled": {func(ex *fakeExecutor, stop func()) {
+			ex.pull = func(ctx context.Context) error { stop(); <-ctx.Done(); return ctx.Err() }
+		}, 0, "stopped before it started"},
+		"its container is made": {func(ex *fakeExecutor, stop func()) {
+			ex.script = func(io.Writer, io.Writer) error {
+				stop()
+				return errors.New("the step was cancelled before it started")
+			}
+		}, 1, "stopped before it ran"},
+		"it runs": {func(ex *fakeExecutor, stop func()) {
+			ex.block, ex.output = true, "half a build"
+			go func() { <-ex.started; stop() }()
+		}, 1, "half a build"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ex, stopped := newFakeExecutor(), make(chan struct{})
+			c.set(ex, sync.OnceFunc(func() { close(stopped) }))
+			h, w := stepHandler(t, ex), work()
+			w.Stopped = stopped
+			res, err := h.Handle(t.Context(), w)
+			if err != nil || res.Outcome != "failed" || res.Code != CodeCanceled {
+				t.Errorf("the step ended with %+v, %v", res, err)
+			}
+			log, err := os.ReadFile(filepath.Join(h.LogDir, w.Item.String()+".log"))
+			if err != nil || !strings.Contains(string(log), c.output) {
+				t.Errorf("the log: %q, %v", log, err)
+			}
+			if len(ex.cleanups) != c.cleanups {
+				t.Errorf("%d cleanups, want %d", len(ex.cleanups), c.cleanups)
+			}
+		})
+	}
+}
+
 func TestTheImageOfADigestReplacesItsTag(t *testing.T) {
 	cases := map[string]string{
 		"alpine:3.20":                       "alpine@sha256:d",

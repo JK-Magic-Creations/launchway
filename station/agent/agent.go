@@ -42,6 +42,9 @@ type Work struct {
 	// Stopping is closed when the Station begins to stop, which is before the handler's context ends. A handler that waits for
 	// something that may never come ends its wait by it. Nil is never closed.
 	Stopping <-chan struct{}
+	// Stopped is closed when the server asks for this item to be stopped, for example because a person canceled its run. The handler ends the
+	// work and reports it; its context does not end, so that it can. Nil is never closed.
+	Stopped <-chan struct{}
 	// Clock is the program's clock, by which a handler bounds a wait.
 	Clock clock.Clock
 }
@@ -69,7 +72,7 @@ type Handler interface {
 // Server is the part of the client the loop uses. The client implements it; a test gives a fake.
 type Server interface {
 	Claim(ctx context.Context, limit, seconds int) ([]client.Item, error)
-	Renew(ctx context.Context, item uuid.UUID, fence int64) (time.Time, error)
+	Renew(ctx context.Context, item uuid.UUID, fence int64) (client.Lease, error)
 	Finish(ctx context.Context, item uuid.UUID, fence int64, outcome, code string) (bool, error)
 	Release(ctx context.Context, item uuid.UUID, fence int64) error
 }
@@ -402,27 +405,11 @@ func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Tim
 	h := r.a.handlers[it.Kind]
 	hctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	dropped := make(chan struct{})
-	var dropOnce sync.Once
-	lease := it.LeaseExpiresAt.Sub(claimedAt)
-	period := max(lease/3, minRenewPeriod)
-	renewer := spawn.Go(hctx, "renew "+it.Item.String(), func(c context.Context) error {
-		return wait.EveryOn(c, r.a.cfg.Pacer, period, func(c context.Context) {
-			_, err := r.a.cfg.Server.Renew(c, it.Item, it.Fence)
-			switch {
-			case err == nil:
-			case errors.Is(err, client.ErrRefused):
-				r.fail(err)
-			case errors.Is(err, client.ErrConflict), errors.Is(err, client.ErrNotFound):
-				log.Warn("the lease is lost; the handler is cancelled", "error", err)
-				dropOnce.Do(func() { close(dropped) })
-				cancel()
-			default:
-				log.Warn("the lease was not renewed; trying again at the next renewal", "error", err)
-			}
-		})
-	})
-	w := Work{Item: it.Item, Subject: it.Subject, Kind: it.Kind, Fence: it.Fence, Attempt: it.Attempt, LeaseExpires: it.LeaseExpiresAt, Client: r.a.cfg.Client, Secrets: r.a.cfg.Secrets, Retry: r.again, Stopping: r.stopCtx.Done(), Clock: r.a.cfg.Clock}
+	dropped, stopped := make(chan struct{}), make(chan struct{})
+	k := &keeper{r: r, it: it, log: log, lease: it.LeaseExpiresAt.Sub(claimedAt),
+		drop: sync.OnceFunc(func() { close(dropped); cancel() }), stop: sync.OnceFunc(func() { close(stopped) })}
+	renewer := spawn.Go(hctx, "renew "+it.Item.String(), k.keep)
+	w := Work{Item: it.Item, Subject: it.Subject, Kind: it.Kind, Fence: it.Fence, Attempt: it.Attempt, LeaseExpires: it.LeaseExpiresAt, Client: r.a.cfg.Client, Secrets: r.a.cfg.Secrets, Retry: r.again, Stopping: r.stopCtx.Done(), Stopped: stopped, Clock: r.a.cfg.Clock}
 	// The handler delivers its result over fin, which it closes when it ends, so the result is never read from memory the handler may
 	// still be writing.
 	fin := make(chan handled, 1)
@@ -459,6 +446,65 @@ func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Tim
 		return
 	}
 	r.conclude(ctx, it, res, herr)
+}
+
+// keeper renews the lease of an item while its handler runs, and hears in the answers that the item was stopped or is lost.
+type keeper struct {
+	r     *run
+	it    client.Item
+	log   *slog.Logger
+	lease time.Duration
+	// drop ends the handler of an item whose lease is lost; stop tells it to end the work and report it.
+	drop, stop func()
+}
+
+// keep renews as often as the server asks, which it says with the claim and again in each answer.
+func (k *keeper) keep(ctx context.Context) error {
+	period := k.period(k.it.RenewInSeconds)
+	for {
+		beat, again := context.WithCancel(ctx)
+		err := wait.EveryOn(beat, k.r.a.cfg.Pacer, period, func(c context.Context) {
+			if next := k.renew(c, period); next != period {
+				period = next
+				again()
+			}
+		})
+		again()
+		if ctx.Err() != nil || !errors.Is(err, context.Canceled) {
+			return err
+		}
+	}
+}
+
+// period is the time between two renewals: what the server asks for, or a third of the lease from a server that asks for nothing, and never
+// longer than that third, so that two renewals may fail before the lease ends.
+func (k *keeper) period(seconds int) time.Duration {
+	third := max(k.lease/3, minRenewPeriod)
+	if seconds <= 0 {
+		return third
+	}
+	return min(max(time.Duration(seconds)*time.Second, minRenewPeriod), third)
+}
+
+// renew renews the lease once and answers the time to the next renewal.
+func (k *keeper) renew(ctx context.Context, period time.Duration) time.Duration {
+	got, err := k.r.a.cfg.Server.Renew(ctx, k.it.Item, k.it.Fence)
+	switch {
+	case err == nil:
+		if got.Stop {
+			k.log.Info("the server asks for the item to be stopped")
+			k.stop()
+		}
+		return k.period(got.RenewInSeconds)
+	case errors.Is(err, client.ErrRefused):
+		k.r.fail(err)
+	case errors.Is(err, client.ErrConflict), errors.Is(err, client.ErrNotFound):
+		k.log.Warn("the lease is lost; the handler is cancelled", "error", err)
+		k.drop()
+	default:
+		k.log.Warn("the lease was not renewed; trying again at the next renewal", "error", err)
+	}
+	return period
 }
 
 // conclude ends an item whose handler has ended: nothing when the handler reported its own result, a hand-back when the program is

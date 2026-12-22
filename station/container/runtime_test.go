@@ -242,8 +242,8 @@ func (o *oneItem) Claim(ctx context.Context, _, _ int) ([]client.Item, error) {
 	return nil, ctx.Err()
 }
 
-func (o *oneItem) Renew(context.Context, uuid.UUID, int64) (time.Time, error) {
-	return time.Time{}, nil
+func (o *oneItem) Renew(context.Context, uuid.UUID, int64) (client.Lease, error) {
+	return client.Lease{}, nil
 }
 
 func (o *oneItem) Finish(context.Context, uuid.UUID, int64, string, string) (bool, error) {

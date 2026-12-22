@@ -469,3 +469,47 @@ func TestAStepWhoseHoldWasLostSendsNothingMore(t *testing.T) {
 		t.Errorf("the calls were %v, want the read of the step and no result", got)
 	}
 }
+
+// A step the server asked to be stopped is reported as canceled, after its log and its artifacts were sent: what it did until then, and what
+// it printed while it ended, is kept.
+func TestAStoppedStepSendsItsLogAndArtifactsAndIsReportedAsCanceled(t *testing.T) {
+	stop := make(chan struct{})
+	r := newRig(t, func(w *stepWork) {
+		w.Artifacts = []artifactWork{{Name: "reports", Paths: []string{"reports/*.txt"}}}
+	}, func(w io.Writer, s agent.Step) (agent.Outcome, error) {
+		close(stop)
+		<-s.Stop
+		writeWorkspace(t, s.Workspace, map[string]string{"reports/a.txt": "report a\n"})
+		_, err := io.WriteString(w, "cleaned up\n")
+		return agent.Outcome{Canceled: true, Exit: 143}, err
+	})
+	objs := newFakeObjects()
+	r.withObjects(objs)
+	w := work(t, 4)
+	w.Stopped = stop
+	res, report, err := r.handle(w)
+	if err != nil || !res.Reported || report.Outcome != "failed" || report.Code != "canceled" || report.ImageDigest == "" || report.ExitCode != nil || report.LogUnfinished {
+		t.Fatalf("%+v, %+v, %v", res, report, err)
+	}
+	if log := string(objs.object("log")); !strings.Contains(log, "cleaned up") {
+		t.Errorf("the log the server holds is %q", log)
+	}
+	if len(report.Artifacts) != 1 || report.Artifacts[0].Name != "reports" {
+		t.Errorf("the artifacts %+v, want the reports", report.Artifacts)
+	}
+}
+
+// A step that is stopped before it runs is not run, and is reported as canceled.
+func TestAStepStoppedBeforeItRunsIsNotRun(t *testing.T) {
+	r := newRig(t, nil, func(io.Writer, agent.Step) (agent.Outcome, error) {
+		t.Error("the step ran")
+		return agent.Outcome{}, nil
+	})
+	stop := make(chan struct{})
+	close(stop)
+	w := work(t, 4)
+	w.Stopped = stop
+	if res, report, err := r.handle(w); err != nil || !res.Reported || report.Outcome != "failed" || report.Code != "canceled" {
+		t.Fatalf("%+v, %+v, %v", res, report, err)
+	}
+}
