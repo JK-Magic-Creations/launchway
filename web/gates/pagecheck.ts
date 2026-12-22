@@ -85,7 +85,7 @@ export const shippedTargets: readonly Target[] = [
       address: "/pipelines/payments",
       baseline: "shipped /pipelines/:pipeline",
       counted: true,
-      learn: "acme",
+      from: "/",
       expected: ["/v1/access/me"],
     },
     {
@@ -93,7 +93,7 @@ export const shippedTargets: readonly Target[] = [
       address: "/pipelines/payments/runs/7",
       baseline: "shipped /pipelines/:pipeline/runs/:number",
       counted: true,
-      learn: "acme",
+      from: "/",
       expected: ["/v1/access/me"],
     },
   ]);
