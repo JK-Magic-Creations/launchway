@@ -51,7 +51,10 @@ type Config struct {
 	MemoryBytes int64
 	CPUs        float64
 	MaxTimeout  time.Duration
-	Poll        time.Duration
+	// StopGrace is how long a step that is stopped, at its timeout or by a Cancel, has to end after TERM before it is killed (default ten
+	// seconds, at most a minute).
+	StopGrace time.Duration
+	Poll      time.Duration
 }
 
 const (
@@ -62,11 +65,16 @@ const (
 	maxFrame = 1 << 20
 	// labelWorkspace names the workspace a container was made for, so Cleanup finds the containers of a step with no record of its own.
 	labelWorkspace = "launchway.station.workspace"
+	// stopGrace is how long a step that was asked to end has before it is killed, unless the Config says otherwise.
+	stopGrace = 10 * time.Second
 	// stopWait bounds the kill of a container and its exit; drainWait bounds the read of its output after it exits.
 	stopWait  = 30 * time.Second
 	drainWait = 30 * time.Second
 	// oomStatus is the exit status of a process the kernel killed for memory, or that was killed with SIGKILL.
 	oomStatus = 137
+	// firstProcess is what the container's first process runs: the step's script in a process of its own, whose exit status it passes on. The
+	// script is not the first process itself, as the kernel does not end that one on a TERM it does not handle (terminate).
+	firstProcess = `/bin/sh -e -c "$0"; exit $?`
 	// engine is the host of every request. The runtime's socket is dialled whatever the host is.
 	engine = "http://engine"
 	// tmpfs is the private /tmp of a step, as the old sandbox gave it.
@@ -105,8 +113,13 @@ func New(cfg Config) (*Executor, error) {
 		return nil, fmt.Errorf("%w: a step needs more than zero CPUs", ErrConfig)
 	case cfg.MaxTimeout <= 0 || cfg.MaxTimeout > maxStep:
 		return nil, fmt.Errorf("%w: the longest step is more than zero and at most %s", ErrConfig, maxStep)
+	case cfg.StopGrace < 0 || cfg.StopGrace > time.Minute:
+		return nil, fmt.Errorf("%w: the time a step has to end is at least zero and at most a minute", ErrConfig)
 	case cfg.Poll < 0 || cfg.Poll >= httpclient.MaxTimeout:
 		return nil, fmt.Errorf("%w: the poll window is at least zero and less than %s", ErrConfig, httpclient.MaxTimeout)
+	}
+	if cfg.StopGrace == 0 {
+		cfg.StopGrace = stopGrace
 	}
 	if cfg.Poll == 0 {
 		cfg.Poll = httpclient.MaxTimeout / 2
@@ -147,8 +160,8 @@ func (e *Executor) Pull(ctx context.Context, image string) (string, error) {
 }
 
 // Run runs the step's container and returns when it has ended and been removed. It owns the container's whole lifetime: the step's own
-// context ends at the step's timeout, at a Cancel, or when ctx ends. When that happens before the container ends, the container is killed
-// under ctx and its exit status is waited for, and the container is removed under ctx before Run returns. A container of this run never
+// context ends at the step's timeout, at a Cancel, or when ctx ends. When that happens before the container ends, the step is asked to end
+// with TERM and the container is killed after the grace, under ctx; its exit status is waited for, and the container is removed under ctx before Run returns. A container of this run never
 // outlives Run; if ctx has ended by then, the kill or the removal fails, and the error says so.
 func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.Step) (out agent.Outcome, err error) {
 	if cerr := checkStep(s); cerr != nil {
@@ -173,7 +186,7 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	if serr := e.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil); serr != nil {
 		return out, serr
 	}
-	// A Cancel that came while the container was being started may have found it not yet running: it is killed again.
+	// A Cancel that came while the container was being started may have found it not yet running: it is killed, as nothing of it has run long.
 	if e.cancelled(st) != "" {
 		if kerr := e.kill(ctx, id); kerr != nil {
 			return out, kerr
@@ -222,17 +235,22 @@ func endLogs(ctx context.Context, logs *spawn.Task, stop context.CancelFunc) err
 	return nil
 }
 
-// stop handles a wait that ended before the container did. When the step's own context ended (stepEnded), the container is killed under
-// ctx and its exit status is waited for; the step timed out unless it was cancelled. A wait that ended with the step still running is a
+// stop handles a wait that ended before the container did. When the step's own context ended (stepEnded), the step is asked to end, and
+// the container is killed under ctx when it has not ended within the grace; the step timed out unless it was cancelled. A wait that ended with the step still running is a
 // failure of the runtime, and it is returned with the kill's error if the kill failed too.
 func (e *Executor) stop(ctx context.Context, id string, st *stepRun, stepEnded bool, werr error) (int, bool, error) {
+	cancelled := e.cancelled(st) != ""
+	if ctx.Err() == nil && (cancelled || stepEnded) {
+		if code, ended := e.endWithinGrace(ctx, id); ended {
+			return code, !cancelled, nil
+		}
+	}
 	if kerr := e.kill(ctx, id); kerr != nil {
 		return 0, false, errors.Join(werr, kerr)
 	}
 	if ctx.Err() != nil {
 		return 0, false, ctx.Err()
 	}
-	cancelled := e.cancelled(st) != ""
 	if !cancelled && !stepEnded {
 		return 0, false, werr
 	}
@@ -240,6 +258,37 @@ func (e *Executor) stop(ctx context.Context, id string, st *stepRun, stepEnded b
 	defer stopCancel()
 	code, err := e.waitForExit(stopped, id)
 	return code, !cancelled, err
+}
+
+// endWithinGrace asks every process of the step to end and waits for the container for the grace. ended is false when it is still running,
+// or when its end could not be seen: the caller kills it.
+func (e *Executor) endWithinGrace(ctx context.Context, id string) (code int, ended bool) {
+	grace, cancel := context.WithTimeout(ctx, e.cfg.StopGrace)
+	defer cancel()
+	// A runtime that cannot run the request leaves the step unasked, and the kill after the grace ends it.
+	if err := e.terminate(grace, id); err != nil {
+		return 0, false
+	}
+	code, err := e.waitForExit(grace, id)
+	return code, err == nil
+}
+
+// terminate sends TERM to every process in the container but its first, which waits for the step's script and has nothing to clean up. The
+// request runs in the container, because a signal from outside reaches only the first process, which the kernel shields from a TERM it
+// does not handle.
+func (e *Executor) terminate(ctx context.Context, id string) error {
+	var made struct {
+		ID string `json:"Id"`
+	}
+	ask := struct {
+		Cmd []string `json:"Cmd"`
+	}{[]string{"/bin/sh", "-c", "kill -s TERM -1"}}
+	if err := e.call(ctx, http.MethodPost, "/containers/"+id+"/exec", nil, ask, &made); err != nil {
+		return err
+	}
+	return e.call(ctx, http.MethodPost, "/exec/"+made.ID+"/start", nil, struct {
+		Detach bool `json:"Detach"`
+	}{true}, nil)
 }
 
 // stream starts the output of a container to the writers. It ends when the container does, or when the returned function is called.
@@ -396,7 +445,7 @@ func (e *Executor) create(ctx context.Context, s agent.Step) (string, error) {
 		HostConfig hostConfig        `json:"HostConfig"`
 	}{
 		Image:      s.Image,
-		Entrypoint: []string{"/bin/sh", "-e", "-c"},
+		Entrypoint: []string{"/bin/sh", "-c", firstProcess},
 		Cmd:        []string{strings.Join(s.Commands, "\n")},
 		Env:        s.Env,
 		WorkingDir: "/workspace",

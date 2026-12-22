@@ -59,6 +59,9 @@ type fakeEngine struct {
 	stdout, stderr string
 	hang, later    bool
 	killExit       int
+	// termExit, when set, is the status a container ends with on a TERM; without it a TERM is ignored. terms counts the TERMs asked for.
+	termExit *int
+	terms    int
 }
 
 // frameOut is one frame of a container's output.
@@ -133,11 +136,21 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.create(w, r)
 	case r.Method == http.MethodGet && p == "/containers/json":
 		f.list(w, r)
+	case strings.HasPrefix(p, "/exec/term-"):
+		f.term(strings.TrimSuffix(strings.TrimPrefix(p, "/exec/term-"), "/start"))
 	case strings.HasPrefix(p, "/containers/"):
 		id, action, _ := strings.Cut(strings.TrimPrefix(p, "/containers/"), "/")
 		f.container(w, r, id, action)
 	default:
 		http.Error(w, "no route", http.StatusNotFound)
+	}
+}
+
+// term is the command that sends a TERM to the step in a container, started.
+func (f *fakeEngine) term(id string) {
+	f.terms++
+	if c := f.containers[id]; c != nil && f.termExit != nil {
+		finish(c, *f.termExit)
 	}
 }
 
@@ -225,23 +238,40 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 	case r.Method == http.MethodPost && action == "start":
 		w.WriteHeader(http.StatusNoContent)
 		f.started <- struct{}{}
-	case r.Method == http.MethodPost && action == "kill":
-		f.kills++
-		finish(c, f.killExit)
-		w.WriteHeader(http.StatusNoContent)
+	case r.Method == http.MethodPost && (action == "exec" || action == "kill"):
+		f.signal(w, c, action)
 	case r.Method == http.MethodPost && action == "wait":
 		f.wait(w, r, c)
 	case r.Method == http.MethodGet && action == "logs":
 		f.logs(w, r, c)
-	case r.Method == http.MethodDelete && action == "" && f.refuseRemoval:
-		http.Error(w, "removal refused", http.StatusInternalServerError)
 	case r.Method == http.MethodDelete && action == "":
-		f.deletes = append(f.deletes, r.URL.Query())
-		c.deleted = true
-		w.WriteHeader(http.StatusNoContent)
+		f.remove(w, r, c)
 	default:
 		http.Error(w, "no route", http.StatusNotFound)
 	}
+}
+
+// remove removes a container, unless the engine was told to refuse it.
+func (f *fakeEngine) remove(w http.ResponseWriter, r *http.Request, c *fakeContainer) {
+	if f.refuseRemoval {
+		http.Error(w, "removal refused", http.StatusInternalServerError)
+		return
+	}
+	f.deletes = append(f.deletes, r.URL.Query())
+	c.deleted = true
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// signal makes the command that sends a TERM, which runs when it is started, or kills the container.
+func (f *fakeEngine) signal(w http.ResponseWriter, c *fakeContainer, action string) {
+	if action == "exec" {
+		w.WriteHeader(http.StatusCreated)
+		writeJSON(f.t, w, map[string]string{"Id": "term-" + c.id})
+		return
+	}
+	f.kills++
+	finish(c, f.killExit)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // wait answers a wait request with the container's status. A container that is held (hang or later) keeps the request until it ends
@@ -359,7 +389,7 @@ func executor(t *testing.T, f *fakeEngine) *container.Executor {
 // executorPolling makes an executor whose requests to the engine last for the poll window given (zero is the default).
 func executorPolling(t *testing.T, f *fakeEngine, poll time.Duration) *container.Executor {
 	t.Helper()
-	e, err := container.New(container.Config{Runtime: "podman", Socket: f.socket, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute, Poll: poll})
+	e, err := container.New(container.Config{Runtime: "podman", Socket: f.socket, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute, Poll: poll, StopGrace: 100 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -439,8 +469,14 @@ func checkSandbox(t *testing.T, s agent.Step, body map[string]any) {
 	if !slices.Equal(anyStrings(body["Env"]), []string{"STEP=one"}) {
 		t.Fatalf("env = %v, want the step's own", body["Env"])
 	}
-	if !slices.Equal(anyStrings(body["Entrypoint"]), []string{"/bin/sh", "-e", "-c"}) {
-		t.Fatalf("entrypoint = %v", body["Entrypoint"])
+	checkEntrypoint(t, anyStrings(body["Entrypoint"]))
+}
+
+// checkEntrypoint checks that the container starts the shell that keeps the step's own shell as its child, which is what a TERM is sent to.
+func checkEntrypoint(t *testing.T, got []string) {
+	t.Helper()
+	if len(got) != 3 || got[0] != "/bin/sh" || got[1] != "-c" || !strings.HasPrefix(got[2], `/bin/sh -e -c "$0";`) {
+		t.Fatalf("entrypoint = %v", got)
 	}
 }
 
@@ -483,6 +519,33 @@ func TestAStepThatOutlastsItsTimeoutIsKilledAndTimedOut(t *testing.T) {
 			t.Fatalf("%d kills, want 1", f.kills)
 		}
 	})
+}
+
+// A step past its timeout is asked to end before it is killed: one that ends on the TERM is never killed, and has the exit status it chose;
+// one that does not is killed once, after the grace. Both timed out.
+func TestAStepIsAskedToEndBeforeItIsKilled(t *testing.T) {
+	cleaned := 3
+	for name, c := range map[string]struct {
+		termExit    *int
+		exit, kills int
+	}{"it ends on the TERM": {&cleaned, cleaned, 0}, "it ignores the TERM": {nil, oomStatus, 1}} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeEngine(t)
+			f.hang, f.termExit = true, c.termExit
+			out, err := executor(t, f).Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, step(t, 200*time.Millisecond))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !out.TimedOut || out.OOM || out.Exit != c.exit {
+				t.Errorf("outcome = %+v, want timed out with exit %d", out, c.exit)
+			}
+			f.locked(func() {
+				if f.terms != 1 || f.kills != c.kills {
+					t.Errorf("%d TERMs and %d kills, want 1 and %d", f.terms, f.kills, c.kills)
+				}
+			})
+		})
+	}
 }
 
 // TestAKilledForMemoryIsOOM checks that a container that exits with status 137, the status of a process the kernel killed for memory,

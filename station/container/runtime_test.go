@@ -135,6 +135,30 @@ func TestRealTimeoutKillsTheStep(t *testing.T) {
 	}
 }
 
+// A step that is stopped can clean up: its script, waiting for a command of its own, traps the TERM, writes a file and ends, well within the
+// grace. A step that ignores it is killed after the grace.
+func TestRealStepThatIsStoppedCanCleanUp(t *testing.T) {
+	rt, sock := runtimeSocket(t)
+	e, err := container.New(container.Config{Runtime: rt, Socket: sock, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute, StopGrace: 20 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, began := t.TempDir(), time.Now()
+	out, stdout, _ := runStep(t, e, ws, 3*time.Second, "trap 'echo cleaned; echo done > /workspace/end; exit 4' TERM", "sleep 50", "echo never")
+	if !out.TimedOut || out.Exit != 4 || stdout != "cleaned\n" || time.Since(began) > 20*time.Second {
+		t.Errorf("outcome %+v after %s, stdout %q", out, time.Since(began), stdout)
+	}
+	if _, err = os.Stat(ws + "/end"); err != nil {
+		t.Error(err)
+	}
+	if e, err = container.New(container.Config{Runtime: rt, Socket: sock, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute, StopGrace: 2 * time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, _ = runStep(t, e, t.TempDir(), 2*time.Second, "trap '' TERM", "sleep 50"); !out.TimedOut || out.Exit != 137 {
+		t.Errorf("a step that ignores TERM: %+v", out)
+	}
+}
+
 // TestRealWorkspaceFileIsVisibleInTheStep writes a file into the workspace and checks the step reads it.
 func TestRealWorkspaceFileIsVisibleInTheStep(t *testing.T) {
 	e := realExecutor(t, 64<<20, time.Minute)
