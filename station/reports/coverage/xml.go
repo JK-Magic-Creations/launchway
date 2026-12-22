@@ -3,6 +3,7 @@ package coverage
 import (
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -29,100 +30,151 @@ func parseXML(dl *deadline, data []byte, lim Limits) (*Report, error) {
 	d := xml.NewDecoder(bytes.NewReader(clean))
 	d.Strict = true
 	d.CharsetReader = charsetReader
+	x := &xmlParse{dl: dl, d: d, lim: lim, c: newCollector("", lim)}
+	if err := x.run(); err != nil {
+		return nil, err
+	}
+	if x.h == nil && x.root != nil {
+		_, gen := attr(*x.root, "generated")
+		decideCoverage(x.c, lim, gen, x.root)
+	}
+	return x.c.finish(), nil
+}
 
-	c := newCollector("", lim)
-	var h xmlReader
-	var names []string
-	var root *xml.StartElement // a <coverage> root not yet known as Cobertura or Clover
-	rootSeen := false
-loop:
+// xmlParse walks one XML report and hands its elements to the reader of its
+// format.
+type xmlParse struct {
+	dl       *deadline
+	d        *xml.Decoder
+	lim      Limits
+	c        *collector
+	h        xmlReader
+	names    []string
+	root     *xml.StartElement // a <coverage> root not yet known as Cobertura or Clover
+	rootSeen bool
+}
+
+// run reads tokens to the end, or to where the file stops being readable. It
+// returns an error only when nothing was read that a report can be made of.
+func (x *xmlParse) run() error {
 	for {
-		if dl.tick() {
-			line, _ := d.InputPos()
-			if !c.any() {
-				return nil, dl.stopError()
-			}
-			c.warn("parsing %s; coverage after line %d is missing", dl.what(), line)
-			break
+		if x.dl.tick() {
+			return x.outOfTime()
 		}
-		tok, err := d.Token()
+		tok, err := x.d.Token()
 		if err != nil {
-			if err == io.EOF && len(names) == 0 {
-				if !rootSeen {
-					return nil, fmt.Errorf("%w: the XML has no root element", ErrNotReport)
-				}
-				break
-			}
-			line, msg := xmlErrorText(d, err)
-			if !rootSeen {
-				return nil, fmt.Errorf("%w: the XML could not be read (line %d: %s)", ErrNotReport, line, msg)
-			}
-			if strings.Contains(msg, "unexpected EOF") {
-				c.warn("the file ends part-way through (XML error at line %d: %s); coverage after that is missing", line, msg)
-			} else {
-				c.warn("the XML is broken at line %d (%s); coverage after that is missing", line, msg)
-			}
-			break
+			return x.stopped(err)
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
-			if len(names) >= lim.MaxDepth {
-				line, _ := d.InputPos()
-				if !rootSeen {
-					return nil, fmt.Errorf("%w: the XML nests elements more than %d deep", ErrNotReport, lim.MaxDepth)
-				}
-				c.warn("the XML nests elements more than %d deep at line %d; coverage after that is missing", lim.MaxDepth, line)
-				break loop
+			done, err := x.start(t)
+			if done || err != nil {
+				return err
 			}
-			parent := ""
-			if len(names) > 0 {
-				parent = names[len(names)-1]
-			}
-			if !rootSeen {
-				rootSeen = true
-				switch t.Name.Local {
-				case "report":
-					c.format, h = FormatJaCoCo, &jacocoReader{c: c, lim: lim}
-				case "coverage":
-					switch coverageFlavour(t) {
-					case FormatClover:
-						c.format, h = FormatClover, &cloverReader{c: c, lim: lim}
-					case FormatCobertura:
-						c.format, h = FormatCobertura, &coberturaReader{c: c, lim: lim}
-					default:
-						tt := t.Copy()
-						root = &tt
-						names = append(names, t.Name.Local)
-						continue
-					}
-				default:
-					return nil, fmt.Errorf("%w: the XML's root element is <%s>; %s", ErrNotReport, cleanName(t.Name.Local, 60), knownFormats)
-				}
-			} else if h == nil {
-				// The first child of an undecided <coverage> decides.
-				h = decideCoverage(c, lim, t.Name.Local == "project", root)
-			}
-			h.start(t, parent)
-			names = append(names, t.Name.Local)
 		case xml.EndElement:
-			if len(names) == 0 {
-				continue
-			}
-			names = names[:len(names)-1]
-			if h != nil {
-				h.end(t.Name.Local)
-			}
+			x.end(t)
 		case xml.CharData:
-			if h != nil {
-				h.text(t)
+			if x.h != nil {
+				x.h.text(t)
 			}
 		}
 	}
-	if h == nil && root != nil {
-		_, gen := attr(*root, "generated")
-		decideCoverage(c, lim, gen, root)
+}
+
+func (x *xmlParse) outOfTime() error {
+	line, _ := x.d.InputPos()
+	if !x.c.any() {
+		return x.dl.stopError()
 	}
-	return c.finish(), nil
+	x.c.warn("parsing %s; coverage after line %d is missing", x.dl.what(), line)
+	return nil
+}
+
+// stopped handles the error that ended the tokens, the clean end included.
+func (x *xmlParse) stopped(err error) error {
+	if errors.Is(err, io.EOF) && len(x.names) == 0 {
+		if !x.rootSeen {
+			return notReport("the XML has no root element")
+		}
+		return nil
+	}
+	bad := xmlErrorText(x.d, err)
+	switch {
+	case !x.rootSeen:
+		return notReport("the XML could not be read (line %d: %s)", bad.line, bad.msg)
+	case strings.Contains(bad.msg, "unexpected EOF"):
+		x.c.warn("the file ends part-way through (XML error at line %d: %s); coverage after that is missing", bad.line, bad.msg)
+	default:
+		x.c.warn("the XML is broken at line %d (%s); coverage after that is missing", bad.line, bad.msg)
+	}
+	return nil
+}
+
+// start handles one element's opening; done says to read no further.
+func (x *xmlParse) start(t xml.StartElement) (done bool, err error) {
+	if len(x.names) >= x.lim.MaxDepth {
+		return true, x.tooDeep()
+	}
+	parent := ""
+	if len(x.names) > 0 {
+		parent = x.names[len(x.names)-1]
+	}
+	switch {
+	case !x.rootSeen:
+		x.rootSeen = true
+		if err := x.chooseReader(t); err != nil {
+			return true, err
+		}
+	case x.h == nil:
+		// The first child of an undecided <coverage> decides.
+		x.h = decideCoverage(x.c, x.lim, t.Name.Local == "project", x.root)
+	}
+	if x.h != nil {
+		x.h.start(t, parent)
+	}
+	x.names = append(x.names, t.Name.Local)
+	return false, nil
+}
+
+func (x *xmlParse) tooDeep() error {
+	line, _ := x.d.InputPos()
+	if !x.rootSeen {
+		return notReport("the XML nests elements more than %d deep", x.lim.MaxDepth)
+	}
+	x.c.warn("the XML nests elements more than %d deep at line %d; coverage after that is missing", x.lim.MaxDepth, line)
+	return nil
+}
+
+// chooseReader picks the format from the root element. A <coverage> root that
+// does not say which it is leaves the reader unset.
+func (x *xmlParse) chooseReader(t xml.StartElement) error {
+	switch t.Name.Local {
+	case "report":
+		x.c.format, x.h = FormatJaCoCo, &jacocoReader{c: x.c, lim: x.lim}
+	case "coverage":
+		switch coverageFlavour(t) {
+		case FormatClover:
+			x.c.format, x.h = FormatClover, &cloverReader{c: x.c, lim: x.lim}
+		case FormatCobertura:
+			x.c.format, x.h = FormatCobertura, &coberturaReader{c: x.c, lim: x.lim}
+		default:
+			root := t.Copy()
+			x.root = &root
+		}
+	default:
+		return notReport("the XML's root element is <%s>; %s", cleanName(t.Name.Local, 60), knownFormats)
+	}
+	return nil
+}
+
+func (x *xmlParse) end(t xml.EndElement) {
+	if len(x.names) == 0 {
+		return
+	}
+	x.names = x.names[:len(x.names)-1]
+	if x.h != nil {
+		x.h.end(t.Name.Local)
+	}
 }
 
 // coverageFlavour tells Cobertura and Clover apart by the root's
@@ -199,33 +251,38 @@ func (r *coberturaReader) start(t xml.StartElement, parent string) {
 			r.method = fnRec{name: rawCut(r.className+"."+attrv(t, "name")+attrv(t, "signature"), 8*r.lim.MaxPathBytes)}
 		}
 	case "line":
-		if r.cur == nil {
-			return
+		r.line(t)
+	}
+}
+
+// line reads one <line> of a class or of one of its methods.
+func (r *coberturaReader) line(t xml.StartElement) {
+	if r.cur == nil {
+		return
+	}
+	n, ok := parseLineNo(attrv(t, "number"))
+	if !ok {
+		return
+	}
+	hits := parseCount(attrv(t, "hits"))
+	var br *brRec
+	if cc, ok := attr(t, "condition-coverage"); ok {
+		if cov, tot, ok := parseConditionCoverage(cc); ok {
+			br = &brRec{line: n, block: -1, branch: -1, cov: cov, tot: tot}
 		}
-		n, ok := parseLineNo(attrv(t, "number"))
-		if !ok {
-			return
-		}
-		hits := parseCount(attrv(t, "hits"))
-		var br *brRec
-		if cc, ok := attr(t, "condition-coverage"); ok {
-			if cov, tot, ok := parseConditionCoverage(cc); ok {
-				br = &brRec{line: n, block: -1, branch: -1, cov: cov, tot: tot}
-			}
-		}
-		if r.inMethod {
-			r.method.hits = max(r.method.hits, hits)
-			r.mLines = append(r.mLines, lineRec{n, hits})
-			if br != nil {
-				r.mBranches = append(r.mBranches, *br)
-			}
-			return
-		}
-		r.classHad = true
-		r.cur.lines = append(r.cur.lines, lineRec{n, hits})
+	}
+	if r.inMethod {
+		r.method.hits = max(r.method.hits, hits)
+		r.mLines = append(r.mLines, lineRec{n, hits})
 		if br != nil {
-			r.cur.branches = append(r.cur.branches, *br)
+			r.mBranches = append(r.mBranches, *br)
 		}
+		return
+	}
+	r.classHad = true
+	r.cur.lines = append(r.cur.lines, lineRec{n, hits})
+	if br != nil {
+		r.cur.branches = append(r.cur.branches, *br)
 	}
 }
 
@@ -323,47 +380,66 @@ func (r *jacocoReader) start(t xml.StartElement, parent string) {
 	case "sourcefile":
 		r.cur = r.c.file(joinPkg(r.pkg, attrv(t, "name")), r.pkg)
 	case "counter":
-		typ := attrv(t, "type")
-		cov := parseCount(attrv(t, "covered"))
-		ctr := Counter{Covered: cov, Total: addSat(parseCount(attrv(t, "missed")), cov)}
-		switch {
-		case parent == "method" && r.inMethod:
-			switch typ {
-			case "METHOD":
-				r.mMethod = 0
-				if cov > 0 {
-					r.mMethod = 1
-				}
-			case "INSTRUCTION":
-				r.mInstr = cov > 0
-			}
-		case parent == "sourcefile" && r.cur != nil:
-			switch typ {
-			case "LINE":
-				r.cur.fb.Lines = r.cur.fb.Lines.add(ctr)
-			case "BRANCH":
-				r.cur.fb.Branches = r.cur.fb.Branches.add(ctr)
-			case "METHOD":
-				r.cur.fb.Functions = r.cur.fb.Functions.add(ctr)
-			}
-		}
+		r.counter(t, parent)
 	case "line":
-		if parent != "sourcefile" || r.cur == nil {
-			return
+		if parent == "sourcefile" {
+			r.line(t)
 		}
-		nr, ok := parseLineNo(attrv(t, "nr"))
-		if !ok {
-			return
+	}
+}
+
+// counter reads a <counter> of a method or of a sourcefile.
+func (r *jacocoReader) counter(t xml.StartElement, parent string) {
+	typ := attrv(t, "type")
+	cov := parseCount(attrv(t, "covered"))
+	switch {
+	case parent == "method" && r.inMethod:
+		r.methodCounter(typ, cov)
+	case parent == "sourcefile" && r.cur != nil:
+		r.fileCounter(typ, Counter{Covered: cov, Total: addSat(parseCount(attrv(t, "missed")), cov)})
+	}
+}
+
+func (r *jacocoReader) methodCounter(typ string, covered int64) {
+	switch typ {
+	case "METHOD":
+		r.mMethod = 0
+		if covered > 0 {
+			r.mMethod = 1
 		}
-		r.cur.has |= hasLines | hasBranches
-		mi, ci := parseCount(attrv(t, "mi")), parseCount(attrv(t, "ci"))
-		mb, cb := parseCount(attrv(t, "mb")), parseCount(attrv(t, "cb"))
-		if mi > 0 || ci > 0 {
-			r.cur.lines = append(r.cur.lines, lineRec{nr, ci})
-		}
-		if mb > 0 || cb > 0 {
-			r.cur.branches = append(r.cur.branches, brRec{line: nr, block: -1, branch: -1, cov: cb, tot: addSat(mb, cb)})
-		}
+	case "INSTRUCTION":
+		r.mInstr = covered > 0
+	}
+}
+
+func (r *jacocoReader) fileCounter(typ string, ctr Counter) {
+	switch typ {
+	case "LINE":
+		r.cur.fb.Lines = r.cur.fb.Lines.add(ctr)
+	case "BRANCH":
+		r.cur.fb.Branches = r.cur.fb.Branches.add(ctr)
+	case "METHOD":
+		r.cur.fb.Functions = r.cur.fb.Functions.add(ctr)
+	}
+}
+
+// line reads one <line> of a sourcefile.
+func (r *jacocoReader) line(t xml.StartElement) {
+	if r.cur == nil {
+		return
+	}
+	nr, ok := parseLineNo(attrv(t, "nr"))
+	if !ok {
+		return
+	}
+	r.cur.has |= hasLines | hasBranches
+	mi, ci := parseCount(attrv(t, "mi")), parseCount(attrv(t, "ci"))
+	mb, cb := parseCount(attrv(t, "mb")), parseCount(attrv(t, "cb"))
+	if mi > 0 || ci > 0 {
+		r.cur.lines = append(r.cur.lines, lineRec{nr, ci})
+	}
+	if mb > 0 || cb > 0 {
+		r.cur.branches = append(r.cur.branches, brRec{line: nr, block: -1, branch: -1, cov: cb, tot: addSat(mb, cb)})
 	}
 }
 
@@ -390,7 +466,7 @@ func (r *jacocoReader) end(name string) {
 	}
 }
 
-func (r *jacocoReader) text([]byte) {}
+func (*jacocoReader) text([]byte) {}
 
 // --- Clover ---
 
@@ -422,48 +498,64 @@ func (r *cloverReader) start(t xml.StartElement, parent string) {
 		}
 		r.cur = r.c.file(p, r.pkg)
 	case "metrics":
-		if parent != "file" || r.cur == nil {
-			return
+		if parent == "file" {
+			r.metrics(t)
 		}
-		pair := func(total, covered string) Counter {
-			cov := parseCount(attrv(t, covered))
-			return Counter{Covered: cov, Total: parseCount(attrv(t, total))}.norm()
-		}
-		fb := &r.cur.fb
-		fb.Lines = fb.Lines.add(pair("statements", "coveredstatements"))
-		fb.Branches = fb.Branches.add(pair("conditionals", "coveredconditionals"))
-		fb.Functions = fb.Functions.add(pair("methods", "coveredmethods"))
 	case "line":
-		if parent != "file" || r.cur == nil {
-			return
-		}
-		n, ok := parseLineNo(attrv(t, "num"))
-		if !ok {
-			return
-		}
-		f := r.cur
-		f.has |= hasLines | hasBranches
-		countStr, hasCount := attr(t, "count")
-		count := parseCount(countStr)
-		switch attrv(t, "type") {
-		case "stmt":
-			f.lines = append(f.lines, lineRec{n, count})
-		case "cond":
-			tc, fc := parseCount(attrv(t, "truecount")), parseCount(attrv(t, "falsecount"))
-			if hasCount {
-				f.lines = append(f.lines, lineRec{n, count})
-				f.branches = append(f.branches, brRec{line: n, block: -1, branch: -1, cov: tc, tot: addSat(tc, fc)})
-			} else {
-				f.branches = append(f.branches,
-					brRec{line: n, block: 0, branch: 0, cov: b2i(tc > 0), tot: 1},
-					brRec{line: n, block: 0, branch: 1, cov: b2i(fc > 0), tot: 1})
-			}
-		case "method":
-			f.has |= hasFuncs
-			name := rawCut(attrv(t, "name"), 4*r.lim.MaxPathBytes)
-			f.funcs = append(f.funcs, fnRec{name: fmt.Sprintf("%s@%d", name, n), hits: count})
+		if parent == "file" {
+			r.line(t)
 		}
 	}
+}
+
+// metrics reads a file's own counters.
+func (r *cloverReader) metrics(t xml.StartElement) {
+	if r.cur == nil {
+		return
+	}
+	pair := func(total, covered string) Counter {
+		cov := parseCount(attrv(t, covered))
+		return Counter{Covered: cov, Total: parseCount(attrv(t, total))}.norm()
+	}
+	fb := &r.cur.fb
+	fb.Lines = fb.Lines.add(pair("statements", "coveredstatements"))
+	fb.Branches = fb.Branches.add(pair("conditionals", "coveredconditionals"))
+	fb.Functions = fb.Functions.add(pair("methods", "coveredmethods"))
+}
+
+// line reads one <line> of a file.
+func (r *cloverReader) line(t xml.StartElement) {
+	if r.cur == nil {
+		return
+	}
+	n, ok := parseLineNo(attrv(t, "num"))
+	if !ok {
+		return
+	}
+	f := r.cur
+	f.has |= hasLines | hasBranches
+	switch attrv(t, "type") {
+	case "stmt":
+		f.lines = append(f.lines, lineRec{n, parseCount(attrv(t, "count"))})
+	case "cond":
+		cloverCondition(f, t, n)
+	case "method":
+		f.has |= hasFuncs
+		name := rawCut(attrv(t, "name"), 4*r.lim.MaxPathBytes)
+		f.funcs = append(f.funcs, fnRec{name: fmt.Sprintf("%s@%d", name, n), hits: parseCount(attrv(t, "count"))})
+	}
+}
+
+func cloverCondition(f *fileAcc, t xml.StartElement, n int64) {
+	tc, fc := parseCount(attrv(t, "truecount")), parseCount(attrv(t, "falsecount"))
+	if count, ok := attr(t, "count"); ok {
+		f.lines = append(f.lines, lineRec{n, parseCount(count)})
+		f.branches = append(f.branches, brRec{line: n, block: -1, branch: -1, cov: tc, tot: addSat(tc, fc)})
+		return
+	}
+	f.branches = append(f.branches,
+		brRec{line: n, block: 0, branch: 0, cov: b2i(tc > 0), tot: 1},
+		brRec{line: n, block: 0, branch: 1, cov: b2i(fc > 0), tot: 1})
 }
 
 func (r *cloverReader) end(name string) {
@@ -475,7 +567,7 @@ func (r *cloverReader) end(name string) {
 	}
 }
 
-func (r *cloverReader) text([]byte) {}
+func (*cloverReader) text([]byte) {}
 
 func b2i(b bool) int64 {
 	if b {

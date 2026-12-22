@@ -20,94 +20,117 @@ import "fmt"
 // common ones, or FormatMixed and UnitMixed. Nil reports are skipped.
 func Merge(reports []*Report, lim Limits) *Report {
 	lim = lim.withDefaults()
-	byPath := map[string][]*fileAcc{}
-	var order []string
-	formats, units := map[string]bool{}, map[string]bool{}
-	var warnings, sources []string
-	var extra Totals
-	extraFiles := 0
-	srcSeen := map[string]bool{}
+	m := &merger{byPath: map[string][]*fileAcc{}, formats: map[string]bool{}, units: map[string]bool{}, srcSeen: map[string]bool{}}
 	for i, r := range reports {
 		if r == nil {
 			continue
 		}
-		formats[r.Format] = true
-		units[r.Unit] = true
-		if r.Warning != "" && len(warnings) < 5 {
-			warnings = append(warnings, fmt.Sprintf("report %d: %s", i+1, r.Warning))
-		}
-		for _, s := range r.Sources {
-			if !srcSeen[s] && len(sources) < MaxSources {
-				srcSeen[s] = true
-				sources = append(sources, s)
-			}
-		}
-		add := func(f *fileAcc) {
-			if _, ok := byPath[f.path]; !ok {
-				order = append(order, f.path)
-			}
-			byPath[f.path] = append(byPath[f.path], f)
-		}
-		if r.FileCount == 0 && len(r.Files) == 0 {
-			// No files, perhaps a json-summary with only its "total".
-			extra = extra.add(r.Totals)
-			continue
-		}
-		if r.all != nil {
-			for _, f := range r.all {
-				add(f)
-			}
-			continue
-		}
-		// A report without its line data (decoded from JSON, say): only its
-		// listed files' counters are known, and the rest of its totals.
-		var listed Totals
-		for _, f := range r.Files {
-			t := Totals{Lines: f.Lines.norm(), Branches: f.Branches.norm(), Functions: f.Functions.norm()}
-			listed = listed.add(t)
-			a := &fileAcc{path: f.Path, pkg: f.Package, fb: t}
-			a.finalize()
-			add(a)
-		}
-		if n := r.FileCount - len(r.Files); n > 0 {
-			extraFiles += n
-			extra = extra.add(Totals{
-				Lines:     minus(r.Totals.Lines, listed.Lines),
-				Branches:  minus(r.Totals.Branches, listed.Branches),
-				Functions: minus(r.Totals.Functions, listed.Functions),
-			})
+		m.note(i, r)
+		m.take(r)
+	}
+	return m.result(lim)
+}
+
+// merger gathers the files of several reports by path, and what cannot be
+// told apart by file in extra.
+type merger struct {
+	byPath            map[string][]*fileAcc
+	order             []string
+	formats, units    map[string]bool
+	warnings, sources []string
+	extra             Totals
+	extraFiles        int
+	srcSeen           map[string]bool
+}
+
+// note keeps what report i says about itself.
+func (m *merger) note(i int, r *Report) {
+	m.formats[r.Format] = true
+	m.units[r.Unit] = true
+	if r.Warning != "" && len(m.warnings) < 5 {
+		m.warnings = append(m.warnings, fmt.Sprintf("report %d: %s", i+1, r.Warning))
+	}
+	for _, s := range r.Sources {
+		if !m.srcSeen[s] && len(m.sources) < MaxSources {
+			m.srcSeen[s] = true
+			m.sources = append(m.sources, s)
 		}
 	}
+}
 
-	all := make([]*fileAcc, 0, len(order))
+func (m *merger) add(f *fileAcc) {
+	if _, ok := m.byPath[f.path]; !ok {
+		m.order = append(m.order, f.path)
+	}
+	m.byPath[f.path] = append(m.byPath[f.path], f)
+}
+
+// take adds the files of one report.
+func (m *merger) take(r *Report) {
+	switch {
+	case r.FileCount == 0 && len(r.Files) == 0:
+		// No files, perhaps a json-summary with only its "total".
+		m.extra = m.extra.add(r.Totals)
+	case r.all != nil:
+		for _, f := range r.all {
+			m.add(f)
+		}
+	default:
+		m.takeListed(r)
+	}
+}
+
+// takeListed adds a report without its line data (decoded from JSON, say):
+// only its listed files' counters are known, and the rest of its totals.
+func (m *merger) takeListed(r *Report) {
+	var listed Totals
+	for _, f := range r.Files {
+		t := Totals{Lines: f.Lines.norm(), Branches: f.Branches.norm(), Functions: f.Functions.norm()}
+		listed = listed.add(t)
+		a := &fileAcc{path: f.Path, pkg: f.Package, fb: t}
+		a.finalize()
+		m.add(a)
+	}
+	if n := r.FileCount - len(r.Files); n > 0 {
+		m.extraFiles += n
+		m.extra = m.extra.add(Totals{
+			Lines:     minus(r.Totals.Lines, listed.Lines),
+			Branches:  minus(r.Totals.Branches, listed.Branches),
+			Functions: minus(r.Totals.Functions, listed.Functions),
+		})
+	}
+}
+
+func (m *merger) result(lim Limits) *Report {
+	all := make([]*fileAcc, 0, len(m.order))
 	summed := 0
-	for _, p := range order {
-		parts := byPath[p]
+	for _, p := range m.order {
+		parts := m.byPath[p]
 		if len(parts) == 1 {
 			all = append(all, parts[0])
 			continue
 		}
-		m, didSum := combine(parts)
+		f, didSum := combine(parts)
 		if didSum {
 			summed++
 		}
-		all = append(all, m)
+		all = append(all, f)
 	}
-	r := buildReport(common(formats, FormatMixed), common(units, UnitMixed), all, lim)
-	r.Totals = r.Totals.add(extra)
-	if extraFiles > 0 {
-		r.FileCount += extraFiles
+	r := buildReport(common(m.formats, FormatMixed), common(m.units, UnitMixed), all, lim)
+	r.Totals = r.Totals.add(m.extra)
+	if m.extraFiles > 0 {
+		r.FileCount += m.extraFiles
 		r.Truncated = true
 	}
 	if summed > 0 {
-		warnings = append(warnings, fmt.Sprintf("%d files appear in several reports without line data to combine; their counters were added together", summed))
+		m.warnings = append(m.warnings, fmt.Sprintf("%d files appear in several reports without line data to combine; their counters were added together", summed))
 	}
-	if len(units) > 1 {
-		warnings = append(warnings, "the reports count different units (Go counts statements, the others lines); the line totals mix them")
+	if len(m.units) > 1 {
+		m.warnings = append(m.warnings, "the reports count different units (Go counts statements, the others lines); the line totals mix them")
 	}
-	r.Warning = joinWarnings(warnings)
-	if len(sources) > 0 {
-		r.Sources = sources
+	r.Warning = joinWarnings(m.warnings)
+	if len(m.sources) > 0 {
+		r.Sources = m.sources
 	}
 	return r
 }
@@ -137,66 +160,50 @@ func combine(parts []*fileAcc) (*fileAcc, bool) {
 			m.pkg = p.pkg
 		}
 	}
-	all := func(bit uint8) bool {
-		for _, p := range parts {
-			if p.has&bit == 0 {
-				return false
-			}
-		}
-		return true
-	}
-	summed := false
-	switch {
-	case all(hasLines):
-		m.has |= hasLines
-		for _, p := range parts {
-			m.lines = append(m.lines, p.lines...)
-		}
-	case all(hasBlocks):
-		m.has |= hasBlocks
-		for _, p := range parts {
-			m.blocks = append(m.blocks, p.blocks...)
-		}
-	default:
-		n := 0
-		for _, p := range parts {
-			m.fb.Lines = m.fb.Lines.add(p.out.Lines)
-			if p.out.Lines.Total > 0 {
-				n++
-			}
-		}
-		summed = summed || n > 1
-	}
-	if all(hasBranches) {
-		m.has |= hasBranches
-		for _, p := range parts {
-			m.branches = append(m.branches, p.branches...)
-		}
-	} else {
-		n := 0
-		for _, p := range parts {
-			m.fb.Branches = m.fb.Branches.add(p.out.Branches)
-			if p.out.Branches.Total > 0 {
-				n++
-			}
-		}
-		summed = summed || n > 1
-	}
-	if all(hasFuncs) {
-		m.has |= hasFuncs
-		for _, p := range parts {
-			m.funcs = append(m.funcs, p.funcs...)
-		}
-	} else {
-		n := 0
-		for _, p := range parts {
-			m.fb.Functions = m.fb.Functions.add(p.out.Functions)
-			if p.out.Functions.Total > 0 {
-				n++
-			}
-		}
-		summed = summed || n > 1
-	}
+	lines := combineLines(m, parts)
+	branches := !unite(m, parts, hasBranches, func(p *fileAcc) { m.branches = append(m.branches, p.branches...) }) &&
+		sumCounters(parts, &m.fb.Branches, func(f *File) Counter { return f.Branches })
+	funcs := !unite(m, parts, hasFuncs, func(p *fileAcc) { m.funcs = append(m.funcs, p.funcs...) }) &&
+		sumCounters(parts, &m.fb.Functions, func(f *File) Counter { return f.Functions })
 	m.finalize()
-	return m, summed
+	return m, lines || branches || funcs
+}
+
+// combineLines unites line or block data, or sums the line counters.
+func combineLines(m *fileAcc, parts []*fileAcc) bool {
+	if unite(m, parts, hasLines, func(p *fileAcc) { m.lines = append(m.lines, p.lines...) }) {
+		return false
+	}
+	if unite(m, parts, hasBlocks, func(p *fileAcc) { m.blocks = append(m.blocks, p.blocks...) }) {
+		return false
+	}
+	return sumCounters(parts, &m.fb.Lines, func(f *File) Counter { return f.Lines })
+}
+
+// unite takes each part's data of one kind, when every part has that kind.
+func unite(m *fileAcc, parts []*fileAcc, kind uint8, take func(*fileAcc)) bool {
+	for _, p := range parts {
+		if p.has&kind == 0 {
+			return false
+		}
+	}
+	m.has |= kind
+	for _, p := range parts {
+		take(p)
+	}
+	return true
+}
+
+// sumCounters adds one counter of the parts into dst; it says whether more
+// than one part had any of it.
+func sumCounters(parts []*fileAcc, dst *Counter, of func(*File) Counter) bool {
+	n := 0
+	for _, p := range parts {
+		c := of(&p.out)
+		*dst = dst.add(c)
+		if c.Total > 0 {
+			n++
+		}
+	}
+	return n > 1
 }

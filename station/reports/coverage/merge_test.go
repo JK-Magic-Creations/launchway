@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -65,8 +64,8 @@ func TestMergeSumsCounters(t *testing.T) {
 }
 
 func TestMergeBoundedAndTruncated(t *testing.T) {
-	a, _ := Parse(context.Background(), genLCOV(300), Limits{MaxFiles: 10})
-	b, _ := Parse(context.Background(), []byte(strings.ReplaceAll(string(genLCOV(300)), "src/", "lib/")), Limits{MaxFiles: 10})
+	a := mustParse(t, string(genLCOV(300)), Limits{MaxFiles: 10})
+	b := mustParse(t, strings.ReplaceAll(string(genLCOV(300)), "src/", "lib/"), Limits{MaxFiles: 10})
 	m := Merge([]*Report{a, b}, Limits{MaxFiles: 50})
 	checkReport(t, m, Limits{MaxFiles: 50})
 	if len(m.Files) != 50 || m.FileCount != 600 || !m.Truncated || m.Totals.Lines != c(600, 1200) {
@@ -75,7 +74,10 @@ func TestMergeBoundedAndTruncated(t *testing.T) {
 	// Reports that went through JSON lose their line data; files beyond
 	// those listed still count in the totals.
 	var rt Report
-	j, _ := json.Marshal(a)
+	j, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := json.Unmarshal(j, &rt); err != nil {
 		t.Fatal(err)
 	}
@@ -93,14 +95,16 @@ func TestMergeBoundedAndTruncated(t *testing.T) {
 }
 
 func FuzzParse(f *testing.F) {
-	_ = filepath.WalkDir("testdata", func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			if b, err := os.ReadFile(p); err == nil {
-				f.Add(b)
-			}
+	err := fs.WalkDir(os.DirFS("testdata"), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
 		}
+		f.Add(readFile(f, p))
 		return nil
 	})
+	if err != nil {
+		f.Fatal(err)
+	}
 	for _, s := range []string{
 		"",
 		"<coverage/>",
@@ -117,7 +121,7 @@ func FuzzParse(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		r, err := Parse(context.Background(), data, lim)
 		if err != nil {
-			msg := err.Error()
+			msg := said(err)
 			if !strings.HasPrefix(msg, "not a coverage report: ") && !strings.HasPrefix(msg, "parsing ") {
 				t.Errorf("error = %q", msg)
 			}

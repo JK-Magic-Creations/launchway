@@ -10,8 +10,8 @@ import (
 	"unicode/utf8"
 )
 
-// The XML preparation below is copied from internal/testreport: coverage
-// files come from the same untrusted places, and get the same treatment.
+// The XML preparation below is the test result reader's: coverage files come
+// from the same untrusted places, and get the same treatment.
 
 type encodingKind int
 
@@ -43,7 +43,7 @@ func declaredEncoding(data []byte) (encodingKind, error) {
 	label := declParam(string(head[5:end]), "encoding")
 	kind, ok := encodingOf(label)
 	if !ok {
-		return 0, fmt.Errorf("%w: the XML is in encoding %s, which is not supported; write it as UTF-8", ErrNotReport, cleanName(label, 40))
+		return 0, notReport("the XML is in encoding %s, which is not supported; write it as UTF-8", cleanName(label, 40))
 	}
 	return kind, nil
 }
@@ -132,78 +132,110 @@ func (l *latin1Reader) Read(p []byte) (int, error) {
 //
 // It returns nil if the time ran out.
 func prepareXML(dl *deadline, src []byte, latin bool) []byte {
-	out := make([]byte, 0, len(src)+len(src)/32)
-	inCDATA, inComment := false, false
+	x := &xmlCleaner{src: src, out: make([]byte, 0, len(src)+len(src)/32), latin: latin}
 	next := 1 << 20
-	for i := 0; i < len(src); {
-		if i >= next {
+	for x.i < len(src) {
+		if x.i >= next {
 			if dl.expired() {
 				return nil
 			}
-			next = i + 1<<20
+			next = x.i + 1<<20
 		}
-		b := src[i]
-		switch {
-		case inCDATA:
-			if b == ']' && bytes.HasPrefix(src[i:], []byte("]]>")) {
-				out = append(out, "]]>"...)
-				i += 3
-				inCDATA = false
-				continue
-			}
-		case inComment:
-			if b == '-' && bytes.HasPrefix(src[i:], []byte("-->")) {
-				out = append(out, "-->"...)
-				i += 3
-				inComment = false
-				continue
-			}
-		case b == '<':
-			if bytes.HasPrefix(src[i:], []byte("<![CDATA[")) {
-				out = append(out, "<![CDATA["...)
-				i += 9
-				inCDATA = true
-				continue
-			}
-			if bytes.HasPrefix(src[i:], []byte("<!--")) {
-				out = append(out, "<!--"...)
-				i += 4
-				inComment = true
-				continue
-			}
-		case b == '&':
-			var n int
-			out, n = appendRef(out, src[i:])
-			i += n
-			continue
-		}
-		switch {
-		case b >= 0x20 && b < utf8.RuneSelf, b == '\t', b == '\n', b == '\r':
-			out = append(out, b)
-			i++
-		case b < 0x20:
-			if !inCDATA && !inComment {
-				out = appendCtrlRef(out, int(b))
-			} else if latin {
-				out = append(out, '?')
-			} else {
-				out = utf8.AppendRune(out, ctrlBase+rune(b))
-			}
-			i++
-		case latin:
-			out = append(out, b)
-			i++
-		default:
-			r, size := utf8.DecodeRune(src[i:])
-			if (r == utf8.RuneError && size <= 1) || !isXMLChar(r) {
-				out = utf8.AppendRune(out, utf8.RuneError)
-			} else {
-				out = append(out, src[i:i+size]...)
-			}
-			i += max(size, 1)
+		if !x.markup() {
+			x.char()
 		}
 	}
-	return out
+	return x.out
+}
+
+// xmlCleaner copies src to out; i is how far it has come.
+type xmlCleaner struct {
+	src, out  []byte
+	i         int
+	latin     bool
+	inCDATA   bool
+	inComment bool
+}
+
+// take copies the literal s when the input holds it here.
+func (x *xmlCleaner) take(s string) bool {
+	if !bytes.HasPrefix(x.src[x.i:], []byte(s)) {
+		return false
+	}
+	x.out = append(x.out, s...)
+	x.i += len(s)
+	return true
+}
+
+// markup handles the openings and ends of CDATA and comments, and references.
+func (x *xmlCleaner) markup() bool {
+	b := x.src[x.i]
+	switch {
+	case x.inCDATA:
+		if b == ']' && x.take("]]>") {
+			x.inCDATA = false
+			return true
+		}
+	case x.inComment:
+		if b == '-' && x.take("-->") {
+			x.inComment = false
+			return true
+		}
+	case b == '<':
+		if x.take("<![CDATA[") {
+			x.inCDATA = true
+			return true
+		}
+		if x.take("<!--") {
+			x.inComment = true
+			return true
+		}
+	case b == '&':
+		out, n := appendRef(x.out, x.src[x.i:])
+		x.out, x.i = out, x.i+n
+		return true
+	}
+	return false
+}
+
+// char copies the next character, replaced if the decoder would refuse it.
+func (x *xmlCleaner) char() {
+	b := x.src[x.i]
+	switch {
+	case b >= 0x20 && b < utf8.RuneSelf, b == '\t', b == '\n', b == '\r':
+		x.out = append(x.out, b)
+	case b < 0x20:
+		x.control(b)
+	case x.latin:
+		x.out = append(x.out, b)
+	default:
+		x.rune()
+		return
+	}
+	x.i++
+}
+
+// rune copies a character of more than one byte.
+func (x *xmlCleaner) rune() {
+	r, size := utf8.DecodeRune(x.src[x.i:])
+	if (r == utf8.RuneError && size <= 1) || !isXMLChar(r) {
+		x.out = utf8.AppendRune(x.out, utf8.RuneError)
+	} else {
+		x.out = append(x.out, x.src[x.i:x.i+size]...)
+	}
+	x.i += max(size, 1)
+}
+
+// control writes a raw control character so that it survives the decoder.
+func (x *xmlCleaner) control(b byte) {
+	switch {
+	case !x.inCDATA && !x.inComment:
+		x.out = appendCtrlRef(x.out, int(b))
+	case x.latin:
+		x.out = append(x.out, '?')
+	default:
+		x.out = utf8.AppendRune(x.out, ctrlBase+rune(b))
+	}
 }
 
 const hexDigits = "0123456789ABCDEF"
@@ -223,36 +255,7 @@ func isXMLChar(r rune) bool {
 // used.
 func appendRef(out, s []byte) ([]byte, int) {
 	if len(s) > 1 && s[1] == '#' {
-		j, base := 2, 10
-		if len(s) > 2 && (s[2] == 'x' || s[2] == 'X') {
-			j, base = 3, 16
-		}
-		start := j
-		v, big := 0, false
-		for j < len(s) && j-start < 40 {
-			d := digitValue(s[j], base)
-			if d < 0 {
-				break
-			}
-			if v > 0x10FFFF {
-				big = true
-			} else {
-				v = v*base + d
-			}
-			j++
-		}
-		if j == start || j >= len(s) || s[j] != ';' {
-			return append(out, "&amp;"...), 1
-		}
-		j++
-		switch {
-		case !big && isXMLChar(rune(v)):
-			return append(out, s[:j]...), j
-		case !big && v < 0x20:
-			return appendCtrlRef(out, v), j
-		default:
-			return append(out, "&#xFFFD;"...), j
-		}
+		return appendCharRef(out, s)
 	}
 	for _, name := range [...]string{"&amp;", "&lt;", "&gt;", "&quot;", "&apos;"} {
 		if bytes.HasPrefix(s, []byte(name)) {
@@ -262,28 +265,76 @@ func appendRef(out, s []byte) ([]byte, int) {
 	return append(out, "&amp;"...), 1
 }
 
-func digitValue(c byte, base int) int {
+// appendCharRef is appendRef for a reference that starts "&#".
+func appendCharRef(out, s []byte) ([]byte, int) {
+	j, base := 2, rune(10)
+	if len(s) > 2 && (s[2] == 'x' || s[2] == 'X') {
+		j, base = 3, 16
+	}
+	v, end, big := readRefNumber(s, j, base)
+	if end == j || end >= len(s) || s[end] != ';' {
+		return append(out, "&amp;"...), 1
+	}
+	end++
+	switch {
+	case !big && isXMLChar(v):
+		return append(out, s[:end]...), end
+	case !big && v < 0x20:
+		return appendCtrlRef(out, int(v)), end
+	default:
+		return append(out, "&#xFFFD;"...), end
+	}
+}
+
+// readRefNumber reads up to 40 digits of base from s[start:]; big says the
+// value passed every code point.
+func readRefNumber(s []byte, start int, base rune) (v rune, end int, big bool) {
+	for end = start; end < len(s) && end-start < 40; end++ {
+		d := digitValue(s[end], base)
+		if d < 0 {
+			break
+		}
+		if v > 0x10FFFF {
+			big = true
+		} else {
+			v = v*base + d
+		}
+	}
+	return v, end, big
+}
+
+func digitValue(c byte, base rune) rune {
 	switch {
 	case c >= '0' && c <= '9':
-		return int(c - '0')
+		return rune(c - '0')
 	case base == 16 && c >= 'a' && c <= 'f':
-		return int(c-'a') + 10
+		return rune(c-'a') + 10
 	case base == 16 && c >= 'A' && c <= 'F':
-		return int(c-'A') + 10
+		return rune(c-'A') + 10
 	}
 	return -1
 }
 
-func xmlErrorText(d *xml.Decoder, err error) (int, string) {
+// xmlFailure is what the XML decoder said where it stopped.
+type xmlFailure struct {
+	line int
+	msg  string
+}
+
+func (f *xmlFailure) Error() string { return f.msg }
+
+func xmlErrorText(d *xml.Decoder, err error) *xmlFailure {
 	var se *xml.SyntaxError
 	if errors.As(err, &se) {
-		return se.Line, cutHead(cleanName(se.Msg, 200), 200, false)
+		return &xmlFailure{line: se.Line, msg: cutHead(cleanName(se.Msg, 200), 200, false)}
 	}
 	line, _ := d.InputPos()
-	if err == io.EOF || errors.Is(err, io.ErrUnexpectedEOF) {
-		return line, "unexpected EOF"
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return &xmlFailure{line: line, msg: "unexpected EOF"}
 	}
-	return line, cutHead(cleanName(err.Error(), 200), 200, false)
+	f := &xmlFailure{line: line, msg: err.Error()}
+	f.msg = cutHead(cleanName(f.msg, 200), 200, false)
+	return f
 }
 
 func attr(t xml.StartElement, name string) (string, bool) {

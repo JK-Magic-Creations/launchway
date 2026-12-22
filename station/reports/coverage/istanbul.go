@@ -17,86 +17,115 @@ import (
 func parseIstanbul(dl *deadline, data []byte, lim Limits) (*Report, error) {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
-	j := &jsonWalker{d: d, dl: dl, max: lim.MaxDepth}
-	c := newCollector(FormatIstanbul, lim)
-
-	if tok, err := j.token(); err != nil {
-		return nil, j.notReport(err)
+	s := &istanbulSummary{j: &jsonWalker{d: d, dl: dl, max: lim.MaxDepth}, c: newCollector(FormatIstanbul, lim)}
+	if tok, err := s.j.token(); err != nil {
+		return nil, s.j.notReport(err)
 	} else if tok != json.Delim('{') {
-		return nil, fmt.Errorf("%w: the file is not a JSON object; %s", ErrNotReport, knownFormats)
+		return nil, notReport("the file is not a JSON object; %s", knownFormats)
 	}
-	var seen struct{ summary, final, meta, files, totals bool }
 	for {
-		tok, err := j.token()
+		done, err := s.member()
 		if err != nil {
-			if seen.summary {
-				j.partial(c, err)
-				break
+			// What was read is kept, once any of it was a file's counts.
+			if !s.summary {
+				return nil, s.j.notReport(err)
 			}
-			return nil, j.notReport(err)
-		}
-		if tok == json.Delim('}') {
+			s.j.partial(s.c, err)
 			break
 		}
-		key, _ := tok.(string)
-		switch key {
-		case "meta":
-			seen.meta = true
-		case "files":
-			seen.files = true
-		case "totals":
-			seen.totals = true
-		}
-		tok, err = j.token()
-		if err != nil {
-			if seen.summary {
-				j.partial(c, err)
-				break
-			}
-			return nil, j.notReport(err)
-		}
-		if tok != json.Delim('{') {
-			if err := j.skip(tok); err != nil {
-				if seen.summary {
-					j.partial(c, err)
-					break
-				}
-				return nil, j.notReport(err)
-			}
-			continue
-		}
-		e, kind, err := j.entry()
-		if err != nil {
-			if seen.summary {
-				j.partial(c, err)
-				break
-			}
-			return nil, j.notReport(err)
-		}
-		switch kind {
-		case entrySummary:
-			seen.summary = true
-			if key == "total" {
-				t := e
-				c.fallback = &t
-			} else {
-				f := c.file(key, "")
-				f.fb = f.fb.add(e)
-			}
-		case entryFinal:
-			seen.final = true
+		if done {
+			break
 		}
 	}
-	if !seen.summary {
-		switch {
-		case seen.final:
-			return nil, fmt.Errorf("%w: the file is Istanbul's detailed coverage-final.json; write the json-summary report instead (coverage-summary.json)", ErrNotReport)
-		case seen.meta && seen.files && seen.totals:
-			return nil, fmt.Errorf("%w: coverage.py's JSON report is not supported; write its XML report instead (coverage xml, or pytest --cov-report=xml)", ErrNotReport)
-		}
-		return nil, fmt.Errorf("%w: the file is JSON, but not an Istanbul json-summary (no entry holds lines, statements, functions or branches counts); %s", ErrNotReport, knownFormats)
+	if !s.summary {
+		return nil, s.notSummary()
 	}
-	return c.finish(), nil
+	return s.c.finish(), nil
+}
+
+// istanbulSummary reads the members of the top-level object, noting what
+// shows which kind of JSON report it is.
+type istanbulSummary struct {
+	j       *jsonWalker
+	c       *collector
+	summary bool // an entry held counts
+	final   bool // an entry held coverage-final.json's maps
+	meta    bool
+	files   bool
+	totals  bool
+}
+
+// member reads one member of the top-level object; done says it was closed.
+func (s *istanbulSummary) member() (done bool, err error) {
+	tok, err := s.j.token()
+	if err != nil {
+		return false, err
+	}
+	if tok == json.Delim('}') {
+		return true, nil
+	}
+	key := tokenString(tok)
+	s.note(key)
+	tok, err = s.j.token()
+	if err != nil {
+		return false, err
+	}
+	if tok != json.Delim('{') {
+		return false, s.j.skip(tok)
+	}
+	e, kind, err := s.j.entry()
+	if err != nil {
+		return false, err
+	}
+	s.keep(key, e, kind)
+	return false, nil
+}
+
+func (s *istanbulSummary) note(key string) {
+	switch key {
+	case "meta":
+		s.meta = true
+	case "files":
+		s.files = true
+	case "totals":
+		s.totals = true
+	}
+}
+
+func (s *istanbulSummary) keep(key string, e Totals, kind entryKind) {
+	switch kind {
+	case entrySummary:
+		s.summary = true
+		if key == "total" {
+			t := e
+			s.c.fallback = &t
+			return
+		}
+		f := s.c.file(key, "")
+		f.fb = f.fb.add(e)
+	case entryFinal:
+		s.final = true
+	case entryOther:
+	}
+}
+
+// notSummary says what the file is instead of a json-summary.
+func (s *istanbulSummary) notSummary() error {
+	switch {
+	case s.final:
+		return notReport("the file is Istanbul's detailed coverage-final.json; write the json-summary report instead (coverage-summary.json)")
+	case s.meta && s.files && s.totals:
+		return notReport("coverage.py's JSON report is not supported; write its XML report instead (coverage xml, or pytest --cov-report=xml)")
+	}
+	return notReport("the file is JSON, but not an Istanbul json-summary (no entry holds lines, statements, functions or branches counts); %s", knownFormats)
+}
+
+// tokenString is the text of a token that is a string, such as a key.
+func tokenString(t json.Token) string {
+	if s, ok := t.(string); ok {
+		return s
+	}
+	return ""
 }
 
 type entryKind int
@@ -167,41 +196,51 @@ func (j *jsonWalker) entry() (Totals, entryKind, error) {
 		if tok == json.Delim('}') {
 			return t, kind, nil
 		}
-		key, _ := tok.(string)
-		tok, err = j.token()
-		if err != nil {
-			return t, kind, err
-		}
-		var dst *Counter
-		switch key {
-		case "lines":
-			dst = &t.Lines
-		case "functions":
-			dst = &t.Functions
-		case "branches":
-			dst = &t.Branches
-		case "statements":
-			// Counted for recognising the entry, not reported.
-		case "statementMap", "fnMap", "branchMap":
-			if kind == entryOther {
-				kind = entryFinal
-			}
-		}
-		if (dst != nil || key == "statements") && tok == json.Delim('{') {
-			ctr, err := j.counter()
-			if err != nil {
-				return t, kind, err
-			}
-			kind = entrySummary
-			if dst != nil {
-				*dst = ctr
-			}
-			continue
-		}
-		if err := j.skip(tok); err != nil {
+		if err := j.entryMember(tokenString(tok), &t, &kind); err != nil {
 			return t, kind, err
 		}
 	}
+}
+
+// entryMember reads the value of one member of a file entry.
+func (j *jsonWalker) entryMember(key string, t *Totals, kind *entryKind) error {
+	tok, err := j.token()
+	if err != nil {
+		return err
+	}
+	dst := counterFor(key, t)
+	switch key {
+	case "statementMap", "fnMap", "branchMap":
+		if *kind == entryOther {
+			*kind = entryFinal
+		}
+	}
+	// Statements are counted for recognising the entry, not reported.
+	if (dst == nil && key != "statements") || tok != json.Delim('{') {
+		return j.skip(tok)
+	}
+	ctr, err := j.counter()
+	if err != nil {
+		return err
+	}
+	*kind = entrySummary
+	if dst != nil {
+		*dst = ctr
+	}
+	return nil
+}
+
+// counterFor is the counter of t that a key of an entry fills, or nil.
+func counterFor(key string, t *Totals) *Counter {
+	switch key {
+	case "lines":
+		return &t.Lines
+	case "functions":
+		return &t.Functions
+	case "branches":
+		return &t.Branches
+	}
+	return nil
 }
 
 // counter reads {"total":..,"covered":..,..}, after its {.
@@ -215,7 +254,7 @@ func (j *jsonWalker) counter() (Counter, error) {
 		if tok == json.Delim('}') {
 			return c.norm(), nil
 		}
-		key, _ := tok.(string)
+		key := tokenString(tok)
 		tok, err = j.token()
 		if err != nil {
 			return c, err
@@ -241,14 +280,27 @@ func (j *jsonWalker) counter() (Counter, error) {
 	}
 }
 
+// brokenJSON is what the JSON decoder said where it stopped.
+type brokenJSON struct {
+	at     int64
+	detail string
+}
+
+func (b *brokenJSON) Error() string { return b.words() }
+
+func (b *brokenJSON) words() string {
+	return fmt.Sprintf("the JSON is broken at byte %d (%s)", b.at, cutHead(cleanName(b.detail, 200), 200, false))
+}
+
 func (j *jsonWalker) what(err error) string {
 	switch {
 	case errors.Is(err, errTooDeep):
 		return fmt.Sprintf("the JSON nests more than %d deep", j.max)
-	case err == io.EOF, errors.Is(err, io.ErrUnexpectedEOF):
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
 		return fmt.Sprintf("the file ends part-way through (at byte %d)", j.d.InputOffset())
 	}
-	return fmt.Sprintf("the JSON is broken at byte %d (%s)", j.d.InputOffset(), cutHead(cleanName(err.Error(), 200), 200, false))
+	broken := &brokenJSON{at: j.d.InputOffset(), detail: err.Error()}
+	return broken.words()
 }
 
 func (j *jsonWalker) notReport(err error) error {
@@ -256,9 +308,9 @@ func (j *jsonWalker) notReport(err error) error {
 		return j.dl.stopError()
 	}
 	if errors.Is(err, errTooDeep) {
-		return fmt.Errorf("%w: %s", ErrNotReport, j.what(err))
+		return notReport("%s", j.what(err))
 	}
-	return fmt.Errorf("%w: the JSON could not be read (%s)", ErrNotReport, j.what(err))
+	return notReport("the JSON could not be read (%s)", j.what(err))
 }
 
 func (j *jsonWalker) partial(c *collector, err error) {

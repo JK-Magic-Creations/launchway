@@ -9,9 +9,8 @@ import (
 	"unicode/utf8"
 )
 
-// The helpers in this file are copied from internal/testreport (cleanText,
-// cleanName, cutHead and friends) so the two readers clean text the same
-// way without sharing unexported code.
+// The helpers in this file clean text the same way the test result reader
+// does: the two read files from the same untrusted places.
 
 // The XML reader hands raw control characters through as private-use code
 // points U+E000+c (see prepareXML), so cleanText can still recognise an
@@ -35,24 +34,36 @@ func cleanText(s string) string {
 			continue
 		}
 		r, size := utf8.DecodeRuneInString(s[i:])
-		switch {
-		case r == utf8.RuneError && size <= 1:
-			b.WriteRune(utf8.RuneError)
-		case r == 0x1b || r == ctrlBase+0x1b:
+		if r == 0x1b || r == ctrlBase+0x1b {
 			i = skipEscape(s, i+size)
 			continue
-		case r == '\r':
-			if i+1 >= len(s) || s[i+1] != '\n' {
-				b.WriteByte('\n')
-			}
-		case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || (r >= ctrlBase && r < ctrlBase+0x20):
-			// dropped
-		default:
-			b.WriteString(s[i : i+size])
 		}
+		writeClean(&b, s, i, r, size)
 		i += size
 	}
 	return b.String()
+}
+
+// writeClean writes what is kept of the character r, size bytes at s[i:].
+func writeClean(b *strings.Builder, s string, i int, r rune, size int) {
+	switch {
+	case r == utf8.RuneError && size <= 1:
+		b.WriteRune(utf8.RuneError)
+	case r == '\r':
+		if i+1 >= len(s) || s[i+1] != '\n' {
+			b.WriteByte('\n')
+		}
+	case isControl(r):
+		// dropped
+	default:
+		b.WriteString(s[i : i+size])
+	}
+}
+
+// isControl reports the control characters, as written or as the XML
+// preparation hands them through.
+func isControl(r rune) bool {
+	return r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || (r >= ctrlBase && r < ctrlBase+0x20)
 }
 
 func isPlain(s string) bool {
@@ -73,25 +84,9 @@ func skipEscape(s string, i int) int {
 	}
 	switch s[i] {
 	case '[':
-		j := i + 1
-		for j < len(s) && s[j] >= 0x30 && s[j] <= 0x3f {
-			j++
-		}
-		for j < len(s) && s[j] >= 0x20 && s[j] <= 0x2f {
-			j++
-		}
-		if j < len(s) && s[j] >= 0x40 && s[j] <= 0x7e {
-			return j + 1
-		}
+		return skipControlSequence(s, i)
 	case ']':
-		for j := i + 1; j < len(s) && j < i+512; j++ {
-			if s[j] == 0x07 {
-				return j + 1
-			}
-			if s[j] == 0x1b && j+1 < len(s) && s[j+1] == '\\' {
-				return j + 2
-			}
-		}
+		return skipSystemCommand(s, i)
 	case '(', ')':
 		if i+1 < len(s) {
 			return i + 2
@@ -100,9 +95,39 @@ func skipEscape(s string, i int) int {
 	return i
 }
 
+// skipControlSequence skips "[", its parameters, intermediates and final byte;
+// an unfinished one is left as text.
+func skipControlSequence(s string, i int) int {
+	j := i + 1
+	for j < len(s) && s[j] >= 0x30 && s[j] <= 0x3f {
+		j++
+	}
+	for j < len(s) && s[j] >= 0x20 && s[j] <= 0x2f {
+		j++
+	}
+	if j < len(s) && s[j] >= 0x40 && s[j] <= 0x7e {
+		return j + 1
+	}
+	return i
+}
+
+// skipSystemCommand skips "]" up to BEL or ESC \, looking no further than 512
+// bytes.
+func skipSystemCommand(s string, i int) int {
+	for j := i + 1; j < len(s) && j < i+512; j++ {
+		if s[j] == 0x07 {
+			return j + 1
+		}
+		if s[j] == 0x1b && j+1 < len(s) && s[j+1] == '\\' {
+			return j + 2
+		}
+	}
+	return i
+}
+
 // cleanName cleans a path or name: one line, no surrounding white space, at
-// most max bytes.
-func cleanName(s string, max int) string {
+// most limit bytes.
+func cleanName(s string, limit int) string {
 	t := cleanText(s)
 	t = strings.Map(func(r rune) rune {
 		if r == '\n' || r == '\t' {
@@ -110,21 +135,21 @@ func cleanName(s string, max int) string {
 		}
 		return r
 	}, t)
-	return cutHead(strings.TrimSpace(t), max, false)
+	return cutHead(strings.TrimSpace(t), limit, false)
 }
 
 const headMark = "…"
 
-// cutHead keeps the start of s within max bytes, marking a cut with "…".
+// cutHead keeps the start of s within limit bytes, marking a cut with "…".
 // force adds the mark even when s fits, because it was cut earlier.
-func cutHead(s string, max int, force bool) string {
-	if len(s) <= max && !force {
+func cutHead(s string, limit int, force bool) string {
+	if len(s) <= limit && !force {
 		return s
 	}
-	if max <= len(headMark) {
-		return s[:runeStartAtOrBefore(s, min(max, len(s)))]
+	if limit <= len(headMark) {
+		return s[:runeStartAtOrBefore(s, min(limit, len(s)))]
 	}
-	keep := min(max-len(headMark), len(s))
+	keep := min(limit-len(headMark), len(s))
 	return s[:runeStartAtOrBefore(s, keep)] + headMark
 }
 

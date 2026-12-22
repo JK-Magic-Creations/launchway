@@ -23,6 +23,7 @@ package coverage
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -185,7 +186,7 @@ var ErrNotReport = errors.New("not a coverage report")
 
 const knownFormats = "known coverage formats are Cobertura, JaCoCo and Clover XML, LCOV, Go coverprofiles and Istanbul json-summary"
 
-var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+const utf8BOM = "\xef\xbb\xbf"
 
 // Parse detects the format from the content (never a file name) and
 // parses it. A context that is already done, or that ends or passes
@@ -200,15 +201,15 @@ func Parse(ctx context.Context, data []byte, lim Limits) (*Report, error) {
 		return nil, dl.stopError()
 	}
 	if len(data) == 0 {
-		return nil, fmt.Errorf("%w: the file is empty", ErrNotReport)
+		return nil, notReport("the file is empty")
 	}
-	body := bytes.TrimPrefix(data, utf8BOM)
+	body := bytes.TrimPrefix(data, []byte(utf8BOM))
 	i := 0
 	for i < len(body) && isSpace(body[i]) {
 		i++
 	}
 	if i == len(body) {
-		return nil, fmt.Errorf("%w: the file holds only white space", ErrNotReport)
+		return nil, notReport("the file holds only white space")
 	}
 	body = body[i:]
 	switch body[0] {
@@ -217,7 +218,7 @@ func Parse(ctx context.Context, data []byte, lim Limits) (*Report, error) {
 	case '{':
 		return parseIstanbul(dl, body, lim)
 	case '[':
-		return nil, fmt.Errorf("%w: the file is a JSON array; %s", ErrNotReport, knownFormats)
+		return nil, notReport("the file is a JSON array; %s", knownFormats)
 	}
 	switch {
 	case bytes.HasPrefix(body, []byte("mode:")):
@@ -225,7 +226,7 @@ func Parse(ctx context.Context, data []byte, lim Limits) (*Report, error) {
 	case bytes.HasPrefix(body, []byte("TN:")), bytes.HasPrefix(body, []byte("SF:")):
 		return parseLCOV(dl, body, lim)
 	}
-	return nil, fmt.Errorf("%w: the format is not recognised (it starts with %s); %s", ErrNotReport, snippet(body), knownFormats)
+	return nil, notReport("the format is not recognised (it starts with %s); %s", snippet(body), knownFormats)
 }
 
 func isSpace(b byte) bool { return b == ' ' || b == '\t' || b == '\n' || b == '\r' }
@@ -269,77 +270,83 @@ type fileAcc struct {
 // Duplicates merge as "covered if covered in any": the highest hit count,
 // and for counted branches the highest covered and total.
 func (f *fileAcc) finalize() {
-	f.lines = dedupe(f.lines, func(a, b lineRec) int { return cmp64(a.n, b.n) }, func(a *lineRec, b lineRec) {
+	f.sortData()
+	out := File{Path: f.path, Package: f.pkg}
+	out.Lines = f.lineCounter()
+	out.Branches = f.branchCounter()
+	out.Functions = f.functionCounter()
+	out.CoveredLines, out.MissedLines = f.lineRanges()
+	f.out = out
+}
+
+// sortData puts each kind of data in order and merges its duplicates.
+func (f *fileAcc) sortData() {
+	f.lines = dedupe(f.lines, func(a, b lineRec) int { return cmp.Compare(a.n, b.n) }, func(a *lineRec, b lineRec) {
 		a.hits = max(a.hits, b.hits)
 	})
 	f.blocks = dedupe(f.blocks, func(a, b blockRec) int {
-		if c := cmp64(a.sl, b.sl); c != 0 {
-			return c
-		}
-		if c := cmp64(a.sc, b.sc); c != 0 {
-			return c
-		}
-		if c := cmp64(a.el, b.el); c != 0 {
-			return c
-		}
-		return cmp64(a.ec, b.ec)
+		return cmp.Or(cmp.Compare(a.sl, b.sl), cmp.Compare(a.sc, b.sc), cmp.Compare(a.el, b.el), cmp.Compare(a.ec, b.ec))
 	}, func(a *blockRec, b blockRec) {
 		a.stmts, a.count = max(a.stmts, b.stmts), max(a.count, b.count)
 	})
 	f.branches = dedupe(f.branches, func(a, b brRec) int {
-		if c := cmp64(a.line, b.line); c != 0 {
-			return c
-		}
-		if c := cmp64(a.block, b.block); c != 0 {
-			return c
-		}
-		return cmp64(a.branch, b.branch)
+		return cmp.Or(cmp.Compare(a.line, b.line), cmp.Compare(a.block, b.block), cmp.Compare(a.branch, b.branch))
 	}, func(a *brRec, b brRec) {
 		a.cov, a.tot = max(a.cov, b.cov), max(a.tot, b.tot)
 	})
 	f.funcs = dedupe(f.funcs, func(a, b fnRec) int { return strings.Compare(a.name, b.name) }, func(a *fnRec, b fnRec) {
 		a.hits = max(a.hits, b.hits)
 	})
+}
 
-	out := File{Path: f.path, Package: f.pkg}
+// lineCounter counts lines, or statements for Go blocks, falling back to the
+// file's own counter when there is no line data.
+func (f *fileAcc) lineCounter() Counter {
+	var c Counter
 	switch {
 	case f.has&hasLines != 0:
 		for _, l := range f.lines {
-			out.Lines.Total++
+			c.Total++
 			if l.hits > 0 {
-				out.Lines.Covered++
+				c.Covered++
 			}
 		}
 	case f.has&hasBlocks != 0:
 		for _, b := range f.blocks {
-			out.Lines.Total = addSat(out.Lines.Total, b.stmts)
+			c.Total = addSat(c.Total, b.stmts)
 			if b.count > 0 {
-				out.Lines.Covered = addSat(out.Lines.Covered, b.stmts)
+				c.Covered = addSat(c.Covered, b.stmts)
 			}
 		}
 	default:
-		out.Lines = f.fb.Lines.norm()
+		c = f.fb.Lines
 	}
-	if f.has&hasBranches != 0 {
-		for _, b := range f.branches {
-			out.Branches = out.Branches.add(Counter{Covered: b.cov, Total: b.tot}.norm())
+	return c.norm()
+}
+
+func (f *fileAcc) branchCounter() Counter {
+	if f.has&hasBranches == 0 {
+		return f.fb.Branches.norm()
+	}
+	var c Counter
+	for _, b := range f.branches {
+		c = c.add(Counter{Covered: b.cov, Total: b.tot}.norm())
+	}
+	return c
+}
+
+func (f *fileAcc) functionCounter() Counter {
+	if f.has&hasFuncs == 0 {
+		return f.fb.Functions.norm()
+	}
+	var c Counter
+	for _, fn := range f.funcs {
+		c.Total++
+		if fn.hits > 0 {
+			c.Covered++
 		}
-	} else {
-		out.Branches = f.fb.Branches.norm()
 	}
-	if f.has&hasFuncs != 0 {
-		for _, fn := range f.funcs {
-			out.Functions.Total++
-			if fn.hits > 0 {
-				out.Functions.Covered++
-			}
-		}
-	} else {
-		out.Functions = f.fb.Functions.norm()
-	}
-	out.Lines = out.Lines.norm()
-	out.CoveredLines, out.MissedLines = f.lineRanges()
-	f.out = out
+	return c
 }
 
 // lineRanges encodes which lines were covered and which missed.
@@ -421,26 +428,16 @@ func encodeRanges(set map[int64]bool) string {
 	return b.String()
 }
 
-func cmp64(a, b int64) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	}
-	return 0
-}
-
 // dedupe sorts s and merges neighbours that compare equal.
-func dedupe[T any](s []T, cmp func(a, b T) int, merge func(a *T, b T)) []T {
+func dedupe[T any](s []T, order func(a, b T) int, merge func(a *T, b T)) []T {
 	if len(s) < 2 {
 		return s
 	}
-	slices.SortFunc(s, cmp)
+	slices.SortFunc(s, order)
 	out := s[:1]
 	for _, v := range s[1:] {
 		last := &out[len(out)-1]
-		if cmp(*last, v) == 0 {
+		if order(*last, v) == 0 {
 			merge(last, v)
 			continue
 		}

@@ -2,8 +2,6 @@ package coverage
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"testing"
@@ -15,10 +13,7 @@ import (
 
 func parseFile(t *testing.T, name string) *Report {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("testdata", name))
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := readFile(t, name)
 	r, err := Parse(context.Background(), b, Limits{})
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
@@ -28,6 +23,16 @@ func parseFile(t *testing.T, name string) *Report {
 		t.Errorf("%s: warning %q", name, r.Warning)
 	}
 	return r
+}
+
+// number reads a count the tool wrote into its own file.
+func number(t *testing.T, b []byte) int64 {
+	t.Helper()
+	v, err := strconv.ParseInt(string(b), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
 }
 
 func c(cov, tot int64) Counter { return Counter{Covered: cov, Total: tot} }
@@ -87,11 +92,10 @@ func TestRealSamplesAgreeWithTheirTools(t *testing.T) {
 		if m == nil {
 			t.Fatalf("no match for %s", re)
 		}
-		v, _ := strconv.ParseInt(string(m[1]), 10, 64)
-		return v
+		return number(t, m[1])
 	}
 	for _, name := range []string{"real/pytest-cov/coverage.xml", "real/jest/cobertura-coverage.xml", "real/vitest-v8/cobertura-coverage.xml"} {
-		b, _ := os.ReadFile(filepath.Join("testdata", name))
+		b := readFile(t, name)
 		r := parseFile(t, name)
 		want := Totals{
 			Lines:    c(attrInt(t, b, `<coverage[^>]* lines-covered="(\d+)"`), attrInt(t, b, `<coverage[^>]* lines-valid="(\d+)"`)),
@@ -102,7 +106,7 @@ func TestRealSamplesAgreeWithTheirTools(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"real/jacoco/maven/jacoco.xml", "real/jacoco/gradle/jacocoTestReport.xml"} {
-		b, _ := os.ReadFile(filepath.Join("testdata", name))
+		b := readFile(t, name)
 		r := parseFile(t, name)
 		report := func(typ string) Counter {
 			re := `<counter type="` + typ + `" missed="(\d+)" covered="(\d+)"/>(?:<counter[^>]*/>)*\s*</report>`
@@ -110,8 +114,7 @@ func TestRealSamplesAgreeWithTheirTools(t *testing.T) {
 			if m == nil {
 				t.Fatalf("%s: no report %s counter", name, typ)
 			}
-			mi, _ := strconv.ParseInt(string(m[1]), 10, 64)
-			cv, _ := strconv.ParseInt(string(m[2]), 10, 64)
+			mi, cv := number(t, m[1]), number(t, m[2])
 			return c(cv, mi+cv)
 		}
 		want := Totals{Lines: report("LINE"), Branches: report("BRANCH"), Functions: report("METHOD")}
@@ -120,7 +123,7 @@ func TestRealSamplesAgreeWithTheirTools(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"real/jest/clover.xml"} {
-		b, _ := os.ReadFile(filepath.Join("testdata", name))
+		b := readFile(t, name)
 		r := parseFile(t, name)
 		want := Totals{
 			Lines:     c(attrInt(t, b, `<project[^>]*>\s*<metrics statements="\d+" coveredstatements="(\d+)"`), attrInt(t, b, `<project[^>]*>\s*<metrics statements="(\d+)"`)),
@@ -145,9 +148,9 @@ func TestRealSamplesNotSupported(t *testing.T) {
 		"real/vitest-v8/coverage-final.json": "not a coverage report: the file is Istanbul's detailed coverage-final.json",
 		"real/pytest-cov/coverage.json":      "not a coverage report: coverage.py's JSON report is not supported",
 	} {
-		b, _ := os.ReadFile(filepath.Join("testdata", name))
+		b := readFile(t, name)
 		_, err := Parse(context.Background(), b, Limits{})
-		if err == nil || !regexp.MustCompile("^"+regexp.QuoteMeta(want)).MatchString(err.Error()) {
+		if !regexp.MustCompile("^" + regexp.QuoteMeta(want)).MatchString(said(err)) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

@@ -2,8 +2,9 @@ package coverage
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
-	"hash/fnv"
 	"strconv"
 	"strings"
 )
@@ -60,141 +61,195 @@ func (s *lineScanner) warnings(c *collector, bad, badAt int) {
 // records for. Several records for the same SF are merged: a line, branch
 // or function is covered when any record says so.
 func parseLCOV(dl *deadline, data []byte, lim Limits) (*Report, error) {
-	c := newCollector(FormatLCOV, lim)
-	s := &lineScanner{data: data}
-	var cur *fileAcc
-	var rec Totals // the record's own LF/LH and friends, not yet checked
-	bad, badAt := 0, 0
-	flush := func() {
-		if cur != nil {
-			cur.fb = cur.fb.add(Totals{Lines: rec.Lines.norm(), Branches: rec.Branches.norm(), Functions: rec.Functions.norm()})
-		}
-		rec = Totals{}
+	r := &lcovReader{c: newCollector(FormatLCOV, lim), s: &lineScanner{data: data}, lim: lim}
+	if err := eachLine(dl, r.c, r.s, r.line); err != nil {
+		return nil, err
 	}
-	fail := func() {
-		bad++
-		if badAt == 0 {
-			badAt = s.n
-		}
-	}
+	r.flush()
+	r.s.warnings(r.c, r.bad, r.badAt)
+	return r.c.finish(), nil
+}
+
+// eachLine hands every line of s to fn, until the time runs out: then what was
+// read is kept, with a warning, and it is an error only if nothing was.
+func eachLine(dl *deadline, c *collector, s *lineScanner, fn func(line []byte, tooLong bool)) error {
 	for {
 		if dl.tick() {
 			if !c.any() {
-				return nil, dl.stopError()
+				return dl.stopError()
 			}
 			c.warn("parsing %s; coverage after line %d is missing", dl.what(), s.n)
-			break
+			return nil
 		}
 		line, tooLong, ok := s.next()
 		if !ok {
-			break
+			return nil
 		}
-		if tooLong {
-			if bytes.HasPrefix(line, []byte("SF:")) {
-				flush()
-				cur = nil
-			}
-			continue
+		fn(line, tooLong)
+	}
+}
+
+// lcovReader gathers the records of a tracefile.
+type lcovReader struct {
+	c          *collector
+	s          *lineScanner
+	lim        Limits
+	cur        *fileAcc
+	rec        Totals // the record's own LF/LH and friends, not yet checked
+	bad, badAt int
+}
+
+// flush ends the record of the current file.
+func (r *lcovReader) flush() {
+	if r.cur != nil {
+		r.cur.fb = r.cur.fb.add(Totals{Lines: r.rec.Lines.norm(), Branches: r.rec.Branches.norm(), Functions: r.rec.Functions.norm()})
+	}
+	r.rec = Totals{}
+}
+
+func (r *lcovReader) fail() {
+	r.bad++
+	if r.badAt == 0 {
+		r.badAt = r.s.n
+	}
+}
+
+func (r *lcovReader) line(line []byte, tooLong bool) {
+	if tooLong {
+		if bytes.HasPrefix(line, []byte("SF:")) {
+			r.flush()
+			r.cur = nil
 		}
-		if len(line) == 0 {
-			continue
-		}
-		key, val, found := strings.Cut(string(line), ":")
-		if !found {
-			if key == "end_of_record" {
-				flush()
-				cur = nil
-			} else {
-				fail()
-			}
-			continue
-		}
-		if key == "SF" {
-			flush()
-			cur = c.file(val, "")
-			continue
-		}
-		if key == "TN" || key == "VER" || key == "FNL" {
-			continue
-		}
-		if cur == nil {
-			fail()
-			continue
-		}
-		switch key {
-		case "DA":
-			f := strings.SplitN(val, ",", 3)
-			n, ok := parseLineNo(f[0])
-			if !ok || len(f) < 2 {
-				fail()
-				continue
-			}
-			cur.has |= hasLines
-			cur.lines = append(cur.lines, lineRec{n, parseCount(f[1])})
-		case "BRDA":
-			f := strings.Split(val, ",")
-			if len(f) < 4 {
-				fail()
-				continue
-			}
-			n, ok := parseLineNo(f[0])
-			if !ok {
-				fail()
-				continue
-			}
-			taken := parseCount(f[len(f)-1]) // "-" (never reached) reads as 0
-			cur.has |= hasBranches
-			cur.branches = append(cur.branches, brRec{
-				line: n, block: keyOf(f[1]), branch: keyOf(strings.Join(f[2:len(f)-1], ",")),
-				cov: b2i(taken > 0), tot: 1,
-			})
-		case "FN":
-			// FN:<line>,<name> or, since lcov 2.2, FN:<line>,<end line>,<name>.
-			first, rest, ok := strings.Cut(val, ",")
-			if _, okN := parseLineNo(first); !ok || !okN {
-				fail()
-				continue
-			}
-			if second, name, ok := strings.Cut(rest, ","); ok {
-				if _, isNum := parseLineNo(second); isNum {
-					rest = name
-				}
-			}
-			cur.has |= hasFuncs
-			cur.funcs = append(cur.funcs, fnRec{name: rawCut(rest, 4*lim.MaxPathBytes)})
-		case "FNDA":
-			hits, name, ok := strings.Cut(val, ",")
-			if !ok {
-				fail()
-				continue
-			}
-			cur.has |= hasFuncs
-			cur.funcs = append(cur.funcs, fnRec{name: rawCut(name, 4*lim.MaxPathBytes), hits: parseCount(hits)})
-		case "FNA":
-			f := strings.SplitN(val, ",", 3)
-			if len(f) < 3 {
-				fail()
-				continue
-			}
-			cur.has |= hasFuncs
-			cur.funcs = append(cur.funcs, fnRec{name: rawCut(f[2], 4*lim.MaxPathBytes), hits: parseCount(f[1])})
-		case "LF":
-			rec.Lines.Total = addSat(rec.Lines.Total, parseCount(val))
-		case "LH":
-			rec.Lines.Covered = addSat(rec.Lines.Covered, parseCount(val))
-		case "BRF":
-			rec.Branches.Total = addSat(rec.Branches.Total, parseCount(val))
-		case "BRH":
-			rec.Branches.Covered = addSat(rec.Branches.Covered, parseCount(val))
-		case "FNF":
-			rec.Functions.Total = addSat(rec.Functions.Total, parseCount(val))
-		case "FNH":
-			rec.Functions.Covered = addSat(rec.Functions.Covered, parseCount(val))
+		return
+	}
+	if len(line) == 0 {
+		return
+	}
+	key, val, found := strings.Cut(string(line), ":")
+	switch {
+	case !found && key == "end_of_record":
+		r.flush()
+		r.cur = nil
+	case !found:
+		r.fail()
+	case key == "SF":
+		r.flush()
+		r.cur = r.c.file(val, "")
+	case key == "TN" || key == "VER" || key == "FNL":
+	case r.cur == nil || !r.record(key, val):
+		r.fail()
+	}
+}
+
+// record reads one record of the current file; false means it could not be
+// read. A key that is not known is left alone.
+func (r *lcovReader) record(key, val string) bool {
+	switch key {
+	case "DA":
+		return r.lineData(val)
+	case "BRDA":
+		return r.branchData(val)
+	case "FN":
+		return r.function(val)
+	case "FNDA":
+		return r.functionData(val)
+	case "FNA":
+		return r.functionAlias(val)
+	}
+	if total := ownTotal(&r.rec, key); total != nil {
+		*total = addSat(*total, parseCount(val))
+	}
+	return true
+}
+
+// ownTotal is the number of t that a summary record adds to, or nil.
+func ownTotal(t *Totals, key string) *int64 {
+	switch key {
+	case "LF":
+		return &t.Lines.Total
+	case "LH":
+		return &t.Lines.Covered
+	case "BRF":
+		return &t.Branches.Total
+	case "BRH":
+		return &t.Branches.Covered
+	case "FNF":
+		return &t.Functions.Total
+	case "FNH":
+		return &t.Functions.Covered
+	}
+	return nil
+}
+
+// lineData reads DA:<line>,<hits>[,<checksum>].
+func (r *lcovReader) lineData(val string) bool {
+	f := strings.SplitN(val, ",", 3)
+	n, ok := parseLineNo(f[0])
+	if !ok || len(f) < 2 {
+		return false
+	}
+	r.cur.has |= hasLines
+	r.cur.lines = append(r.cur.lines, lineRec{n, parseCount(f[1])})
+	return true
+}
+
+// branchData reads BRDA:<line>,<block>,<branch>,<taken>.
+func (r *lcovReader) branchData(val string) bool {
+	f := strings.Split(val, ",")
+	if len(f) < 4 {
+		return false
+	}
+	n, ok := parseLineNo(f[0])
+	if !ok {
+		return false
+	}
+	taken := parseCount(f[len(f)-1]) // "-" (never reached) reads as 0
+	r.cur.has |= hasBranches
+	r.cur.branches = append(r.cur.branches, brRec{
+		line: n, block: keyOf(f[1]), branch: keyOf(strings.Join(f[2:len(f)-1], ",")),
+		cov: b2i(taken > 0), tot: 1,
+	})
+	return true
+}
+
+func (r *lcovReader) addFunction(name string, hits int64) {
+	r.cur.has |= hasFuncs
+	r.cur.funcs = append(r.cur.funcs, fnRec{name: rawCut(name, 4*r.lim.MaxPathBytes), hits: hits})
+}
+
+// function reads FN:<line>,<name> or, since lcov 2.2, FN:<line>,<end line>,<name>.
+func (r *lcovReader) function(val string) bool {
+	first, rest, ok := strings.Cut(val, ",")
+	if _, okN := parseLineNo(first); !ok || !okN {
+		return false
+	}
+	if second, name, ok := strings.Cut(rest, ","); ok {
+		if _, isNum := parseLineNo(second); isNum {
+			rest = name
 		}
 	}
-	flush()
-	s.warnings(c, bad, badAt)
-	return c.finish(), nil
+	r.addFunction(rest, 0)
+	return true
+}
+
+// functionData reads FNDA:<hits>,<name>.
+func (r *lcovReader) functionData(val string) bool {
+	hits, name, ok := strings.Cut(val, ",")
+	if !ok {
+		return false
+	}
+	r.addFunction(name, parseCount(hits))
+	return true
+}
+
+// functionAlias reads FNA:<index>,<hits>,<name>.
+func (r *lcovReader) functionAlias(val string) bool {
+	f := strings.SplitN(val, ",", 3)
+	if len(f) < 3 {
+		return false
+	}
+	r.addFunction(f[2], parseCount(f[1]))
+	return true
 }
 
 // keyOf turns an LCOV block or branch id into a number: itself when it is
@@ -205,9 +260,9 @@ func keyOf(s string) int64 {
 	if v, err := strconv.ParseInt(s, 10, 64); err == nil && v >= 0 {
 		return v
 	}
-	h := fnv.New64a()
-	h.Write([]byte(s))
-	return -int64(h.Sum64()>>2) - 2 // negative, and never -1
+	sum := sha256.Sum256([]byte(s))
+	// Negative, and never -1.
+	return -int64(binary.BigEndian.Uint64(sum[:8])>>2) - 2
 }
 
 // parseGo reads a Go coverprofile (go test -coverprofile, any mode). Go
@@ -222,24 +277,11 @@ func parseGo(dl *deadline, data []byte, lim Limits) (*Report, error) {
 	c.unit = UnitStatements
 	s := &lineScanner{data: data}
 	bad, badAt := 0, 0
-	for {
-		if dl.tick() {
-			if !c.any() {
-				return nil, dl.stopError()
-			}
-			c.warn("parsing %s; coverage after line %d is missing", dl.what(), s.n)
-			break
-		}
-		line, tooLong, ok := s.next()
-		if !ok {
-			break
-		}
-		if tooLong || len(line) == 0 {
-			continue
-		}
-		if bytes.HasPrefix(line, []byte("mode:")) {
-			// The first line, and again wherever profiles were joined.
-			continue
+	err := eachLine(dl, c, s, func(line []byte, tooLong bool) {
+		// A "mode:" line starts the file, and comes again wherever profiles
+		// were joined.
+		if tooLong || len(line) == 0 || bytes.HasPrefix(line, []byte("mode:")) {
+			return
 		}
 		file, b, ok := parseGoLine(line)
 		if !ok {
@@ -247,11 +289,14 @@ func parseGo(dl *deadline, data []byte, lim Limits) (*Report, error) {
 			if badAt == 0 {
 				badAt = s.n
 			}
-			continue
+			return
 		}
 		f := c.file(file, "")
 		f.has |= hasBlocks
 		f.blocks = append(f.blocks, b)
+	})
+	if err != nil {
+		return nil, err
 	}
 	s.warnings(c, bad, badAt)
 	return c.finish(), nil

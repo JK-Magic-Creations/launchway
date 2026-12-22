@@ -49,8 +49,5 @@ func (d *deadline) what() string {
 
 // stopError is returned when the time ran out before any coverage was read.
 func (d *deadline) stopError() error {
-	if err := d.caller.Err(); err != nil {
-		return fmt.Errorf("parsing %s before any coverage was read: %w", d.what(), err)
-	}
-	return fmt.Errorf("parsing %s before any coverage was read", d.what())
+	return &Error{Message: fmt.Sprintf("parsing %s before any coverage was read", d.what()), cause: d.caller.Err()}
 }

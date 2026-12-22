@@ -2,10 +2,11 @@ package coverage
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math"
-	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,10 +18,10 @@ import (
 )
 
 // checkString checks that s is clean text within max bytes.
-func checkString(t *testing.T, what, s string, max int) {
+func checkString(t *testing.T, what, s string, limit int) {
 	t.Helper()
-	if len(s) > max {
-		t.Errorf("%s is %d bytes, more than %d", what, len(s), max)
+	if len(s) > limit {
+		t.Errorf("%s is %d bytes, more than %d", what, len(s), limit)
 	}
 	if !utf8.ValidString(s) {
 		t.Errorf("%s is not valid UTF-8: %q", what, s)
@@ -43,6 +44,37 @@ func checkCounter(t *testing.T, what string, c Counter) {
 	}
 }
 
+// checkFiles checks each file of a report and that they add up to its totals.
+func checkFiles(t *testing.T, r *Report, lim Limits) {
+	t.Helper()
+	checkCounter(t, "total lines", r.Totals.Lines)
+	checkCounter(t, "total branches", r.Totals.Branches)
+	checkCounter(t, "total functions", r.Totals.Functions)
+	var sum Totals
+	for i, f := range r.Files {
+		if i > 0 && f.Path == r.Files[i-1].Path {
+			t.Errorf("file %q listed twice", f.Path)
+		}
+		checkFile(t, f, lim)
+		sum = sum.add(Totals{f.Lines, f.Branches, f.Functions})
+	}
+	if !r.Truncated && r.FileCount > 0 && sum != r.Totals {
+		t.Errorf("totals %+v, files add up to %+v", r.Totals, sum)
+	}
+}
+
+func checkFile(t *testing.T, f File, lim Limits) {
+	t.Helper()
+	checkString(t, "path", f.Path, lim.MaxPathBytes)
+	checkString(t, "package", f.Package, lim.MaxPathBytes)
+	if f.Path == "" {
+		t.Error("empty path")
+	}
+	checkCounter(t, f.Path+" lines", f.Lines)
+	checkCounter(t, f.Path+" branches", f.Branches)
+	checkCounter(t, f.Path+" functions", f.Functions)
+}
+
 // checkReport checks the invariants every report keeps.
 func checkReport(t *testing.T, r *Report, lim Limits) {
 	t.Helper()
@@ -59,27 +91,7 @@ func checkReport(t *testing.T, r *Report, lim Limits) {
 	if !sort.SliceIsSorted(r.Files, func(i, j int) bool { return r.Files[i].Path < r.Files[j].Path }) {
 		t.Error("files are not sorted")
 	}
-	checkCounter(t, "total lines", r.Totals.Lines)
-	checkCounter(t, "total branches", r.Totals.Branches)
-	checkCounter(t, "total functions", r.Totals.Functions)
-	var sum Totals
-	for i, f := range r.Files {
-		if i > 0 && f.Path == r.Files[i-1].Path {
-			t.Errorf("file %q listed twice", f.Path)
-		}
-		checkString(t, "path", f.Path, lim.MaxPathBytes)
-		checkString(t, "package", f.Package, lim.MaxPathBytes)
-		if f.Path == "" {
-			t.Error("empty path")
-		}
-		checkCounter(t, f.Path+" lines", f.Lines)
-		checkCounter(t, f.Path+" branches", f.Branches)
-		checkCounter(t, f.Path+" functions", f.Functions)
-		sum = sum.add(Totals{f.Lines, f.Branches, f.Functions})
-	}
-	if !r.Truncated && r.FileCount > 0 && sum != r.Totals {
-		t.Errorf("totals %+v, files add up to %+v", r.Totals, sum)
-	}
+	checkFiles(t, r, lim)
 	checkString(t, "warning", r.Warning, 2000)
 	if len(r.Sources) > MaxSources {
 		t.Errorf("%d sources", len(r.Sources))
@@ -101,6 +113,34 @@ func parseString(t *testing.T, s string, lim Limits) (*Report, error) {
 	return r, err
 }
 
+// junk is n bytes that look random and are the same on every run.
+func junk(n int) []byte {
+	var out []byte
+	for block := sha256.Sum256(nil); len(out) < n; block = sha256.Sum256(block[:]) {
+		out = append(out, block[:]...)
+	}
+	return out[:n]
+}
+
+// said is the message of a parse error.
+func said(err error) string {
+	var e *Error
+	if errors.As(err, &e) {
+		return e.Message
+	}
+	return ""
+}
+
+// readFile reads a file under testdata.
+func readFile(t testing.TB, name string) []byte {
+	t.Helper()
+	b, err := fs.ReadFile(os.DirFS("testdata"), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
 func mustParse(t *testing.T, s string, lim Limits) *Report {
 	t.Helper()
 	r, err := parseString(t, s, lim)
@@ -111,14 +151,10 @@ func mustParse(t *testing.T, s string, lim Limits) *Report {
 }
 
 func TestContentThatIsNotAReport(t *testing.T) {
-	random := make([]byte, 4096)
-	rng := rand.New(rand.NewPCG(1, 2))
-	for i := range random {
-		random[i] = byte(rng.UintN(256))
-	}
+	random := junk(4096)
 	random[0] = 0x8f
-	junit, _ := os.ReadFile(filepath.Join("..", "testresults", "testdata", "pytest.xml"))
-	if len(junit) == 0 {
+	junit, err := fs.ReadFile(os.DirFS(".."), "testresults/testdata/pytest.xml")
+	if err != nil {
 		junit = []byte(`<?xml version="1.0"?><testsuites><testsuite name="x"><testcase name="a"/></testsuite></testsuites>`)
 	}
 	sarif := `{"$schema":"https://json.schemastore.org/sarif-2.1.0.json","version":"2.1.0","runs":[{"tool":{"driver":{"name":"semgrep"}},"results":[]}]}`
@@ -144,10 +180,10 @@ func TestContentThatIsNotAReport(t *testing.T) {
 			if !errors.Is(err, ErrNotReport) {
 				t.Fatalf("err = %v, want ErrNotReport", err)
 			}
-			if !strings.HasPrefix(err.Error(), "not a coverage report: ") || !strings.Contains(err.Error(), tc.want) {
+			if !strings.HasPrefix(said(err), "not a coverage report: ") || !strings.Contains(said(err), tc.want) {
 				t.Errorf("err = %q\nwant it to contain %q", err, tc.want)
 			}
-			checkString(t, "error", err.Error(), 400)
+			checkString(t, "error", said(err), 400)
 		})
 	}
 }
@@ -194,8 +230,11 @@ func TestCountsWrittenInFilesAreNotTrusted(t *testing.T) {
 	if r.Totals.Lines != c(1, 2) || r.Totals.Branches != c(1, 2) || r.Totals.Functions != c(7, 7) {
 		t.Errorf("%+v", r.Totals)
 	}
+}
+
+func TestOtherFormatsTotalsAreNotTrustedEither(t *testing.T) {
 	// Clover metrics lose to lines; OpenClover cond lines are two branches.
-	r = mustParse(t, `<coverage clover="4"><project><package name="p"><file name="A.java" path="src/A.java"><metrics statements="50" coveredstatements="50" conditionals="9" coveredconditionals="9" methods="2" coveredmethods="2"/>
+	r := mustParse(t, `<coverage clover="4"><project><package name="p"><file name="A.java" path="src/A.java"><metrics statements="50" coveredstatements="50" conditionals="9" coveredconditionals="9" methods="2" coveredmethods="2"/>
 <line num="1" type="method" name="f" count="1"/><line num="2" type="stmt" count="0"/><line num="3" type="cond" truecount="4" falsecount="0"/></file></package></project></coverage>`, Limits{})
 	if r.Totals.Lines != c(0, 1) || r.Totals.Branches != c(1, 2) || r.Totals.Functions != c(1, 1) || r.Files[0].Package != "p" {
 		t.Errorf("%+v", r)
@@ -251,7 +290,7 @@ func TestDeepNesting(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 	_, err = parseString(t, `{"a":`+strings.Repeat("[", depth), Limits{})
-	if err == nil || err.Error() != "not a coverage report: the JSON nests more than 64 deep" {
+	if said(err) != "not a coverage report: the JSON nests more than 64 deep" {
 		t.Errorf("err = %v", err)
 	}
 	r = mustParse(t, `{"a.js":{"lines":{"total":2,"covered":1}},"b":`+strings.Repeat(`{"x":`, depth), Limits{})
@@ -367,12 +406,12 @@ func TestTimeLimit(t *testing.T) {
 	}
 	// Before any coverage was read, it is an error.
 	_, err = Parse(context.Background(), []byte("mode: set\n"+strings.Repeat("\n", 5000)), Limits{Timeout: time.Nanosecond})
-	if err == nil || err.Error() != "parsing stopped after 1ns before any coverage was read" {
+	if said(err) != "parsing stopped after 1ns before any coverage was read" {
 		t.Errorf("err = %v", err)
 	}
 	big := append([]byte("<coverage line-rate=\"1\">"), make([]byte, 0)...)
 	big = append(big, []byte(strings.Repeat("<!-- padding padding padding -->", 100000))...)
-	if _, err := Parse(context.Background(), big, Limits{Timeout: time.Nanosecond}); err == nil || !strings.HasPrefix(err.Error(), "parsing stopped after 1ns") {
+	if _, err := Parse(context.Background(), big, Limits{Timeout: time.Nanosecond}); !strings.HasPrefix(said(err), "parsing stopped after 1ns") {
 		t.Errorf("err = %v", err)
 	}
 	for name, d := range map[string][]byte{
@@ -384,7 +423,7 @@ func TestTimeLimit(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 		_, err := Parse(ctx, d, Limits{})
-		if !errors.Is(err, context.Canceled) || err.Error() != "parsing was cancelled before any coverage was read: context canceled" {
+		if !errors.Is(err, context.Canceled) || said(err) != "parsing was cancelled before any coverage was read" {
 			t.Errorf("%s: err = %v", name, err)
 		}
 	}
@@ -421,7 +460,7 @@ func (c *countdownCtx) Err() error {
 }
 
 func TestBrokenFilesGivePartialResults(t *testing.T) {
-	b, _ := os.ReadFile(filepath.Join("testdata", "real", "jacoco", "maven", "jacoco.xml"))
+	b := readFile(t, "real/jacoco/maven/jacoco.xml")
 	cut := b[:len(b)*3/4]
 	r := mustParse(t, string(cut), Limits{})
 	if r.FileCount != 1 || !strings.Contains(r.Warning, "the file ends part-way through") {
