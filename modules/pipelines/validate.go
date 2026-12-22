@@ -36,13 +36,12 @@ const (
 )
 
 var (
-	namePattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	branchPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
-	pathPattern   = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
-	scpPattern    = regexp.MustCompile(`^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^\s]+$`)
-	storePattern  = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
-	keyPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
-	fieldPattern  = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+	namePattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	pathPattern  = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
+	scpPattern   = regexp.MustCompile(`^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^\s]+$`)
+	storePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+	keyPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
+	fieldPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 )
 
 // reservedNames are the names a pipeline cannot take, because the Organization's pages sit beside them in an address.
@@ -164,31 +163,47 @@ func validCredential(ref keys.SecretRef) error {
 	return nil
 }
 
+// validBranch accepts the default branch of a pipeline that is made or given another one: a branch as git names one, and one a Flight can run at
+// (validRef), so that a name no Flight takes is refused here and not at every start. A name that reads as a full commit id is refused too: a Flight
+// takes it for the commit. A pipeline that was saved with one before is not held to
+// it: it opens, and every change but one of this field is taken (setDefaultBranch).
 func validBranch(s string) error {
 	switch {
 	case s == "":
 		return refuse(ErrInvalid, "the default branch cannot be empty")
 	case len(s) > branchBound:
 		return refuse(ErrInvalid, fmt.Sprintf("the default branch is at most %d characters", branchBound))
-	case !branchPattern.MatchString(s), !validRefName(s):
+	case strings.HasPrefix(s, "refs/"), s == "HEAD", !validRefName(s):
 		return refuse(ErrInvalid, "the default branch is a branch name without refs/heads/, as git accepts it")
+	}
+	if fullCommit(s) {
+		return refuse(ErrInvalid, fmt.Sprintf("the default branch %q reads as a full commit id: a Flight would run at that commit and not at the branch", s))
+	}
+	if c, held := oddInRef(s); held {
+		return refuse(ErrInvalid, fmt.Sprintf("the default branch %q holds %q: a Flight runs only at a ref of letters a to z, digits and . _ / @ + { } -, so none could start here", s, c))
+	}
+	if err := validRef(s); err != nil {
+		return refuse(ErrInvalid, fmt.Sprintf("no Flight could start at the default branch %q: %s", s, detailOf(err)))
 	}
 	return nil
 }
 
-// validRefName is git's check-ref-format for a name made of the characters the branch pattern allows: no ".." and no "@{", no
-// trailing slash or dot, and each part between slashes is not empty, does not start with a dot or a dash, and does not end in .lock.
+// validRefName is git's check-ref-format for a branch name, and no name that starts with a dash, which a command would take for an option: the
+// names the Git module takes for a branch.
 func validRefName(s string) bool {
-	if s == "@" || strings.Contains(s, "..") || strings.Contains(s, "@{") || strings.HasSuffix(s, ".") {
+	if strings.HasPrefix(s, "-") || strings.HasSuffix(s, ".") || strings.Contains(s, "..") || strings.Contains(s, "@{") || strings.ContainsFunc(s, notInRef) {
 		return false
 	}
-	for _, part := range strings.Split(s, "/") {
-		if part == "" || part[0] == '.' || part[0] == '-' || strings.HasSuffix(part, ".lock") {
+	for part := range strings.SplitSeq(s, "/") {
+		if part == "" || part[0] == '.' || strings.HasSuffix(part, ".lock") {
 			return false
 		}
 	}
 	return true
 }
+
+// notInRef says whether git allows the character in no ref name.
+func notInRef(r rune) bool { return r < 0x20 || r == 0x7f || strings.ContainsRune(" ~^:?*[\\", r) }
 
 // validPath accepts a relative path to a file, in plain characters, that names no folder above the repository. A path that is a
 // folder, such as "." or one ending in a slash, is refused.

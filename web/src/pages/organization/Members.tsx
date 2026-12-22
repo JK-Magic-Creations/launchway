@@ -30,6 +30,7 @@ const pageSize = 50;
 
 const originWords: Readonly<Record<Member["origin"], string>> = {
   first_owner: "Accepted the first Owner's invitation",
+  invited: "Accepted a member's invitation",
   host: "Made by the host's command",
   invited: "Accepted a member's invitation",
 };

@@ -15,6 +15,8 @@ import { keepShown, listEvery, usePoller } from "./poll.ts";
 import { PipelineLine } from "./Row.tsx";
 import { repositoryNameOf } from "./reads.ts";
 import { useInView } from "./useInView.ts";
+import { secondsOf } from "./words.ts";
+import "./pipelines.css";
 
 type Pipeline = Schemas["Pipeline"];
 type Tab = "all" | "mine" | "failing" | "running";
@@ -75,8 +77,10 @@ function rowOf(pipeline: Pipeline, flights: readonly Schemas["Flight"][], me: st
     ...baseOf(pipeline),
     mine: flights.some((f) => f.started_by.kind === "person" && f.started_by.id === me),
     latest:
-      newest === undefined ? null : { status: resultOf(newest.status), number: newest.number, at: newest.created_at },
-    strip: flights.map((f) => resultOf(f.status)).reverse(),
+      newest === undefined
+        ? null
+        : { status: resultOf(newest.status), number: newest.number, at: newest.created_at, id: newest.id },
+    strip: flights.map((f) => ({ result: resultOf(f.status), seconds: secondsOf(f) })).reverse(),
   };
 }
 
@@ -220,8 +224,8 @@ function Loaded({ slug, me, onRetry }: { readonly slug: string; readonly me: str
           options={[
             { id: "all", label: "All", count: list.items.length },
             { id: "mine", label: "Mine" },
-            { id: "failing", label: "Failing", count: count("failing") },
-            { id: "running", label: "Running", count: count("running") },
+            { id: "failing", label: "Failing", count: count("failing"), light: "failed" },
+            { id: "running", label: "Running", count: count("running"), light: "running" },
           ]}
         />
         <div className="field grow">
@@ -259,6 +263,9 @@ function Loaded({ slug, me, onRetry }: { readonly slug: string; readonly me: str
             />
           ))}
         </ul>
+      )}
+      {list.items.length === 0 ? null : (
+        <p className="muted">Each bar is one run, newest last. A taller bar took longer.</p>
       )}
       <ShowMore
         shown={list.items.length}

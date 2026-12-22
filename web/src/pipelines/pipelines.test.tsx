@@ -85,9 +85,13 @@ describe("the pipeline list from the server's own operations", () => {
     render(<PipelinesList />);
     const list = await screen.findByRole("list", { name: "Pipelines" }, { timeout: 10_000 });
     expect(within(list).getByText("build")).toBeTruthy();
-    expect(within(list).getByText("checkout · launchway.yml")).toBeTruthy();
+    expect(within(list).getByText("checkout, launchway.yml")).toBeTruthy();
     expect((await within(list).findAllByText("Failed")).length).toBeGreaterThan(0);
-    expect(within(list).getByRole("list", { name: "Last runs, newest last" }).querySelectorAll("li")).toHaveLength(2);
+    expect(
+      within(list)
+        .getByRole("img", { name: /^Last runs, newest last: / })
+        .querySelectorAll("rect"),
+    ).toHaveLength(2);
     expect(
       within(list)
         .getAllByRole("link")
@@ -231,16 +235,38 @@ describe("the pipeline list from the server's own operations", () => {
     vi.stubEnv("VITE_SAMPLE_DATA", "1");
     await signedIn({});
     render(<PipelinesList />);
-    const link = await screen.findByRole("link", { name: /checkout-build/ });
+    const link = await screen.findByRole("link", { name: "checkout-build" });
     expect(link.getAttribute("href")).toBe("/pipelines/checkout-build");
-    expect(within(link).getByText("Checkout")).toBeTruthy();
-    expect(within(link).getByText("every push · pull requests")).toBeTruthy();
+    const line = link.closest("li") as HTMLElement;
+    expect(within(line).getByText("Checkout")).toBeTruthy();
+    expect(within(line).getByText("Starts on every push and pull request")).toBeTruthy();
+    // The word at the end of the line opens its latest run, and says which one.
+    expect(
+      within(line)
+        .getByRole("link", { name: /^Watch it run \d+ of checkout-build$/ })
+        .getAttribute("href"),
+    ).toMatch(/^\/pipelines\/checkout-build\/runs\/\d+$/);
     expect(screen.getByText("Sample data")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^Waiting for approval/ }));
     const waiting = screen.getByRole("list", { name: "Pipelines" });
-    expect(within(waiting).getAllByRole("link")).toHaveLength(1);
+    expect(
+      within(waiting)
+        .getAllByRole("link")
+        .map((l) => l.textContent),
+    ).toEqual(["reports-console-build", "Review run 12 of reports-console-build"]);
     expect(within(waiting).getByText("reports-console-build")).toBeTruthy();
+    const named = () =>
+      [...screen.getByRole("list", { name: "Pipelines" }).querySelectorAll(".pl-name")].map((n) => n.textContent);
+    fireEvent.click(screen.getByRole("button", { name: /^Failing/ }));
+    expect(named()).toEqual(["catalog-build"]);
+    fireEvent.click(screen.getByRole("button", { name: /^Running/ }));
+    expect(named()).toEqual(["checkout-build"]);
+    fireEvent.click(screen.getByRole("button", { name: /^Mine/ }));
+    expect(named()).toContain("checkout-build");
     fireEvent.click(screen.getByRole("button", { name: /^All/ }));
+    // What needs a person comes first, and a pipeline that never ran comes last.
+    expect(named()[0]).toBe("catalog-build");
+    expect(named().at(-1)).toBe("delivery-docs-build");
     fireEvent.change(screen.getByRole("searchbox", { name: /Filter by name/ }), { target: { value: "zzz" } });
     expect(screen.getByRole("heading", { name: "No pipeline matches" })).toBeTruthy();
   });
@@ -399,11 +425,13 @@ describe("one run", () => {
   it("says why a failed run failed, shows the steps with the reason each was skipped, and the log, tests and coverage", async () => {
     openRun("catalog-build", 98);
     expect(await screen.findByRole("heading", { level: 1, name: "Run 98" })).toBeTruthy();
-    const why = screen.getByRole("region", { name: "Why it failed" });
-    expect(why.textContent).toContain("test failed: 2 tests failed");
+    // Why it failed is the head of the page now, not a card of its own.
+    const why = screen.getByRole("region", { name: "How this run stands" });
+    expect(within(why).getByRole("heading", { name: "test failed" })).toBeTruthy();
+    expect(why.textContent).toContain("2 tests failed");
     expect(why.textContent).toContain("were skipped because they come after it");
     expect(await screen.findAllByText('skipped: "test" failed')).toHaveLength(3);
-    expect(screen.getByLabelText("Log of test").textContent).toContain("--- FAIL: TestImportReadsACouponFile");
+    expect(screen.getByLabelText("Output of test").textContent).toContain("--- FAIL: TestImportReadsACouponFile");
     expect(screen.getByRole("region", { name: "Tests" }).textContent).toContain("1,284 passed");
     expect(screen.getByRole("region", { name: "Coverage" }).textContent).toContain("Below the gate");
     expect(screen.getByRole("region", { name: "About this run" }).textContent).toContain(
@@ -415,10 +443,10 @@ describe("one run", () => {
     expect(screen.getByRole("status").textContent).toContain("the run was not started");
   });
 
-  it("has no failure card for a run that passed, and shows one that is running", async () => {
+  it("says a run passed, with no failure, and shows one that is running", async () => {
     openRun("delivery-build", 412);
     expect(await screen.findByRole("heading", { level: 1, name: "Run 412" })).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "Why it failed" })).toBeNull();
+    expect(screen.getByRole("region", { name: "How this run stands" }).textContent).toContain("Every step passed");
     expect(screen.getByRole("region", { name: "Coverage" }).textContent).toContain("Met the gate");
     expect(screen.queryByRole("button", { name: /Re-run from/ })).toBeNull();
     cleanup();
@@ -433,8 +461,8 @@ describe("more of the pipeline pages", () => {
     vi.stubEnv("VITE_SAMPLE_DATA", "1");
     await signedIn({});
     render(<PipelinesList />);
-    const link = await screen.findByRole("link", { name: /delivery-docs-build/ });
-    expect(within(link).getByText("No run yet")).toBeTruthy();
+    const link = await screen.findByRole("link", { name: "delivery-docs-build" });
+    expect(within(link.closest("li") as HTMLElement).getByText("No run yet")).toBeTruthy();
     cleanup();
     openPipeline("delivery-docs-build", "?tab=runs");
     expect(await screen.findByRole("heading", { name: "No run yet" })).toBeTruthy();

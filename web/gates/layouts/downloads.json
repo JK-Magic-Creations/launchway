@@ -5,40 +5,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [0, 60, 248, 1008],
+        "box": [0, 60, 248, 840],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:Downloads",
         "kind": "main",
-        "box": [248, 60, 1192, 1008],
+        "box": [248, 60, 1192, 1128],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:Downloads",
         "kind": "page",
-        "box": [284, 92, 1120, 912],
+        "box": [284, 84, 1120, 1040],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 176, 1120, 828],
+        "box": [284, 208, 1120, 920],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -49,7 +49,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 240, 1120, 340],
+        "box": [284, 276, 1120, 384],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -60,7 +60,7 @@
       {
         "id": "grid",
         "kind": "grid",
-        "box": [284, 240, 1120, 292],
+        "box": [284, 276, 1120, 332],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -71,18 +71,18 @@
       {
         "id": "card:Linux, 64-bit Intel or AMD",
         "kind": "card",
-        "box": [284, 240, 552, 292],
+        "box": [284, 276, 552, 332],
         "cols": "1-6",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "grid #2",
         "kind": "grid",
-        "box": [284, 580, 1120, 524],
+        "box": [284, 660, 1120, 564],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -93,40 +93,40 @@
       {
         "id": "card:Linux, 64-bit Arm",
         "kind": "card",
-        "box": [284, 580, 552, 256],
+        "box": [284, 660, 552, 284],
         "cols": "1-6",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:macOS, Apple silicon and Intel",
         "kind": "card",
-        "box": [852, 580, 552, 256],
+        "box": [852, 660, 552, 264],
         "cols": "7-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:Windows",
         "kind": "card",
-        "box": [284, 852, 552, 256],
+        "box": [284, 960, 552, 264],
         "cols": "1-6",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [284, 660, 1120, 340],
+        "box": [284, 772, 1120, 356],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -137,7 +137,7 @@
       {
         "id": "grid #3",
         "kind": "grid",
-        "box": [284, 660, 1120, 292],
+        "box": [284, 772, 1120, 304],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -148,18 +148,18 @@
       {
         "id": "card:Linux, 64-bit Intel or AMD #2",
         "kind": "card",
-        "box": [284, 660, 552, 292],
+        "box": [284, 772, 552, 304],
         "cols": "1-6",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "grid #4",
         "kind": "grid",
-        "box": [284, 1004, 1120, 256],
+        "box": [284, 1124, 1120, 264],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -170,13 +170,13 @@
       {
         "id": "card:Linux, 64-bit Arm #2",
         "kind": "card",
-        "box": [284, 1004, 552, 256],
+        "box": [284, 1124, 552, 264],
         "cols": "1-6",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       }
     ]
   },
@@ -186,40 +186,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:Downloads",
         "kind": "main",
-        "box": [0, 60, 392, 1184],
+        "box": [0, 60, 392, 1252],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:Downloads",
         "kind": "page",
-        "box": [16, 76, 360, 1152],
+        "box": [16, 76, 360, 1220],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 208, 360, 1020],
+        "box": [16, 224, 360, 1072],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -230,7 +230,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 296, 360, 400],
+        "box": [16, 320, 360, 424],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -241,7 +241,7 @@
       {
         "id": "grid",
         "kind": "grid",
-        "box": [16, 296, 360, 352],
+        "box": [16, 320, 360, 376],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -252,18 +252,18 @@
       {
         "id": "card:Linux, 64-bit Intel or AMD",
         "kind": "card",
-        "box": [16, 296, 360, 352],
+        "box": [16, 320, 360, 376],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "grid #2",
         "kind": "grid",
-        "box": [16, 696, 360, 896],
+        "box": [16, 744, 360, 924],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -274,40 +274,40 @@
       {
         "id": "card:Linux, 64-bit Arm",
         "kind": "card",
-        "box": [16, 696, 360, 312],
+        "box": [16, 744, 360, 324],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:macOS, Apple silicon and Intel",
         "kind": "card",
-        "box": [16, 1028, 360, 276],
+        "box": [16, 1084, 360, 284],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:Windows",
         "kind": "card",
-        "box": [16, 1316, 360, 276],
+        "box": [16, 1384, 360, 284],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [16, 824, 360, 400],
+        "box": [16, 880, 360, 416],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -318,7 +318,7 @@
       {
         "id": "grid #3",
         "kind": "grid",
-        "box": [16, 824, 360, 352],
+        "box": [16, 880, 360, 364],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -329,18 +329,18 @@
       {
         "id": "card:Linux, 64-bit Intel or AMD #2",
         "kind": "card",
-        "box": [16, 824, 360, 352],
+        "box": [16, 880, 360, 364],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "grid #4",
         "kind": "grid",
-        "box": [16, 1228, 360, 312],
+        "box": [16, 1296, 360, 324],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -351,13 +351,13 @@
       {
         "id": "card:Linux, 64-bit Arm #2",
         "kind": "card",
-        "box": [16, 1228, 360, 312],
+        "box": [16, 1296, 360, 324],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       }
     ]
   },
@@ -367,40 +367,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [0, 60, 248, 1008],
+        "box": [0, 60, 248, 840],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:Downloads",
         "kind": "main",
-        "box": [248, 60, 1192, 1008],
+        "box": [248, 60, 1192, 1128],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:Downloads",
         "kind": "page",
-        "box": [284, 92, 1120, 912],
+        "box": [284, 84, 1120, 1040],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 176, 1120, 828],
+        "box": [284, 208, 1120, 920],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -411,7 +411,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 240, 1120, 340],
+        "box": [284, 276, 1120, 384],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -422,7 +422,7 @@
       {
         "id": "grid",
         "kind": "grid",
-        "box": [284, 240, 1120, 292],
+        "box": [284, 276, 1120, 332],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -433,18 +433,18 @@
       {
         "id": "card:Linux, 64-bit Intel or AMD",
         "kind": "card",
-        "box": [284, 240, 552, 292],
+        "box": [284, 276, 552, 332],
         "cols": "1-6",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "grid #2",
         "kind": "grid",
-        "box": [284, 580, 1120, 524],
+        "box": [284, 660, 1120, 564],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -455,40 +455,40 @@
       {
         "id": "card:Linux, 64-bit Arm",
         "kind": "card",
-        "box": [284, 580, 552, 256],
+        "box": [284, 660, 552, 284],
         "cols": "1-6",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:macOS, Apple silicon and Intel",
         "kind": "card",
-        "box": [852, 580, 552, 256],
+        "box": [852, 660, 552, 264],
         "cols": "7-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:Windows",
         "kind": "card",
-        "box": [284, 852, 552, 256],
+        "box": [284, 960, 552, 264],
         "cols": "1-6",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [284, 660, 1120, 340],
+        "box": [284, 772, 1120, 356],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -499,7 +499,7 @@
       {
         "id": "grid #3",
         "kind": "grid",
-        "box": [284, 660, 1120, 292],
+        "box": [284, 772, 1120, 304],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -510,18 +510,18 @@
       {
         "id": "card:Linux, 64-bit Intel or AMD #2",
         "kind": "card",
-        "box": [284, 660, 552, 292],
+        "box": [284, 772, 552, 304],
         "cols": "1-6",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "grid #4",
         "kind": "grid",
-        "box": [284, 1004, 1120, 256],
+        "box": [284, 1124, 1120, 264],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -532,13 +532,13 @@
       {
         "id": "card:Linux, 64-bit Arm #2",
         "kind": "card",
-        "box": [284, 1004, 552, 256],
+        "box": [284, 1124, 552, 264],
         "cols": "1-6",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       }
     ]
   },
@@ -548,40 +548,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:Downloads",
         "kind": "main",
-        "box": [0, 60, 392, 1184],
+        "box": [0, 60, 392, 1252],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:Downloads",
         "kind": "page",
-        "box": [16, 76, 360, 1152],
+        "box": [16, 76, 360, 1220],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 208, 360, 1020],
+        "box": [16, 224, 360, 1072],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -592,7 +592,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 296, 360, 400],
+        "box": [16, 320, 360, 424],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -603,7 +603,7 @@
       {
         "id": "grid",
         "kind": "grid",
-        "box": [16, 296, 360, 352],
+        "box": [16, 320, 360, 376],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -614,18 +614,18 @@
       {
         "id": "card:Linux, 64-bit Intel or AMD",
         "kind": "card",
-        "box": [16, 296, 360, 352],
+        "box": [16, 320, 360, 376],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "grid #2",
         "kind": "grid",
-        "box": [16, 696, 360, 896],
+        "box": [16, 744, 360, 924],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -636,40 +636,40 @@
       {
         "id": "card:Linux, 64-bit Arm",
         "kind": "card",
-        "box": [16, 696, 360, 312],
+        "box": [16, 744, 360, 324],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:macOS, Apple silicon and Intel",
         "kind": "card",
-        "box": [16, 1028, 360, 276],
+        "box": [16, 1084, 360, 284],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:Windows",
         "kind": "card",
-        "box": [16, 1316, 360, 276],
+        "box": [16, 1384, 360, 284],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [16, 824, 360, 400],
+        "box": [16, 880, 360, 416],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -680,7 +680,7 @@
       {
         "id": "grid #3",
         "kind": "grid",
-        "box": [16, 824, 360, 352],
+        "box": [16, 880, 360, 364],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -691,18 +691,18 @@
       {
         "id": "card:Linux, 64-bit Intel or AMD #2",
         "kind": "card",
-        "box": [16, 824, 360, 352],
+        "box": [16, 880, 360, 364],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "grid #4",
         "kind": "grid",
-        "box": [16, 1228, 360, 312],
+        "box": [16, 1296, 360, 324],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -713,13 +713,13 @@
       {
         "id": "card:Linux, 64-bit Arm #2",
         "kind": "card",
-        "box": [16, 1228, 360, 312],
+        "box": [16, 1296, 360, 324],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       }
     ]
   }

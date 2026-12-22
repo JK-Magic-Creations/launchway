@@ -155,6 +155,8 @@ func (m Module) Manifest() module.Manifest {
 			{Kind: KindRepositoryPurge, Explain: "Erases the next batch of the pull requests of a repository that is being purged and queues the next, and removes the repository after the last."},
 			{Kind: KindPullRetip, Long: true,
 				Explain: "Reads the two branches of a pull request that was just opened or reopened, with no transaction open, and gives it the revision of a push that landed between the read that made it and its commit; it writes nothing when the pull request is closed or has since been moved by a push."},
+			{Kind: KindPullBranch, Long: true,
+				Explain: "Reads where a branch is after a push to it was followed, with no transaction open, and brings every live pull request that names it there in one statement: pushes can be numbered in another order than Git made them in. One job for a branch and a push, whatever the number of pull requests."},
 			{Kind: KindMirrorRetry, Explain: "Queues the push of a mirror whose backoff after a failed push is over."},
 			{Kind: KindMirrorResync, Explain: "Pushes a mirror again when its interval is over, and queues the next one."},
 			{Kind: KindMirrorLost, Explain: "Fails the push of a mirror whose item the queue lost, so it is tried again after the backoff."},
@@ -177,6 +179,7 @@ func (h *Hosting) pullJobs(kit *module.Kit) error {
 		kit.Job(KindPullSettle, h.settlePulls, jobs.KindOptions{}),
 		kit.JobLong(KindPullRead, h.readPulls, jobs.KindOptions{Timeout: settleReadTime}),
 		kit.JobLong(KindPullRetip, h.retipPull, jobs.KindOptions{Timeout: settleReadTime}),
+		kit.JobLong(KindPullBranch, h.settleBranch, jobs.KindOptions{Timeout: settleReadTime}),
 		kit.Job(KindRepositoryPurge, h.purgeJob, jobs.KindOptions{}),
 	)
 }

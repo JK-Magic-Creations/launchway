@@ -11,7 +11,7 @@
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:payments",
@@ -22,34 +22,34 @@
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [284, 92, 1120, 660],
+        "box": [284, 84, 1120, 680],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "nav:Breadcrumb",
         "kind": "nav",
-        "box": [284, 92, 1120, 20],
+        "box": [284, 84, 1120, 20],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-small",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 208, 1120, 544],
+        "box": [284, 212, 1120, 552],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -60,29 +60,29 @@
       {
         "id": "nav:payments sections",
         "kind": "nav",
-        "box": [284, 208, 1120, 40],
+        "box": [284, 212, 1120, 44],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "card:Fix the retry",
         "kind": "card",
-        "box": [284, 288, 1120, 464],
+        "box": [284, 296, 1120, 468],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "toolbar",
         "kind": "toolbar",
-        "box": [328, 624, 1036, 36],
+        "box": [328, 648, 1036, 40],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -98,35 +98,35 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:payments",
         "kind": "main",
-        "box": [0, 60, 392, 872],
+        "box": [0, 60, 392, 928],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [16, 76, 360, 840],
+        "box": [16, 76, 360, 896],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "nav:Breadcrumb",
@@ -137,12 +137,12 @@
         "level": 0,
         "size": "fs-small",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 192, 360, 724],
+        "box": [16, 204, 360, 764],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -153,29 +153,29 @@
       {
         "id": "nav:payments sections",
         "kind": "nav",
-        "box": [16, 192, 360, 40],
+        "box": [16, 204, 360, 44],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "card:Fix the retry",
         "kind": "card",
-        "box": [16, 272, 360, 644],
+        "box": [16, 288, 360, 680],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "toolbar",
         "kind": "toolbar",
-        "box": [60, 736, 276, 68],
+        "box": [60, 796, 276, 72],
         "cols": "2-11",
         "weight": "",
         "level": 0,
@@ -197,7 +197,7 @@
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:payments",
@@ -208,34 +208,34 @@
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [284, 92, 1120, 660],
+        "box": [284, 84, 1120, 680],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "nav:Breadcrumb",
         "kind": "nav",
-        "box": [284, 92, 1120, 20],
+        "box": [284, 84, 1120, 20],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-small",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 208, 1120, 544],
+        "box": [284, 212, 1120, 552],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -246,29 +246,29 @@
       {
         "id": "nav:payments sections",
         "kind": "nav",
-        "box": [284, 208, 1120, 40],
+        "box": [284, 212, 1120, 44],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "card:Fix the retry",
         "kind": "card",
-        "box": [284, 288, 1120, 464],
+        "box": [284, 296, 1120, 468],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "toolbar",
         "kind": "toolbar",
-        "box": [328, 624, 1036, 36],
+        "box": [328, 648, 1036, 40],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -284,35 +284,35 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:payments",
         "kind": "main",
-        "box": [0, 60, 392, 872],
+        "box": [0, 60, 392, 928],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [16, 76, 360, 840],
+        "box": [16, 76, 360, 896],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "nav:Breadcrumb",
@@ -323,12 +323,12 @@
         "level": 0,
         "size": "fs-small",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 192, 360, 724],
+        "box": [16, 204, 360, 764],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -339,29 +339,29 @@
       {
         "id": "nav:payments sections",
         "kind": "nav",
-        "box": [16, 192, 360, 40],
+        "box": [16, 204, 360, 44],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "card:Fix the retry",
         "kind": "card",
-        "box": [16, 272, 360, 644],
+        "box": [16, 288, 360, 680],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "toolbar",
         "kind": "toolbar",
-        "box": [60, 736, 276, 68],
+        "box": [60, 796, 276, 72],
         "cols": "2-11",
         "weight": "",
         "level": 0,

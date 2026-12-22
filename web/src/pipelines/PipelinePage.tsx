@@ -17,12 +17,12 @@ import { pipelineAddress, pipelinesAddress, runAddress } from "./addresses.ts";
 import { parseDefinition, sentenceOf } from "./definition.ts";
 import { Editor } from "./Editor.tsx";
 import type { PipelineDetail } from "./model.ts";
-import { ResultPill } from "./parts.tsx";
+import { lights, ResultPill, resultWords } from "./parts.tsx";
 import { pipelinesSource } from "./source.ts";
 
 function Runs({ detail }: { readonly detail: PipelineDetail }) {
   const { latest, strip } = detail.row;
-  const newestFirst = [...strip].reverse();
+  const newestFirst = strip.map((r) => r.result).reverse();
   return (
     <Card title="Runs">
       {latest === null ? (
@@ -32,8 +32,9 @@ function Runs({ detail }: { readonly detail: PipelineDetail }) {
           label={`Runs of ${detail.row.name}`}
           rows={newestFirst.map((status, i) => ({
             id: `run-${latest.number - i}`,
-            lead: <ResultPill status={status} />,
+            light: lights[status],
             title: `Run ${latest.number - i}`,
+            detail: resultWords[status].words,
             end: i === 0 ? <Time at={latest.at} relative={true} /> : undefined,
             to: runAddress(detail.row.name, latest.number - i),
           }))}

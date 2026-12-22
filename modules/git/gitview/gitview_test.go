@@ -22,12 +22,12 @@ func TestAPathIsCleanedOrRefused(t *testing.T) {
 }
 
 func TestARevIsANameOrAnIDAndNothingGitCouldReadAsMore(t *testing.T) {
-	for _, in := range []string{"main", "feature/x-1", "v1.2.3", strings.Repeat("a", 40), "release_2026"} {
+	for _, in := range []string{"main", "feature/x-1", "v1.2.3", strings.Repeat("a", 40), "release_2026", "fix@home", "{x}", "refs/heads/@", "refs/heads/" + strings.Repeat("a", 200), "refs/tags/" + strings.Repeat("a", 200)} {
 		if err := gitview.CheckRev(in); err != nil {
 			t.Errorf("%q: %v", in, err)
 		}
 	}
-	for _, in := range []string{"", "-n1", "--upload-pack=x", "a..b", "main@{1}", "main^", "main~2", "a:b", "a*", "a?", "a[", "a b", "a\\b", "/a", "a//b", "a.", "a.lock", "a\tb", "a\x7f", "{x}", strings.Repeat("a", 201)} {
+	for _, in := range []string{"", "-n1", "--upload-pack=x", "a..b", "main@{1}", "main^", "main~2", "a:b", "a*", "a?", "a[", "a b", "a\\b", "/a", "a//b", "a.", "a.lock", "a\tb", "a\x7f", "@", "@{-1}", "@{upstream}", "x@{y}", "refs/heads/main@{1}", "refs/heads/", strings.Repeat("a", 201), "refs/heads/" + strings.Repeat("a", 201)} {
 		if err := gitview.CheckRev(in); !errors.Is(err, gitview.ErrInvalid) {
 			t.Errorf("%q: %v, want ErrInvalid", in, err)
 		}

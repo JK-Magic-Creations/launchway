@@ -146,7 +146,7 @@ func (h *Hosting) listCommits(ctx context.Context, call *api.OrgCall, _ api.None
 	if err != nil {
 		return CommitPageBody{}, err
 	}
-	rev := queryOr(call, "ref", r.DefaultBranch)
+	rev := queryOr(call, "ref", defaultRev(r))
 	path, _ := call.Query("path")
 	skip := 0
 	if len(page.After) == 2 {
@@ -184,7 +184,7 @@ func (h *Hosting) listTree(ctx context.Context, call *api.OrgCall, _ api.None) (
 	if err != nil {
 		return gitview.Tree{}, err
 	}
-	q := gitview.TreeQuery{Rev: queryOr(call, "ref", r.DefaultBranch), WithLast: queryOr(call, "last_commits", "false") == "true"}
+	q := gitview.TreeQuery{Rev: queryOr(call, "ref", defaultRev(r)), WithLast: queryOr(call, "last_commits", "false") == "true"}
 	q.Path, _ = call.Query("path")
 	out, err := b.Tree(ctx, c, q)
 	out.Entries = orEmpty(out.Entries)
@@ -197,7 +197,7 @@ func (h *Hosting) getBlob(ctx context.Context, call *api.OrgCall, _ api.None) (g
 		return gitview.Blob{}, err
 	}
 	path, _ := call.Query("path")
-	out, err := b.Blob(ctx, c, queryOr(call, "ref", r.DefaultBranch), path)
+	out, err := b.Blob(ctx, c, queryOr(call, "ref", defaultRev(r)), path)
 	return out, browseProblem(err)
 }
 
@@ -249,7 +249,7 @@ func (h *Hosting) compare(ctx context.Context, call *api.OrgCall, _ api.None) (g
 	if err != nil {
 		return gitview.Compare{}, err
 	}
-	q := gitview.CompareQuery{Base: queryOr(call, "base", r.DefaultBranch)}
+	q := gitview.CompareQuery{Base: queryOr(call, "base", defaultRev(r))}
 	q.Head, _ = call.Query("head")
 	q.Path, _ = call.Query("path")
 	out, err := b.Compare(ctx, c, q)
@@ -262,7 +262,7 @@ func (h *Hosting) blame(ctx context.Context, call *api.OrgCall, _ api.None) (git
 	if err != nil {
 		return gitview.Blame{}, err
 	}
-	q := gitview.BlameQuery{Rev: queryOr(call, "ref", r.DefaultBranch)}
+	q := gitview.BlameQuery{Rev: queryOr(call, "ref", defaultRev(r))}
 	q.Path, _ = call.Query("path")
 	q.From, _ = call.QueryInt("from")
 	q.To, _ = call.QueryInt("to")
@@ -270,6 +270,10 @@ func (h *Hosting) blame(ctx context.Context, call *api.OrgCall, _ api.None) (git
 	out.Lines, out.Commits = orEmpty(out.Lines), orEmpty(out.Commits)
 	return out, browseProblem(err)
 }
+
+// defaultRev is the default branch as the full name of its ref: a branch may be named "@", or as a commit id is, and the short name would be
+// read as that.
+func defaultRev(r Repository) string { return branchRefPrefix + r.DefaultBranch }
 
 // queryOr is a query parameter, or the value given when it is not there or empty.
 func queryOr(call *api.OrgCall, name, def string) string {

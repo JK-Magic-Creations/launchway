@@ -20,20 +20,20 @@ export type Reads = {
   readonly stations: Section<Awaited<ReturnType<typeof readStations>>>;
   readonly members: Section<Awaited<ReturnType<typeof readMembers>>>;
   readonly sshKeys: Section<number>;
+  /** Read for Learn only: Home has no use for it, and reads nothing it does not show. */
   readonly deployKeys: Section<number>;
 };
 
 const keysOf = (_slug: string, signal: AbortSignal) => readKeys(signal);
 
-/** useReads makes the reads Home and Learn sum up, each once. */
-export function useReads(slug: string): Reads {
+/** useReads makes the reads Home sums up, each once. */
+export function useReads(slug: string): Omit<Reads, "deployKeys"> {
   return {
     repositories: useSection(slug, "repositories", readRepositories),
     runs: useSection(slug, "runs", readRuns),
     stations: useSection(slug, "stations", readStations),
     members: useSection(slug, "members", readMembers),
     sshKeys: useSection(slug, "ssh-keys", keysOf),
-    deployKeys: useSection(slug, "deploy-keys", readDeployKeys),
   };
 }
 
@@ -52,7 +52,7 @@ export function useLearnReads(slug: string): Reads {
 type Step = { readonly id: string; readonly words: string; readonly done: boolean; readonly to?: string };
 
 /** stepsOf judges each step of Get started by what the server holds; a step whose read the person may not make is not listed. */
-export function stepsOf(me: Me, all: Reads, slug: string): readonly Step[] {
+export function stepsOf(me: Me, all: Omit<Reads, "deployKeys">, slug: string): readonly Step[] {
   const { repositories, runs, stations, members, sshKeys } = all;
   const steps: Step[] = [];
   steps.push({ id: "passkey", words: "Register a passkey", done: me.passkeys > 0, to: "/account" });

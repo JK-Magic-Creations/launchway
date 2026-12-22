@@ -23,6 +23,7 @@ import {
   type Sort,
   sortProjects,
 } from "./rollup.ts";
+import "./projects.css";
 
 function Cell({ value, note }: { readonly value: ReactNode; readonly note: ReactNode }) {
   return (

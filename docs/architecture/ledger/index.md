@@ -16,7 +16,7 @@ question: "How are entries declared, written and held append only?"
 
 ## Problem and scope
 
-A part that changes an Organization's data must leave an entry in the same transaction, and no code must be able to alter the entry afterwards. The scope is `kernel/records` (the recorder and the reader), `kernel/records/trail` (the API module that serves the reads), `kernel/records/entry` (the types, the registry of kinds and the memory recorder), `kernel/records/canon` (canonical JSON and framing), the tables `kernel.record_entries`, `kernel.record_private` and `kernel.cell_entries`, and the setup that makes them insert only. Callers are the door and any part that records. Sealing, a declarations check, the writing of private fields, anchors, export, retention, items, links and change control are not built; they are listed in [Known limits](#known-limits).
+A part that changes an Organization's data must leave an entry in the same transaction, and no code must be able to alter the entry afterwards. The scope is `kernel/records` (the recorder and the reader), `kernel/records/trail` (the API module that serves the reads), `kernel/records/entry` (the types and the registry of kinds; the memory recorder for tests is in `internal/testlib/recordtest`), `kernel/records/canon` (canonical JSON and framing), the tables `kernel.record_entries`, `kernel.record_private` and `kernel.cell_entries`, and the setup that makes them insert only. Callers are the door and any part that records. Sealing, a declarations check, the writing of private fields, anchors, export, retention, items, links and change control are not built; they are listed in [Known limits](#known-limits).
 
 ## Invariants
 
@@ -29,7 +29,7 @@ A part that changes an Organization's data must leave an entry in the same trans
 | REC-5 | One Organization cannot read or change another's entries. | `kernel.record_entries` and `kernel.record_private` and each partition are registered with `kernel.wall`. | `TestTheWallSuitePassesTheLedger`, `TestTheTablesThatOnlyGrowRefuseUpdateDeleteAndTruncateToEveryLoginOnEveryPartition` |
 | REC-6 | The sum is the form of [the internals page](../../internals/ledger/entries.md#the-sum), and the facts survive the database's round trip byte for byte. | `Row.ComputeSum`, `canon.FromJSON`. | `TestTheSumOfAnEntryMatchesTheGoldenVectors`, `TestFactsReadBackFromJSONBCanonicalizeToTheBytesThatWereHashed` |
 | REC-7 | The writer's clock sets `happened_at` and the database sets `txn_at`, which files the entry into its month. | `Maker.Clock`; the column default `now()`. | `TestAnEntryIsWrittenWithTheActorTheCallAndTheClockOfTheWriter` |
-| REC-8 | The four reads use an index that starts with `org_id` and read one month's partition for a window of a month. | `listEntries*` filters on `org_id` and `txn_at`. | `TestTheFourReadsUseAnIndexLedByTheOrganizationAndPrunePartitions` |
+| REC-8 | The four reads use an index that starts with `org_id` and read one month's partition for a window of a month. | `listEntries*` filters on `org_id` and `txn_at`. | `TestEveryStatementOfAReadReadsOnlyWhatItReturnsFromOneMonth` |
 | REC-9 | The memory recorder answers and keeps what the real one does for the same script. | Both use `entry.Maker`. | `TestTheMemoryRecorderBehavesLikeTheRealOneForTheSameScript` |
 | REC-10 | An undeclared kind or fact, a private field and a controlled kind are refused with distinct errors. | `Registry.Lookup`, `Maker.spec`. | `TestWhatIsRefusedLeavesNothingBehind`, `TestWhatTheKindDoesNotDeclareIsRefused` |
 | REC-11 | Only the database sets `txn_at`: the application login cannot name it in an insert. | Column-level insert grant in the ledger script. | `TestTheApplicationCannotSupplyTheTimeOfTheWritingTransaction` |
@@ -61,7 +61,7 @@ A part that changes an Organization's data must leave an entry in the same trans
 | Reader | `kernel/records` (`read.go`, `window.go`, `private.go`, `searches.go`) | `Read`, `Get`, `OpenPrivate`, `Window`, `SearchWindow`, `Months`, `CheckSearches`, `SearchWatch`: one page, one entry, the private fields of one, the thirteen months that can be searched and the months of a window, and which searches have their index. |
 | Trail module | `kernel/records/trail` | The API module of the seven reads; thin handlers over the reader and over `tenancy.InstallationTrail`. |
 | Installation's trail reader | `kernel/tenancy/internal/core` (`trail.go`) | `Cell.ReadTrail`, `Cell.TrailEntryByID`: newest first, for an operator, each read recorded. |
-| Entry types and registry | `kernel/records/entry` | `Entry`, `Actor`, `Call`, `Registry`, `Maker`, `MemoryRecorder`. Imports `kernel/tenancy` and `canon` only. |
+| Entry types and registry | `kernel/records/entry` | `Entry`, `Actor`, `Call`, `Registry`, `Maker`. Imports `kernel/tenancy` and `canon` only. |
 | Canonical form | `kernel/records/canon` | RFC 8785 JSON, `Frame` for the sum. Standard library only. |
 | Queries | `kernel/records/queries`, `kernel/records/internal/recordsdb` | One insert and five reads of one month of `kernel.record_entries` (the whole trail and one per filter), one entry, one side row of `kernel.record_private`, and two reads of the catalog: the end of the months and the valid indexes. |
 | Horizon check | `kernel/records` (`horizon.go`) | `CheckHorizon`: how far ahead the months of the tables that only grow run. |

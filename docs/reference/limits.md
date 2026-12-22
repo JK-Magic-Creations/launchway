@@ -124,7 +124,7 @@ Every row names the file and the identifier that define the value. The column "W
 | Shards of each table, keys looked at to forget one | 64 and 8 | `limiter.go`, `shardCount`, `evictLooks` | `api` |
 | Streams open for a caller, for an Organization | 8 and 64 | `limiter.go`, `DefaultBuckets` | `api` |
 | Failed re-checks before a stream closes, longest time unverified | 3 and 5 min | `server.go`, `Config.StreamRecheckFailures`, `Config.StreamUnverifiedMax` | `api` |
-| Time a stream's handler has to return, rest between key purges | 5 s and 5 min | `server.go`, `Config.StreamGrace`, `Config.PurgeEvery` | `api` |
+| Time a stream's handler has to return, rest between key purges | 5 s and 5 min | `server.go`, `Config.StreamGrace`; `purge.go`, `DefaultPurgeEvery` | `api` |
 
 ### Expression language
 

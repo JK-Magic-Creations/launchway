@@ -168,6 +168,7 @@ describe("the registry", () => {
       "Home",
       "Repositories",
       "Pipelines",
+      "Stations",
       "API",
       "Learn",
       "Settings",

@@ -5,40 +5,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [0, 60, 248, 896],
+        "box": [0, 60, 248, 840],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:Repositories",
         "kind": "main",
-        "box": [248, 60, 1192, 896],
+        "box": [248, 60, 1192, 888],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:Repositories",
         "kind": "page",
-        "box": [284, 92, 1120, 800],
+        "box": [284, 84, 1120, 800],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 180, 1120, 712],
+        "box": [284, 180, 1120, 704],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -49,7 +49,7 @@
       {
         "id": "toolbar",
         "kind": "toolbar",
-        "box": [284, 180, 1120, 60],
+        "box": [284, 180, 1120, 40],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -60,13 +60,13 @@
       {
         "id": "focal:Repositories",
         "kind": "focal",
-        "box": [284, 256, 1120, 536],
+        "box": [284, 236, 1120, 548],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       }
     ]
   },
@@ -76,40 +76,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:Repositories",
         "kind": "main",
-        "box": [0, 60, 392, 2176],
+        "box": [0, 60, 392, 2240],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:Repositories",
         "kind": "page",
-        "box": [16, 76, 360, 2144],
+        "box": [16, 76, 360, 2208],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 232, 360, 1988],
+        "box": [16, 248, 360, 2036],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -120,7 +120,7 @@
       {
         "id": "toolbar",
         "kind": "toolbar",
-        "box": [16, 232, 360, 112],
+        "box": [16, 248, 360, 120],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -131,13 +131,13 @@
       {
         "id": "focal:Repositories",
         "kind": "focal",
-        "box": [16, 360, 360, 1760],
+        "box": [16, 384, 360, 1800],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       }
     ]
   },
@@ -147,40 +147,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [0, 60, 248, 896],
+        "box": [0, 60, 248, 840],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:Repositories",
         "kind": "main",
-        "box": [248, 60, 1192, 896],
+        "box": [248, 60, 1192, 888],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:Repositories",
         "kind": "page",
-        "box": [284, 92, 1120, 800],
+        "box": [284, 84, 1120, 800],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 180, 1120, 712],
+        "box": [284, 180, 1120, 704],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -191,7 +191,7 @@
       {
         "id": "toolbar",
         "kind": "toolbar",
-        "box": [284, 180, 1120, 60],
+        "box": [284, 180, 1120, 40],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -202,13 +202,13 @@
       {
         "id": "focal:Repositories",
         "kind": "focal",
-        "box": [284, 256, 1120, 536],
+        "box": [284, 236, 1120, 548],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       }
     ]
   },
@@ -218,40 +218,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:Repositories",
         "kind": "main",
-        "box": [0, 60, 392, 2176],
+        "box": [0, 60, 392, 2240],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:Repositories",
         "kind": "page",
-        "box": [16, 76, 360, 2144],
+        "box": [16, 76, 360, 2208],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 232, 360, 1988],
+        "box": [16, 248, 360, 2036],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -262,7 +262,7 @@
       {
         "id": "toolbar",
         "kind": "toolbar",
-        "box": [16, 232, 360, 112],
+        "box": [16, 248, 360, 120],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -273,13 +273,13 @@
       {
         "id": "focal:Repositories",
         "kind": "focal",
-        "box": [16, 360, 360, 1760],
+        "box": [16, 384, 360, 1800],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       }
     ]
   }

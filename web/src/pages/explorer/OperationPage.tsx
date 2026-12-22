@@ -12,6 +12,7 @@ import { isChange } from "./request.ts";
 import { SchemaView, typeWords } from "./SchemaView.tsx";
 import { TryIt } from "./TryIt.tsx";
 import { explorerAddress, partTitle, senderWords, stepUpWords, useReference } from "./words.ts";
+import "./explorer.css";
 
 const placeWords: Readonly<Record<Param["in"], string>> = {
   path: "address",

@@ -105,6 +105,23 @@ The parser reads `pipeline`, `on`, `checkout`, `defaults` and `steps`. It refuse
 
 A `push` that lists no `branches` and no `tags` (`push: {}`) starts the pipeline for every branch and for no tag. A list of branches or of tags narrows it: a `push` with only `tags` starts for those tags and for no branch. The normalized model says so with `all_branches`.
 
+### Patterns of a trigger
+
+The patterns of `on.push.branches`, `on.push.tags`, `paths` and `paths_ignore` cover a whole name: a branch or tag without `refs/heads/` or `refs/tags/`, or the path of a file. `*` is any run of characters within one part of the name, between slashes. `**` is any run, slashes included, and `**/` at the start of a part is any number of whole parts, none included. `?` is one character, and `[a-z]` and `[^a-z]` one character in or not in a range; none of them is a slash. `globMatch` in an [expression](../expressions.md) gives them the same meaning. The match takes the length of the name times the length of the pattern, whatever the pattern (`definition.MatchPattern`).
+
+| Pattern | Covers | Does not cover |
+|---|---|---|
+| `main` | `main` | `main2`, `a/main` |
+| `release/*` | `release/1.2` | `release/1/2`, `release` |
+| `release/**` | `release/1.2`, `release/1/2` | `release`, `releases/1` |
+| `src/**` | `src/a.go`, `src/a/b/c.go` | `src`, `lib/src/a.go` |
+| `**/go.mod` | `go.mod`, `a/b/go.mod` | `a/xgo.mod` |
+| `src/**/a.go` | `src/a.go`, `src/x/y/a.go` | `src/xa.go` |
+| `**.md` | `a.md`, `docs/x/a.md` | `a.mdx` |
+| `v[0-9]*` | `v1`, `v1.2.3` | `vx`, `v1/2` |
+
+The refs a secret may be used on (`secret_refs`) are matched otherwise: there `**` is the same as `*` and stays within one part (see [Pipeline execution](execution.md)).
+
 ### Steps
 
 A plain step is an image plus commands. Every other key is optional. `steps` is a list or a mapping.

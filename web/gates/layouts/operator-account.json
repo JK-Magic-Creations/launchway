@@ -11,7 +11,7 @@
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:Sign in",
@@ -22,29 +22,29 @@
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "focal:Sign in",
         "kind": "focal",
-        "box": [604, 116, 480, 356],
+        "box": [604, 108, 480, 400],
         "cols": "4-9",
         "weight": "focal",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "page:Sign in",
         "kind": "page",
-        "box": [628, 180, 416, 84],
+        "box": [628, 172, 432, 124],
         "cols": "4-9",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       }
     ]
   },
@@ -54,13 +54,13 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:Sign in",
@@ -71,29 +71,29 @@
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "focal:Sign in",
         "kind": "focal",
-        "box": [16, 76, 360, 364],
+        "box": [16, 76, 360, 408],
         "cols": "1-12",
         "weight": "focal",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "page:Sign in",
         "kind": "page",
-        "box": [32, 132, 324, 108],
+        "box": [32, 132, 328, 124],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       }
     ]
   },
@@ -109,7 +109,7 @@
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:Sign in",
@@ -120,29 +120,29 @@
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "focal:Sign in",
         "kind": "focal",
-        "box": [604, 116, 480, 356],
+        "box": [604, 108, 480, 400],
         "cols": "4-9",
         "weight": "focal",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "page:Sign in",
         "kind": "page",
-        "box": [628, 180, 416, 84],
+        "box": [628, 172, 432, 124],
         "cols": "4-9",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       }
     ]
   },
@@ -152,13 +152,13 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:Sign in",
@@ -169,29 +169,29 @@
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "focal:Sign in",
         "kind": "focal",
-        "box": [16, 76, 360, 364],
+        "box": [16, 76, 360, 408],
         "cols": "1-12",
         "weight": "focal",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "page:Sign in",
         "kind": "page",
-        "box": [32, 132, 324, 108],
+        "box": [32, 132, 328, 124],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       }
     ]
   }

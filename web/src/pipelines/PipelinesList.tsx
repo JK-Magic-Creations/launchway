@@ -12,11 +12,15 @@ import type { PipelineRow, Result } from "./model.ts";
 import { RealList } from "./RealList.tsx";
 import { PipelineLine } from "./Row.tsx";
 import { pipelinesSource } from "./source.ts";
+import "./pipelines.css";
 
 type Tab = "all" | "mine" | "failing" | "running" | "waiting";
 
-function rank(a: Result): number {
-  return a === "passed" ? 0 : 1;
+/** What needs a person comes first: what failed, then what waits for one, then what runs. */
+const order: readonly Result[] = ["failed", "waiting", "running", "queued", "canceled", "passed"];
+
+function rank(r: PipelineRow): number {
+  return r.latest === null ? order.length : order.indexOf(r.latest.status);
 }
 
 function inTab(r: PipelineRow, tab: Tab): boolean {
@@ -41,7 +45,7 @@ function List({ rows, linked }: { readonly rows: readonly PipelineRow[]; readonl
   const q = query.toLowerCase();
   const shown = rows
     .filter((r) => inTab(r, tab) && `${r.name} ${r.repository} ${r.project ?? ""}`.toLowerCase().includes(q))
-    .sort((a, b) => rank(a.latest?.status ?? "passed") - rank(b.latest?.status ?? "passed"));
+    .sort((a, b) => rank(a) - rank(b));
   return (
     <>
       <Toolbar>
@@ -52,10 +56,17 @@ function List({ rows, linked }: { readonly rows: readonly PipelineRow[]; readonl
           options={[
             { id: "all", label: "All", count: rows.length },
             { id: "mine", label: "Mine" },
-            { id: "failing", label: "Failing", count: count("failing") },
-            { id: "running", label: "Running", count: count("running") },
+            { id: "failing", label: "Failing", count: count("failing"), light: "failed" },
+            { id: "running", label: "Running", count: count("running"), light: "running" },
             ...(count("waiting") > 0
-              ? [{ id: "waiting" as const, label: "Waiting for approval", count: count("waiting") }]
+              ? [
+                  {
+                    id: "waiting" as const,
+                    label: "Waiting for approval",
+                    count: count("waiting"),
+                    light: "hold" as const,
+                  },
+                ]
               : []),
           ]}
         />
@@ -111,7 +122,7 @@ export function PipelinesList() {
   return (
     <Page
       title="Pipelines"
-      lead="Every pipeline is a file in one of your repositories. This is all of them, with how they are doing."
+      lead="Each pipeline is a file in one of your repositories."
       {...(pipelinesSource() === null ? {} : { badge: <SampleBadge /> })}
     >
       <Reader slug={slug} />

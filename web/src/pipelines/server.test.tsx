@@ -401,8 +401,8 @@ describe("the page of a pipeline", () => {
     const rows = within(list).getAllByRole("link");
     expect(rows.map((r) => r.textContent?.slice(0, 5))).toEqual(["Run 8", "Run 7"]);
     expect(rows[0]?.getAttribute("href")).toBe(runAddress("payments", 8, flight(8).id));
-    expect(rows[0]?.textContent).toContain("Failed · Started by the system · release/1 · 3f2a1b4c");
-    expect(rows[1]?.textContent).toContain("Passed · Started by a person · main · 3f2a1b4c · 2 min 5 s");
+    expect(rows[0]?.textContent).toContain("Failed, started by the system, release/1, 3f2a1b4c");
+    expect(rows[1]?.textContent).toContain("Passed, started by a person, main, 3f2a1b4c, 2 min 5 s");
     expect(list.querySelector("svg, img, .pill")).toBeNull();
   });
 
@@ -543,8 +543,8 @@ describe("the page of a pipeline", () => {
       "link",
     )[0];
     const names = [...(row?.querySelectorAll("bdi") ?? [])].map((b) => b.textContent);
-    expect(names).toEqual(expect.arrayContaining([odd, "3f2a1b4c", "Started by a person"]));
-    expect(row?.textContent).toContain(`Started by a person · ${odd} · 3f2a1b4c`);
+    expect(names).toEqual(expect.arrayContaining([odd, "3f2a1b4c", "started by a person"]));
+    expect(row?.textContent).toContain(`started by a person, ${odd}, 3f2a1b4c`);
   });
 
   it("is quiet about an archived pipeline: it says so and offers no run", async () => {
@@ -730,14 +730,15 @@ describe("the page of a run", () => {
   it("shows its state in words, who started it, the commit, the steps in order with their state and time, and artifacts", async () => {
     await openRun();
     expect(await screen.findByRole("heading", { level: 1, name: "Run 7" })).toBeTruthy();
-    expect(await screen.findByText("Passed. Started by a person.")).toBeTruthy();
+    expect(await screen.findByText(/^Started by a person\. It took /)).toBeTruthy();
+    expect(screen.getByRole("region", { name: "How this run stands" }).textContent).toContain("2 of 3 steps passed.");
     const runway = await screen.findByRole("region", { name: "Runway of payments" });
     const names = within(runway)
       .getAllByText(/^(test|scan|publish)$/)
       .map((n) => n.textContent);
     expect(names).toEqual(["test", "scan", "publish"]);
-    expect(within(runway).getByText("Failed · exit code 2 · 30 s")).toBeTruthy();
-    expect(within(runway).getAllByText("Passed · 30 s")).toHaveLength(2);
+    expect(within(runway).getByText("Failed, exit code 2, 30 s")).toBeTruthy();
+    expect(within(runway).getAllByText("Passed, 30 s")).toHaveLength(2);
     expect(runway.querySelector(".rw-start")?.textContent).toBe("Run 7 at main");
     const about = screen.getByRole("heading", { name: "This run" }).closest("section") as HTMLElement;
     expect(within(about).getByText("3f2a1b4c")).toBeTruthy();
@@ -786,14 +787,14 @@ describe("the page of a run", () => {
 
     it("reads by the number when the id in the address is another run's, or another pipeline's", async () => {
       await open(`/pipelines/payments/runs/6?flight=${fid}`, "6", sixth);
-      expect(await screen.findByText("Failed. Started by a person.")).toBeTruthy();
+      expect(await screen.findByRole("heading", { name: "This run failed" })).toBeTruthy();
       cleanup();
       const other = { ...flight(6), pipeline_id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81" };
       await open(`/pipelines/payments/runs/6?flight=${fid}`, "6", {
         ...sixth,
         [`GET ${org}/flights/${fid}`]: { status: 200, body: other },
       });
-      expect(await screen.findByText("Failed. Started by a person.")).toBeTruthy();
+      expect(await screen.findByRole("heading", { name: "This run failed" })).toBeTruthy();
     });
 
     it("says a run is not found when the pipeline has none with the number", async () => {
@@ -886,7 +887,7 @@ describe("the page of a run", () => {
     expect(links[0]?.getAttribute("href")).not.toMatch(/token|key|\?/);
     expect(within(list).getByText("Expired")).toBeTruthy();
     expect(within(list).getByText("Set apart")).toBeTruthy();
-    expect(within(list).getAllByText(/2 files · 10 KiB/)).toHaveLength(3);
+    expect(within(list).getAllByText(/2 files, 10 KiB/)).toHaveLength(3);
   });
 
   it("says there are no artifacts", async () => {
@@ -1270,13 +1271,14 @@ describe("following a log while a step runs", () => {
       ...first("done\n", { complete: true }),
     });
     expect(await screen.findByText(/has not started, so it has no log yet/)).toBeTruthy();
-    expect(screen.getByText("Running. Started by a person.")).toBeTruthy();
+    expect(screen.getByText("Started by a person.")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "How this run stands" }).textContent).toContain("Running");
     expect((await screen.findByRole("region", { name: "Output of scan" })).textContent).toBe("done");
     await pause(300);
     expect(requests(sent, `/flights/${fid}/steps?limit=200`)).toHaveLength(2);
     // The line under the title stands with the rest of the page, not with the first read.
-    expect(screen.queryByText("Running. Started by a person.")).toBeNull();
-    expect(screen.getByText("Passed. Started by a person.")).toBeTruthy();
+    expect(screen.getByText(/^Started by a person\. It took /)).toBeTruthy();
+    expect(screen.getByRole("region", { name: "How this run stands" }).textContent).not.toContain("is running");
   });
 });
 
