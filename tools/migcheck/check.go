@@ -2,9 +2,11 @@ package migcheck
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 
@@ -42,11 +44,33 @@ func CheckPool(ctx context.Context, pool *data.Pool, rules Rules, sources ...dat
 	return found, err
 }
 
+// migrationDirs are the migrations directories one level below the directory named; none when that is not there.
+func migrationDirs(tree fs.FS, under string) ([]string, error) {
+	entries, err := fs.ReadDir(tree, under)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		dir := path.Join(under, e.Name(), "migrations")
+		switch _, serr := fs.Stat(tree, dir); {
+		case serr == nil:
+			out = append(out, dir)
+		case e.IsDir() && !errors.Is(serr, fs.ErrNotExist):
+			return nil, serr
+		}
+	}
+	return out, nil
+}
+
 // Discover finds the migration sources of the repository: the kernel's own, and the migrations/ directory of every
 // module, under the module's name. A migrations/ directory anywhere else in the kernel is refused: the kernel is one
 // source, with one numbering, in kernel/data/migrations.
 func Discover(root string) ([]data.Source, error) {
-	parts, err := fs.Glob(os.DirFS(root), "kernel/*/migrations")
+	parts, err := migrationDirs(os.DirFS(root), "kernel")
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +79,7 @@ func Discover(root string) ([]data.Source, error) {
 			return nil, fmt.Errorf("%s: the kernel's migrations all live in kernel/data/migrations, in one numbering", p)
 		}
 	}
-	dirs, err := fs.Glob(os.DirFS(root), "modules/*/migrations")
+	dirs, err := migrationDirs(os.DirFS(root), "modules")
 	if err != nil {
 		return nil, err
 	}

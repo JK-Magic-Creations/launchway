@@ -8,6 +8,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -40,11 +41,15 @@ func explainStatement(t testing.TB, name string, args ...any) string {
 // it to ask the database how it would run exactly the statement the program sends.
 func GeneratedQuery(t testing.TB, dir, constName string) string {
 	t.Helper()
-	paths, err := filepath.Glob(filepath.Join(Root(t), dir, "*.go"))
-	if err != nil || len(paths) == 0 {
+	entries, err := os.ReadDir(filepath.Join(Root(t), dir))
+	if err != nil || len(entries) == 0 {
 		t.Fatalf("read %s: %v", dir, err)
 	}
-	for _, path := range paths {
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".go") {
+			continue
+		}
+		path := filepath.Join(Root(t), dir, entry.Name())
 		f, perr := parser.ParseFile(token.NewFileSet(), path, nil, 0)
 		if perr != nil {
 			t.Fatalf("read %s: %v", path, perr)

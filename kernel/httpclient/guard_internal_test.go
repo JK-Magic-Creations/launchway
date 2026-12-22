@@ -16,6 +16,7 @@ func TestBlockedCoversTheInsideAddresses(t *testing.T) {
 		"0.1.2.3": true, "192.0.0.8": true, "192.0.2.1": true, "192.88.99.1": true, "198.18.0.1": true, "198.19.255.255": true, "198.51.100.1": true,
 		"203.0.113.1": true, "240.0.0.1": true, "255.255.255.255": true,
 		"192.0.1.1": false, "198.20.0.1": false, "223.255.255.254": false, "2001:4860:4860::8888": false, "2003::1": false,
+		"fec0::1%lo": true, "64:ff9b::a9fe:a9fe%lo": true, "::ffff:0:a9fe:a9fe": true, "3fff::1": true, "2001:2::1": true, "5f00::1": true,
 		"8.8.8.8": false, "1.1.1.1": false, "2606:4700::1111": false, "100.128.0.1": false,
 	} {
 		if got := Blocked(netip.MustParseAddr(addr)); got != want {
@@ -28,6 +29,12 @@ func TestControlRefusesAnAddressItCannotRead(t *testing.T) {
 	s := &settings{}
 	if err := s.control("tcp", "not-an-address", nil); err == nil {
 		t.Fatal("an unreadable address was let through")
+	}
+	// Naming a zone does not take an address out of the ranges.
+	for _, address := range []string{"[fec0::1%lo]:443", "[64:ff9b::a9fe:a9fe%lo]:443"} {
+		if err := s.control("tcp", address, nil); err == nil {
+			t.Errorf("%s was let through", address)
+		}
 	}
 	if err := s.control("tcp", "8.8.8.8:443", nil); err != nil {
 		t.Fatalf("a public address was refused: %v", err)

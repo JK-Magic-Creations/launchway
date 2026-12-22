@@ -90,7 +90,7 @@ func importRules(module string) []importRule {
 			func(from, to string) bool {
 				return isQueryPackage(module, to) && moduleOf(module, from) != moduleOf(module, to)
 			},
-			"a module's query package is its own: another part asks the module for what it needs", true, true},
+			"a module's query package is its own: another part asks the module for what it needs (judged on the code as built: a test may read a module's rows, and a type alias of a query type that a module declares is not seen here)", true, true},
 		{anyPkg, func(from, to string) bool { return in("kernel/data")(to) && !dataImporter(module, from) },
 			"only the tenancy part, the server's wiring, the migration check and the test helpers import the data layer: everything else gets its database handle from the tenancy part", false, true},
 	}

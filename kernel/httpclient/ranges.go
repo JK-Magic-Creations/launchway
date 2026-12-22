@@ -17,14 +17,19 @@ func notPublic() []netip.Prefix {
 		netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("240.0.0.0/4"),
 		netip.MustParsePrefix("::/96"), netip.MustParsePrefix("64:ff9b::/96"), netip.MustParsePrefix("64:ff9b:1::/48"), netip.MustParsePrefix("2002::/16"),
 		netip.MustParsePrefix("2001::/32"), netip.MustParsePrefix("2001:db8::/32"), netip.MustParsePrefix("100::/64"), netip.MustParsePrefix("fec0::/10"),
+		netip.MustParsePrefix("::ffff:0:0:0/96"), netip.MustParsePrefix("3fff::/20"), netip.MustParsePrefix("2001:2::/48"), netip.MustParsePrefix("5f00::/16"),
 	}
 }
+
+// plain is the address a range is asked about: an IPv4 address written in IPv6 as itself, and no zone, since a range holds no
+// address that names one and an address would pass every range by naming one.
+func plain(addr netip.Addr) netip.Addr { return addr.Unmap().WithZone("") }
 
 // Blocked says whether an address is not a public server's: a client of this package connects to it only when a range allows it,
 // and everything that sends to an address a person named refuses it the same way. An IPv4 address written in IPv6 (::ffff:a.b.c.d)
 // is judged as the IPv4 address.
 func Blocked(addr netip.Addr) bool {
-	addr = addr.Unmap()
+	addr = plain(addr)
 	return addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsInterfaceLocalMulticast() ||
 		addr.IsMulticast() || addr.IsPrivate() || addr.IsUnspecified() || slices.ContainsFunc(notPublic(), func(p netip.Prefix) bool { return p.Contains(addr) })
 }
@@ -33,7 +38,7 @@ func Blocked(addr netip.Addr) bool {
 // (RFC 1918), unique local and shared (carrier-grade NAT) addresses. A cloud's metadata addresses, which lie inside those ranges,
 // hand out credentials and are never inside; loopback, link-local, reserved and documentation ranges never are.
 func Inside(addr netip.Addr) bool {
-	addr = addr.Unmap()
+	addr = plain(addr)
 	if addr == netip.MustParseAddr("fd00:ec2::254") || addr == netip.MustParseAddr("100.100.100.200") {
 		return false
 	}

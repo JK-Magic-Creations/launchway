@@ -11,6 +11,11 @@ func TestAStarOfAScopeStaysWithinOnePartOfTheName(t *testing.T) {
 		"refs/**":               {[]string{"refs/heads"}, []string{"refs/heads/main"}},
 		"refs/tags/v[0-9]*":     {[]string{"refs/tags/v1.2"}, []string{"refs/tags/vx", "refs/tags/v1/2"}},
 		"refs/heads/[":          {nil, []string{"refs/heads/[", "refs/heads/a"}},
+		// A range in brackets never takes a slash, whatever it says.
+		"refs/heads/release[^0-9]*": {[]string{"refs/heads/release-next"}, []string{"refs/heads/release/evil"}},
+		"refs/tags/v[.-9]*":         {[]string{"refs/tags/v.1"}, []string{"refs/tags/v/x"}},
+		"team[^a-z]prod":            {[]string{"team-prod"}, []string{"team/prod"}},
+		"refs/heads/x[^/]":          {[]string{"refs/heads/xy"}, []string{"refs/heads/x/"}},
 	} {
 		for _, name := range c.covers {
 			if !Scope(p, name) {

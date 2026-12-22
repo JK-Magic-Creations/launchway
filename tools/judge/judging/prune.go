@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/tools/judge/sandbox"
@@ -34,7 +35,7 @@ type keptStore struct {
 // prune prunes the cache (see keepUnused). A store is moved out of place before it is removed, so a judge finds it
 // whole or not at all; one another judge removed first is no error.
 func prune(cache string, now time.Time) error {
-	stores, err := filepath.Glob(filepath.Join(cache, "repos", "*", "*", "*"))
+	stores, err := below(filepath.Join(cache, "repos"), 3)
 	if err != nil {
 		return err
 	}
@@ -51,16 +52,44 @@ func prune(cache string, now time.Time) error {
 			total -= s.size
 		}
 	}
-	states, err := filepath.Glob(filepath.Join(cache, "state.*"))
+	states, err := below(cache, 1)
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}
 	for _, dir := range states {
+		if !strings.HasPrefix(filepath.Base(dir), "state.") {
+			continue
+		}
 		if info, statErr := os.Stat(dir); statErr == nil && now.Sub(info.ModTime()) > keepRecent {
 			errs = append(errs, sandbox.RemoveAll(dir))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// below are the paths depth levels under dir; none where dir is not a directory.
+func below(dir string, depth int) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		path := filepath.Join(dir, e.Name())
+		if depth == 1 {
+			out = append(out, path)
+			continue
+		}
+		under, err := below(path, depth-1)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, under...)
+	}
+	return out, nil
 }
 
 // pruneNow prunes the cache as of now by the clock that dates the files in it: the time a file written now is dated

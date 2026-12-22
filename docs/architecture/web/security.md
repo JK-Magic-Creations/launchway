@@ -56,7 +56,7 @@ The server that serves the application must send these headers with every file o
 
 | File | `Cache-Control` |
 |---|---|
-| `index.html`, and any address that is not a file (the application answers it) | `no-cache` |
+| `index.html`, and any address that is not a file (the application answers it) | `no-store` |
 | `assets/`, whose names carry a hash of their content | `public, max-age=31536000, immutable` |
 | any other file | `no-cache` |
 

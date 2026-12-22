@@ -30,7 +30,7 @@ func TestCompareSemverEdgeCases(t *testing.T) {
 		{"1.0.0-2", "1.0.0-10", -1, true},
 		{"1.0.0-10", "1.0.0-2", 1, true},
 		{"9223372036854775807.0.0", "9223372036854775806.0.0", 1, true},
-		{"1.0.0-99999999999999999999", "1.0.0-1", 1, true}, // does not fit 64 bits: a word, which sorts after a number
+		{"1.0.0-99999999999999999999", "1.0.0-1", 1, true}, // a number of any size: the longer is the larger
 		{"1.2", "1.2.3", 0, false},
 		{"1.2.3.4", "1.2.3", 0, false},
 		{"1.2.", "1.2.3", 0, false},

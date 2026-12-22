@@ -156,7 +156,7 @@ type Client struct {
 
 // check is the guard of the dialler: it runs for every address a connection is made to.
 func (s *settings) check(addr netip.Addr) error {
-	addr = addr.Unmap()
+	addr = plain(addr)
 	if Blocked(addr) && !slices.ContainsFunc(s.allowed, func(r Range) bool { return r.Prefix.Contains(addr) }) {
 		return fmt.Errorf("%w: %s is loopback, link-local, private or reserved", ErrBlockedAddress, addr)
 	}

@@ -303,7 +303,7 @@ func TestAFailedPushIsRetriedAfterABackoffThatDoubles(t *testing.T) {
 	item, fence := w.claim(t)
 	w.finish(t, item, fence, stations.OutcomeFailed, "auth")
 	got := w.read(t, m.ID)
-	if got.State != git.MirrorDue || got.Attempts != 1 || got.LastResult != "auth" || got.NextDueAt == nil || !got.NextDueAt.Equal(w.clk.Now().Add(30*time.Second)) {
+	if got.State != git.MirrorDue || got.Attempts != 1 || got.LastResult != "auth" || got.NextDueAt == nil || !jittered(got.NextDueAt.Sub(w.clk.Now()), 30*time.Second) {
 		t.Fatalf("after the first failure: %+v", got)
 	}
 	if !w.jobs.has(git.KindMirrorRetry) {
@@ -322,7 +322,7 @@ func TestAFailedPushIsRetriedAfterABackoffThatDoubles(t *testing.T) {
 	item, fence = w.claim(t)
 	w.finish(t, item, fence, stations.OutcomeFailed, "network")
 	got = w.read(t, m.ID)
-	if got.Attempts != 2 || !got.NextDueAt.Equal(w.clk.Now().Add(time.Minute)) || got.LastResult != "network" {
+	if got.Attempts != 2 || !jittered(got.NextDueAt.Sub(w.clk.Now()), time.Minute) || got.LastResult != "network" {
 		t.Fatalf("after the second failure: %+v", got)
 	}
 	w.failUntilBounded(t, m.ID)
@@ -337,7 +337,7 @@ func (w *mirrorWorld) failUntilBounded(t *testing.T, id uuid.UUID) {
 		item, fence := w.claim(t)
 		w.finish(t, item, fence, stations.OutcomeFailed, "network")
 	}
-	if got := w.read(t, id); !got.NextDueAt.Equal(w.clk.Now().Add(time.Hour)) {
+	if got := w.read(t, id); !jittered(got.NextDueAt.Sub(w.clk.Now()), time.Hour) {
 		t.Errorf("the backoff is not bounded at an hour: %+v", got)
 	}
 	w.clk.Advance(2 * time.Hour)
@@ -1032,3 +1032,6 @@ func TestTheTransportDecisionFollowsVisibilityAndThePermissionsOfTheCaller(t *te
 		})
 	}
 }
+
+// jittered says whether a wait is one the doubled wait was spread over: between half of it and all of it.
+func jittered(wait, doubled time.Duration) bool { return wait >= doubled/2 && wait <= doubled }

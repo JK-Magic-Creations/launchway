@@ -13,12 +13,12 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/toggles/togglesdb.
 func Calls() call.Table[togglesdb.Queries] {
 	return call.Table[togglesdb.Queries]{
-		Names: []string{"CountToggles", "DeleteStatesOfToggle", "DeleteToggle", "EnsureQuotaLock", "EnvironmentsNamingPrerequisite", "EnvironmentsWhereToggleIsOn", "EraseQuotaLocks", "EraseStates", "EraseToggles", "GetState", "GetToggleByKey", "InsertState", "InsertToggle", "ListProjectToggles", "ListToggles", "LockEnvironmentStates", "LockQuota", "LockToggleByKey", "LockToggleByKeyForStateChange", "StatesOfToggles", "TogglesByKeys", "TogglesByKeysForKeyShare", "UpdateState", "UpdateToggle"},
+		Names: []string{"CountToggles", "DeleteStatesOfToggle", "DeleteToggle", "EnsureQuotaLock", "EnvironmentsNamingPrerequisite", "EnvironmentsWhereToggleIsOn", "EraseQuotaLocks", "EraseStates", "EraseToggles", "GetState", "GetToggleByKey", "InsertState", "InsertToggle", "ListProjectToggles", "ListToggles", "LockEnvironmentStates", "LockQuota", "LockToggleByKey", "LockToggleByKeyForStateChange", "StatesOfToggles", "StatesThatCompareVersions", "TogglesByKeys", "TogglesByKeysForKeyShare", "UpdateState", "UpdateToggle"},
 		Calls: slices.Concat(calls1()),
 	}
 }
 
-// calls1 lists queries 1 to 24 of the package, in the order of their names.
+// calls1 lists queries 1 to 25 of the package, in the order of their names.
 func calls1() []call.Call[togglesdb.Queries] {
 	return []call.Call[togglesdb.Queries]{
 		{Name: "CountToggles", Run: runCountToggles},
@@ -41,6 +41,7 @@ func calls1() []call.Call[togglesdb.Queries] {
 		{Name: "LockToggleByKey", Run: runLockToggleByKey},
 		{Name: "LockToggleByKeyForStateChange", Run: runLockToggleByKeyForStateChange},
 		{Name: "StatesOfToggles", Run: runStatesOfToggles},
+		{Name: "StatesThatCompareVersions", Run: runStatesThatCompareVersions},
 		{Name: "TogglesByKeys", Run: runTogglesByKeys},
 		{Name: "TogglesByKeysForKeyShare", Run: runTogglesByKeysForKeyShare},
 		{Name: "UpdateState", Run: runUpdateState},
@@ -263,6 +264,17 @@ func runStatesOfToggles(ctx context.Context, qr *togglesdb.Queries, v call.Value
 	r0, err := qr.StatesOfToggles(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collecttogglesdbTogglesState)
+	return out
+}
+
+func runStatesThatCompareVersions(ctx context.Context, qr *togglesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := maketogglesdbStatesThatCompareVersionsParams(v)
+	call.Tune(tune, "StatesThatCompareVersions", &a1)
+	collecttogglesdbStatesThatCompareVersionsParams(&out.Given, a1)
+	r0, err := qr.StatesThatCompareVersions(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collecttogglesdbStatesThatCompareVersionsRow)
 	return out
 }
 
@@ -599,6 +611,23 @@ func collecttogglesdbStatesOfTogglesParams(dst *[]string, v togglesdb.StatesOfTo
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.EnvironmentID)
 	call.IDs(dst, v.ToggleIds)
+}
+
+func maketogglesdbStatesThatCompareVersionsParams(v call.Values) togglesdb.StatesThatCompareVersionsParams {
+	var out togglesdb.StatesThatCompareVersionsParams
+	out.OrgID = v.OrgID()
+	out.RowLimit = int32(100)
+	return out
+}
+
+func collecttogglesdbStatesThatCompareVersionsParams(dst *[]string, v togglesdb.StatesThatCompareVersionsParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func collecttogglesdbStatesThatCompareVersionsRow(dst *[]string, v togglesdb.StatesThatCompareVersionsRow) {
+	call.Text(dst, v.Key)
+	call.Text(dst, v.Environment)
+	call.Bytes(dst, v.Body)
 }
 
 func maketogglesdbTogglesByKeysParams(v call.Values) togglesdb.TogglesByKeysParams {

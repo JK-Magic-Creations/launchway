@@ -2,10 +2,11 @@ package definition
 
 import (
 	"fmt"
-	pathmatch "path"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/pattern"
 
 	"gopkg.in/yaml.v3"
 )
@@ -124,7 +125,7 @@ func (p *parser) pattern(it listItem, workspace bool) bool {
 		p.fail(it.node, it.path, CodeValue, fmt.Sprintf("the pattern %q starts with !, which is reserved for leaving patterns out", it.value),
 			"to leave files out of a trigger use paths_ignore")
 	default:
-		if _, err := pathmatch.Match(it.value, ""); err != nil {
+		if err := pattern.CheckScope(it.value); err != nil {
 			p.fail(it.node, it.path, CodeValue, fmt.Sprintf("%q is not a valid pattern: * matches within one path segment, ** across segments, ? one character, [a-z] a range", it.value), "")
 			return false
 		}

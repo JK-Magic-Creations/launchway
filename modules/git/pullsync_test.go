@@ -523,7 +523,7 @@ func TestACauseThatIsNotTheRevisionsOwnNeverCostsAnAttemptAndTheWaitGrowsToACap(
 					t.Fatalf("after %d tries: %+v", len(waits), rev)
 				}
 			}
-			if waits[0] != 30*time.Second || waits[1] != time.Minute || waits[len(waits)-1] != 5*time.Minute {
+			if !jittered(waits[0], 30*time.Second) || !jittered(waits[1], time.Minute) || !jittered(waits[len(waits)-1], 5*time.Minute) {
 				t.Errorf("the waits: %v, want them to double from 30 seconds to 5 minutes and stay there", waits)
 			}
 		})
@@ -567,7 +567,8 @@ func (w *mirrorWorld) readUntilGivenUp(t *testing.T, id uuid.UUID) {
 }
 
 // readUntilGivenUpFor is readUntilGivenUp for reads that fail for the reason given. After each failure the revision waits before it is taken again:
-// five seconds, then twice as long each time, and never more than five minutes.
+// between half and all of five seconds, then of twice as long each time, and
+// never more than five minutes.
 func (w *mirrorWorld) readUntilGivenUpFor(t *testing.T, id uuid.UUID, reason string) {
 	t.Helper()
 	for i := range 8 {
@@ -575,12 +576,13 @@ func (w *mirrorWorld) readUntilGivenUpFor(t *testing.T, id uuid.UUID, reason str
 		if got := w.revisions(t, id)[1].SettleAttempts; got != int32(i+1) {
 			t.Fatalf("after %d reads that failed (%s): %d attempts", i+1, reason, got)
 		}
+		// The wait is spread over the upper half of the doubled one, so nothing takes it before half and it is due at the whole.
 		wait := min(5*time.Second<<i, 5*time.Minute)
-		w.clk.Advance(wait - time.Second)
+		w.clk.Advance(wait/2 - time.Millisecond)
 		if got := w.claimReads(t); got != 0 {
-			t.Fatalf("after %d reads that failed (%s) the revision was taken again before its wait of %s was over", i+1, reason, wait)
+			t.Fatalf("after %d reads that failed (%s) the revision was taken again before half its wait of %s was over", i+1, reason, wait)
 		}
-		w.clk.Advance(time.Second)
+		w.clk.Advance(wait/2 + time.Millisecond)
 	}
 	rev := w.revisions(t, id)[1]
 	if rev.IsPending || !rev.IsUnread || rev.UnreadReason != reason || rev.IsForced || rev.IsUnknown {

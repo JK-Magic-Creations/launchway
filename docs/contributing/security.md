@@ -40,4 +40,4 @@ A report made in good faith, within this policy, that avoids harm to other peopl
 | A way past the judge, a protected path or a gate, so that a change passes without the checks of `main`. | [Gates](../gates.md) |
 | A secret, a vulnerable dependency or a license problem that the `secrets`, `vulncheck` and `licenses` gates exist to refuse. | [Build and check](../development/build-and-check.md) |
 
-The [security architecture](../architecture/security.md) lists the limits that are known and stated: the network of a judge run is not restricted, and no `Authenticator` or `Authorizer` is built in. A report that restates a known limit is accepted as a report and answered with the page that states it.
+The [security architecture](../architecture/security.md) lists the limits that are known and stated: the network of a judge run and of a pipeline step is not restricted, and Git repositories on disk are not encrypted by the platform. A report that restates a known limit is accepted as a report and answered with the page that states it.

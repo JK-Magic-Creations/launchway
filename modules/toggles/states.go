@@ -270,8 +270,12 @@ func (r *Records) SetState(ctx context.Context, u *work.Unit, project uuid.UUID,
 	if err = check(cur); err != nil {
 		return State{}, err
 	}
-	if err = checkState(ctx, u, t, env, &in); err != nil {
-		return State{}, err
+	// What was accepted once never keeps anyone from switching off: a rule written before today's rules (a version that is no longer
+	// one) is not checked again for a change that only does that.
+	if !onlySwitchesOff(cur.State, in) {
+		if err = checkState(ctx, u, t, env, &in); err != nil {
+			return State{}, err
+		}
 	}
 	if env.ProductionLike && !protected && !settlesKill(t, cur.State, in) {
 		return State{}, ErrProtected
@@ -347,7 +351,12 @@ func checkState(ctx context.Context, u *work.Unit, t Toggle, env environment, in
 // settlesKill says whether the change only turns a kill switch to its safe value: the toggle is a kill switch, the new state is off, and
 // the state is what it was but for being off.
 func settlesKill(t Toggle, cur, next eval.State) bool {
-	if t.Kind != eval.KindKill || next.On {
+	return t.Kind == eval.KindKill && onlySwitchesOff(cur, next)
+}
+
+// onlySwitchesOff says whether the new state is off, and the state is what it was but for being off.
+func onlySwitchesOff(cur, next eval.State) bool {
+	if next.On {
 		return false
 	}
 	cur.On = false

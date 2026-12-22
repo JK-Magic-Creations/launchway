@@ -1,6 +1,10 @@
 package eval
 
-import "github.com/jk-magic-creations/launchway-kernel/kernel/semver"
+import (
+	"strings"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/semver"
+)
 
 // MaxVersionBytes is the longest text that is read as a version.
 const MaxVersionBytes = 128
@@ -22,4 +26,23 @@ func parseSemver(s string) (semver.Version, bool) {
 	}
 	v, err := semver.Parse(s)
 	return v, err == nil
+}
+
+// HoldsUnreadVersion says whether a rule of the state compares with a version that is not one.
+func HoldsUnreadVersion(s State) bool {
+	for _, rule := range s.Rules {
+		for _, c := range rule.Clauses {
+			if !strings.HasPrefix(c.Op, "semver_") {
+				continue
+			}
+			for _, v := range c.Values {
+				if text, ok := Normalize(v).(string); ok {
+					if _, read := parseSemver(text); !read {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }

@@ -152,6 +152,8 @@ type server struct {
 	globex tenancy.Scope
 	places *projects.Service
 	finds  *atomic.Int64
+	// url is the address of the database, to store what only an earlier build would.
+	url string
 }
 
 func newServer(t *testing.T) *server {
@@ -170,7 +172,7 @@ func newServer(t *testing.T) *server {
 	}
 	participants := append([]tenancy.Participant{keys.Participant()}, set.Participants(clock.NewFake(now))...)
 	man := toggles.Module{}.Manifest()
-	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: participants, Settings: set},
+	cell, appURL := wall.NewCellWith(t, wall.Pool{Participants: participants, Settings: set},
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	deps := moduletest.Deps()
 	deps.Authorizer, deps.Organizations, deps.Projects, deps.Crypt = contractRoles, api.CellOrganizations(cell), places.Units(), keys
@@ -199,7 +201,7 @@ func newServer(t *testing.T) *server {
 	}
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	return &server{ts: ts, rec: rec, cell: cell, acme: acme, globex: globex, places: places, finds: finds}
+	return &server{ts: ts, rec: rec, cell: cell, acme: acme, globex: globex, places: places, finds: finds, url: appURL}
 }
 
 type answer struct {

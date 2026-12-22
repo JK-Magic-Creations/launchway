@@ -73,43 +73,38 @@ The status of each part is the status of its area page. A part that is Building 
 | Registry | Planned | none | [Container registry](registry/index.md): the design and its invariants are written; nothing of it is built. |
 | `kernel/access` | Built | `main` | People, sessions, passkeys, operator access, API tokens, and Station identity, enrollment and claims. |
 | `kernel/observe` | Building | `main` | What keeps secrets and personal data out of what the server logs. |
-| `kernel/events`, `kernel/storage` | Planned | none | No package yet. |
 | Station | Building | `main` | The program that joins with a code, signs its requests, claims, renews and finishes work, runs a Flight's steps in a container or a Kubernetes pod, pushes mirrors, and ships as an image with a Helm chart. See [Stations](../concepts/next/stations.md). |
 | Role servers (Git server, device server) | Building | `main` | The records of role servers, replicas and join codes are built, and the Git role serves repositories. The device server is not built. See [Server roles and placement](server-roles.md). |
 
 ```mermaid
-%% alt: The parts that exist, are in development or are next, joined by what crosses between them; dashed boxes are not built.
+%% alt: Clients, Git clients and Stations reach the server; the API, the jobs and the modules work on the database through tenancy, and keep bytes in the object store and repositories on disk.
 flowchart LR
-  WEB["web (in development)"]
-  API["kernel/api (in development)"]
-  MODS["modules/ping (in development)"]
+  WEB["web, CLI, MCP"]
+  GIT["Git client"]
+  ST["Station"]
+  API["kernel/api"]
+  ID["kernel/access"]
+  MODS["modules/*"]
   TEN["kernel/tenancy"]
   JOBS["kernel/jobs"]
   DATA["kernel/data"]
   PG[("PostgreSQL")]
-  EXPR["kernel/expression"]
-  ST["Station (next)"]
-  ID["kernel/access (next)"]
-  REC["kernel/events (next)"]
-  LED["kernel/records (in development)"]
-  STO["kernel/storage (next)"]
+  STO["kernel/blob"]
+  REPO[("repositories on disk")]
   WEB -- "HTTP" --> API
+  ST -- "signed requests" --> API
+  GIT -- "HTTPS, SSH" --> MODS
+  ID -- "Authenticator, Authorizer" --> API
   MODS -- "Contract, Register" --> API
   API -- "InOrg" --> TEN
   JOBS -- "InOrg, admin.Global, admin.Housekeep" --> TEN
-  LED -- "InOrg" --> TEN
   TEN -- "InTx" --> DATA
   DATA -- "application login" --> PG
-  MODS -- "Check, Eval (next)" --> EXPR
-  ST -- "outbound session (next)" --> API
-  ID -- "Authenticator, Authorizer (next)" --> API
-  REC -- "reads the ledger and the trail (next)" --> LED
-  MODS -- "bytes (next)" --> STO
-  classDef next stroke-dasharray: 5 5
-  class ST,ID,REC,STO next
+  MODS -- "bytes" --> STO
+  MODS -- "git" --> REPO
 ```
 
-*Figure: The parts that carry a request exist or are in development, and the parts next to them (Station, access, events, storage) are not built.*
+*Figure: How a request reaches the data, from a person, a Git client or a Station.*
 
 ## The request path
 

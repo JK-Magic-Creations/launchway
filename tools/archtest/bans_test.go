@@ -83,6 +83,31 @@ func checkRef(s *source, r rule) []hit {
 	return out
 }
 
+// checkConstArg refuses a call of a target with a constant written into it: the same function reading what an operator or a caller
+// gave is let through.
+func checkConstArg(s *source, r rule) []hit {
+	var out []hit
+	ast.Inspect(s.file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		id, ok := ast.Unparen(call.Fun).(*ast.Ident)
+		if sel, isSelector := ast.Unparen(call.Fun).(*ast.SelectorExpr); isSelector {
+			id, ok = sel.Sel, true
+		}
+		if !ok {
+			return true
+		}
+		if key := s.keyOf(s.info.Uses[id]); key != "" && slices.Contains(r.Targets, key) &&
+			slices.ContainsFunc(call.Args, func(a ast.Expr) bool { return s.info.Types[a].Value != nil }) {
+			out = append(out, hit{call.Pos(), "a constant given to " + key})
+		}
+		return true
+	})
+	return out
+}
+
 func checkGoStmt(s *source, _ rule) []hit {
 	var out []hit
 	ast.Inspect(s.file, func(n ast.Node) bool {
@@ -392,7 +417,7 @@ var checkers = map[string]func(*source, rule) []hit{
 	"discard": checkDiscard, "conversion": checkConversion, "emptytable": checkEmptyTable,
 	"sqltext": checkSQLText, "embedsql": checkEmbedSQL, "stmtcall": checkStmtCall, "importonly": checkImportOnly,
 	"reflectcall": checkReflect, "unboundopt": checkUnbound, "kernelimport": checkKernelImport, "closurectx": checkClosureContext, "everycallback": checkEveryCallback, "unitkeep": checkUnitKeep,
-	"surface": checkSurface, "scopetype": checkScopeType, "modulekeep": checkModuleKeep, "moduleescape": checkModuleEscape,
+	"constarg": checkConstArg, "surface": checkSurface, "scopetype": checkScopeType, "modulekeep": checkModuleKeep, "moduleescape": checkModuleEscape,
 }
 
 // applies reports whether a rule covers a file. A home is one exact package (a directory), never a tree; a test_home is one too, and
