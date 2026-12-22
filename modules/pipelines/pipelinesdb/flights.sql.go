@@ -400,6 +400,54 @@ func (q *Queries) GetFlight(ctx context.Context, arg GetFlightParams) (Pipelines
 	return i, err
 }
 
+const getFlightByNumber = `-- name: GetFlightByNumber :one
+SELECT f.org_id, f.id, f.pipeline_id, f.number, f.status, f.wait_reason, f.ref, f.revision, f.definition_id, f.started_by_kind, f.started_by, f.is_cancel_requested, f.cancel_reason, f.deadline_at, f.version, f.created_at, f.started_at, f.finished_at, f.ref_kind, f.cause, f.problems, f.trigger_event, f.trigger_commit, f.trigger_ref_kind, f.trigger_changed, f.trigger_push, f.trigger_push_order FROM pipelines.flights f WHERE f.org_id = $1 AND f.pipeline_id = $2 AND f.number = $3
+  AND NOT EXISTS (SELECT 1 FROM pipelines.pipelines p WHERE p.org_id = f.org_id AND p.id = f.pipeline_id AND p.purging_at IS NOT NULL)
+`
+
+type GetFlightByNumberParams struct {
+	OrgID      uuid.UUID
+	PipelineID uuid.UUID
+	Number     int64
+}
+
+// A Flight of a pipeline by its number, unless its pipeline is being purged (it is read as gone then). The unique index on the
+// Organization, the pipeline and the number finds it.
+func (q *Queries) GetFlightByNumber(ctx context.Context, arg GetFlightByNumberParams) (PipelinesFlight, error) {
+	row := q.db.QueryRow(ctx, getFlightByNumber, arg.OrgID, arg.PipelineID, arg.Number)
+	var i PipelinesFlight
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.PipelineID,
+		&i.Number,
+		&i.Status,
+		&i.WaitReason,
+		&i.Ref,
+		&i.Revision,
+		&i.DefinitionID,
+		&i.StartedByKind,
+		&i.StartedBy,
+		&i.IsCancelRequested,
+		&i.CancelReason,
+		&i.DeadlineAt,
+		&i.Version,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.RefKind,
+		&i.Cause,
+		&i.Problems,
+		&i.TriggerEvent,
+		&i.TriggerCommit,
+		&i.TriggerRefKind,
+		&i.TriggerChanged,
+		&i.TriggerPush,
+		&i.TriggerPushOrder,
+	)
+	return i, err
+}
+
 const getPipelineByID = `-- name: GetPipelineByID :one
 SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at FROM pipelines.pipelines WHERE org_id = $1 AND id = $2
 `

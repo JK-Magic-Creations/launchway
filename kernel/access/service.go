@@ -103,8 +103,9 @@ type Config struct {
 	// a member's sign-in. Without them nobody can be a member, and an Organization's routes refuse everyone.
 	Recorder      Recorder
 	Organizations Organizations
-	// OrganizationByID finds an Organization by its id, for its state: a role server of a suspended Organization enrolls no replica.
-	// Without it no replica joins a server of an Organization.
+	// OrganizationByID finds an Organization by its id: for its state, since a role server of a suspended Organization enrolls no
+	// replica, and for its slug, which a member's who-am-I names. Without it no replica joins a server of an Organization and no
+	// member is told who they are.
 	OrganizationByID func(ctx context.Context, id uuid.UUID) (tenancy.Organization, error)
 	// Permissions is the contract's catalogue: the roles that hold each permission.
 	Permissions []contract.Permission

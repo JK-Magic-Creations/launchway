@@ -87,9 +87,11 @@ type invoker func(ctx context.Context, call *OrgCall, body []byte, hasBody bool)
 type binding struct {
 	// raw says the handler takes the body as Bytes (HandlePartBytes), and file that it answers with a File (HandleOrgFile).
 	raw, file bool
-	module    string
-	scope     string
-	run       invoker
+	// asks are the operations the handler asks whether the caller could call (AlsoAsks).
+	asks   []string
+	module string
+	scope  string
+	run    invoker
 	// stream is set for the handler of a streaming operation; serve is then the handler and run, checkIn and checkOut are nil.
 	stream bool
 	serve  func(ctx context.Context, call *StreamCall, st *Stream) error

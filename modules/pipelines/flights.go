@@ -428,6 +428,26 @@ func (*Flights) GetFlight(ctx context.Context, u *work.Unit, id uuid.UUID) (Flig
 	return fromFlightRow(row), nil
 }
 
+// GetFlightByNumber reads a Flight of the live pipeline with the name given by its number among the Flights of the pipeline. A number
+// that no Flight of the pipeline has, and a pipeline that is not there in the unit's Organization, are the same ErrNoFlight.
+func (f *Flights) GetFlightByNumber(ctx context.Context, u *work.Unit, pipeline string, number int64) (Flight, error) {
+	found, err := f.records.Find(ctx, u, pipeline)
+	if errors.Is(err, ErrNotFound) {
+		return Flight{}, ErrNoFlight
+	}
+	if err != nil {
+		return Flight{}, err
+	}
+	row, err := pipelinesdb.New(u.Tx()).GetFlightByNumber(ctx, pipelinesdb.GetFlightByNumberParams{OrgID: u.Organization(), PipelineID: found.ID, Number: number})
+	if tenancy.IsNoRows(err) {
+		return Flight{}, ErrNoFlight
+	}
+	if err != nil {
+		return Flight{}, err
+	}
+	return fromFlightRow(row), nil
+}
+
 // ListFlights reads a page of the Flights of the live pipeline with the name given, newest first: those with a number below before (zero
 // for the first page), at most size of them.
 func (f *Flights) ListFlights(ctx context.Context, u *work.Unit, pipeline string, before int64, size int32, includeSkipped bool) ([]Flight, error) {

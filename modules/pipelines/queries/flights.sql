@@ -82,6 +82,12 @@ RETURNING *;
 SELECT f.* FROM pipelines.flights f WHERE f.org_id = @org_id AND f.id = @id
   AND NOT EXISTS (SELECT 1 FROM pipelines.pipelines p WHERE p.org_id = f.org_id AND p.id = f.pipeline_id AND p.purging_at IS NOT NULL);
 
+-- name: GetFlightByNumber :one
+-- A Flight of a pipeline by its number, unless its pipeline is being purged (it is read as gone then). The unique index on the
+-- Organization, the pipeline and the number finds it.
+SELECT f.* FROM pipelines.flights f WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id AND f.number = @number
+  AND NOT EXISTS (SELECT 1 FROM pipelines.pipelines p WHERE p.org_id = f.org_id AND p.id = f.pipeline_id AND p.purging_at IS NOT NULL);
+
 -- name: ListFlights :many
 -- A page of the Flights of a pipeline, newest first, those with a number below the last one seen (the largest number for the first page).
 -- A Flight a push started and the definition did not want (not_triggered), or a newer push replaced (superseded), is left out unless asked for.

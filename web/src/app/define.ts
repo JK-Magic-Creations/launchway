@@ -29,7 +29,7 @@ export type Page = {
   };
   /** Where the page is listed in Settings: in the part for the Organization the person is signed in to, which only a person
    * signed in to one sees, or in the part for this installation, which only the operator sees. A page reached by the
-   * Organization's slug gives its address from the slug, when this browser has learned it. */
+   * Organization's slug gives its address from the slug of the Organization the person is signed in to. */
   readonly settings?: {
     readonly section: "organization" | "installation";
     readonly label: string;

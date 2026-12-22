@@ -117,16 +117,20 @@ func TestAReadOfALogGivesThePartItWasAskedFor(t *testing.T) {
 	}
 }
 
-// A piece of a log cut at a byte is cut again to the last whole character when more follows, and left alone when it is the end.
+// A piece of a log that stops part of the way through a character is cut back to the last whole one; a piece that does not, and bytes
+// that are no text at all, are left alone.
 func TestAPieceOfALogIsCutToWholeCharacters(t *testing.T) {
-	text := []byte("a\u00e9")                             // a, then two bytes
-	if got := whole(text[:2], true); string(got) != "a" { // cut in the middle of the second character
-		t.Errorf("a cut character with more to come: %q", got)
-	}
-	if got := whole(text, true); string(got) != "a\u00e9" {
-		t.Errorf("whole characters with more to come: %q", got)
-	}
-	if got := whole(text[:2], false); len(got) != 2 {
-		t.Errorf("the end of the log is left as it is: %q", got)
+	for name, c := range map[string]struct{ in, want string }{
+		"a cut character":        {"a\xc3", "a"},
+		"two bytes of three":     {"a\xe2\x82", "a"},
+		"only a cut character":   {"\xe2\x82", ""},
+		"whole characters":       {"a\u00e9", "a\u00e9"},
+		"bytes that are no text": {"a\xff\xfe", "a\xff\xfe"},
+		"only continuations":     {"\x80\x80\x80\x80\x80", "\x80\x80\x80\x80\x80"},
+		"nothing":                {"", ""},
+	} {
+		if got := whole([]byte(c.in)); string(got) != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
 	}
 }

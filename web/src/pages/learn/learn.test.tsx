@@ -1,6 +1,6 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { memberSession, rememberOrganization } from "../../access/memberSession.ts";
+import { memberSession } from "../../access/memberSession.ts";
 import { fakeServer } from "../../api/testing.server.ts";
 import { asMember, memberMe } from "../testing.member.ts";
 import { Downloads } from "./Downloads.tsx";
@@ -84,21 +84,12 @@ describe("Learn and Downloads", () => {
       },
     });
     await memberSession.read();
-    rememberOrganization("acme");
     render(<Learn />);
     expect(await screen.findByText("3 of 8 done")).toBeTruthy();
     expect(screen.getByText("Create a repository")).toBeTruthy();
     expect(screen.getByText("Not known")).toBeTruthy();
     expect(screen.getAllByText("Done")).toHaveLength(3);
     expect(screen.getAllByRole("link", { name: "Open it" }).length).toBeGreaterThan(3);
-  });
-
-  it("Learn asks for the Organization when it is not known", async () => {
-    rememberOrganization(null);
-    fakeServer(asMember);
-    await memberSession.read();
-    render(<Learn />);
-    expect(screen.getByRole("heading", { name: "Name your Organization first" })).toBeTruthy();
   });
 });
 

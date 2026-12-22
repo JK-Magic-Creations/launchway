@@ -15,7 +15,8 @@ export function Card({
   weight = "supporting",
   children,
 }: {
-  readonly title: string;
+  /** Text, or text with a name from a file or a branch in a Name, which the card draws as it is. */
+  readonly title: ReactNode;
   /** The link to the full view of what the card sums up. */
   readonly go?: { readonly label: string; readonly to: string };
   /** How many of the twelve columns of a Grid it takes, when it stands in one. */

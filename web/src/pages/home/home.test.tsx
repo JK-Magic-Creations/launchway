@@ -1,12 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { memberSession, rememberOrganization } from "../../access/memberSession.ts";
+import { memberSession } from "../../access/memberSession.ts";
 import { fakeServer, problem, type Reply } from "../../api/testing.server.ts";
 import { App } from "../../app/App.tsx";
 import { Settings } from "../Settings.tsx";
-import { stepsOf } from "./reads.ts";
 import { asMember, memberMe } from "../testing.member.ts";
 import { changedToday, duration, failedRuns, myRuns, type Run, recentlyChanged, weekOfRuns } from "./data.ts";
+import { stepsOf } from "./reads.ts";
 
 const now = Date.UTC(2026, 11, 19, 12, 0, 0);
 const hours = (h: number) => new Date(now - h * 3_600_000).toISOString();
@@ -160,17 +160,35 @@ const full: Readonly<Record<string, Reply>> = {
   [`GET ${org}/members?limit=100`]: { status: 200, body: { items: [{ id: memberMe.member }, { id: "other" }] } },
 };
 
-async function openHome(routes: Readonly<Record<string, Reply | readonly Reply[]>>, slug: string | null = "acme") {
+async function openHome(routes: Readonly<Record<string, Reply | readonly Reply[]>>) {
   window.history.replaceState(null, "", "/");
   fakeServer(routes);
   await act(async () => {
     await memberSession.read();
   });
-  rememberOrganization(slug);
   return render(<App />);
 }
 
 describe("Home for a person in an Organization", () => {
+  it("counts another member's SSH keys for them, not the ones it just read for the member before", async () => {
+    const one = {
+      id: `${id}a1`,
+      name: "laptop",
+      type: "ssh-ed25519",
+      fingerprint: "SHA256:a",
+      created_at: "2026-01-02T03:04:05Z",
+    };
+    await openHome({ ...full, "GET /v1/access/member/ssh-keys": { status: 200, body: { keys: [one] } } });
+    expect(await screen.findByText("6 of 6 done")).toBeTruthy();
+    const other = { ...memberMe, member: `${id}b0` };
+    const sent = fakeServer({ ...full, "GET /v1/access/member/me": { status: 200, body: other } });
+    await act(async () => {
+      await memberSession.recheck();
+    });
+    expect(await screen.findByText("5 of 6 done")).toBeTruthy();
+    expect(sent.some((s) => s.route === "GET /v1/access/member/ssh-keys")).toBe(true);
+  });
+
   it("shows the tiles and the cards from the server's own operations", async () => {
     await openHome(full);
     expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeTruthy();
@@ -229,40 +247,29 @@ describe("Home for a person in an Organization", () => {
     expect(within(card).getByText("The server cannot take requests now")).toBeTruthy();
   });
 
-  it("asks which Organization once when the page has not learned it", async () => {
-    await openHome({ ...full, [`GET ${org}/members?limit=1`]: { status: 200, body: { items: [] } } }, null);
-    const box = await screen.findByRole("textbox", { name: /Which Organization is this/ });
-    fireEvent.click(screen.getByRole("button", { name: "Show Home" }));
-    expect(await screen.findByText("Enter the slug.")).toBeTruthy();
-    fireEvent.change(box, { target: { value: "acme" } });
-    fireEvent.click(screen.getByRole("button", { name: "Show Home" }));
+  it("names the Organization from the session, and never asks which it is", async () => {
+    await openHome(full);
     expect(await screen.findByText("Here is acme right now.")).toBeTruthy();
-  });
-
-  it("says so when the Organization named is not the person's", async () => {
-    await openHome({ ...full, [`GET ${org}/members?limit=1`]: problem(404, "not_found") }, null);
-    fireEvent.change(await screen.findByRole("textbox", { name: /Which Organization is this/ }), {
-      target: { value: "acme" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Show Home" }));
-    expect(await screen.findByText("No Organization with this slug is open to you.")).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByText(/Which Organization is this/)).toBeNull();
   });
 });
 
 describe("the frame for a person in an Organization", () => {
-  it("names the Organization in the switcher, and opens the way to another", async () => {
+  it("names the Organization in the top bar as a label, with no menu that pretends to switch", async () => {
     await openHome(full);
-    const button = await screen.findByRole("button", { name: "AC acme. Switch Organization" });
-    expect(button.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(button);
-    expect(screen.getByRole("link", { name: "Sign in to another Organization" }).getAttribute("href")).toBe(
-      "/organization/sign-in",
-    );
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(button.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(button);
-    fireEvent.pointerDown(document.body);
-    expect(button.getAttribute("aria-expanded")).toBe("false");
+    const label = (await screen.findByText("acme", { selector: ".org-name" })).closest(".org-button");
+    expect(label?.textContent).toBe("AC acme");
+    expect(screen.queryByRole("button", { name: /Switch Organization/ })).toBeNull();
+    expect(screen.queryByText("Your Organization")).toBeNull();
+  });
+
+  it("shows the role and the Organization's name in the sidebar, and no way to sign in", async () => {
+    await openHome(full);
+    expect(await screen.findByText("Owner of acme")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Sign in to an Organization" })).toBeNull();
   });
 
   it("opens the search with Ctrl K and goes to a page of Settings", async () => {
@@ -319,16 +326,25 @@ describe("Settings", () => {
   });
 });
 
-describe("Home with sample data on, and with runs that have not finished", () => {
+describe("Home with runs that open their page, and with runs that have not finished", () => {
   it("opens a run page from a run row", async () => {
     vi.stubEnv("VITE_SAMPLE_DATA", "1");
     await openHome(full);
     const mine = await screen.findByRole("list", { name: "My recent runs" });
-    expect(within(mine).getAllByRole("link")[0]?.getAttribute("href")).toBe("/pipelines/build/runs/3");
+    expect(within(mine).getAllByRole("link")[0]?.getAttribute("href")).toMatch(/^\/pipelines\/build\/runs\/3\?flight=/);
     expect(
       within(await screen.findByRole("list", { name: "Failed runs of the last 7 days" })).getAllByRole("link"),
     ).toHaveLength(1);
     expect(screen.getByText("Sample data")).toBeTruthy();
+  });
+
+  it("opens the run page from a run row in a build without sample data too, with the id of its Flight", async () => {
+    vi.unstubAllEnvs();
+    await openHome(full);
+    const mine = await screen.findByRole("list", { name: "My recent runs" });
+    const href = within(mine).getAllByRole("link")[0]?.getAttribute("href") ?? "";
+    expect(href).toMatch(/^\/pipelines\/build\/runs\/3\?flight=/);
+    expect(screen.queryByText("Sample data")).toBeNull();
   });
 
   it("says none has finished when the week holds only a running run", async () => {

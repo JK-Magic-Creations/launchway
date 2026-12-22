@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Children, type ReactNode } from "react";
 
 /** Name shows a name written by someone else (a file, a branch, a tag, a person) isolated from the text around it, so that a name that
  * holds direction-changing characters cannot reorder its neighbours. */
@@ -6,13 +6,23 @@ export function Name({ children }: { readonly children: ReactNode }) {
   return <bdi>{children}</bdi>;
 }
 
-/** HiddenNote says in plain words that a name or a file holds characters that cannot be seen or that change the direction of text. */
-export function HiddenNote({ what }: { readonly what: "file" | "name" }) {
+const hiddenWords = {
+  file: "This file holds hidden or direction-changing characters.",
+  log: "This log holds hidden or direction-changing characters.",
+  name: "A name here holds hidden or direction-changing characters.",
+} as const;
+
+/** HiddenNote says in plain words that a name, a file or a log holds characters that cannot be seen or that change the direction of text. */
+export function HiddenNote({ what }: { readonly what: keyof typeof hiddenWords }) {
   return (
     <p role="note" className="muted">
-      {what === "file"
-        ? "This file holds hidden or direction-changing characters."
-        : "A name here holds hidden or direction-changing characters."}
+      {hiddenWords[what]}
     </p>
   );
+}
+
+/** Dotted writes the pieces it is given one after another with a dot between them, leaving out those that are nothing. A piece that
+ * comes from outside (a ref, a commit, a name from a file) goes in a Name, so that no piece can reorder the ones next to it. */
+export function Dotted({ children }: { readonly children: ReactNode }) {
+  return <>{Children.toArray(children).flatMap((piece, i) => (i === 0 ? [piece] : [" · ", piece]))}</>;
 }

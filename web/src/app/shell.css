@@ -109,11 +109,6 @@ kbd {
   color: var(--ink-2);
   font: inherit;
   font-weight: 600;
-  cursor: pointer;
-}
-
-.org-button:hover {
-  border-color: var(--control-line);
 }
 
 .org-mark {
@@ -126,39 +121,6 @@ kbd {
   color: var(--signal-ink);
   font-size: 0.6875rem;
   font-weight: 700;
-}
-
-.org-panel {
-  position: absolute;
-  top: calc(100% + var(--sp-2));
-  left: 0;
-  z-index: 20;
-  display: grid;
-  gap: var(--sp-3);
-  min-width: 16rem;
-  padding: var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
-  background: var(--sheet);
-  box-shadow: var(--shadow);
-}
-
-.org-current {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-3);
-  margin: 0;
-  color: var(--ok-ink);
-}
-
-.org-current span {
-  display: flex;
-  flex-direction: column;
-  color: var(--ink);
-}
-
-.org-current small {
-  color: var(--ink-3);
 }
 
 .side {
@@ -266,8 +228,6 @@ main:focus {
     width: auto;
   }
 
-  .org-name,
-  .org-button .icon,
   .search-text,
   .search-box kbd,
   .wide-only {
@@ -288,6 +248,16 @@ main:focus {
 
   .org-button {
     padding: 0 var(--sp-2);
+  }
+
+  /* The name stays for a screen reader when only the mark is drawn. */
+  .org-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   /* The sidebar is a drawer over the page, out of the tab order while it is closed. */

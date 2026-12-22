@@ -204,6 +204,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `pipelines create-pipeline` | `pipelinesCreatePipeline` | Make a pipeline | `pipelines.create` |
 | `pipelines download-artifact <flight> <artifact>` | `pipelinesDownloadArtifact` | Download an artifact | `pipelines.read` |
 | `pipelines get-flight <flight>` | `pipelinesGetFlight` | Read a Flight | `pipelines.read` |
+| `pipelines get-flight-by-number <pipeline> <number>` | `pipelinesGetFlightByNumber` | Read a Flight of a pipeline by its number | `pipelines.read` |
 | `pipelines get-pipeline <pipeline>` | `pipelinesGetPipeline` | Read a pipeline | `pipelines.read` |
 | `pipelines list-flight-artifacts <flight>` | `pipelinesListFlightArtifacts` | List the artifacts of a Flight | `pipelines.read` |
 | `pipelines list-flight-steps <flight>` | `pipelinesListFlightSteps` | List the steps of a Flight | `pipelines.read` |
@@ -219,6 +220,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `pipelines trash-pipeline <pipeline>` | `pipelinesTrashPipeline` | Move a pipeline to the trash | `pipelines.admin` |
 | `pipelines unarchive-pipeline <pipeline>` | `pipelinesUnarchivePipeline` | Take a pipeline out of the archive | `pipelines.admin` |
 | `pipelines update-pipeline <pipeline>` | `pipelinesUpdatePipeline` | Change a pipeline | `pipelines.admin` |
+| `pipelines validate-definition` | `pipelinesValidateDefinition` | Check the text of a pipeline definition without running it | `pipelines.read` |
 
 ### projects
 

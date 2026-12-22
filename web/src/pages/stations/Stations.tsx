@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { Failure, type Wording } from "../../access/Failure.tsx";
-import { memberSession, useOrganizationSlug } from "../../access/memberSession.ts";
+import { memberSession } from "../../access/memberSession.ts";
 import { csrf, memberCall } from "../../access/operatorCall.ts";
 import type { Schemas } from "../../api/contract.gen.ts";
 import { useAction } from "../../app/useAction.ts";
@@ -10,10 +10,9 @@ import { Card } from "../../kit/Card.tsx";
 import { EmptyState } from "../../kit/EmptyState.tsx";
 import { FocusHere } from "../../kit/FocusHere.tsx";
 import { Icon } from "../../kit/Icon.tsx";
-import { Link } from "../../kit/Link.tsx";
 import { Loading } from "../../kit/Loading.tsx";
-import { Notice } from "../../kit/Notice.tsx";
 import { Focal, Page } from "../../kit/layout.tsx";
+import { Notice } from "../../kit/Notice.tsx";
 import { Pill } from "../../kit/Pill.tsx";
 import { ShowMore } from "../../kit/ShowMore.tsx";
 import { TextField } from "../../kit/TextField.tsx";
@@ -376,7 +375,6 @@ function Pools({
  * once, with the commands that use it) and revokes a Station. Only an Owner makes, issues and revokes; the server decides. */
 export function Stations() {
   const session = memberSession.useSession();
-  const slug = useOrganizationSlug();
   if (session.state !== "signed-in") {
     return null;
   }
@@ -386,13 +384,7 @@ export function Stations() {
       lead="The programs on your own machines that run pipeline work, and the codes that connect them."
       help="A Station runs on a machine you control and takes work from this server; it opens every connection, so nothing reaches into your network. Stations belong to pools. To connect one, issue a join code for a pool and use it on the machine: the code works for the number of Stations and the time you choose, and is shown once."
     >
-      {slug === null ? (
-        <EmptyState title="Name your Organization first">
-          <Link to="/organization">Open your Organization</Link> to manage its Stations.
-        </EmptyState>
-      ) : (
-        <Loaded slug={slug} manage={session.me.role === "owner"} />
-      )}
+      <Loaded slug={session.me.organization.slug} manage={session.me.role === "owner"} />
     </Page>
   );
 }

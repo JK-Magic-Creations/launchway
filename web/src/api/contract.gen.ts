@@ -245,6 +245,53 @@ export interface Schemas {
     readonly type: "public-key";
     readonly id: Schemas["Base64URL"];
   };
+  /** The text of a definition file to check. */
+  readonly DefinitionCheck: {
+    /** The text of the file. The longest file a Flight reads is 262144 bytes; a longer text is answered with a limit_exceeded problem. */
+    readonly definition: string;
+    /** Where the file would live in its repository; the default file, .launchway/pipeline.yaml, when it is left out. */
+    readonly path?: string;
+    /** The name of the pipeline the file would be the definition of; the name of the definition when the path gives none, as a Flight takes it. */
+    readonly pipeline?: string;
+  };
+  /** What the planner makes of a text. */
+  readonly DefinitionChecked: {
+    /** The name of the definition. Absent when the text is not valid. */
+    readonly name?: string;
+    readonly graph?: Schemas["DefinitionGraph"];
+    /** The problems the planner would report, errors and warnings, sorted by position, in the form a failed Flight shows them. */
+    readonly problems: readonly Schemas["FlightProblem"][];
+    /** Whether the text has no error, so a Flight could be planned from it. Warnings do not make it invalid. */
+    readonly valid: boolean;
+  };
+  /** The graph a Flight would run for a definition that reads. */
+  readonly DefinitionGraph: {
+    /** The names of the steps of each stage, stage one first; the steps in one list can run at once. */
+    readonly stages: readonly (readonly string[])[];
+    /** What starts a Flight of the pipeline besides a person who asks for one (push, pull_request). Empty when the file names none. */
+    readonly starts_on: readonly string[];
+    /** The steps in the order a Flight makes them. */
+    readonly steps: readonly Schemas["DefinitionGraphStep"][];
+  };
+  /** One step of the graph a Flight would run. */
+  readonly DefinitionGraphStep: {
+    /** What the file says the step is for. Absent when it says nothing. */
+    readonly description?: string;
+    /** The name of the step. */
+    readonly name: string;
+    /** The condition under which the step runs. Absent when it always runs. */
+    readonly condition?: string;
+    /** The image the step runs in, as written. Absent for the clone step. */
+    readonly image?: string;
+    /** step for a step the file wrote; checkout for the clone step the planner adds before the steps that need nothing. */
+    readonly kind: "step" | "checkout";
+    /** The steps that must succeed first, in the order the file wrote them. */
+    readonly needs: readonly string[];
+    /** The length of the longest chain of needs that ends at the step, from one. The steps of one stage never wait for each other. */
+    readonly stage: number;
+    /** How long the step may run. Absent for the clone step. */
+    readonly timeout_seconds?: number;
+  };
   /** The slug of the Organization to delete, typed again so a wrong id deletes nothing. */
   readonly DeletionRequest: {
     /** The slug of the Organization the path names. */
@@ -926,6 +973,8 @@ export interface Schemas {
     readonly started_by: Schemas["FlightPrincipal"];
     /** Queued until a step begins, running while any step is open, then one of the three final statuses. */
     readonly status: "queued" | "running" | "succeeded" | "failed" | "canceled";
+    /** What started the Flight. push is a push to the repository the pipeline is linked to (the one who pushed is started_by); manual is a person, a service account or an agent who asked for it. */
+    readonly trigger: "push" | "manual";
     /** The reason in words. Absent when the Flight does not wait. */
     readonly wait?: string;
     /** A code that says why a queued Flight waits. Absent when it does not. */
@@ -1996,7 +2045,12 @@ export interface Schemas {
     /** The member. */
     readonly member: string;
     /** The Organization the session is bound to. */
-    readonly organization: string;
+    readonly organization: {
+      /** The Organization's id. */
+      readonly id: string;
+      /** The slug its routes take: a signed-in person never types it. */
+      readonly slug: string;
+    };
     /** How many passkeys the person holds. With one, losing it locks the person out: a client asks for a second before it calls the setup finished. */
     readonly passkeys: number;
     /** The member's role. */
@@ -2141,6 +2195,7 @@ export interface Schemas {
     readonly name: string;
     /** Whether the pipeline is archived. */
     readonly archived: boolean;
+    readonly can: Schemas["PipelineCan"];
     /** When the pipeline was made. */
     readonly created_at: string;
     readonly credential?: Schemas["SecretReference"];
@@ -2161,6 +2216,11 @@ export interface Schemas {
     readonly settings: Schemas["PipelineSettings"];
     /** When the pipeline was last changed. */
     readonly updated_at: string;
+  };
+  /** What the caller may do with the pipeline, decided as the operation that does it is, so a page can hide or explain an action before it is refused. It describes the caller, not the pipeline; a caller who may not run it is shown false, not an error. */
+  readonly PipelineCan: {
+    /** Whether the caller may start a Flight of the pipeline with pipelinesStartFlight, which asks for the permission pipelines.run. False for an archived pipeline, whose start is refused. It does not say the pipeline names a pool of Stations or has room for another open Flight; a start says those. */
+    readonly run: boolean;
   };
   /** The changes to make; a field left out is not changed. */
   readonly PipelineChange: {
@@ -5206,6 +5266,8 @@ export interface Operations {
       readonly length?: number;
       /** Give the last this many bytes of the log, at most 65536; it replaces offset and length. */
       readonly tail?: number;
+      /** How long to wait, in milliseconds, for bytes past the offset when the log has none yet and the Station has not ended it, as the read of the bytes does. The wait ends when bytes come, when the log ends, when the time is up (at most 20 seconds, and less when the request's own time is shorter) or when the caller goes away, and holds nothing while it waits. It has no meaning with tail. */
+      readonly wait_ms?: number;
     };
     readonly headers: Record<string, never>;
     readonly body: undefined;
@@ -6473,6 +6535,22 @@ export interface Operations {
     readonly body: Schemas["PipelineEmpty"];
     readonly result: Schemas["Pipeline"];
   };
+  /** Check the text of a pipeline definition without running it */
+  readonly pipelinesValidateDefinition: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["DefinitionCheck"];
+    readonly result: Schemas["DefinitionChecked"];
+  };
   /** Read a pipeline */
   readonly pipelinesGetPipeline: {
     readonly path: {
@@ -6600,6 +6678,21 @@ export interface Operations {
       readonly "Idempotency-Key"?: string;
     };
     readonly body: Schemas["FlightStart"];
+    readonly result: Schemas["Flight"];
+  };
+  /** Read a Flight of a pipeline by its number */
+  readonly pipelinesGetFlightByNumber: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the pipeline, in any case. */
+      readonly pipeline: string;
+      /** The number of the Flight among those of its pipeline, from one. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
     readonly result: Schemas["Flight"];
   };
   /** Name the refs a pipeline's secrets may be used on */
@@ -9256,7 +9349,7 @@ export const operations = {
     method: "GET",
     path: "/v1/organizations/{organization}/flights/{flight}/steps/{step}/log-text",
     pathParams: ["organization", "flight", "step"],
-    queryParams: ["attempt", "offset", "length", "tail"],
+    queryParams: ["attempt", "offset", "length", "tail", "wait_ms"],
     headerParams: [],
     answer: "json",
     status: 200,
@@ -10035,6 +10128,17 @@ export const operations = {
     idempotency: "optional",
     timeoutMs: 15000,
   },
+  pipelinesValidateDefinition: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/pipelines/validate",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
   pipelinesGetPipeline: {
     method: "GET",
     path: "/v1/organizations/{organization}/pipelines/{pipeline}",
@@ -10110,6 +10214,17 @@ export const operations = {
     answer: "json",
     status: 201,
     idempotency: "required",
+    timeoutMs: 15000,
+  },
+  pipelinesGetFlightByNumber: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/pipelines/{pipeline}/flights/by-number/{number}",
+    pathParams: ["organization", "pipeline", "number"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
     timeoutMs: 15000,
   },
   pipelinesSetSecretRefs: {
