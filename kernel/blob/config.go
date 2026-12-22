@@ -69,6 +69,9 @@ type Config struct {
 	// once, across all Organizations and requests; zero means DefaultMaxUploadBufferBytes. A request waits for room at most
 	// UploadBufferWait and is then told ErrBusy, which it may try again after.
 	MaxUploadBufferBytes int64
+	// MaxUploadBufferBytesPerOrg is how much of that budget one Organization may hold at once, so that it cannot hold it all; zero
+	// means a quarter of the budget, and never less than one part (GrowConfig.MaxSegmentSize).
+	MaxUploadBufferBytesPerOrg int64
 	// UploadBufferWait is how long a request for room in the upload buffers waits before it is told ErrBusy; zero means
 	// DefaultUploadBufferWait.
 	UploadBufferWait time.Duration
@@ -251,6 +254,8 @@ const (
 	DefaultMaxBufferedBytes = 256 << 20
 	// DefaultMaxUploadBufferBytes is the budget of memory for the parts of uploads that clients send in parts, across every request.
 	DefaultMaxUploadBufferBytes = 512 << 20
+	// uploadBufferOrgShare divides the budget into the most one Organization holds of it by default.
+	uploadBufferOrgShare = 4
 	// DefaultUploadBufferWait is how long a request waits for room in that budget.
 	DefaultUploadBufferWait  = 2 * time.Second
 	DefaultMaxPartSize       = 256 << 20
@@ -319,6 +324,9 @@ func (c *Config) defaults() {
 		c.UploadBufferWait = DefaultUploadBufferWait
 	}
 	c.Grow.defaults(c)
+	if c.MaxUploadBufferBytesPerOrg == 0 {
+		c.MaxUploadBufferBytesPerOrg = max(c.MaxUploadBufferBytes/uploadBufferOrgShare, c.Grow.MaxSegmentSize)
+	}
 }
 
 func (c *Config) validate() error {
@@ -356,9 +364,9 @@ func (c *Config) validateErasure() error {
 // validateLimits checks the sizes against each other: a part fits a hosted part, a hosted part fits the buffer budget and the
 // store's limit, an object holds a part.
 func (c *Config) validateLimits() error {
-	if c.MaxObjectsPerOrg < 1 || c.MaxUploadBufferBytes < c.Grow.MaxSegmentSize || c.UploadBufferWait < 0 || c.Grow.MaxOpenUploads < 1 || c.MaxBufferedBytes < c.MaxHostedPartSize+HeaderSize+TagSize || c.MaxHostedPartSize < c.PartSize ||
+	if c.MaxObjectsPerOrg < 1 || c.MaxUploadBufferBytes < c.Grow.MaxSegmentSize || c.MaxUploadBufferBytesPerOrg < c.Grow.MaxSegmentSize || c.MaxUploadBufferBytesPerOrg > c.MaxUploadBufferBytes || c.UploadBufferWait < 0 || c.Grow.MaxOpenUploads < 1 || c.MaxBufferedBytes < c.MaxHostedPartSize+HeaderSize+TagSize || c.MaxHostedPartSize < c.PartSize ||
 		c.MaxPartSize < c.MaxHostedPartSize || c.MaxPartSize > store.MaxPartBytes || c.MaxObjectSize < c.MaxPartSize {
-		return fmt.Errorf("%w: the limits must be positive and satisfy part size <= hosted part limit <= part limit <= %d, part limit <= object limit, and one hosted part must fit the buffer budget", ErrInvalid, store.MaxPartBytes)
+		return fmt.Errorf("%w: the limits must be positive and satisfy part size <= hosted part limit <= part limit <= %d, part limit <= object limit, and one hosted part must fit the buffer budget, and a part of an upload an Organization's share of the upload budget", ErrInvalid, store.MaxPartBytes)
 	}
 	return nil
 }

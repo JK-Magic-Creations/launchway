@@ -1623,6 +1623,17 @@ func (q *Queries) LockObjectShared(ctx context.Context, arg LockObjectSharedPara
 	return i, err
 }
 
+const lockOpenUploads = `-- name: LockOpenUploads :exec
+SELECT pg_advisory_xact_lock(hashtextextended('launchway.open-uploads:' || ($1::uuid)::text, 0))
+`
+
+// Held to the end of the transaction that makes an upload: two uploads of an Organization made at once are counted one after the
+// other, so the cap on open uploads cannot be passed between a count and the row it allows.
+func (q *Queries) LockOpenUploads(ctx context.Context, orgID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockOpenUploads, orgID)
+	return err
+}
+
 const markComposed = `-- name: MarkComposed :execrows
 UPDATE kernel.blob_growing SET state = 'composed', composed_at = $1 WHERE org_id = $2 AND id = $3 AND state = 'committed'
 `

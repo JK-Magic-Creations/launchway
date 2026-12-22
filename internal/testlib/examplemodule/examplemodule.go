@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -101,10 +102,14 @@ func NotesProtocol(blobs *module.Blobs) api.ProtocolDecl {
 		{Name: "notes.add", Pattern: "{org}/notes", Methods: []string{http.MethodPost}, MaxBody: 4096, Permission: PermissionWrite},
 		{Name: "notes.get", Pattern: "{org}/notes/{id}", Methods: []string{http.MethodGet}, Permission: PermissionRead},
 		{Name: "uploads.start", Pattern: "{org}/uploads", Methods: []string{http.MethodPost}, Permission: PermissionWrite},
-		{Name: "uploads.write", Pattern: "{org}/uploads/{id}", Methods: []string{http.MethodPatch, http.MethodPut}, MaxBody: MaxUpload, Permission: PermissionWrite},
+		{Name: "uploads.write", Pattern: "{org}/uploads/{id}", Methods: []string{http.MethodPatch, http.MethodPut}, MaxBody: MaxUpload, MaxDuration: uploadDuration, Permission: PermissionWrite},
 		{Name: "uploads.read", Pattern: "{org}/uploads/{id}/content", Methods: []string{http.MethodGet}, Permission: PermissionRead},
 	}}
 }
+
+// uploadDuration is the longest a request that carries an upload's bytes may run. A route with large bodies sets its own, long, and
+// relies on the door's least rate to cut one that stalls.
+const uploadDuration = 4 * time.Hour
 
 // MaxUpload is the most bytes of an upload, and of one request's body.
 const MaxUpload = 1 << 20
@@ -177,7 +182,9 @@ const (
 	HeaderReceived = "X-Upload-Received"
 )
 
-// upload serves the routes of an upload: a unit decides, the bytes move after it, and the forms of the kernel name the caller.
+// upload serves the routes of an upload: a unit decides, the bytes move after it, and the forms of the kernel name the caller. A part
+// and a commit change the upload, so they resume it in a unit that may change things, which the door gives only to a caller who holds
+// the permission to write; a read of the content takes a read-only unit.
 func (n notes) upload(w http.ResponseWriter, r *http.Request, call *api.ProtocolCall) {
 	switch call.Route() {
 	case "uploads.start":
@@ -191,14 +198,18 @@ func (n notes) upload(w http.ResponseWriter, r *http.Request, call *api.Protocol
 	}
 	var up blob.Upload
 	var read blob.Read
-	if err = call.Read(r.Context(), func(ctx context.Context, u *work.Unit) (rerr error) {
-		if call.Route() == "uploads.read" {
+	if call.Route() == "uploads.read" {
+		err = call.Read(r.Context(), func(ctx context.Context, u *work.Unit) (rerr error) {
 			read, rerr = n.blobs.Read(ctx, u, id)
 			return rerr
-		}
-		up, rerr = n.blobs.Upload(ctx, u, id)
-		return rerr
-	}); err != nil {
+		})
+	} else {
+		err = call.Write(r.Context(), PermissionWrite, func(ctx context.Context, u *work.Unit) (werr error) {
+			up, werr = n.blobs.Upload(ctx, u, id)
+			return werr
+		})
+	}
+	if err != nil {
 		n.fail(w, r, call, err)
 		return
 	}

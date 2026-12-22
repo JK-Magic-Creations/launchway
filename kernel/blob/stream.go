@@ -132,32 +132,46 @@ func (st UploadStart) Create(ctx context.Context) (Upload, Lease, error) {
 	if err := st.who.holds(ctx); err != nil {
 		return Upload{}, Lease{}, err
 	}
-	var open int64
-	if err := st.s.tx(ctx, st.scope, true, func(ctx context.Context, q *blobdb.Queries, _ tenancy.Tx) (qerr error) {
-		open, qerr = q.CountOpenGrowing(ctx, blobdb.CountOpenGrowingParams{OrgID: st.scope.Organization().ID(), HolderName: st.holder.Name})
-		return qerr
-	}); err != nil {
-		return Upload{}, Lease{}, err
-	}
-	if open >= int64(st.s.cfg.Grow.MaxOpenUploads) {
-		return Upload{}, Lease{}, fmt.Errorf("%w: %d are open and the most is %d", ErrTooManyUploads, open, st.s.cfg.Grow.MaxOpenUploads)
-	}
-	g, lease, err := st.s.CreateGrowing(ctx, st.scope, GrowParams{Kind: st.kind, Holder: st.holder})
+	g, lease, err := st.s.CreateGrowing(ctx, st.scope, GrowParams{Kind: st.kind, Holder: st.holder, Note: st.withinOpenCap})
 	if err != nil {
 		return Upload{}, Lease{}, err
 	}
 	return Upload{s: st.s, scope: st.scope, id: g.ID, who: st.who, State: g}, lease, nil
 }
 
+// withinOpenCap refuses, in the transaction that makes the upload and with its row written, an upload past the Organization's cap: the
+// count includes this one, and the lock makes the uploads of the Organization count one after the other, so the cap holds however many
+// start at once.
+func (st UploadStart) withinOpenCap(ctx context.Context, tx tenancy.Tx, _ uuid.UUID, _ int64) error {
+	q, org := blobdb.New(tx), st.scope.Organization().ID()
+	if err := q.LockOpenUploads(ctx, org); err != nil {
+		return err
+	}
+	open, err := q.CountOpenGrowing(ctx, blobdb.CountOpenGrowingParams{OrgID: org, HolderName: st.holder.Name})
+	switch {
+	case err != nil:
+		return err
+	case open > int64(st.s.cfg.Grow.MaxOpenUploads):
+		return fmt.Errorf("%w: the most an Organization may have open is %d", ErrTooManyUploads, st.s.cfg.Grow.MaxOpenUploads)
+	}
+	return nil
+}
+
 // UploadIn decides, in the unit of work, to go on with an upload of the module's: it is there and of a kind of the module's, and it says how far
 // it has come. Another Organization's object, another module's and none are all ErrNotFound. The forms after the unit are in the name of
-// the unit's caller (a unit with none can look, and moves nothing).
+// the unit's caller, and only a unit that may change things gives them one: an upload resumed in a read-only unit carries no caller, so
+// it says how far it has come (State, ID) and every form that changes it is ErrCaller. A module resumes an upload it means to write in a
+// unit that may change things, which asks for a permission to write.
 func (b *UploadUnits) UploadIn(ctx context.Context, u *work.Unit, id uuid.UUID) (Upload, error) {
 	r, err := (&Units{s: b.s}).ReadIn(ctx, u, id)
 	if err != nil {
 		return Upload{}, err
 	}
-	return Upload{s: r.s, scope: r.scope, id: id, who: callerOf(ctx), State: r.State}, nil
+	var who caller
+	if !u.ReadOnly() {
+		who = callerOf(ctx)
+	}
+	return Upload{s: r.s, scope: r.scope, id: id, who: who, State: r.State}, nil
 }
 
 // ID is the id of the object.
@@ -235,7 +249,8 @@ func (up Upload) growingRow(ctx context.Context) (blobdb.KernelBlobGrowing, runn
 // otherwise). A part that did not arrive whole is not kept, and what came before it is: a body that fails (the client went away) is a
 // TruncatedError that names where the upload stands, and only a body that ends cleanly makes the last part short, which is no error.
 // The call holds one buffer, of the size of its parts, for as long as it runs, taken from the part's budget of upload memory
-// (Config.MaxUploadBufferBytes): a call that finds none after the wait is told ErrBusy and may try again. It records its entries in the
+// (Config.MaxUploadBufferBytes, of which an Organization holds at most Config.MaxUploadBufferBytesPerOrg): a call that finds none after
+// the wait is told ErrBusy and may try again. It records its entries in the
 // name of the caller of the unit that decided the upload.
 func (up Upload) Stream(ctx context.Context, p StreamParams) (Streamed, error) {
 	ctx, h, buf, release, at, err := up.prepare(ctx, p)
@@ -268,7 +283,7 @@ func (up Upload) prepare(ctx context.Context, p StreamParams) (context.Context, 
 	case p.Offset > p.Max:
 		return nil, nil, nil, nil, Streamed{Received: p.Offset}, ErrTooLarge
 	}
-	buf, release, err := up.s.uploadBuffer(ctx, min(seg, p.Max-p.Offset+1))
+	buf, release, err := up.s.uploadBuffer(ctx, up.scope.Organization().ID(), min(seg, roomAndOne(p.Max, p.Offset)))
 	if err != nil {
 		return nil, nil, nil, nil, Streamed{Received: p.Offset}, err
 	}
@@ -279,7 +294,7 @@ func (up Upload) prepare(ctx context.Context, p StreamParams) (context.Context, 
 func (up Upload) pump(ctx context.Context, p StreamParams, h runningDigest, buf []byte, at int64) (Streamed, error) {
 	var err error
 	for {
-		n, eof, rerr := fill(p.Body, buf[:min(int64(len(buf)), p.Max-at+1)])
+		n, eof, rerr := fill(p.Body, buf[:min(int64(len(buf)), roomAndOne(p.Max, at))])
 		switch {
 		case rerr != nil:
 			return Streamed{Received: at}, &TruncatedError{Received: at, Err: rerr}
@@ -311,18 +326,36 @@ func (up Upload) pump(ctx context.Context, p StreamParams, h runningDigest, buf 
 	}
 }
 
-// uploadBuffer takes a buffer of n bytes from the budget of upload memory, waiting for room at most Config.UploadBufferWait, and gives it
-// back with release.
-func (s *Service) uploadBuffer(ctx context.Context, n int64) (buf []byte, release func(), err error) {
+// roomAndOne is how many bytes may be read where at of limit are held: the room that is left and one byte more, which is how a body
+// past the limit is seen. A limit at the end of the integers stays there instead of going past it to a negative count.
+func roomAndOne(limit, at int64) int64 {
+	if left := limit - at; left < math.MaxInt64 {
+		return left + 1
+	}
+	return math.MaxInt64
+}
+
+// uploadBuffer takes a buffer of n bytes of an Organization's from the budget of upload memory, waiting for room at most
+// Config.UploadBufferWait, and gives it back with release. The bytes are given back too when the buffer cannot be made.
+func (s *Service) uploadBuffer(ctx context.Context, org uuid.UUID, n int64) (buf []byte, release func(), err error) {
 	waited, cancel := context.WithTimeout(ctx, s.cfg.UploadBufferWait)
 	defer cancel()
-	if err = s.uploadBuffers.take(waited, n); err != nil {
-		if ctx.Err() != nil {
+	if err = s.uploadBuffers.take(waited, org, n); err != nil {
+		switch {
+		case errors.Is(err, ErrInvalid):
+			return nil, nil, err
+		case ctx.Err() != nil:
 			return nil, nil, ctx.Err()
 		}
 		return nil, nil, fmt.Errorf("%w: the memory for the parts of uploads is in use", ErrBusy)
 	}
-	return make([]byte, n), func() { s.uploadBuffers.give(n) }, nil
+	give := func() { s.uploadBuffers.give(org, n) }
+	defer func() {
+		if buf == nil {
+			give()
+		}
+	}()
+	return make([]byte, n), give, nil
 }
 
 // fill reads p until it is full or the body ends. A body ends with io.EOF and nothing else: any other error (an io.ErrUnexpectedEOF a

@@ -404,6 +404,11 @@ WITH g AS (
 INSERT INTO kernel.blob_growing_parts (org_id, id, object_id, plain_offset, plain_size, size, checksum, content_digest_sealed, created_at)
 SELECT g.org_id, @id, g.id, sqlc.arg(plain_offset)::bigint, sqlc.arg(plain_bytes)::bigint, sqlc.arg(stored_bytes)::bigint, @checksum, sqlc.narg('content_digest_sealed'), @now FROM g;
 
+-- name: LockOpenUploads :exec
+-- Held to the end of the transaction that makes an upload: two uploads of an Organization made at once are counted one after the
+-- other, so the cap on open uploads cannot be passed between a count and the row it allows.
+SELECT pg_advisory_xact_lock(hashtextextended('launchway.open-uploads:' || (@org_id::uuid)::text, 0));
+
 -- name: CountOpenGrowing :one
 -- How many growing objects of a holder's kind of record the Organization has open: the count an Organization's cap on open uploads is
 -- held to.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -18,6 +19,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 type doorAuthn func(context.Context, string) (api.Principal, error)
@@ -199,5 +201,63 @@ func TestAnotherOrganizationsTokenCannotTouchAnUploadByItsId(t *testing.T) {
 	// The upload is as it was: its writer goes on.
 	if res := d.part(path, "acme", lease, 0, []byte("kept")); res.Code != http.StatusAccepted || res.Header().Get(examplemodule.HeaderReceived) != "4" {
 		t.Errorf("the writer after the others tried: %d, holds %q", res.Code, res.Header().Get(examplemodule.HeaderReceived))
+	}
+}
+
+// peekDoor is a door with one route that is public to read, whose handler resumes an upload in the only unit such a route has and then
+// tries every form that would change it.
+func (d *uploadDoor) peekDoor(tried map[string]error) http.Handler {
+	d.t.Helper()
+	blobs := module.NewBlobs(d.w.Svc.Units(), d.w.Svc.UploadUnits(), nil)
+	door, err := api.NewProtocol(api.ProtocolConfig{
+		Module: "example",
+		ProtocolDecl: api.ProtocolDecl{Prefix: "/v2", Refuse: func(rw http.ResponseWriter, _ *http.Request, ref api.ProtocolRefusal) { rw.WriteHeader(ref.Status) },
+			Routes: []api.ProtocolRoute{{Name: "peek", Pattern: "{org}/peek/{id}", Methods: []string{http.MethodPatch}, Anonymous: true, MaxBody: 64}},
+			Handle: func(rw http.ResponseWriter, r *http.Request, call *api.ProtocolCall) {
+				var up blob.Upload
+				if err := call.Read(r.Context(), func(ctx context.Context, u *work.Unit) (rerr error) {
+					up, rerr = blobs.Upload(ctx, u, uuid.MustParse(call.Param("id")))
+					return rerr
+				}); err != nil {
+					call.Fail(rw, r, err)
+					return
+				}
+				_, tried["Stream"] = up.Stream(r.Context(), blob.StreamParams{Token: 1, Body: r.Body, Max: 1 << 10})
+				_, tried["Commit"] = up.Commit(r.Context(), 1, 0, sum(nil))
+				tried["Abandon"] = up.Abandon(r.Context(), 1)
+				_, _, tried["TakeLease"] = up.TakeLease(r.Context())
+				rw.WriteHeader(http.StatusOK)
+			}},
+		Organizations: api.CellOrganizations(d.w.Cell),
+		Authenticator: doorAuthn(func(context.Context, string) (api.Principal, error) {
+			return api.Principal{ID: d.person, Kind: entry.ActorPerson, Via: entry.ViaToken, TokenRef: uuid.New()}, nil
+		}),
+		Authorizer: allowAll{}, Recorder: d.w.Ledger, Units: wall.Checker(d.t, d.w.Cell), Clock: d.w.Clock,
+		Reserved: func(word string) bool { return word == "v2" },
+	})
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	return door
+}
+
+func TestACallerOnARoutePublicToReadCannotChangeAnUploadWhoseIdItKnows(t *testing.T) {
+	d := newUploadDoor(t)
+	path, lease := d.start("blob-a", "acme")
+	id := path[strings.LastIndex(path, "/")+1:]
+	tried := map[string]error{}
+	kept := d.door
+	d.door = d.peekDoor(tried)
+	if res := d.do(http.MethodPatch, "/v2/blob-a/peek/"+id, "any", []byte("intruder"), nil); res.Code != http.StatusOK {
+		t.Fatalf("the look: %d", res.Code)
+	}
+	for _, form := range []string{"Stream", "Commit", "Abandon", "TakeLease"} {
+		if !errors.Is(tried[form], blob.ErrCaller) {
+			t.Errorf("%s from a route public to read: %v, want ErrCaller", form, tried[form])
+		}
+	}
+	d.door = kept
+	if res := d.part(path, "acme", lease, 0, []byte("kept")); res.Code != http.StatusAccepted || res.Header().Get(examplemodule.HeaderReceived) != "4" {
+		t.Errorf("the writer afterwards: %d, holds %q, want the upload as it was", res.Code, res.Header().Get(examplemodule.HeaderReceived))
 	}
 }

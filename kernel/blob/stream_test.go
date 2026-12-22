@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"io"
+	"math"
 	"reflect"
 	"testing"
 	"time"
@@ -499,3 +500,118 @@ func streamErr(_ blob.Streamed, err error) error { return err }
 func commitErr(_ blob.Growing, err error) error { return err }
 
 func leaseErr(_ blob.Lease, _ blob.Appended, err error) error { return err }
+
+func TestAnUploadResumedInAReadOnlyUnitSaysHowFarItHasComeAndChangesNothing(t *testing.T) {
+	w := newWorld(t)
+	w.PlaceAll(w.A, FSStore)
+	u := newUploads(t, w, layerModule)
+	up, lease := u.start(w.A)
+	if _, err := up.Stream(u.ctx, blob.StreamParams{Token: lease.Token, Body: bytes.NewReader(content(300)), Max: 1 << 20}); err != nil {
+		t.Fatal(err)
+	}
+	var looked blob.Upload
+	if err := u.units.Do(u.ctx, w.A, true, func(ctx context.Context, wu *work.Unit) (err error) {
+		looked, err = w.Svc.UploadUnits().UploadIn(ctx, wu, up.ID())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if looked.State.Size != 300 || looked.ID() != up.ID() {
+		t.Errorf("the status read of an upload: %+v", looked.State)
+	}
+	_, streamed := looked.Stream(u.ctx, blob.StreamParams{Token: lease.Token, Offset: 300, Body: bytes.NewReader(content(10)), Max: 1 << 20})
+	_, committed := looked.Commit(u.ctx, lease.Token, 300, sum(content(300)))
+	_, _, taken := looked.TakeLease(u.ctx)
+	for name, err := range map[string]error{"Stream": streamed, "Commit": committed, "Abandon": looked.Abandon(u.ctx, lease.Token), "TakeLease": taken} {
+		if !errors.Is(err, blob.ErrCaller) {
+			t.Errorf("%s of an upload resumed in a read-only unit: %v, want ErrCaller", name, err)
+		}
+	}
+	if got, err := up.Stream(u.ctx, blob.StreamParams{Token: lease.Token, Offset: 300, Body: bytes.NewReader(content(10)), Max: 1 << 20}); err != nil || got.Received != 310 {
+		t.Errorf("the writer after the refusals: %+v, %v", got, err)
+	}
+}
+
+func TestAnUploadWithNoLimitShortOfTheIntegersIsTakenAndTheBudgetIsWholeAfterIt(t *testing.T) {
+	w := buildWorld(t, worldOptions{Config: func(c *blob.Config) {
+		c.Grow.MaxSegmentSize, c.MaxUploadBufferBytes, c.UploadBufferWait = 1<<20, 1<<20, 50*time.Millisecond
+	}})
+	w.PlaceAll(w.A, FSStore)
+	u := newUploads(t, w, layerModule)
+	for _, limit := range []int64{math.MaxInt64, math.MaxInt64 - 1, math.MaxInt64, 1 << 20} {
+		up, lease := u.start(w.A)
+		got, err := up.Stream(u.ctx, blob.StreamParams{Token: lease.Token, Body: bytes.NewReader(content(100)), Max: limit})
+		if err != nil || got.Received != 100 {
+			t.Fatalf("an upload limited to %d: %+v, %v", limit, got, err)
+		}
+	}
+}
+
+func TestOneOrganizationCannotHoldEveryBufferOfUploadsFromTheOthers(t *testing.T) {
+	w := buildWorld(t, worldOptions{Config: func(c *blob.Config) {
+		c.Grow.MaxSegmentSize, c.MaxUploadBufferBytes, c.UploadBufferWait = 1<<20, 4<<20, 50*time.Millisecond
+	}})
+	w.PlaceAll(w.A, FSStore)
+	w.PlaceAll(w.B, FSStore)
+	u := newUploads(t, w, layerModule)
+	holder, holderLease := u.start(w.A)
+	second, secondLease := u.start(w.A)
+	other, otherLease := u.start(w.B)
+	reading := make(chan struct{}, 1)
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		_, err := holder.Stream(u.ctx, blob.StreamParams{Token: holderLease.Token, Body: signalling{Reader: pr, reading: reading}, Max: 8 << 20})
+		done <- err
+	}()
+	<-reading
+	// The share of an Organization is a quarter, one part here: its next call finds none, and another Organization's does.
+	if _, err := second.Stream(u.ctx, blob.StreamParams{Token: secondLease.Token, Body: bytes.NewReader(content(10)), Max: 8 << 20}); !errors.Is(err, blob.ErrBusy) {
+		t.Errorf("a second call of an Organization that holds its share: %v, want ErrBusy", err)
+	}
+	if got, err := other.Stream(u.ctx, blob.StreamParams{Token: otherLease.Token, Body: bytes.NewReader(content(10)), Max: 8 << 20}); err != nil || got.Received != 10 {
+		t.Errorf("another Organization's call: %+v, %v", got, err)
+	}
+	if err := pw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("the call that held the share: %v", err)
+	}
+}
+
+func TestUploadsStartedAllAtOnceDoNotPassTheCapOnOpenUploads(t *testing.T) {
+	const most, asked = 3, 12
+	w := buildWorld(t, worldOptions{Config: func(c *blob.Config) { c.Grow.MaxOpenUploads = most }})
+	w.PlaceAll(w.A, FSStore)
+	u := newUploads(t, w, layerModule)
+	u.start(w.A) // the quota of the Organization is made
+	starts := make([]blob.UploadStart, asked)
+	for i := range starts {
+		if err := u.decide(w.A, func(ctx context.Context, wu *work.Unit) (err error) {
+			starts[i], err = w.Svc.UploadUnits().StartUploadIn(ctx, wu, blob.KindImageLayer, blob.Holder{Name: wu.Module(), ID: uuid.New()})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	results := make(chan error, asked)
+	for _, st := range starts {
+		go func() {
+			_, _, err := st.Create(u.ctx)
+			results <- err
+		}()
+	}
+	made := 0
+	for range starts {
+		switch err := <-results; {
+		case err == nil:
+			made++
+		case !errors.Is(err, blob.ErrTooManyUploads) && !errors.Is(err, blob.ErrBusy):
+			t.Error(err)
+		}
+	}
+	if made > most-1 || made == 0 {
+		t.Errorf("%d more uploads were made beside the one open, want at most %d and at least one", made, most-1)
+	}
+}
