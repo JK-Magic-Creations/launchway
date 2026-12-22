@@ -201,18 +201,19 @@ func TestAPushThatIsHeldBackIsJudgedByWhatIsTrueWhenItEnds(t *testing.T) {
 	cases := []struct {
 		what, ref, words string
 		by               *teammate
+		tokenEnds        bool // the change ends the token of the push with it, which is no judgement of the push
 		before, change   func(t *testing.T, name string)
 	}{
-		{"the maintainer is made a developer", "main", "it is the default branch", w.lead,
+		{"the maintainer is made a developer", "main", "it is the default branch", w.lead, true,
 			nil, func(t *testing.T, _ string) { w.role(t, w.lead, access.RoleDeveloper) }},
-		{"the branch becomes the default one", "topic", "it is the default branch", w.dev,
+		{"the branch becomes the default one", "topic", "it is the default branch", w.dev, false,
 			nil, func(t *testing.T, name string) {
 				w.change(t, http.MethodPatch, name, "", `{"default_branch":"topic"}`)
 			}},
-		{"an Owner restricts the default branch", "main", "it is the default branch", w.dev,
+		{"an Owner restricts the default branch", "main", "it is the default branch", w.dev, false,
 			func(t *testing.T, name string) { w.setDefaultPush(t, w.session, name, "open") },
 			func(t *testing.T, name string) { w.setDefaultPush(t, w.session, name, "restricted") }},
-		{"a rule of refs is made", "topic", "pushed to directly", w.dev,
+		{"a rule of refs is made", "topic", "pushed to directly", w.dev, false,
 			nil, func(t *testing.T, name string) {
 				w.change(t, http.MethodPost, name, "/ref-rules", string(wholeRule(`{"pattern":"refs/heads/topic"}`)))
 			}},
@@ -230,14 +231,20 @@ func TestAPushThatIsHeldBackIsJudgedByWhatIsTrueWhenItEnds(t *testing.T) {
 				w.commitMore(t, local, "second")
 				p := w.hold(t, door, c.by, name, w.request(t, local, "refs/heads/"+c.ref, first))
 				c.change(t, name)
-				if said := p.answer(t); !strings.Contains(said, c.words) {
+				words, judged := c.words, !c.tokenEnds || door == "SSH"
+				if !judged {
+					words = "Your access to this repository has ended"
+				}
+				if said := p.answer(t); !strings.Contains(said, words) {
 					t.Errorf("the answer: %q", said)
 				}
 				p.finish(t)
 				if at := w.remoteRef(t, local, name, "refs/heads/"+c.ref); !strings.HasPrefix(at, first) {
 					t.Errorf("%s moved to %q", c.ref, at)
 				}
-				refusals++
+				if judged {
+					refusals++
+				}
 				if n := len(w.auditEntries(t, string(gitmodule.KindPushRefused), refusals)); n != refusals {
 					t.Errorf("%d refusals on the trail, want %d", n, refusals)
 				}
