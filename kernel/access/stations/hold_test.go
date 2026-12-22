@@ -194,9 +194,8 @@ func TestAStationsWordEndsWhatItHeldAndNothingElse(t *testing.T) {
 	st, other := f.station(f.acme), f.station(f.acme)
 	one, two := f.began(st, time.Hour), f.began(st, time.Hour)
 	theirs := f.began(other, time.Hour)
-	for _, c := range []stations.Claim{one, two} {
-		f.renew(st, c)
-	}
+	f.renew(st, one)
+	f.renew(st, two)
 	f.enqueueIn(f.acme, "ping.echo")
 	plain := f.claim(f.acme, st)
 	for name, c := range map[string]struct {

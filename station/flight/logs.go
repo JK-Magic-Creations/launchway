@@ -91,6 +91,9 @@ type logStream struct {
 	truncated bool
 	// lost says the hold of the item was lost (or the server refused the Station): nothing of the log is ended, since nothing of it is read.
 	lost bool
+	// unsure is how long the part was whose sending ended without an answer: the server may hold it. It is sent again as it was, not with what
+	// the step wrote since, because the server knows a part it holds by its place and its length.
+	unsure int
 }
 
 func newLogStream(obj Objects, w agent.Work, path string, limit int64, log *slog.Logger) *logStream {
@@ -137,7 +140,11 @@ func (l *logStream) pump(ctx context.Context, final bool) error {
 		if room <= int64(len(logMarker)) {
 			return l.truncate(ctx, final)
 		}
-		n, rerr := f.ReadAt(buf[:min(int64(len(buf)), room-int64(len(logMarker)))], l.sent)
+		size := min(int64(len(buf)), room-int64(len(logMarker)))
+		if l.unsure > 0 {
+			size = int64(l.unsure)
+		}
+		n, rerr := f.ReadAt(buf[:size], l.sent)
 		if n > 0 {
 			if err = l.send(ctx, buf[:n], final); err != nil {
 				return err
@@ -158,12 +165,15 @@ func (l *logStream) truncate(ctx context.Context, final bool) error {
 	if err != nil {
 		return err
 	}
-	l.stopped = true
 	if info.Size() <= l.sent {
+		l.stopped = true
 		return nil
 	}
-	l.truncated = true
-	return l.send(ctx, []byte(logMarker), final)
+	if err = l.send(ctx, []byte(logMarker), final); err != nil {
+		return err
+	}
+	l.stopped, l.truncated = true, true
+	return nil
 }
 
 // send sends one part at the next offset. A refusal that is final (the fence is lost, the server will take no more of the log) stops the
@@ -181,7 +191,7 @@ func (l *logStream) send(ctx context.Context, part []byte, final bool) error {
 	}
 	switch {
 	case err == nil:
-		l.sent += int64(len(part))
+		l.sent, l.unsure = l.sent+int64(len(part)), 0
 		l.sum.Write(part)
 		return nil
 	case errors.Is(err, client.ErrConflict), errors.Is(err, client.ErrNotFound), errors.Is(err, client.ErrRefused), errors.Is(err, client.ErrSuspended):
@@ -193,6 +203,7 @@ func (l *logStream) send(ctx context.Context, part []byte, final bool) error {
 		l.log.Warn("the server takes no more of the log of this step: it passed the limit", "error", err)
 		return nil
 	}
+	l.unsure = len(part)
 	return err
 }
 
