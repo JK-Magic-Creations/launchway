@@ -253,10 +253,10 @@ func (q *request) writeManifest(m *manifestPush) error {
 // record writes the manifest, what it names and its tag in one unit, so a reader sees the tag on the old manifest or on the new
 // one. The repository's row is locked first: the changes of a repository's manifests and tags run one after the other.
 func (q *request) record(m *manifestPush) error {
+	if err := q.still(PermissionPush); err != nil {
+		return err
+	}
 	return q.write(PermissionPush, func(ctx context.Context, u *work.Unit) error {
-		if err := q.still(ctx, u, PermissionPush); err != nil {
-			return err
-		}
 		repo, err := q.ensure(ctx, u, q.name)
 		if err != nil {
 			return err
@@ -373,10 +373,10 @@ func (q *request) deleteManifest() error {
 	if err != nil {
 		return err
 	}
+	if err = q.still(PermissionDelete); err != nil {
+		return err
+	}
 	if err = q.write(PermissionDelete, func(ctx context.Context, u *work.Unit) error {
-		if err := q.still(ctx, u, PermissionDelete); err != nil {
-			return err
-		}
 		repo, err := find(ctx, u, q.name)
 		if err != nil {
 			return err

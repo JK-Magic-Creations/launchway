@@ -1,7 +1,6 @@
 package registry_test
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -11,7 +10,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
@@ -125,14 +123,6 @@ func TestAnOrganizationsDeletionErasesItsRepositories(t *testing.T) {
 	m := w.pushImage("owner", "acme/app", "v1", `{}`, "one")
 	w.want(http.StatusCreated, w.ask("owner", http.MethodPut, "/v2/acme/app/manifests/all", index(m), "Content-Type", indexType), "an index")
 	other := w.pushImage("stranger", "globex/app", "v1", `{}`, "theirs")
-	// The sweep removes kernel.projects before kernel.resources and is refused by the key between them, for any module's
-	// resources. That is the kernel's to mend; what is held here is the module's own part.
-	if err := tenancy.InOrg(t.Context(), w.acme, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		_, err := tx.Exec(ctx, `DELETE FROM kernel.resources`)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
 	ctx := actortest.Operator(t.Context(), uuid.New(), uuid.New())
 	id := w.acme.Organization().ID()
 	if _, err := w.cell.BeginDeletion(ctx, id); err != nil {

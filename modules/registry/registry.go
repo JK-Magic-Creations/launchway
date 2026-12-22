@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/sealer"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
@@ -143,7 +142,7 @@ func kinds() []entry.Spec {
 
 // Start binds the module's door and its job.
 func (Module) Start(_ context.Context, kit *module.Kit) error {
-	h := &registry{blobs: kit.Blobs(), sealer: kit.Sealer(), settings: kit.Settings(), places: kit.Projects(), jobs: kit.Jobs(), log: kit.Logger(), authorize: kit.Authorize}
+	h := &registry{blobs: kit.Blobs(), sealer: kit.Sealer(), settings: kit.Settings(), places: kit.Projects(), jobs: kit.Jobs(), log: kit.Logger()}
 	return errors.Join(
 		kit.Protocol(h.decl()),
 		kit.Job(JobCollect, h.collect, jobs.KindOptions{}),
@@ -158,18 +157,6 @@ type registry struct {
 	places   *projects.Units
 	jobs     *module.Jobs
 	log      *slog.Logger
-	// authorize asks whether the actor of a unit holds a permission now.
-	authorize func(context.Context, *work.Unit, string) (bool, error)
-}
-
-// still refuses a unit whose actor no longer holds the permission. The door asked when the request arrived, and an upload lasts:
-// someone removed meanwhile, or a token revoked, makes nothing lasting.
-func (h *registry) still(ctx context.Context, u *work.Unit, permission string) error {
-	ok, err := h.authorize(ctx, u, permission)
-	if err == nil && !ok {
-		return api.ErrDenied
-	}
-	return err
 }
 
 // participant is the module's part in the deletion of an Organization.

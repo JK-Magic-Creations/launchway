@@ -63,13 +63,16 @@ func (byToken) AuthenticateTransport(_ context.Context, header string) (api.Prin
 
 type byRole struct {
 	slugs map[uuid.UUID]string
-	// removed holds the ids of the callers who are members no more.
-	removed *sync.Map
+	// removed holds the ids of the callers who are members no more, and leaving those who are once they have been asked about once.
+	removed, leaving *sync.Map
 }
 
 func (r byRole) Authorize(_ context.Context, req api.AuthzRequest) error {
 	if _, gone := r.removed.Load(req.Principal.ID); gone {
 		return api.ErrDenied
+	}
+	if _, goes := r.leaving.LoadAndDelete(req.Principal.ID); goes {
+		defer r.removed.Store(req.Principal.ID, true)
 	}
 	for _, c := range callers {
 		if c.id == req.Principal.ID && slices.Contains(c.roles[r.slugs[uuid.UUID(req.Organization.ID())]], req.Permission) {
@@ -109,15 +112,15 @@ type world struct {
 	acme   tenancy.Scope
 	globex tenancy.Scope
 	door   http.Handler
-	// removedAtDoor and removedInUnit are who the door's questions and the module's questions in its units take as gone.
-	removedAtDoor, removedInUnit *sync.Map
+	// removed and leaving are the Authorizer's (byRole).
+	removed, leaving *sync.Map
 }
 
-// remove makes the caller a member no more, for both.
-func (w *world) remove(token string) {
-	w.removedAtDoor.Store(callers[token].id, true)
-	w.removedInUnit.Store(callers[token].id, true)
-}
+// remove makes the caller a member no more.
+func (w *world) remove(token string) { w.removed.Store(callers[token].id, true) }
+
+// removeOnceAsked removes the caller when the door has asked about them and let their next request in.
+func (w *world) removeOnceAsked(token string) { w.leaving.Store(callers[token].id, true) }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
@@ -165,11 +168,11 @@ func newWorld(t *testing.T) *world {
 	}
 	units := wall.Checker(t, cell, bookkeeping...)
 	slugs := map[uuid.UUID]string{}
-	atDoor, inUnit := &sync.Map{}, &sync.Map{}
+	removed, leaving := &sync.Map{}, &sync.Map{}
 	late := &jobs.Late{}
 	started, err := set.Start(t.Context(), module.Deps{Jobs: jobs.RegistryOf(reg), Queue: late.Units(), Clock: clk, Logger: slog.New(slog.NewTextHandler(t.Output(), nil)),
 		Projects: places.Units(), Blobs: module.NewBlobs(blobs.Units(), blobs.UploadUnits(), nil), Crypt: keys,
-		Authorizer: byRole{slugs: slugs, removed: inUnit}, Organizations: api.CellOrganizations(cell)})
+		Authorizer: byRole{slugs: slugs, removed: removed, leaving: leaving}, Organizations: api.CellOrganizations(cell)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +199,7 @@ func newWorld(t *testing.T) *world {
 		t.Fatalf("the module has %d doors", len(doors))
 	}
 	door, err := api.NewProtocol(api.ProtocolConfig{Module: doors[0].Module, ProtocolDecl: doors[0].Decl, Organizations: api.CellOrganizations(cell),
-		Authenticator: byToken{}, Authorizer: byRole{slugs: slugs, removed: atDoor},
+		Authenticator: byToken{}, Authorizer: byRole{slugs: slugs, removed: removed, leaving: leaving},
 		Recorder: rec, Units: units, Clock: clk, Logger: slog.New(slog.NewTextHandler(t.Output(), nil)), Reserved: admin.CannotBeSlug})
 	if err != nil {
 		t.Fatal(err)
@@ -210,7 +213,7 @@ func newWorld(t *testing.T) *world {
 			t.Error(err)
 		}
 	})
-	return &world{t: t, clock: clk, rec: rec, cell: cell, acme: acme, globex: globex, door: door, removedAtDoor: atDoor, removedInUnit: inUnit}
+	return &world{t: t, clock: clk, rec: rec, cell: cell, acme: acme, globex: globex, door: door, removed: removed, leaving: leaving}
 }
 
 // ask sends one request of a caller ("" is no credential) and reads the answer.

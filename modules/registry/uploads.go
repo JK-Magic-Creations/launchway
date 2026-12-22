@@ -254,10 +254,10 @@ func (q *request) complete(up upload, digest []byte) error {
 		return err
 	}
 	name := oci.Digest(digest)
+	if err = q.still(PermissionPush); err != nil {
+		return err
+	}
 	if err = q.write(PermissionPush, func(ctx context.Context, u *work.Unit) error {
-		if err := q.still(ctx, u, PermissionPush); err != nil {
-			return err
-		}
 		repo, err := find(ctx, u, q.name)
 		if err != nil {
 			return err
@@ -317,14 +317,12 @@ func (q *request) mount(digest, from string) (bool, error) {
 	if may, err := q.call.Allowed(q.r.Context(), PermissionRead); err != nil || !may {
 		return false, err
 	}
+	if err := q.still(PermissionRead, PermissionPush); err != nil {
+		return false, err
+	}
 	mounted := false
 	err := q.write(PermissionPush, func(ctx context.Context, u *work.Unit) error {
 		mounted = false
-		for _, permission := range []string{PermissionRead, PermissionPush} {
-			if err := q.still(ctx, u, permission); err != nil {
-				return err
-			}
-		}
 		from, err := find(ctx, u, source)
 		if errors.Is(err, errNameUnknown) {
 			return nil

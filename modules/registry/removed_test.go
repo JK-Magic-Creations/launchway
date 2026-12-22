@@ -78,15 +78,20 @@ func TestOneRemovedWhileUploadingMakesNothingLasting(t *testing.T) {
 			t.Errorf("recorded: %d pushes, %d moves", len(pushed), len(moved))
 		}
 	})
-	// A delete and a mount have no body to hold: here the caller is gone by the time the unit asks, after the door let them in.
+	// A delete and a mount have no body to hold: here the caller goes right after the door has let them in.
 	t.Run("a delete and a mount", func(t *testing.T) {
 		w := newWorld(t)
 		m := w.pushImage("owner", "acme/app", "latest", `{}`, "one")
-		w.removedInUnit.Store(callers["owner"].id, true)
-		for _, path := range []string{"/v2/acme/app/manifests/latest", "/v2/acme/app/manifests/" + digestOf(m)} {
-			w.want(http.StatusForbidden, w.ask("owner", http.MethodDelete, path, ""), "delete "+path)
+		asked := func(method, path string) {
+			t.Helper()
+			w.removed.Delete(callers["owner"].id)
+			w.removeOnceAsked("owner")
+			w.want(http.StatusForbidden, w.ask("owner", method, path, ""), method+" "+path)
 		}
-		w.want(http.StatusForbidden, w.ask("owner", http.MethodPost, "/v2/acme/other/blobs/uploads/?mount="+digestOf("one")+"&from=acme/app", ""), "mount")
+		for _, path := range []string{"/v2/acme/app/manifests/latest", "/v2/acme/app/manifests/" + digestOf(m)} {
+			asked(http.MethodDelete, path)
+		}
+		asked(http.MethodPost, "/v2/acme/other/blobs/uploads/?mount="+digestOf("one")+"&from=acme/app")
 		w.want(http.StatusOK, w.ask("viewer", http.MethodGet, "/v2/acme/app/manifests/latest", ""), "the manifest is there")
 		w.want(http.StatusNotFound, w.ask("viewer", http.MethodHead, "/v2/acme/other/blobs/"+digestOf("one"), ""), "nothing was mounted")
 	})

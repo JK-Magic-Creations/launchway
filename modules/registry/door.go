@@ -101,6 +101,22 @@ func version(w http.ResponseWriter, r *http.Request, call *api.ProtocolCall) {
 	writeJSON(w, http.StatusOK, struct{}{})
 }
 
+// still refuses a caller who no longer holds the permissions. The door asked when the request arrived, and a body may take long:
+// someone removed meanwhile, or a token revoked, makes nothing lasting. It is asked after the body has been read and just before the
+// unit that makes the change.
+func (q *request) still(permissions ...string) error {
+	for _, permission := range permissions {
+		ok, err := q.call.Reask(q.r.Context(), permission)
+		if err == nil && !ok {
+			return api.ErrDenied
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // request is one request of the protocol about a repository.
 type request struct {
 	*registry
