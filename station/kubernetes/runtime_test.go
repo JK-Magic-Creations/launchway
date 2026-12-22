@@ -156,6 +156,8 @@ func (o *cutOff) Finish(context.Context, uuid.UUID, int64, string, string) (bool
 
 func (*cutOff) Drop(context.Context, uuid.UUID, int64) error { return nil }
 
+func (*cutOff) DropEarlier(context.Context, bool) error { return nil }
+
 func (o *cutOff) Release(context.Context, uuid.UUID, int64) error {
 	o.reported.Add(1)
 	return nil
