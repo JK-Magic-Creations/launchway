@@ -2,6 +2,7 @@ package git_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -295,6 +296,17 @@ func TestOnlyTheAuthorOrAMaintainerChangesAPullRequest(t *testing.T) {
 	expect(t, "ann does not edit the agent's", w.as(t, "ann", "PATCH", "/repositories/payments/pulls/2", edit), 403)
 	expect(t, "a maintainer edits the agent's", w.as(t, "cy", "PATCH", "/repositories/payments/pulls/2", edit), 200)
 	expect(t, "bob edits the agent's", w.as(t, "bob", "PATCH", "/repositories/payments/pulls/2", edit), 403)
+}
+
+// When it cannot be told whether the caller is a maintainer the change fails, and it is not told as a refusal: the caller may well be one.
+func TestAPullRequestIsNotRefusedWhenWhoMayChangeItCannotBeTold(t *testing.T) {
+	fb := &fakeBrowser{compare: gitview.Compare{Base: tipTarget, Head: tipSource, MergeBase: tipTarget, Ahead: 2}, tips: tipsOf("topic")}
+	w := newServerWorldWith(t, git.WithMaintainerCheck(git.Module{}, fb, func(context.Context, *work.Unit) (bool, error) { return true, errors.New("no answer") }),
+		func(c *api.Config) { c.Authenticator = people{} })
+	expect(t, "create", w.as(t, "ann", "POST", "/repositories", `{"name":"payments","default_branch":"trunk"}`), 201)
+	expect(t, "ann opens", w.as(t, "ann", "POST", "/repositories/payments/pulls", opening), 201)
+	expect(t, "another person edits", w.as(t, "cy", "PATCH", "/repositories/payments/pulls/1", `{"title":"A better title"}`), 500)
+	expect(t, "the author edits", w.as(t, "ann", "PATCH", "/repositories/payments/pulls/1", `{"title":"A better title"}`), 200)
 }
 
 // An owners file with a line that is not valid makes the owners answer incomplete (such a line owns nothing, which must never be read as

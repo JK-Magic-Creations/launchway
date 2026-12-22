@@ -14370,6 +14370,7 @@ paths:
         - organization_suspended
         - idempotency_key_reuse
         - not_found
+        - forbidden
       x-launchway-idempotency: optional
       x-launchway-permission: pipelines.create
       x-launchway-records:

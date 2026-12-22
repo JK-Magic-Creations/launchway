@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 )
 
@@ -21,6 +24,10 @@ import (
 // leftoverNamed is how many of the directories the log names; the count is complete.
 const leftoverNamed = 20
 
+// leftoverSettle is how long what was found is left alone before it is looked at once more. While the Git role was away an ordinary server may
+// have purged a repository: its record is gone, and the job that removes its directory runs only now that the role is back.
+const leftoverSettle = time.Minute
+
 // diskListing is the part of the storage the search reads.
 type diskListing interface {
 	Repositories() ([][2]uuid.UUID, error)
@@ -28,8 +35,8 @@ type diskListing interface {
 }
 
 // leftovers lists the repositories on the disk, then asks the records about each Organization's: the disk is read first, so a repository
-// made meanwhile is not taken for one with no record, which it had before its directory. What is found is looked at once more at the end,
-// so one that was being purged meanwhile, and whose directory is gone by then, is not told.
+// made meanwhile is not taken for one with no record, which it had before its directory. What is found is looked at once more after a
+// while, so one that was purged, and whose removal waited for the Git role or was under way, is not told.
 func (c *gitCensus) leftovers(ctx context.Context, disk diskListing) error {
 	listed, err := disk.Repositories()
 	if err != nil {
@@ -47,24 +54,50 @@ func (c *gitCensus) leftovers(ctx context.Context, disk diskListing) error {
 		}
 		found, from = append(found, unnamed...), to
 	}
-	count := 0
+	if found, err = c.stillThere(ctx, disk, found); err != nil {
+		return err
+	}
+	count := len(found)
 	var named []string
-	for _, f := range found {
-		if there, eerr := disk.Exists(f[0], f[1]); eerr == nil && !there {
-			continue
-		}
-		if count++; count <= leftoverNamed {
-			named = append(named, f[0].String()+"/"+f[1].String())
-		}
+	for _, f := range found[:min(count, leftoverNamed)] {
+		named = append(named, f[0].String()+"/"+f[1].String())
 	}
 	if count == 0 {
 		c.log.LogAttrs(ctx, slog.LevelInfo, "every repository on the Git disk has a record", slog.Int("repositories", len(listed)))
 		return nil
 	}
 	c.log.LogAttrs(ctx, slog.LevelWarn, "repositories are on the Git disk that no record names: nothing serves them and nothing removes them by itself. "+
-		"They may be left over from a deleted Organization or a purged repository, or belong to records a restored database lost. Look at them, and move away or restore each by hand",
+		"A repository that was purged while the Git role was away may still be waiting for the Git role to remove it: that ends by itself, so look at the job queue first. "+
+		"Otherwise they may be left over from a deleted Organization or an earlier purge, or belong to records a restored database lost. Look at each, and move it away or restore it by hand",
 		slog.Int("count", count), slog.Int("repositories", len(listed)), slog.Any("first", named))
 	return nil
+}
+
+// stillThere looks once more at what was found, on the next beat of a period of leftoverSettle, and keeps what is still on the disk. The beats
+// end with that look: it asks what became of the first and tries nothing again.
+func (c *gitCensus) stillThere(ctx context.Context, disk diskListing, found [][2]uuid.UUID) ([][2]uuid.UUID, error) {
+	if len(found) == 0 {
+		return nil, nil
+	}
+	pacer := c.pacer
+	if pacer == nil {
+		pacer = wait.Real()
+	}
+	beats, enough := context.WithCancel(ctx)
+	defer enough()
+	looked := false
+	err := wait.EveryOn(beats, pacer, leftoverSettle, func(context.Context) {
+		found = slices.DeleteFunc(found, func(f [2]uuid.UUID) bool {
+			there, eerr := disk.Exists(f[0], f[1])
+			return eerr == nil && !there
+		})
+		looked = true
+		enough()
+	})
+	if !looked {
+		return nil, err
+	}
+	return found, nil
 }
 
 // unnamed is those of one Organization's directories that no record of a repository names. An Organization that is being deleted has none:

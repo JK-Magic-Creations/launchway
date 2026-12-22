@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -197,18 +198,38 @@ func TestAPurgeThroughAnOrdinaryServerRemovesTheRepositoryFromTheDisk(t *testing
 	deletionComes(t, "the directory to leave the disk", func(context.Context) bool { return gone(dir) })
 }
 
-// fakeListing is a disk that holds what it is told.
+// fakeListing is a disk that holds what it is told; what is in left leaves it before the second look, as a removal that waited for
+// the Git role does.
 type fakeListing struct {
 	listed [][2]uuid.UUID
 	left   map[uuid.UUID]bool
+	gone   *atomic.Bool
 }
 
-func (f fakeListing) Repositories() ([][2]uuid.UUID, error) { return f.listed, nil }
+func (f fakeListing) Repositories() ([][2]uuid.UUID, error) {
+	return f.listed, nil
+}
 
-func (f fakeListing) Exists(_, repo uuid.UUID) (bool, error) { return !f.left[repo], nil }
+// Beat makes the listing the rhythm of the second look too: its one beat comes when what leaves has left.
+func (f fakeListing) Beat(time.Duration) wait.Beat {
+	f.gone.Store(true)
+	b := make(oneBeat, 1)
+	b <- time.Time{}
+	return b
+}
+
+type oneBeat chan time.Time
+
+func (b oneBeat) Ticks() <-chan time.Time { return b }
+func (oneBeat) Stop()                     {}
+
+func (f fakeListing) Exists(_, repo uuid.UUID) (bool, error) {
+	return !f.left[repo] || !f.gone.Load(), nil
+}
 
 // What is on the disk and in no record is told, by name and number, and stays: a directory of a live Organization with no record, and all of
-// an Organization the database does not know. One that left the disk during the search is not told.
+// an Organization the database does not know. One whose removal was waiting for the Git role, and that leaves
+// the disk soon after its start, is not told.
 func TestTheStartOfTheGitRoleTellsOfRepositoriesNoRecordNames(t *testing.T) {
 	w := newGitTokenWorld(t)
 	w.repository(t, "known", gitmodule.Private)
@@ -222,14 +243,15 @@ func TestTheStartOfTheGitRoleTellsOfRepositoriesNoRecordNames(t *testing.T) {
 	search := func(disk fakeListing) string {
 		t.Helper()
 		logs := &lockedBuffer{}
-		c := gitCensus{cell: w.p.cell, clock: gitDoorClock{}, log: slog.New(slog.NewTextHandler(logs, nil)), repoPage: 1}
+		disk.gone = &atomic.Bool{}
+		c := gitCensus{pacer: disk, cell: w.p.cell, clock: gitDoorClock{}, log: slog.New(slog.NewTextHandler(logs, nil)), repoPage: 1}
 		if serr := c.leftovers(t.Context(), disk); serr != nil {
 			t.Fatal(serr)
 		}
 		return logs.String()
 	}
 	text := search(fakeListing{listed: [][2]uuid.UUID{{acme, known}, {acme, orphan}, {acme, leaving}, {nobody, stranger}}, left: map[uuid.UUID]bool{leaving: true}})
-	for _, want := range []string{"level=WARN", "count=2", acme.String() + "/" + orphan.String(), nobody.String() + "/" + stranger.String(), "nothing removes them by itself"} {
+	for _, want := range []string{"level=WARN", "count=2", acme.String() + "/" + orphan.String(), nobody.String() + "/" + stranger.String(), "nothing removes them by itself", "waiting for the Git role"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the log does not say %q: %s", want, text)
 		}

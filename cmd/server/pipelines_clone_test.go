@@ -312,7 +312,7 @@ func (w *cloneWorld) runStation(t *testing.T, cl *client.Client, g *stationGit, 
 }
 
 // lookUntil looks on a beat, so that a token's rate is not used up, until what is looked for is there.
-func (w *cloneWorld) lookUntil(t *testing.T, what string, is func() bool) {
+func lookUntil(t *testing.T, what string, is func() bool) {
 	t.Helper()
 	within, stop := context.WithTimeout(t.Context(), 40*time.Second)
 	defer stop()
@@ -678,13 +678,23 @@ const flightsOfAcme = "/v1/organizations/acme/flights/"
 // heldChange is a request that changes a Flight: where it goes and its body.
 type heldChange struct{ path, body string }
 
-// wantTwoFlights fails the test when the open Flight was canceled or another was started.
+// wantTwoFlights fails the test when the open Flight was canceled or a caller started another.
 func (w *cloneWorld) wantTwoFlights(t *testing.T, open string) {
 	t.Helper()
 	if _, got := w.callAs(t, w.owner.Text, "GET", flightsOfAcme+open, "", ""); fmt.Sprint(got["cancel_requested"]) != "false" {
 		t.Errorf("the open Flight was canceled: %v", got)
 	}
-	if _, got := w.callAs(t, w.owner.Text, "GET", paymentsFlights, "", ""); countOf(t, got) != 2 {
+	// The push that put the pipeline's file into the repository was made before the pipeline was; when it is delivered after it, it starts a
+	// Flight of its own, which none of the callers asked for.
+	_, got := w.callAs(t, w.owner.Text, "GET", paymentsFlights, "", "")
+	items, listed := got["items"].([]any)
+	asked := 0
+	for _, item := range items {
+		if f, ok := item.(map[string]any); ok && f["trigger"] != "push" {
+			asked++
+		}
+	}
+	if !listed || asked != 2 {
 		t.Errorf("a repeat was started: %v", got)
 	}
 }

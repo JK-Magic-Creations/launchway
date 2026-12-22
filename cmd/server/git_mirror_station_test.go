@@ -34,7 +34,7 @@ func startStationsWithGit(t *testing.T, publicURL string) (*stationWorld, *runni
 	r := startOn(t, s, wiring{
 		clock:     w.clk,
 		gitRunner: versionRunner{},
-		hooksOf: func(svc *access.Service) (api.Authenticator, api.Authorizer) {
+		hooksOf: func(svc *access.Service) (api.Authenticator, api.UnitAuthorizer) {
 			mu.Lock()
 			defer mu.Unlock()
 			w.ids = append(w.ids, svc)

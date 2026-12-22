@@ -82,6 +82,10 @@ type Manifest struct {
 	// Participant is the module's part in the deletion of an Organization. Required when the module has migrations or kinds of
 	// stored object: what it keeps of an Organization must go when the Organization does.
 	Participant work.Participant
+	// Decisions are the permissions of the module's own contract whose use is a decision whichever operation comes to it. A module that asks
+	// for one inside other work (Kit.Authorize, Kit.AuthorizeFor) is told no for a caller driven by an agent, as the door refuses an agent
+	// the operations that are decisions.
+	Decisions []string
 	// Health names the module's health checks, each bound with Kit.Health.
 	Health []string
 }

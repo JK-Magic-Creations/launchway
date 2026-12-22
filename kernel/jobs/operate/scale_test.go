@@ -276,6 +276,22 @@ func claimPlans(org string) []claimPlan {
 	}
 }
 
+// readsAnIndex reads the plan of a statement, which may read no table from beginning to end.
+func readsAnIndex(t *testing.T, w *world, org string, c claimPlan) testlib.Plan {
+	t.Helper()
+	var plan testlib.Plan
+	if c.bound {
+		plan = testlib.ExplainGenericBound(t, w.url, org, c.dir, c.query, c.args...)
+	} else {
+		plan = testlib.ExplainGeneric(t, w.url, c.dir, c.query, c.args...)
+	}
+	t.Logf("%-36s indexes %v, seq scans %v, rows returned %d, rows read and thrown away %d", c.name, plan.Indexes, plan.SeqScans, plan.Returned, plan.Discarded)
+	if len(plan.SeqScans) != 0 {
+		t.Errorf("%s reads %v from beginning to end", c.name, plan.SeqScans)
+	}
+	return plan
+}
+
 // The claim path reads only through indexes however many jobs are queued. (How fast it claims is a figure, not an assertion here: the
 // plans are what does not depend on the machine; the figures are in `make bench-jobs`.)
 func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
@@ -283,6 +299,15 @@ func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
 		register(t, w, "disk", noteless(new(atomic.Int64)), KindOptions{Needs: "disk"})
 	}, func(c *Config) { c.StateClock, c.Has = nil, map[string]func() bool{"disk": never} })
 	seedScale(t, w)
+	// The statistics may be missing, on a new database or after an upgrade: what a server asks whether it has work or not reads an index then
+	// too.
+	const sample = 5000
+	org := scaleOrgID(sample).String()
+	for _, c := range claimPlans(org) {
+		if !c.bound {
+			readsAnIndex(t, w, org, c)
+		}
+	}
 	for _, table := range []string{"kernel.jobs", "kernel.job_orgs"} {
 		testlib.Analyze(t, w.url, table)
 	}
@@ -293,19 +318,8 @@ func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
 	for _, table := range []string{"kernel.jobs", "kernel.job_orgs", "kernel.job_wakes", "kernel.job_count_changes"} {
 		testlib.Analyze(t, w.url, table)
 	}
-	const sample = 5000
-	org := scaleOrgID(sample).String()
 	for _, c := range claimPlans(org) {
-		var plan testlib.Plan
-		if c.bound {
-			plan = testlib.ExplainGenericBound(t, w.url, org, c.dir, c.query, c.args...)
-		} else {
-			plan = testlib.ExplainGeneric(t, w.url, c.dir, c.query, c.args...)
-		}
-		t.Logf("%-36s indexes %v, seq scans %v, rows returned %d, rows read and thrown away %d", c.name, plan.Indexes, plan.SeqScans, plan.Returned, plan.Discarded)
-		if len(plan.SeqScans) != 0 {
-			t.Errorf("%s reads %v from beginning to end", c.name, plan.SeqScans)
-		}
+		plan := readsAnIndex(t, w, org, c)
 		if c.uses != "" && !slices.Contains(plan.Indexes, c.uses) {
 			t.Errorf("%s does not use the index %s: %v", c.name, c.uses, plan.Indexes)
 		}

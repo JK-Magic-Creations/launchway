@@ -234,6 +234,9 @@ func IsRefusedValue(err error) bool { return core.IsRefusedValue(err) }
 // IsWallViolation reports whether the database refused a write by a row-level security policy.
 func IsWallViolation(err error) bool { return core.IsWallViolation(err) }
 
+// Inside says whether a transaction of the door is open in this context: another cannot be opened (ErrNested).
+func Inside(ctx context.Context) bool { return core.Inside(ctx) }
+
 // IsNoPartition reports whether the database refused a row because no partition of its table takes it (the months ahead ran
 // out): the server's fault, never a refused value.
 func IsNoPartition(err error) bool { return core.IsNoPartition(err) }

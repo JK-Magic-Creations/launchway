@@ -118,8 +118,9 @@ func refusedManifests() map[string][]module.Module {
 		"a setting badly named": {with("notes", func(m *module.Manifest) {
 			m.Settings = []module.Setting{{Name: "Max", Explain: "x", Class: blob.ClassPublic}}
 		})},
-		"a setting with no class":    {with("notes", func(m *module.Manifest) { m.Settings = []module.Setting{{Name: "max", Explain: "x"}} })},
-		"bookkeeping with no tables": {with("notes", func(m *module.Manifest) { m.Bookkeeping = []work.Bookkeeping{{Table: "notes.reads", Reason: "x"}} })},
+		"a setting with no class":         {with("notes", func(m *module.Manifest) { m.Settings = []module.Setting{{Name: "max", Explain: "x"}} })},
+		"bookkeeping with no tables":      {with("notes", func(m *module.Manifest) { m.Bookkeeping = []work.Bookkeeping{{Table: "notes.reads", Reason: "x"}} })},
+		"a decision no contract declares": {with("notes", func(m *module.Manifest) { m.Decisions = []string{"notes.publish"} })},
 		"bookkeeping of another schema": {with("notes", func(m *module.Manifest) {
 			m.Migrations, m.Participant = migrationsOf("0001_a.sql"), noErase{}
 			m.Bookkeeping = []work.Bookkeeping{{Table: "billing.reads", Reason: "x"}}
