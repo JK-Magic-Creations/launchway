@@ -198,7 +198,7 @@ func TestAPurgeThroughAnOrdinaryServerRemovesTheRepositoryFromTheDisk(t *testing
 	deletionComes(t, "the directory to leave the disk", func(context.Context) bool { return gone(dir) })
 }
 
-// fakeListing is a disk that holds what it is told; what is in left leaves it half a second after it was listed, as a removal that waited for
+// fakeListing is a disk that holds what it is told; what is in left leaves it before the second look, as a removal that waited for
 // the Git role does.
 type fakeListing struct {
 	listed [][2]uuid.UUID
@@ -207,9 +207,21 @@ type fakeListing struct {
 }
 
 func (f fakeListing) Repositories() ([][2]uuid.UUID, error) {
-	time.AfterFunc(500*time.Millisecond, func() { f.gone.Store(true) })
 	return f.listed, nil
 }
+
+// Beat makes the listing the rhythm of the second look too: its one beat comes when what leaves has left.
+func (f fakeListing) Beat(time.Duration) wait.Beat {
+	f.gone.Store(true)
+	b := make(oneBeat, 1)
+	b <- time.Time{}
+	return b
+}
+
+type oneBeat chan time.Time
+
+func (b oneBeat) Ticks() <-chan time.Time { return b }
+func (oneBeat) Stop()                     {}
 
 func (f fakeListing) Exists(_, repo uuid.UUID) (bool, error) {
 	return !f.left[repo] || !f.gone.Load(), nil
@@ -232,7 +244,7 @@ func TestTheStartOfTheGitRoleTellsOfRepositoriesNoRecordNames(t *testing.T) {
 		t.Helper()
 		logs := &lockedBuffer{}
 		disk.gone = &atomic.Bool{}
-		c := gitCensus{settle: 3 * time.Second, cell: w.p.cell, clock: gitDoorClock{}, log: slog.New(slog.NewTextHandler(logs, nil)), repoPage: 1}
+		c := gitCensus{pacer: disk, cell: w.p.cell, clock: gitDoorClock{}, log: slog.New(slog.NewTextHandler(logs, nil)), repoPage: 1}
 		if serr := c.leftovers(t.Context(), disk); serr != nil {
 			t.Fatal(serr)
 		}

@@ -39,7 +39,7 @@ func startFlightsWith(t *testing.T, settings ...string) flightsWorld {
 	asked := new([]string)
 	wire := wiring{
 		clock: w.clk,
-		hooksOf: func(ids *access.Service) (api.Authenticator, api.Authorizer) {
+		hooksOf: func(ids *access.Service) (api.Authenticator, api.UnitAuthorizer) {
 			roles := holds{asked: asked, byCaller: map[string][]string{
 				alice:     {"stations.manage", "stations.read", "pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.purge", "pipelines.run"},
 				developer: {"pipelines.read", "pipelines.create", "pipelines.run"},

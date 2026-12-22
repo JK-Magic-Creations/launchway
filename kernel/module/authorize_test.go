@@ -39,6 +39,10 @@ type authzFunc func(context.Context, api.AuthzRequest) error
 
 func (f authzFunc) Authorize(ctx context.Context, req api.AuthzRequest) error { return f(ctx, req) }
 
+func (f authzFunc) AuthorizeIn(ctx context.Context, _ *work.Unit, req api.AuthzRequest) error {
+	return f.Authorize(ctx, req)
+}
+
 // A module that was given no way to ask, or whose unit acts as the system, cannot ask: the question is an error and not an answer.
 func TestAModuleWithNoAuthorizerOrASystemActorCannotAsk(t *testing.T) {
 	var kit *module.Kit

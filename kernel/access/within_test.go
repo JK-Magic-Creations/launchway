@@ -21,22 +21,19 @@ import (
 var errRollBack = errors.New("roll back")
 
 // askWithin asks, inside a unit of work of the scope, whether the principal holds the permission in the Organization of the question, as the
-// kit of a module does. before, when given, runs in the unit first, and the unit is then rolled back.
+// kit of a module does. before, when given, runs in the unit first. The unit is rolled back.
 func (tw *tokenWorld) askWithin(t *testing.T, scope tenancy.Scope, p api.Principal, permission string, before func(ctx context.Context, u *work.Unit) error) error {
 	t.Helper()
 	units := worktest.Units{Module: "git", Recorder: tw.w.rec, Checker: wall.Checker(t, tw.w.cell)}
 	var answer error
-	err := units.Do(asMemberOf(t), scope, before == nil, func(ctx context.Context, u *work.Unit) error {
+	err := units.Do(asMemberOf(t), scope, false, func(ctx context.Context, u *work.Unit) error {
 		if before != nil {
 			if err := before(ctx, u); err != nil {
 				return err
 			}
 		}
-		answer = tw.a.svc.Authorize(ctx, api.AuthzRequest{Principal: p, OperationID: "module/git", Method: "UNIT", Permission: permission, Safety: "read", Organization: tw.scope.Organization(), Within: u})
-		if before != nil {
-			return errRollBack
-		}
-		return nil
+		answer = tw.a.svc.AuthorizeIn(ctx, u, api.AuthzRequest{Principal: p, OperationID: "module/git", Method: "UNIT", Permission: permission, Safety: "read", Organization: tw.scope.Organization()})
+		return errRollBack
 	})
 	if err != nil && !errors.Is(err, errRollBack) {
 		t.Fatalf("the unit: %v", err)
@@ -204,4 +201,28 @@ func TestAQuestionInsideAUnitLeavesNothingInTheMemory(t *testing.T) {
 	if err := tw.a.svc.Authorize(t.Context(), api.AuthzRequest{Principal: p, Permission: "member.manage", Organization: tw.scope.Organization()}); !errors.Is(err, api.ErrDenied) {
 		t.Errorf("after the unit was rolled back: %v", err)
 	}
+}
+
+// A unit that is none, was never begun, has ended or only reads answers nothing: the question is an error, not a no and not a yes.
+func TestAQuestionInsideNoUnitOrOneThatHasEndedIsAnError(t *testing.T) {
+	tw := newTokenWorld(t, "acme")
+	req := api.AuthzRequest{Principal: tw.memberPrincipal(tw.member.ID, entry.ViaSession, uuid.New()), OperationID: "module/git", Method: "UNIT", Permission: "member.read", Safety: "read", Organization: tw.scope.Organization()}
+	fails := func(what string, err error) {
+		t.Helper()
+		if err == nil || errors.Is(err, api.ErrDenied) {
+			t.Errorf("%s: %v, want an error that is no refusal", what, err)
+		}
+	}
+	fails("no unit", tw.a.svc.AuthorizeIn(t.Context(), nil, req))
+	fails("the zero unit", tw.a.svc.AuthorizeIn(t.Context(), &work.Unit{}, req))
+	units := worktest.Units{Module: "git", Recorder: tw.w.rec, Checker: wall.Checker(t, tw.w.cell)}
+	var ended *work.Unit
+	if err := units.Do(asMemberOf(t), tw.scope, true, func(ctx context.Context, u *work.Unit) error {
+		ended = u
+		fails("a unit that only reads", tw.a.svc.AuthorizeIn(ctx, u, req))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fails("a unit that has ended", tw.a.svc.AuthorizeIn(t.Context(), ended, req))
 }

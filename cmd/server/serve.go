@@ -108,7 +108,7 @@ var (
 // wiring is what a test puts in place of the defaults: the identity part authenticates and authorizes unless it says otherwise.
 type wiring struct {
 	authenticator api.Authenticator
-	authorizer    api.Authorizer
+	authorizer    api.UnitAuthorizer
 	// ready, when set, receives the address the server listens on, once it does.
 	ready chan<- string
 	// clock, when set, replaces the real clock.
@@ -135,7 +135,7 @@ type wiring struct {
 	pacer wait.Pacer
 	// hooksOf, when set, gives the authenticator and the authorizer from the identity part the server made, which a test composes
 	// with its own: it replaces authenticator and authorizer.
-	hooksOf func(*access.Service) (api.Authenticator, api.Authorizer)
+	hooksOf func(*access.Service) (api.Authenticator, api.UnitAuthorizer)
 	// composed, when set, is given the parts the server made, once they are made (a test's way to queue station items).
 	composed func(*parts)
 	// extraModules, when set, are served besides the server's own (a test's: a module that declares what the test needs of the part
@@ -208,12 +208,12 @@ func (w wiring) step(name string) {
 }
 
 // hooks are the authenticator and the authorizer: the identity part's, unless the wiring gives others.
-func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
+func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.UnitAuthorizer) {
 	if w.hooksOf != nil {
 		authn, authz := w.hooksOf(ids)
 		return authn, api.RefuseAgentDecisions(authz)
 	}
-	authn, authz := api.Authenticator(ids), api.Authorizer(ids)
+	authn, authz := api.Authenticator(ids), api.UnitAuthorizer(ids)
 	if w.authenticator != nil {
 		authn = w.authenticator
 	}
@@ -372,6 +372,15 @@ func fragments(set *module.Set) []contract.Fragment {
 // servedContract is the contract the server serves: the core and the fragments.
 func servedContract(set *module.Set) (*contract.Document, error) {
 	return contract.Merge(api.CoreContract(), fragments(set)...)
+}
+
+// permissionsServed are the permissions of the contract with the roles that hold each, the tools endpoint's own included.
+func permissionsServed(set *module.Set) ([]contract.Permission, error) {
+	doc, err := contract.Merge(api.CoreContract(), append(fragments(set), api.MCPContract())...)
+	if err != nil {
+		return nil, err
+	}
+	return doc.Permissions(), nil
 }
 
 func printContract(out, errOut io.Writer) int {
@@ -589,11 +598,11 @@ func projectsPart(a serveArgs, rec *records.Recorder, clk clock.Clock, set *modu
 // people builds the identity part, which serves the operators and the people of the Organizations, with the contract's catalogue
 // of permissions, and the operators' part on Organizations on it.
 func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, set *module.Set, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder, sp stationParts, sweeps access.SweepSubscriber, w wiring) (*access.Service, *orgs.Service, error) {
-	doc, err := servedContract(set)
+	held, err := permissionsServed(set)
 	if err != nil {
 		return nil, nil, fmt.Errorf("the contract: %w", err)
 	}
-	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, objects: sp.objects, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}, providerOptions: w.providerOptions, memoryOff: w.memoryOff})
+	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: held, queue: sp.queue, objects: sp.objects, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}, providerOptions: w.providerOptions, memoryOff: w.memoryOff})
 	if err != nil {
 		return nil, nil, err
 	}

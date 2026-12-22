@@ -112,7 +112,7 @@ metadata:
 spec:
   restartPolicy: Never
   automountServiceAccountToken: false
-  securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+  securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, fsGroupChangePolicy: OnRootMismatch, seccompProfile: {type: RuntimeDefault}}
   containers:
     - name: restore
       image: registry.example.com/launchway/backup:v1@sha256:…
@@ -158,6 +158,8 @@ ALTER ROLE app_login LOGIN PASSWORD 'a-new-password';
 ```sh
 server git-restore -git-root /var/lib/launchway/git/root -git-bundle-dir /restored/bundles
 ```
+
+   Give the pod that runs this, and the one of step 4, the `securityContext` of the restore pod above, with `fsGroupChangePolicy: OnRootMismatch`. Without that line Kubernetes opens every directory of the volume to the group each time it is mounted, and step 4 refuses the disk ("the storage root has mode 0770, want 0700"). If that has happened, run `find /var/lib/launchway/git/root -type d -exec chmod 0700 {} +` on the volume and go on with step 4.
 
    It makes each repository as the server makes any, sets its refs and `HEAD`, and compares them with the manifest. A repository the manifest calls missed is named and not restored.
 4. Tell the database that this disk is its own. A restored disk carries no mark of the installation and the server refuses to start on it until you do:

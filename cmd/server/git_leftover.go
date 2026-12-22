@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -53,24 +54,13 @@ func (c *gitCensus) leftovers(ctx context.Context, disk diskListing) error {
 		}
 		found, from = append(found, unnamed...), to
 	}
-	if len(found) > 0 {
-		settle := c.settle
-		if settle == 0 {
-			settle = leftoverSettle
-		}
-		if err = wait.For(ctx, "the removals that waited for the Git role", settle); err != nil {
-			return err
-		}
+	if found, err = c.stillThere(ctx, disk, found); err != nil {
+		return err
 	}
-	count := 0
+	count := len(found)
 	var named []string
-	for _, f := range found {
-		if there, eerr := disk.Exists(f[0], f[1]); eerr == nil && !there {
-			continue
-		}
-		if count++; count <= leftoverNamed {
-			named = append(named, f[0].String()+"/"+f[1].String())
-		}
+	for _, f := range found[:min(count, leftoverNamed)] {
+		named = append(named, f[0].String()+"/"+f[1].String())
 	}
 	if count == 0 {
 		c.log.LogAttrs(ctx, slog.LevelInfo, "every repository on the Git disk has a record", slog.Int("repositories", len(listed)))
@@ -81,6 +71,33 @@ func (c *gitCensus) leftovers(ctx context.Context, disk diskListing) error {
 		"Otherwise they may be left over from a deleted Organization or an earlier purge, or belong to records a restored database lost. Look at each, and move it away or restore it by hand",
 		slog.Int("count", count), slog.Int("repositories", len(listed)), slog.Any("first", named))
 	return nil
+}
+
+// stillThere looks once more at what was found, on the next beat of a period of leftoverSettle, and keeps what is still on the disk. The beats
+// end with that look: it asks what became of the first and tries nothing again.
+func (c *gitCensus) stillThere(ctx context.Context, disk diskListing, found [][2]uuid.UUID) ([][2]uuid.UUID, error) {
+	if len(found) == 0 {
+		return nil, nil
+	}
+	pacer := c.pacer
+	if pacer == nil {
+		pacer = wait.Real()
+	}
+	beats, enough := context.WithCancel(ctx)
+	defer enough()
+	looked := false
+	err := wait.EveryOn(beats, pacer, leftoverSettle, func(context.Context) {
+		found = slices.DeleteFunc(found, func(f [2]uuid.UUID) bool {
+			there, eerr := disk.Exists(f[0], f[1])
+			return eerr == nil && !there
+		})
+		looked = true
+		enough()
+	})
+	if !looked {
+		return nil, err
+	}
+	return found, nil
 }
 
 // unnamed is those of one Organization's directories that no record of a repository names. An Organization that is being deleted has none:

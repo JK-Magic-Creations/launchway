@@ -24,6 +24,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/mcp"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 const origin = "https://launchway.example"
@@ -94,6 +95,10 @@ func (r *roster) Authorize(_ context.Context, req api.AuthzRequest) error {
 		}
 	}
 	return api.ErrDenied
+}
+
+func (r *roster) AuthorizeIn(ctx context.Context, _ *work.Unit, req api.AuthzRequest) error {
+	return r.Authorize(ctx, req)
 }
 
 // grant gives a caller a permission, and revoke takes its token away.

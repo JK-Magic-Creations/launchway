@@ -702,14 +702,15 @@ const PermissionAdmin = "git.admin"
 // mayChange says whether the caller may edit, close or reopen a pull request: its author may, and so may a maintainer (a holder of
 // git.admin). The author is the actor's own identity: an agent is not the person it acts for, so the person may not change what their
 // agent opened by being that person, and a deploy key or a pipeline item is never an author. Anyone else holding git.pull_write (a developer) may not: the pull request is shown to them as it is, and
-// the refusal says why. A permission that cannot be asked is a no.
+// the refusal says why. A permission that cannot be asked is a failure, never a yes and never told as a refusal.
 func (h *Hosting) mayChange(ctx context.Context, call *api.OrgCall, row gitdb.GitPullRequest) error {
 	if isAuthor(call.Unit.Actor(), row) {
 		return nil
 	}
 	if h.maintainer != nil {
-		if ok, err := h.maintainer(ctx, call.Unit); err == nil && ok {
-			return nil
+		ok, err := h.maintainer(ctx, call.Unit)
+		if err != nil || ok {
+			return err
 		}
 	}
 	return api.NewError("forbidden", "Only the author of a pull request or a maintainer may change, close or reopen it.")

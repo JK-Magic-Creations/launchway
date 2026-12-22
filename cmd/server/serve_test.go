@@ -37,6 +37,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // alice is the one caller of these tests.
@@ -56,6 +57,10 @@ func (bearer) Authenticate(_ context.Context, r *http.Request) (api.Principal, e
 type allowAll struct{}
 
 func (allowAll) Authorize(context.Context, api.AuthzRequest) error { return nil }
+
+func (a allowAll) AuthorizeIn(ctx context.Context, _ *work.Unit, req api.AuthzRequest) error {
+	return a.Authorize(ctx, req)
+}
 
 // setup is a migrated test database and the files the server reads its configuration from.
 type setup struct {

@@ -33,9 +33,11 @@ type PipelineBody struct {
 	PoolID         string          `json:"pool_id,omitempty"`
 	RepositoryID   string          `json:"repository_id,omitempty"`
 	SecretRefs     []string        `json:"secret_refs,omitempty"`
-	Archived       bool            `json:"archived"`
-	CreatedAt      time.Time       `json:"created_at"`
-	UpdatedAt      time.Time       `json:"updated_at"`
+	// CredentialCleared is true in the answer of the change that took the credential off, because the pipeline now reads from elsewhere.
+	CredentialCleared bool      `json:"credential_cleared,omitempty"`
+	Archived          bool      `json:"archived"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
 	// Can says what the caller may do with the pipeline, so a page can hide or explain an action before it is refused. It is absent
 	// from the answers of the trash, which is not the caller's to run.
 	Can *CanBody `json:"can,omitempty"`
@@ -294,12 +296,15 @@ func (h *handlers) updatePipeline(ctx context.Context, call *api.OrgCall, in Cha
 		}
 		c.RepositoryID = &repository
 	}
+	named := p.Credential != (keys.SecretRef{})
 	p, err = h.Update(ctx, call.Unit, p.ID, p.Version, c)
 	if err != nil {
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))
-	return pipelineBody(call, p), nil
+	body := pipelineBody(call, p)
+	body.CredentialCleared = named && body.Credential == nil
+	return body, nil
 }
 
 // setArchived is the change of the archive mark of the pipeline of the route.
