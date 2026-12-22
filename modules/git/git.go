@@ -152,6 +152,7 @@ func (m Module) Manifest() module.Manifest {
 		Explain:       "Hosts the Git repositories of an Organization: their names, settings, trash and the Git servers that hold them.",
 		Migrations:    &module.Migrations{FS: migrations},
 		Contract:      contractYAML,
+		Asks:          []string{PermissionPulls, permissionPush, permissionOpenPull, permissionRunPipelines},
 		Records:       append(kinds(), pullKinds()...),
 		Sealed:        []module.SealedColumn{{Table: "git.pull_requests", Column: "body_sealed"}},
 		Lookups:       []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}, {Kind: LookupCommitOnRef, Explain: "Whether a commit is in the history of a branch or a tag of a repository now, by the key of the three."}},
@@ -205,7 +206,7 @@ func (h *Hosting) pullJobs(kit *module.Kit) error {
 // askThrough gives the Hosting the questions it asks of what the actor of a unit holds, unless a test gave them.
 func (h *Hosting) askThrough(kit *module.Kit) {
 	if h.maintainer == nil {
-		h.maintainer = func(ctx context.Context, u *work.Unit) (bool, error) { return kit.Authorize(ctx, u, PermissionAdmin) }
+		h.maintainer = func(ctx context.Context, u *work.Unit) (bool, error) { return kit.Authorize(ctx, u, PermissionPulls) }
 	}
 	if h.holds == nil {
 		h.holds = kit.AuthorizeFor

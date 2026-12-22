@@ -2760,6 +2760,8 @@ export interface Schemas {
       readonly key?: string;
       readonly store?: string;
     };
+    /** The address the pipeline reads from, as the one who decides was shown it. It changes nothing; the request is refused when the pipeline reads from another. */
+    readonly repository_url: string;
   };
   /** An empty body; the operation takes no fields. */
   readonly PipelineEmpty: Record<string, never>;
@@ -2796,6 +2798,8 @@ export interface Schemas {
   readonly PipelineSecretRefs: {
     /** Patterns on full ref names (refs/heads/release/*, refs/tags/v*) besides the default branch of the repository. Empty means the default branch only. */
     readonly refs: readonly string[];
+    /** The address the pipeline reads from, as the one who decides was shown it. It changes nothing; the request is refused when the pipeline reads from another. */
+    readonly repository_url: string;
   };
   /** The settings of a pipeline. None are defined yet, so the object is empty. */
   readonly PipelineSettings: Record<string, never>;
@@ -7912,6 +7916,8 @@ export interface Operations {
     readonly headers: {
       /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
       readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
       /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
       readonly "Idempotency-Key"?: string;
     };
@@ -7985,6 +7991,8 @@ export interface Operations {
     readonly headers: {
       /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
       readonly "X-Launchway-CSRF"?: "1";
+      /** The ETag of the version the caller read. The change is made only if it is still the current one. */
+      readonly "If-Match": string;
       /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
       readonly "Idempotency-Key"?: string;
     };

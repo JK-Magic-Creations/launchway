@@ -137,7 +137,6 @@ erDiagram
 | Situation | What happens | Error value | Test |
 |---|---|---|---|
 | A wrong, expired or used invitation | Refused, the invitation is not voided | 401 `unauthenticated` | `TestAnInvitationIsRefusedTheSameWayWhateverIsWrong` |
-| A sixth refused member sign-in from one address within 10 seconds | Refused without a comparison, even with the right passkey | 401 `unauthenticated` | `TestRefusedSignInsShutNobodyElseOut` |
 | A sixth wrong try from one address within 10 seconds | Refused without a comparison | 401 `unauthenticated` | `TestAnInvitationIsRefusedTheSameWayWhateverIsWrong` |
 | An invitation tried wrong many times, from many addresses | Each address is slowed; the invitation stays good for whoever has its secret, from an address with tries left | 200 with the right secret | `TestWrongTriesOfAnInvitationSlowTheirAddressAndLeaveTheLink` |
 | A server stops after a change and before its notice is delivered | Another server, or the same one when it starts, records it once | none | `TestANoticeCommittedBeforeACrashIsRecordedOnceLater` |
@@ -154,7 +153,7 @@ erDiagram
 | Limit | Value | Source |
 |---|---|---|
 | Life of an invitation | 72 hours | `access.InvitationLife` |
-| Free tries of an address (invitations, recovery codes, refused member sign-ins) | 5, then one each 10 seconds | `CodeTriesFree`, `CodeAddressEvery` |
+| Free tries of an address (invitations, recovery codes) | 5, then one each 10 seconds | `CodeTriesFree`, `CodeAddressEvery` |
 | Memory of rights on a server | 4 MiB | `access.RightsBudget` |
 | Life of a right in memory | 30 seconds | `maxAge` |
 | Sessions ended per batch of the participant | 500 | `eraseBatch` |

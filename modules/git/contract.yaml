@@ -14,6 +14,10 @@ x-launchway-permissions:
     description: "Lets a member rename, archive, change, delete and restore the Organization's repositories, and see its trash."
     held: organization
     roles: [maintainer, owner]
+  git.pull_admin:
+    description: "Lets a member change, close and reopen the pull requests of others in the Organization's repositories."
+    held: organization
+    roles: [maintainer, owner]
   git.visibility:
     description: "Lets a member set who may read a repository of the Organization, including showing it to people outside the Organization."
     held: organization
@@ -202,7 +206,7 @@ paths:
     patch:
       operationId: gitUpdateRepository
       summary: Change a repository
-      description: "Changes the name, default branch or archived mark of a live repository, when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger; a change to the values it has changes nothing. After a rename the old name keeps leading reads to the repository, and no other repository may take it, until it is released (gitReleaseOldName) or ends after the days the installation sets. A change addressed by an old name is refused (conflict) with the current name, so a change never lands on a repository its sender did not mean. The visibility is not changed here but by gitSetRepositoryVisibility. If-Match: * skips the version check."
+      description: "Changes the name, default branch or archived mark of a live repository, when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger; a change to the values it has changes nothing. After a rename the old name keeps leading reads to the repository, and no other repository may take it, until it is released (gitReleaseOldName) or ends after the days the installation sets. A change addressed by an old name is refused (conflict) with the current name, so a change never lands on a repository its sender did not mean. Another default branch decides which branch the secrets of pipelines may be used on, so it needs a passkey of the last five minutes (step_up_required); a token and a sign-in through an identity provider are not enough. The other changes need none. The visibility is not changed here but by gitSetRepositoryVisibility. If-Match: * skips the version check."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -213,7 +217,7 @@ paths:
       x-launchway-concurrency: etag
       x-launchway-safety: decision
       x-launchway-records: [git.repository_renamed, git.repository_visibility_changed, git.repository_default_branch_changed, git.repository_archived, git.repository_unarchived]
-      x-launchway-error-codes: [conflict, already_exists, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
+      x-launchway-error-codes: [conflict, already_exists, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found, step_up_required]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -245,6 +249,8 @@ paths:
                 archived: true
                 created_at: "2026-01-02T03:04:05Z"
                 updated_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Suspended"
         "404":

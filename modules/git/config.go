@@ -188,7 +188,7 @@ type Hosting struct {
 	browse Browser
 	// sealer seals the descriptions of pull requests; nil for a Hosting made with New alone.
 	sealer sealerOf
-	// maintainer says whether the actor of a unit holds the permission of a maintainer of repositories (git.admin); nil means nobody does,
+	// maintainer says whether the actor of a unit holds the permission of a maintainer of repositories (git.pull_admin); nil means nobody does,
 	// so a question that cannot be asked is answered no.
 	maintainer func(ctx context.Context, u *work.Unit) (bool, error)
 	// holds says whether an actor holds a permission now in the Organization with the slug. It is asked once the unit of the request is over,

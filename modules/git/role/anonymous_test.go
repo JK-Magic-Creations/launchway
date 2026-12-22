@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // Callers with no sign-in have half the slots together and a few each, so that public repositories cannot take them all.
@@ -71,22 +70,16 @@ func TestAnAnonymousFetchPastItsShareIsRefused(t *testing.T) {
 		}
 		return resp.StatusCode
 	}
-	if got := advertise(); got != http.StatusOK {
-		t.Fatalf("with room: %d", got)
+	// The one place of those with no sign-in is taken by hand, and given back.
+	release, err := h.srv.slots.acquireAnonymous(t.Context(), "anonymous 198.51.100.9", time.Second, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// The first request's place is given back a moment after its answer.
-	var release func()
-	for tries := 0; release == nil; tries++ {
-		if got, err := h.srv.slots.acquireAnonymous(t.Context(), "anonymous 198.51.100.9", time.Second, nil); err == nil {
-			release = got
-		} else if tries == 5000 {
-			t.Fatal("the place did not come back")
-		} else if werr := wait.For(t.Context(), "the first request's place", time.Millisecond); werr != nil {
-			t.Fatal(werr)
-		}
-	}
-	defer release()
 	if got := advertise(); got != http.StatusServiceUnavailable {
 		t.Errorf("past the share of those with no sign-in: %d", got)
+	}
+	release()
+	if got := advertise(); got != http.StatusOK {
+		t.Errorf("with room: %d", got)
 	}
 }

@@ -409,8 +409,14 @@ func (s *Service) acceptHeld(ctx context.Context, c personCeremonyRow, a Asserti
 		if aerr != nil {
 			return ctx, nil, aerr
 		}
+		if aerr = lockCookiePerson(ctx, tx, old); aerr != nil {
+			return ctx, nil, aerr
+		}
 		person, aerr := s.assertPerson(ctx, tx, c.challenge, a, uuid.Nil)
 		if aerr != nil {
+			return ctx, nil, aerr
+		}
+		if aerr = c.spend(ctx, tx); aerr != nil {
 			return ctx, nil, aerr
 		}
 		// The person's lock: a first passkey made on a provider's word counts the person's Organizations under it.

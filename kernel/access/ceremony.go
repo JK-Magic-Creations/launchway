@@ -142,6 +142,27 @@ type ceremonyRow struct {
 	id, operator, hostCode uuid.UUID
 	kind                   string
 	challenge, handle      []byte
+	spend                  spendFunc
+}
+
+// spendFunc marks a ceremony used, in the transaction of what it brings about, once what the browser sent has been verified:
+// of any number that reach it, one passes and the others are refused.
+type spendFunc func(ctx context.Context, tx tenancy.Tx) error
+
+// spentAlready is the spend of a ceremony whose row was marked used when it was taken.
+func spentAlready(context.Context, tenancy.Tx) error { return nil }
+
+// spent is what an insert of a used row means: refused when one was there, or what it names is gone.
+func spent(n int64, err error) error {
+	switch {
+	case tenancy.IsViolation(err):
+		return errors.Join(errRefused, err)
+	case err != nil:
+		return err
+	case n != 1:
+		return errRefused
+	}
+	return nil
 }
 
 // rowOf is the id of the row a ceremony ends: the one in the cookie's token, or the one named when there is no cookie.
@@ -154,11 +175,12 @@ func rowOf(cookie string, named uuid.UUID) (uuid.UUID, bool) {
 }
 
 // takeCeremony finds the ceremony a browser's cookie (or a session) names, checks it is bound to that browser (or session), of
-// the kind asked, and not expired, and uses it, in a transaction of its own: whatever happens after, it is never used again. Any
-// failure is errRefused.
+// the kind asked, and not expired. One that has a row is used here, in a transaction of its own: whatever happens after, it is
+// never used again. One its cookie holds is used by the spend it returns, when what the browser sent has been verified, so that
+// a finish that is refused writes nothing. Any failure is errRefused.
 func (s *Service) takeCeremony(ctx context.Context, kind, cookie string, ceremony, session uuid.UUID) (ceremonyRow, error) {
 	if isCarried(cookie) {
-		return s.spendCeremony(ctx, kind, cookie)
+		return s.openCeremony(ctx, kind, cookie)
 	}
 	ceremony, ok := rowOf(cookie, ceremony)
 	if !ok {
@@ -184,7 +206,7 @@ func (s *Service) takeCeremony(ctx context.Context, kind, cookie string, ceremon
 		if row.Kind != kind || !now.Before(row.ExpiresAt) {
 			return errUsed
 		}
-		out = ceremonyRow{id: row.ID, kind: row.Kind, challenge: row.Challenge}
+		out = ceremonyRow{id: row.ID, kind: row.Kind, challenge: row.Challenge, spend: spentAlready}
 		if row.OperatorID != nil {
 			out.operator = *row.OperatorID
 		}
@@ -205,9 +227,8 @@ func (s *Service) takeCeremony(ctx context.Context, kind, cookie string, ceremon
 	return out, err
 }
 
-// spendCeremony ends a ceremony its cookie holds: its row is written, used, in a transaction of its own, so that whatever
-// happens after it is never used again. A row that is there already is one that was used.
-func (s *Service) spendCeremony(ctx context.Context, kind, cookie string) (ceremonyRow, error) {
+// openCeremony reads the ceremony a cookie holds and makes ready the row that will say it was used.
+func (s *Service) openCeremony(ctx context.Context, kind, cookie string) (ceremonyRow, error) {
 	var out ceremonyRow
 	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		id, c, err := s.uncarry(cookie, func(id uuid.UUID, sealed crypt.Sealed) ([]byte, error) {
@@ -216,8 +237,10 @@ func (s *Service) spendCeremony(ctx context.Context, kind, cookie string) (cerem
 		if err != nil {
 			return err
 		}
-		now := s.clock.Now()
-		p := accessdb.SpendCeremonyParams{ID: id, Kind: c.Kind, Challenge: c.Challenge, ExpiresAt: time.UnixMilli(c.Expires), UsedAt: &now}
+		if c.Kind != kind {
+			return errRefused
+		}
+		p := accessdb.SpendCeremonyParams{ID: id, Kind: c.Kind, Challenge: c.Challenge, ExpiresAt: time.UnixMilli(c.Expires)}
 		if p.BindingSealed, err = s.seal(ctx, tx, s.cols.ceremony, id, verifier(purposeCeremony, []byte(cookie))); err != nil {
 			return err
 		}
@@ -232,25 +255,14 @@ func (s *Service) spendCeremony(ctx context.Context, kind, cookie string) (cerem
 		if c.HostCode != uuid.Nil {
 			p.HostCodeID = &c.HostCode
 		}
-		n, err := accessdb.New(tx).SpendCeremony(ctx, p)
-		if tenancy.IsViolation(err) {
-			return errors.Join(errRefused, err)
-		}
-		if err != nil {
-			return err
-		}
-		if n != 1 {
-			return errRefused
-		}
-		if c.Kind != kind {
-			return errUsed
-		}
-		out = ceremonyRow{id: id, kind: c.Kind, challenge: c.Challenge, handle: c.Handle, operator: c.Operator, hostCode: c.HostCode}
+		out = ceremonyRow{id: id, kind: c.Kind, challenge: c.Challenge, handle: c.Handle, operator: c.Operator, hostCode: c.HostCode,
+			spend: func(ctx context.Context, tx tenancy.Tx) error {
+				now := s.clock.Now()
+				p.UsedAt = &now
+				return spent(accessdb.New(tx).SpendCeremony(ctx, p))
+			}}
 		return nil
 	})
-	if errors.Is(err, errUsed) {
-		return ceremonyRow{}, errRefused
-	}
 	return out, err
 }
 
@@ -415,6 +427,9 @@ func (s *Service) finishSetup(ctx context.Context, c ceremonyRow, reg Registrati
 	}
 	var token string
 	err = s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+		if serr := c.spend(ctx, tx); serr != nil {
+			return nil, serr
+		}
 		q := accessdb.New(tx)
 		now := s.clock.Now()
 		if n, uerr := q.UseCode(ctx, accessdb.UseCodeParams{ID: c.hostCode, Now: now}); uerr != nil || n != 1 {
@@ -572,6 +587,9 @@ func (s *Service) FinishSignIn(ctx context.Context, cookie string, a AssertionJS
 		err = s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
 			operator, used, aerr := s.assert(ctx, tx, c.challenge, a, uuid.Nil)
 			if aerr != nil {
+				return nil, aerr
+			}
+			if aerr = c.spend(ctx, tx); aerr != nil {
 				return nil, aerr
 			}
 			started, serr := s.startSession(ctx, tx, operator, s.clock.Now(), old)
