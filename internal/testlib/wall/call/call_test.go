@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
 type name string
@@ -66,5 +68,17 @@ func TestATableMustHoldACallForEveryNameAndNothingElse(t *testing.T) {
 		if len(tb.Problems()) == 0 {
 			t.Errorf("%s: a broken table was accepted", name)
 		}
+	}
+}
+
+// Sealed has the shape the check of a sealed column holds a value to (its first byte is the version, its length at least the shortest envelope),
+// and the key service reads it as an envelope; a value that did not parse would be empty.
+func TestSealedHasTheShapeOfASealedValue(t *testing.T) {
+	b := Sealed().Bytes()
+	if len(b) != crypt.MinSealedBytes || b[0] != 1 {
+		t.Fatalf("%d bytes that begin with %v, want %d that begin with 1", len(b), b[:min(len(b), 1)], crypt.MinSealedBytes)
+	}
+	if _, err := crypt.ParseSealed(b); err != nil {
+		t.Errorf("it does not read as a sealed value: %v", err)
 	}
 }
