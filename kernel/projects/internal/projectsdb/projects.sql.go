@@ -202,6 +202,15 @@ func (q *Queries) DeleteResource(ctx context.Context, arg DeleteResourceParams) 
 	return result.RowsAffected(), nil
 }
 
+const deleteSweep = `-- name: DeleteSweep :exec
+DELETE FROM kernel.graph_sweeps WHERE name = $1
+`
+
+func (q *Queries) DeleteSweep(ctx context.Context, name string) error {
+	_, err := q.db.Exec(ctx, deleteSweep, name)
+	return err
+}
+
 const dropOldestAliases = `-- name: DropOldestAliases :many
 DELETE FROM kernel.project_aliases AS a WHERE a.org_id = $1 AND a.id = ANY (ARRAY(
     SELECT o.id FROM kernel.project_aliases AS o WHERE o.org_id = $1 ORDER BY o.created_at, o.id LIMIT $2))
@@ -1191,6 +1200,42 @@ func (q *Queries) ListTopProjects(ctx context.Context, arg ListTopProjectsParams
 			&i.UpdatedAt,
 			&i.ArchivedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWaitingSweeps = `-- name: ListWaitingSweeps :many
+SELECT name, after_id FROM kernel.graph_sweeps WHERE name > $1 AND name < $2 ORDER BY name LIMIT $3
+`
+
+type ListWaitingSweepsParams struct {
+	FromName string
+	ToName   string
+	RowLimit int32
+}
+
+type ListWaitingSweepsRow struct {
+	Name    string
+	AfterID uuid.UUID
+}
+
+// The records between two names, in their order: the Organizations a look is still owed, at most row_limit.
+func (q *Queries) ListWaitingSweeps(ctx context.Context, arg ListWaitingSweepsParams) ([]ListWaitingSweepsRow, error) {
+	rows, err := q.db.Query(ctx, listWaitingSweeps, arg.FromName, arg.ToName, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWaitingSweepsRow{}
+	for rows.Next() {
+		var i ListWaitingSweepsRow
+		if err := rows.Scan(&i.Name, &i.AfterID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

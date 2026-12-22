@@ -175,3 +175,35 @@ func TestTheLookIsMadeOnceForEachChangeOfBuild(t *testing.T) {
 	ticks(server("build-a"), 3)
 	w.onceEach(t, 4)
 }
+
+// An Organization that is suspended when the look is made is looked at once it is resumed, and only once.
+func TestASuspendedOrganizationIsLookedAtWhenItIsResumed(t *testing.T) {
+	w := newSweepWorld(t)
+	clk := clock.NewFake(time.Now())
+	r := newResweeper(w.cell, w.places, clk, 0, "build-a")
+	r.look = w.seen.look
+	r.fenced = func(context.Context, operate.Lease, tenancy.Tx) error { return nil }
+	ticks := func() {
+		t.Helper()
+		for range 12 {
+			if err := r.run(t.Context(), operate.Lease{}); err != nil {
+				t.Fatal(err)
+			}
+			clk.Advance(10 * time.Second)
+		}
+	}
+	held := w.orgs[2].Organization().ID()
+	if _, err := w.cell.Suspend(t.Context(), held); err != nil {
+		t.Fatal(err)
+	}
+	ticks()
+	if n := w.seen.counts()[held]; n != 0 {
+		t.Fatalf("a suspended Organization was looked at %d times", n)
+	}
+	if _, err := w.cell.Resume(t.Context(), held); err != nil {
+		t.Fatal(err)
+	}
+	ticks()
+	ticks()
+	w.onceEach(t, 1)
+}

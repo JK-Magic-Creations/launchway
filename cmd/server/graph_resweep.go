@@ -29,7 +29,8 @@ import (
 // A change of build is a look made by another build than the one recorded, or by the recorded one after no server of it was there
 // for a while (resweepGap: a rollback to a build that does not look, then forward again). It starts once the settle delay has
 // passed, which lets the older servers of a rollout finish. An Organization that fails leaves the look not done, and it is made
-// again from the start an hour later.
+// again from the start an hour later. A look writes, so one that is suspended is not looked at: it is recorded as owed the look, and looked at within
+// a beat or so of being resumed.
 const (
 	resweepName = "projects.graph_resweep"
 	// resweepPage is how many Organizations are looked at between two records of where the look has come to.
@@ -55,6 +56,9 @@ type resweeper struct {
 
 	mu   sync.Mutex
 	next time.Time
+	// owedAt is when the Organizations still owed a look are next tried, and owedAfter the last of those tried.
+	owedAt    time.Time
+	owedAfter uuid.UUID
 }
 
 func newResweeper(cell *admin.Cell, places *projects.Service, clk clock.Clock, settle time.Duration, build string) *resweeper {
@@ -86,8 +90,9 @@ func (r *resweeper) run(ctx context.Context, lease operate.Lease) error {
 	defer r.mu.Unlock()
 	lease.Progress()
 	now := r.clock.Now().Truncate(time.Microsecond) // as the database keeps a time, so a time read back is the same
+	owed := r.payOwed(ctx, lease, now)
 	if now.Before(r.next) {
-		return nil
+		return owed
 	}
 	sw, err := r.record(ctx, lease, func(sw projects.Sweep, found bool) projects.Sweep { return r.current(sw, found, now) })
 	if err != nil {
@@ -95,7 +100,7 @@ func (r *resweeper) run(ctx context.Context, lease operate.Lease) error {
 	}
 	if sw.Done || now.Before(sw.BeganAt.Add(r.settle)) {
 		r.next = now.Add(min(resweepBeat, max(r.settle, time.Second)))
-		return nil
+		return owed
 	}
 	page, err := r.cell.Walk(ctx, sw.After, resweepPage)
 	if err != nil {
@@ -113,7 +118,7 @@ func (r *resweeper) run(ctx context.Context, lease operate.Lease) error {
 		return r.moved(cur, page.Next, failed != nil, done)
 	})
 	r.next = done.Add(done.Sub(now)) // it rests as long as it worked
-	return errors.Join(failed, err)
+	return errors.Join(owed, failed, err)
 }
 
 // current is the look as this server finds it: the recorded one, or a new one after a change of build.
@@ -145,15 +150,74 @@ func (r *resweeper) page(ctx context.Context, lease operate.Lease, orgs []tenanc
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		scope := admin.OrgScope(o)
-		err := admin.Operate(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return r.look(ctx, tx, scope) })
-		// One being deleted has nothing to fill, and one that is suspended takes no change.
-		if err != nil && !errors.Is(err, tenancy.ErrGone) && !errors.Is(err, tenancy.ErrNotFound) && !errors.Is(err, tenancy.ErrSuspended) {
+		var err error
+		if o.State() == tenancy.Suspended { // a look writes, and nothing is written to a suspended Organization
+			err = admin.Housekeep(ctx, r.cell, func(ctx context.Context, tx tenancy.Tx) error {
+				return r.places.Owe(ctx, tx, resweepName, o.ID(), r.build, r.clock.Now())
+			})
+		} else {
+			err = r.one(ctx, admin.OrgScope(o))
+		}
+		// One being deleted has nothing to fill.
+		if err != nil && !errors.Is(err, tenancy.ErrGone) && !errors.Is(err, tenancy.ErrNotFound) {
 			failed = errors.Join(failed, fmt.Errorf("organization %s: %w", o.ID(), err))
 		}
 		lease.Progress()
 	}
 	return failed, nil
+}
+
+// one looks at an Organization, in a transaction of it.
+func (r *resweeper) one(ctx context.Context, scope tenancy.Scope) error {
+	return admin.Operate(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return r.look(ctx, tx, scope) })
+}
+
+// payOwed tries, once a beat, a page of the Organizations still owed a look.
+func (r *resweeper) payOwed(ctx context.Context, lease operate.Lease, now time.Time) (failed error) {
+	if now.Before(r.owedAt) {
+		return nil
+	}
+	r.owedAt = now.Add(resweepBeat)
+	var owed []uuid.UUID
+	err := admin.Housekeep(ctx, r.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		owed, err = r.places.Owed(ctx, tx, resweepName, r.owedAfter, resweepPage)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("list the Organizations still to look at: %w", err)
+	}
+	r.owedAfter = uuid.Nil // the next beat starts over, unless there are more than a page
+	if len(owed) == resweepPage {
+		r.owedAfter = owed[len(owed)-1]
+	}
+	for _, id := range owed {
+		if err := r.pay(ctx, lease, id); err != nil {
+			failed = errors.Join(failed, fmt.Errorf("organization %s: %w", id, err))
+		}
+		lease.Progress()
+	}
+	return failed
+}
+
+// pay makes the look an Organization is owed, unless it is still suspended, and removes the record once it is made or there is
+// nothing left to look at.
+func (r *resweeper) pay(ctx context.Context, lease operate.Lease, id uuid.UUID) error {
+	o, err := r.cell.GetByID(ctx, id)
+	if err == nil {
+		if o.State() == tenancy.Suspended {
+			return nil
+		}
+		err = r.one(ctx, admin.OrgScope(o))
+	}
+	if err != nil && !errors.Is(err, tenancy.ErrGone) && !errors.Is(err, tenancy.ErrNotFound) {
+		return err
+	}
+	return admin.Housekeep(ctx, r.cell, func(ctx context.Context, tx tenancy.Tx) error {
+		if ferr := r.fenced(ctx, lease, tx); ferr != nil {
+			return ferr
+		}
+		return r.places.Paid(ctx, tx, resweepName, id)
+	})
 }
 
 // record changes the record of the look under its lock, for the server that holds the lease, and answers it as written.

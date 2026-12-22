@@ -240,3 +240,10 @@ INSERT INTO kernel.graph_sweeps (id, name, build, after_id, is_done, has_failed,
 VALUES (@id, @name, @build, @after_id, @is_done, @has_failed, @began_at, @seen_at)
 ON CONFLICT (name) DO UPDATE SET build = excluded.build, after_id = excluded.after_id, is_done = excluded.is_done,
     has_failed = excluded.has_failed, began_at = excluded.began_at, seen_at = excluded.seen_at;
+
+-- name: ListWaitingSweeps :many
+-- The records between two names, in their order: the Organizations a look is still owed, at most row_limit.
+SELECT name, after_id FROM kernel.graph_sweeps WHERE name > @from_name AND name < @to_name ORDER BY name LIMIT @row_limit;
+
+-- name: DeleteSweep :exec
+DELETE FROM kernel.graph_sweeps WHERE name = @name;
