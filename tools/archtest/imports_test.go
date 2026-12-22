@@ -29,6 +29,11 @@ func moduleOf(module, pkg string) string {
 	return name
 }
 
+// isQueryPackage says whether a package holds the generated queries of a module: one under the module whose name ends in db.
+func isQueryPackage(module, pkg string) bool {
+	return moduleOf(module, pkg) != "" && strings.HasSuffix(pkg, "db")
+}
+
 // exampleModule says whether a package is one of the example module's.
 func exampleModule(module, pkg string) bool {
 	for _, dir := range exampleModuleDirs() {
@@ -80,6 +85,12 @@ func importRules(module string) []importRule {
 		{func(p string) bool { return exampleModule(module, p) },
 			func(_, to string) bool { return in("kernel")(to) && !moduleSurfaceHas(module, to) },
 			"the example module imports only the kernel's surface for modules, as a module does", true, true},
+		// The test helpers' call tables run every query of every module, so they are the one reader from outside.
+		{func(p string) bool { return !in("internal/testlib")(p) },
+			func(from, to string) bool {
+				return isQueryPackage(module, to) && moduleOf(module, from) != moduleOf(module, to)
+			},
+			"a module's query package is its own: another part asks the module for what it needs", true, true},
 		{anyPkg, func(from, to string) bool { return in("kernel/data")(to) && !dataImporter(module, from) },
 			"only the tenancy part, the server's wiring, the migration check and the test helpers import the data layer: everything else gets its database handle from the tenancy part", false, true},
 	}
@@ -363,6 +374,12 @@ var importFixtures = []treeFixture{
 		"test helpers are for test files only"},
 	{"a package in no layer", map[string]string{"pkg/p/p.go": "package p\n"}, "not in a known layer"},
 	{"a package at the root of the module", map[string]string{"r.go": "package r\n"}, "not in a known layer"},
+	{"the server's wiring imports a module's query package", map[string]string{
+		"cmd/server/main.go": "package main\n\nimport _ \"" + fx + "/modules/m/mdb\"\n\nfunc main() {}\n", "modules/m/mdb/d.go": "package mdb\n"},
+		"a module's query package is its own"},
+	{"a module imports its own query package", map[string]string{
+		"modules/m/a.go": imports(fx + "/modules/m/mdb"), "modules/m/mdb/d.go": "package mdb\n"},
+		""},
 	{"module imports the data layer", map[string]string{
 		"modules/m/a.go": imports(fx + "/kernel/data"), "kernel/data/d.go": "package data\n"},
 		"never from the data layer's pool"},
