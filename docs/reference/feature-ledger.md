@@ -35,14 +35,14 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 | [Pipeline definition](features/pipeline-definition.md) | 36 | 31 | 3 | 2 |
 | [Pipeline execution](features/pipeline-execution.md) | 90 | 22 | 12 | 56 |
 | [Pipelines](features/pipelines.md) | 26 | 7 | 6 | 13 |
-| [Pull requests and review](features/pull-requests.md) | 24 | 0 | 0 | 24 |
+| [Pull requests and review](features/pull-requests.md) | 28 | 4 | 0 | 24 |
 | [Graph reads, events and notifications](features/records-events-and-notifications.md) | 17 | 3 | 0 | 14 |
 | [Registry, Helm and packages](features/registry-and-packages.md) | 38 | 0 | 0 | 38 |
 | [Shared pipeline library](features/shared-library.md) | 16 | 0 | 0 | 16 |
 | [Triggers and schedules](features/triggers-and-schedules.md) | 13 | 0 | 0 | 13 |
 | [Vault and secret connectors](features/vault.md) | 15 | 2 | 5 | 8 |
 | [Work tracking and dashboards](features/work-tracking-and-dashboards.md) | 16 | 0 | 0 | 16 |
-| **All areas** | **542** | **127** | **69** | **346** |
+| **All areas** | **546** | **131** | **69** | **346** |
 <!-- /status:areas -->
 
 There are no rows yet for extensions or for machines and images. Their design is on the [Architecture](../architecture/index.md) pages.

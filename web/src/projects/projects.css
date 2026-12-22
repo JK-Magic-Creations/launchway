@@ -239,10 +239,6 @@ a.row:hover .project-name .icon {
   font-size: var(--fs-small);
 }
 
-.empty-line {
-  margin: 0;
-  color: var(--ink-3);
-}
 @media (max-width: 40rem) {
   .title-block {
     align-items: flex-start;

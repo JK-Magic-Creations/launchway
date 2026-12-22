@@ -309,13 +309,17 @@ func TestAShreddedOrganizationsValuesAreUnreadable(t *testing.T) {
 	}
 }
 
-// downProvider is a key provider that fails to unwrap while it is down: the key service is unreachable.
+// downProvider is a key provider that fails to unwrap while it is down (the key service is unreachable), and counts what it was asked.
 type downProvider struct {
 	crypt.KeyProvider
-	down *atomic.Bool
+	down  *atomic.Bool
+	asked *atomic.Int32
 }
 
 func (d downProvider) Unwrap(ctx context.Context, ref crypt.KeyRef, wrapped, bound []byte) ([]byte, error) {
+	if d.asked != nil {
+		d.asked.Add(1)
+	}
 	if d.down.Load() {
 		return nil, errors.New("test: the key service is down")
 	}
@@ -329,7 +333,7 @@ func TestAKeyServiceThatCannotBeReachedIsRetryableAndAMalformedValueIsNot(t *tes
 	stored := u.seal(u.a, forms, hookTable, hookColumn, row, "test-only-not-a-secret")
 	var down atomic.Bool
 	down.Store(true)
-	cold, err := crypt.New(crypt.Config{Provider: downProvider{u.ring, &down}, Store: keystore.New(), Refs: crypt.FixedRef("kek-1"),
+	cold, err := crypt.New(crypt.Config{Provider: downProvider{KeyProvider: u.ring, down: &down}, Store: keystore.New(), Refs: crypt.FixedRef("kek-1"),
 		Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))})
 	if err != nil {
 		t.Fatal(err)
@@ -350,5 +354,132 @@ func TestAKeyServiceThatCannotBeReachedIsRetryableAndAMalformedValueIsNot(t *tes
 		return serr
 	}); !errors.Is(err, sealer.ErrInvalid) {
 		t.Errorf("a nil row: %v, want ErrInvalid", err)
+	}
+}
+
+// cold makes the forms over a key service that has no key in memory, with the switch that takes its provider down and the count of what the
+// provider was asked.
+func (u *unitsWorld) cold() (forms *sealer.Units, down *atomic.Bool, asked *atomic.Int32) {
+	u.t.Helper()
+	down, asked = new(atomic.Bool), new(atomic.Int32)
+	svc, err := crypt.New(crypt.Config{Provider: downProvider{KeyProvider: u.ring, down: down, asked: asked}, Store: keystore.New(), Refs: crypt.FixedRef("kek-1"),
+		Clock: clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))})
+	if err != nil {
+		u.t.Fatal(err)
+	}
+	return sealer.For(svc, u.cols...), down, asked
+}
+
+// After WarmIn a unit seals and opens with no call to the key service: it works while the provider is down, and the provider is asked nothing.
+func TestAUnitThatWarmedItsKeysSealsAndOpensWithNoCallToTheKeyService(t *testing.T) {
+	u, _ := newUnitsWorld(t, "ping")
+	forms, down, asked := u.cold()
+	row := uuid.New()
+	err := u.do(u.a, func(ctx context.Context, wu *work.Unit) error {
+		if err := forms.WarmIn(ctx, wu); err != nil {
+			return err
+		}
+		warmed := asked.Load()
+		if warmed == 0 {
+			t.Error("the warming of a service with no key in memory asked the provider nothing")
+		}
+		down.Store(true)
+		sealed, err := forms.SealIn(ctx, wu, hookTable, hookColumn, row, []byte("test-only-not-a-secret"))
+		if err != nil {
+			return err
+		}
+		plain, err := forms.OpenIn(ctx, wu, hookTable, hookColumn, row, sealed)
+		if err == nil && string(plain) != "test-only-not-a-secret" {
+			t.Errorf("opened %q", plain)
+		}
+		if n := asked.Load(); n != warmed {
+			t.Errorf("the provider was asked %d times after the keys were warmed", n-warmed)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatalf("with the key service down after the warming: %v", err)
+	}
+	// The keys of another Organization were not warmed: its first seal does need the provider.
+	if err = u.do(u.b, func(ctx context.Context, wu *work.Unit) error {
+		_, serr := forms.SealIn(ctx, wu, hookTable, hookColumn, row, []byte("test-only-not-a-secret"))
+		return serr
+	}); !errors.Is(err, sealer.ErrKeyUnavailable) {
+		t.Errorf("a seal for an Organization whose keys were not warmed: %v, want ErrKeyUnavailable", err)
+	}
+}
+
+// WarmIn refuses what it cannot warm with the errors a module tells apart: a key service that is down may be tried again and then works, keys
+// that were destroyed can never be read.
+func TestWarmingSaysWhyTheKeysCannotBeRead(t *testing.T) {
+	u, _ := newUnitsWorld(t, "ping")
+	forms, down, _ := u.cold()
+	warm := func(scope tenancy.Scope) error {
+		return u.do(scope, func(ctx context.Context, wu *work.Unit) error { return forms.WarmIn(ctx, wu) })
+	}
+	down.Store(true)
+	if err := warm(u.a); !errors.Is(err, sealer.ErrKeyUnavailable) {
+		t.Errorf("a key service that is down: %v, want ErrKeyUnavailable", err)
+	}
+	down.Store(false)
+	if err := warm(u.a); err != nil {
+		t.Errorf("the key service back: %v", err)
+	}
+	if err := u.svc.Shred(t.Context(), u.b); err != nil {
+		t.Fatal(err)
+	}
+	if err := warm(u.b); !errors.Is(err, sealer.ErrCannotOpen) {
+		t.Errorf("an Organization whose keys were destroyed: %v, want ErrCannotOpen", err)
+	}
+}
+
+// Forms or a unit that are not there, and a unit that has ended, are refused by every form, and none asks the key service.
+func TestTheFormsRefuseNoUnitAndAUnitThatEnded(t *testing.T) {
+	u, _ := newUnitsWorld(t, "ping")
+	forms, _, asked := u.cold()
+	var none *sealer.Units
+	var ended *work.Unit
+	if err := u.do(u.a, func(ctx context.Context, wu *work.Unit) error {
+		ended = wu
+		if err := none.WarmIn(ctx, wu); !errors.Is(err, sealer.ErrNotDeclared) {
+			t.Errorf("WarmIn on nil forms: %v, want ErrNotDeclared", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	calls := map[string]func(wu *work.Unit) error{
+		"WarmIn": func(wu *work.Unit) error { return forms.WarmIn(t.Context(), wu) },
+		"SealIn": func(wu *work.Unit) error {
+			_, err := forms.SealIn(t.Context(), wu, hookTable, hookColumn, uuid.New(), []byte("x"))
+			return err
+		},
+		"OpenIn": func(wu *work.Unit) error {
+			_, err := forms.OpenIn(t.Context(), wu, hookTable, hookColumn, uuid.New(), []byte("x"))
+			return err
+		},
+	}
+	for name, call := range calls {
+		if err := call(nil); !errors.Is(err, sealer.ErrNotDeclared) {
+			t.Errorf("%s with no unit: %v, want ErrNotDeclared", name, err)
+		}
+		if err := call(ended); err == nil || !errors.Is(err, ended.Err()) {
+			t.Errorf("%s with a unit that ended: %v, want %v", name, err, ended.Err())
+		}
+	}
+	if n := asked.Load(); n != 0 {
+		t.Errorf("a refused call asked the key service %d times", n)
+	}
+}
+
+// A value longer than a column may hold is refused as that, and not as a fault of the key service.
+func TestAValueTooLargeForAColumnIsRefused(t *testing.T) {
+	u, forms := newUnitsWorld(t, "ping")
+	err := u.do(u.a, func(ctx context.Context, wu *work.Unit) error {
+		_, err := forms.SealIn(ctx, wu, hookTable, hookColumn, uuid.New(), make([]byte, crypt.MaxPlaintext+1))
+		return err
+	})
+	if !errors.Is(err, sealer.ErrTooLarge) {
+		t.Fatalf("err = %v, want ErrTooLarge", err)
 	}
 }

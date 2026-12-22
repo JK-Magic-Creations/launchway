@@ -16,6 +16,7 @@ import { PipelineLine } from "./Row.tsx";
 import { repositoryNameOf } from "./reads.ts";
 import { useInView } from "./useInView.ts";
 import { secondsOf } from "./words.ts";
+import "./pipelines.css";
 
 type Pipeline = Schemas["Pipeline"];
 type Tab = "all" | "mine" | "failing" | "running";

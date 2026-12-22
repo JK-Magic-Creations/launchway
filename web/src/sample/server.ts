@@ -113,7 +113,49 @@ function answer(method: string, path: string): Response | null {
       role: "owner",
       session: id(3),
       authenticated_at: ago(30),
+      proved_by: "passkey",
       passkeys: 2,
+    },
+    "/v1/access/member/identities": {
+      identities: [
+        {
+          id: id(600),
+          connection: id(610),
+          name: "Example ID",
+          issuer: "https://id.example.com/application/o/launchway/",
+          state: "on",
+          linked_at: ago(20_000),
+        },
+      ],
+    },
+    "/v1/access/member/sign-in/providers": {
+      providers: [
+        { connection: id(610), name: "Example ID" },
+        { connection: id(611), name: "Partner ID" },
+      ],
+    },
+    [`${base}/identity-connections`]: {
+      connections: [
+        {
+          id: id(610),
+          name: "Example ID",
+          issuer: "https://id.example.com/application/o/launchway/",
+          client_id: "launchway",
+          return_address: `https://launchway.example.com/sign-in/return/${organizationId}/${id(610)}`,
+          state: "on",
+          created_at: ago(30_000),
+          checked_at: ago(29_000),
+        },
+        {
+          id: id(611),
+          name: "Partner ID",
+          issuer: "https://login.example.org/",
+          client_id: "launchway-partner",
+          return_address: `https://launchway.example.com/sign-in/return/${organizationId}/${id(611)}`,
+          state: "off",
+          created_at: ago(600),
+        },
+      ],
     },
     "/v1/access/member/ssh-keys": {
       keys: [

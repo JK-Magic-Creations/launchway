@@ -67,6 +67,8 @@ func checkField(t *testing.T, files map[string]*ast.File, f generatedField) stri
 	switch {
 	case got == "crypt."+kind:
 		return "typed"
+	case kind == "Sealed" && got == "module.Sealed" && strings.HasPrefix(rel(f.root, f.path), "modules/"):
+		return "typed" // a module's own name for it: the surface alias of crypt.Sealed, never in the kernel's code
 	case query && kind == "Sealed" && got == "[][]byte" && strings.HasSuffix(f.name, "sSealed"):
 		fedOnlyBySealedBytes(t, files, f.name)
 		return "bulk"

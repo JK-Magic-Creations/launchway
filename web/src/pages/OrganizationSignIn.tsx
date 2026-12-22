@@ -5,7 +5,6 @@ import { memberSession } from "../access/memberSession.ts";
 import { CeremonyProgress } from "../access/progress.tsx";
 import { returnPath } from "../access/returnPath.ts";
 import { useCeremony } from "../access/useCeremony.ts";
-import { pageAt } from "../app/registry.ts";
 import { usePath } from "../app/router.ts";
 import { Button } from "../kit/Button.tsx";
 import { ErrorState } from "../kit/ErrorState.tsx";
@@ -14,6 +13,8 @@ import { Link, navigate } from "../kit/Link.tsx";
 import { Page } from "../kit/layout.tsx";
 import { TextField } from "../kit/TextField.tsx";
 import { PasskeyError, passkeysAvailable } from "../webauthn/passkeys.ts";
+import { nextFor, slugOfPath } from "./afterSignIn.ts";
+import { ProviderSignIn } from "./ProviderSignIn.tsx";
 import { keepSlug, lastSlug, slugError } from "./slug.ts";
 
 const wording: Readonly<Record<"starting" | "finishing", Wording>> = {
@@ -36,27 +37,8 @@ const wording: Readonly<Record<"starting" | "finishing", Wording>> = {
   },
 };
 
-/** slugOfPath is the slug an address inside an Organization names, or an empty text. */
-function slugOfPath(path: string | null): string {
-  const m = path === null ? null : /^\/o\/([^/?#]+)\//.exec(path);
-  return m?.[1] ?? "";
-}
-
-/** nextFor is where the browser goes after signing in to the Organization of the slug: back to the page that sent it here when it
- * is a page a person may open and, if it names an Organization, names this one; otherwise Home. A path back to another
- * Organization, or to an operator's page, would only meet a refusal. */
-function nextFor(next: string | null, slug: string): string {
-  // A slash after an address names the same page, and no page is defined with one.
-  const back = next?.replace(/(?<=[^/])\/+(?=$|[?#])/, "") ?? null;
-  const page = pageAt(back?.split(/[?#]/)[0] ?? "")?.page;
-  const named = slugOfPath(back);
-  return back !== null && page !== undefined && page.access !== "operator" && (named === "" || named === slug)
-    ? back
-    : "/";
-}
-
-/** OrganizationSignIn signs a person in to an Organization, named by its slug, with their passkey, and then goes back to the page
- * that sent them here, or Home. */
+/** OrganizationSignIn signs a person in to an Organization, named by its slug, with their passkey or through an identity
+ * provider the Organization connected, and then goes back to the page that sent them here, or Home. */
 export function OrganizationSignIn() {
   usePath();
   const session = memberSession.useSession();
@@ -70,7 +52,7 @@ export function OrganizationSignIn() {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setChecked(true);
-    if (bad !== null) {
+    if (bad !== null || !passkeysAvailable()) {
       return;
     }
     void ceremony.run(async (step, signal) => {
@@ -92,7 +74,10 @@ export function OrganizationSignIn() {
     <div className="auth" data-kit="focal" data-focal="" data-weight="focal">
       <div className="auth-head">
         <Icon name="logo" large={true} />
-        <Page title="Sign in to an Organization" lead="Name the Organization, then use your passkey." />
+        <Page
+          title="Sign in to an Organization"
+          lead="Name the Organization, then use your passkey or its identity provider."
+        />
       </div>
       {session.state === "signed-in" ? (
         <p className="callout">
@@ -103,25 +88,33 @@ export function OrganizationSignIn() {
       {session.state === "signed-out" && session.why === "ended" ? (
         <p className="callout">Your session ended, so you were signed out. Sign in again to go back where you were.</p>
       ) : null}
-      {passkeysAvailable() ? (
-        <form onSubmit={submit} noValidate={true}>
-          <TextField
-            label="Organization"
-            hint="Its slug: the short name in its addresses, such as the one its Owner or operator gave you."
-            value={slug}
-            onChange={(v) => setSlug(v.trim().toLowerCase())}
-            maxLength={40}
-            {...(checked && bad !== null ? { error: bad } : {})}
-          />
+      <form onSubmit={submit} noValidate={true}>
+        <TextField
+          label="Organization"
+          hint="Its slug: the short name in its addresses, such as the one its Owner or operator gave you."
+          value={slug}
+          onChange={(v) => setSlug(v.trim().toLowerCase())}
+          maxLength={40}
+          {...(checked && bad !== null ? { error: bad } : {})}
+        />
+        {passkeysAvailable() ? (
           <div className="actions">
             <Button kind="primary" submit={true} busy={ceremony.step !== null}>
               Sign in with a passkey
             </Button>
           </div>
-        </form>
-      ) : (
-        <Failure error={new PasskeyError("unsupported")} />
-      )}
+        ) : (
+          <Failure error={new PasskeyError("unsupported")} />
+        )}
+      </form>
+      <ProviderSignIn
+        slug={slug}
+        next={next}
+        check={() => {
+          setChecked(true);
+          return bad === null;
+        }}
+      />
       <p className="muted">
         Your browser offers the passkeys it holds for this installation. No name or password is asked.
       </p>

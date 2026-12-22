@@ -310,11 +310,19 @@ func (h *Hosting) purgeRepository(ctx context.Context, call *api.OrgCall, in Pur
 	if err != nil {
 		return api.None{}, err
 	}
+	// A repository whose purge was begun is purged on: the step that a lost job did not take is taken now, whatever version the caller read.
+	if found, rerr := h.Repurge(ctx, call.Unit, id, in.Confirm); found || rerr != nil {
+		if rerr != nil {
+			return api.None{}, problem(rerr)
+		}
+		call.SetStatus(204)
+		return api.None{}, nil
+	}
 	r, err := h.currentTrashed(ctx, call, id)
 	if err != nil {
 		return api.None{}, err
 	}
-	if err = h.Purge(ctx, call.Unit, id, r.Version, in.Confirm); err != nil {
+	if _, err = h.Purge(ctx, call.Unit, id, r.Version, in.Confirm); err != nil {
 		return api.None{}, problem(err)
 	}
 	call.SetStatus(204)

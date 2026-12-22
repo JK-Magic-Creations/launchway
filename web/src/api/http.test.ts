@@ -57,7 +57,7 @@ describe("address", () => {
   it("throws before any request is sent", async () => {
     const sent = server(answer(200, {}));
     await expect(
-      call("gitGetCommit", { path: { organization: "acme", repository: "payments", commit: ".." } }),
+      call("gitGetCommit", { path: { organization: "acme", repository: "payments", commit: ".." }, query: {} }),
     ).rejects.toThrow(/cannot be empty/);
     expect(sent).toHaveLength(0);
   });

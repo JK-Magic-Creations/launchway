@@ -382,8 +382,19 @@ tbody tr:last-child td {
 
 .row-meta {
   margin: 0;
+  /* It may name an address longer than a narrow screen. */
+  overflow-wrap: anywhere;
   color: var(--ink-2);
   font-size: var(--fs-small);
+}
+
+.row-meta code {
+  overflow-wrap: anywhere;
+}
+
+.empty-line {
+  margin: 0;
+  color: var(--ink-3);
 }
 
 .row-pills {

@@ -48,10 +48,12 @@ const (
 type cached struct {
 	// operator is the holder of the session: the operator's id, or the person's when person is set; a person's session is bound to
 	// the Organization org, as the member member.
-	operator   uuid.UUID
-	person     bool
-	org        uuid.UUID
-	member     uuid.UUID
+	operator uuid.UUID
+	person   bool
+	org      uuid.UUID
+	member   uuid.UUID
+	// provider is the connection whose word the person's last proof was, the zero id for a passkey.
+	provider   uuid.UUID
 	verifier   []byte
 	authAt     time.Time
 	expiresAt  time.Time

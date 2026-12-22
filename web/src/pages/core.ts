@@ -3,6 +3,7 @@ import { definePages } from "../app/define.ts";
 import {
   LazyAbout,
   LazyExplorer,
+  LazyIdentityProviders,
   LazyInstallationTrail,
   LazyOperationPage,
   LazyOperatorAccount,
@@ -24,6 +25,7 @@ import { CreateOrganization } from "./operator/NewOrganization.tsx";
 import { Organizations } from "./operator/Organizations.tsx";
 import { Account as MemberAccount } from "./organization/Account.tsx";
 import { Members } from "./organization/Members.tsx";
+import { ProviderReturn } from "./ProviderReturn.tsx";
 import { Recover } from "./Recover.tsx";
 import { Settings } from "./Settings.tsx";
 import { Setup } from "./Setup.tsx";
@@ -76,6 +78,12 @@ export const pages = definePages([
   { path: "/sign-in", title: "Sign in", component: SignIn, visitor: true },
   { path: "/setup", title: "Set up with a host code", component: Setup, visitor: true },
   { path: "/organization/sign-in", title: "Sign in to an Organization", component: OrganizationSignIn, visitor: true },
+  {
+    path: "/sign-in/return/:organization/:connection",
+    title: "Back from your identity provider",
+    component: ProviderReturn,
+    visitor: true,
+  },
   { path: "/join", title: "Join an Organization", component: Join, visitor: true },
   { path: "/recover", title: "Recover access with a host code", component: Recover, visitor: true },
   {
@@ -167,7 +175,7 @@ export const pages = definePages([
       section: "organization",
       label: "Stations",
       icon: "device",
-      description: "Connect the machines that run your pipeline work, and see which are connected.",
+      description: "The machines that run your pipeline work, and which are connected.",
       order: 22,
     },
   },
@@ -182,6 +190,19 @@ export const pages = definePages([
       icon: "key",
       description: "The keys you push and pull with over SSH.",
       order: 31,
+    },
+  },
+  {
+    path: "/identity-providers",
+    title: "Identity providers",
+    component: LazyIdentityProviders,
+    access: "member",
+    settings: {
+      section: "organization",
+      label: "Identity providers",
+      icon: "shield",
+      description: "Let members sign in with their company account, beside their passkeys.",
+      order: 23,
     },
   },
   {

@@ -12,6 +12,7 @@ import type { PipelineRow, Result } from "./model.ts";
 import { RealList } from "./RealList.tsx";
 import { PipelineLine } from "./Row.tsx";
 import { pipelinesSource } from "./source.ts";
+import "./pipelines.css";
 
 type Tab = "all" | "mine" | "failing" | "running" | "waiting";
 

@@ -68,7 +68,19 @@ function columns(kind: Kind, name: string): readonly Column<Schemas["GitRef"]>[]
   };
   const compared: Column<Schemas["GitRef"]> = {
     heading: "Compared with the default branch",
-    cell: (r) => apart(branchOf(r)),
+    cell: (r) => (
+      <>
+        {apart(branchOf(r))}
+        {r.is_default ? null : (
+          <>
+            {" "}
+            <Link to={viewAddress(name, { tab: "compare", head: r.name })}>
+              Compare<span className="visually-hidden"> {r.name}</span>
+            </Link>
+          </>
+        )}
+      </>
+    ),
   };
   const history: Column<Schemas["GitRef"]> = {
     heading: "History",

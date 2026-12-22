@@ -10,7 +10,10 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/pulls"
 )
 
 // GiveUp is what a disk job does on its last attempt, for the tests of what it leaves.
@@ -31,6 +34,21 @@ func (h *Hosting) DiskSync(ctx context.Context, org uuid.UUID, attempt int, payl
 
 func (h *Hosting) Reconcile(ctx context.Context, ref work.Ref, payload []byte) (jobs.Record, error) {
 	return h.reconcile(ctx, ref, payload)
+}
+
+// SettlePulls is the handler of the job that takes the revisions that pushes recorded to be read, and ReadPulls the one that reads them,
+// for the Organization given, which returns the short unit that writes what it read.
+func (h *Hosting) SettlePulls(ctx context.Context, u *work.Unit, payload []byte) error {
+	return h.settlePulls(ctx, u, payload)
+}
+
+func (h *Hosting) ReadPulls(ctx context.Context, org uuid.UUID, payload []byte) (jobs.Record, error) {
+	return h.readPullsFor(ctx, org, payload)
+}
+
+// LockPullRepository is the lock a unit takes before it opens a pull request on a repository, which a recorded push takes too.
+func (*Hosting) LockPullRepository(ctx context.Context, u *work.Unit, repo uuid.UUID) error {
+	return lockPullRepository(ctx, u, repo)
 }
 
 // DiskAttempts is how many attempts a disk job has.
@@ -110,6 +128,25 @@ func (m browsingModule) Start(_ context.Context, kit *module.Kit) error {
 // WithBrowser is the module started with no disk and the Browser given, for the tests of the read operations.
 func WithBrowser(m Module, b Browser) module.Module { return browsingModule{m, b} }
 
+// SetBrowserForTest gives the module the Browser a pull request reads the history with.
+func (h *Hosting) SetBrowserForTest(b Browser) { h.browse = b }
+
+type maintainingModule struct {
+	Module
+	b Browser
+	f func(ctx context.Context, u *work.Unit) (bool, error)
+}
+
+func (m maintainingModule) Start(_ context.Context, kit *module.Kit) error {
+	return m.start(kit, true, func(h *Hosting) { h.browse, h.maintainer = m.b, m.f })
+}
+
+// WithMaintainerCheck is WithBrowser with the answer to "does the caller hold the maintainer permission" given by the test, which the
+// tests' server has no authorizer to ask.
+func WithMaintainerCheck(m Module, b Browser, f func(ctx context.Context, u *work.Unit) (bool, error)) module.Module {
+	return maintainingModule{m, b, f}
+}
+
 // JudgePush is the judgement of a push before Git runs, for the tests of the rules.
 func (h *Hosting) JudgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (api.RefPlan, error) {
 	return h.judgePush(ctx, u, repo, changes)
@@ -123,4 +160,102 @@ func (h *Hosting) RecordUpdates(ctx context.Context, u *work.Unit, repo uuid.UUI
 // LookupRepo is the lookup other modules make of a repository by id.
 func (h *Hosting) LookupRepo(ctx context.Context, u *work.Unit, id uuid.UUID) (module.Found, bool, error) {
 	return h.lookupRepository(ctx, u, id)
+}
+
+type capturingModule struct {
+	Module
+	b   Browser
+	got **Hosting
+}
+
+func (m capturingModule) Start(_ context.Context, kit *module.Kit) error {
+	return m.start(kit, true, func(h *Hosting) { h.browse = m.b; *m.got = h })
+}
+
+// WithHostingTaken is WithBrowser that hands the test the module's own Hosting, for the tests that record a push beside a request.
+func WithHostingTaken(m Module, b Browser, got **Hosting) module.Module {
+	return capturingModule{m, b, got}
+}
+
+// PullAuthoredBy says whether an actor is the author a pull request records.
+func PullAuthoredBy(by entry.Actor, kind string, principal uuid.UUID) bool {
+	return isAuthor(by, gitdb.GitPullRequest{AuthorActorKind: kind, AuthorPrincipal: principal})
+}
+
+// ReviseOnReopen is what a reopening does when the branches of the pull request moved while it was closed.
+func (h *Hosting) ReviseOnReopen(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, head, base string, floor int64) (gitdb.GitPullRequest, error) {
+	return h.reviseOnReopen(ctx, u, row, head, base, floor)
+}
+
+// SignalSender is what the module sends its signals with, which a test replaces by one that keeps them (SetSignalsForTest).
+type SignalSender = signalSender
+
+// SetSignalsForTest gives the module the sender of its signals: the tests keep what it is given and run the subscribers by hand.
+func (h *Hosting) SetSignalsForTest(s SignalSender) { h.signals = s }
+
+// FollowPush is the job that follows a push in the pull requests, the subscriber of git.ref_updated, with the payload of the signal.
+func (h *Hosting) FollowPush(ctx context.Context, u *work.Unit, payload []byte) error {
+	return h.followPush(ctx, u, payload)
+}
+
+// FollowPushWithoutKeys is FollowPush that does not ask for the keys before it takes its locks, for the tests that hold the key service and look at
+// the locks the unit takes without waiting for the call that is held.
+func (h *Hosting) FollowPushWithoutKeys(ctx context.Context, u *work.Unit, payload []byte) error {
+	return h.followPushWith(ctx, u, payload, false)
+}
+
+// PushFloor is the number of the last push recorded, as a pull request that is made takes it.
+func PushFloor(ctx context.Context, u *work.Unit) (int64, error) { return pushFloor(ctx, u) }
+
+// RepurgeForTest drives a purge that was begun on again, as the API does for a repository that is being purged.
+func (h *Hosting) RepurgeForTest(ctx context.Context, u *work.Unit, id uuid.UUID, confirm string) (bool, error) {
+	return h.Repurge(ctx, u, id, confirm)
+}
+
+// MovePull is the move of a locked pull request through the state machine.
+func MovePull(ctx context.Context, u *work.Unit, by uuid.UUID, row gitdb.GitPullRequest, ev pulls.Event) (gitdb.GitPullRequest, error) {
+	return moveState(ctx, u, by, row, ev)
+}
+
+type queuedModule struct {
+	Module
+	b   Browser
+	got **Hosting
+	q   Queue
+}
+
+func (m queuedModule) Start(_ context.Context, kit *module.Kit) error {
+	return m.start(kit, true, func(h *Hosting) { h.browse, h.jobs = m.b, m.q; *m.got = h })
+}
+
+// WithQueue is WithHostingTaken with the queue the module adds its jobs to, so a test can see the jobs a request queued and run them.
+func WithQueue(m Module, b Browser, got **Hosting, q Queue) module.Module {
+	return queuedModule{m, b, got, q}
+}
+
+// RetipPull is the job that reads the tips of a pull request that was opened or reopened again, for the Organization given: it returns the
+// short unit that writes what it found, or nil when there is nothing to write.
+func (h *Hosting) RetipPull(ctx context.Context, org uuid.UUID, payload []byte) (jobs.Record, error) {
+	return h.retipPullFor(ctx, org, payload)
+}
+
+// Sealer is what the module seals and opens the descriptions of pull requests with.
+type Sealer = sealerOf
+
+// SealerForTest is the sealer the module seals and opens with, for a test that makes its queue seal as the real one does.
+func (h *Hosting) SealerForTest() Sealer { return h.sealer }
+
+// HoldPullLock takes the pull lock of a repository, as every writer of its pull requests does first, for a test that holds it.
+func (*Hosting) HoldPullLock(ctx context.Context, u *work.Unit, repository uuid.UUID) error {
+	return lockPullRepository(ctx, u, repository)
+}
+
+// PurgeStep is the job that erases the next batch of the pull requests of a repository that is being purged.
+func (h *Hosting) PurgeStep(ctx context.Context, u *work.Unit, payload []byte) error {
+	return h.purgeJob(ctx, u, payload)
+}
+
+// DecideTransport is the decision the door asks of the module for a name and an operation.
+func (h *Hosting) DecideTransport(ctx context.Context, u *work.Unit, name, operation string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
+	return h.decideTransport(ctx, u, name, operation, authorize)
 }

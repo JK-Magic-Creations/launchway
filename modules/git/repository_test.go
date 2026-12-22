@@ -155,7 +155,10 @@ func (w *world) restore(t *testing.T, scope tenancy.Scope, r git.Repository, nam
 // purge purges the repository r of the trash at the version read.
 func (w *world) purge(t *testing.T, scope tenancy.Scope, r git.Repository, confirm string) error {
 	t.Helper()
-	return w.do(t, scope, false, func(ctx context.Context, u *work.Unit) error { return w.h.Purge(ctx, u, r.ID, r.Version, confirm) })
+	return w.do(t, scope, false, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.h.Purge(ctx, u, r.ID, r.Version, confirm)
+		return err
+	})
 }
 
 // kinds are the kinds of the entries recorded so far, in order.

@@ -173,12 +173,12 @@ UPDATE kernel.person_ceremonies SET used_at = @now::timestamptz WHERE id = @id A
 
 -- name: InsertPersonSession :exec
 -- A session of a person that has started, bound to one Organization and member.
-INSERT INTO kernel.person_sessions (id, person_id, organization_id, member_id, verifier_sealed, authenticated_at, created_at, expires_at, last_seen_at)
-VALUES (@id, @person_id, @organization_id, @member_id, @verifier_sealed, @authenticated_at, @created_at, @expires_at, @created_at);
+INSERT INTO kernel.person_sessions (id, person_id, organization_id, member_id, verifier_sealed, authenticated_at, created_at, expires_at, last_seen_at, connection_id, proved_by)
+VALUES (@id, @person_id, @organization_id, @member_id, @verifier_sealed, @authenticated_at, @created_at, @expires_at, @created_at, @connection_id, @proved_by::text);
 
 -- name: GetPersonSession :one
 -- A session of a person, for the check of a cookie.
-SELECT s.id, s.person_id, s.organization_id, s.member_id, s.verifier_sealed, s.authenticated_at, s.created_at, s.expires_at, s.last_seen_at, s.ended_at, p.state AS person_state
+SELECT s.id, s.person_id, s.organization_id, s.member_id, s.verifier_sealed, s.authenticated_at, s.created_at, s.expires_at, s.last_seen_at, s.ended_at, s.connection_id, coalesce(s.proved_by, '')::text AS proved_by, p.state AS person_state
 FROM kernel.person_sessions s
 JOIN kernel.people p ON p.id = s.person_id
 WHERE s.id = @id;

@@ -34,6 +34,7 @@ type MemberMe struct {
 	Role            string             `json:"role"`
 	Session         uuid.UUID          `json:"session"`
 	AuthenticatedAt time.Time          `json:"authenticated_at"`
+	ProvedBy        string             `json:"proved_by"`
 	// Passkeys is how many passkeys the person holds. With one, its loss locks the person out: a client asks for a second.
 	Passkeys int `json:"passkeys"`
 }
@@ -197,7 +198,15 @@ func (s *Service) memberMe(ctx context.Context, call *api.Call, _ api.None) (Mem
 	if err != nil {
 		return MemberMe{}, answer(gone(err))
 	}
-	return MemberMe{Member: m.Member, Organization: MemberOrganization{ID: m.Org, Slug: org.Slug()}, Role: info.Role, Session: m.Session, AuthenticatedAt: m.AuthTime.UTC(), Passkeys: len(keys)}, nil
+	return MemberMe{Member: m.Member, Organization: MemberOrganization{ID: m.Org, Slug: org.Slug()}, Role: info.Role, Session: m.Session, AuthenticatedAt: m.AuthTime.UTC(), ProvedBy: provedBy(m), Passkeys: len(keys)}, nil
+}
+
+// provedBy is how the caller last proved who they are.
+func provedBy(m Member) string {
+	if m.Provider != uuid.Nil {
+		return provedByProvider
+	}
+	return provedByPasskey
 }
 
 func (s *Service) listMemberSessions(ctx context.Context, call *api.Call, _ api.None) (SessionList, error) {

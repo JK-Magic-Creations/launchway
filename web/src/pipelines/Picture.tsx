@@ -6,6 +6,7 @@ import type { Block, Definition, Step, StepKind, StepRef } from "./definition.ts
 import type { Place } from "./edit.ts";
 import type { StepResult } from "./model.ts";
 import { schemas } from "./schema.ts";
+import "./editor.surface.css";
 
 const kinds = Object.values(schemas);
 

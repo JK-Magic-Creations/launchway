@@ -293,6 +293,10 @@ func revokeRoleServerCall(ctx context.Context, o roleOps, call *api.Call, _ api.
 }
 
 func issueRoleJoinCodeCall(ctx context.Context, o roleOps, call *api.Call, in RoleJoinCodeNew) (RoleJoinCodeAnswer, error) {
+	// What joins outlives every session, so a provider's word is not enough (IAM-68).
+	if err := provedByPasskeyCaller(call.Principal); err != nil {
+		return RoleJoinCodeAnswer{}, err
+	}
 	server, err := roleID(call, "server")
 	if err != nil {
 		return RoleJoinCodeAnswer{}, err
@@ -360,6 +364,10 @@ func getRoleReplicaCall(ctx context.Context, o roleOps, call *api.Call, _ api.No
 }
 
 func confirmRoleReplicaCall(ctx context.Context, o roleOps, call *api.Call, in RoleReplicaConfirm) (RoleReplicaView, error) {
+	// What joins outlives every session, so a provider's word is not enough (IAM-68).
+	if err := provedByPasskeyCaller(call.Principal); err != nil {
+		return RoleReplicaView{}, err
+	}
 	id, err := roleID(call, "replica")
 	if err != nil {
 		return RoleReplicaView{}, err

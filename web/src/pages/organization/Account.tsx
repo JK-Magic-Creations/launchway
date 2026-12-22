@@ -4,6 +4,7 @@ import type { Schemas } from "../../api/contract.gen.ts";
 import { Link } from "../../kit/Link.tsx";
 import { Focal, Page } from "../../kit/layout.tsx";
 import { Time } from "../../kit/Time.tsx";
+import { Identities } from "../account/Identities.tsx";
 import { memberAccount } from "../account/ops.ts";
 import { Passkeys } from "../account/Passkeys.tsx";
 import { Sessions } from "../account/Sessions.tsx";
@@ -26,7 +27,7 @@ function Details({ me }: { readonly me: Schemas["MemberMe"] }) {
         <dd>
           <code>{me.organization.id}</code>
         </dd>
-        <dt>Passkey last used in this browser</dt>
+        <dt>{me.proved_by === "passkey" ? "Passkey last used in this browser" : "Last confirmed by your provider"}</dt>
         <dd>
           <Time at={me.authenticated_at} />
         </dd>
@@ -75,6 +76,7 @@ export function Account() {
       <Focal>
         <Passkeys ops={memberAccount} />
       </Focal>
+      <Identities />
       <Sessions ops={memberAccount} />
       <Details me={me} />
       <Recovery member={me.member} slug={me.organization.slug} />

@@ -5,6 +5,7 @@ import { Time } from "../kit/Time.tsx";
 import { pipelineAddress, runAddress } from "./addresses.ts";
 import type { PipelineRow, Result } from "./model.ts";
 import { ResultPill, Strip } from "./parts.tsx";
+import "./pipelines.css";
 
 /** What a person does next with the latest run, by how it stands. */
 const next: Readonly<Record<Result, string>> = {

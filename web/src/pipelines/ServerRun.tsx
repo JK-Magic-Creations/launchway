@@ -52,6 +52,7 @@ import {
   stepWords,
   took,
 } from "./words.ts";
+import "./pipelines.css";
 
 /** hintedRun reads the run a link names by its id, or nothing when there is no such run (the link is only a shortcut: a stale or wrong
  * id falls back to the number). */

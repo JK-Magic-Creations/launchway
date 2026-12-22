@@ -359,6 +359,10 @@ func (s *Service) recoverIn(ctx context.Context, tx tenancy.Tx, c personCeremony
 	if err != nil {
 		return uuid.Nil, personStarted{}, nil, err
 	}
+	unlinked, err := s.recoverIdentities(ctx, tx, c.org, person, member)
+	if err != nil {
+		return uuid.Nil, personStarted{}, nil, err
+	}
 	st, err := s.startPersonSession(ctx, tx, person, c.org, member, now, old)
 	if err != nil {
 		return uuid.Nil, personStarted{}, nil, err
@@ -367,7 +371,7 @@ func (s *Service) recoverIn(ctx context.Context, tx tenancy.Tx, c personCeremony
 		return uuid.Nil, personStarted{}, nil, err
 	}
 	recovered := entry.Entry{Kind: KindMemberRecovered, Target: memberRef(member), Facts: recoveryFacts(int64(len(removed)), int64(len(sshGone)), ended[c.org])}
-	return member, st, append([]entry.Entry{recovered, withTarget(added, memberRef(member))}, st.entries...), nil
+	return member, st, append(append([]entry.Entry{recovered, withTarget(added, memberRef(member))}, unlinked...), st.entries...), nil
 }
 
 // recoveryFacts are the facts of a recovery in one Organization's ledger: the passkeys removed, which signed in to every
@@ -395,10 +399,54 @@ func (s *Service) noticeElsewhere(ctx context.Context, tx tenancy.Tx, person, he
 	return nil
 }
 
-// Member is the caller as a member of an Organization: who, in which Organization, in which session.
+// Member is the caller as a member of an Organization: who, in which Organization, in which session. Provider is the connection whose
+// word their last proof was, the zero id for a passkey.
 type Member struct {
-	Person, Org, Member, Session uuid.UUID
-	AuthTime                     time.Time
+	Person, Org, Member, Session, Provider uuid.UUID
+	AuthTime                               time.Time
+}
+
+// ErrPasskeyProof says that the change asks for the proof of a passkey, and the caller's last proof was a provider's word.
+var ErrPasskeyProof = errors.New("access: the change needs the proof of a passkey")
+
+// provedByPasskey refuses (ErrPasskeyProof) a caller whose last proof was a provider's word. A person is one in every Organization, and
+// whoever runs a provider of one of them can speak for its members: what lets the person in elsewhere, or after the provider was turned
+// off, is changed by the person alone.
+func (m Member) provedByPasskey() error {
+	if m.Provider != uuid.Nil {
+		return ErrPasskeyProof
+	}
+	return nil
+}
+
+// mayAddWayIn is provedByPasskey, with one way out for a person who has no passkey to use: while they belong to this one Organization,
+// whose provider let them in, its word is enough for their first one. The connection is held, so one that was turned off a moment ago,
+// which a session in memory does not know yet, adds none.
+func (m Member) mayAddWayIn(ctx context.Context, tx tenancy.Tx) error {
+	if m.Provider == uuid.Nil {
+		return nil
+	}
+	if err := holdConnection(ctx, tx, m.Org, m.Provider); err != nil {
+		return err
+	}
+	q := accessdb.New(tx)
+	n, err := q.CountPersonKeys(ctx, m.Person)
+	if err != nil {
+		return err
+	}
+	in, err := q.ListPersonMemberships(ctx, m.Person)
+	if err != nil {
+		return err
+	}
+	if n > 0 || len(in) != 1 || in[0].OrganizationID != m.Org {
+		return ErrPasskeyProof
+	}
+	return nil
+}
+
+// checkWayIn is mayAddWayIn before a ceremony, in a transaction of the Organization. What ends the ceremony checks it again.
+func (s *Service) checkWayIn(ctx context.Context, m Member) error {
+	return s.door.Org(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error { return m.mayAddWayIn(ctx, tx) })
 }
 
 // memberOfCall is the member a person's session makes the caller: read from the session (memory or database).
@@ -407,7 +455,7 @@ func (s *Service) memberOfCall(ctx context.Context, session uuid.UUID) (Member, 
 	if err != nil {
 		return Member{}, err
 	}
-	return Member{Person: e.operator, Org: e.org, Member: e.member, Session: session, AuthTime: e.authAt}, nil
+	return Member{Person: e.operator, Org: e.org, Member: e.member, Session: session, Provider: e.provider, AuthTime: e.authAt}, nil
 }
 
 // SignOutMember ends the caller's session.
@@ -506,10 +554,14 @@ func (s *Service) FinishMemberStepUp(ctx context.Context, m Member, ceremony uui
 		if _, aerr := s.assertPerson(ctx, tx, c.challenge, a, m.Person); aerr != nil {
 			return ctx, nil, aerr
 		}
+		basis, berr := s.basisOfStepUp(ctx, tx, m.Org, m.Session)
+		if berr != nil {
+			return ctx, nil, berr
+		}
 		if eerr := s.endPersonSession(ctx, tx, m.Person, m.Session, endRotated); eerr != nil {
 			return ctx, nil, eerr
 		}
-		st, serr := s.startPersonSession(ctx, tx, m.Person, m.Org, m.Member, s.clock.Now(), "")
+		st, serr := s.startPersonSessionOn(ctx, tx, m.Person, m.Org, m.Member, basis, "")
 		if serr != nil {
 			return ctx, nil, serr
 		}
@@ -522,6 +574,9 @@ func (s *Service) FinishMemberStepUp(ctx context.Context, m Member, ceremony uui
 
 // StartMemberPasskey starts the registration of another passkey of the caller's person.
 func (s *Service) StartMemberPasskey(ctx context.Context, m Member) (Started, error) {
+	if err := s.checkWayIn(ctx, m); err != nil {
+		return Started{}, err
+	}
 	var out Started
 	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		handle, err := s.personHandle(ctx, tx, m.Person)
@@ -555,6 +610,13 @@ func (s *Service) FinishMemberPasskey(ctx context.Context, m Member, ceremony uu
 		return err
 	}
 	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+		// The person's lock keeps two first passkeys, and a membership that arrives, from passing the check beside each other.
+		if _, lerr := accessdb.New(tx).LockPerson(ctx, m.Person); lerr != nil {
+			return ctx, nil, lerr
+		}
+		if merr := m.mayAddWayIn(ctx, tx); merr != nil {
+			return ctx, nil, merr
+		}
 		added, aerr := addPersonPasskey(ctx, tx, m.Person, cred)
 		if aerr != nil {
 			return ctx, nil, aerr
@@ -567,6 +629,9 @@ func (s *Service) FinishMemberPasskey(ctx context.Context, m Member, ceremony uu
 // RemoveMemberPasskey removes a passkey of the caller's person, never the last: removals of one person's passkeys run one after
 // the other, so two at once cannot leave none.
 func (s *Service) RemoveMemberPasskey(ctx context.Context, m Member, passkey uuid.UUID) error {
+	if err := m.provedByPasskey(); err != nil {
+		return err
+	}
 	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
 		q := accessdb.New(tx)
 		if _, err := q.LockPerson(ctx, m.Person); tenancy.IsNoRows(err) {
@@ -646,6 +711,9 @@ func (s *Service) ChangeRole(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 	if _, err = q.SetMemberRole(ctx, memberdb.SetMemberRoleParams{OrgID: org, ID: member, Role: role}); err != nil {
 		return false, err
 	}
+	if err = ownersKeepWayIn(ctx, tx, org, owners, member, row.Role); err != nil {
+		return false, err
+	}
 	if err = writeFeed(ctx, tx, accessdb.InsertPersonFeedRowParams{Kind: feedMember, OrganizationID: &org, MemberID: &member}); err != nil {
 		return false, err
 	}
@@ -658,6 +726,21 @@ func (s *Service) ChangeRole(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 		}
 	}
 	return true, s.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindMemberRoleChanged, Target: memberRef(member), Facts: map[string]any{"from": row.Role, "to": role}})
+}
+
+// ownersKeepWayIn refuses (ErrLastWayIn) that an Owner gives up the role when none of the others can sign in: one whose only way in
+// is a provider that is off cannot be the last. An Owner who cannot sign in either may always change: that takes no way in away, and
+// their tokens must be able to end. The role the member had, read under the lock, decides, and not the list: a member made an Owner
+// while the change waited for the lock is not in it.
+func ownersKeepWayIn(ctx context.Context, tx tenancy.Tx, org uuid.UUID, owners []uuid.UUID, leaving uuid.UUID, had string) error {
+	if had != RoleOwner {
+		return nil
+	}
+	err := haveWayIn(ctx, tx, org, slices.DeleteFunc(slices.Clone(owners), func(id uuid.UUID) bool { return id == leaving }))
+	if errors.Is(err, ErrLastWayIn) && errors.Is(haveWayIn(ctx, tx, org, []uuid.UUID{leaving}), ErrLastWayIn) {
+		return nil
+	}
+	return err
 }
 
 // Me is the caller's member: its id, role, Organization and when its session last proved a passkey.

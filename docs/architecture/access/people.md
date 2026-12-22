@@ -10,7 +10,7 @@ question: "How does an operator open and close an Organization, and how do its p
 **Question.** How does an operator open and close an Organization, and how do its people sign in and get rights in it?
 
 **Up:** [Organizations and their people](../../concepts/organization-people.md)  
-**Down:** [People and Organizations reference](../../reference/people-and-organizations.md) · [Create an Organization](../../development/create-an-organization.md) · [First run of an Owner](../../development/owner-first-run.md)
+**Down:** [People and Organizations reference](../../reference/people-and-organizations.md) · [Create an Organization](../../development/create-an-organization.md) · [First run of an Owner](../../development/owner-first-run.md) · [Signing in through an identity provider](identity-providers.md)
 
 ## Problem and scope
 

@@ -1,28 +1,32 @@
 import { useState } from "react";
 import { Button } from "../../kit/Button.tsx";
 
-/** ConfirmRemove is a Remove button that asks first, naming the key, because a removed key signs in no more and cannot be brought back. */
+/** ConfirmRemove is a Remove button that asks first, naming what goes and saying what that means: a key, unless told otherwise. */
 export function ConfirmRemove({
   name,
   busy,
   onRemove,
+  verb = "Remove",
+  detail = "It signs in no more, and it cannot be brought back: add the key again to use it.",
 }: {
   readonly name: string;
   readonly busy: boolean;
   readonly onRemove: () => void;
+  readonly verb?: string;
+  readonly detail?: string;
 }) {
   const [asking, setAsking] = useState(false);
   if (!asking) {
     return (
-      <Button kind="danger" label={`Remove ${name}`} onClick={() => setAsking(true)}>
-        Remove
+      <Button kind="danger" label={`${verb} ${name}`} onClick={() => setAsking(true)}>
+        {verb}
       </Button>
     );
   }
   return (
     <fieldset className="confirm quiet">
-      <legend>{`Remove ${name}?`}</legend>
-      <p>It signs in no more, and it cannot be brought back: add the key again to use it.</p>
+      <legend>{`${verb} ${name}?`}</legend>
+      <p>{detail}</p>
       <div className="actions">
         <Button
           kind="danger"
@@ -32,7 +36,7 @@ export function ConfirmRemove({
           }}
           busy={busy}
         >
-          {`Remove ${name}`}
+          {`${verb} ${name}`}
         </Button>
         <Button onClick={() => setAsking(false)}>Keep it</Button>
       </div>

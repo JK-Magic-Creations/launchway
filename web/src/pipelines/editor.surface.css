@@ -1,13 +1,5 @@
 /* The surface of the pipeline editor: the runway, the step panel, the file view, the change and the run's log. A surface places its own
    parts (WD-1 does not apply inside it); a page around it is laid out with the kit's Stack, Grid and Split. */
-.pl-list {
-  margin: 0;
-  padding: 0;
-  border-radius: var(--r-sheet);
-  background: var(--sheet);
-  list-style: none;
-}
-
 /* The runway. It runs down the page at its large size, and across it at its medium size when the page is wide enough. */
 .runway {
   position: relative;

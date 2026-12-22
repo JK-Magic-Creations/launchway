@@ -27,6 +27,7 @@ import { lineDiff, review } from "./review.ts";
 import { StepPanel } from "./StepPanel.tsx";
 import { schemas } from "./schema.ts";
 import { useDefinitionText } from "./useDefinitionText.ts";
+import "./editor.surface.css";
 
 type View = "runway" | "file" | "both";
 const views: readonly { readonly id: View; readonly label: string }[] = [

@@ -46,3 +46,32 @@ func TestTheHelpersMakeAServiceThatSealsAndAnEnvelopeThatDoesNotOpen(t *testing.
 		t.Fatalf("envelope of %d bytes", e.Len())
 	}
 }
+
+// The provider of a held key service calls the hook of the test before each call, and the keys in memory are read again once the clock of
+// the service has moved past their time to live.
+func TestAHeldKeyServiceCallsItsHookForEveryCallToTheProviderAndTheCacheExpiresWithItsClock(t *testing.T) {
+	calls := 0
+	keys, clk := crypttest.NewHeld(t, func(context.Context) { calls++ })
+	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: []tenancy.Participant{keys.Participant()}})
+	scope := wall.NewOrganization(t, cell, "org-held")
+	crypttest.Provision(t, keys, scope)
+	if calls == 0 {
+		t.Fatal("the provision made no call to the provider")
+	}
+	warm := func() {
+		if err := keys.Warm(t.Context(), scope); err != nil {
+			t.Fatal(err)
+		}
+	}
+	warm()
+	before := calls
+	warm()
+	if calls != before {
+		t.Errorf("keys that are in memory were read again: %d calls, had %d", calls, before)
+	}
+	clk.Advance(crypttest.CacheTTL)
+	warm()
+	if calls == before {
+		t.Error("keys older than their time to live were not read again")
+	}
+}

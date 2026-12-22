@@ -111,6 +111,21 @@ func (u *Units) SealIn(ctx context.Context, wu *work.Unit, table, column string,
 	return sealed.Bytes(), nil
 }
 
+// WarmIn reads the keys of the unit's Organization into memory, in the unit's transaction, with at least half the life of a key left: after
+// it, SealIn and OpenIn of the unit make no call to the key service for that long. A unit that seals or opens while it holds a lock (the
+// payload of a job it queues, the answer kept for a retry, a description) calls it before it takes the lock, so the key service is
+// asked there and never while the lock is held.
+func (u *Units) WarmIn(ctx context.Context, wu *work.Unit) error {
+	if u == nil || wu == nil {
+		return ErrNotDeclared
+	}
+	ctx, k, err := work.KernelOf(ctx, wu)
+	if err != nil {
+		return err
+	}
+	return mapped(u.svc.WarmIn(ctx, k.Tx, k.Scope))
+}
+
 // OpenIn returns the plaintext of a value sealed for this Organization, column and row. The caller owns the bytes and clears them
 // when it is done (OpenWith does that for it).
 func (u *Units) OpenIn(ctx context.Context, wu *work.Unit, table, column string, row uuid.UUID, stored []byte) ([]byte, error) {

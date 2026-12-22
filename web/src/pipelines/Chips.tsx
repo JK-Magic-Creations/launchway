@@ -1,6 +1,7 @@
 import { useId } from "react";
 import type { OptionValue, Step } from "./definition.ts";
 import { type OptionField, schemas } from "./schema.ts";
+import "./editor.surface.css";
 
 function Chip({
   field,

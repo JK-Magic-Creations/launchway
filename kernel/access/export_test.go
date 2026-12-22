@@ -759,3 +759,35 @@ func (s *Service) ReplayMemories() (station, role *ReplayMemory) {
 func StationKeyRefForTest(station uuid.UUID, version int32) uuid.UUID {
 	return stationKeyRef(station, version)
 }
+
+// LocalPath is the check of the page a trip to a provider comes back to.
+func LocalPath(text string) bool { return localPath(text) }
+
+var errCounted = errors.New("access: counted, nothing is kept of it")
+
+// TripsForTest says how many trips to its providers the Organization has kept: as many as a sweep of all of them removes, which is undone.
+func (s *Service) TripsForTest(ctx context.Context, org uuid.UUID) (n int64, err error) {
+	err = s.door.Org(ctx, org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
+		var serr error
+		if n, serr = memberdb.New(tx).SweepIdentityCeremonies(ctx, memberdb.SweepIdentityCeremoniesParams{OrgID: org, Before: s.clock.Now().AddDate(1, 0, 0), RowLimit: 1000}); serr != nil {
+			return serr
+		}
+		return errCounted
+	})
+	if errors.Is(err, errCounted) {
+		err = nil
+	}
+	return n, err
+}
+
+// MarkRecoveredForTest marks the person of a member as recovered, as a recovery in another Organization does.
+func (s *Service) MarkRecoveredForTest(ctx context.Context, org, member uuid.UUID) error {
+	return s.door.Org(ctx, org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
+		q := accessdb.New(tx)
+		person, err := q.GetMember(ctx, accessdb.GetMemberParams{OrganizationID: org, MemberID: member})
+		if err != nil {
+			return err
+		}
+		return q.MarkPersonRecovered(ctx, accessdb.MarkPersonRecoveredParams{ID: person, Now: s.clock.Now()})
+	})
+}

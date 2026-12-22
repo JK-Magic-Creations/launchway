@@ -4,8 +4,12 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"fmt"
 	"io/fs"
+	neturl "net/url"
 	"os"
+	"runtime"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -23,7 +27,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
-//go:embed testdata/hold_lock.sql testdata/remove_duplicate.sql
+//go:embed testdata/hold_lock.sql testdata/hold_other_lock.sql testdata/blocked_tables.sql testdata/remove_duplicate.sql
 var holdLock embed.FS
 
 // probe is a migration source under the name "probe", from one of the directories of testdata.
@@ -348,6 +352,142 @@ func TestAMigrationGivesUpWhenTheLockIsNeverFree(t *testing.T) {
 	cfg := data.MigrateConfig{URL: url, Logins: testlib.Logins(), Clock: clock.NewFake(time.Unix(0, 0)), LockTimeout: 50 * time.Millisecond, LockRetries: 1}
 	if _, err := data.Migrate(t.Context(), cfg, probe("lockwait_b")); !errors.Is(err, data.ErrLockTimeout) {
 		t.Fatalf("got %v, want ErrLockTimeout", err)
+	}
+}
+
+// sqlFile is the text of a file of testdata.
+func sqlFile(t *testing.T, name string) string {
+	t.Helper()
+	body, err := fs.ReadFile(holdLock, "testdata/"+name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}
+
+// patient is the address of the database for the administrator, whose sessions look for a deadlock only after ten minutes: in a deadlock
+// with one of them, the other session is the one the database ends.
+func patient(t *testing.T, address string) string {
+	t.Helper()
+	at, err := neturl.Parse(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := neturl.Parse(testlib.NeedPostgres(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := admin.Query()
+	q.Set("deadlock_timeout", "10min")
+	admin.Path, admin.RawQuery = at.Path, q.Encode()
+	return admin.String()
+}
+
+// A migration and another transaction each hold a table the other waits for. The database ends the migration, and the runner applies it
+// again once the other has finished.
+func TestAMigrationThatADeadlockEndedIsTriedAgain(t *testing.T) {
+	address := testlib.EmptyDatabaseURL(t)
+	if _, err := data.Migrate(t.Context(), ownerConfig(address), probe("deadlock_a")); err != nil {
+		t.Fatal(err)
+	}
+	other, err := pgx.Connect(t.Context(), patient(t, address))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if cerr := other.Close(context.Background()); cerr != nil {
+			t.Error(cerr)
+		}
+	}()
+	tx, err := other.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(t.Context(), sqlFile(t, "hold_lock.sql")); err != nil {
+		t.Fatal(err)
+	}
+	watch := testlib.Watch(t, address)
+	// The migration waits for a lock for longer than the database takes to look for a deadlock, so only a deadlock can end its wait.
+	cfg := data.MigrateConfig{URL: address, Logins: testlib.Logins(), Clock: clock.NewFake(time.Unix(0, 0)), LockTimeout: time.Minute, LockRetries: 3}
+	run := spawn.Go(t.Context(), "migrate", func(ctx context.Context) error {
+		done, merr := data.Migrate(ctx, cfg, probe("deadlock_b"))
+		if merr == nil && len(done) != 1 {
+			return fmt.Errorf("applied %d files", len(done))
+		}
+		return merr
+	})
+	for !watch.LockWaiting(t.Context()) {
+		runtime.Gosched()
+	}
+	// The migration holds the second table and waits for the first: this closes the circle, and is answered when the migration is ended.
+	if _, err = tx.Exec(t.Context(), sqlFile(t, "hold_other_lock.sql")); err != nil {
+		t.Fatalf("the other transaction: %v", err)
+	}
+	if err = tx.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err = run.Wait(t.Context()); err != nil {
+		t.Fatalf("the migration: %v", err)
+	}
+	if got := ledger(t, address); got[len(got)-1] != "probe/both" {
+		t.Errorf("the ledger ends with %v", got[len(got)-1])
+	}
+}
+
+// The migrations of signing in through a provider run while servers work, on tables a request locks in an order of its own. A file that
+// blocks the writers of two of them can wait for a request that waits for it, so each blocks those of one table at most.
+func TestEachMigrationOfTheProvidersBlocksOneTableAtMost(t *testing.T) {
+	files := kernelFiles(t)
+	first := slices.IndexFunc(files, func(m data.Migration) bool { return m.Name == "identity_providers" })
+	last := slices.IndexFunc(files, func(m data.Migration) bool { return m.Name == "contract_validate_session_proof" })
+	if first < 0 || last < first {
+		t.Fatal("the migrations are not there")
+	}
+	url := testlib.EmptyDatabaseURL(t)
+	if _, err := data.ApplyFiles(t.Context(), ownerConfig(url), files[:first]); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.Connect(t.Context(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if cerr := conn.Close(context.Background()); cerr != nil {
+			t.Error(cerr)
+		}
+	}()
+	watch, err := pgxpool.New(t.Context(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watch.Close()
+	want := map[string][]string{
+		"identity_providers": {"members"}, "session_proof": {"person_sessions"}, "token_connection": {"tokens"}, "person_recovered": {"people"},
+		"contract_identity_connections_recorded": {"identity_connections"}, "contract_external_identities_recorded": {"external_identities"},
+		"contract_session_proof": {"person_sessions"}, "contract_validate_session_proof": {},
+	}
+	for _, m := range files[first : last+1] {
+		tx, terr := conn.Begin(t.Context())
+		if terr != nil {
+			t.Fatal(terr)
+		}
+		if _, terr = tx.Exec(t.Context(), m.SQL, pgx.QueryExecModeSimpleProtocol); terr != nil {
+			t.Fatalf("%s: %v", m.File(), terr)
+		}
+		rows, terr := watch.Query(t.Context(), sqlFile(t, "blocked_tables.sql"))
+		if terr != nil {
+			t.Fatal(terr)
+		}
+		blocked, terr := pgx.CollectRows(rows, pgx.RowTo[string])
+		if terr != nil {
+			t.Fatal(terr)
+		}
+		if tables, listed := want[m.Name]; !listed || !slices.Equal(blocked, tables) {
+			t.Errorf("%s blocks the writers of %v, want %v", m.File(), blocked, tables)
+		}
+		if terr = tx.Commit(t.Context()); terr != nil {
+			t.Fatal(terr)
+		}
 	}
 }
 

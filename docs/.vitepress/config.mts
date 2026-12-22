@@ -141,6 +141,7 @@ const guideItems = [{
     { text: "Using the shared library", link: '/guide/library' },
     { text: "Using Git hosting", link: '/guide/git-hosting' },
     { text: "Run a Station", link: '/guide/run-a-station' },
+    { text: "Connect an identity provider", link: '/guide/connect-an-identity-provider' },
     { text: "Roll out an image to a fleet", link: '/guide/fleet-rollout' },
     { text: "Set up devices for a small office", link: '/guide/small-office-devices' },
   ],
@@ -356,6 +357,7 @@ export default defineConfig({
             { text: "People and Organization operations", link: '/architecture/access/people' },
             { text: "Stations: identity and claims", link: '/architecture/access/stations' },
             { text: "API tokens", link: '/architecture/access/tokens' },
+            { text: "Signing in through an identity provider", link: '/architecture/access/identity-providers' },
           ] },
           { text: "API framework", collapsed: true, items: [
             { text: "API framework", link: '/architecture/api/' },

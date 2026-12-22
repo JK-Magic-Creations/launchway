@@ -23,6 +23,8 @@ import { Picture } from "./Picture.tsx";
 import { ResultPill } from "./parts.tsx";
 import { pipelinesSource } from "./source.ts";
 import { Verdict } from "./Verdict.tsx";
+import "./pipelines.css";
+import "./editor.surface.css";
 
 function Log({ run }: { readonly run: RunDetail }) {
   const keyed = (run.log?.lines ?? []).map((l, n) => ({ ...l, id: `log-${n}` }));

@@ -1,5 +1,4 @@
 import type { Schemas } from "../api/contract.gen.ts";
-import { Button } from "../kit/Button.tsx";
 import { Link } from "../kit/Link.tsx";
 import { Tabs } from "../kit/Tabs.tsx";
 import { type FileMode, type RepositoryView, viewAddress } from "./addresses.ts";
@@ -15,27 +14,34 @@ type Blob = Schemas["GitBlob"];
 
 const modeWords = { preview: "Preview", code: "Code", blame: "Blame", raw: "Raw" } as const;
 
-/** download gives the person the file as text, made in the page from what was read. */
-function download(path: string, content: string): void {
-  const url = URL.createObjectURL(new globalThis.Blob([content], { type: "text/plain;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = path.slice(path.lastIndexOf("/") + 1);
-  a.click();
-  URL.revokeObjectURL(url);
-}
+/** The largest file the server gives as it is. */
+const largest = 16 * 1024 * 1024;
 
 function Raw({ blob, content }: { readonly blob: Blob; readonly content: string }) {
   return (
     <>
       <div className="actions">
         <CopyText label="Copy the file's text" text={content} />
-        {blob.truncated ? null : <Button onClick={() => download(blob.path, content)}>Download</Button>}
       </div>
       <section aria-label={`Raw text of ${blob.path}`} className="command raw-text">
         <code>{content}</code>
       </section>
     </>
+  );
+}
+
+function Download({ blob, source }: { readonly blob: Blob; readonly source: CodeSource }) {
+  if (blob.kind !== "file") {
+    return null;
+  }
+  return blob.size > largest ? (
+    <p className="muted">This file is too large to download here: clone the repository for it.</p>
+  ) : (
+    <p>
+      <a href={source.rawAddress(blob.commit, blob.path)} download={true}>
+        Download this file
+      </a>
+    </p>
   );
 }
 
@@ -96,5 +102,10 @@ function Ways({ blob, where, content }: Props & { readonly content: string }) {
 
 /** RepoFile shows a file of a repository. */
 export function RepoFile({ blob, where }: Props) {
-  return <FileView blob={blob} show={(content) => <Ways blob={blob} where={where} content={content} />} />;
+  return (
+    <>
+      <FileView blob={blob} show={(content) => <Ways blob={blob} where={where} content={content} />} />
+      <Download blob={blob} source={where.source} />
+    </>
+  );
 }

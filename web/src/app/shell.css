@@ -148,6 +148,18 @@ kbd {
   padding: 0;
 }
 
+/* The links of Settings stand in two columns where there is room, so a group fits a low screen. */
+.settings-group > ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+  column-gap: var(--sp-6);
+}
+
+/* Both columns begin with a line, not only the second. */
+.settings-group li {
+  border-top: 1px solid var(--line);
+}
+
 .side li + li {
   margin-top: var(--sp-half);
 }
@@ -374,20 +386,6 @@ main:focus {
   border: 0;
   justify-content: flex-start;
   text-align: start;
-}
-
-/* A page that is Settings: groups of links with a line about each. */
-.settings-group {
-  margin-bottom: var(--sp-6);
-}
-
-.settings-group > h2 {
-  margin-bottom: var(--sp-1);
-}
-
-.settings-group > p {
-  margin: 0 0 var(--sp-3);
-  color: var(--ink-2);
 }
 
 .side-foot-links {
