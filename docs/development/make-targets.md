@@ -52,7 +52,7 @@ Each gate is a target of the same name, in this order.
 | `arch` | `go test -count=1 -race -cover ./tools/archtest ./tools/migcheck`, then `covercheck` | A broken rule of [Rules](rules.md), a migration or query that breaks the data conventions, drift between the pipeline and the `Makefile`. |
 | `lint` | `scripts/quality/lint-go.sh` | A finding of `golangci-lint` under `.golangci.yml`. |
 | `lint-shell` | `scripts/quality/lint-shell.sh` | A finding of `shellcheck` at style severity in any script. |
-| `docs` | `doccheck .`, then `scripts/quality/spell.sh` | A broken relative link or anchor in Markdown; a misspelling. |
+| `docs` | `doccheck .`, then `scripts/quality/spell.sh` | A broken relative link or anchor in Markdown; a [quoted name](../gates.md#quoted-names) that is not there; a misspelling. |
 | `vulncheck` | `scripts/security/vulncheck.sh` | A reachable known vulnerability. |
 | `licenses` | `scripts/security/licenses.sh` | A dependency with a license that `quality/rules.json` does not list. |
 | `secrets` | `scripts/security/secrets.sh` | A secret in any branch of the history. |
@@ -116,5 +116,3 @@ The first nine are in `GATES` before `test`; `web-e2e` is in `BROWSER_GATES`, wh
 | `web-dependencies` | Exact versions, the registry, hashes and licenses of the packages. Offline. |
 | `web-audit` | The advisories of the locked packages, from the registry (`npm audit`). Needs the network. |
 | `web-e2e` | The built application in a browser: accessibility, errors, other origins, the keyboard path. Uses `WEB_CHROME` when set. |
-
-The branch `docs-current` adds the gate `docs-current` after `docs`: it fails when a change to code does not change the pages of its area. It is in development.

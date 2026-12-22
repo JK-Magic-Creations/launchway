@@ -20,7 +20,8 @@ question: "How is an entry built, summed, stored and held insert only?"
 | `kernel/records/read.go` | `Query`, `List`, `ErrBadQuery` |
 | `kernel/records/entry/row.go` | `Row`, `Row.ComputeSum`, `Maker.Row` |
 | `kernel/records/entry/registry.go` | `Registry`, `Spec`, `Field`, the reserved fact names |
-| `kernel/records/entry/memory.go` | `MemoryRecorder`, `InTransaction` |
+| `kernel/records/entry/intx.go` | `InTransaction` |
+| `internal/testlib/recordtest/memory.go` | `MemoryRecorder`, the double for the tests of other parts |
 | `kernel/records/canon/canon.go` | `Marshal`, `FromJSON`, `Frame` |
 | `kernel/tenancy/internal/core/cellentry.go` | `CellEntry`, `CellRecorder`, `CellSum` |
 | `kernel/data/setup/ledger.sql`, `kernel/data/setup/appendonly.go` | The pinned list of the insert-only tables and their revokes and grants |
@@ -64,7 +65,7 @@ question: "How is an entry built, summed, stored and held insert only?"
 
 ## Complexity and scale
 
-An insert writes one row and updates the indexes of one partition. A read with a window of a month reads one partition and one index; `TestTheFourReadsUseAnIndexLedByTheOrganizationAndPrunePartitions` writes 3,000 entries, analyzes the table and asserts for each read no sequential scan, an index of the partition of the month that starts with `org_id` or is the key, and rows returned.
+An insert writes one row and updates the indexes of one partition. A read with a window of a month reads one partition and one index; `TestEveryStatementOfAReadReadsOnlyWhatItReturnsFromOneMonth` asserts for every statement of every read, with no statistics and with fresh ones, that it reads only the rows it returns from one partition, within the stated buffers.
 
 ## Constants
 
@@ -96,7 +97,7 @@ An insert writes one row and updates the indexes of one partition. A read with a
 |---|---|---|
 | `kernel/records/canon/canon_test.go` | The RFC 8785 vectors, refusals, key order, framing | Unit |
 | `kernel/records/entry/entry_test.go` | Golden sums, each field changes the sum, refusals, registry rules | Unit |
-| `kernel/records/entry/memory_test.go` | The memory recorder keeps committed entries only and fails on request | Integration (needs a database for scopes) |
+| `internal/testlib/recordtest/memory_test.go` | The memory recorder keeps committed entries only and fails on request | Integration (needs a database for scopes) |
 | `kernel/records/records_test.go` | Wall suite, rollback, scope, refusals, reads in pages | Integration |
 | `kernel/records/shared_test.go` | Memory against real, round trip property, plans | Integration |
 | `kernel/data/appendonly_test.go` | Rights on every partition, a partition added later | Integration |

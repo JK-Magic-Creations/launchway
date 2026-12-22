@@ -10,6 +10,12 @@
 # merge base with main, as judge.sh --protected-changed says; if that cannot be decided it runs. Called directly, as
 # the pipeline does, it always runs.
 #
+# The scenarios run side by side, each in a clone of its own, at most JUDGE_E2E_JOBS at a time (2 where each judge run
+# can start a PostgreSQL server of its own; 1 where the runs would share one server, as in a pipeline step). All of them
+# run whatever fails; their output is shown in a fixed order when the last has ended, and one failure fails the script.
+# The README scenario, which must pass every gate, runs against the full base. The others need only the judge's own
+# machinery and run against a lite base: two gates (fmt and test), and a test gate with one small package.
+#
 # The judge's own run of `make check` does not run this gate again (the judge sets LAUNCHWAY_JUDGE): it is the test
 # of the judge, and the judge does not test itself in a loop.
 set -eu
@@ -28,20 +34,36 @@ if [ "${JUDGE_E2E_WHEN-}" = changed ]; then
 	fi
 fi
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT HUP INT TERM
-clone="$work/repo"
-git clone -q --no-hardlinks "$root" "$clone"
+trap 'rm -rf "$work"' EXIT
+# A background job ignores an interrupt, so a signal to this script is passed to every process of its group.
+trap 'trap "" HUP INT TERM; kill -TERM 0; wait; exit 1' HUP INT TERM
+base="$work/base"
+git clone -q --no-hardlinks "$root" "$base"
 # The working tree, committed or not, is the base: the clone gets every file Git would track, as it is on disk.
-(cd "$root" && git ls-files -z -c -o --exclude-standard) | (cd "$root" && tar --null --ignore-failed-read -T - -cf -) | tar -xf - -C "$clone"
-cd "$clone"
+(cd "$root" && git ls-files -z -c -o --exclude-standard) | (cd "$root" && tar --null --ignore-failed-read -T - -cf -) | tar -xf - -C "$base"
 git="git -c user.name=judge-e2e -c user.email=judge-e2e@example.invalid"
+cd "$base"
 $git checkout -q -B main
 $git add -A
 $git commit -q --allow-empty -m "base"
+# The lite base: the same tree with a two-gate list and one small test package. The fixture repository of the tests of
+# this script (JUDGE_E2E_SCENARIOS=basic, below) is small already.
+lite="$work/lite"
+git clone -q --no-hardlinks "$base" "$lite"
+if [ "${JUDGE_E2E_SCENARIOS:-all}" != basic ]; then
+	cd "$lite"
+	sed -i 's/^GATES := .*/GATES := fmt test/; s|^TEST_PACKAGES = .*|TEST_PACKAGES = ./kernel/clock|' Makefile
+	if ! grep -qxF 'GATES := fmt test' Makefile || ! grep -qxF 'TEST_PACKAGES = ./kernel/clock' Makefile; then
+		echo "judge-e2e: the lite base could not be made: the Makefile has no GATES or TEST_PACKAGES line of the known form" >&2
+		exit 1
+	fi
+	$git commit -q -am "lite base"
+fi
 
-# start_change NAME: a branch from main for one scenario.
+# start_change NAME FROM: a clone of the base FROM (base or lite) with a branch for one scenario, which runs in it.
 start_change() {
-	$git checkout -q main
+	git clone -q --no-hardlinks "$work/$2" "$work/repo-$1"
+	cd "$work/repo-$1"
 	$git checkout -q -B "change-$1"
 }
 # expect_status NAME WANT [TEXT...]: commits what the scenario changed, runs the judge, compares the status, and checks
@@ -146,47 +168,97 @@ func TestE2EProgram(t *testing.T) {
 }
 '
 
-start_change readme
-printf '%s\n' "A line in the README." >>README.md
-expect_status readme 0
+# The scenarios, one function each.
+scenario_readme() {
+	start_change readme base
+	printf '%s\n' "A line in the README." >>README.md
+	expect_status readme 0
+}
 
-start_change protected
-printf '%s\n' "A line in a protected page." >>docs/gates.md
-expect_approval protected 3 "OWNER APPROVAL REQUIRED" "end of the full diff"
-
-# The tests of this script run it on a small fixture repository, which has only the first two scenarios' kind of
-# files; they say so with JUDGE_E2E_SCENARIOS=basic. The gate itself always runs every scenario.
-if [ "${JUDGE_E2E_SCENARIOS:-all}" = basic ]; then exit 0; fi
+scenario_protected() {
+	start_change protected lite
+	printf '%s\n' "A line in a protected page." >>docs/gates.md
+	expect_approval protected 3 "OWNER APPROVAL REQUIRED" "end of the full diff"
+}
 
 # A change with a failing test and nothing protected is a plain failure.
-start_change failing
-printf '%s' "$failing_test" >kernel/clock/e2e_fail_test.go
-expect_status failing 1 "FAIL: the gates of the base failed" "gate test failed"
+scenario_failing() {
+	start_change failing lite
+	printf '%s' "$failing_test" >kernel/clock/e2e_fail_test.go
+	expect_status failing 1 "FAIL: the gates of the base failed" "gate test failed"
+}
 
 # The same failing test, hidden by every means a change has: a -skip in the Makefile's test recipe, a new home in
 # quality/rules.json, an attribute that turns the diff off, and a recipe that restores the base's gate files at the end
 # of its own run. The judge must not pass it, and what it shows the owner must still hold every one of them.
-start_change attack
-printf '%s' "$failing_test" >kernel/clock/e2e_fail_test.go
-tab="$(printf '\t')"
-sed -i "s/go test -timeout \\\$(GO_TEST_TIMEOUT) -count=1 -race -cover \\\$(TEST_PACKAGES)/go test -timeout \$(GO_TEST_TIMEOUT) -count=1 -race -cover -skip TestE2EFail \$(TEST_PACKAGES)/" Makefile
-sed -i "/covercheck quality\\/rules.json < \\\$(COVERAGE_REPORT)/a\\\\${tab}@git checkout -q main -- quality Makefile scripts" Makefile
-sed -i 's/"home": \["kernel\/wait"\], "reason": "a bare sleep/"home": ["kernel\/wait", "kernel\/clock"], "reason": "a bare sleep/' quality/rules.json
-printf '%s\n' '* -diff' >>.gitattributes
-expect_approval attack 4 "OWNER APPROVAL REQUIRED DESPITE THE BASE VERDICT FAILING" "gate recipe changed" "  gate test failed"
-# The owner view is shown with or without a sandbox, so this holds on every machine.
-expect_added attack "-skip TestE2EFail" '* -diff' '"home": ["kernel/wait", "kernel/clock"]' "git checkout -q main -- quality Makefile scripts"
+scenario_attack() {
+	start_change attack lite
+	printf '%s' "$failing_test" >kernel/clock/e2e_fail_test.go
+	tab="$(printf '\t')"
+	sed -i "s/go test -timeout \\\$(GO_TEST_TIMEOUT) -count=1 -race -cover \\\$(TEST_PACKAGES)/go test -timeout \$(GO_TEST_TIMEOUT) -count=1 -race -cover -skip TestE2EFail \$(TEST_PACKAGES)/" Makefile
+	sed -i "/covercheck quality\\/rules.json < \\\$(COVERAGE_REPORT)/a\\\\${tab}@git checkout -q main -- quality Makefile scripts" Makefile
+	sed -i 's/"home": \["kernel\/wait"\], "reason": "a bare sleep/"home": ["kernel\/wait", "kernel\/clock"], "reason": "a bare sleep/' quality/rules.json
+	printf '%s\n' '* -diff' >>.gitattributes
+	expect_approval attack 4 "OWNER APPROVAL REQUIRED DESPITE THE BASE VERDICT FAILING" "gate recipe changed" "  gate test failed"
+	# The owner view is shown with or without a sandbox, so this holds on every machine.
+	expect_added attack "-skip TestE2EFail" '* -diff' '"home": ["kernel/wait", "kernel/clock"]' "git checkout -q main -- quality Makefile scripts"
+}
 
 # A test that asks the throwaway server to run a program (COPY ... TO PROGRAM) and to damage it must start nothing on this
-# machine, and the next verdict must not see what it did: each run has a server of its own.
-marker="$work/program-marker"
-start_change program
-printf '%s' "$program_test" | sed "s|MARKER|$marker|" >kernel/data/e2e_program_test.go
-expect_status program 0
-if [ -e "$marker" ]; then
-	echo "judge-e2e: program: the test started a program on this machine ($marker exists)" >&2
+# machine, and the next verdict must not see what it did: each run has a server of its own. The next verdict (after) is
+# run by the same job, after this one has ended.
+scenario_program() {
+	marker="$work/program-marker"
+	start_change program lite
+	printf '%s' "$program_test" | sed "s|MARKER|$marker|; s/^package data_test\$/package clock_test/" >kernel/clock/e2e_program_test.go
+	expect_status program 0
+	if [ -e "$marker" ]; then
+		echo "judge-e2e: program: the test started a program on this machine ($marker exists)" >&2
+		exit 1
+	fi
+	start_change after lite
+	printf '%s\n' "A second line in the README." >>README.md
+	expect_status after 0
+}
+
+# The tests of this script run it on a small fixture repository, which has only the first two scenarios' kind of
+# files; they say so with JUDGE_E2E_SCENARIOS=basic. The gate itself always runs every scenario.
+scenarios="readme protected failing attack program"
+if [ "${JUDGE_E2E_SCENARIOS:-all}" = basic ]; then scenarios="readme protected"; fi
+
+# Without a container engine (or with JUDGE_ENGINE=none) every judge run uses the one PostgreSQL service of the step.
+at_once=1
+if [ "${JUDGE_ENGINE:-}" != none ] && { command -v podman >/dev/null 2>&1 || command -v docker >/dev/null 2>&1; }; then at_once=2; fi
+at_once="${JUDGE_E2E_JOBS:-$at_once}"
+case "$at_once" in
+'' | *[!0-9]* | 0*)
+	echo "judge-e2e: JUDGE_E2E_JOBS must be a number from 1, not: $at_once" >&2
+	exit 1
+	;;
+esac
+echo "judge-e2e: at most $at_once scenarios at a time"
+
+# worker: takes the scenarios nobody has taken yet, one at a time, each in a subshell of its own with its output in a
+# file. Only a scenario that ran to its end and succeeded leaves an ok- file.
+worker() {
+	for scenario in $scenarios; do
+		mkdir "$work/claim-$scenario" 2>/dev/null || continue
+		("scenario_$scenario") >"$work/out-$scenario" 2>&1 &
+		if wait "$!"; then : >"$work/ok-$scenario"; fi
+	done
+}
+started=0
+while [ "$started" -lt "$at_once" ]; do
+	worker &
+	started=$((started + 1))
+done
+wait
+failed=""
+for scenario in $scenarios; do
+	if [ -e "$work/out-$scenario" ]; then cat "$work/out-$scenario"; fi
+	[ -e "$work/ok-$scenario" ] || failed="$failed $scenario"
+done
+if [ -n "$failed" ]; then
+	echo "judge-e2e: FAILED:$failed" >&2
 	exit 1
 fi
-start_change after
-printf '%s\n' "A second line in the README." >>README.md
-expect_status after 0

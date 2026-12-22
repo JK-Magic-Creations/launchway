@@ -22,7 +22,7 @@ These are this project's own gates. They bind no one who uses the platform. Refe
 | `arch` | `tools/archtest`, `tools/migcheck` | See [Architecture checks](#architecture-checks). |
 | `lint` | `scripts/quality/lint-go.sh`, `.golangci.yml` | A finding of one of 19 linters; `dupl` does not judge a file on the generated-files list. |
 | `lint-shell` | `scripts/quality/lint-shell.sh` | A finding of `shellcheck` at style severity over `scripts/` and every `*.sh`, with no configuration file. |
-| `docs` | `tools/doccheck`, `scripts/quality/spell.sh` | A relative link or anchor that does not resolve; a misspelling found by `misspell`; a tree with no Markdown file. |
+| `docs` | `tools/doccheck`, `scripts/quality/spell.sh` | A relative link or anchor that does not resolve; on a page of what is built, a quoted name or source path the repository does not hold ([the rule](#quoted-names)); a misspelling found by `misspell`; a tree with no Markdown file. |
 | `vulncheck` | `scripts/security/vulncheck.sh` | A known vulnerability reachable from `./...`. |
 | `licenses` | `scripts/security/licenses.sh` | A dependency whose license is not in `licenses` of `quality/rules.json`. |
 | `secrets` | `scripts/security/secrets.sh`, `quality/gitleaks.toml` | A secret in any branch of the history; a shallow checkout; any `.gitleaks*` file; `--ignore-gitleaks-allow` is always set. |
@@ -188,12 +188,15 @@ After the first judged run, the judge runs no program that a run could have writ
 | `scripts/ci/toolchain.sh` | `print` gives the toolchain name, `local` under the judge; `check` verifies it can run. |
 | `deploy/images/kernel-ci/Containerfile` | The step image, built on the release `go.mod` names. |
 
+## Quoted names
+
+`doccheck` holds a page whose front matter says `status: exists` to the tree, for what it quotes in a code span outside a fenced block:
+
+- a name of two or more capitalized words, such as a type, a function or a test, must be a word of a file that is not Markdown; written with `...` after it, it must start one;
+- the path of a source file (`.go`, `.sql`, `.sh`, `.mjs`, `.mts`, `.ts`, `.vue`) from a directory of the repository root must be a file, or the end of one, when its directory is in the tree. A path in a directory that is not there is a file a how-to tells its reader to make, and a part of a path in capitals (`NAME.go`) is one the reader chooses.
+
+No page and no name is excused. The rule finds a name that was renamed or removed; it does not tell whether what the page says about it is still true.
+
 ## Hosting settings
 
 The settings of the hosting side that the judge's protection relies on are in [CI runner requirements](development/ci-runner-requirements.md#hosting-settings).
-
-## In development
-
-| Gate | Branch | Source |
-|---|---|---|
-| `docs-current` | `docs-current` | `scripts/quality/docs-current.sh`, `tools/doccurrent`, `docs/areas.json` |

@@ -65,11 +65,9 @@ These checks hold the pages to the tree.
 | Check | What it refuses | Where |
 |---|---|---|
 | `docs` gate | A relative link or anchor that does not resolve, and a misspelling. | `main` |
-| `docs-current` gate, rule on quoted identifiers | A code span of an Internals page of a built area that names an identifier or a path the repository does not hold. | `docs-current` branch |
-| `docs-current` gate, rule on changes | A change to the code of an area that changes none of its pages in content. | `docs-current` branch |
-| `docs-current` gate, rule on maturity | A maturity word that disagrees with the tree or with the status page. | `docs-current` branch |
+| `docs` gate, rule on [quoted names](../gates.md#quoted-names) | A code span of a page of what is built that names something of the code, or a source file, that the repository does not hold. | `main` |
 
-A page on code that is not on `main` is not held to the tree by the quoted-identifier rule, because the code is on a branch. Such a page names the branch it was written against.
+A page on code that is not on `main` (`status: in-development` or `next`) is not held to the tree by the quoted-names rule, because the code is on a branch. Such a page names the branch it was written against.
 
 ## Done when
 
