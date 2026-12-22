@@ -251,7 +251,18 @@ describe("the pipeline list from the server's own operations", () => {
         .map((l) => l.textContent),
     ).toEqual(["reports-console-build", "Review run 12 of reports-console-build"]);
     expect(within(waiting).getByText("reports-console-build")).toBeTruthy();
+    const named = () =>
+      [...screen.getByRole("list", { name: "Pipelines" }).querySelectorAll(".pl-name")].map((n) => n.textContent);
+    fireEvent.click(screen.getByRole("button", { name: /^Failing/ }));
+    expect(named()).toEqual(["catalog-build"]);
+    fireEvent.click(screen.getByRole("button", { name: /^Running/ }));
+    expect(named()).toEqual(["checkout-build"]);
+    fireEvent.click(screen.getByRole("button", { name: /^Mine/ }));
+    expect(named()).toContain("checkout-build");
     fireEvent.click(screen.getByRole("button", { name: /^All/ }));
+    // What needs a person comes first, and a pipeline that never ran comes last.
+    expect(named()[0]).toBe("catalog-build");
+    expect(named().at(-1)).toBe("delivery-docs-build");
     fireEvent.change(screen.getByRole("searchbox", { name: /Filter by name/ }), { target: { value: "zzz" } });
     expect(screen.getByRole("heading", { name: "No pipeline matches" })).toBeTruthy();
   });

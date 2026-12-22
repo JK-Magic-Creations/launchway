@@ -1284,7 +1284,6 @@ svg.graph {
    color is never the only difference: a tick, a cross, a pause, a ring with a dot, a broken ring. */
 .light,
 .pill:not(.neutral, .info, :has(.light))::before {
-  align-self: center;
   display: inline-grid;
   place-items: center;
   flex: none;
@@ -1297,6 +1296,7 @@ svg.graph {
 
 .pill:not(.neutral, .info, :has(.light))::before {
   content: "";
+  align-self: center;
 }
 
 .light::after {
@@ -1435,4 +1435,8 @@ svg.graph {
   .list-row > .strip {
     display: none;
   }
+}
+
+.pill > .light {
+  align-self: center;
 }

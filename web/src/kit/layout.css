@@ -82,6 +82,7 @@
 @media (min-width: 40rem) {
   .toolbar .field.grow > .field {
     display: flex;
+    max-width: none;
     align-items: center;
     gap: var(--sp-3);
   }
