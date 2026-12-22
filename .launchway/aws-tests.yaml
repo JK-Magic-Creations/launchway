@@ -1,0 +1,25 @@
+# Launchway's own tests on a small Station in AWS: what needs no database and no container runtime. One after another, because the
+# machine has 4 GB. The rest of .launchway/pipeline.yaml follows when services and caches are in.
+steps:
+  build:
+    image: public.ecr.aws/docker/library/golang:1.27
+    timeout: 20m
+    run: |
+      export GOTOOLCHAIN=local GOFLAGS=-p=2 GOCACHE=/tmp/gocache GOMODCACHE=/tmp/gomod
+      go version && nproc
+      go build -o /tmp/station ./cmd/station
+      go vet ./station/... ./cmd/station
+  pipeline-rules:
+    image: public.ecr.aws/docker/library/golang:1.27
+    needs: [build]
+    timeout: 20m
+    run: |
+      export GOTOOLCHAIN=local GOFLAGS=-p=2 GOCACHE=/tmp/gocache GOMODCACHE=/tmp/gomod
+      go test -count=1 ./kernel/expression/... ./modules/pipelines/definition/...
+  station:
+    image: public.ecr.aws/docker/library/golang:1.27
+    needs: [build]
+    timeout: 20m
+    run: |
+      export GOTOOLCHAIN=local GOFLAGS=-p=2 GOCACHE=/tmp/gocache GOMODCACHE=/tmp/gomod
+      go test -count=1 ./station/reports/... ./station/mask/... ./station/client/... ./cmd/station
