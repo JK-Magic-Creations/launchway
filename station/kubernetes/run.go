@@ -136,7 +136,7 @@ func (e *Executor) stoppedBeforeStart(ctx, rctx context.Context, st *stepRun, ou
 	if reason := e.cancelled(st); reason != "" {
 		return out, fmt.Errorf("%w: %s", ErrCancelled, reason)
 	}
-	out.TimedOut = true
+	out.Exit, out.TimedOut = agent.NoExit, true
 	return out, nil
 }
 
@@ -179,7 +179,7 @@ func (e *Executor) execute(ctx, rctx context.Context, pod string, stdout, stderr
 	if code, ok, err := awaitEnd(ctx, stream, e.stopGrace); ok {
 		return code, true, err
 	}
-	return -1, true, nil
+	return agent.NoExit, true, nil
 }
 
 // endedBefore waits for the stream task or for the context, whichever ends first. It reports whether the task ended, and the task's error.

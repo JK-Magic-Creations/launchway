@@ -89,7 +89,7 @@ function noteOf(s: FlightStep): string {
     return stepWords[s.status];
   }
   if (s.status === "canceled") {
-    return "Canceled";
+    return s.exit_code === undefined ? "Canceled" : `Canceled, exit code ${s.exit_code}`;
   }
   return [
     s.status === "failed" && s.exit_code !== undefined ? `exit code ${s.exit_code}` : null,

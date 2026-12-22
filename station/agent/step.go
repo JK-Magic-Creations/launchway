@@ -150,7 +150,7 @@ func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mas
 	if runErr != nil && w.IsStopped() && ctx.Err() == nil {
 		// It was stopped before it ran: while it waited for room, or while its container was made.
 		said.Info("the step was stopped before it ran", "reason", masker.Hide(runErr))
-		runErr, run = nil, Outcome{Canceled: true}
+		runErr, run = nil, Outcome{Exit: NoExit, Canceled: true}
 	}
 	// A value found after part of it was written, or output that came after the end and was dropped, is output lost: the step fails with
 	// a reason of its own, whatever else happened.
@@ -161,8 +161,15 @@ func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mas
 		return Result{Digest: digest}, err
 	}
 	outcome, code := resultOf(run)
-	return Result{Outcome: outcome, Code: code, Digest: digest}, nil
+	res := Result{Outcome: outcome, Code: code, Digest: digest}
+	if run.Exit >= 0 && run.Exit <= maxExit {
+		res.Exit = &run.Exit
+	}
+	return res, nil
 }
+
+// maxExit is the highest exit status of a process.
+const maxExit = 255
 
 // CodeOutputLost is the result code of a step whose log lost output: the masker found a value after part of it was written, or output
 // arrived after the log had been closed and was dropped. The log may be short of what the step wrote, so the step is failed.

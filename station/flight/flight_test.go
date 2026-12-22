@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -356,17 +357,23 @@ func TestAStepThatExitsNonZeroIsAScriptExitWithItsStatus(t *testing.T) {
 	}
 }
 
+// What a step that was stopped ended with goes to the server beside why it was stopped; one that never ran has no exit status.
 func TestATimedOutOrKilledStepHasItsOwnCode(t *testing.T) {
 	for name, c := range map[string]struct {
 		o    agent.Outcome
 		code string
+		exit *int
 	}{
-		"timeout": {agent.Outcome{Exit: 137, TimedOut: true}, "timeout"},
-		"oom":     {agent.Outcome{Exit: 137, OOM: true}, "other"},
+		"timeout":                      {agent.Outcome{Exit: 137, TimedOut: true}, "timeout", new(137)},
+		"timeout, ended with 0 after":  {agent.Outcome{TimedOut: true}, "timeout", new(0)},
+		"timeout before it ran":        {agent.Outcome{Exit: agent.NoExit, TimedOut: true}, "timeout", nil},
+		"canceled, ended with 0 after": {agent.Outcome{Canceled: true}, "canceled", new(0)},
+		"canceled before it ran":       {agent.Outcome{Exit: agent.NoExit, Canceled: true}, "canceled", nil},
+		"oom":                          {agent.Outcome{Exit: 137, OOM: true}, "other", nil},
 	} {
 		r := newRig(t, nil, func(io.Writer, agent.Step) (agent.Outcome, error) { return c.o, nil })
 		_, sent, err := r.handle(work(t, 1))
-		if err != nil || sent.Outcome != "failed" || sent.Code != c.code || sent.ExitCode != nil {
+		if err != nil || sent.Outcome != "failed" || sent.Code != c.code || !reflect.DeepEqual(sent.ExitCode, c.exit) {
 			t.Errorf("%s: %+v, %v", name, sent, err)
 		}
 	}

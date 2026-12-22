@@ -470,3 +470,64 @@ func TestAFlightIsRepeatedOverTheWire(t *testing.T) {
 		t.Errorf("the first Flight names %v", read.body["reruns"])
 	}
 }
+
+// stopped runs one step of a Flight and has it end with a status after it was asked to stop, by a cancel or at its timeout.
+func (w *flightWorld) stopped(t *testing.T, code string, exit int) (first pipelines.Flight) {
+	t.Helper()
+	first = w.planFlight(t, "payments", chain)
+	h := w.take(t)
+	w.mustEnd(t, h, okResult(h))
+	h = w.take(t)
+	in := failResult(h, code)
+	if code == pipelines.CodeCanceled {
+		w.mustCancel(t, first.ID, "")
+		in = stoppedResult(h)
+	}
+	in.ExitCode = &exit
+	w.mustEnd(t, h, in)
+	if s := w.stepsOf(t, first.ID)["b"]; s.ExitCode == nil || *s.ExitCode != exit || s.Status == flight.StepSucceeded {
+		t.Fatalf("the step that was stopped: %+v", s)
+	}
+	return first
+}
+
+// A step that ended with 0 after it was asked to stop did not succeed: the failed steps include it, and the plan says so in words. A person who
+// knows that its work was done names the steps to run without it, and it is taken over as done, with what stopped it.
+func TestAStepThatEndedWithZeroAfterItWasStoppedIsRunAgainUnlessAPersonKnowsBetter(t *testing.T) {
+	for _, code := range []string{pipelines.CodeCanceled, pipelines.CodeTimeout} {
+		t.Run(code, func(t *testing.T) {
+			w := newFlightWorld(t)
+			first := w.stopped(t, code, 0)
+			p, err := w.planRerun(t, first.ID, pipelines.RerunSelection{Failed: true})
+			if err != nil || !slices.Equal(p.Runs, []string{"b", "c"}) || len(p.Notes) != 1 || !strings.Contains(p.Notes[0], `"b" ended with 0 after it was asked to stop`) || !strings.Contains(p.Notes[0], "it runs again") {
+				t.Fatalf("the plan of the failed steps: %+v, %v", p, err)
+			}
+			p, err = w.planRerun(t, first.ID, pipelines.RerunSelection{Steps: []string{"c"}})
+			if err != nil || !slices.Equal(p.Runs, []string{"c"}) || len(p.Notes) != 1 || !strings.Contains(p.Notes[0], "taken over as done") {
+				t.Fatalf("the plan without the step: %+v, %v", p, err)
+			}
+			again := w.mustRerun(t, first.ID, pipelines.RerunSelection{Steps: []string{"c"}})
+			if ran := w.runs(t, 1); !slices.Equal(ran, []string{"c"}) {
+				t.Errorf("the repeat ran %v", ran)
+			}
+			w.wantSucceeded(t, again.ID)
+			if s := w.stepsOf(t, again.ID)["b"]; s.Status != flight.StepSucceeded || s.Cause != code || s.TakenFrom == nil {
+				t.Errorf("the step taken over: %+v", s)
+			}
+		})
+	}
+}
+
+// A step that ended with another status after it was asked to stop cannot be left out, whoever asks.
+func TestAStoppedStepThatDidNotEndWithZeroIsNotTakenOver(t *testing.T) {
+	for _, code := range []string{pipelines.CodeCanceled, pipelines.CodeTimeout} {
+		w := newFlightWorld(t)
+		first := w.stopped(t, code, 143)
+		if p, err := w.planRerun(t, first.ID, pipelines.RerunSelection{Steps: []string{"c"}}); !refusedWith(err, pipelines.ErrCannotRerun, `the step "b"`) {
+			t.Errorf("%s: the plan without the step: %+v, %v", code, p, err)
+		}
+		if p, err := w.planRerun(t, first.ID, pipelines.RerunSelection{Failed: true}); err != nil || len(p.Notes) != 0 {
+			t.Errorf("%s: the plan of the failed steps: %+v, %v", code, p, err)
+		}
+	}
+}

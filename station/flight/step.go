@@ -402,9 +402,9 @@ func resultOf(r agent.Result, err error) stepResult {
 	case r.Outcome == outcomeSucceeded && r.Code == "exit_0" && digestPattern.MatchString(r.Digest):
 		out.Outcome, out.Code = outcomeSucceeded, stepOK
 	case r.Code == agent.CodeCanceled:
-		out.Outcome, out.Code = outcomeFailed, stepCanceled
+		out.Outcome, out.Code, out.ExitCode = outcomeFailed, stepCanceled, r.Exit
 	case r.Code == "timed_out":
-		out.Outcome, out.Code = outcomeFailed, stepTimeout
+		out.Outcome, out.Code, out.ExitCode = outcomeFailed, stepTimeout, r.Exit
 	case strings.HasPrefix(r.Code, "exit_"):
 		n, convErr := strconv.Atoi(strings.TrimPrefix(r.Code, "exit_"))
 		if convErr != nil || n <= 0 || n > 255 {

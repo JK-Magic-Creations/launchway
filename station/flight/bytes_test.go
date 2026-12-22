@@ -489,7 +489,7 @@ func TestAStoppedStepSendsItsLogAndArtifactsAndIsReportedAsCanceled(t *testing.T
 	w := work(t, 4)
 	w.Stopped = stop
 	res, report, err := r.handle(w)
-	if err != nil || !res.Reported || report.Outcome != "failed" || report.Code != "canceled" || report.ImageDigest == "" || report.ExitCode != nil || report.LogUnfinished {
+	if err != nil || !res.Reported || report.Outcome != "failed" || report.Code != "canceled" || report.ImageDigest == "" || report.ExitCode == nil || *report.ExitCode != 143 || report.LogUnfinished {
 		t.Fatalf("%+v, %+v, %v", res, report, err)
 	}
 	if log := string(objs.object("log")); !strings.Contains(log, "cleaned up") {
@@ -510,7 +510,7 @@ func TestAStepStoppedBeforeItRunsIsNotRun(t *testing.T) {
 	close(stop)
 	w := work(t, 4)
 	w.Stopped = stop
-	if res, report, err := r.handle(w); err != nil || !res.Reported || report.Outcome != "failed" || report.Code != "canceled" {
+	if res, report, err := r.handle(w); err != nil || !res.Reported || report.Outcome != "failed" || report.Code != "canceled" || report.ExitCode != nil {
 		t.Fatalf("%+v, %+v, %v", res, report, err)
 	}
 }

@@ -262,6 +262,7 @@ type RerunPlanBody struct {
 	Runs            []string        `json:"runs"`
 	Taken           []TakenStepBody `json:"taken"`
 	ReadsDefinition bool            `json:"reads_definition"`
+	Notes           []string        `json:"notes,omitempty"`
 	SecretsWithheld string          `json:"secrets_withheld,omitempty"`
 }
 
@@ -300,7 +301,7 @@ func (h *handlers) planRerun(ctx context.Context, call *api.OrgCall, _ api.None)
 	if err != nil {
 		return RerunPlanBody{}, flightProblem(err)
 	}
-	out := RerunPlanBody{RerunOf: *flightRefOf(&p.Of), Runs: append([]string{}, p.Runs...), Taken: make([]TakenStepBody, 0, len(p.Taken)), ReadsDefinition: p.ReadsDefinition, SecretsWithheld: p.SecretsWithheld}
+	out := RerunPlanBody{RerunOf: *flightRefOf(&p.Of), Runs: append([]string{}, p.Runs...), Taken: make([]TakenStepBody, 0, len(p.Taken)), ReadsDefinition: p.ReadsDefinition, Notes: p.Notes, SecretsWithheld: p.SecretsWithheld}
 	for _, t := range p.Taken {
 		out.Taken = append(out.Taken, TakenStepBody{Step: t.Step, Status: string(t.Status), TakenFrom: *flightRefOf(&t.From)})
 	}

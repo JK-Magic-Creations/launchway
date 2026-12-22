@@ -73,6 +73,8 @@ type RerunPlan struct {
 	Runs            []string
 	Taken           []TakenStep
 	ReadsDefinition bool
+	// Notes say in words what a person should know before the repeat is started, such as a step that ended with 0 after it was asked to stop.
+	Notes []string
 	// SecretsWithheld is why no step would be given a secret, or empty.
 	SecretsWithheld string
 }
@@ -202,10 +204,16 @@ func (f *Flights) chooseSteps(ctx context.Context, u *work.Unit, r *rerun, sel R
 			if pin := pinOf(a); pin != "" {
 				r.pins[s.Name] = pin
 			}
+			if stoppedWithZero(a) {
+				r.Notes = append(r.Notes, fmt.Sprintf("The step %q ended with 0 after it was asked to stop, which does not say that its work was done: it runs again. If you know that it was done, name the steps to run without it.", a.Step))
+			}
 			continue
 		}
 		if err = f.takeable(ctx, u, r.first.Number, a); err != nil {
 			return err
+		}
+		if stoppedWithZero(a) {
+			r.Notes = append(r.Notes, fmt.Sprintf("The step %q ended with 0 after it was asked to stop, which does not say that its work was done. It is taken over as done, because the steps to run were named without it.", a.Step))
 		}
 		from := r.Of
 		if a.TakenFrom != nil {
@@ -276,10 +284,18 @@ func (g *graph) chosen(number int64, sel RerunSelection) (map[string]bool, error
 	return runs, nil
 }
 
+// stoppedWithZero says whether an attempt was asked to stop, by a cancel or at its timeout, and then ended with 0. Many tools end so without
+// having finished, so it did not succeed; only a person can know that it did.
+func stoppedWithZero(a pipelinesdb.PipelinesStepAttempt) bool {
+	return a.ExitCode.Valid && a.ExitCode.Int32 == 0 && (flight.StepStatus(a.Status) == flight.StepCanceled || flight.StepStatus(a.Status) == flight.StepFailed && deref(a.Cause) == CodeTimeout)
+}
+
 // takeable refuses to take over an attempt whose end a repeat cannot stand on: it neither succeeded nor was skipped, or an artifact of it is
-// gone. What a skipped step needs is taken over too, so it would be skipped again.
+// gone. What a skipped step needs is taken over too, so it would be skipped again. An attempt that ended with 0 after it was asked to stop is
+// only here when a person named the steps to run and left it out: the failed steps include it. When steps can wait for an approval, an approval must never be
+// taken over here: it was given for the Flight it was asked in, and a repeat asks again.
 func (f *Flights) takeable(ctx context.Context, u *work.Unit, number int64, a pipelinesdb.PipelinesStepAttempt) error {
-	if s := flight.StepStatus(a.Status); s != flight.StepSucceeded && s != flight.StepSkipped {
+	if s := flight.StepStatus(a.Status); s != flight.StepSucceeded && s != flight.StepSkipped && !stoppedWithZero(a) {
 		how := "failed"
 		if s == flight.StepCanceled {
 			how = "was canceled"

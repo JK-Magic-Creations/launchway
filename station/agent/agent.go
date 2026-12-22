@@ -56,6 +56,8 @@ type Result struct {
 	Outcome, Code string
 	Reported      bool
 	Digest        string
+	// Exit is the exit status of a step that ran, whatever its outcome, or nil when it has none.
+	Exit *int
 	// Started is true when the handler has read or started the work at the server. The server refuses a release of work it has begun
 	// (a conflict), so such an item is never handed back, when the program stops or otherwise; the lease runs out and the server fails
 	// the item as lost. Release asks the agent to hand the item back, for a handler that failed before the server could have begun it.

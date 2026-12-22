@@ -2046,7 +2046,11 @@ func (q *Queries) TakeOverArtifacts(ctx context.Context, arg TakeOverArtifactsPa
 const takeOverStep = `-- name: TakeOverStep :one
 INSERT INTO pipelines.step_attempts (org_id, id, flight_id, step, attempt, status, needs, image_reference, exit_code, cause, skip_kind, log_object_id, log_bytes,
     artifact_count, station_id, created_at, started_at, finished_at, taken_from, taken_from_number)
-SELECT a.org_id, $1, $2, a.step, 1, a.status, a.needs, a.image_reference, a.exit_code, a.cause, a.skip_kind, a.log_object_id, a.log_bytes,
+SELECT a.org_id, $1, $2, a.step, 1,
+    CASE WHEN a.exit_code = 0 AND (a.status = 'canceled' OR a.cause = 'timeout') THEN 'succeeded' ELSE a.status END,
+    a.needs, a.image_reference, a.exit_code,
+    CASE WHEN a.exit_code = 0 AND a.status = 'canceled' THEN 'canceled' ELSE a.cause END,
+    a.skip_kind, a.log_object_id, a.log_bytes,
     a.artifact_count, a.station_id, now(), a.started_at, a.finished_at, COALESCE(a.taken_from, a.flight_id), COALESCE(a.taken_from_number, f.number)
 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
 WHERE a.org_id = $3 AND a.id = $4
@@ -2061,7 +2065,8 @@ type TakeOverStepParams struct {
 }
 
 // An attempt of a Flight that shows how the step ended in an earlier one, with its log and the count of its artifacts: it does not run. A
-// step that was taken over before names the Flight it really ran in.
+// step that was taken over before names the Flight it really ran in. A step that was stopped and ended with 0, which a person chose to take
+// over as done, has succeeded here, and its cause keeps that it was stopped.
 func (q *Queries) TakeOverStep(ctx context.Context, arg TakeOverStepParams) (PipelinesStepAttempt, error) {
 	row := q.db.QueryRow(ctx, takeOverStep,
 		arg.ID,

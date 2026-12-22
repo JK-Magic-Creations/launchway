@@ -28,9 +28,13 @@ type Step struct {
 	Stop <-chan struct{}
 }
 
-// Outcome is how a step's container ended. Exit is its exit status; OOM is true when the runtime killed it for memory, and TimedOut
+// NoExit is the Exit of an outcome whose step had no exit status: it was stopped before it ran, or how it ended could not be seen.
+const NoExit = -1
+
+// Outcome is how a step's container ended. Exit is its exit status, or NoExit; OOM is true when the runtime killed it for memory, and TimedOut
 // when the executor killed it at the step's timeout or at its own cap. Canceled is true when the executor was told to stop the step
-// with Cancel or by its Stop: the step did not succeed, whatever its exit status.
+// with Cancel or by its Stop: the step did not succeed, whatever its exit status. A step that ended before it was asked to is neither: it has
+// its own result, though a stop was asked for meanwhile.
 type Outcome struct {
 	Exit     int
 	OOM      bool
