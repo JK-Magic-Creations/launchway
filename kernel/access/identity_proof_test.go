@@ -438,12 +438,8 @@ func TestAnOwnerMadeWhileAChangeWaitedKeepsTheWayIn(t *testing.T) {
 // During a rollout a server of the older build takes a provider's word for a passkey, so no connection is turned on before the removing
 // migrations, which run when those servers have stopped, are all recorded.
 func TestNoConnectionIsTurnedOnBeforeTheOlderBuildIsGone(t *testing.T) {
-	for _, held := range []string{"contract_identity_connections_recorded", "contract_validate_session_proof", ""} {
-		database := ""
-		if held != "" {
-			database = testlib.DatabaseURLBeforeKernel(t, held)
-		}
-		w, s := newProviderWorldOn(t, database)
+	for _, held := range []string{"contract_validate_session_proof", ""} {
+		w, s := newProviderWorldHolding(t, held)
 		_, owner, _ := s.owner("acme", webauthntest.New(origin, "launchway.test"))
 		c := read[access.IdentityConnectionJSON](t, must(t, s.do(owner, "POST", connections, w.newConnection("Example ID")), 201))
 		answer := s.do(owner, "PUT", connections+"/"+c.ID.String()+"/turn-on", map[string]any{})

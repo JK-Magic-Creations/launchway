@@ -60,6 +60,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `access disable-service-account <account>` | `disableServiceAccount` | Disable a service account | `service_accounts.manage` |
 | `access list-deploy-keys` | `listDeployKeys` | List the deploy keys of the Organization | `deploy_keys.manage` |
 | `access list-identity-connections` | `listIdentityConnections` | List the providers the Organization connected | `identity_connections.read` |
+| `access list-invitations` | `listInvitations` | List the invitations of an Organization | `member.manage` |
 | `access list-members` | `listMembers` | List the members of an Organization | `member.read` |
 | `access list-my-tokens` | `listMyTokens` | List the caller's API tokens | `tokens.manage` |
 | `access list-service-account-tokens <account>` | `listServiceAccountTokens` | List the API tokens of a service account | `service_accounts.read` |
@@ -152,6 +153,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `git get-pull-diff <repository> <number>` | `gitGetPullDiff` | Read the patch of one file of a pull request | `git.read` |
 | `git get-pull-files <repository> <number>` | `gitGetPullFiles` | List what a pull request changes | `git.read` |
 | `git get-pull-request <repository> <number>` | `gitGetPullRequest` | Read a pull request | `git.read` |
+| `git get-raw-file <repository>` | `gitGetRawFile` | Download a file of a repository | `git.read` |
 | `git get-repository <repository>` | `gitGetRepository` | Read a repository | `git.read` |
 | `git list-commits <repository>` | `gitListCommits` | List the commits of a ref | `git.read` |
 | `git list-pull-requests <repository>` | `gitListPullRequests` | List pull requests | `git.read` |
@@ -283,6 +285,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `createRoleServer` | the route does not take a bearer token |
 | `createServiceAccountToken` | the route does not take a bearer token |
 | `finishInvitation` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `finishInvitationWithPasskey` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `finishMemberPasskey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `finishMemberRecovery` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `finishMemberSignIn` | open route: it needs no credential and is not an operation of a signed-in caller |
@@ -328,6 +331,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `gitUpdateMirror` | the route does not take a bearer token |
 | `gitUpdateOrgRefRule` | the route does not take a bearer token |
 | `gitUpdateRefRule` | the route does not take a bearer token |
+| `inviteMember` | the route does not take a bearer token |
 | `issueInstallationRoleJoinCode` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `issueRoleJoinCode` | the route does not take a bearer token |
 | `issueStationJoinCode` | the route does not take a bearer token |
@@ -360,6 +364,8 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `pipelinesPurgePipeline` | the route does not take a bearer token |
 | `pipelinesSetCredential` | the route does not take a bearer token |
 | `pipelinesSetSecretRefs` | the route does not take a bearer token |
+| `readInvitation` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `reissueInvitation` | the route does not take a bearer token |
 | `reissueOwnerInvitation` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `rejectInstallationRoleReplica` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `rejectPendingInstallationRoleReplicas` | an operator's route outside every Organization: the command line makes no commands for these yet |
@@ -371,6 +377,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `removeMemberPasskey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `removeMemberSSHKey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `removeOperatorPasskey` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `renameMember` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `renewStationItem` | route of a Station, which signs its own requests |
 | `replaceIdentityConnectionCredentials` | the route does not take a bearer token |
 | `resumeOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
@@ -386,6 +393,8 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `signOutOperator` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `startIdentityLink` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `startInvitation` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `startInvitationWithPasskey` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `startInvitationWithProvider` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `startMemberPasskey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `startMemberRecovery` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `startMemberSignIn` | open route: it needs no credential and is not an operation of a signed-in caller |
@@ -413,4 +422,5 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `voidInstallationRoleJoinCode` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `voidRoleJoinCode` | the route does not take a bearer token |
 | `watch` | stream: it has no one-shot command |
+| `withdrawInvitation` | the route does not take a bearer token |
 <!-- reference:end -->

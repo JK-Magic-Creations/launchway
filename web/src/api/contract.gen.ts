@@ -2251,6 +2251,14 @@ export interface Schemas {
     /** The invitation: lwi_ and 86 characters. */
     readonly invitation: string;
   };
+  /** An invitation that was just made. The link is in the first answer to the request only: the answer to a retry under the same Idempotency-Key leaves it out, because no retry record holds it. */
+  readonly IssuedMemberInvitation: {
+    readonly invitation: Schemas["MemberInvitation"];
+    /** The link. It is shown once and the server cannot show it again; a retry's answer leaves it out. */
+    readonly link?: string;
+    /** Said in place of the link to a retry under the same Idempotency-Key. */
+    readonly note?: string;
+  };
   /** A piece of the log of a step as text. */
   readonly LogText: {
     /** The try of the step the log is of. */
@@ -2310,21 +2318,52 @@ export interface Schemas {
     /** The accounts, oldest first. */
     readonly identities: readonly Schemas["MemberIdentity"][];
   };
-  /** A member of an Organization: never the person. */
+  /** A member of an Organization: never who the person is elsewhere. */
   readonly MemberInfo: {
+    /** The name it goes by in this Organization; left out when it has none yet. */
+    readonly name?: string;
     /** The member. */
     readonly id: string;
     /** When it became a member. */
     readonly joined_at: string;
-    /** How it became a member: by the invitation of its Organization's first Owner, or made by the host's command. */
-    readonly origin: "first_owner" | "host";
+    /** How it became a member: by the invitation of its Organization's first Owner, made by the host's command, or by another member's invitation. */
+    readonly origin: "first_owner" | "host" | "invited";
     /** Its role. */
     readonly role: "owner" | "viewer";
     /** Its state. */
     readonly state: "active";
   };
+  /** An invitation a member made: never its link. */
+  readonly MemberInvitation: {
+    /** The name the new member starts with. */
+    readonly name: string;
+    /** When it was made. */
+    readonly created_at: string;
+    /** When its link stops working, or stopped. */
+    readonly expires_at: string;
+    /** The invitation. */
+    readonly id: string;
+    /** The member who made it. */
+    readonly invited_by: string;
+    /** The role it gives. */
+    readonly role: "owner" | "viewer";
+  };
+  /** The invitations of an Organization. */
+  readonly MemberInvitationList: {
+    /** The invitations, oldest first. */
+    readonly invitations: readonly Schemas["MemberInvitation"][];
+  };
+  /** A person to invite. */
+  readonly MemberInvite: {
+    /** What the other members call the person. They may change it. */
+    readonly name: string;
+    /** The role it gives. */
+    readonly role: "owner" | "viewer";
+  };
   /** The caller, as the member of an Organization. */
   readonly MemberMe: {
+    /** The name the member goes by in this Organization; left out when they have none yet. */
+    readonly name?: string;
     /** When the member last proved who they are in this session. */
     readonly authenticated_at: string;
     /** The member. */
@@ -2344,6 +2383,11 @@ export interface Schemas {
     readonly role: "owner" | "viewer";
     /** The session the request came with. */
     readonly session: string;
+  };
+  /** A name to go by. */
+  readonly MemberNameChange: {
+    /** The name, on one line. */
+    readonly name: string;
   };
   /** A page of members. */
   readonly MemberPage: {
@@ -2423,6 +2467,19 @@ export interface Schemas {
       | "people_admin"
       | "billing"
       | "auditor";
+  };
+  /** What an invitation is for, as whoever holds its link sees it. */
+  readonly OpenInvitation: {
+    /** The name the new member starts with; left out when none was given. */
+    readonly name?: string;
+    /** When it stops working. */
+    readonly expires_at: string;
+    /** The slug of the Organization. */
+    readonly organization: string;
+    /** The identity providers of the Organization that are on, oldest first. */
+    readonly providers: readonly Schemas["SignInProvider"][];
+    /** The role it gives. */
+    readonly role: "owner" | "viewer";
   };
   /** No fields. */
   readonly OrgEmpty: Record<string, never>;
@@ -2758,6 +2815,15 @@ export interface Schemas {
     readonly kind: "sign_in" | "link" | "accept" | "step_up";
     /** The page of this installation to go on to. */
     readonly return_to: string;
+  };
+  /** An invitation to accept with an account at a provider. */
+  readonly ProviderInvitation: {
+    /** The connection. */
+    readonly connection: string;
+    /** The invitation: lwi_ and 86 characters. */
+    readonly invitation: string;
+    /** The page of this installation to go to afterwards, as a path; its first page when left out. */
+    readonly return_to?: string;
   };
   /** What a browser came back from a provider with. */
   readonly ProviderReturn: {
@@ -3805,6 +3871,38 @@ export interface Operations {
     readonly body: Schemas["RegistrationRequest"];
     readonly result: undefined;
   };
+  /** Finish accepting an invitation with a passkey the person has */
+  readonly finishInvitationWithPasskey: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["AssertionRequest"];
+    readonly result: undefined;
+  };
+  /** Start accepting an invitation with a passkey the person has */
+  readonly startInvitationWithPasskey: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["InvitationText"];
+    readonly result: Schemas["RequestOptions"];
+  };
+  /** Start accepting an invitation with an account at a provider */
+  readonly startInvitationWithProvider: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["ProviderInvitation"];
+    readonly result: Schemas["ProviderTrip"];
+  };
+  /** Say what an invitation is for */
+  readonly readInvitation: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["InvitationText"];
+    readonly result: Schemas["OpenInvitation"];
+  };
   /** Start accepting an invitation */
   readonly startInvitation: {
     readonly path: Record<string, never>;
@@ -3861,6 +3959,17 @@ export interface Operations {
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["MemberMe"];
+  };
+  /** Change the name the member goes by */
+  readonly renameMember: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["MemberNameChange"];
+    readonly result: undefined;
   };
   /** List the member's passkeys */
   readonly listMemberPasskeys: {
@@ -7142,6 +7251,67 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["InventoryProject"];
   };
+  /** List the invitations of an Organization */
+  readonly listInvitations: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["MemberInvitationList"];
+  };
+  /** Invite a person to the Organization */
+  readonly inviteMember: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["MemberInvite"];
+    readonly result: Schemas["IssuedMemberInvitation"];
+  };
+  /** Withdraw an invitation */
+  readonly withdrawInvitation: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of an invitation. */
+      readonly invitation: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** Give an invitation a new link */
+  readonly reissueInvitation: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of an invitation. */
+      readonly invitation: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["IssuedMemberInvitation"];
+  };
   /** List the members of an Organization */
   readonly listMembers: {
     readonly path: {
@@ -8725,6 +8895,50 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 10000,
   },
+  finishInvitationWithPasskey: {
+    method: "POST",
+    path: "/v1/access/invitations/passkey/finish",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  startInvitationWithPasskey: {
+    method: "POST",
+    path: "/v1/access/invitations/passkey/start",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  startInvitationWithProvider: {
+    method: "POST",
+    path: "/v1/access/invitations/provider/start",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  readInvitation: {
+    method: "POST",
+    path: "/v1/access/invitations/read",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
   startInvitation: {
     method: "POST",
     path: "/v1/access/invitations/start",
@@ -8790,6 +9004,17 @@ export const operations = {
     status: 200,
     idempotency: "none",
     timeoutMs: 5000,
+  },
+  renameMember: {
+    method: "PUT",
+    path: "/v1/access/member/name",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
   },
   listMemberPasskeys: {
     method: "GET",
@@ -11046,6 +11271,50 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "none",
+    timeoutMs: 15000,
+  },
+  listInvitations: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/invitations",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  inviteMember: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/invitations",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  withdrawInvitation: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/invitations/{invitation}",
+    pathParams: ["organization", "invitation"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  reissueInvitation: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/invitations/{invitation}/reissue",
+    pathParams: ["organization", "invitation"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
     timeoutMs: 15000,
   },
   listMembers: {

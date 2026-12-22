@@ -108,14 +108,14 @@ func TestTheDecisionsAreTheOnesTheRulingNames(t *testing.T) {
 		"devicesRetireAssignment", "devicesRetireProfile", "devicesRetireProfileVersion", "devicesUpdateAssignment",
 		"devicesUpdateProfile", "finishMemberPasskey", "finishOperatorPasskey", "gitCreateOrgRefRule", "gitCreateRefRule", "gitCreateRepository",
 		"gitDeleteOrgRefRule", "gitDeleteRefRule", "gitGetMirrorPush", "gitPurgeRepository",
-		"gitRestoreRepository", "gitSetRepositoryVisibility", "gitUpdateOrgRefRule", "gitUpdateRefRule", "gitUpdateRepository", "issueInstallationRoleJoinCode",
+		"gitRestoreRepository", "gitSetRepositoryVisibility", "gitUpdateOrgRefRule", "gitUpdateRefRule", "gitUpdateRepository", "inviteMember", "issueInstallationRoleJoinCode",
 		"issueRoleJoinCode", "issueStationJoinCode", "pipelinesCreateSecretGrant", "pipelinesPurgePipeline", "pipelinesSetCredential",
-		"pipelinesSetSecretRefs", "reissueOwnerInvitation",
+		"pipelinesSetSecretRefs", "reissueInvitation", "reissueOwnerInvitation",
 		"rejectInstallationRoleReplica", "rejectPendingInstallationRoleReplicas", "rejectPendingRoleReplicas", "rejectRoleReplica",
 		"removeIdentityConnection", "removeMemberIdentity", "removeMemberPasskey", "removeOperatorPasskey", "replaceIdentityConnectionCredentials", "resumeOrganization", "revokeInstallationRoleReplica",
 		"revokeInstallationRoleServer", "revokeMemberSession", "revokeOperatorSession", "revokeRoleReplica", "revokeRoleServer",
 		"revokeStation", "rotateRoleKey", "rotateStationKey", "suspendOrganization", "togglesSetProtectedState", "turnOffIdentityConnection", "turnOnIdentityConnection", "updateProjectSettings", "vaultChangeEntry", "vaultCreateEntry", "vaultRemoveEntry",
-		"voidInstallationRoleJoinCode", "voidRoleJoinCode",
+		"voidInstallationRoleJoinCode", "voidRoleJoinCode", "withdrawInvitation",
 	}
 	var got []string
 	for _, op := range builtDocument(t).Operations() {

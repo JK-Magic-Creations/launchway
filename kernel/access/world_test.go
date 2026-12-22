@@ -137,6 +137,16 @@ type world struct {
 	// idp is the OpenID Connect provider of a test that signs in through one, and idpHosts the hosts its servers allow inside.
 	idp      *idprovidertest.Provider
 	idpHosts []access.PrivateProvider
+	// held is a removing migration the servers find not applied, as during a rollout.
+	held string
+}
+
+// migrated asks the cell's database, but for the migration a test holds.
+func (w *world) migrated(ctx context.Context, name string) (bool, error) {
+	if name == w.held {
+		name += "_that_nobody_applied"
+	}
+	return w.cell.Migrated(ctx, name)
 }
 
 func (w *world) organizationByID(ctx context.Context, id uuid.UUID) (tenancy.Organization, error) {
@@ -227,7 +237,7 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 		PrivateProviders: w.idpHosts, ProviderOptions: trust,
 		Queue: queue, Objects: objects, Waiters: waiters, RoleEntries: true, Repositories: w.repos,
 		Door: w.door, Keys: keys, Origin: origin, Cell: "wall", Clock: w.clk, Pacer: pacer, Logger: log, FallbackWait: time.Millisecond,
-		Polled: func(err error) { polls <- err }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: rec, Organizations: w.orgs, OrganizationByID: w.organizationByID, Migrated: w.cell.Migrated, Permissions: permissions(w.t, w.modules...),
+		Polled: func(err error) { polls <- err }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: rec, Organizations: w.orgs, OrganizationByID: w.organizationByID, Migrated: w.migrated, Permissions: permissions(w.t, w.modules...),
 	})
 	if err != nil {
 		w.t.Fatal(err)

@@ -148,7 +148,9 @@ func (q *Queries) InsertMember(ctx context.Context, arg InsertMemberParams) erro
 }
 
 const listMembers = `-- name: ListMembers :many
-SELECT id, role, state, origin, joined_at FROM kernel.members WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3
+SELECT m.id, m.role, m.state, m.origin, m.joined_at, n.name_sealed FROM kernel.members m
+LEFT JOIN kernel.member_names n ON n.org_id = m.org_id AND n.id = m.id
+WHERE m.org_id = $1 AND m.id > $2 ORDER BY m.id LIMIT $3
 `
 
 type ListMembersParams struct {
@@ -158,14 +160,15 @@ type ListMembersParams struct {
 }
 
 type ListMembersRow struct {
-	ID       uuid.UUID
-	Role     string
-	State    string
-	Origin   string
-	JoinedAt time.Time
+	ID         uuid.UUID
+	Role       string
+	State      string
+	Origin     string
+	JoinedAt   time.Time
+	NameSealed crypt.Sealed
 }
 
-// The members of the Organization after a member id, in id order: at most row_limit.
+// The members of the Organization after a member id, in id order: at most row_limit, each with the name they go by if they have one.
 func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]ListMembersRow, error) {
 	rows, err := q.db.Query(ctx, listMembers, arg.OrgID, arg.After, arg.RowLimit)
 	if err != nil {
@@ -181,6 +184,7 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 			&i.State,
 			&i.Origin,
 			&i.JoinedAt,
+			&i.NameSealed,
 		); err != nil {
 			return nil, err
 		}

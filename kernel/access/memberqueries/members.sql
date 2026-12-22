@@ -19,8 +19,10 @@ SELECT id, role, state FROM kernel.members WHERE org_id = @org_id AND id = @id F
 SELECT count(*) FROM kernel.members WHERE org_id = @org_id;
 
 -- name: ListMembers :many
--- The members of the Organization after a member id, in id order: at most row_limit.
-SELECT id, role, state, origin, joined_at FROM kernel.members WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit;
+-- The members of the Organization after a member id, in id order: at most row_limit, each with the name they go by if they have one.
+SELECT m.id, m.role, m.state, m.origin, m.joined_at, n.name_sealed FROM kernel.members m
+LEFT JOIN kernel.member_names n ON n.org_id = m.org_id AND n.id = m.id
+WHERE m.org_id = @org_id AND m.id > @after ORDER BY m.id LIMIT @row_limit;
 
 -- name: VoidLiveInvitations :many
 -- Voids the live invitation of the Organization, if there is one, and returns its id: a new one replaces it.

@@ -1453,6 +1453,40 @@ type KernelMember struct {
 	JoinedAt time.Time
 }
 
+// class=secret; about=the invitations by which members bring other people into their Organization
+type KernelMemberInvitation struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Role string
+	// class=personal; enc=sealed; purpose=telling the open invitations of an Organization apart, and the name the new member starts with; retention=row-lifetime; note=what the inviter typed
+	NameSealed crypt.Sealed
+	// class=secret; enc=sealed; purpose=checking the secret of an invitation link; retention=row-lifetime; note=the SHA-256 of the secret, sealed under the Organization key with the row id as the row
+	VerifierSealed crypt.Sealed
+	// class=operational; note=the member who made the invitation, a random id
+	InvitedBy uuid.UUID
+	// class=operational; note=the wrong tries of the link from every address together
+	Attempts int32
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	ExpiresAt time.Time
+}
+
+// class=personal; about=the name each member of an Organization goes by there, and went by for a while after they left
+type KernelMemberName struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=the id of the member, random and of this Organization only
+	ID uuid.UUID
+	// class=personal; enc=sealed; purpose=the name the members of the Organization know the member by, and who an id in the audit trail was; retention=row-lifetime; note=typed by the inviter or by the member
+	NameSealed crypt.Sealed
+	// class=operational; note=when the member was removed, unset while they are one: the name goes 365 days later
+	LeftAt *time.Time
+}
+
 // class=operational; about=which member of which Organization each person is, by random ids only
 type KernelMembership struct {
 	// class=operational; note=a pseudonymous reference to a person: a random id, never a name or an address: a key, so the classification keeps it operational, and no column joins it to a name or an address
