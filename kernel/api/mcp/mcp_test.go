@@ -464,9 +464,10 @@ func TestTheBytesOfAnswersInFlightAreBounded(t *testing.T) {
 // one that is costs none beyond the endpoint's own permission.
 func TestAListMissAsksTheAuthorizerOncePerGroupOfTools(t *testing.T) {
 	w := newWorld(t, mcp.Options{})
+	const endpoint = 2 // the call of the endpoint itself: when it comes in, and once its body is read
 	before := w.roles.asked.Load()
 	listed := names(t, w.call("alice", v0618, "tools/list", `{}`))
-	asked := w.roles.asked.Load() - before - 1
+	asked := w.roles.asked.Load() - before - endpoint
 	if len(listed) < 4 || asked < 1 || asked >= int64(len(listed)) {
 		t.Fatalf("%d questions for %d tools", asked, len(listed))
 	}
@@ -475,8 +476,8 @@ func TestAListMissAsksTheAuthorizerOncePerGroupOfTools(t *testing.T) {
 	}
 	before = w.roles.asked.Load()
 	names(t, w.call("alice", v0618, "tools/list", `{}`))
-	if got := w.roles.asked.Load() - before; got != 1 {
-		t.Errorf("a list from the cache asked %d questions beyond the endpoint's", got-1)
+	if got := w.roles.asked.Load() - before; got != endpoint {
+		t.Errorf("a list from the cache asked %d questions beyond the endpoint's", got-endpoint)
 	}
 }
 
@@ -489,7 +490,7 @@ func TestAnAuthorizerThatDecidesPerOperationIsAskedAboutEachTool(t *testing.T) {
 	w.roles.mu.Unlock()
 	before := w.roles.asked.Load()
 	listed := names(t, w.call("alice", v0618, "tools/list", `{}`))
-	asked := w.roles.asked.Load() - before - 1
+	asked := w.roles.asked.Load() - before - 2 // the call of the endpoint itself, as above
 	if slices.Contains(listed, "create_item") || !slices.Contains(listed, "replace_item") {
 		t.Errorf("the tools listed: %v", listed)
 	}

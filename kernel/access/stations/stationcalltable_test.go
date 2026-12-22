@@ -445,18 +445,19 @@ func runAnyPoolWithoutMaker(ctx context.Context, qr *stationdb.Queries, v call.V
 func runListPoolsMadeBy(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	a1 := stationdb.ListPoolsMadeByParams{OrgID: v.OrgID(), CreatedBy: v.ID(), RowLimit: 100}
 	call.Tune(tune, "ListPoolsMadeBy", &a1)
-	return listed(ctx, qr.ListPoolsMadeBy, a1, func(r stationdb.ListPoolsMadeByRow) (uuid.UUID, string) { return r.ID, r.Name }, a1.OrgID, a1.CreatedBy)
+	rows, err := qr.ListPoolsMadeBy(ctx, a1)
+	return listed(rows, err, func(r stationdb.ListPoolsMadeByRow) (uuid.UUID, string) { return r.ID, r.Name }, a1.OrgID, a1.CreatedBy)
 }
 
 func runVoidJoinCodesMadeBy(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	a1 := stationdb.VoidJoinCodesMadeByParams{OrgID: v.OrgID(), CreatedBy: v.ID()}
 	call.Tune(tune, "VoidJoinCodesMadeBy", &a1)
-	return listed(ctx, qr.VoidJoinCodesMadeBy, a1, func(id uuid.UUID) (uuid.UUID, string) { return id, "" }, a1.OrgID, a1.CreatedBy)
+	rows, err := qr.VoidJoinCodesMadeBy(ctx, a1)
+	return listed(rows, err, func(id uuid.UUID) (uuid.UUID, string) { return id, "" }, a1.OrgID, a1.CreatedBy)
 }
 
 // listed is the outcome of a query that lists rows of an id and a name, for the ids it was given.
-func listed[P, R any](ctx context.Context, query func(context.Context, P) ([]R, error), params P, of func(R) (uuid.UUID, string), given ...uuid.UUID) call.Outcome {
-	rows, err := query(ctx, params)
+func listed[R any](rows []R, err error, of func(R) (uuid.UUID, string), given ...uuid.UUID) call.Outcome {
 	out := call.Outcome{Err: err}
 	for _, id := range given {
 		call.ID(&out.Given, id)

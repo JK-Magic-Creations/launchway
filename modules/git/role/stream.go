@@ -208,13 +208,13 @@ func watchIdle(ctx context.Context, cancel context.CancelCauseFunc, log *slog.Lo
 }
 
 // How often a running transfer asks whether its caller may still go on, how long one answer may take, and how long
-// it goes on after the last good answer when none comes, before it is ended as if the answer were no. That end is spread over accessSpread/2,
-// so that the transfers of a server that has lost its database do not all end, and start again, at one moment.
+// it goes on after the last good answer when none comes, before it is ended as if the answer were no. That end is spread over
+// accessSpread, so that the transfers of a server that has lost its database do not all end, and start again, at one moment.
 const (
 	accessEvery   = 500 * time.Millisecond
 	accessTimeout = time.Second
 	accessKept    = 30 * time.Second
-	accessSpread  = 10 * time.Second
+	accessSpread  = 5 * time.Second
 )
 
 // watchAccess ends a transfer, by cancelling its context with ErrAccessEnded, once its caller may no longer make it: a member who was
@@ -225,8 +225,8 @@ func watchAccess(ctx context.Context, cancel context.CancelCauseFunc, log *slog.
 		return func() {}
 	}
 	watchCtx, stopWatch := context.WithCancel(ctx)
-	kept := accessKept - accessSpread + wait.Jitter(accessSpread)
 	good := clk.Now()
+	kept := accessKept - time.Duration(good.UnixNano())%accessSpread // the moment it began draws its place in the spread
 	task := spawn.Go(watchCtx, "git access watch", func(c context.Context) error {
 		return wait.EveryOn(c, pacer, accessEvery, func(c context.Context) {
 			ask, done := context.WithTimeout(c, accessTimeout)

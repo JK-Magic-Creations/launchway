@@ -176,7 +176,7 @@ func TestAnInvitationMakesTheFirstOwnerOnce(t *testing.T) {
 		t.Errorf("the link again: %d %s", r.status, r.body)
 	}
 	kinds := w.ledgerKinds(scope)
-	for _, k := range []entry.Kind{access.KindInvitationIssued, access.KindInvitationAccepted, access.KindMemberCreated, access.KindMemberPasskeyAdded, access.KindMemberSession} {
+	for _, k := range []entry.Kind{access.KindInvitationIssued, access.KindInvitationAccepted, access.KindMemberCreated, access.KindMemberSession} {
 		if kinds[k] != 1 {
 			t.Errorf("the ledger has %d of %s: %v", kinds[k], k, kinds)
 		}

@@ -420,13 +420,15 @@ func runAnyServiceAccountWithoutMaker(ctx context.Context, qr *tokendb.Queries, 
 func runListServiceAccountsMadeBy(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	a1 := tokendb.ListServiceAccountsMadeByParams{OrgID: v.OrgID(), CreatedBy: v.ID(), RowLimit: 100}
 	call.Tune(tune, "ListServiceAccountsMadeBy", &a1)
-	return listed(ctx, qr.ListServiceAccountsMadeBy, a1, func(r tokendb.ListServiceAccountsMadeByRow) (uuid.UUID, string) { return r.ID, r.Name }, a1.OrgID, a1.CreatedBy)
+	rows, err := qr.ListServiceAccountsMadeBy(ctx, a1)
+	return listed(rows, err, func(r tokendb.ListServiceAccountsMadeByRow) (uuid.UUID, string) { return r.ID, r.Name }, a1.OrgID, a1.CreatedBy)
 }
 
 func runListServiceAuthsMadeBy(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	a1 := tokendb.ListServiceAuthsMadeByParams{OrgID: v.OrgID(), CreatedBy: v.ID(), RowLimit: 100}
 	call.Tune(tune, "ListServiceAuthsMadeBy", &a1)
-	return listed(ctx, qr.ListServiceAuthsMadeBy, a1, func(r tokendb.ListServiceAuthsMadeByRow) (uuid.UUID, string) { return r.ID, r.Name }, a1.OrgID, a1.CreatedBy)
+	rows, err := qr.ListServiceAuthsMadeBy(ctx, a1)
+	return listed(rows, err, func(r tokendb.ListServiceAuthsMadeByRow) (uuid.UUID, string) { return r.ID, r.Name }, a1.OrgID, a1.CreatedBy)
 }
 
 func runHoldServiceAccount(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {

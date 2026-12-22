@@ -3,7 +3,6 @@ package access
 import (
 	"context"
 	"errors"
-	"slices"
 
 	"github.com/google/uuid"
 
@@ -15,9 +14,11 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
-// ownersFirst are the permissions whose changes lock the Owners. Their caller, who may be one, is held after the Owners are locked: two
+// ownersFirst says whether the changes of a permission lock the Owners. Their caller, who may be one, is held after the Owners are locked: two
 // Owners who each held themselves first would wait for each other.
-var ownersFirst = []string{permissionMembers, permissionConnections}
+func ownersFirst(permission string) bool {
+	return permission == permissionMembers || permission == permissionConnections
+}
 
 const (
 	permissionMembers     = "member.manage"
@@ -37,7 +38,7 @@ func (s *Service) HoldCaller(ctx context.Context, tx tenancy.Tx, req api.AuthzRe
 	if p.Organization != org.String() || req.Permission == "" {
 		return api.ErrDenied
 	}
-	role, err := heldRole(ctx, tx, memberKey{org: org, member: p.ID, service: service}, slices.Contains(ownersFirst, req.Permission))
+	role, err := heldRole(ctx, tx, memberKey{org: org, member: p.ID, service: service}, ownersFirst(req.Permission))
 	if err == nil && !s.holds[role][req.Permission] {
 		err = errNotMember
 	}
