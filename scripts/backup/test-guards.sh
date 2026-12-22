@@ -7,3 +7,11 @@
 sql 'create database named' > /dev/null
 sh_in "printf '[r]\ndbname=named\n' > /work/restore_service.conf"
 check "a restore told its database by a service file checks and writes that one, and no other" sh_in "unset PGDATABASE; PGSERVICEFILE=/work/restore_service.conf PGSERVICE=r sh /opt/backup/restore.sh $(newest) && test \$(psql --no-psqlrc -Atc \"select to_regclass('kernel.schema_migrations') is not null\" named) = t && test \$(psql --no-psqlrc -Atc \"select to_regclass('kernel.schema_migrations') is null\" postgres) = t"
+
+# What a killed run left goes before the free space is measured, and a failure that cannot be recorded still leaves no half-made set.
+sh_in 'mkdir -p /backup/daily/20000101T000000Z.partial && echo x > /backup/daily/20000101T000000Z.partial/db.dump.enc'
+check "a backup refused for want of space has already removed what a killed run left" sh_in "got=0; $as_job BACKUP_MIN_FREE_MB=999999999 sh /opt/backup/backup.sh || got=\$?; test \$got = 3 && ! ls /backup/daily | grep -q partial"
+sh_in "mkdir /backup/status.new; printf '[launchway]\nhost=/var/run/postgresql\nuser=lw_backup\ndbname=nonexistent\n' > /work/gone.conf; chmod 600 /work/gone.conf"
+refuse "a backup whose status cannot be written fails" sh_in "$as_job export PGSERVICEFILE=/work/gone.conf; sh /opt/backup/backup.sh"
+check "and it leaves no half-made set" sh_in '! ls /backup/daily | grep -q partial'
+sh_in 'rmdir /backup/status.new'

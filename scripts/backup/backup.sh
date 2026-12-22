@@ -70,8 +70,9 @@ record() {
 finished=0
 fail() {
 	finished=1
-	record failed "$1"
+	# The half-made set goes first: on a full volume the status cannot be written until it has.
 	rm -rf "${work:?}"
+	record failed "$1"
 	die "$1" "${2:-1}"
 }
 # Whatever ends this program before it says it is done (a signal, a command that failed under set -e) leaves the status saying so and
@@ -80,14 +81,18 @@ ended() {
 	code=$?
 	if [ "$finished" != 1 ]; then
 		finished=1
-		record failed "the backup ended before it finished (exit status $code)"
 		rm -rf "${work:?}"
+		record failed "the backup ended before it finished (exit status $code)"
 	fi
 }
 trap ended EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 trap 'exit 129' HUP
+
+# What a killed run left is removed first, under the lock: it is no set, and on a full volume it is what keeps the next backup out.
+find "$BACKUP_DIR/daily" "$BACKUP_DIR/weekly" -mindepth 1 -maxdepth 1 -type d -name '*.partial' -exec rm -rf {} +
+find "$BACKUP_DIR/git/bundles" -type f -name '*.partial' -exec rm -f {} +
 
 # 2. The free-space guard.
 last=$(newest_set)
@@ -99,8 +104,6 @@ fi
 have_mb=$(free_mb "$BACKUP_DIR")
 [ "$have_mb" -ge "$need_mb" ] || fail "the volume has $have_mb MiB free and a backup needs $need_mb" 3
 
-find "$BACKUP_DIR/daily" "$BACKUP_DIR/weekly" -mindepth 1 -maxdepth 1 -type d -name '*.partial' -exec rm -rf {} +
-find "$BACKUP_DIR/git/bundles" -type f -name '*.partial' -exec rm -f {} +
 mkdir -p "$work"
 say "backup $stamp started"
 
