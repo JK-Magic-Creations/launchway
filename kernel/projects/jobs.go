@@ -105,14 +105,7 @@ func (s *Service) backfillJob(ctx context.Context, u *work.Unit, _ []byte) error
 		return err
 	}
 	q := projectsdb.New(k.Tx)
-	org := k.Scope.Organization().ID()
-	if _, err = lock(ctx, q, org, DefaultID(org)); err != nil {
-		if errors.Is(err, ErrNotFound) {
-			return jobs.ErrStopSchedule // an Organization with no default Project has no Project: the first change makes both
-		}
-		return err
-	}
-	marks, err := q.ListHookMarks(ctx, projectsdb.ListHookMarksParams{OrgID: org, RowLimit: maxHookMarks})
+	marks, err := marksUnderLock(ctx, q, k.Scope.Organization().ID())
 	if err != nil {
 		return err
 	}
@@ -139,6 +132,17 @@ func (s *Service) backfillJob(ctx context.Context, u *work.Unit, _ []byte) error
 		return nil
 	}
 	return jobs.ErrStopSchedule
+}
+
+// marksUnderLock takes the lock of the default Project, under which the marks are written, and reads them. An Organization with
+// no default Project has no Project (the first change makes both), so there is nothing to do (jobs.ErrStopSchedule).
+func marksUnderLock(ctx context.Context, q *projectsdb.Queries, org uuid.UUID) ([]projectsdb.ListHookMarksRow, error) {
+	if _, err := lock(ctx, q, org, DefaultID(org)); errors.Is(err, ErrNotFound) {
+		return nil, jobs.ErrStopSchedule
+	} else if err != nil {
+		return nil, err
+	}
+	return q.ListHookMarks(ctx, projectsdb.ListHookMarksParams{OrgID: org, RowLimit: maxHookMarks})
 }
 
 // markOf is the mark kept under a name, the zero mark when there is none.

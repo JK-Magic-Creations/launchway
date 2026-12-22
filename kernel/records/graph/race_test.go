@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -15,7 +16,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -36,23 +36,29 @@ func (w *world) begin() *open {
 	o.close = sync.OnceFunc(func() { close(o.batches) })
 	w.t.Cleanup(o.close) // a test that stops early still ends the unit, so its database can go
 	ctx := actortest.User(w.t.Context(), uuid.New(), uuid.New())
-	go func() {
-		o.done <- w.units.Do(ctx, w.a, false, func(ctx context.Context, u *work.Unit) error {
-			o.said <- nil
-			var failed error
-			for b := range o.batches {
-				_, err := w.g.UnitsFor("notes", nil, nil).WriteIn(ctx, u, b)
-				failed = errors.Join(failed, err)
-				o.said <- err
-			}
-			if failed != nil {
-				return failed
-			}
-			return u.Record(ctx, entry.Entry{Kind: "notes.changed", Target: entry.Ref{Kind: "notes.repository", ID: uuid.New()}, Outcome: entry.Succeeded})
-		})
-	}()
-	<-o.said
+	apply := o.apply(w)
+	go func() { o.done <- w.units.Do(ctx, w.a, false, apply) }()
+	if err := <-o.said; err != nil {
+		w.t.Fatal(err)
+	}
 	return o
+}
+
+// apply is the work of the unit: it says it has begun, writes each batch as it comes, and records one entry when all went well.
+func (o *open) apply(w *world) func(context.Context, *work.Unit) error {
+	return func(ctx context.Context, u *work.Unit) error {
+		o.said <- nil
+		var failed error
+		for b := range o.batches {
+			_, err := w.g.UnitsFor("notes", nil, nil).WriteIn(ctx, u, b)
+			failed = errors.Join(failed, err)
+			o.said <- err
+		}
+		if failed != nil {
+			return failed
+		}
+		return u.Record(ctx, entry.Entry{Kind: "notes.changed", Target: entry.Ref{Kind: "notes.repository", ID: uuid.New()}, Outcome: entry.Succeeded})
+	}
 }
 
 // start writes a batch in the unit and does not wait for it: written says how it ended.
@@ -70,15 +76,14 @@ func (o *open) end() error {
 func (w *world) waiting() {
 	w.t.Helper()
 	watch := testlib.Watch(w.t, w.url)
-	for range 500 {
-		if watch.LockWaiting(w.t.Context()) {
-			return
+	ctx, cancel := context.WithTimeout(w.t.Context(), 5*time.Second)
+	defer cancel()
+	for !watch.LockWaiting(w.t.Context()) { // each look is a round trip to the database
+		if ctx.Err() != nil {
+			w.t.Fatal("no session came to wait for a lock")
 		}
-		if err := wait.For(w.t.Context(), "a session to wait for a lock", 10*time.Millisecond); err != nil {
-			w.t.Fatal(err)
-		}
+		runtime.Gosched()
 	}
-	w.t.Fatal("no session came to wait for a lock")
 }
 
 // ordered are two keys of repositories, the first with the smaller node id.

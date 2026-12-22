@@ -3,6 +3,7 @@ package projects_test
 import (
 	"context"
 	"errors"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -14,7 +15,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // A resource placed in a Project while that Project is renamed waits for the rename, and writes the Project's node as it is then:
@@ -36,13 +36,13 @@ func TestAPlacementBesideARenameWritesTheNameTheProjectHasAfterIt(t *testing.T) 
 	placed := make(chan error, 1)
 	go func() { placed <- w.placeThing(uuid.New(), folder.ID, true, nil) }()
 	watch := testlib.Watch(t, w.cell.appURL)
-	for i := 0; !watch.LockWaiting(t.Context()); i++ {
-		if i > 500 {
-			t.Fatal("the placement did not come to wait for the rename")
+	for !watch.LockWaiting(t.Context()) { // each look is a round trip to the database
+		select {
+		case err := <-placed:
+			t.Fatalf("the placement did not wait for the rename: %v", err)
+		default:
 		}
-		if err := wait.For(t.Context(), "the placement to wait for a lock", 10*time.Millisecond); err != nil {
-			t.Fatal(err)
-		}
+		runtime.Gosched()
 	}
 	close(release)
 	if err := errors.Join(<-done, <-placed); err != nil {

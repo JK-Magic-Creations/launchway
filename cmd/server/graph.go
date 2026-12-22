@@ -4,13 +4,16 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
 // graphPart builds the software graph from the kinds the kernel's parts and the modules declare, with the default limits.
@@ -27,7 +30,7 @@ func graphPart(trail context.Context, set *module.Set, log *slog.Logger, record 
 
 // registerParts builds the two parts that keep what the modules declare of what they own: the Projects part, with the kinds of
 // resource, and the software graph, with the kinds of node and edge.
-func registerParts(base context.Context, a serveArgs, log *slog.Logger, rec *records.Recorder, record graph.RecordFunc, clk clock.Clock, set *module.Set, queue *jobs.Registry) (*projects.Service, *graph.Graph, error) {
+func registerParts(base context.Context, a serveArgs, log *slog.Logger, rec *records.Recorder, record graph.RecordFunc, clk clock.Clock, set *module.Set, reg *operate.Registry, cell *admin.Cell, every time.Duration) (*projects.Service, *graph.Graph, error) {
 	softwareGraph, err := graphPart(base, set, log, record)
 	if err != nil {
 		return nil, nil, err
@@ -36,8 +39,11 @@ func registerParts(base context.Context, a serveArgs, log *slog.Logger, rec *rec
 	if err != nil {
 		return nil, nil, err
 	}
-	if err = places.RegisterJobs(queue, 0); err != nil {
+	if err = places.RegisterJobs(jobs.RegistryOf(reg), 0); err != nil {
 		return nil, nil, err
+	}
+	if err = reg.Every(resweepName, every, newResweeper(cell, places, clk, places.Limits().SettleDelay).run); err != nil {
+		return nil, nil, fmt.Errorf("the look at every Organization's graph: %w", err)
 	}
 	return places, softwareGraph, nil
 }
