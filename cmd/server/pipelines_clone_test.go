@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -11,10 +12,9 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,8 +26,11 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/proc"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
 	"github.com/jk-magic-creations/launchway-kernel/station/flight"
@@ -43,18 +46,64 @@ type cloneWorld struct {
 
 func newCloneWorld(t *testing.T) *cloneWorld {
 	t.Helper()
-	var target atomic.Pointer[url.URL]
-	front := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		to := target.Load()
-		(&httputil.ReverseProxy{Rewrite: func(p *httputil.ProxyRequest) { p.SetURL(to) }}).ServeHTTP(w, r)
-	}))
-	t.Cleanup(front.Close)
-	w := &cloneWorld{gitTokenWorld: newGitTokenWorldWith(t, front.URL), front: front.URL, caFile: filepath.Join(t.TempDir(), "ca.pem")}
-	target.Store(&url.URL{Scheme: "http", Host: w.addr})
-	if err := os.WriteFile(w.caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: front.Certificate().Raw}), 0o600); err != nil {
+	var target atomic.Pointer[string]
+	front, certificate := tlsRelay(t, &target)
+	w := &cloneWorld{gitTokenWorld: newGitTokenWorldWith(t, front), front: front, caFile: filepath.Join(t.TempDir(), "ca.pem")}
+	target.Store(&w.addr)
+	if err := os.WriteFile(w.caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate}), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return w
+}
+
+// tlsRelay is the server's https front, as an ingress is: it ends TLS and carries the bytes of each connection to the address of target.
+// It returns its address and its certificate.
+func tlsRelay(t *testing.T, target *atomic.Pointer[string]) (address string, certificate []byte) {
+	t.Helper()
+	borrowed := httptest.NewTLSServer(http.NotFoundHandler()) // for its certificate, which is good for the loopback
+	config, certificate := borrowed.TLS.Clone(), borrowed.Certificate().Raw
+	borrowed.Close()
+	config.NextProtos = []string{"http/1.1"}
+	raw, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	front := tls.NewListener(raw, config)
+	ctx, stop := context.WithCancel(context.WithoutCancel(t.Context()))
+	served := spawn.Go(ctx, "tls relay", func(ctx context.Context) error {
+		for {
+			from, aerr := front.Accept()
+			if aerr != nil {
+				return aerr // the listener is closed when the test ends
+			}
+			carried := spawn.Go(ctx, "tls relay connection", func(ctx context.Context) error { return carry(ctx, from, *target.Load()) })
+			t.Cleanup(func() { _ = carried.Wait(context.Background()) })
+		}
+	})
+	t.Cleanup(func() {
+		_ = front.Close()
+		stop()
+		_ = served.Wait(context.Background())
+	})
+	return "https://" + raw.Addr().String(), certificate
+}
+
+// carry copies the bytes of one connection to the server and back, until either side is done or ctx ends.
+func carry(ctx context.Context, from net.Conn, address string) error {
+	to, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
+	if err != nil {
+		return errors.Join(err, from.Close())
+	}
+	closeBoth := func() { _, _ = from.Close(), to.Close() }
+	back := spawn.Go(ctx, "tls relay answer", func(context.Context) error {
+		defer closeBoth()
+		_, cerr := io.Copy(from, to)
+		return cerr
+	})
+	_, err = io.Copy(to, from)
+	closeBoth()
+	_ = back.Wait(ctx)
+	return err
 }
 
 // hosted makes a private repository that holds the pipeline file and a file beside it, pushed with the Owner's token.
@@ -140,13 +189,9 @@ func (g *stationGit) Run(ctx context.Context, c git.Command) error {
 		}
 	}
 	g.mu.Unlock()
-	res, err := proc.Stream(ctx, proc.StreamCommand{Program: c.Program, Args: c.Args, Env: c.Env, Dir: c.Dir, Stdout: c.Stdout, Timeout: c.Timeout, MaxTimeout: c.Timeout})
-	if c.Stderr != nil {
-		if _, werr := c.Stderr.Write(res.Stderr); err == nil {
-			err = werr
-		}
-	}
-	return err
+	ctx, cancel := context.WithTimeout(ctx, c.Timeout) // the server's runner runs a process only under a deadline
+	defer cancel()
+	return (gitRunner{clk: clock.Real()}).Run(ctx, role.Process{Path: c.Program, Args: c.Args, Env: c.Env, Dir: c.Dir, Stdout: c.Stdout, Stderr: c.Stderr})
 }
 
 // tokens are the credentials git was run with, each once, in the order first used.
@@ -233,7 +278,10 @@ func (w *cloneWorld) ended(t *testing.T, token, id string) map[string]any {
 		if body["status"] == "succeeded" || body["status"] == "failed" {
 			return true
 		}
-		<-time.After(200 * time.Millisecond) // the token has a rate of its own, which a tight loop would use up
+		// the token has a rate of its own, which a tight loop would use up
+		if err := wait.For(t.Context(), "the next look at the Flight", 200*time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
 		return false
 	})
 	return got
