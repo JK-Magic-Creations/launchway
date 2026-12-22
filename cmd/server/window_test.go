@@ -90,6 +90,18 @@ func TestTheBuildStartsWhileTheLastRemovingMigrationsOfEverySourceAreHeld(t *tes
 	}
 }
 
+// lastRemovingFollowed is, for each source, the first file of its last group of removing ones that an expanding one follows.
+func lastRemovingFollowed(files []data.Migration) map[string]data.Migration {
+	first := map[string]data.Migration{}
+	for i, m := range files {
+		starts := i == 0 || files[i-1].Source != m.Source || !files[i-1].Removing()
+		if m.Removing() && starts && followedByExpanding(files[i:]) {
+			first[m.Source] = m
+		}
+	}
+	return first
+}
+
 // An upgrade that skips a release meets, in one source, the removing files of the release left out with expanding ones of the new build
 // behind them. The run before the rollout applies neither, so the older build serves on; the new one refuses to start and says what to do;
 // and the one removing run it names, with every older server stopped, applies all that is left and lets it start. It is tried for each
@@ -100,13 +112,7 @@ func TestAnUpgradeThatSkipsAReleaseNeedsOneRemovingRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := map[string]data.Migration{} // of each source, the first file of its last removing group with something behind it
-	for i, m := range files {
-		starts := i == 0 || files[i-1].Source != m.Source || !files[i-1].Removing()
-		if m.Removing() && starts && followedByExpanding(files[i:]) {
-			first[m.Source] = m
-		}
-	}
+	first := lastRemovingFollowed(files)
 	if len(first) == 0 {
 		t.Fatal("no source has an expanding migration behind a removing one: the rule is not tried")
 	}

@@ -199,17 +199,18 @@ func TestAStationsWordEndsWhatItHeldAndNothingElse(t *testing.T) {
 	}
 	f.enqueueIn(f.acme, "ping.echo")
 	plain := f.claim(f.acme, st)
-	for name, n := range map[string]int64{
-		"another fence":          f.drop(st, stations.Dropped{Item: one.Item, Fence: one.Fence + 1}),
-		"another Station's item": f.drop(st, stations.Dropped{Item: theirs.Item, Fence: theirs.Fence}),
-		"no item of the queue":   f.drop(st, stations.Dropped{Item: uuid.New(), Fence: 1}),
+	for name, c := range map[string]struct {
+		said stations.Dropped
+		want int64
+	}{
+		"another fence":          {stations.Dropped{Item: one.Item, Fence: one.Fence + 1}, 0},
+		"another Station's item": {stations.Dropped{Item: theirs.Item, Fence: theirs.Fence}, 0},
+		"no item of the queue":   {stations.Dropped{Item: uuid.New(), Fence: 1}, 0},
+		"one item":               {stations.Dropped{Item: one.Item, Fence: one.Fence}, 1},
 	} {
-		if n != 0 {
-			t.Errorf("%s: %d items were let go of", name, n)
+		if n := f.drop(st, c.said); n != c.want {
+			t.Fatalf("the word about %s let go of %d items, want %d", name, n, c.want)
 		}
-	}
-	if n := f.drop(st, stations.Dropped{Item: one.Item, Fence: one.Fence}); n != 1 {
-		t.Fatalf("the word about one item let go of %d", n)
 	}
 	if a, b := f.state(one.Item), f.state(two.Item); a.Outcome != "lost" || a.ResultCode != "" || b.State != "leased" {
 		t.Errorf("after the word about one item it is %+v and the other %+v", a, b)
@@ -217,11 +218,8 @@ func TestAStationsWordEndsWhatItHeldAndNothingElse(t *testing.T) {
 	if got := f.lost(); len(got) != 1 || got[0].Item != one.Item || !got[0].Until.Equal(f.clk.Now()) {
 		t.Errorf("the module hears %+v, want one item whose Station works on it no more", got)
 	}
-	if n := f.drop(st, stations.Dropped{}); n != 2 {
-		t.Errorf("the word about everything let go of %d items, want 2", n)
-	}
-	if n := f.drop(st, stations.Dropped{}); n != 0 {
-		t.Errorf("said again it let go of %d", n)
+	if n, again := f.drop(st, stations.Dropped{}), f.drop(st, stations.Dropped{}); n != 2 || again != 0 {
+		t.Errorf("the word about everything let go of %d items, and said again of %d, want 2 and none", n, again)
 	}
 	if f.state(two.Item).Outcome != "lost" || f.state(theirs.Item).State != "leased" {
 		t.Errorf("the item it held is %+v and the other Station's %+v", f.state(two.Item), f.state(theirs.Item))

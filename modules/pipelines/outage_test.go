@@ -233,7 +233,13 @@ func TestForceEndsAFlightWhoseStationDoesNotAnswer(t *testing.T) {
 	if _, err := w.force(t, f.ID); !errors.Is(err, pipelines.ErrEnded) {
 		t.Errorf("force on a Flight that ended: %v", err)
 	}
-	first := w.mustRerun(t, f.ID, pipelines.RerunSelection{})
+	w.repeatsWait(t, f.ID, ends)
+}
+
+// repeatsWait checks that the step a of a repeat of a repeat of the Flight waits until the time, and its step b for nothing.
+func (w *flightWorld) repeatsWait(t *testing.T, id uuid.UUID, ends time.Time) {
+	t.Helper()
+	first := w.mustRerun(t, id, pipelines.RerunSelection{})
 	w.mustCancel(t, first.ID, "")
 	g := w.mustRerun(t, first.ID, pipelines.RerunSelection{}) // a repeat of a repeat waits for the first Flight too
 	if again := w.stepsOf(t, g.ID); again["a"].Status != flight.StepPending || again["a"].NotBefore == nil || !again["a"].NotBefore.Equal(ends) || again["b"].Status != flight.StepQueued {
