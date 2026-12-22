@@ -55,6 +55,7 @@ func (s *Service) sweep(ctx context.Context, scope tenancy.Scope) error {
 	}
 	// One that cannot be ended or removed does not stop the rest: the errors are collected, and the job fails with them at its end.
 	failed := s.endDue(ctx, scope, sessions, tombstones)
+	retried := failed != nil
 	if err = s.collect(ctx, scope); err != nil {
 		return err
 	}
@@ -69,7 +70,12 @@ func (s *Service) sweep(ctx context.Context, scope tenancy.Scope) error {
 		if eerr := s.enqueue(ctx, tx, scope, jobReconcile, reconcilePayload{}, dedup("blob.reconcile"), jobRunAt(s.now().Add(s.cfg.ReconcileInterval))); eerr != nil {
 			return eerr
 		}
-		if len(sessions) == sweepBatch || len(tombstones) == sweepBatch || more {
+		// A sweep that could not do all of its work is tried again as the job it is: queueing another beside it would add a job
+		// at every failure.
+		switch {
+		case retried:
+			return nil
+		case len(sessions) == sweepBatch || len(tombstones) == sweepBatch || more:
 			return s.enqueue(ctx, tx, scope, jobSweep, foldPayload{}, dedup("blob.sweep"))
 		}
 		return s.scheduleSweep(ctx, tx, scope)

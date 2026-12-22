@@ -86,6 +86,8 @@ type testWorld struct {
 	// Ledger is the recorder: the entries of the Organizations' ledgers.
 	Ledger *ledger
 	Queue  *operate.Queue
+	// jobs is what the service enqueues through.
+	jobs *forward
 	// Keys is the key service: the Organizations' keys, which the objects are sealed under and the queue seals what jobs carry
 	// with. It is the cell's first participant of a deletion.
 	Keys *crypt.Service
@@ -266,7 +268,7 @@ func (w *testWorld) makeService(stores *blob.Stores, o worldOptions) {
 		t.Fatal(err)
 	}
 	fwd.q = jobs.QueueOf(q)
-	w.Svc, w.Queue = svc, q
+	w.Svc, w.Queue, w.jobs = svc, q, fwd
 	if o.NoCheck {
 		return
 	}
@@ -292,9 +294,16 @@ func (w *testWorld) validConfig() blob.Config {
 }
 
 // forward hands the service a queue that is made after it.
-type forward struct{ q *jobs.Queue }
+type forward struct {
+	q *jobs.Queue
+	// only, when set, is the one kind that reaches the queue: a test that counts its jobs keeps the others out.
+	only string
+}
 
 func (f *forward) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string, payload any, opts ...jobs.Option) (jobs.JobID, error) {
+	if f.only != "" && kind != f.only {
+		return jobs.JobID{}, nil
+	}
 	return f.q.Enqueue(ctx, tx, scope, kind, payload, opts...)
 }
 
