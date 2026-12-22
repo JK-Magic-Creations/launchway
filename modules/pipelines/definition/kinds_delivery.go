@@ -3,17 +3,15 @@ package definition
 import "regexp"
 
 var (
-	versionRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
 	metricRe   = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
 	httpStatus = regexp.MustCompile(`^([1-5]xx|[1-5][0-9]{2}(-[1-5][0-9]{2})?)$`)
 	headerRe   = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
-	groupRe    = regexp.MustCompile(`^[A-Za-z0-9._-]{0,64}$`)
 )
 
 func deployObject() object {
 	envName := rText(envNameBody, 63, "an environment name")
 	return kindObject("step_deploy", "a deploy step", KindDeploy, []string{"description", "needs", "when", "timeout"}, []keySpec{
-		field("environment", "The environment: a name, or { input: name }.", rEnvironment(envName), func(l Limits) map[string]any {
+		field("environment", "The environment: a name, or { input: name }.", rEnvironment(envName), func(Limits) map[string]any {
 			return map[string]any{"oneOf": []any{stringShape(envNameBody.String(), 63), map[string]any{"type": "object", "additionalProperties": false, "required": []any{"input"},
 				"properties": map[string]any{"input": map[string]any{"type": "string"}}}}}
 		}, "prod", required()),
@@ -22,7 +20,7 @@ func deployObject() object {
 		field("address", "Where this deployment can be seen: an http or https address in place, or { output: step.key }.", rAddress, valueShape, "https://preview.example/shop"),
 		field("argocd", "How to launch with Argo CD.", rObject(argocdObject), refShape("argocd"), "{ application: shop, write_back: { repo: gitops, branch: main, changes: [{ file: a.yaml, image: team/shop, tag: { run: short_sha } }] } }", required()),
 		field("rollout", "An Argo Rollouts rollout to wait for as well.", rObject(rolloutRefObject), refShape("rollout_ref"), "{ name: shop, namespace: shop }"),
-		field("on_cancel", "leave (default), or abort: when the run is cancelled by hand while the deployment is open, abort the rollout. abort needs rollout.",
+		field("on_cancel", "leave (default), or abort: when the run is canceled by hand while the deployment is open, abort the rollout. abort needs rollout.",
 			rEnum("leave", "abort"), enumShape("leave", "abort"), "abort", defaultsTo("leave")),
 	}, later("delivering to a fleet of hosts is not supported yet", "fleet"))
 }

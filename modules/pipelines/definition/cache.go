@@ -96,29 +96,7 @@ func (p *parser) parseCache(item *yaml.Node, ip string, names map[string]*yaml.N
 	good := true
 	if !p.object(item, ip, p.g.cache, func(name string, _, v *yaml.Node) {
 		wrote[name] = true
-		kp := ip + "." + name
-		switch name {
-		case "name":
-			good = p.cacheName(&c, v, kp, names) && good
-		case "paths":
-			c.Paths = p.cachePaths(v, kp)
-			good = len(c.Paths) > 0 && good
-		case "key":
-			good = p.parseCacheKey(&c.Key, v, kp) && good
-		case "fallback":
-			c.Fallback, good = p.oneOf(v, kp, good, FallbackNone, FallbackLatest)
-		case "save":
-			c.Save, good = p.oneOf(v, kp, good, SaveSuccess, SaveAlways, SaveNever)
-		case "sensitive":
-			var ok bool
-			c.Sensitive, ok = p.boolean(v, kp)
-			good = good && ok
-		case "share":
-			good = p.cacheShare(&c, v, kp) && good
-		case "max_age":
-			secs, ok := p.age(v, kp)
-			c.MaxAgeSeconds, good = secs, good && ok
-		}
+		good = p.cacheField(&c, name, v, ip+"."+name, names) && good
 	}) {
 		return c, false
 	}
@@ -131,8 +109,33 @@ func (p *parser) parseCache(item *yaml.Node, ip string, names map[string]*yaml.N
 	return c, good
 }
 
-// oneOf reads a text that is one of the words; ok is carried through.
-func (p *parser) oneOf(v *yaml.Node, at string, ok bool, words ...string) (string, bool) {
+// cacheField reads one key of a cache, and says whether it was accepted.
+func (p *parser) cacheField(c *Cache, name string, v *yaml.Node, kp string, names map[string]*yaml.Node) bool {
+	ok := true
+	switch name {
+	case "name":
+		return p.cacheName(c, v, kp, names)
+	case "paths":
+		c.Paths = p.cachePaths(v, kp)
+		return len(c.Paths) > 0
+	case "key":
+		return p.parseCacheKey(&c.Key, v, kp)
+	case "fallback":
+		c.Fallback, ok = p.oneOf(v, kp, FallbackNone, FallbackLatest)
+	case "save":
+		c.Save, ok = p.oneOf(v, kp, SaveSuccess, SaveAlways, SaveNever)
+	case "sensitive":
+		c.Sensitive, ok = p.boolean(v, kp)
+	case "share":
+		return p.cacheShare(c, v, kp)
+	case "max_age":
+		c.MaxAgeSeconds, ok = p.age(v, kp)
+	}
+	return ok
+}
+
+// oneOf reads a text that is one of the words.
+func (p *parser) oneOf(v *yaml.Node, at string, words ...string) (string, bool) {
 	text, good := p.text(v, at)
 	if !good {
 		return "", false
@@ -141,7 +144,7 @@ func (p *parser) oneOf(v *yaml.Node, at string, ok bool, words ...string) (strin
 		p.fail(v, at, CodeValue, fmt.Sprintf("%q is not one of %s", text, strings.Join(words, ", ")), "")
 		return text, false
 	}
-	return text, ok
+	return text, true
 }
 
 func (p *parser) cacheName(c *Cache, v *yaml.Node, at string, names map[string]*yaml.Node) bool {
@@ -251,9 +254,8 @@ func (p *parser) cacheVersions(n *yaml.Node, at string) ([]CacheVersion, bool) {
 			ok = p.object(item, ip, p.g.cacheVersion, func(name string, _, val *yaml.Node) {
 				switch name {
 				case "run":
-					var good bool
-					v.Run, good = p.versionRun(val, ip+".run")
-					ok = ok && good
+					run, fine := p.versionRun(val, ip+".run")
+					v.Run, ok = run, ok && fine
 				case "file":
 					files := p.patterns(val, ip+".file", true)
 					if len(files) != 1 {

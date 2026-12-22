@@ -35,35 +35,45 @@ func (s Step) Clone() Step {
 		s.Station = &st
 	}
 	s.Body = cloneTree(s.Body)
-	s.Cache = slices.Clone(s.Cache)
-	for i := range s.Cache {
-		c := &s.Cache[i]
+	s.Cache = cloneCaches(s.Cache)
+	s.Reports = s.Reports.clone()
+	return s
+}
+
+func cloneCaches(in []Cache) []Cache {
+	out := slices.Clone(in)
+	for i := range out {
+		c := &out[i]
 		c.Paths = slices.Clone(c.Paths)
 		c.Key.Files = slices.Clone(c.Key.Files)
 		c.Key.Versions = slices.Clone(c.Key.Versions)
 	}
-	if s.Reports != nil {
-		r := *s.Reports
-		if r.Tests != nil {
-			t := *r.Tests
-			t.Paths = slices.Clone(t.Paths)
-			r.Tests = &t
-		}
-		r.Findings = slices.Clone(r.Findings)
-		r.SBOM = slices.Clone(r.SBOM)
-		if r.Coverage != nil {
-			c := *r.Coverage
-			c.Paths = slices.Clone(c.Paths)
-			if c.FailUnder != nil {
-				f := *c.FailUnder
-				c.FailUnder = &f
-			}
-			r.Coverage = &c
-		}
-		r.HTML = slices.Clone(r.HTML)
-		s.Reports = &r
+	return out
+}
+
+func (r *Reports) clone() *Reports {
+	if r == nil {
+		return nil
 	}
-	return s
+	out := *r
+	if r.Tests != nil {
+		t := *r.Tests
+		t.Paths = slices.Clone(t.Paths)
+		out.Tests = &t
+	}
+	out.Findings = slices.Clone(r.Findings)
+	out.SBOM = slices.Clone(r.SBOM)
+	if r.Coverage != nil {
+		c := *r.Coverage
+		c.Paths = slices.Clone(c.Paths)
+		if c.FailUnder != nil {
+			f := *c.FailUnder
+			c.FailUnder = &f
+		}
+		out.Coverage = &c
+	}
+	out.HTML = slices.Clone(r.HTML)
+	return &out
 }
 
 // cloneTree copies a tree of maps, lists and plain values.

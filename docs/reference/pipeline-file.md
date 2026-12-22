@@ -407,14 +407,14 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 | `address` | text or mapping | none | Where this deployment can be seen: an http or https address in place, or { output: step.key }. |
 | `argocd` | mapping (argocd) | required | How to launch with Argo CD. |
 | `rollout` | mapping (rollout_ref) | none | An Argo Rollouts rollout to wait for as well. |
-| `on_cancel` | `leave`, `abort` | `leave` | leave (default), or abort: when the run is cancelled by hand while the deployment is open, abort the rollout. abort needs rollout. |
+| `on_cancel` | `leave`, `abort` | `leave` | leave (default), or abort: when the run is canceled by hand while the deployment is open, abort the rollout. abort needs rollout. |
 
 #### Argocd (`argocd`)
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
 | `application` | text | required | The Argo CD application. |
-| `write_back` | mapping (write_back) | required | The commit to make: { repo, branch, changes }. |
+| `write_back` | mapping (write_back) | required | The commit to make: `{ repo, branch, changes }`. |
 | `sync` | mapping (sync) | none | Whether and how to ask Argo CD to sync. |
 | `health` | `application`, `resources` | `application` | application (default): the application's sync and health decide. resources: only the resources under sync.resources decide. |
 

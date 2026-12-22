@@ -1,7 +1,6 @@
 package definition
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -29,15 +28,6 @@ func (g grammar) stepObjectFor(kind string) (object, bool) {
 		}
 	}
 	return object{}, false
-}
-
-func (g grammar) find(id string) object {
-	for _, o := range g.kinds {
-		if o.id == id {
-			return o
-		}
-	}
-	return object{}
 }
 
 func rEnvironment(name readFn) readFn {
@@ -169,10 +159,10 @@ func checkImage(p *parser, n *yaml.Node, at string, v map[string]any) bool {
 		p.fail(n, join(at, "tags"), CodeRequired, "an image step that pushes needs tags", "write tags: [{ repository: team/app, tag: { run: short_sha } }], or push: false")
 		good = false
 	}
-	if secrets, _ := v["secrets"].([]any); len(secrets) > 0 {
+	if secrets := listValue(v["secrets"]); len(secrets) > 0 {
 		ids := map[string]bool{}
 		for _, s := range secrets {
-			id, _ := s.(map[string]any)["id"].(string)
+			id := textValue(mapValue(s)["id"])
 			if ids[id] {
 				p.fail(n, join(at, "secrets"), CodeDuplicateKey, fmt.Sprintf("the build secret id %q is used twice", id), "give each secret its own id")
 				good = false
@@ -200,9 +190,9 @@ func checkDeploy(p *parser, n *yaml.Node, at string, v map[string]any) bool {
 }
 
 func checkApprovers(p *parser, n *yaml.Node, at string, v map[string]any) bool {
-	users, _ := v["users"].([]any)
-	groups, _ := v["groups"].([]any)
-	count, _ := v["count"].(int)
+	users := listValue(v["users"])
+	groups := listValue(v["groups"])
+	count := intValue(v["count"])
 	if len(users) == 0 && len(groups) == 0 {
 		p.fail(n, at, CodeRequired, "approvers names neither users nor groups", "write approvers: { groups: [owners] }")
 		return false
@@ -241,7 +231,7 @@ var knownGroups = map[string]string{"Rollout": "argoproj.io", "AnalysisTemplate"
 	"ReplicaSet": "apps", "Job": "batch", "CronJob": "batch", "Ingress": "networking.k8s.io", "Service": "", "ConfigMap": "", "ServiceAccount": "", "PersistentVolumeClaim": ""}
 
 func checkSyncResource(p *parser, n *yaml.Node, at string, v map[string]any) bool {
-	kind, _ := v["kind"].(string)
+	kind := textValue(v["kind"])
 	if _, known := knownGroups[kind]; !known && v["group"] == nil {
 		p.fail(n, join(at, "group"), CodeRequired, fmt.Sprintf("the kind %s needs its API group", kind), "write group: <the API group>")
 		return false
@@ -283,8 +273,8 @@ func checkLog(p *parser, n *yaml.Node, at string, v map[string]any) bool {
 
 func checkVerifyCheck(p *parser, n *yaml.Node, at string, v map[string]any) bool {
 	good := true
-	url, _ := v["url"].(string)
-	kind, _ := v["kind"].(string)
+	url := textValue(v["url"])
+	kind := textValue(v["kind"])
 	switch {
 	case kind == "tcp" && (strings.Contains(url, "://") || !strings.Contains(url, ":")):
 		p.fail(n, join(at, "url"), CodeValue, "a tcp check's url is host:port", "")
@@ -297,7 +287,7 @@ func checkVerifyCheck(p *parser, n *yaml.Node, at string, v map[string]any) bool
 		good = false
 	}
 	for _, field := range []string{"headers", "secret_headers"} {
-		m, _ := v[field].(map[string]any)
+		m := mapValue(v[field])
 		for name := range m {
 			if l := strings.ToLower(name); l == "authorization" || l == "cookie" {
 				p.fail(n, join(join(at, field), name), CodeValue, fmt.Sprintf("the header %s is not written here: use secret_headers for a credential", name), "")
@@ -325,8 +315,8 @@ func checkVerify(p *parser, n *yaml.Node, at string, v map[string]any) bool {
 		p.fail(n, at, CodeValue, "a verify step names its deployment, or an environment with a service", "write deployment: deploy, or environment: prod and service: shop")
 		good = false
 	}
-	metrics, _ := v["metrics"].([]any)
-	logs, _ := v["logs"].([]any)
+	metrics := listValue(v["metrics"])
+	logs := listValue(v["logs"])
 	if len(metrics)+len(logs) == 0 {
 		p.fail(n, at, CodeRequired, "a verify step needs metrics or logs to judge", "write metrics: [{ name: errors, source: prometheus, query: ..., max: 0.01 }]")
 		good = false
@@ -334,7 +324,7 @@ func checkVerify(p *parser, n *yaml.Node, at string, v map[string]any) bool {
 	names := map[string]bool{}
 	for _, list := range [][]any{metrics, logs} {
 		for _, item := range list {
-			name, _ := item.(map[string]any)["name"].(string)
+			name := textValue(mapValue(item)["name"])
 			if names[name] {
 				p.fail(n, at, CodeDuplicateKey, fmt.Sprintf("the name %q is used twice among metrics and logs", name), "")
 				good = false
@@ -379,7 +369,7 @@ func (p *parser) checkKinds(steps []*stepRead) {
 	reaches := func(from, to string) bool { return reachable(byName, from, to) }
 	rollbacks := map[string]string{}
 	for _, s := range steps {
-		dep, _ := s.step.Body["deployment"].(string)
+		dep := textValue(s.step.Body["deployment"])
 		if dep == "" {
 			continue
 		}
@@ -397,7 +387,7 @@ func (p *parser) checkKinds(steps []*stepRead) {
 				p.fail(s.key, at, CodeDuplicateKey, fmt.Sprintf("the deploy step %q already has the roll back step %q", dep, other), "a deploy step has at most one roll back step")
 			}
 			rollbacks[dep] = s.step.Name
-			if abort, _ := s.step.Body["abort_first"].(bool); abort && target.step.Body["rollout"] == nil {
+			if boolValue(s.step.Body["abort_first"]) && target.step.Body["rollout"] == nil {
 				p.fail(s.key, join(s.path, "abort_first"), CodeValue, "abort_first needs a rollout on the deploy step", "")
 			}
 		}
@@ -436,7 +426,7 @@ func (p *parser) checkVerifyRollback(steps []*stepRead, rollbacks map[string]str
 		if s.step.Kind != KindVerify || s.step.Body["on_fail"] != "rollback" {
 			continue
 		}
-		dep, _ := s.step.Body["deployment"].(string)
+		dep := textValue(s.step.Body["deployment"])
 		rb := rollbacks[dep]
 		if dep == "" || rb == "" || !reachable(byName, rb, s.step.Name) {
 			p.fail(s.key, join(s.path, "on_fail"), CodeValue, "on_fail: rollback needs a roll back step of the deployment that needs this step", "add a step with kind: rollback, deployment: <the deploy step> and needs: ["+s.step.Name+"]")
@@ -447,9 +437,7 @@ func (p *parser) checkVerifyRollback(steps []*stepRead, rollbacks map[string]str
 // checkDeliveriesAreOrdered: two deploy steps to the same service and environment must be ordered by needs.
 func (p *parser) checkDeliveriesAreOrdered(steps []*stepRead, byName map[string]*stepRead) {
 	place := func(s *stepRead) string {
-		env, _ := json.Marshal(s.step.Body["environment"])
-		svc, _ := s.step.Body["service"].(string)
-		return string(env) + "/" + svc
+		return fmt.Sprint(s.step.Body["environment"]) + "/" + textValue(s.step.Body["service"]) // a map prints with its keys sorted
 	}
 	var deploys []*stepRead
 	for _, s := range steps {

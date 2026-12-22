@@ -10,86 +10,103 @@ import (
 // place writes a valid file that holds key: value inside the mapping of the given kind, so that a test can
 // try one key at a time. The keys a mapping needs are written beside it, and are replaced by the tested key.
 func place(object, key, value string) string {
-	const img = okImage
-	pairs := func(base [][2]string, indent string) string {
-		var b strings.Builder
-		done := false
-		for _, kv := range base {
-			if kv[0] == key {
-				kv[1], done = value, true
-			}
-			b.WriteString(indent + kv[0] + ": " + kv[1] + "\n")
-		}
-		if !done {
-			b.WriteString(indent + key + ": " + value + "\n")
-		}
-		return b.String()
+	at, ok := runningPlaces(key)[object]
+	if !ok {
+		at, ok = aheadPlaces(key)[object]
 	}
-	stepBase := [][2]string{{"image", img}, {"run", "x"}}
-	other := "  other: { image: " + img + ", run: x }\n"
-	head := "pipeline: p\n"
-	steps := "steps:\n  s: { image: " + img + ", run: x }\n" + other
-	switch object {
-	case "pipeline":
-		return pairs([][2]string{{"pipeline", "p"}, {"steps", "{ s: { image: " + img + ", run: x }, other: { image: " + img + ", run: x } }"}}, "")
-	case "on":
-		return head + "on:\n" + pairs(nil, "  ") + steps
-	case "push":
-		return head + "on:\n  push:\n" + pairs([][2]string{{"branches", "[main]"}}, "    ") + steps
-	case "pull_request":
-		return head + "on:\n  pull_request:\n" + pairs(nil, "    ") + steps
-	case "checkout":
-		return head + "checkout:\n" + pairs(nil, "  ") + steps
-	case "defaults":
-		return head + "defaults:\n" + pairs(nil, "  ") + steps
-	case "step":
-		if key == "services" { // a step names services the file defines
-			return head + "services:\n  db: { image: " + img + " }\nsteps:\n  s:\n" + pairs(stepBase, "    ") + other
-		}
-		return head + "steps:\n  s:\n" + pairs(stepBase, "    ") + other
-	case "service":
-		return head + "services:\n  db:\n" + pairs([][2]string{{"image", img}}, "    ") + steps
-	case "ready":
-		return head + "services:\n  db:\n    image: " + img + "\n    ready:\n" + pairs(readyBase(key), "      ") + steps
-	case "ready_http":
-		return head + "services:\n  db:\n    image: " + img + "\n    ready:\n      http:\n" + pairs([][2]string{{"port", "1"}}, "        ") + steps
-	case "workspace":
-		return head + "workspace:\n" + pairs(nil, "  ") + steps
-	case "station":
-		return head + "station:\n" + pairs([][2]string{{"pool", "build"}}, "  ") + steps
-	case "cache":
-		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    cache:\n      - " + pairs(cacheBase, "        ")[8:] + other
-	case "cache_key":
-		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    cache:\n      - name: a\n        paths: [x]\n        key:\n" + pairs([][2]string{{"text", "t"}}, "          ") + other
-	case "cache_version":
-		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    cache:\n      - name: a\n        paths: [x]\n        key:\n          text: t\n          versions:\n            - " + pairs(nil, "              ")[14:] + other
-	case "reports":
-		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    reports:\n" + pairs(nil, "      ") + other
-	case "reports_tests":
-		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    reports:\n      tests:\n" + pairs([][2]string{{"paths", "[a]"}}, "        ") + other
-	case "reports_coverage":
-		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    reports:\n      coverage:\n" + pairs([][2]string{{"paths", "[a]"}}, "        ") + other
-	case "reports_fail_under":
-		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    reports:\n      coverage:\n        paths: [a]\n        fail_under:\n" + pairs(nil, "          ") + other
-	case "reports_html":
-		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    reports:\n      html:\n" + pairs([][2]string{{"path", "out"}}, "        ") + other
-	case "step_approval", "approvers", "step_rollback", "step_image", "image_tag", "image_cache", "image_secret", "image_sign", "image_scan",
-		"step_deploy", "argocd", "write_back", "change", "sync", "sync_resource", "rollout_ref", "step_verify", "verify_metric", "verify_fail_fast",
-		"verify_check", "verify_check_json", "verify_log":
+	if !ok {
 		return placeKind(object, key, value)
-	case "retry":
-		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    retry:\n" + pairs(retryBase(key), "      ") + other
-	case "resources":
-		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    resources:\n" + pairs(nil, "      ") + other
-	case "when":
-		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    when:\n" + pairs(nil, "      ") + other
-	case "secret":
-		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    secrets:\n      T:\n" + pairs([][2]string{{"store", "kube"}, {"key", "k"}}, "        ") + other
-	case "artifact":
-		item := pairs([][2]string{{"name", "a"}, {"paths", "[x]"}}, "        ")
-		return head + "steps:\n  s:\n    image: " + img + "\n    run: x\n    artifacts:\n      - " + item[len("        "):] + other
 	}
-	return ""
+	written := pairs(key, value, at.base, at.indent)
+	if at.dash {
+		written = written[len(at.indent):]
+	}
+	return at.before + written + at.after
+}
+
+// placement is where the keys of one kind of mapping are written in a file that is otherwise valid.
+type placement struct {
+	before string
+	base   [][2]string // the keys the mapping needs
+	indent string
+	after  string
+	dash   bool // the mapping is an item of a list, whose dash ends before
+}
+
+// pairs writes the keys a mapping needs with key: value in place of the one of the same name, or after them.
+func pairs(key, value string, base [][2]string, indent string) string {
+	var b strings.Builder
+	done := false
+	for _, kv := range base {
+		if kv[0] == key {
+			kv[1], done = value, true
+		}
+		b.WriteString(indent + kv[0] + ": " + kv[1] + "\n")
+	}
+	if !done {
+		b.WriteString(indent + key + ": " + value + "\n")
+	}
+	return b.String()
+}
+
+const (
+	placedHead   = "pipeline: p\n"
+	placedOther  = "  other: { image: " + okImage + ", run: x }\n"
+	placedSteps  = "steps:\n  s: { image: " + okImage + ", run: x }\n" + placedOther
+	placedInStep = placedHead + "steps:\n  s:\n    image: " + okImage + "\n    run: x\n"
+)
+
+// runningPlaces are the mappings of a file the platform accepts.
+func runningPlaces(key string) map[string]placement {
+	step := placedHead + "steps:\n  s:\n"
+	if key == "services" { // a step names services the file defines
+		step = placedHead + "services:\n  db: { image: " + okImage + " }\nsteps:\n  s:\n"
+	}
+	return map[string]placement{
+		"pipeline":     {base: [][2]string{{"pipeline", "p"}, {"steps", "{ s: { image: " + okImage + ", run: x }, other: { image: " + okImage + ", run: x } }"}}},
+		"on":           {before: placedHead + "on:\n", indent: "  ", after: placedSteps},
+		"push":         {before: placedHead + "on:\n  push:\n", base: [][2]string{{"branches", "[main]"}}, indent: "    ", after: placedSteps},
+		"pull_request": {before: placedHead + "on:\n  pull_request:\n", indent: "    ", after: placedSteps},
+		"checkout":     {before: placedHead + "checkout:\n", indent: "  ", after: placedSteps},
+		"defaults":     {before: placedHead + "defaults:\n", indent: "  ", after: placedSteps},
+		"step":         {before: step, base: [][2]string{{"image", okImage}, {"run", "x"}}, indent: "    ", after: placedOther},
+		"when":         {before: placedInStep + "    when:\n", indent: "      ", after: placedOther},
+		"secret": {before: placedInStep + "    secrets:\n      T:\n", base: [][2]string{{"store", "kube"}, {"key", "k"}}, indent: "        ",
+			after: placedOther},
+		"artifact": {before: placedInStep + "    artifacts:\n      - ", base: [][2]string{{"name", "a"}, {"paths", "[x]"}}, indent: "        ",
+			after: placedOther, dash: true},
+	}
+}
+
+// aheadPlaces are the mappings reached through what is written ahead of what runs it.
+func aheadPlaces(key string) map[string]placement {
+	service := placedHead + "services:\n  db:\n"
+	reports := placedInStep + "    reports:\n"
+	cacheKey := placedInStep + "    cache:\n      - name: a\n        paths: [x]\n        key:\n"
+	in := func(before, indent string, base ...[2]string) placement {
+		return placement{before: before, base: base, indent: indent, after: placedOther}
+	}
+	top := func(before, indent string, base ...[2]string) placement {
+		return placement{before: before, base: base, indent: indent, after: placedSteps}
+	}
+	return map[string]placement{
+		"service":    top(service, "    ", [2]string{"image", okImage}),
+		"ready":      top(service+"    image: "+okImage+"\n    ready:\n", "      ", readyBase(key)...),
+		"ready_http": top(service+"    image: "+okImage+"\n    ready:\n      http:\n", "        ", [2]string{"port", "1"}),
+		"workspace":  top(placedHead+"workspace:\n", "  "),
+		"station":    top(placedHead+"station:\n", "  ", [2]string{"pool", "build"}),
+		"cache":      {before: placedInStep + "    cache:\n      - ", base: cacheBase(), indent: "        ", after: placedOther, dash: true},
+		"cache_key":  in(cacheKey, "          ", [2]string{"text", "t"}),
+		"cache_version": {before: cacheKey + "          text: t\n          versions:\n            - ", indent: "              ",
+			after: placedOther, dash: true},
+		"reports":            in(reports, "      "),
+		"reports_tests":      in(reports+"      tests:\n", "        ", [2]string{"paths", "[a]"}),
+		"reports_coverage":   in(reports+"      coverage:\n", "        ", [2]string{"paths", "[a]"}),
+		"reports_fail_under": in(reports+"      coverage:\n        paths: [a]\n        fail_under:\n", "          "),
+		"reports_html":       in(reports+"      html:\n", "        ", [2]string{"path", "out"}),
+		"retry":              in(placedInStep+"    retry:\n", "      ", retryBase(key)...),
+		"resources":          in(placedInStep+"    resources:\n", "      "),
+	}
 }
 
 // readyBase is the check a ready mapping holds beside the tested key: none when the key is a check itself.
@@ -100,7 +117,9 @@ func readyBase(key string) [][2]string {
 	return [][2]string{{"tcp", "1"}}
 }
 
-var cacheBase = [][2]string{{"name", "a"}, {"paths", "[x]"}, {"key", "{ text: t }"}}
+func cacheBase() [][2]string {
+	return [][2]string{{"name", "a"}, {"paths", "[x]"}, {"key", "{ text: t }"}}
+}
 
 // retryBase is the times a retry holds beside the tested key, with the wait a backoff goes with.
 func retryBase(key string) [][2]string {
@@ -112,59 +131,25 @@ func retryBase(key string) [][2]string {
 }
 
 // keyPath is where the parser reports a problem with key in a mapping of the given kind.
-func keyPath(object, key string) string {
-	switch object {
-	case "pipeline":
-		return key
-	case "on":
-		return "on." + key
-	case "push":
-		return "on.push." + key
-	case "pull_request":
-		return "on.pull_request." + key
-	case "checkout", "defaults":
-		return object + "." + key
-	case "step":
-		return "steps.s." + key
-	case "when":
-		return "steps.s.when." + key
-	case "secret":
-		return "steps.s.secrets.T." + key
-	case "artifact":
-		return "steps.s.artifacts[0]." + key
-	case "service":
-		return "services.db." + key
-	case "ready":
-		return "services.db.ready." + key
-	case "ready_http":
-		return "services.db.ready.http." + key
-	case "workspace", "station":
-		return object + "." + key
-	case "cache":
-		return "steps.s.cache[0]." + key
-	case "cache_key":
-		return "steps.s.cache[0].key." + key
-	case "cache_version":
-		return "steps.s.cache[0].key.versions[0]." + key
-	case "reports":
-		return "steps.s.reports." + key
-	case "reports_tests":
-		return "steps.s.reports.tests." + key
-	case "reports_coverage":
-		return "steps.s.reports.coverage." + key
-	case "reports_fail_under":
-		return "steps.s.reports.coverage.fail_under." + key
-	case "reports_html":
-		return "steps.s.reports.html." + key
-	case "step_approval", "step_rollback", "step_image", "step_deploy", "step_verify":
-		return kindKeyPath(object, key)
-	case "approvers", "image_tag", "image_cache", "image_secret", "image_sign", "image_scan", "argocd", "write_back", "change", "sync", "sync_resource",
-		"rollout_ref", "verify_metric", "verify_fail_fast", "verify_check", "verify_check_json", "verify_log":
-		return kindKeyPath(object, key)
-	case "retry", "resources":
-		return "steps.s." + object + "." + key
+func keyPath(object, key string) string { return keyPrefixes()[object] + key }
+
+func keyPrefixes() map[string]string {
+	return map[string]string{
+		"pipeline": "", "on": "on.", "push": "on.push.", "pull_request": "on.pull_request.", "checkout": "checkout.", "defaults": "defaults.",
+		"step": "steps.s.", "when": "steps.s.when.", "secret": "steps.s.secrets.T.", "artifact": "steps.s.artifacts[0].",
+		"service": "services.db.", "ready": "services.db.ready.", "ready_http": "services.db.ready.http.", "workspace": "workspace.",
+		"station": "station.", "cache": "steps.s.cache[0].", "cache_key": "steps.s.cache[0].key.",
+		"cache_version": "steps.s.cache[0].key.versions[0].", "reports": "steps.s.reports.", "reports_tests": "steps.s.reports.tests.",
+		"reports_coverage": "steps.s.reports.coverage.", "reports_fail_under": "steps.s.reports.coverage.fail_under.",
+		"reports_html": "steps.s.reports.html.", "retry": "steps.s.retry.", "resources": "steps.s.resources.",
+		"step_approval": "steps.a.", "approvers": "steps.a.approvers.", "step_rollback": "steps.r.", "step_image": "steps.i.",
+		"image_tag": "steps.i.tags[0].", "image_cache": "steps.i.cache.", "image_secret": "steps.i.secrets[0].", "image_sign": "steps.i.sign.",
+		"image_scan": "steps.i.scan.", "step_deploy": "steps.deploy.", "argocd": "steps.deploy.argocd.",
+		"write_back": "steps.deploy.argocd.write_back.", "change": "steps.deploy.argocd.write_back.changes[0].",
+		"sync": "steps.deploy.argocd.sync.", "sync_resource": "steps.deploy.argocd.sync.resources[0].", "rollout_ref": "steps.deploy.rollout.",
+		"step_verify": "steps.v.", "verify_metric": "steps.v.metrics[0].", "verify_fail_fast": "steps.v.metrics[0].fail_fast.",
+		"verify_check": "steps.v.metrics[0].check.", "verify_check_json": "steps.v.metrics[0].check.json.", "verify_log": "steps.v.logs[0].",
 	}
-	return key
 }
 
 // The keys of the tables and the keys of the parser are the same keys (PIPE-21): a key of a table is read by

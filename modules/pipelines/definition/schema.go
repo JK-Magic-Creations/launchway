@@ -143,8 +143,7 @@ func dropUndefined(v any, defs map[string]any) {
 	case map[string]any:
 		if alts, ok := x["oneOf"].([]any); ok {
 			x["oneOf"] = slices.DeleteFunc(alts, func(alt any) bool {
-				m, _ := alt.(map[string]any)
-				to, isRef := m["$ref"].(string)
+				to, isRef := mapValue(alt)["$ref"].(string)
 				_, known := defs[strings.TrimPrefix(to, "#/$defs/")]
 				return isRef && !known
 			})
@@ -210,7 +209,10 @@ func addStepList(defs map[string]any, l Limits) {
 			}
 		}
 		item["properties"] = props
-		req, _ := def["required"].([]string)
+		var req []string
+		if r, has := def["required"].([]string); has {
+			req = r
+		}
 		item["required"] = append(slices.Clone(req), "name")
 		defs[id+"_item"] = item
 		alts = append(alts, ref(id+"_item")(l))

@@ -132,6 +132,12 @@ func (p *parser) parseResources(n *yaml.Node, at string) *Resources {
 	}) {
 		return nil
 	}
+	p.limitResources(r, nodes, at)
+	return r
+}
+
+// limitResources holds that no limit is below what is promised, and gives a promise without a limit itself as its limit.
+func (p *parser) limitResources(r *Resources, nodes map[string]*yaml.Node, at string) {
 	if r.CPULimitMillis != 0 && r.CPUMillis != 0 && r.CPULimitMillis < r.CPUMillis {
 		p.fail(nodes["cpu_limit"], at+".cpu_limit", CodeValue, "cpu_limit is below cpu", "a limit is at least what is promised")
 	}
@@ -144,7 +150,6 @@ func (p *parser) parseResources(n *yaml.Node, at string) *Resources {
 	if r.MemoryBytes != 0 && r.MemoryLimitBytes == 0 {
 		r.MemoryLimitBytes = r.MemoryBytes
 	}
-	return r
 }
 
 // cpu reads a CPU quantity: whole or decimal cores, or millicores with m. It returns millicores.
@@ -157,14 +162,12 @@ func (p *parser) cpu(n *yaml.Node, at string) (int, bool) {
 		p.fail(n, at, CodeValue, fmt.Sprintf("%q is not a CPU quantity", text), "write cores or millicores: 2, 0.5 or 500m")
 		return 0, false
 	}
-	var millis float64
-	if v, found := strings.CutSuffix(text, "m"); found {
-		millis, _ = strconv.ParseFloat(v, 64)
-	} else {
-		cores, _ := strconv.ParseFloat(text, 64)
-		millis = cores * 1000
+	number, inMillis := strings.CutSuffix(text, "m")
+	millis, err := strconv.ParseFloat(number, 64)
+	if !inMillis {
+		millis *= 1000
 	}
-	if millis < 1 || millis > maxCPUMillis || millis != math.Trunc(millis) {
+	if err != nil || millis < 1 || millis > maxCPUMillis || millis != math.Trunc(millis) {
 		p.fail(n, at, CodeValue, fmt.Sprintf("%s is from 1m to %d cores, in whole millicores, not %s", at, maxCPUMillis/1000, text), "")
 		return 0, false
 	}
@@ -184,9 +187,9 @@ func (p *parser) memory(n *yaml.Node, at string) (int64, bool) {
 		p.fail(n, at, CodeValue, fmt.Sprintf("%q is not a memory quantity", text), "write a number with a unit: 512Mi, 2Gi or 2G")
 		return 0, false
 	}
-	num, _ := strconv.ParseFloat(strings.TrimRight(text, "KMGTikM"), 64)
+	num, err := strconv.ParseFloat(strings.TrimRight(text, "KMGTik"), 64)
 	bytes := num * memoryUnits[m[2]]
-	if bytes < 1<<20 || bytes > float64(maxMemoryBytes) {
+	if err != nil || bytes < 1<<20 || bytes > float64(maxMemoryBytes) {
 		p.fail(n, at, CodeValue, fmt.Sprintf("%s is from 1Mi to 16Ti, not %s", at, text), "")
 		return 0, false
 	}
@@ -205,6 +208,11 @@ func (p *parser) parseRetry(n *yaml.Node, at string) *Retry {
 		p.fail(n, at, CodeRequired, "retry is empty", "write retry: 2, or retry: { times: 3, wait: 20s }")
 		return nil
 	}
+	return p.retryMapping(n, at)
+}
+
+// retryMapping reads the mapping form of retry.
+func (p *parser) retryMapping(n *yaml.Node, at string) *Retry {
 	r := &Retry{On: []string{}}
 	var hasTimes, hasBackoff bool
 	nodes := map[string]*yaml.Node{}

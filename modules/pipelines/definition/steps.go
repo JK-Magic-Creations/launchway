@@ -155,19 +155,7 @@ func (p *parser) parseKindStep(r *stepRead, v *yaml.Node, obj object, kind strin
 	body := map[string]any{}
 	good := true
 	if !p.object(v, r.path, obj, func(key string, _, val *yaml.Node) {
-		spec, _ := obj.find(key)
-		if spec.read == nil {
-			p.stepField(r, f, key, val)
-			return
-		}
-		x, ok := spec.read(p, val, join(r.path, key))
-		switch {
-		case !ok:
-			good = false
-		case spec.def != nil && fmt.Sprint(x) == fmt.Sprint(spec.def):
-		default:
-			body[key] = x
-		}
+		good = p.kindField(r, f, obj, body, key, val) && good
 	}) || hasMergeKey(v) {
 		return nil
 	}
@@ -194,6 +182,21 @@ func (p *parser) parseKindStep(r *stepRead, v *yaml.Node, obj object, kind strin
 		return nil
 	}
 	return r
+}
+
+// kindField reads one key of a step that does not run commands: a key every step has as for any step, and a key of
+// the kind by its reader into the body. It says whether the value was accepted.
+func (p *parser) kindField(r *stepRead, f *stepFields, obj object, body map[string]any, key string, val *yaml.Node) bool {
+	spec, _ := obj.find(key)
+	if spec.read == nil {
+		p.stepField(r, f, key, val)
+		return true
+	}
+	x, ok := spec.read(p, val, join(r.path, key))
+	if ok && (spec.def == nil || fmt.Sprint(x) != fmt.Sprint(spec.def)) {
+		body[key] = x
+	}
+	return ok
 }
 
 // stepField reads one supported key of a step.
@@ -226,6 +229,15 @@ func (p *parser) stepField(r *stepRead, f *stepFields, key string, val *yaml.Nod
 		f.secretsNode = val
 	case "artifacts":
 		r.step.Artifacts = p.parseArtifacts(val, kp)
+	default:
+		p.operationField(r, f, key, val)
+	}
+}
+
+// operationField reads one key of a step that says how and where it runs, and what it keeps.
+func (p *parser) operationField(r *stepRead, f *stepFields, key string, val *yaml.Node) {
+	kp := r.path + "." + key
+	switch key {
 	case "retry":
 		f.retry = p.parseRetry(val, kp)
 	case "on_failure":

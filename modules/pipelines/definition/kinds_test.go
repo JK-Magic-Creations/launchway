@@ -110,8 +110,8 @@ func TestASyncResourceOfAnUncommonKindNeedsItsGroup(t *testing.T) {
 	}
 }
 
-func TestKindStepsAreNormalized(t *testing.T) {
-	src := withKinds(deployStep + `  scan:
+// everyOtherKind is a step of each kind beside the deploy step.
+const everyOtherKind = `  scan:
     kind: image
     needs: build
     description: Build and push
@@ -154,7 +154,10 @@ func TestKindStepsAreNormalized(t *testing.T) {
     needs: build
     message: Ship it?
     approvers: { groups: [owners], users: [alice, bob], count: 2 }
-`)
+`
+
+func TestKindStepsAreNormalized(t *testing.T) {
+	src := withKinds(deployStep + everyOtherKind)
 	r := openText(src)
 	if r.Definition == nil || len(r.Problems) != 0 {
 		t.Fatalf("got %v", r.Problems)
@@ -166,16 +169,25 @@ func TestKindStepsAreNormalized(t *testing.T) {
 	for _, s := range r.Definition.Steps {
 		by[s.Name] = s
 	}
-	scan := by["scan"]
+	imageStepIsNormalized(t, by["scan"])
+	deliveryStepsAreNormalized(t, by)
+}
+
+func imageStepIsNormalized(t *testing.T, scan Step) {
+	t.Helper()
 	if scan.Kind != KindImage || scan.Image.Ref != "" || scan.Run != "" || scan.Retry == nil || scan.OnFailure != "continue" || scan.TimeoutSeconds != 2700 {
 		t.Errorf("an image step: %+v", scan)
 	}
 	if _, kept := scan.Body["push"]; kept {
 		t.Errorf("push: true is the default and is not kept: %v", scan.Body)
 	}
-	if scan.Body["sign"] != true || scan.Body["context"] != "docker" {
+	if !boolValue(scan.Body["sign"]) || scan.Body["context"] != "docker" {
 		t.Errorf("image body: %v", scan.Body)
 	}
+}
+
+func deliveryStepsAreNormalized(t *testing.T, by map[string]Step) {
+	t.Helper()
 	v := by["v"].Body
 	if v["baseline"] != 0 || v["on_fail"] != "rollback" || v["delay"] != 60 || v["duration"] != 120 || v["interval"] != 30 {
 		t.Errorf("verify body: %v", v)
@@ -184,7 +196,7 @@ func TestKindStepsAreNormalized(t *testing.T) {
 	if d["on_cancel"] != nil || d["environment"] != "prod" {
 		t.Errorf("deploy body: %v", d)
 	}
-	if by["ok"].Body["approvers"].(map[string]any)["count"] != 2 || by["rb"].Body["abort_first"] != true {
+	if mapValue(by["ok"].Body["approvers"])["count"] != 2 || !boolValue(by["rb"].Body["abort_first"]) {
 		t.Errorf("approval and rollback: %v %v", by["ok"].Body, by["rb"].Body)
 	}
 }

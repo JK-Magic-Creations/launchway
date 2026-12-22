@@ -332,86 +332,110 @@ func schemaRequired(d *Definition) int {
 
 // size estimates the bytes of text the definition holds, for the limit on its growth.
 func (d *Definition) size() int {
-	n := len(d.Name)
-	add := func(ss ...string) {
-		for _, s := range ss {
-			n += len(s) + 8
-		}
-	}
+	n := textSize(len(d.Name))
 	if d.On.Push != nil {
-		add(d.On.Push.Branches...)
-		add(d.On.Push.Tags...)
-		add(d.On.Push.Paths...)
-		add(d.On.Push.PathsIgnore...)
+		n.add(d.On.Push.Branches...)
+		n.add(d.On.Push.Tags...)
+		n.add(d.On.Push.Paths...)
+		n.add(d.On.Push.PathsIgnore...)
 	}
 	if d.On.PullRequest != nil {
-		add(d.On.PullRequest.Into...)
-		add(d.On.PullRequest.Paths...)
-		add(d.On.PullRequest.PathsIgnore...)
+		n.add(d.On.PullRequest.Into...)
+		n.add(d.On.PullRequest.Paths...)
+		n.add(d.On.PullRequest.PathsIgnore...)
 	}
-	add(d.Checkout.Sparse...)
+	n.add(d.Checkout.Sparse...)
 	if d.Workspace != nil {
-		add(d.Workspace.Exclude...)
+		n.add(d.Workspace.Exclude...)
 	}
-	if d.Station != nil {
-		add(d.Station.Pool)
-		add(d.Station.Labels...)
-	}
+	n.station(d.Station)
 	for name, sv := range d.Services {
-		add(name, sv.Image.Ref)
-		add(sv.Command...)
-		for k, v := range sv.Env {
-			add(k, v)
-		}
-		if sv.Ready != nil {
-			add(sv.Ready.Run, sv.Ready.Path)
-		}
-		n += 128
+		n.service(name, sv)
 	}
 	for _, s := range d.Steps {
-		add(s.Name, s.Description, s.Image.Ref, s.Image.Registry, s.Image.Repository, s.Image.Tag, s.Image.Digest, s.Run)
-		add(s.Needs...)
-		if s.When != nil {
-			add(s.When.If)
-		}
-		for k, v := range s.Env {
-			add(k, v)
-		}
-		for k, r := range s.Secrets {
-			add(k, r.Store, r.Key, r.Field)
-		}
-		for _, a := range s.Artifacts {
-			add(a.Name)
-			add(a.Paths...)
-		}
-		add(s.Services...)
-		for _, c := range s.Cache {
-			add(c.Name, c.Key.Text, c.Share)
-			add(c.Paths...)
-			add(c.Key.Files...)
-			for _, v := range c.Key.Versions {
-				add(v.Run, v.File)
-			}
-		}
-		if r := s.Reports; r != nil {
-			add(r.Findings...)
-			add(r.SBOM...)
-			if r.Tests != nil {
-				add(r.Tests.Paths...)
-				add(r.Tests.Attachments)
-			}
-			if r.Coverage != nil {
-				add(r.Coverage.Paths...)
-			}
-			for _, h := range r.HTML {
-				add(h.Name, h.Path, h.Index)
-			}
-		}
-		if s.Station != nil {
-			add(s.Station.Pool)
-			add(s.Station.Labels...)
-		}
-		n += 128
+		n.step(s)
 	}
-	return n
+	return int(n)
+}
+
+// textSize counts the text a definition holds.
+type textSize int
+
+func (n *textSize) add(ss ...string) {
+	for _, s := range ss {
+		*n += textSize(len(s) + 8)
+	}
+}
+
+func (n *textSize) station(s *Station) {
+	if s != nil {
+		n.add(s.Pool)
+		n.add(s.Labels...)
+	}
+}
+
+func (n *textSize) env(env map[string]string) {
+	for k, v := range env {
+		n.add(k, v)
+	}
+}
+
+func (n *textSize) service(name string, sv Service) {
+	n.add(name, sv.Image.Ref)
+	n.add(sv.Command...)
+	n.env(sv.Env)
+	if sv.Ready != nil {
+		n.add(sv.Ready.Run, sv.Ready.Path)
+	}
+	*n += 128
+}
+
+func (n *textSize) step(s Step) {
+	n.add(s.Name, s.Description, s.Image.Ref, s.Image.Registry, s.Image.Repository, s.Image.Tag, s.Image.Digest, s.Run)
+	n.add(s.Needs...)
+	if s.When != nil {
+		n.add(s.When.If)
+	}
+	n.env(s.Env)
+	for k, r := range s.Secrets {
+		n.add(k, r.Store, r.Key, r.Field)
+	}
+	for _, a := range s.Artifacts {
+		n.add(a.Name)
+		n.add(a.Paths...)
+	}
+	n.add(s.Services...)
+	for _, c := range s.Cache {
+		n.cache(c)
+	}
+	n.reports(s.Reports)
+	n.station(s.Station)
+	*n += 128
+}
+
+func (n *textSize) cache(c Cache) {
+	n.add(c.Name, c.Key.Text, c.Share)
+	n.add(c.Paths...)
+	n.add(c.Key.Files...)
+	for _, v := range c.Key.Versions {
+		n.add(v.Run, v.File)
+	}
+}
+
+func (n *textSize) reports(r *Reports) {
+	if r == nil {
+		return
+	}
+	n.add(r.Findings...)
+	n.add(r.SBOM...)
+	if r.Tests != nil {
+		n.add(r.Tests.Paths...)
+		n.add(r.Tests.Attachments)
+	}
+	if r.Coverage != nil {
+		n.add(r.Coverage.Paths...)
+	}
+	for _, h := range r.HTML {
+		n.add(h.Name, h.Path, h.Index)
+	}
 }

@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-const goCache = "    cache:\n      - { name: go, paths: [.cache/go], key: { files: [go.sum] } }\n"
-
 func TestCachesAndReportsAreChecked(t *testing.T) {
 	cases := []struct {
 		name string
@@ -75,21 +73,35 @@ func TestCachesAndReportsAreNormalized(t *testing.T) {
 		t.Fatalf("got %v", r.Problems)
 	}
 	s, tt, u := r.Definition.Steps[0], r.Definition.Steps[1], r.Definition.Steps[2]
+	cachesAreNormalized(t, s, tt, u)
+	reportsAreNormalized(t, s, u)
+}
+
+func cachesAreNormalized(t *testing.T, s, tt, u Step) {
+	t.Helper()
 	if len(s.Cache) != 2 || s.Cache[0].Name != "go" || s.Cache[1].Name != "tools" {
 		t.Fatalf("caches sorted by name: %+v", s.Cache)
 	}
-	tools := s.Cache[1]
-	if tools.Fallback != FallbackLatest || tools.Save != SaveAlways || !tools.Sensitive || tools.Share != "toolchain" || tools.MaxAgeSeconds != 7*86400 ||
-		!slices.Equal(tools.Key.Files, []string{"Makefile", "go.mod"}) || tools.Key.Text != "tools" ||
-		len(tools.Key.Versions) != 2 || tools.Key.Versions[0].Run != "go version" || tools.Key.Versions[1].File != ".nvmrc" {
-		t.Errorf("the tools cache: %+v", tools)
-	}
+	toolsCacheIsNormalized(t, s.Cache[1])
 	if g := s.Cache[0]; g.Fallback != FallbackNone || g.Save != SaveSuccess || g.MaxAgeSeconds != 0 {
 		t.Errorf("the defaults of a cache: %+v", g)
 	}
 	if len(tt.Cache) != 0 || len(u.Cache) != 1 || u.Cache[0].Name != "d" {
 		t.Errorf("the defaults' cache: %v and %v", tt.Cache, u.Cache)
 	}
+}
+
+func toolsCacheIsNormalized(t *testing.T, tools Cache) {
+	t.Helper()
+	if tools.Fallback != FallbackLatest || tools.Save != SaveAlways || !tools.Sensitive || tools.Share != "toolchain" || tools.MaxAgeSeconds != 7*86400 ||
+		!slices.Equal(tools.Key.Files, []string{"Makefile", "go.mod"}) || tools.Key.Text != "tools" ||
+		len(tools.Key.Versions) != 2 || tools.Key.Versions[0].Run != "go version" || tools.Key.Versions[1].File != ".nvmrc" {
+		t.Errorf("the tools cache: %+v", tools)
+	}
+}
+
+func reportsAreNormalized(t *testing.T, s, u Step) {
+	t.Helper()
 	rp := s.Reports
 	if rp == nil || rp.Tests.Attachments != "reports/media" || rp.Coverage.FailUnder.Lines != 80 || rp.Findings[0] != "out.sarif" ||
 		rp.HTML[0].Name != "playwright-report" || rp.HTML[0].Path != "playwright-report" || rp.HTML[0].Index != "index.html" {

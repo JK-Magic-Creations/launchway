@@ -3,7 +3,6 @@ package definition
 import (
 	"fmt"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -231,43 +230,9 @@ func (p *parser) htmlReports(n *yaml.Node, at string) []HTMLReport {
 	var out []HTMLReport
 	names := map[string]bool{}
 	for i, item := range items {
-		h := HTMLReport{Index: "index.html"}
-		var hasPath bool
-		ok := p.object(item, paths[i], p.g.reportsHTML, func(name string, _, v *yaml.Node) {
-			kp := paths[i] + "." + name
-			switch name {
-			case "name":
-				if text, good := p.text(v, kp); good {
-					if !htmlNameRe.MatchString(text) {
-						p.fail(v, kp, CodeValue, fmt.Sprintf("%q is not a valid report name", text), "use lower-case letters, digits, dots, hyphens and underscores")
-						return
-					}
-					h.Name = text
-				}
-			case "path":
-				h.Path, hasPath = p.directory(v, kp)
-			case "index":
-				if text, good := p.text(v, kp); good {
-					if strings.HasPrefix(text, "/") || strings.Contains(text, "..") || text == "" {
-						p.fail(v, kp, CodeValue, fmt.Sprintf("%q is not a file inside the report's directory", text), "")
-						return
-					}
-					h.Index = text
-				}
-			}
-		})
+		h, ok := p.htmlReport(item, paths[i])
 		if !ok {
 			continue
-		}
-		if !hasPath {
-			if item.Kind == yaml.MappingNode && !slices.ContainsFunc(item.Content, func(c *yaml.Node) bool { return c.Value == "path" }) {
-				p.fail(item, paths[i]+".path", CodeRequired, "an HTML report needs a path", "write html: { path: playwright-report }")
-			}
-			continue
-		}
-		if h.Name == "" {
-			h.Name = h.Path[strings.LastIndex(h.Path, "/")+1:]
-			h.Name = strings.ToLower(h.Name)
 		}
 		if names[h.Name] {
 			p.fail(item, paths[i], CodeDuplicateKey, fmt.Sprintf("the report name %q is used twice in this step", h.Name), "give each report a name")
@@ -277,4 +242,58 @@ func (p *parser) htmlReports(n *yaml.Node, at string) []HTMLReport {
 		out = append(out, h)
 	}
 	return out
+}
+
+// htmlReport reads one report: the directory the tool wrote, its name and the page it opens at.
+func (p *parser) htmlReport(item *yaml.Node, at string) (HTMLReport, bool) {
+	h := HTMLReport{Index: "index.html"}
+	var hasPath bool
+	ok := p.object(item, at, p.g.reportsHTML, func(name string, _, v *yaml.Node) {
+		kp := at + "." + name
+		switch name {
+		case "name":
+			p.htmlName(&h, v, kp)
+		case "path":
+			h.Path, hasPath = p.directory(v, kp)
+		case "index":
+			p.htmlIndex(&h, v, kp)
+		}
+	})
+	if !ok {
+		return h, false
+	}
+	if !hasPath {
+		if item.Kind == yaml.MappingNode && !wroteKey(item, "path") {
+			p.fail(item, at+".path", CodeRequired, "an HTML report needs a path", "write html: { path: playwright-report }")
+		}
+		return h, false
+	}
+	if h.Name == "" {
+		h.Name = strings.ToLower(h.Path[strings.LastIndex(h.Path, "/")+1:])
+	}
+	return h, true
+}
+
+func (p *parser) htmlName(h *HTMLReport, v *yaml.Node, at string) {
+	text, ok := p.text(v, at)
+	if !ok {
+		return
+	}
+	if !htmlNameRe.MatchString(text) {
+		p.fail(v, at, CodeValue, fmt.Sprintf("%q is not a valid report name", text), "use lower-case letters, digits, dots, hyphens and underscores")
+		return
+	}
+	h.Name = text
+}
+
+func (p *parser) htmlIndex(h *HTMLReport, v *yaml.Node, at string) {
+	text, ok := p.text(v, at)
+	if !ok {
+		return
+	}
+	if strings.HasPrefix(text, "/") || strings.Contains(text, "..") || text == "" {
+		p.fail(v, at, CodeValue, fmt.Sprintf("%q is not a file inside the report's directory", text), "")
+		return
+	}
+	h.Index = text
 }

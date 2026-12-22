@@ -24,9 +24,8 @@ type readFn func(p *parser, n *yaml.Node, at string) (any, bool)
 // fieldOf builds the keySpec of a key of a body: its reader, its schema shape and what the tables say.
 type fieldOpt func(*keySpec)
 
-func required() fieldOpt            { return func(k *keySpec) { k.required = true } }
-func defaultsTo(v any) fieldOpt     { return func(k *keySpec) { k.def = v } }
-func withExample(e string) fieldOpt { return func(k *keySpec) { k.example = e } }
+func required() fieldOpt        { return func(k *keySpec) { k.required = true } }
+func defaultsTo(v any) fieldOpt { return func(k *keySpec) { k.def = v } }
 
 func field(name, doc string, read readFn, shape func(Limits) map[string]any, example string, opts ...fieldOpt) keySpec {
 	k := keySpec{name: name, doc: doc, read: read, shape: shape, example: example}
@@ -83,14 +82,14 @@ func wroteKey(n *yaml.Node, name string) bool {
 }
 
 // rText reads a text that matches the pattern and is at most max bytes long.
-func rText(re *regexp.Regexp, max int, what string) readFn {
+func rText(re *regexp.Regexp, longest int, what string) readFn {
 	return func(p *parser, n *yaml.Node, at string) (any, bool) {
 		text, ok := p.text(n, at)
 		switch {
 		case !ok:
 			return nil, false
-		case len(text) > max:
-			p.failLimit(n, at, "body_text", fmt.Sprintf("%s is %d bytes long and the longest allowed is %d", at, len(text), max), "")
+		case len(text) > longest:
+			p.failLimit(n, at, "body_text", fmt.Sprintf("%s is %d bytes long and the longest allowed is %d", at, len(text), longest), "")
 			return nil, false
 		case re != nil && !re.MatchString(text):
 			p.fail(n, at, CodeValue, fmt.Sprintf("%q is not %s", text, what), "")
@@ -103,9 +102,9 @@ func rText(re *regexp.Regexp, max int, what string) readFn {
 	}
 }
 
-func textShape(max int, pattern string) func(Limits) map[string]any {
+func textShape(longest int, pattern string) func(Limits) map[string]any {
 	return func(Limits) map[string]any {
-		s := map[string]any{"type": "string", "minLength": 1, "maxLength": max}
+		s := map[string]any{"type": "string", "minLength": 1, "maxLength": longest}
 		if pattern != "" {
 			s["pattern"] = pattern
 		}
@@ -202,7 +201,7 @@ func rObject(obj func() object) readFn {
 }
 
 // rList reads a list of at least min and at most max items; one value is a list of one when oneOK.
-func rList(item readFn, min, max int, oneOK, unique bool) readFn {
+func rList(item readFn, least, most int, oneOK, unique bool) readFn {
 	return func(p *parser, n *yaml.Node, at string) (any, bool) {
 		items := n.Content
 		if n.Kind != yaml.SequenceNode {
@@ -214,11 +213,11 @@ func rList(item readFn, min, max int, oneOK, unique bool) readFn {
 			}
 			items = []*yaml.Node{n}
 		}
-		if len(items) < min || len(items) > max {
-			if len(items) > max {
-				p.failLimit(n, at, "body_list", fmt.Sprintf("%s has %d items and the most allowed is %d", at, len(items), max), "")
+		if len(items) < least || len(items) > most {
+			if len(items) > most {
+				p.failLimit(n, at, "body_list", fmt.Sprintf("%s has %d items and the most allowed is %d", at, len(items), most), "")
 			} else {
-				p.fail(n, at, CodeRequired, fmt.Sprintf("%s needs at least %d item(s)", at, min), "")
+				p.fail(n, at, CodeRequired, fmt.Sprintf("%s needs at least %d item(s)", at, least), "")
 			}
 			return nil, false
 		}
@@ -250,11 +249,11 @@ func rList(item readFn, min, max int, oneOK, unique bool) readFn {
 	}
 }
 
-func listShape(item func(Limits) map[string]any, min, max int, oneOK bool) func(Limits) map[string]any {
+func listShape(item func(Limits) map[string]any, least, most int, oneOK bool) func(Limits) map[string]any {
 	return func(l Limits) map[string]any {
-		arr := map[string]any{"type": "array", "items": item(l), "maxItems": max}
-		if min > 0 {
-			arr["minItems"] = min
+		arr := map[string]any{"type": "array", "items": item(l), "maxItems": most}
+		if least > 0 {
+			arr["minItems"] = least
 		}
 		if oneOK {
 			return map[string]any{"oneOf": []any{item(l), arr}}
@@ -264,7 +263,7 @@ func listShape(item func(Limits) map[string]any, min, max int, oneOK bool) func(
 }
 
 // rMap reads a mapping of names to values: at most max entries, keys that match the pattern.
-func rMap(keyRe *regexp.Regexp, max int, val readFn) readFn {
+func rMap(keyRe *regexp.Regexp, most int, val readFn) readFn {
 	return func(p *parser, n *yaml.Node, at string) (any, bool) {
 		out := map[string]any{}
 		good := true
@@ -276,9 +275,9 @@ func rMap(keyRe *regexp.Regexp, max int, val readFn) readFn {
 			return out, isNull(n)
 		}
 		p.object2(n, at, "values", func(k, v *yaml.Node) {
-			if count++; count > max {
-				if count == max+1 {
-					p.failLimit(k, at, "body_map", fmt.Sprintf("%s has more than %d entries", at, max), "")
+			if count++; count > most {
+				if count == most+1 {
+					p.failLimit(k, at, "body_map", fmt.Sprintf("%s has more than %d entries", at, most), "")
 				}
 				good = false
 				return
@@ -298,9 +297,9 @@ func rMap(keyRe *regexp.Regexp, max int, val readFn) readFn {
 	}
 }
 
-func mapShape(keyPattern string, max int, val func(Limits) map[string]any) func(Limits) map[string]any {
+func mapShape(keyPattern string, most int, val func(Limits) map[string]any) func(Limits) map[string]any {
 	return func(l Limits) map[string]any {
-		return map[string]any{"type": "object", "maxProperties": max,
+		return map[string]any{"type": "object", "maxProperties": most,
 			"propertyNames": map[string]any{"pattern": keyPattern}, "additionalProperties": val(l)}
 	}
 }
@@ -318,54 +317,69 @@ var (
 func rValue(forms ...string) readFn {
 	return func(p *parser, n *yaml.Node, at string) (any, bool) {
 		if n.Kind == yaml.ScalarNode {
-			text, ok := p.text(n, at)
-			if !ok {
-				return nil, false
-			}
-			if len(text) > 2000 || strings.IndexFunc(text, func(r rune) bool { return r < ' ' && r != '\t' }) >= 0 {
-				p.fail(n, at, CodeValue, "a value is at most 2000 characters on one line", "")
-				return nil, false
-			}
-			p.checkText(n, at, text)
-			return map[string]any{"text": text}, true
+			return p.writtenValue(n, at)
 		}
-		var out map[string]any
-		ok := true
-		wrote := 0
-		if !p.object(n, at, valueObject(), func(name string, _, v *yaml.Node) {
-			wrote++
-			if !slices.Contains(forms, name) {
-				p.fail(v, join(at, name), CodeValue, fmt.Sprintf("a value of this key cannot be { %s: ... } here", name), "the forms allowed are "+strings.Join(forms, ", "))
-				ok = false
-				return
-			}
-			text, good := p.text(v, join(at, name))
-			if !good {
-				ok = false
-				return
-			}
-			switch {
-			case name == "output" && !outputRefRe.MatchString(text):
-				p.fail(v, join(at, name), CodeValue, fmt.Sprintf("%q is not an output: write step.key", text), "")
-				ok = false
-			case name == "run" && !slices.Contains(flightFacts, text):
-				p.fail(v, join(at, name), CodeValue, fmt.Sprintf("%q is not a fact about the Flight", text), "the facts are "+strings.Join(flightFacts, ", "))
-				ok = false
-			case name == "input" && !inputNameRe.MatchString(text):
-				p.fail(v, join(at, name), CodeValue, fmt.Sprintf("%q is not an input name", text), "")
-				ok = false
-			default:
-				out = map[string]any{name: text}
-			}
-		}) {
-			return nil, false
-		}
-		if ok && wrote != 1 {
-			p.fail(n, at, CodeValue, "a value is one of output, run and input", "write { output: build.tag }, { run: short_sha } or text")
-			return nil, false
-		}
-		return out, ok && out != nil
+		return p.takenValue(n, at, forms)
 	}
+}
+
+// writtenValue reads a value written in place.
+func (p *parser) writtenValue(n *yaml.Node, at string) (any, bool) {
+	text, ok := p.text(n, at)
+	if !ok {
+		return nil, false
+	}
+	if len(text) > 2000 || strings.IndexFunc(text, func(r rune) bool { return r < ' ' && r != '\t' }) >= 0 {
+		p.fail(n, at, CodeValue, "a value is at most 2000 characters on one line", "")
+		return nil, false
+	}
+	p.checkText(n, at, text)
+	return map[string]any{"text": text}, true
+}
+
+// takenValue reads a value taken from somewhere: exactly one of the forms.
+func (p *parser) takenValue(n *yaml.Node, at string, forms []string) (any, bool) {
+	var out map[string]any
+	ok := true
+	wrote := 0
+	if !p.object(n, at, valueObject(), func(name string, _, v *yaml.Node) {
+		wrote++
+		if !slices.Contains(forms, name) {
+			p.fail(v, join(at, name), CodeValue, fmt.Sprintf("a value of this key cannot be { %s: ... } here", name), "the forms allowed are "+strings.Join(forms, ", "))
+			ok = false
+			return
+		}
+		if text, good := p.takenFrom(name, v, join(at, name)); good {
+			out = map[string]any{name: text}
+		} else {
+			ok = false
+		}
+	}) {
+		return nil, false
+	}
+	if ok && wrote != 1 {
+		p.fail(n, at, CodeValue, "a value is one of output, run and input", "write { output: build.tag }, { run: short_sha } or text")
+		return nil, false
+	}
+	return out, ok && out != nil
+}
+
+// takenFrom reads what a form names.
+func (p *parser) takenFrom(form string, v *yaml.Node, at string) (string, bool) {
+	text, ok := p.text(v, at)
+	switch {
+	case !ok:
+		return "", false
+	case form == "output" && !outputRefRe.MatchString(text):
+		p.fail(v, at, CodeValue, fmt.Sprintf("%q is not an output: write step.key", text), "")
+	case form == "run" && !slices.Contains(flightFacts, text):
+		p.fail(v, at, CodeValue, fmt.Sprintf("%q is not a fact about the Flight", text), "the facts are "+strings.Join(flightFacts, ", "))
+	case form == "input" && !inputNameRe.MatchString(text):
+		p.fail(v, at, CodeValue, fmt.Sprintf("%q is not an input name", text), "")
+	default:
+		return text, true
+	}
+	return "", false
 }
 
 func valueObject() object {

@@ -110,12 +110,20 @@ services:
 		d.Station.Pool != "build" || !slices.Equal(d.Station.Labels, []string{"a", "b"}) {
 		t.Errorf("top level: %+v", d)
 	}
-	db := d.Services["db"]
+	serviceIsNormalized(t, d.Services["db"])
+	stepOperationsAreNormalized(t, d.Steps[0], d.Steps[1])
+}
+
+func serviceIsNormalized(t *testing.T, db Service) {
+	t.Helper()
 	if db.Ready == nil || db.Ready.Kind != ReadyHTTP || db.Ready.Path != "/" || db.Ready.Port != 8080 || db.Ready.EverySeconds != 2 || db.Ready.WithinSeconds != 30 ||
 		!slices.Equal(db.Command, []string{"serve"}) || db.CPUMillis != 500 || db.MemoryBytes != 1<<30 {
 		t.Errorf("service: %+v", db)
 	}
-	s, u := d.Steps[0], d.Steps[1]
+}
+
+func stepOperationsAreNormalized(t *testing.T, s, u Step) {
+	t.Helper()
 	if !slices.Equal(s.Services, []string{"cache", "db"}) || len(u.Services) != 0 {
 		t.Errorf("services of steps: %v and %v", s.Services, u.Services)
 	}
