@@ -58,6 +58,7 @@ func (e *walkSteps) Run(ctx context.Context, stdout, _ io.Writer, s agent.Step) 
 func (*walkSteps) Cancel(string)                                  {}
 func (*walkSteps) Cleanup(context.Context, agent.Step) error      { return nil }
 func (*walkSteps) ForceCleanup(context.Context, agent.Step) error { return nil }
+func (*walkSteps) EndLeft(context.Context, string) error          { return nil }
 
 const walkDefinition = `on: {push: {}}
 supersede: {default_branch: true}
