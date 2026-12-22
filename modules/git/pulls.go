@@ -696,11 +696,12 @@ func (h *Hosting) changePull(ctx context.Context, call *api.OrgCall, ev pulls.Ev
 	return pullBodyOf(row, text), nil
 }
 
-// PermissionAdmin is the permission of a maintainer of the Organization's repositories.
-const PermissionAdmin = "git.admin"
+// PermissionPulls is the permission to change, close and reopen the pull requests of others. It is not git.admin, which decides what
+// protects a repository: this one decides nothing, so an agent may use it for one who holds it.
+const PermissionPulls = "git.pull_admin"
 
 // mayChange says whether the caller may edit, close or reopen a pull request: its author may, and so may a maintainer (a holder of
-// git.admin). The author is the actor's own identity: an agent is not the person it acts for, so the person may not change what their
+// git.pull_admin). The author is the actor's own identity: an agent is not the person it acts for, so the person may not change what their
 // agent opened by being that person, and a deploy key or a pipeline item is never an author. Anyone else holding git.pull_write (a developer) may not: the pull request is shown to them as it is, and
 // the refusal says why. A permission that cannot be asked is a failure, never a yes and never told as a refusal.
 func (h *Hosting) mayChange(ctx context.Context, call *api.OrgCall, row gitdb.GitPullRequest) error {

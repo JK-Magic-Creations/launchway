@@ -5321,7 +5321,7 @@ paths:
         - delivery
       operationId: deliveryDeleteTier
       summary: Remove a tier
-      description: Removes a tier the Organization defined, when If-Match holds the ETag of the version that was read and no environment is in it.
+      description: Removes a tier the Organization defined, when If-Match holds the ETag of the version that was read and no environment is in it. A tier may stand over a built-in one of its key and be stricter; without it the built-in meaning is back, and an environment made in it later is held to less, so a person decides it.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -5354,7 +5354,7 @@ paths:
       x-launchway-permission: delivery.protect
       x-launchway-records:
         - delivery.tier_deleted
-      x-launchway-safety: destructive
+      x-launchway-safety: decision
       x-launchway-scope: organization
     patch:
       tags:
@@ -8971,7 +8971,7 @@ paths:
         - git
       operationId: gitUpdateRepository
       summary: Change a repository
-      description: 'Changes the name, default branch or archived mark of a live repository, when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger; a change to the values it has changes nothing. After a rename the old name keeps leading reads to the repository, and no other repository may take it, until it is released (gitReleaseOldName) or ends after the days the installation sets. A change addressed by an old name is refused (conflict) with the current name, so a change never lands on a repository its sender did not mean. The visibility is not changed here but by gitSetRepositoryVisibility. If-Match: * skips the version check.'
+      description: 'Changes the name, default branch or archived mark of a live repository, when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger; a change to the values it has changes nothing. After a rename the old name keeps leading reads to the repository, and no other repository may take it, until it is released (gitReleaseOldName) or ends after the days the installation sets. A change addressed by an old name is refused (conflict) with the current name, so a change never lands on a repository its sender did not mean. Another default branch decides which branch the secrets of pipelines may be used on, so it needs a passkey of the last five minutes (step_up_required); a token and a sign-in through an identity provider are not enough. The other changes need none. The visibility is not changed here but by gitSetRepositoryVisibility. If-Match: * skips the version check.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -9003,6 +9003,8 @@ paths:
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
                 updated_at: "2026-01-02T03:04:05Z"
                 visibility: private
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
         "403":
           $ref: '#/components/responses/Suspended'
         "404":
@@ -9028,6 +9030,7 @@ paths:
         - organization_suspended
         - idempotency_key_reuse
         - not_found
+        - step_up_required
       x-launchway-idempotency: optional
       x-launchway-permission: git.admin
       x-launchway-records:
@@ -14310,7 +14313,7 @@ paths:
         - pipelines
       operationId: pipelinesCreatePipeline
       summary: Make a pipeline
-      description: Makes a pipeline in the Organization that reads its definition from a repository address, with an optional credential reference, a default branch and the path of the definition file in the repository. With no pool_id the pipeline runs on the Organization's only pool of Stations; with none or several, the field is required. Making a pipeline starts no Flight, even when the branch already holds the definition file; start one, or push. The name is unique among the Organization's live pipelines in any case. The Organization may hold as many pipelines as its setting allows, counting archived pipelines and the trash until each is removed for good. The address is kept as given; the platform never reads the repository here. A credential is a reference to a secret, never its value; an address that holds a password, a user name, a query or a fragment is refused. Send an Idempotency-Key to make a retry safe.
+      description: Makes a pipeline in the Organization that reads its definition from a repository address, with an optional credential reference, a default branch and the path of the definition file in the repository. With no pool_id the pipeline runs on the Organization's only pool of Stations; with none or several, the field is required. Making a pipeline starts no Flight, even when the branch already holds the definition file; start one, or push. The name is unique among the Organization's live pipelines in any case. The Organization may hold as many pipelines as its setting allows, counting archived pipelines and the trash until each is removed for good. The address is kept as given; the platform never reads the repository here. A credential is a reference to a secret, never its value; an address that holds a password, a user name, a query or a fragment is refused. Naming a credential, or a link to a repository that has grants of secrets, needs pipelines.credentials and a passkey of the last five minutes as well (step_up_required), so a token, an agent and a sign-in through an identity provider cannot do it. Make the pipeline without them, and a person adds them afterwards (pipelinesSetCredential, pipelinesUpdatePipeline). Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -14353,6 +14356,8 @@ paths:
                 repository_url: https://git.example.com/acme/payments.git
                 settings: {}
                 updated_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
         "403":
           $ref: '#/components/responses/Suspended'
         "404":
@@ -14372,6 +14377,7 @@ paths:
         - idempotency_key_reuse
         - not_found
         - forbidden
+        - step_up_required
       x-launchway-idempotency: optional
       x-launchway-permission: pipelines.create
       x-launchway-records:
@@ -14752,7 +14758,7 @@ paths:
         - pipelines
       operationId: pipelinesUpdatePipeline
       summary: Change a pipeline
-      description: 'Changes the repository address, default branch, definition path, settings or repository link of a live pipeline, when If-Match holds the ETag of the version that was read. Each changed field is its own entry in the ledger, which names the field and never its value; a change to the values a pipeline has changes nothing. A change of the address, or of the link of a linked pipeline, takes the credential reference off: it was named for the place the pipeline read from, the answer says credential_cleared, the ledger says which change did it, and a person names it again with pipelinesSetCredential. The credential reference and the refs the pipeline''s secrets may be used on are changed by their own routes (pipelinesSetCredential, pipelinesSetSecretRefs), which need a passkey of the last five minutes. The name is not changed here.'
+      description: 'Changes the repository address, default branch, definition path, settings or repository link of a live pipeline, when If-Match holds the ETag of the version that was read. Each changed field is its own entry in the ledger, which names the field and never its value; a change to the values a pipeline has changes nothing. A change of the address, or of the link of a linked pipeline, takes the credential reference off: it was named for the place the pipeline read from, the answer says credential_cleared, the ledger says which change did it, and a person names it again with pipelinesSetCredential. A change that would bring the pipeline to a secret (a link to a repository that has grants, or another file of it) is refused (forbidden) to a caller without pipelines.credentials, and to an agent, and needs a passkey of the last five minutes (step_up_required), which a token and a sign-in through an identity provider are not. The credential reference and the refs the pipeline''s secrets may be used on are changed by their own routes (pipelinesSetCredential, pipelinesSetSecretRefs), which need a passkey of the last five minutes. The name is not changed here.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -14790,6 +14796,8 @@ paths:
                 repository_url: https://git.example.com/acme/payments.git
                 settings: {}
                 updated_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
         "403":
           $ref: '#/components/responses/Suspended'
         "404":
@@ -14814,6 +14822,8 @@ paths:
         - organization_suspended
         - idempotency_key_reuse
         - not_found
+        - forbidden
+        - step_up_required
       x-launchway-idempotency: optional
       x-launchway-permission: pipelines.admin
       x-launchway-records:
@@ -14898,11 +14908,12 @@ paths:
         - pipelines
       operationId: pipelinesSetCredential
       summary: Name the credential that clones a pipeline's repository
-      description: Replaces the reference to the credential the pipeline's Stations clone its repository with, or clears it with an empty object. It is a reference, never a value, and a step is given it only when a grant of the use git covers it. Changing it is a decision that needs a passkey of the last five minutes, and an agent may not make it.
+      description: Replaces the reference to the credential the pipeline's Stations clone its repository with, or clears it with an empty object. It is a reference, never a value, and a step is given it only when a grant of the use git covers it. Changing it is a decision that needs a passkey of the last five minutes (a sign-in through an identity provider is not enough), and an agent may not make it. If-Match holds the ETag of the version that was read, and repository_url the address that was read there; when the pipeline reads from another address by now nothing is changed (conflict), so no one gives a secret to a place they did not see.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/PipelineName'
+        - $ref: '#/components/parameters/IfMatch'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
@@ -14915,6 +14926,7 @@ paths:
                 field: token
                 key: apps/git/robot
                 store: vault
+              repository_url: https://git.example.com/acme/payments.git
       responses:
         "200":
           description: The pipeline, with its credential changed.
@@ -14944,19 +14956,28 @@ paths:
           $ref: '#/components/responses/Suspended'
         "404":
           $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
         "422":
           $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
       x-launchway-auth: required
       x-launchway-class: default
-      x-launchway-concurrency: none
+      x-launchway-concurrency: etag
       x-launchway-error-codes:
+        - conflict
+        - precondition_failed
+        - precondition_required
         - unprocessable
         - organization_suspended
         - idempotency_key_reuse
         - not_found
         - step_up_required
       x-launchway-idempotency: optional
-      x-launchway-permission: pipelines.admin
+      x-launchway-permission: pipelines.credentials
       x-launchway-records:
         - pipelines.pipeline_changed
       x-launchway-safety: decision
@@ -15159,11 +15180,12 @@ paths:
         - pipelines
       operationId: pipelinesSetSecretRefs
       summary: Name the refs a pipeline's secrets may be used on
-      description: Replaces the patterns on full ref names (refs/heads/release/*, refs/tags/v*) that the pipeline's secrets may be used on besides the default branch of its repository. An empty list means the default branch only. This widens who is given secrets, so it is a decision that needs a passkey of the last five minutes, and an agent may not make it.
+      description: Replaces the patterns on full ref names (refs/heads/release/*, refs/tags/v*) that the pipeline's secrets may be used on besides the default branch of its repository. An empty list means the default branch only. This widens who is given secrets, so it is a decision that needs a passkey of the last five minutes (a sign-in through an identity provider is not enough), and an agent may not make it. If-Match holds the ETag of the version that was read, and repository_url the address that was read there; when the pipeline reads from another address by now nothing is changed (conflict), so no one gives a secret to a place they did not see.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/PipelineName'
+        - $ref: '#/components/parameters/IfMatch'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
@@ -15174,6 +15196,7 @@ paths:
             example:
               refs:
                 - refs/heads/release/*
+              repository_url: https://git.example.com/acme/payments.git
       responses:
         "200":
           description: The pipeline, with its refs changed.
@@ -15201,19 +15224,28 @@ paths:
           $ref: '#/components/responses/Suspended'
         "404":
           $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
         "422":
           $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
       x-launchway-auth: required
       x-launchway-class: default
-      x-launchway-concurrency: none
+      x-launchway-concurrency: etag
       x-launchway-error-codes:
+        - conflict
+        - precondition_failed
+        - precondition_required
         - unprocessable
         - organization_suspended
         - idempotency_key_reuse
         - not_found
         - step_up_required
       x-launchway-idempotency: optional
-      x-launchway-permission: pipelines.admin
+      x-launchway-permission: pipelines.credentials
       x-launchway-records:
         - pipelines.pipeline_changed
       x-launchway-safety: decision
@@ -16692,7 +16724,7 @@ paths:
         - pipelines
       operationId: pipelinesCreateSecretGrant
       summary: Grant the use of a secret
-      description: Grants a repository or a pipeline the use of a secret reference, so that the steps of its pipelines are given the secret, at the refs it may be used on. The key is exact, or ends in /* to grant every key under a prefix; a field may be named, and any is granted when none is. Nothing is granted by default, and a grant holds the name of a secret, never a value. The target must exist in the Organization. Granting is a decision, which an agent may not make. Send an Idempotency-Key to make a retry safe.
+      description: Grants a repository or a pipeline the use of a secret reference, so that the steps of its pipelines are given the secret, at the refs it may be used on. The key is exact, or ends in /* to grant every key under a prefix; a field may be named, and any is granted when none is. Nothing is granted by default, and a grant holds the name of a secret, never a value. The target must exist in the Organization. Granting is a decision, which an agent may not make, and needs a passkey of the last five minutes (a sign-in through an identity provider is not enough). Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -19213,7 +19245,7 @@ paths:
         - vault
       operationId: vaultCreateEntry
       summary: Make an entry of the vault
-      description: Makes a named entry that says where a secret's value is kept (the kind of store, its name on the Organization's Stations, the key and optionally a field) and what it is for. It holds no value, and there is no way to send one. The platform's own store is not available yet, so the kind is vault or kubernetes. Making an entry is a decision that needs a passkey of the last five minutes, and an agent may not make it. Send an Idempotency-Key to make a retry safe.
+      description: Makes a named entry that says where a secret's value is kept (the kind of store, its name on the Organization's Stations, the key and optionally a field) and what it is for. It holds no value, and there is no way to send one. The platform's own store is not available yet, so the kind is vault or kubernetes. Making an entry is a decision that needs a passkey of the last five minutes (a sign-in through an identity provider is not enough), and an agent may not make it. Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -19291,7 +19323,7 @@ paths:
         - vault
       operationId: vaultRemoveEntry
       summary: Remove an entry of the vault
-      description: Removes the entry with the name. The value in its store is not touched. A pipeline that names the entry fails at its next Flight. Removing an entry is a decision that needs a passkey of the last five minutes, and an agent may not make it.
+      description: Removes the entry with the name. The value in its store is not touched. A pipeline that names the entry fails at its next Flight. Removing an entry is a decision that needs a passkey of the last five minutes (a sign-in through an identity provider is not enough), and an agent may not make it.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -19366,7 +19398,7 @@ paths:
         - vault
       operationId: vaultChangeEntry
       summary: Change an entry of the vault
-      description: Changes what an entry says about where its value is kept or what it is for; the fields present change and the name never does. Each change is an entry of the ledger that names the fields and never a value. Changing an entry can point a pipeline's secret at another place, so it is a decision that needs a passkey of the last five minutes, and an agent may not make it. Send an Idempotency-Key to make a retry safe.
+      description: Changes what an entry says about where its value is kept or what it is for; the fields present change and the name never does. Each change is an entry of the ledger that names the fields and never a value. Changing an entry can point a pipeline's secret at another place, so it is a decision that needs a passkey of the last five minutes (a sign-in through an identity provider is not enough), and an agent may not make it. Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -27130,6 +27162,7 @@ components:
     PipelineCredential:
       description: The credential reference that clones the repository.
       required:
+        - repository_url
         - credential
       type: object
       additionalProperties: false
@@ -27148,6 +27181,11 @@ components:
             store:
               type: string
               maxLength: 100
+        repository_url:
+          description: The address the pipeline reads from, as the one who decides was shown it. It changes nothing; the request is refused when the pipeline reads from another.
+          type: string
+          maxLength: 2048
+          minLength: 1
     PipelineEmpty:
       description: An empty body; the operation takes no fields.
       type: object
@@ -27225,6 +27263,7 @@ components:
     PipelineSecretRefs:
       description: The refs a pipeline's secrets may be used on.
       required:
+        - repository_url
         - refs
       type: object
       additionalProperties: false
@@ -27237,6 +27276,11 @@ components:
             maxLength: 256
             minLength: 11
           maxItems: 20
+        repository_url:
+          description: The address the pipeline reads from, as the one who decides was shown it. It changes nothing; the request is refused when the pipeline reads from another.
+          type: string
+          maxLength: 2048
+          minLength: 1
     PipelineSettings:
       description: The settings of a pipeline. None are defined yet, so the object is empty.
       type: object
@@ -30559,6 +30603,12 @@ x-launchway-permissions:
       - developer
       - maintainer
       - owner
+  git.pull_admin:
+    description: Lets a member change, close and reopen the pull requests of others in the Organization's repositories.
+    held: organization
+    roles:
+      - maintainer
+      - owner
   git.pull_write:
     description: Lets a member open pull requests in the Organization's repositories, and change, close and reopen them.
     held: organization
@@ -30681,6 +30731,12 @@ x-launchway-permissions:
     held: organization
     roles:
       - developer
+      - maintainer
+      - owner
+  pipelines.credentials:
+    description: 'Lets a member decide what secrets a pipeline comes to: name its credential, name the refs its secrets may be used on, and link it to a repository that has grants.'
+    held: organization
+    roles:
       - maintainer
       - owner
   pipelines.purge:

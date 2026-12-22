@@ -359,7 +359,7 @@ func (a agentRule) AuthorizeIn(ctx context.Context, u *work.Unit, req AuthzReque
 
 // refuseDriven refuses a caller driven by an agent what an agent may not do.
 func refuseDriven(req AuthzRequest) error {
-	driven := req.Principal.Kind == entry.ActorAgent || req.Principal.Via == entry.ViaMCP || req.MCP
+	driven := req.MCP || entry.Actor{Kind: req.Principal.Kind, Via: req.Principal.Via}.DrivenByAgent()
 	if driven && !slices.Contains(agentSafeties(), req.Safety) {
 		return ErrDenied
 	}

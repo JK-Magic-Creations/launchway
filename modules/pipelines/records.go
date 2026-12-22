@@ -81,6 +81,8 @@ type NewPipeline struct {
 	RepositoryID uuid.UUID
 	// SecretRefs are the refs the pipeline's secrets may be used on besides the default branch (see Pipeline).
 	SecretRefs []string
+	// Proof is asked when the pipeline would come to a secret; without one that is refused.
+	Proof Proof
 }
 
 // Change is a change of a pipeline: each field that is not nil is the new value. A credential that is empty clears the reference.
@@ -97,6 +99,8 @@ type Change struct {
 	// SecretRefs replaces the refs the pipeline's secrets may be used on; a pointer to an empty list means the default branch only.
 	SecretRefs *[]string
 	Archived   *bool
+	// Proof is asked when the pipeline would come to a secret it did not have; without one that is refused.
+	Proof Proof
 }
 
 // The kinds of entry the module records, and the kind of target of each.
@@ -382,40 +386,7 @@ func (r *Records) checkNew(ctx context.Context, u *work.Unit, in NewPipeline) er
 	if err := r.checkLink(ctx, u, in.RepositoryID, in.RepositoryURL, in.DefaultBranch); err != nil {
 		return err
 	}
-	return r.checkAdminCreate(ctx, u, in)
-}
-
-// PermissionAdmin is the permission to change pipelines; the one who makes a pipeline that would take what grants gave must hold it.
-const PermissionAdmin = "pipelines.admin"
-
-// ErrNeedsAdmin means what was asked takes pipelines.admin: a pipeline linked to a repository that has grants would take them, and one
-// linked to no repository that names a credential would reach a store with no grant to judge it.
-var ErrNeedsAdmin = errors.New("pipelines: this needs a member who holds pipelines.admin")
-
-// checkAdminCreate holds the making of a pipeline to pipelines.admin when it is linked to a repository that has grants (a grant to the
-// repository must not be picked up by a pipeline a developer links later), or names a credential while linked to none.
-func (r *Records) checkAdminCreate(ctx context.Context, u *work.Unit, in NewPipeline) error {
-	needs := false
-	if in.RepositoryID != uuid.Nil {
-		held, err := pipelinesdb.New(u.Tx()).CountGrantsOfRepository(ctx, pipelinesdb.CountGrantsOfRepositoryParams{OrgID: u.Organization(), RepositoryID: in.RepositoryID})
-		if err != nil {
-			return err
-		}
-		needs = held > 0
-	} else if in.Credential != (keys.SecretRef{}) {
-		needs = true
-	}
-	if !needs {
-		return nil
-	}
-	held, err := r.authorized(ctx, u, PermissionAdmin)
-	if err != nil {
-		return err
-	}
-	if !held {
-		return ErrNeedsAdmin
-	}
-	return nil
+	return r.checkSecrets(ctx, u, Pipeline{}, Pipeline{Credential: in.Credential, RepositoryID: in.RepositoryID, DefinitionPath: in.DefinitionPath}, in.Proof)
 }
 
 // Find finds a live pipeline of the unit's Organization by its name, in any case.
@@ -479,6 +450,9 @@ func (r *Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 		if err = r.checkLink(ctx, u, next.RepositoryID, next.RepositoryURL, next.DefaultBranch); err != nil {
 			return Pipeline{}, err
 		}
+	}
+	if err = r.checkSecrets(ctx, u, fromRow(row), next, c.Proof); err != nil {
+		return Pipeline{}, err
 	}
 	updated, err := q.UpdatePipeline(ctx, pipelinesdb.UpdatePipelineParams{
 		OrgID: org, ID: id, Version: version, RepositoryUrl: next.RepositoryURL,

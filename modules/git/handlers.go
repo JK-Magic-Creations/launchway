@@ -239,10 +239,17 @@ func (h *Hosting) updateRepository(ctx context.Context, call *api.OrgCall, in Ch
 	if err != nil {
 		return RepositoryBody{}, err
 	}
-	c := Change(in)
-	r, err = h.Update(ctx, call.Unit, r.ID, r.Version, c)
+	was := r.DefaultBranch
+	r, err = h.Update(ctx, call.Unit, r.ID, r.Version, Change(in))
 	if err != nil {
 		return RepositoryBody{}, problem(err)
+	}
+	// The secrets of pipelines may be used on the default branch, so whoever names another proves that they are there. It is asked once the
+	// change is known to be a good one; a refusal takes the whole unit back.
+	if r.DefaultBranch != was {
+		if err = api.FreshPasskey(call.Call, stepUpWithin); err != nil {
+			return RepositoryBody{}, err
+		}
 	}
 	call.SetETag(etagOf(r))
 	return h.liveBody(call.Unit.Slug(), r), nil

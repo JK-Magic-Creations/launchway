@@ -121,15 +121,18 @@ func TestTheQuestionsOfModulesInsideAUnitAreAnsweredWithNoMemory(t *testing.T) {
 			status, body, _ := w.sendAs(t, as, "POST", "/pipelines", fmt.Sprintf(`{"name":"linked-%d","repository_url":%q,"repository_id":%q,"pool_id":%q}`, n, publicGitURL+"/acme/payments.git", repo["id"], pool["id"]), "")
 			return status, body
 		}, http.StatusCreated},
-		{"pipelines.admin, to name a credential", "owner maintainer", func(as func(*http.Request), n int) (int, map[string]any) {
+		{"pipelines.credentials, to name a credential", "owner maintainer", func(as func(*http.Request), n int) (int, map[string]any) {
 			status, body, _ := w.sendAs(t, as, "POST", "/pipelines", fmt.Sprintf(`{"name":"outside-%d","repository_url":"https://git.example.com/acme/shop.git","credential":{"store":"vault","key":"apps/git/robot","field":"token"},"pool_id":%q}`, n, pool["id"]), "")
+			if status == http.StatusUnauthorized && fmt.Sprint(body["code"]) == "step_up_required" {
+				return http.StatusCreated, body // the right is held, and the passkey is asked for after it, which a token has none of
+			}
 			return status, body
 		}, http.StatusCreated},
 		{"delivery.protect, to open an environment", "owner", func(as func(*http.Request), n int) (int, map[string]any) {
 			status, body, _ := w.sendAs(t, as, "POST", "/delivery/environments", fmt.Sprintf(`{"name":"live-%d","tier":"production","protection":"open"}`, n), "")
 			return status, body
 		}, http.StatusCreated},
-		{"git.admin, to change another's pull request", "owner maintainer", func(as func(*http.Request), n int) (int, map[string]any) {
+		{"git.pull_admin, to change another's pull request", "owner maintainer", func(as func(*http.Request), n int) (int, map[string]any) {
 			_, _, etag := w.sendAs(t, as, "GET", pull, "", "")
 			status, body, _ := w.sendAs(t, as, "PATCH", pull, fmt.Sprintf(`{"title":"Change %d"}`, n), etag)
 			return status, body
@@ -230,16 +233,55 @@ func questionsThroughTheTools(t *testing.T, memoryOff bool) {
 			done       bool
 		}{
 			"git.read, to link a pipeline":                                                {"pipelines_create_pipeline", fmt.Sprintf(`{"idempotency_key":"link-%[1]s-0001","body":{"name":"linked-%[1]s","repository_url":%[2]q,"repository_id":%[3]q,"pool_id":%[4]q}}`, role, publicGitURL+"/acme/payments.git", repo["id"], pool["id"]), true},
-			"pipelines.admin, to name a credential":                                       {"pipelines_create_pipeline", fmt.Sprintf(`{"idempotency_key":"outside-%[1]s-0001","body":{"name":"outside-%[1]s","repository_url":"https://git.example.com/acme/shop.git","credential":{"store":"vault","key":"apps/git/robot","field":"token"},"pool_id":%[2]q}}`, role, pool["id"]), owner},
+			"pipelines.credentials, to name a credential, which is a decision":            {"pipelines_create_pipeline", fmt.Sprintf(`{"idempotency_key":"outside-%[1]s-0001","body":{"name":"outside-%[1]s","repository_url":"https://git.example.com/acme/shop.git","credential":{"store":"vault","key":"apps/git/robot","field":"token"},"pool_id":%[2]q}}`, role, pool["id"]), false},
 			"git.push after the unit, to commit files":                                    {"git_commit_files", fmt.Sprintf(`{"repository":"payments","body":{"branch":"main","new_branch":"topic-%[1]s","base":%[2]q,"title":"Add n","changes":[{"action":"add","path":"n.txt","text":"n\n"}]}}`, role, first), owner},
 			"no question: a tier less strict than the name, which is noted and not given": {"delivery_ensure_environment", fmt.Sprintf(`{"idempotency_key":"loosen-%[1]s-0001","body":{"name":"production-%[1]s","tier":"dev"}}`, role), owner},
 			"no question: a decision, which is no tool":                                   {"delivery_create_environment", fmt.Sprintf(`{"idempotency_key":"decide-%[1]s-0001","body":{"name":"live-%[1]s","tier":"production","protection":"open"}}`, role), false},
 		} {
 			if done, said := tool(token, ask.tool, ask.args); done != ask.done {
 				t.Errorf("%s, %s: done %v, want %v: %s", name, role, done, ask.done, said)
-			} else if done && ask.tool == "delivery_ensure_environment" && !strings.Contains(said, `"tier":"production"`) {
-				t.Errorf("%s, %s: the protection was loosened: %s", name, role, said)
 			}
 		}
+	}
+	// What the tool did is read back, not taken from its status: the environment is as strict as its name reads. That the reading would
+	// tell a loosened one is shown by one that is: made by a person with the Owner's token, over the plain API.
+	if why := w.loosened(t, "production-"+access.RoleOwner); why != "" {
+		t.Errorf("the protection was loosened through a tool: %s", why)
+	}
+	if status, _, _ := w.sendAs(t, withToken(c.token), "POST", "/delivery/environments", `{"name":"production-direct","tier":"dev"}`, ""); status != http.StatusCreated {
+		t.Fatalf("an Owner makes a looser environment: %d", status)
+	}
+	if w.loosened(t, "production-direct") == "" {
+		t.Error("an environment that is looser than its name is not told from one that is not")
+	}
+	w.bypassIsNotTheTools(t, tool, c, first)
+}
+
+// loosened reads an environment and says in what it is less strict than one of production, or nothing when it is not.
+func (w *gitTokenWorld) loosened(t *testing.T, name string) string {
+	t.Helper()
+	status, e, _ := w.sendAs(t, withToken(w.owner.Text), "GET", "/delivery/environments/"+name, "", "")
+	if status != http.StatusOK {
+		t.Fatalf("read the environment %s: %d %v", name, status, e)
+	}
+	if e["tier"] != "production" || !is(e["production_like"], true) || e["protection"] == "open" {
+		return fmt.Sprintf("tier %v, production-like %v, protection %v", e["tier"], e["production_like"], e["protection"])
+	}
+	return ""
+}
+
+// bypassIsNotTheTools names a person in a rule as one who may bypass it: they push to its branch with their token, and a tool called with
+// the same token does not.
+func (w *gitTokenWorld) bypassIsNotTheTools(t *testing.T, tool func(token, name, args string) (bool, string), c colleague, base string) {
+	t.Helper()
+	w.makeRule(t, "payments", fmt.Sprintf(`{"pattern":"refs/heads/frozen-*","allow_direct":false,"bypass":[%q],"bypass_reason":"the release manager"}`, c.member.String()))
+	commit := func(branch string) string {
+		return fmt.Sprintf(`{"branch":"main","new_branch":%q,"base":%q,"title":"Add f","changes":[{"action":"add","path":"f.txt","text":"f\n"}]}`, branch, base)
+	}
+	if done, said := tool(c.token, "git_commit_files", fmt.Sprintf(`{"repository":"payments","body":%s}`, commit("frozen-tool"))); done || !strings.Contains(said, "frozen-tool") {
+		t.Errorf("a tool bypassed a rule in the name of the person: %v %s", done, said)
+	}
+	if status, said := w.callAs(t, c.token, "PUT", "/v1/organizations/acme/git/repositories/payments/commits", commit("frozen-direct"), ""); status != http.StatusCreated {
+		t.Errorf("the person the rule names, with the same token: %d %v", status, said)
 	}
 }
