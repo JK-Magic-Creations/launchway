@@ -10,6 +10,7 @@ import { Stack } from "../kit/layout.tsx";
 import { SelectField } from "../kit/SelectField.tsx";
 import { TextField } from "../kit/TextField.tsx";
 import { repositoryAddress } from "./addresses.ts";
+import { readVersion } from "./version.ts";
 
 type Visibility = Schemas["GitRepository"]["visibility"];
 
@@ -57,12 +58,13 @@ export function NewRepository({ slug, onClose }: { readonly slug: string; readon
       );
       if (visibility !== "private") {
         setMade(data.name);
+        // The server takes a change of visibility only against the version read, and "any version" is not one.
+        const { etag } = await readVersion(slug, data.name, signal);
         await memberCall(
           "gitSetRepositoryVisibility",
           {
             path: { organization: slug, repository: data.name },
-            // A repository made a moment ago: there is no change of another person to overwrite.
-            headers: { ...csrf, "If-Match": "*" },
+            headers: { ...csrf, "If-Match": etag },
             body: { visibility },
           },
           signal,
