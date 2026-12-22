@@ -10,7 +10,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -48,10 +47,9 @@ type conn struct {
 // newClient makes the client of a server the user named. The client checks the server's certificate against the system's roots. Because
 // the user chose the address, including one inside their own network, no address range is refused; the limit on time stays, and no redirect is followed.
 func newClient() (*httpclient.Client, error) {
-	everywhere := []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("::/0")}
 	// No redirect is followed: one to another port of the same host could carry the token to a program that is not the server.
 	opts := []httpclient.Option{httpclient.WithMaxRedirects(0)}
-	for _, p := range everywhere {
+	for _, p := range httpclient.Everywhere() {
 		opts = append(opts, httpclient.WithAllowedRange(httpclient.Range{Name: "the user's own server", Prefix: p}))
 	}
 	return httpclient.New(requestTimeout, opts...)

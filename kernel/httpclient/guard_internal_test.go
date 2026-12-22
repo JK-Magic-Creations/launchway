@@ -18,8 +18,8 @@ func TestBlockedCoversTheInsideAddresses(t *testing.T) {
 		"192.0.1.1": false, "198.20.0.1": false, "223.255.255.254": false, "2001:4860:4860::8888": false, "2003::1": false,
 		"8.8.8.8": false, "1.1.1.1": false, "2606:4700::1111": false, "100.128.0.1": false,
 	} {
-		if got := blocked(netip.MustParseAddr(addr)); got != want {
-			t.Errorf("blocked(%s) = %v, want %v", addr, got, want)
+		if got := Blocked(netip.MustParseAddr(addr)); got != want {
+			t.Errorf("Blocked(%s) = %v, want %v", addr, got, want)
 		}
 	}
 }

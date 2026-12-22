@@ -102,11 +102,6 @@ const (
 	maxEvent = 64 << 10
 )
 
-// privateRanges are the addresses a Station may connect to besides public ones: loopback and the private networks.
-func privateRanges() []string {
-	return []string{"127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"}
-}
-
 // Config is what a client needs. Key, OrganizationID, Station and KeyVersion are the Station's identity; a client that only joins
 // needs none of them.
 type Config struct {
@@ -180,8 +175,8 @@ func New(cfg Config) (*Client, error) {
 		return nil, errors.New("client: a clock is needed")
 	}
 	opts := []httpclient.Option{httpclient.WithMaxRedirects(0)}
-	for _, p := range privateRanges() {
-		opts = append(opts, httpclient.WithAllowedRange(httpclient.Range{Name: "server's network", Prefix: netip.MustParsePrefix(p)}))
+	for _, p := range httpclient.LocalNetworks() {
+		opts = append(opts, httpclient.WithAllowedRange(httpclient.Range{Name: "server's network", Prefix: p}))
 	}
 	if cfg.CA != nil {
 		opts = append(opts, httpclient.WithExtraRoots(cfg.CA))

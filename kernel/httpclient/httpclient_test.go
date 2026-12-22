@@ -217,8 +217,8 @@ func TestTheClientForLibrariesHasTheSameGuard(t *testing.T) {
 
 func TestSurfaceIsPinned(t *testing.T) {
 	testlib.PinSurface(t, ".", []string{
-		"Client", "Client.Do", "Client.Get", "Client.HTTPClient", "Client.Post", "ErrBadOption", "ErrBlockedAddress", "ErrNoTimeout",
-		"ErrRedirect", "ErrTimeoutTooLong", "Guard", "MaxRedirects", "MaxTimeout", "New", "Option", "Range", "Range.Name", "Range.Prefix",
+		"Blocked", "Client", "Client.Do", "Client.Get", "Client.HTTPClient", "Client.Post", "ErrBadOption", "ErrBlockedAddress", "ErrNoTimeout",
+		"ErrRedirect", "ErrTimeoutTooLong", "Everywhere", "Guard", "HoldsThisMachine", "Inside", "LocalNetworks", "MaxRedirects", "MaxTimeout", "New", "Option", "Range", "Range.Name", "Range.Prefix",
 		"WithAllowedRange", "WithExtraRoots", "WithGuard", "WithMaxRedirects", "WithRedirectHosts", "WithUnixSocket",
 	})
 }
