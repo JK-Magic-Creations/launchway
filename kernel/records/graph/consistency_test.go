@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -21,8 +22,9 @@ func lockfiles(of string) graph.EvidenceScope {
 	return graph.EvidenceScope{Source: "notes.lockfiles", About: repo(of)}
 }
 
-// agree requires the things the evidence of the scopes says to be the evidenced things the graph holds, no more and no fewer.
-func (w *world) agree(after string, scopes []graph.EvidenceScope) {
+// disagreement says how the things the evidence of the scopes says differ from the evidenced things the graph holds; "" when they
+// are the same, no more and no fewer.
+func (w *world) disagreement(scopes []graph.EvidenceScope) string {
 	w.t.Helper()
 	org := w.a.Organization().ID()
 	said, held := map[uuid.UUID]bool{}, map[uuid.UUID]bool{}
@@ -49,7 +51,16 @@ func (w *world) agree(after string, scopes []graph.EvidenceScope) {
 		}
 	}
 	if !maps.Equal(said, held) {
-		w.t.Fatalf("after %s: the evidence says %d things and the graph holds %d", after, len(said), len(held))
+		return fmt.Sprintf("the evidence says %d things and the graph holds %d", len(said), len(held))
+	}
+	return ""
+}
+
+// agree fails the test unless the evidence and the graph say the same.
+func (w *world) agree(after string, scopes []graph.EvidenceScope) {
+	w.t.Helper()
+	if diff := w.disagreement(scopes); diff != "" {
+		w.t.Fatalf("after %s: %s", after, diff)
 	}
 }
 
@@ -92,7 +103,9 @@ func TestAStoppedRunAndARunThatRevertsItLoseNoEdge(t *testing.T) {
 	w.pages(manifests("one"), 2, 20, 1, uses("one", "go.mod", names("p", 20)...), func() {})
 	w.mustSay("one", 3, 100, all)
 	w.wantHolding(40, 40)
-	w.agree("the third run", []graph.EvidenceScope{manifests("one")})
+	if diff := w.disagreement([]graph.EvidenceScope{manifests("one")}); diff != "" {
+		t.Errorf("after the third run: %s", diff)
+	}
 }
 
 // One source drops half of what it said and, between its pages, another says all of it: every edge holds.
@@ -109,7 +122,9 @@ func TestAnotherSourceBetweenThePagesOfADropLosesNoEdge(t *testing.T) {
 		}
 	})
 	w.wantHolding(40, 40)
-	w.agree("both", []graph.EvidenceScope{manifests("one"), lockfiles("one")})
+	if diff := w.disagreement([]graph.EvidenceScope{manifests("one"), lockfiles("one")}); diff != "" {
+		t.Errorf("after both: %s", diff)
+	}
 }
 
 // dice are numbers that look like chance and are the same on every run of a seed.
@@ -156,6 +171,9 @@ func TestTheGraphHoldsWhatTheEvidenceSaysAfterRandomRuns(t *testing.T) {
 				w.pages(s, int64(run+1), 1+random.roll(5), stop, uses(s.About.Key, s.Source, said...), func() {
 					w.agree(fmt.Sprintf("run %d of %s about %s", run+1, s.Source, s.About.Key), scopes)
 				})
+			}
+			if diff := w.disagreement(scopes); diff != "" {
+				t.Errorf("after the last run: %s", diff)
 			}
 		})
 	}
@@ -259,4 +277,35 @@ func TestAScopeAndAnOrganizationAreHeldToTheirLimits(t *testing.T) {
 		t.Errorf("a third scope after a drop: %v", err)
 	}
 	w.mustSay("one", 4, 100, uses("one", long, "a")) // a scope that is there is said as before
+}
+
+// The first large write of an Organization runs before the planner knows anything of the table. The probes of the node that holds
+// walk the key of the nodes even so: walking the holding spans of the Organization for each node made a first run of 100,000
+// things take five times as long.
+func TestTheNodeProbesOfAWriteWalkTheKeyWithNoStatistics(t *testing.T) {
+	w := newWorld(t, graph.Settings{})
+	var b graph.Batch
+	for _, n := range names("n", 1000) {
+		b.Nodes = append(b.Nodes, repoNode(n, "main"))
+	}
+	w.mustWrite(b)
+	org := w.a.Organization().ID()
+	var ids []uuid.UUID
+	var props, hows []string
+	for _, n := range names("n", 200) {
+		ids = append(ids, graph.NodeID(org, "notes.repository", n))
+		props, hows = append(props, `{"branch":"other"}`), append(hows, "observed")
+	}
+	jsons := strings.Replace(texts(props...), "::text[]", "::jsonb[]", 1)
+	hold := testlib.GeneratedQuery(t, "kernel/data", "holdToIndexes")
+	for query, args := range map[string][]string{
+		"missingNodes":    {uids(ids...), uid(org)},
+		"nodesNotAsGiven": {uids(ids...), jsons, texts(hows...), uid(org)},
+		"endChangedNodes": {"'r'", uid(org), uids(ids...), jsons, texts(hows...), "'notes'"},
+	} {
+		plan := testlib.ExplainBound(t, w.url, org.String(), testlib.Custom, hold, "kernel/records/internal/recordsdb", query, args...)
+		if plan.Read > 4*int64(len(ids)) {
+			t.Errorf("%s read %d rows for %d nodes, walking %v", query, plan.Read, len(ids), plan.Indexes)
+		}
+	}
 }

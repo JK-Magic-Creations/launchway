@@ -9,14 +9,20 @@
 -- name: MissingNodes :many
 -- The ids among those given that have no span holding now: the ends of an edge must be nodes that hold. Each span found is locked
 -- against its end (FOR KEY SHARE: ended_at is a column of a unique index) until the transaction ends, so a removal of the node and an
--- edge to it are made one after the other: the removal ends the edge, or the edge is refused. The ids are given in order.
+-- edge to it are made one after the other: the removal ends the edge, or the edge is refused. The ids are given in order. The span that
+-- holds is the node's latest, and is found as that: a condition on ended_at alone lets a planner with no statistics yet (a first
+-- large write) walk every holding span of the Organization for each node, and so do InsertNodes, EndChangedNodes and
+-- NodesNotAsGiven.
 SELECT w.node_id::uuid AS node_id
 FROM unnest(@node_ids::uuid[]) AS w (node_id)
 LEFT JOIN LATERAL (
-    SELECT n.id FROM kernel.graph_nodes AS n
-    WHERE n.org_id = @org_id AND n.node_id = w.node_id AND n.ended_at = 'infinity'::timestamptz
-    LIMIT 1
-    FOR KEY SHARE
+    SELECT l.id FROM (
+        SELECT n.id, n.ended_at FROM kernel.graph_nodes AS n
+        WHERE n.org_id = @org_id AND n.node_id = w.node_id
+        ORDER BY n.ended_at DESC
+        LIMIT 1
+        FOR KEY SHARE
+    ) AS l WHERE l.ended_at = 'infinity'::timestamptz
 ) AS h ON true
 WHERE h.id IS NULL;
 
@@ -38,9 +44,12 @@ CROSS JOIN LATERAL (
 SELECT w.node_id::uuid AS node_id, (coalesce(h.begun_at > now(), false) OR l.ended_at IS NOT NULL)::boolean AS is_late
 FROM (SELECT unnest(@node_ids::uuid[]) AS node_id, unnest(@props::jsonb[]) AS props, unnest(@hows::text[]) AS how) AS w
 LEFT JOIN LATERAL (
-    SELECT n.id, n.props, n.how, n.begun_at FROM kernel.graph_nodes AS n
-    WHERE n.org_id = @org_id AND n.node_id = w.node_id AND n.ended_at = 'infinity'::timestamptz
-    LIMIT 1
+    SELECT l.id, l.props, l.how, l.begun_at FROM (
+        SELECT n.id, n.props, n.how, n.begun_at, n.ended_at FROM kernel.graph_nodes AS n
+        WHERE n.org_id = @org_id AND n.node_id = w.node_id
+        ORDER BY n.ended_at DESC
+        LIMIT 1
+    ) AS l WHERE l.ended_at = 'infinity'::timestamptz
 ) AS h ON true
 LEFT JOIN LATERAL (
     SELECT x.ended_at FROM kernel.graph_nodes AS x
@@ -81,11 +90,12 @@ WHERE n.org_id = @org_id AND n.ended_at = 'infinity'::timestamptz AND n.id = ANY
     SELECT h.id
     FROM (SELECT unnest(@node_ids::uuid[]) AS node_id, unnest(@props::jsonb[]) AS props, unnest(@hows::text[]) AS how) AS w
     CROSS JOIN LATERAL (
-        SELECT x.id, x.props, x.how, x.begun_at, x.writer, x.request FROM kernel.graph_nodes AS x
-        WHERE x.org_id = @org_id AND x.node_id = w.node_id AND x.ended_at = 'infinity'::timestamptz
+        SELECT x.id, x.props, x.how, x.begun_at, x.writer, x.request, x.ended_at FROM kernel.graph_nodes AS x
+        WHERE x.org_id = @org_id AND x.node_id = w.node_id
+        ORDER BY x.ended_at DESC
         LIMIT 1
     ) AS h
-    WHERE (h.begun_at < now() OR h.writer <> @writer::text OR h.request <> @request::text) AND (h.props <> w.props OR h.how <> w.how)
+    WHERE h.ended_at = 'infinity'::timestamptz AND (h.begun_at < now() OR h.writer <> @writer::text OR h.request <> @request::text) AND (h.props <> w.props OR h.how <> w.how)
 ));
 
 -- name: InsertNodes :execrows
@@ -94,9 +104,12 @@ INSERT INTO kernel.graph_nodes (org_id, id, node_id, kind_name, key, props, how,
 SELECT @org_id, w.id, w.node_id, w.kind, w.key, w.props, w.how, @writer, @operation, @request, 'infinity'::timestamptz
 FROM (SELECT unnest(@ids::uuid[]) AS id, unnest(@node_ids::uuid[]) AS node_id, unnest(@kinds::text[]) AS kind, unnest(@keys::text[]) AS key, unnest(@props::jsonb[]) AS props, unnest(@hows::text[]) AS how) AS w
 LEFT JOIN LATERAL (
-    SELECT n.id FROM kernel.graph_nodes AS n
-    WHERE n.org_id = @org_id AND n.node_id = w.node_id AND n.ended_at = 'infinity'::timestamptz
-    LIMIT 1
+    SELECT l.id FROM (
+        SELECT n.id, n.ended_at FROM kernel.graph_nodes AS n
+        WHERE n.org_id = @org_id AND n.node_id = w.node_id
+        ORDER BY n.ended_at DESC
+        LIMIT 1
+    ) AS l WHERE l.ended_at = 'infinity'::timestamptz
 ) AS h ON true
 WHERE h.id IS NULL
 ON CONFLICT DO NOTHING;
