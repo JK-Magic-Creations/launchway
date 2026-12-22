@@ -167,7 +167,9 @@ A step runs a container image on the machine the Station runs on. The executor t
 
 The one setting that is not a restriction is that SELinux labelling is turned off for the container, so the workspace can be read on a system that labels home directories. The old executor made the same choice.
 
-**Where a step's output is kept.** The executor asks the runtime to keep each step container's output in a file that is removed with the container (the `json-file` driver), whatever the machine's default is. The step log you read is the one the Station writes, with secrets masked; the runtime's copy is the output as the step wrote it.
+**A step's output is not kept by the runtime.** The executor joins the container's output before it starts the step and reads it as the step writes it, and tells the runtime to keep no copy (the log driver `none`). The step log you read is the one the Station writes, with secrets masked; nothing on the machine holds the output unmasked, and `podman logs` or `docker logs` shows nothing for a step's container. A Station that cannot keep up holds the step back, so no line is dropped. If the stream breaks, or the step log cannot be written, the step is ended and fails with an error that says so.
+
+When the Station starts it removes the containers that an earlier run of it left behind, those made for workspaces under its `--work-dir`. So give every Station its own `--work-dir`: two Stations that share one would remove each other's running steps.
 
 A machine that ran steps with an earlier version and whose runtime defaults to `journald` (Podman on several distributions) still holds that unmasked output in its journal. Delete it, and rotate any secret a step may have printed. Vacuuming removes the whole journal of the machine, not only the Station's entries, so save first what you must keep:
 

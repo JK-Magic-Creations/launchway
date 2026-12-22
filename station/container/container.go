@@ -7,8 +7,9 @@
 // workspace as the only bind mount (read-write), the runtime's default bridge network, and the memory and CPU limits of the Config.
 // The step gets the image's own environment and the step's environment, and nothing of the host's.
 //
-// A step may run for hours. No request to the runtime is held longer than the Config's poll window: the wait for the step's end and
-// the stream of its output are each made of requests that end at the window and are made again.
+// A step may run for hours. The wait for its end is made of requests that end at the Config's poll window and are made again. Its
+// output is one stream, attached before the step starts and open until it ends: the runtime is told to keep no copy of it (the log
+// driver none), so there is no second chance to read it, and a stream that breaks ends the step with an error that says so.
 package container
 
 import (
@@ -65,13 +66,12 @@ const (
 	minMemory = 6 << 20
 	// maxStep is the longest step a Config may allow.
 	maxStep = 24 * time.Hour
-	// maxFrame is the largest frame of output the executor reads: a frame is one write of the container's output.
-	maxFrame = 1 << 20
 	// labelWorkspace names the workspace a container was made for, so Cleanup finds the containers of a step with no record of its own.
 	labelWorkspace = "launchway.station.workspace"
 	// stopGrace is how long a step that was asked to end has before it is killed, unless the Config says otherwise.
 	stopGrace = 10 * time.Second
-	// stopWait bounds the kill of a container and its exit; drainWait bounds the read of its output after it exits.
+	// stopWait bounds the kill of a container and its exit, and how long the end of one whose output has ended may take to be seen;
+	// drainWait bounds the read of its output after it exits.
 	stopWait  = 30 * time.Second
 	drainWait = 30 * time.Second
 	// oomStatus is the exit status of a process the kernel killed for memory, or that was killed with SIGKILL.
@@ -103,10 +103,10 @@ exit $LAUNCHWAY_EXIT`
 
 // Executor runs steps in containers. It is made with New and is safe for concurrent use by the agent's items.
 type Executor struct {
-	cfg Config
-	// logDriver is what the runtime is asked to keep a container's output with (create); only a test sets another.
-	logDriver string
-	http      *httpclient.Client
+	cfg  Config
+	http *httpclient.Client
+	// streams makes the one request that lasts as long as a container does: the attach to its output.
+	streams *httpclient.Client
 
 	mu      sync.Mutex
 	running map[*stepRun]struct{}
@@ -145,20 +145,36 @@ func New(cfg Config) (*Executor, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
 	}
-	return &Executor{cfg: cfg, logDriver: fileLogs, http: hc, running: map[*stepRun]struct{}{}}, nil
+	streams, err := httpclient.New(httpclient.MaxTimeout, httpclient.WithUnixSocket(cfg.Socket), httpclient.WithStreams())
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
+	}
+	return &Executor{cfg: cfg, streams: streams, http: hc, running: map[*stepRun]struct{}{}}, nil
 }
 
-// Pull pulls the image from its registry and returns its digest, as "sha256:" and the hash. An image given with a digest is pulled as
-// that digest. A tag the runtime holds no digest for is an error: the Station reports what it ran, and a run must name what it ran.
+// Pull gives the image's digest, as "sha256:" and the hash, pulling the image from its registry unless it is named by a digest the runtime
+// holds already: the digest is the image, so a registry that is down or counts its pulls is not asked. The executor sends no registry
+// credential; one that did would have to ask, as a shared machine may hold an image that another's credential pulled. A tag the runtime
+// holds no digest for is an error: the Station reports what it ran, and a run must name what it ran.
 func (e *Executor) Pull(ctx context.Context, image string) (string, error) {
 	name, ref, err := splitImage(image)
 	if err != nil {
 		return "", err
 	}
-	if err := e.pull(ctx, name, ref); err != nil {
-		return "", err
+	byDigest := strings.HasPrefix(ref, "sha256:")
+	if byDigest {
+		held, herr := e.holds(ctx, name, ref)
+		if herr != nil || held {
+			return ref, herr
+		}
 	}
-	if strings.HasPrefix(ref, "sha256:") {
+	if err := e.pull(ctx, name, ref); err != nil {
+		if ctx.Err() != nil {
+			return "", err
+		}
+		return "", notPulled(image, name, err)
+	}
+	if byDigest {
 		return ref, nil
 	}
 	var img struct {
@@ -206,49 +222,46 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	if reason := e.cancelled(st); reason != "" {
 		return out, fmt.Errorf("%w: %s", ErrCancelled, reason)
 	}
-	if serr := e.start(ctx, id); serr != nil {
-		return out, serr
+	// The output is joined before the container starts, so nothing it writes is missed: there is no copy to read it from later.
+	output, stopOutput, aerr := e.attach(ctx, id, stdout, stderr)
+	if aerr != nil {
+		return out, fmt.Errorf("container: the step's output could not be joined, so it was not started: %w", aerr)
 	}
-	// A Cancel that came while the container was being started may have found it not yet running: it is killed, as nothing of it has run long.
-	killed := e.cancelled(st) != ""
-	if killed {
-		if kerr := e.kill(ctx, id); kerr != nil {
-			return out, fmt.Errorf("%w: %w", agent.ErrBegun, kerr)
-		}
-	}
-	given := &logCursor{}
-	logs, stopLogs := e.stream(ctx, id, given, stdout, stderr)
 	// Whatever way Run returns, the copy of the output is stopped and waited for before it does.
 	defer func() {
-		if lerr := endLogs(ctx, logs, stopLogs); lerr != nil && err == nil {
+		if lerr := endOutput(ctx, output, stopOutput); lerr != nil && err == nil {
 			err = fmt.Errorf("%w: %w", agent.ErrOutput, lerr)
 		}
 	}()
-	if out, err = e.outcome(ctx, rctx, id, st, killed); err != nil {
+	if serr := e.start(ctx, id); serr != nil {
+		return out, serr
+	}
+	// A step stopped while it was being started is stopped as a running one is (outcome): asked to end, then killed after the grace. Its
+	// output is attached, so it may have run, and said so, before the start was answered.
+	if out, err = e.outcome(ctx, rctx, id, st); err != nil {
 		return out, fmt.Errorf("%w: %w", agent.ErrBegun, err)
 	}
-	if lerr := e.end(ctx, id, logs, given, out.OOM, stdout, stderr); lerr != nil {
-		return out, fmt.Errorf("%w: %w", agent.ErrOutput, lerr)
-	}
-	return out, nil
+	return e.ended(ctx, output, out, stderr)
 }
 
-// end waits for the copy of the output of a container that has ended, gives what it left out, and says last that the memory was used up.
-func (e *Executor) end(ctx context.Context, id string, logs *spawn.Task, given *logCursor, oom bool, stdout, stderr io.Writer) error {
-	ctx, cancel := context.WithTimeout(ctx, drainWait)
+// ended waits for the copy of the output of a container that has ended, and says last that the memory was used up. A step whose output was lost
+// keeps the exit status it ended with, unless it was killed: that may have been for the lost output (attach), and says nothing of the step.
+func (e *Executor) ended(ctx context.Context, output *spawn.Task, out agent.Outcome, stderr io.Writer) (agent.Outcome, error) {
+	drained, cancel := context.WithTimeout(ctx, drainWait)
 	defer cancel()
-	if err := logs.Wait(ctx); err != nil {
-		return err
+	switch err := output.Wait(drained); {
+	case err != nil && out.OOM:
+		return agent.Outcome{}, fmt.Errorf("%w: %w", agent.ErrBegun, err)
+	case err != nil:
+		return out, fmt.Errorf("%w: %w", agent.ErrOutput, err)
+	case !out.OOM:
+		return out, nil
 	}
-	// A followed stream that ended is not proof that everything was given: one more read, not followed, gives what it left out.
-	if err := e.rest(ctx, id, given, stdout, stderr); err != nil {
-		return fmt.Errorf("container: the end of the output could not be read: %w", err)
+	// The output has ended, so the note is the last thing written.
+	if _, err := fmt.Fprintf(stderr, "the step was killed because it used more memory than its limit (%d MiB): raise the Station's --step-memory-mib, which /tmp counts against, or reduce parallelism\n", e.cfg.MemoryBytes>>20); err != nil {
+		return out, fmt.Errorf("%w: %w", agent.ErrOutput, err)
 	}
-	if !oom {
-		return nil
-	}
-	_, err := fmt.Fprintf(stderr, "the step was killed because it used more memory than its limit (%d MiB): raise the Station's --step-memory-mib, which /tmp counts against, or reduce parallelism\n", e.cfg.MemoryBytes>>20)
-	return err
+	return out, nil
 }
 
 // start starts a container. A runtime that did not answer may have started it, which the error says; one that refused has not.
@@ -261,23 +274,23 @@ func (e *Executor) start(ctx context.Context, id string) error {
 	return err
 }
 
-// endLogs stops the copy of the output and waits for it to end, for at most drainWait and not past ctx. The writers are the caller's, and a
-// copy that went on writing after Run returned could write what the caller no longer expects. A copy that does not end in time is left
-// to the caller, which closes its writers, so that a late write is dropped.
-func endLogs(ctx context.Context, logs *spawn.Task, stop context.CancelFunc) error {
+// endOutput stops the copy of the output and waits for it to end, for at most drainWait and not past ctx. The writers are the caller's,
+// and a copy that went on writing after Run returned could write what the caller no longer expects. A copy that does not end in time is
+// left to the caller, which closes its writers, so that a late write is dropped. What the copy failed with was returned by Run already.
+func endOutput(ctx context.Context, output *spawn.Task, stop context.CancelFunc) error {
 	stop()
 	drained, cancel := context.WithTimeout(ctx, drainWait)
 	defer cancel()
-	if err := logs.Wait(drained); err != nil && !errors.Is(err, context.Canceled) {
+	if err := output.Wait(drained); err != nil && drained.Err() != nil {
 		return fmt.Errorf("container: the output copy did not end: %w", err)
 	}
 	return nil
 }
 
-// outcome waits for the step to end, or ends it when its own context rctx does, and says how it ended. killed is set when it was killed as it
-// was started. A step that ended by itself before it was asked to has its own result, whatever was asked for meanwhile; one that was killed
+// outcome waits for the step to end, or ends it when its own context rctx does, and says how it ended. A step that ended by itself before it
+// was asked to has its own result, whatever was asked for meanwhile; one that was killed
 // while its Cancel was under way (ForceCleanup) was stopped.
-func (e *Executor) outcome(ctx, rctx context.Context, id string, st *stepRun, killed bool) (agent.Outcome, error) {
+func (e *Executor) outcome(ctx, rctx context.Context, id string, st *stepRun) (agent.Outcome, error) {
 	code, err := e.waitForExit(rctx, id)
 	stopped := false
 	if err != nil {
@@ -286,7 +299,7 @@ func (e *Executor) outcome(ctx, rctx context.Context, id string, st *stepRun, ki
 		}
 	}
 	cancelled := e.cancelled(st) != ""
-	stopped = stopped || killed || cancelled && code == oomStatus
+	stopped = stopped || cancelled && code == oomStatus
 	return agent.Outcome{Exit: code, Canceled: stopped && cancelled, TimedOut: stopped && !cancelled, OOM: code == oomStatus && !stopped}, nil
 }
 
@@ -391,14 +404,46 @@ func (e *Executor) terminate(ctx context.Context, id string) (asked bool, err er
 	return true, fmt.Errorf("container: the request that asks a step to end failed with status %d: %q", done.ExitCode, said)
 }
 
-// stream starts the output of a container to the writers, counting in given what it gave. It ends when the runtime ends it, or when the
-// returned function is called. given is read once the task has ended.
-func (e *Executor) stream(ctx context.Context, id string, given *logCursor, stdout, stderr io.Writer) (*spawn.Task, context.CancelFunc) {
-	logCtx, cancel := context.WithCancel(ctx)
-	task := spawn.Go(logCtx, "step output "+id, func(c context.Context) error {
-		return e.logs(c, id, given, stdout, stderr)
+// attach joins the output of a container that is not started yet and copies it to the writers until the container ends, or the
+// returned function is called. A stream that breaks, or a writer that takes no more, ends the container: its step must not go on with
+// output nobody will see, and the task's error says so.
+func (e *Executor) attach(ctx context.Context, id string, stdout, stderr io.Writer) (*spawn.Task, context.CancelFunc, error) {
+	streamCtx, cancel := context.WithCancel(ctx)
+	resp, err := e.openWith(streamCtx, e.streams, http.MethodPost, "/containers/"+id+"/attach",
+		url.Values{"stream": {"1"}, "stdout": {"1"}, "stderr": {"1"}}, nil)
+	if err != nil {
+		cancel()
+		return nil, nil, err
+	}
+	task := spawn.Go(streamCtx, "step output "+id, func(c context.Context) error {
+		err := demux(resp.Body, stdout, stderr)
+		if err == nil {
+			err = e.endedWithItsOutput(c, id)
+		}
+		closeErr := resp.Body.Close()
+		if c.Err() != nil {
+			return nil // the caller stopped the copy
+		}
+		if err == nil {
+			return closeErr
+		}
+		return errors.Join(fmt.Errorf("container: the step's output is not whole, so the step is ended: %w", err), e.kill(ctx, id), closeErr)
 	})
-	return task, cancel
+	return task, cancel, nil
+}
+
+// errOutputCut is an output stream that ended while its container went on running.
+var errOutputCut = errors.New("container: the runtime ended the output stream while the step was running")
+
+// endedWithItsOutput says whether a container whose output has ended is ending: a stream also ends when it breaks between two writes. It
+// gives the runtime as long to say so as it has for a kill, since a busy machine answers the wait long after the output has ended.
+func (e *Executor) endedWithItsOutput(ctx context.Context, id string) error {
+	settle, cancel := context.WithTimeout(ctx, stopWait)
+	defer cancel()
+	if _, err := e.waitForExit(settle, id); err != nil {
+		return errors.Join(errOutputCut, err)
+	}
+	return nil
 }
 
 // remove deletes a container with its anonymous volumes, even when it is running.
@@ -425,6 +470,40 @@ func (e *Executor) watchStop(ctx context.Context, s agent.Step, st *stepRun) (en
 		st.cancelled = "the server asked for the step to be stopped"
 		st.cancel()
 	})
+}
+
+// Sweep kills and removes the containers left by an earlier run of this Station that ended without removing them: those whose
+// workspace is under workspaces, the directory this Station makes them in. It is called before the Station takes work. It returns how
+// many it removed.
+func (e *Executor) Sweep(ctx context.Context, workspaces string) (int, error) {
+	if !filepath.IsAbs(workspaces) {
+		return 0, fmt.Errorf("%w: the directory of the workspaces is an absolute path", ErrStep)
+	}
+	filters, err := json.Marshal(map[string][]string{"label": {labelWorkspace}})
+	if err != nil {
+		return 0, err
+	}
+	var list []struct {
+		ID     string            `json:"Id"`
+		Labels map[string]string `json:"Labels"`
+	}
+	if err := e.call(ctx, http.MethodGet, "/containers/json", url.Values{"all": {"1"}, "filters": {string(filters)}}, nil, &list); err != nil {
+		return 0, err
+	}
+	under := filepath.Clean(workspaces) + string(filepath.Separator)
+	removed := 0
+	var errs []error
+	for _, c := range list {
+		if !strings.HasPrefix(c.Labels[labelWorkspace], under) {
+			continue
+		}
+		if err := e.remove(ctx, c.ID); err != nil && !isStatus(err, http.StatusNotFound) {
+			errs = append(errs, err)
+			continue
+		}
+		removed++
+	}
+	return removed, errors.Join(errs...)
 }
 
 // Cleanup removes the containers left for the step's workspace, with their volumes. Run removes its own container before it returns, so
@@ -567,8 +646,8 @@ func checkStep(s agent.Step) error {
 	return nil
 }
 
-// fileLogs is the log driver of a step's container: a file removed with the container.
-const fileLogs = "json-file"
+// noLogs is the log driver of a step's container: none, which Docker and Podman both take.
+const noLogs = "none"
 
 // logConfig names the driver a runtime keeps a container's output with.
 type logConfig struct {
@@ -618,10 +697,9 @@ func (e *Executor) create(ctx context.Context, s agent.Step) (string, error) {
 			ReadonlyRootfs: true,
 			NetworkMode:    "bridge",
 			Tmpfs:          map[string]string{"/tmp": tmpfs},
-			// The output is kept in a file that is removed with the container, whatever the machine's runtime does by default. With
-			// journald it would stay in the machine's journal, unmasked, long after the step, and the runtime can end a followed read
-			// before the last lines. Docker and Podman both take json-file (Podman's name for it is k8s-file).
-			LogConfig: logConfig{Type: e.logDriver},
+			// The runtime keeps no copy of the output: it comes through the attached stream alone (attach). A copy would be the raw
+			// output, secrets not yet masked, in the machine's journal or in a file with no limit.
+			LogConfig: logConfig{Type: noLogs},
 		},
 	}
 	var out struct {
@@ -716,91 +794,11 @@ func (r *refusal) Error() string {
 	return fmt.Sprintf("container: %s %s: %s: %s", r.method, r.path, r.status, r.message)
 }
 
-// logCursor is how far the output of a container has been given: the time of the last line, and how many lines of that time were given,
-// as a runtime may give many lines the same time.
-type logCursor struct {
-	last   time.Time
-	atLast int
-}
-
-// gave counts a line given.
-func (c *logCursor) gave(at time.Time) {
-	switch {
-	case at.After(c.last):
-		c.last, c.atLast = at, 1
-	case at.Equal(c.last):
-		c.atLast++
-	}
-}
-
-// logs streams the container's output to the writers, in windows like the wait. A window that ends asks again from where the last one
-// stood, until the runtime ends the stream. That end is not proof that all was given (rest).
-func (e *Executor) logs(ctx context.Context, id string, given *logCursor, stdout, stderr io.Writer) error {
-	for {
-		done, err := e.logWindow(ctx, id, given, stdout, stderr)
-		if err != nil || done {
-			return err
-		}
-	}
-}
-
-// openLogs asks for the output from where given stands: followed, or only what there is.
-func (e *Executor) openLogs(ctx context.Context, id string, given *logCursor, follow bool) (*http.Response, error) {
-	q := url.Values{"stdout": {"1"}, "stderr": {"1"}, "timestamps": {"1"}}
-	if follow {
-		q.Set("follow", "1")
-	}
-	if !given.last.IsZero() {
-		// The runtimes take a unix time with its fraction; RFC 3339 is refused. It is asked from just before the last line, so that the
-		// lines of the same time come again and demux skips the ones already given, whether the runtime counts since as inclusive or not.
-		since := given.last.Add(-time.Nanosecond)
-		q.Set("since", fmt.Sprintf("%d.%09d", since.Unix(), since.Nanosecond()))
-	}
-	return e.open(ctx, http.MethodGet, "/containers/"+id+"/logs", q, nil)
-}
-
-// rest reads, after the container has ended, what there is after the lines given, and gives it.
-func (e *Executor) rest(ctx context.Context, id string, given *logCursor, stdout, stderr io.Writer) error {
-	resp, err := e.openLogs(ctx, id, given, false)
-	if err != nil {
-		return err
-	}
-	return errors.Join(demux(resp.Body, given, stdout, stderr), resp.Body.Close())
-}
-
-// logWindow makes one followed request for the output after given, which lasts for the poll window. It reports whether the stream is over.
-func (e *Executor) logWindow(ctx context.Context, id string, given *logCursor, stdout, stderr io.Writer) (done bool, err error) {
-	window, cancel := context.WithTimeout(ctx, e.cfg.Poll)
-	defer cancel()
-	resp, err := e.openLogs(window, id, given, true)
-	if err != nil {
-		switch {
-		case ctx.Err() != nil:
-			return true, nil
-		case window.Err() != nil:
-			return false, nil
-		}
-		return false, err
-	}
-	demuxErr := demux(resp.Body, given, stdout, stderr)
-	closeErr := resp.Body.Close()
-	switch {
-	case demuxErr == nil, ctx.Err() != nil:
-		return true, closeErr
-	case window.Err() != nil:
-		return false, closeErr
-	}
-	return false, errors.Join(demuxErr, closeErr)
-}
-
-// demux copies the frames of a container's output to stdout and stderr, and ends cleanly at the end of the stream, at a frame boundary.
-// A frame is an eight-byte header, the stream (1 for standard output, 2 for standard error), three zero bytes and the length of the
-// payload, then the payload, which is the time the runtime wrote it, a space, and the text. The stream may start with lines given
-// before: those earlier than the last one given are skipped, and as many of its time as were given. From the first new line on, nothing
-// is skipped, so lines of one time are all given.
-func demux(r io.Reader, given *logCursor, stdout, stderr io.Writer) error {
-	from, repeated := given.last, given.atLast
-	fresh := from.IsZero()
+// demux copies the frames of a container's attached output to stdout and stderr, and ends cleanly at the end of the stream, at a frame
+// boundary. A frame is an eight-byte header, the stream (1 for standard output, 2 for standard error, 3 for an error of the runtime),
+// three zero bytes and the length of the payload, then the payload. The writers take as long as they take: the runtime holds the step
+// back meanwhile.
+func demux(r io.Reader, stdout, stderr io.Writer) error {
 	var header [8]byte
 	for {
 		if _, err := io.ReadFull(r, header[:]); err != nil {
@@ -809,41 +807,47 @@ func demux(r io.Reader, given *logCursor, stdout, stderr io.Writer) error {
 			}
 			return fmt.Errorf("container: reading the output: %w", err)
 		}
-		n := binary.BigEndian.Uint32(header[4:])
-		if n > maxFrame {
-			return fmt.Errorf("container: an output frame of %d bytes is too large", n)
-		}
-		payload := make([]byte, n)
-		if _, err := io.ReadFull(r, payload); err != nil {
-			return fmt.Errorf("container: reading the output: %w", err)
-		}
-		stamp, text, ok := bytes.Cut(payload, []byte(" "))
-		if !ok {
-			return errors.New("container: an output frame has no time")
-		}
-		at, err := time.Parse(time.RFC3339Nano, string(stamp))
-		if err != nil {
-			return fmt.Errorf("container: an output frame's time: %w", err)
-		}
-		if !fresh {
-			if at.Before(from) {
-				continue
-			}
-			if at.Equal(from) && repeated > 0 {
-				repeated--
-				continue
-			}
-			fresh = true
-		}
-		dst := stdout
-		if header[0] == 2 {
+		n := int64(binary.BigEndian.Uint32(header[4:]))
+		var dst io.Writer
+		switch header[0] {
+		case 1:
+			dst = stdout
+		case 2:
 			dst = stderr
+		default:
+			said, err := io.ReadAll(io.LimitReader(r, min(n, saidBound)))
+			return errors.Join(fmt.Errorf("container: the runtime gave a frame of stream %d: %q", header[0], said), err)
 		}
-		if _, err := dst.Write(text); err != nil {
-			return fmt.Errorf("container: writing the output: %w", err)
+		if _, err := io.CopyN(dst, r, n); err != nil {
+			if errors.Is(err, io.EOF) {
+				err = io.ErrUnexpectedEOF
+			}
+			return fmt.Errorf("container: copying the output: %w", err)
 		}
-		given.gave(at)
 	}
+}
+
+// holds says whether the runtime has the image of this name at this digest.
+func (e *Executor) holds(ctx context.Context, name, digest string) (bool, error) {
+	err := e.call(ctx, http.MethodGet, "/images/"+url.PathEscape(name+"@"+digest)+"/json", nil, nil, nil)
+	if isStatus(err, http.StatusNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// notPulled says which registry did not give the image and what it answered. The runtime makes its own attempts before it answers, which
+// for a registry that limits pulls can take some minutes; a request is never held longer than the client's timeout.
+func notPulled(image, name string, err error) error {
+	registry := "docker.io"
+	if host, _, cut := strings.Cut(name, "/"); cut && (strings.ContainsAny(host, ".:") || host == "localhost") {
+		registry = host
+	}
+	var r *refusal
+	if errors.As(err, &r) && (r.code == http.StatusTooManyRequests || strings.Contains(r.message, "toomanyrequests")) {
+		return fmt.Errorf("%w: the registry %s refused %s: its pull limit is used up. Wait until the limit resets, name by digest an image the Station's machine already holds, or name a mirror of it: %w", ErrPull, registry, image, err)
+	}
+	return fmt.Errorf("%w: the registry %s did not give %s: %w", ErrPull, registry, image, err)
 }
 
 // pull asks the runtime to pull the image, reading its progress until it ends. The runtime reports a failed pull in the progress, with
@@ -853,11 +857,11 @@ func (e *Executor) pull(ctx context.Context, name, ref string) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(readPull(resp.Body, name), resp.Body.Close())
+	return errors.Join(readPull(resp.Body), resp.Body.Close())
 }
 
 // readPull reads the progress of a pull to its end. A message with an error in it is the pull's failure.
-func readPull(r io.Reader, name string) error {
+func readPull(r io.Reader) error {
 	dec := json.NewDecoder(r)
 	for {
 		var msg struct {
@@ -870,7 +874,7 @@ func readPull(r io.Reader, name string) error {
 			return fmt.Errorf("container: reading the pull: %w", err)
 		}
 		if msg.Error != "" {
-			return fmt.Errorf("%w: %s: %s", ErrPull, name, msg.Error)
+			return &refusal{http.MethodPost, "/images/create", "the pull failed", msg.Error, http.StatusOK}
 		}
 	}
 }
@@ -896,6 +900,11 @@ func (e *Executor) call(ctx context.Context, method, path string, query url.Valu
 // open makes a request to the runtime and returns its answer when it is a success. The caller closes the body. A failure is the
 // runtime's message, read from its answer.
 func (e *Executor) open(ctx context.Context, method, path string, query url.Values, body any) (*http.Response, error) {
+	return e.openWith(ctx, e.http, method, path, query, body)
+}
+
+// openWith is open with the client that makes the request.
+func (e *Executor) openWith(ctx context.Context, client *httpclient.Client, method, path string, query url.Values, body any) (*http.Response, error) {
 	target := engine + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
@@ -915,7 +924,7 @@ func (e *Executor) open(ctx context.Context, method, path string, query url.Valu
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := e.http.Do(ctx, req)
+	resp, err := client.Do(ctx, req)
 	if err != nil {
 		return nil, err
 	}

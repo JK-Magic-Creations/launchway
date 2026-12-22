@@ -124,7 +124,7 @@ func startVaultProof(t *testing.T) flightsWorld {
 		gitRunner: versionRunner{},
 		hooksOf: func(ids *access.Service) (api.Authenticator, api.UnitAuthorizer) {
 			roles := holds{asked: asked, byCaller: map[string][]string{
-				alice: {"stations.manage", "stations.read", "pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.purge", "pipelines.run",
+				alice: {"stations.manage", "stations.read", "pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.credentials", "pipelines.purge", "pipelines.run",
 					"secrets.grant", "git.read", "git.create", "vault.read", "vault.admin"},
 				developer: {"pipelines.read", "pipelines.create", "pipelines.run", "vault.read"},
 				viewer:    {"pipelines.read"},
@@ -188,7 +188,7 @@ func runProof(t *testing.T, c proofCase) proofRun {
 		t.Fatalf("make the pipeline: %d %s %v", status, text, err)
 	}
 	if len(c.secretRefs) > 0 {
-		refs, _ := json.Marshal(map[string][]string{"refs": c.secretRefs})
+		refs, _ := json.Marshal(map[string]any{"repository_url": proofAddress, "refs": c.secretRefs})
 		if status, text, _ = f.r.call("PUT", pipelinesPath+"/payments/secret-refs", alice, string(refs)); status != 200 {
 			t.Fatalf("name the refs: %d %s", status, text)
 		}

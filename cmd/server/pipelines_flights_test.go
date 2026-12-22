@@ -53,7 +53,7 @@ func startFlightsAt(t *testing.T, clk clock.Clock, settings ...string) flightsWo
 		itemsEvery: time.Second, // what the queue lost is handed to its module this often
 		hooksOf: func(ids *access.Service) (api.Authenticator, api.UnitAuthorizer) {
 			roles := holds{asked: asked, byCaller: map[string][]string{
-				alice:     {"stations.manage", "stations.read", "pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.purge", "pipelines.run"},
+				alice:     {"stations.manage", "stations.read", "pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.credentials", "pipelines.purge", "pipelines.run"},
 				developer: {"pipelines.read", "pipelines.create", "pipelines.run"},
 				viewer:    {"pipelines.read"},
 			}}

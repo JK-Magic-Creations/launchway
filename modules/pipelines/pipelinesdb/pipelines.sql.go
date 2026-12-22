@@ -63,23 +63,6 @@ func (q *Queries) ClearAccessOfRepository(ctx context.Context, arg ClearAccessOf
 	return items, nil
 }
 
-const countGrantsOfRepository = `-- name: CountGrantsOfRepository :one
-SELECT count(*)::bigint AS held FROM (SELECT 1 FROM pipelines.secret_grants WHERE org_id = $1 AND target_kind = 'repository' AND target_id = $2 LIMIT 1) AS g
-`
-
-type CountGrantsOfRepositoryParams struct {
-	OrgID        uuid.UUID
-	RepositoryID uuid.UUID
-}
-
-// How many grants are made to a repository, counted up to one: whether there are any.
-func (q *Queries) CountGrantsOfRepository(ctx context.Context, arg CountGrantsOfRepositoryParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countGrantsOfRepository, arg.OrgID, arg.RepositoryID)
-	var held int64
-	err := row.Scan(&held)
-	return held, err
-}
-
 const createPipeline = `-- name: CreatePipeline :one
 INSERT INTO pipelines.pipelines (org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field,
     default_branch, definition_path, settings, pool_id, repository_id, secret_refs, created_at, updated_at)

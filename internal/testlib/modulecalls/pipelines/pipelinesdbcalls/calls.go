@@ -30,7 +30,6 @@ func calls1() []call.Call[pipelinesdb.Queries] {
 		{Name: "CancelStepAttempt", Run: runCancelStepAttempt},
 		{Name: "ClearAccessOfRepository", Run: runClearAccessOfRepository},
 		{Name: "CountFlightHoldings", Run: runCountFlightHoldings},
-		{Name: "CountGrantsOfRepository", Run: runCountGrantsOfRepository},
 		{Name: "CountOpenFlights", Run: runCountOpenFlights},
 		{Name: "CountWaitingPushes", Run: runCountWaitingPushes},
 		{Name: "CreatePipeline", Run: runCreatePipeline},
@@ -216,17 +215,6 @@ func runCountFlightHoldings(ctx context.Context, qr *pipelinesdb.Queries, v call
 	r0, err := qr.CountFlightHoldings(ctx, a1)
 	out.Err = err
 	collectpipelinesdbCountFlightHoldingsRow(&out.Returned, r0)
-	return out
-}
-
-func runCountGrantsOfRepository(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
-	var out call.Outcome
-	a1 := makepipelinesdbCountGrantsOfRepositoryParams(v)
-	call.Tune(tune, "CountGrantsOfRepository", &a1)
-	collectpipelinesdbCountGrantsOfRepositoryParams(&out.Given, a1)
-	r0, err := qr.CountGrantsOfRepository(ctx, a1)
-	out.Err = err
-	out.Number, out.HasNumber = r0, true
 	return out
 }
 
@@ -1293,18 +1281,6 @@ func collectpipelinesdbClearAccessOfRepositoryParams(dst *[]string, v pipelinesd
 }
 
 func collectpipelinesdbCountFlightHoldingsRow(dst *[]string, v pipelinesdb.CountFlightHoldingsRow) {
-}
-
-func makepipelinesdbCountGrantsOfRepositoryParams(v call.Values) pipelinesdb.CountGrantsOfRepositoryParams {
-	var out pipelinesdb.CountGrantsOfRepositoryParams
-	out.OrgID = v.OrgID()
-	out.RepositoryID = v.ID()
-	return out
-}
-
-func collectpipelinesdbCountGrantsOfRepositoryParams(dst *[]string, v pipelinesdb.CountGrantsOfRepositoryParams) {
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.RepositoryID)
 }
 
 func makepipelinesdbCountOpenFlightsParams(v call.Values) pipelinesdb.CountOpenFlightsParams {
