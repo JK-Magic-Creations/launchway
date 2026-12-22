@@ -22,6 +22,7 @@ question: "How do retries, schedules and singletons work, statement by statement
 | `kernel/jobs/operate/schedule.go` | `parseDaily`, `dailyAt.next`, `dailyAt.onDay`, `nextRun`, `spread`, `maxJitter`, `dailyJitter` |
 | `kernel/jobs/operate/server.go` | `fireSchedules`, `runCell`, `mind`, `takeSingleton`, `hang`, `lateGrace`, `scheduleRunLimit` |
 | `kernel/jobs/operate/sweep.go` | `SweepDeletions`, `SweepName`, `sweepBatches` |
+| `kernel/jobs/operate/revive.go` | `ReviveParked`, `ReviveName`, `DefaultReviveEvery`, `reviveBatch` |
 | `kernel/jobs/claimqueries` | `FireSchedules`, `SchedulesDue`, `FinishSchedule`, `CheckSchedule`, `SingletonHeld`, `RenewSingleton`, `LockSingleton`, `AcquireSingleton`, `CheckSingleton`, `ReleaseSingleton` |
 
 ## Algorithm
@@ -145,6 +146,7 @@ sequenceDiagram
 - `TestATakeoverOfASingletonWaitsForTheWriterUnderTheOldFence` proves the waiting of `LockSingleton`.
 - `TestAScheduleIsNotFiredAgainWhileTheOldRunHoldsItsFence` proves a schedule is not fired while the old run holds its fence.
 - A deleting Organization's jobs are not claimed. The schedule `tenancy.sweep` (`SweepName`) runs `SweepDeletions` and deletes the rows of an Organization in batches of `sweepBatches` (20) a run (`TestTheSweepScheduleTakesADeletingOrganizationToDeletedWithAllItsJobsGone`).
+- A job parked because no server knew its kind is put back by the schedule `jobs.revive` (`ReviveName`), which reads the Organizations whose counts show a parked job and retries up to `reviveBatch` (100) jobs of each a run (`TestAScheduleThatARollbackParkedGoesOnWhenTheNewerBuildIsBack`).
 
 ## Complexity and scale
 

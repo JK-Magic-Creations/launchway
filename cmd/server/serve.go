@@ -618,6 +618,9 @@ func registerJobs(reg *operate.Registry, cell *admin.Cell, every time.Duration, 
 	if err := operate.SweepDeletions(reg, cell, every); err != nil {
 		return fmt.Errorf("the sweep of deleted Organizations: %w", err)
 	}
+	if err := operate.ReviveParked(reg, operate.DefaultReviveEvery); err != nil {
+		return fmt.Errorf("the revival of parked jobs: %w", err)
+	}
 	return reg.Every(horizonName, horizonEvery, func(ctx context.Context, _ operate.Lease) error {
 		checkHorizon(ctx, log, rec)
 		return nil
