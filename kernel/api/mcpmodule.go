@@ -17,8 +17,12 @@ type mcpModule struct{ endpoint MCPEndpoint }
 
 func (mcpModule) Name() string { return "mcp" }
 
-func (mcpModule) Contract() contract.Fragment {
-	return contract.Fragment{Name: "mcp", Data: mcpContract}
+func (mcpModule) Contract() contract.Fragment { return MCPContract() }
+
+// MCPContract is the endpoint's part of the contract, which the server adds to the one it is given. The identity part needs it too: without
+// it no role holds the endpoint's permission (mcp.use), and every token is refused there.
+func MCPContract() contract.Fragment {
+	return contract.Fragment{Name: "mcp", Data: mcpContract, Unitless: true}
 }
 
 func (m mcpModule) Register(r *Registry) error {
