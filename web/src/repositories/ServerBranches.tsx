@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Schemas } from "../api/contract.gen.ts";
+import { useMayChange } from "../app/viewer.ts";
 import { EmptyState } from "../kit/EmptyState.tsx";
 import { FilterTabs } from "../kit/FilterTabs.tsx";
 import { Link } from "../kit/Link.tsx";
@@ -31,7 +32,7 @@ function apart(b: BranchCore): string {
   return `${at}${b.behind} behind · ${at}${b.ahead} ahead`;
 }
 
-function columns(kind: Kind, name: string): readonly Column<Schemas["GitRef"]>[] {
+function columns(kind: Kind, name: string, mayOpen: boolean): readonly Column<Schemas["GitRef"]>[] {
   const named: Column<Schemas["GitRef"]> = {
     heading: kind === "branch" ? "Branch" : "Tag",
     cell: (r) => (
@@ -77,6 +78,14 @@ function columns(kind: Kind, name: string): readonly Column<Schemas["GitRef"]>[]
             <Link to={viewAddress(name, { tab: "compare", head: r.name })}>
               Compare<span className="visually-hidden"> {r.name}</span>
             </Link>
+            {!mayOpen || branchOf(r).ahead === 0 ? null : (
+              <>
+                {" "}
+                <Link to={viewAddress(name, { tab: "pulls", act: "new", head: r.name })}>
+                  Open pull request<span className="visually-hidden"> from {r.name}</span>
+                </Link>
+              </>
+            )}
           </>
         )}
       </>
@@ -103,6 +112,7 @@ function Body({
   readonly q: string;
   readonly name: string;
 }) {
+  const mayOpen = useMayChange();
   if (read.state === "loading") {
     return <Loading what={readingWords[kind]} />;
   }
@@ -124,7 +134,7 @@ function Body({
             caption={kind === "branch" ? `Branches of ${name}` : `Tags of ${name}`}
             rowKey={(r) => r.name}
             rows={read.items}
-            columns={columns(kind, name)}
+            columns={columns(kind, name, mayOpen)}
           />
         </Focal>
       )}

@@ -1,0 +1,323 @@
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { problem } from "../api/testing.server.ts";
+import { memberMe } from "../pages/testing.member.ts";
+import { base, branch, changes, files, ok, one, open, press, pull, sha, type } from "./testing.pulls.tsx";
+
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, "", "/");
+});
+
+const at = "/repositories/payments?tab=pulls&pull=4";
+const page = (address = at) => address;
+const threadsAt = `GET ${base}/pulls/4/threads?limit=100`;
+const reviewsAt = `GET ${base}/pulls/4/reviews?limit=100`;
+const standingAt = `GET ${base}/pulls/4/review-standing`;
+const when = "2026-03-02T10:00:00Z";
+const comment = (extra: object = {}) => ({
+  id: "c1",
+  seq: 1,
+  body: "Name this better.",
+  writer: memberMe.member,
+  writer_kind: "person",
+  created_at: when,
+  ...extra,
+});
+const thread = (extra: object = {}) => ({
+  id: "t1",
+  seq: 1,
+  revision: 1,
+  commit: sha("b"),
+  resolved: false,
+  created_at: when,
+  comments: [comment()],
+  ...extra,
+});
+const onLine = (extra: object = {}) =>
+  thread({
+    path: "src/a.go",
+    side: "new",
+    line: 2,
+    lines: "return nil",
+    now: { commit: sha("b"), state: "current", line: 2 },
+    ...extra,
+  });
+const review = (extra: object = {}) => ({
+  id: "r1",
+  seq: 1,
+  revision: 1,
+  head: sha("b"),
+  for_head: true,
+  verdict: "approve",
+  body: "",
+  reviewer: "other",
+  reviewer_kind: "person",
+  created_at: when,
+  ...extra,
+});
+const standing = (extra: object = {}) => ({
+  head: sha("b"),
+  approvals: 0,
+  changes_requested: 0,
+  rule: { fresh_only: true, not_by_author: true, not_by_pusher: true },
+  standing: [],
+  asked: [],
+  ...extra,
+});
+const talk = (threads: unknown[] = [], reviews: unknown[] = []) => ({
+  [threadsAt]: ok({ items: threads }),
+  [reviewsAt]: ok({ items: reviews }),
+  [standingAt]: ok(standing()),
+});
+const patch = {
+  [`GET ${base}/pulls/4/diff?path=src%2Fa.go`]: ok({
+    path: "src/a.go",
+    binary: false,
+    truncated: false,
+    text: "@@ -1,2 +1,3 @@\n package a\n-var x\n+var y\n+return nil\n",
+  }),
+};
+const body = (sent: { route: string; body: unknown }[], route: string) => sent.find((s) => s.route === route)?.body;
+
+describe("the conversation", () => {
+  it("shows threads and reviews oldest first and takes a comment on the whole", async () => {
+    const sent = await open(page(), {
+      ...talk(
+        [thread()],
+        [
+          review({ body: "Looks right." }),
+          review({ id: "r2", verdict: "comment" }),
+          review({ id: "r3", dismissed: { by: memberMe.member, at: when, reason: "old" }, for_head: false }),
+        ],
+      ),
+      [`POST ${base}/pulls/4/threads`]: ok(thread(), 201),
+    });
+    expect(await screen.findByText("Name this better.")).toBeTruthy();
+    expect(screen.getByText("Looks right.")).toBeTruthy();
+    expect(screen.getByText("Dismissed by you: old")).toBeTruthy();
+    expect(screen.getAllByRole("article", { name: "Review" })).toHaveLength(2);
+    type("Add to the conversation", "Thanks");
+    await press("Add comment");
+    expect(await screen.findByText("Your comment is in.")).toBeTruthy();
+    expect(body(sent, `POST ${base}/pulls/4/threads`)).toEqual({ head: sha("b"), body: "Thanks" });
+  });
+
+  it("replies, resolves, edits and deletes, and keeps a resolved thread folded", async () => {
+    const sent = await open(page(), {
+      ...talk([
+        thread(),
+        thread({ id: "t2", resolved: true, comments: [comment({ id: "c2", body: "Done already" })] }),
+      ]),
+      [`POST ${base}/pulls/4/threads/t1/comments`]: ok(comment(), 201),
+      [`PUT ${base}/pulls/4/threads/t1/resolved`]: ok(thread()),
+      [`PATCH ${base}/pulls/4/threads/t1/comments/c1`]: ok(comment()),
+      [`DELETE ${base}/pulls/4/threads/t1/comments/c1`]: ok(comment()),
+    });
+    await screen.findByText("Name this better.");
+    expect(screen.queryByText("Done already")).toBeNull();
+    await press("Show");
+    expect(await screen.findByText("Done already")).toBeTruthy();
+    fireEvent.change(screen.getAllByLabelText("Reply")[0] as HTMLElement, { target: { value: "Will do" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Send reply" })[0] as HTMLElement);
+    expect(await screen.findByText("Replied.")).toBeTruthy();
+    fireEvent.click((await screen.findAllByRole("button", { name: "Resolve" }))[0] as HTMLElement);
+    expect(await screen.findByText("Resolved.")).toBeTruthy();
+    expect(body(sent, `PUT ${base}/pulls/4/threads/t1/resolved`)).toEqual({ resolved: true });
+    fireEvent.click((await screen.findAllByRole("button", { name: "Edit" }))[0] as HTMLElement);
+    type("Change your comment", "Name it retry.");
+    await press("Save comment");
+    expect(await screen.findByText("Saved.")).toBeTruthy();
+    fireEvent.click((await screen.findAllByRole("button", { name: "Delete" }))[0] as HTMLElement);
+    await press("Delete for good");
+    expect(await screen.findByText("Deleted.")).toBeTruthy();
+  });
+
+  it("says what was deleted, what is outdated and why a change was refused", async () => {
+    await open(page(), {
+      ...talk([onLine({ now: { commit: sha("b"), state: "outdated" }, comments: [comment({ deleted_at: when })] })]),
+      [`PUT ${base}/pulls/4/threads/t1/resolved`]: problem(403, "forbidden"),
+    });
+    expect(await screen.findByText("This comment was deleted.")).toBeTruthy();
+    expect(screen.getByText("Outdated: the lines changed")).toBeTruthy();
+    await press("Resolve");
+    expect(await screen.findByRole("alert")).toBeTruthy();
+  });
+
+  it("says when it cannot be read", async () => {
+    await open(page(), { ...talk(), [threadsAt]: problem(403, "forbidden") });
+    expect(await screen.findByText("Your role does not let you read this")).toBeTruthy();
+  });
+});
+
+describe("reviews", () => {
+  it("says what the reviews come to and what the rule asks, in words", async () => {
+    await open(page(), {
+      ...talk(),
+      [standingAt]: ok(
+        standing({
+          approvals: 1,
+          changes_requested: 1,
+          standing: [
+            {
+              review: "a",
+              reviewer: memberMe.member,
+              reviewer_kind: "person",
+              verdict: "approve",
+              head: sha("a"),
+              for_head: false,
+              counts: false,
+              not_counted: "stale",
+              created_at: when,
+            },
+            {
+              review: "b",
+              reviewer: "x",
+              reviewer_kind: "person",
+              verdict: "request_changes",
+              head: sha("b"),
+              for_head: true,
+              counts: true,
+              created_at: when,
+            },
+          ],
+          asked: [{ reviewer: memberMe.member, asked_by: "x", asked_at: when }],
+        }),
+      ),
+    });
+    expect(await screen.findByText("1 approval counts, and 1 reviewer asks for changes.")).toBeTruthy();
+    expect(screen.getByText(/You: approved \(it is of an older commit\)/)).toBeTruthy();
+    expect(screen.getByText("Your review is asked for.")).toBeTruthy();
+    expect(screen.getByText("The author's own approval does not count.")).toBeTruthy();
+  });
+
+  it("sends an approval of the commit on the screen, and asks words of a request for changes", async () => {
+    const sent = await open(page(), { ...talk(), [`POST ${base}/pulls/4/reviews`]: ok(review(), 201) });
+    await press("Ask for changes");
+    expect((screen.getByRole("button", { name: "Send review" }) as HTMLButtonElement).disabled).toBe(true);
+    await press("Approve");
+    expect(screen.getByRole("note").textContent).toContain("your approval may not count");
+    await press("Send review");
+    expect(await screen.findByText("Your approval is in.")).toBeTruthy();
+    expect(body(sent, `POST ${base}/pulls/4/reviews`)).toEqual({ head: sha("b"), verdict: "approve", body: "" });
+  });
+
+  it("keeps the words when the code moved under the reader", async () => {
+    await open(page(), { ...talk(), [`POST ${base}/pulls/4/reviews`]: problem(422, "unprocessable") });
+    await screen.findByLabelText("What you say");
+    type("What you say", "No.");
+    await press("Send review");
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect((screen.getByLabelText("What you say") as HTMLTextAreaElement).value).toBe("No.");
+  });
+
+  it("takes only comments on a closed one, and nothing from a Viewer", async () => {
+    await open(page(), { ...talk(), [one]: ok(pull({ state: "closed" }), 200, '"v1"') });
+    expect(await screen.findByText("It is no longer decided on; a comment is still welcome.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    cleanup();
+    await open(page(), talk([thread()]), "viewer");
+    await screen.findByText("Name this better.");
+    expect(screen.queryByRole("button", { name: "Send review" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send reply" })).toBeNull();
+    expect(screen.queryByLabelText("Add to the conversation")).toBeNull();
+  });
+});
+
+describe("files", () => {
+  const filesAt = `${at}&show=files`;
+  const viewedChanges = (viewed: string) => ({
+    [files]: ok(changes({ files: [{ ...changes().files[0], viewed, change: "x1" }] })),
+  });
+
+  it("shows a thread beside its line and takes a comment with a suggestion on a line", async () => {
+    const sent = await open(page(filesAt), {
+      ...talk([onLine()]),
+      ...patch,
+      ...viewedChanges("no"),
+      [`POST ${base}/pulls/4/threads`]: ok(onLine(), 201),
+    });
+    expect(await screen.findByText("Name this better.")).toBeTruthy();
+    await press("Comment on line 2 of the new file");
+    await press("Suggest a change");
+    await press("Add comment");
+    expect(await screen.findByText("Your comment is in.")).toBeTruthy();
+    expect(body(sent, `POST ${base}/pulls/4/threads`)).toEqual({
+      head: sha("b"),
+      body: "```suggestion\nvar y\n```\n",
+      path: "src/a.go",
+      side: "new",
+      line: 2,
+    });
+  });
+
+  it("draws side by side, speaks of a removed line and leaves a box", async () => {
+    await open(page(filesAt), { ...talk(), ...patch, ...viewedChanges("no") });
+    await press("Side by side");
+    await press("Comment on line 2 of the old file");
+    expect(screen.getByLabelText("Comment on line 2 of src/a.go")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Suggest a change" })).toBeNull();
+    await press("Cancel");
+    expect(screen.queryByLabelText("Comment on line 2 of src/a.go")).toBeNull();
+  });
+
+  it("applies a suggestion as a commit on the head that was read", async () => {
+    const sent = await open(page(filesAt), {
+      ...talk([onLine({ comments: [comment({ body: "```suggestion\nx\n```" })] })]),
+      ...patch,
+      ...viewedChanges("no"),
+      [`PUT ${base}/pulls/4/suggestions`]: ok({
+        branch: "retry",
+        commit: sha("d"),
+        base_moved: false,
+        repeated: false,
+      }),
+    });
+    await press("Apply suggestion");
+    expect(await screen.findByText("Applied: it is a new commit on the branch.")).toBeTruthy();
+    expect(body(sent, `PUT ${base}/pulls/4/suggestions`)).toEqual({ head: sha("b"), comments: ["c1"] });
+  });
+
+  it("marks a file viewed and says a viewed one has changed", async () => {
+    const sent = await open(page(filesAt), {
+      ...talk(),
+      ...patch,
+      ...viewedChanges("changed"),
+      [`PUT ${base}/pulls/4/viewed`]: ok({ path: "src/a.go", viewed: "yes" }),
+    });
+    expect(await screen.findByText("Changed since you viewed it")).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Viewed src\/a.go/ }));
+    await waitFor(() =>
+      expect(body(sent, `PUT ${base}/pulls/4/viewed`)).toEqual({ path: "src/a.go", viewed: true, change: "x1" }),
+    );
+    expect(screen.queryByText("Changed since you viewed it")).toBeNull();
+  });
+
+  it("counts what was viewed, says when a mark is refused and offers none to a Viewer", async () => {
+    await open(page(filesAt), {
+      ...talk(),
+      ...patch,
+      ...viewedChanges("yes"),
+      [`PUT ${base}/pulls/4/viewed`]: problem(403, "forbidden"),
+    });
+    expect(await screen.findByText("You have viewed 1 of 1 file.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Viewed src\/a.go/ }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    cleanup();
+    await open(page(filesAt), { ...talk(), ...patch, ...viewedChanges("no") }, "viewer");
+    await screen.findByRole("heading", { name: /a.go/ });
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Comment on line/ })).toBeNull();
+  });
+});
+
+describe("a pushed branch", () => {
+  it("offers to open a pull request from a branch that is ahead", async () => {
+    await open("/repositories/payments?tab=branches", {
+      [`GET ${base}/refs?kind=branch&limit=50`]: ok({ items: [branch("main"), { ...branch("retry"), ahead: 2 }] }),
+    });
+    const link = await screen.findByRole("link", { name: "Open pull request from retry" });
+    expect(link.getAttribute("href")).toContain("head=retry");
+    expect(screen.queryByRole("link", { name: "Open pull request from main" })).toBeNull();
+  });
+});

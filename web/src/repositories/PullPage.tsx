@@ -1,7 +1,6 @@
-import { lazy, Suspense, useCallback, useState } from "react";
+import { useCallback, useState } from "react";
 import { useMemberId } from "../access/memberSession.ts";
 import type { Schemas } from "../api/contract.gen.ts";
-import { part } from "../app/lazyPart.tsx";
 import { useRead } from "../app/useRead.ts";
 import { Card } from "../kit/Card.tsx";
 import { Facts } from "../kit/Facts.tsx";
@@ -14,25 +13,26 @@ import { type ListRow, RowList } from "../kit/RowList.tsx";
 import { Tabs } from "../kit/Tabs.tsx";
 import { Time } from "../kit/Time.tsx";
 import { type RepositoryView, viewAddress } from "./addresses.ts";
+import { Conversation } from "./Conversation.tsx";
 import { hasHidden } from "./code.ts";
 import { Failed } from "./Failed.tsx";
-import { HiddenNote, LineCounts, Listed, Name } from "./Name.tsx";
+import { HiddenNote, LineCounts, Name } from "./Name.tsx";
+import { PullFiles, Totals } from "./PullFiles.tsx";
 import { Description, PullActions } from "./PullOverview.tsx";
+import { Owners } from "./PullOwners.tsx";
+import { ReviewForm } from "./PullReviewForm.tsx";
 import { PullRuns } from "./PullRuns.tsx";
+import { StandingCard } from "./PullStandingCard.tsx";
+import type { ThreadContext } from "./PullThreadView.tsx";
 import { openedBy, type PullChanges, type Pulls, pullState, type VersionedPull } from "./pulls.ts";
 import type { CodeSource } from "./source.ts";
 
-// The view of a change is loaded when the files are first looked at.
-const Changes = lazy(() => part(import("./Changes.tsx")).then((m) => ({ default: m.Changes })));
-
-const count = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
-
 type Part = "overview" | "commits" | "files" | "runs";
 const parts: Readonly<Record<Part, string>> = {
-  overview: "Overview",
+  overview: "Conversation",
   commits: "Commits",
   files: "Files changed",
-  runs: "Runs",
+  runs: "Checks",
 };
 
 type Props = {
@@ -74,48 +74,6 @@ function Commits({ changes, repository }: { readonly changes: PullChanges; reado
   );
 }
 
-function Totals({ changes }: { readonly changes: PullChanges }) {
-  return (
-    <p>
-      {count(changes.files.length, "file")}, {count(changes.additions, "line")} added and {changes.deletions} removed.
-    </p>
-  );
-}
-
-function Files({
-  changes,
-  pulls,
-  source,
-  number,
-}: {
-  readonly changes: PullChanges;
-  readonly pulls: Pulls;
-  readonly source: CodeSource;
-  readonly number: string;
-}) {
-  const patchOf = useCallback(
-    (path: string, signal: AbortSignal) => pulls.patch(number, path, signal),
-    [pulls, number],
-  );
-  return (
-    <Card title="Files changed">
-      <Totals changes={changes} />
-      <Owners owners={changes.owners} />
-      <Suspense fallback={<Loading what="the files" />}>
-        <Changes
-          source={source}
-          repository={pulls.repository}
-          base={changes.base}
-          head={changes.head}
-          files={changes.files}
-          truncated={changes.files_truncated}
-          patchOf={patchOf}
-        />
-      </Suspense>
-    </Card>
-  );
-}
-
 /** What depends on the read of the changes, which is made when a part that shows them is opened. */
 function WithChanges({
   pulls,
@@ -134,35 +92,6 @@ function WithChanges({
     return <Failed error={read.error} what="What this pull request changes" />;
   }
   return children(read.value);
-}
-
-function Owners({ owners }: { readonly owners: PullChanges["owners"] }) {
-  if (!owners.present) {
-    return null;
-  }
-  return (
-    <section aria-label="Owners of what changed">
-      {owners.all.length === 0 ? (
-        <p className="muted">No line of {owners.file} names an owner of these files.</p>
-      ) : (
-        <p>
-          Owners of what changed:{" "}
-          <Listed>
-            {owners.all.map((o) => (
-              <Name key={o}>{o}</Name>
-            ))}
-          </Listed>
-        </p>
-      )}
-      {owners.complete ? null : <p role="note">This list is not complete. {owners.reason}</p>}
-      {owners.problems.map((p) => (
-        <p role="note" key={`${p.line} ${p.message}`}>
-          {owners.file}
-          {p.line === 0 ? "" : `, line ${p.line}`}: {p.message}
-        </p>
-      ))}
-    </section>
-  );
 }
 
 /** The most files named on the overview, and the most pipelines whose runs it reads: the page keeps within its budget of
@@ -239,26 +168,32 @@ function Branches({ held, repository }: { readonly held: VersionedPull; readonly
   );
 }
 
-function Loaded({
+/** The part of the pull request that is shown. */
+function Main({
   held,
-  done,
+  part,
+  to,
+  me,
   onChanged,
   ...props
-}: Props & { readonly held: VersionedPull; readonly done: string; readonly onChanged: (done: string) => void }) {
-  const { pulls, source, repo, view, number, mayWrite, organization } = props;
+}: Props & {
+  readonly held: VersionedPull;
+  readonly part: Part;
+  readonly to: (part: Part) => string;
+  readonly me: string | null;
+  readonly onChanged: (done: string) => void;
+}) {
+  const { pulls, source, repo, number, mayWrite, organization } = props;
   const { pull } = held;
-  const me = useMemberId();
-  const part: Part = view.show ?? "overview";
-  const to = (p: Part) =>
-    viewAddress(repo.name, { tab: "pulls", pull: number, ...(p === "overview" ? {} : { show: p }) });
-  const state = pullState(pull);
-  const shared = { pulls, held, onChanged };
-  const main = (
+  const open = pull.state === "open" || pull.state === "queued";
+  const context: ThreadContext = { pulls, number, head: pull.head, me, mayWrite, open, onChanged };
+  return (
     <Stack>
       {part === "overview" && pull.body.trim() === "" ? (
         <AtAGlance {...props} pull={pull} files={to("files")} runs={to("runs")} />
       ) : null}
-      {part === "overview" ? <Description {...shared} mayWrite={mayWrite} /> : null}
+      {part === "overview" ? <Description pulls={pulls} held={held} onChanged={onChanged} mayWrite={mayWrite} /> : null}
+      {part === "overview" ? <Conversation context={context} /> : null}
       {part === "commits" ? (
         <WithChanges pulls={pulls} number={number}>
           {(c) => <Commits changes={c} repository={repo.name} />}
@@ -266,19 +201,39 @@ function Loaded({
       ) : null}
       {part === "files" ? (
         <WithChanges pulls={pulls} number={number}>
-          {(c) => <Files changes={c} pulls={pulls} source={source} number={number} />}
+          {(c) => <PullFiles changes={c} source={source} context={context} />}
         </WithChanges>
       ) : null}
       {part === "runs" ? (
-        <Card title="Runs">
+        <Card title="Checks">
           <PullRuns organization={organization} repository={repo.id} head={pull.head} branch={pull.source_branch} />
         </Card>
       ) : null}
+      {mayWrite && (part === "overview" || part === "files") ? (
+        <ReviewForm pulls={pulls} held={held} me={me} onChanged={onChanged} />
+      ) : null}
     </Stack>
   );
+}
+
+function Loaded({
+  held,
+  done,
+  onChanged,
+  ...props
+}: Props & { readonly held: VersionedPull; readonly done: string; readonly onChanged: (done: string) => void }) {
+  const { pulls, repo, view, number, mayWrite } = props;
+  const { pull } = held;
+  const me = useMemberId();
+  const part: Part = view.show ?? "overview";
+  const to = (p: Part) =>
+    viewAddress(repo.name, { tab: "pulls", pull: number, ...(p === "overview" ? {} : { show: p }) });
+  const state = pullState(pull);
+  const shared = { pulls, held, onChanged };
   // The side column is where the state of the pull request and what can be done with it stand.
   const side = (
     <Stack>
+      {part === "overview" ? <StandingCard pulls={pulls} number={number} /> : null}
       <Branches held={held} repository={repo.name} />
       {mayWrite ? <PullActions {...shared} /> : null}
     </Stack>
@@ -306,7 +261,7 @@ function Loaded({
         tabs={(Object.keys(parts) as Part[]).map((p) => ({ id: p, label: parts[p], to: to(p) }))}
       />
       <Split ratio="2:1" single={part === "files"}>
-        {main}
+        <Main {...props} held={held} part={part} to={to} me={me} onChanged={onChanged} />
         {side}
       </Split>
     </Stack>

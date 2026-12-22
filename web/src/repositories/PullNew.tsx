@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Failure, type Wording } from "../access/Failure.tsx";
 import type { Schemas } from "../api/contract.gen.ts";
 import { useAction } from "../app/useAction.ts";
@@ -16,6 +16,7 @@ import { type RepositoryView, viewAddress } from "./addresses.ts";
 import type { Pulls } from "./pulls.ts";
 import { RefPicker } from "./RefPicker.tsx";
 import type { CodeSource } from "./source.ts";
+import { useKey } from "./useKey.ts";
 
 type Compared = Schemas["GitCompare"];
 
@@ -25,16 +26,6 @@ const refusedWording: Wording = {
 };
 
 const leave = "This pull request is not opened yet. Leave and lose what you wrote?";
-
-/** One key names one request: the same words sent again open one pull request, and changed words are a new request. */
-function useKey(body: unknown): string {
-  const held = useRef<{ readonly of: string; readonly key: string } | null>(null);
-  const of = JSON.stringify(body);
-  if (held.current?.of !== of) {
-    held.current = { of, key: crypto.randomUUID() };
-  }
-  return held.current.key;
-}
 
 /** The title filled in: the only commit's subject, or the branch's name. */
 const titleOf = (head: string, c: Compared): string =>
