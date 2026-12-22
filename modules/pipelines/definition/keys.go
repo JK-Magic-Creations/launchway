@@ -126,7 +126,7 @@ func buildGrammar() grammar {
 		top: topObject(), on: onObject(), push: pushObject(), pullRequest: pullRequestObject(), checkout: checkoutObject(), supersede: supersedeObject(),
 		defaults: defaultsObject(), step: stepObject(), when: whenObject(), secret: secretObject(), artifact: artifactObject(),
 		service: ahead(serviceObject()), ready: ahead(readyObject()), readyHTTP: ahead(readyHTTPObject()), workspace: ahead(workspaceObject()),
-		retry: ahead(retryObject()), resources: ahead(resourcesObject()), station: ahead(stationObject()),
+		retry: ahead(retryObject()), resources: ahead(resourcesObject()), station: stationObject(),
 		cache: ahead(cacheObject()), cacheKey: ahead(cacheKeyObject()), cacheVersion: ahead(cacheVersionObject()), reports: ahead(reportsObject()),
 		reportsTests: ahead(reportsTestsObject()), reportsCoverage: ahead(reportsCoverageObject()), reportsFailUnder: ahead(reportsFailUnderObject()),
 		reportsHTML: ahead(reportsHTMLObject()), kinds: aheadKinds(attachChecks(kindObjects())),
@@ -209,9 +209,8 @@ func topObject() object {
 						"propertyNames":        map[string]any{"pattern": serviceNamePattern},
 						"additionalProperties": ref("service")(l)}
 				}, example: "{ db: { image: \"registry.example/postgres:17\" } }"}),
-		held("choosing the Stations that run the pipeline is not supported yet; every step runs on a Station of the Project's pools",
-			keySpec{name: "station", doc: "Which Stations may run the pipeline: a pool, labels a Station must all have, or both.",
-				shape: ref("station"), example: "{ labels: [arm64] }"}),
+		{name: "station", doc: "Which Stations run the steps: a pool, labels a Station must all have, or both. A step's own station replaces it. Absent: the pipeline's own pool.",
+			shape: ref("station"), example: "{ labels: [arm64] }"},
 	},
 		later("shared libraries are not supported yet; write the steps in this file", "libraries"),
 		later("named containers are not supported yet; write image: on each step, or set defaults.image", "containers"),
@@ -344,9 +343,8 @@ func supportedStepKeys() []keySpec {
 				shape: func(l Limits) map[string]any {
 					return map[string]any{"type": "array", "uniqueItems": true, "maxItems": l.Services, "items": stringShape(serviceNamePattern, 40)}
 				}, example: "[db]"}),
-		held("choosing a Station for one step is not supported yet",
-			keySpec{name: "station", doc: "Which Stations may run this step: a pool, labels a Station must all have, or both. The step then has a workspace of its own.",
-				shape: ref("station"), example: "{ pool: build, labels: [arm64] }"}),
+		{name: "station", doc: "Which Stations run this step: a pool, labels a Station must all have, or both. It replaces the file's station; with no pool written it keeps the file's pool, else the pipeline's own.",
+			shape: ref("station"), example: "{ pool: build, labels: [arm64] }"},
 	}
 }
 
@@ -400,8 +398,8 @@ func topForeign() []foreignHint {
 		{[]string{"jobs", "job", "tasks", "stage_list"}, "the work is written as steps: a list of steps, or a mapping of step names to what each runs", ""},
 		{[]string{"name"}, "the pipeline's name is written pipeline:", ""},
 		{[]string{"variables", "env", "environment", "vars"}, "variables for every step go under defaults, as defaults: { env: { TZ: UTC } }", ""},
-		{[]string{"runner"}, "the key is called station, and choosing the Stations that run a pipeline is not supported yet", "station"},
-		{[]string{"runs_on", "agent", "tags", "labels", "pool"}, "choosing where the pipeline runs is called station, and it is not supported yet", "station"},
+		{[]string{"runner"}, "the Stations that run a pipeline are chosen with station, for example station: { pool: build }", "station"},
+		{[]string{"runs_on", "agent", "tags", "labels", "pool"}, "where the pipeline runs is chosen with station, for example station: { pool: build, labels: [arm64] }", "station"},
 		{[]string{"params", "parameters"}, "what a template or a pipeline takes is called inputs, and inputs are not supported yet", "inputs"},
 		{[]string{"skip", "extend", "replace", "stages"}, "the steps of a template are changed with change: (leave out, replace or tune a step) and added to with add:; templates are not supported yet", "change"},
 		{[]string{"trigger", "triggers", "when", "only", "branches"}, "what starts a Flight is written under on:, for example on: { push: { branches: [main] } }", ""},
@@ -423,8 +421,8 @@ func stepForeign() []foreignHint {
 		{[]string{"name", "id", "title", "label"}, "a step is named by its key under steps; write a sentence under description:", ""},
 		{[]string{"timeout_minutes", "timeout_seconds", "time_limit"}, "write timeout: with a unit, for example timeout: 10m", ""},
 		{[]string{"allow_failure", "continue_on_error", "ignore_failure"}, "letting a failed step pass is not supported yet", ""},
-		{[]string{"runner"}, "the key is called station, and choosing a Station for one step is not supported yet", "station"},
-		{[]string{"runs_on", "tags", "labels", "agent"}, "choosing a Station for one step is called station, and it is not supported yet", "station"},
+		{[]string{"runner"}, "the Stations that run a step are chosen with station, for example station: { pool: build }", "station"},
+		{[]string{"runs_on", "tags", "labels", "agent"}, "where a step runs is chosen with station, for example station: { pool: build, labels: [arm64] }", "station"},
 		{[]string{"params", "parameters"}, "what a template takes is called inputs, and inputs are not supported yet", "inputs"},
 		{[]string{"fetch"}, "files that a later step needs are handed over with outputs: { dist: { type: directory, path: dist } }, which is not supported yet; artifacts: keeps files for people to download", "outputs"},
 		{[]string{"skip", "extend", "replace", "stages"}, "the steps of a template are changed with change: and added to with add:; templates are not supported yet", "change"},

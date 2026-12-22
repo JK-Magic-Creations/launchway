@@ -15,12 +15,19 @@ import (
 // SchemaVersion is the highest version of the normalized definition this package reads and writes. The version
 // of one Definition is the lowest that can read it (see Definition.Schema): it rises only when a definition
 // uses a key that an older reader would misread, so a definition written today stays readable as the format
-// grows. A reader that meets a higher version refuses the definition and leaves it alone (PIPE-14).
-const SchemaVersion = 1
+// grows. A reader that meets a higher version refuses the definition and leaves it alone (PIPE-14). Version 2
+// is station: a server that knows only 1 would run the steps of such a definition on the pipeline's pool.
+const SchemaVersion = stationSchema
+
+// The versions below the newest: what every reader knows, and what choosing Stations needs.
+const (
+	baseSchema    = 1
+	stationSchema = 2
+)
 
 // heldSchema is the version of a definition that holds a setting written ahead of what runs it. Parse gives no
 // such definition, and Decode refuses one, so that nothing runs a definition while leaving a setting of it out.
-const heldSchema = 2
+const heldSchema = 3
 
 // ErrNewerSchema is returned by Decode for a definition that needs a newer reader than this package.
 var ErrNewerSchema = errors.New("the definition needs a newer version of the format than this reader knows")
@@ -148,6 +155,26 @@ type Workspace struct {
 type Station struct {
 	Pool   string   `json:"pool,omitempty"`
 	Labels []string `json:"labels"`
+}
+
+// StationOf is where a step runs as the file says it, the one place the two station keys are combined. pool is the step's, else the
+// file's, else "" for the pipeline's own pool. labels are those of the step's station when the step writes one, else those of the
+// file's: the two are never added together, so a step that names another pool does not carry labels meant for the first.
+func (d *Definition) StationOf(s Step) (pool string, labels []string) {
+	own := s.Station
+	if own == nil {
+		own = d.Station
+	}
+	if own != nil {
+		pool = own.Pool
+		if len(own.Labels) > 0 {
+			labels = own.Labels
+		}
+	}
+	if pool == "" && d.Station != nil {
+		pool = d.Station.Pool
+	}
+	return pool, labels
 }
 
 // Service is a container that runs beside the steps that name it.
@@ -314,21 +341,28 @@ func schemaMember(data []byte) (int, error) {
 }
 
 // schemaRequired is the lowest version of the format that can read the definition. A setting that is not run yet
-// (services, resources, retry, on_failure, station, workspace, cache, reports, a kind of step) raises
+// (services, resources, retry, on_failure, workspace, cache, reports, a kind of step) raises
 // it for the definitions that hold it and no others.
 func schemaRequired(d *Definition) int {
-	if d.Workspace != nil || d.Station != nil {
+	if d.Workspace != nil {
 		return heldSchema
 	}
+	version := baseSchema
+	if d.Station != nil {
+		version = stationSchema
+	}
 	for _, s := range d.Steps {
-		if s.Resources != nil || s.Retry != nil || s.OnFailure != "" || s.Station != nil || len(s.Services) > 0 || len(s.Cache) > 0 || s.Reports != nil {
+		if s.Station != nil {
+			version = stationSchema
+		}
+		if s.Resources != nil || s.Retry != nil || s.OnFailure != "" || len(s.Services) > 0 || len(s.Cache) > 0 || s.Reports != nil {
 			return heldSchema
 		}
 		if s.Kind != "" {
 			return heldSchema
 		}
 	}
-	return SchemaVersion
+	return version
 }
 
 // size estimates the bytes of text the definition holds, for the limit on its growth.

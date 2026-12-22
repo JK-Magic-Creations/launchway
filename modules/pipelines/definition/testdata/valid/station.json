@@ -1,0 +1,59 @@
+{
+  "schema": 2,
+  "name": "default",
+  "on": {},
+  "checkout": {
+    "enabled": true,
+    "depth": 1,
+    "sparse": [],
+    "submodules": "off",
+    "large_files": false
+  },
+  "station": {
+    "pool": "office",
+    "labels": []
+  },
+  "steps": [
+    {
+      "name": "build",
+      "image": {
+        "ref": "registry.example/tool:1",
+        "registry": "registry.example",
+        "repository": "tool",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "make",
+      "needs": [],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "ship",
+      "image": {
+        "ref": "registry.example/tool:1",
+        "registry": "registry.example",
+        "repository": "tool",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "make ship",
+      "needs": [
+        "build"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": [],
+      "station": {
+        "pool": "cloud",
+        "labels": [
+          "arm64",
+          "zone=eu"
+        ]
+      }
+    }
+  ]
+}

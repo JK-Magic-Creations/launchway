@@ -9,11 +9,12 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stationrule"
 )
 
 var (
 	serviceNameRe = regexp.MustCompile(serviceNamePattern)
-	poolNameRe    = regexp.MustCompile(poolNamePattern)
 	cpuRe         = regexp.MustCompile(cpuPattern)
 	memoryRe      = regexp.MustCompile(memoryPattern)
 	httpPathRe    = regexp.MustCompile(httpPathPattern)
@@ -78,11 +79,12 @@ func (p *parser) parseStation(n *yaml.Node, at string) *Station {
 		switch name {
 		case "pool":
 			if text, good := p.text(v, at+".pool"); good {
-				if !poolNameRe.MatchString(text) {
-					p.fail(v, at+".pool", CodeValue, fmt.Sprintf("%q is not a pool name", text), "use lower-case letters, digits, dots, underscores and hyphens, at most 63 characters")
+				if !stationrule.Pool(text) {
+					p.fail(v, at+".pool", CodeValue, fmt.Sprintf("%q is not a pool name", text), "a pool's name is lower-case letters, digits and hyphens, beginning with a letter, at most 40 characters")
 					return
 				}
 				s.Pool = text
+				p.pools = append(p.pools, PoolUse{Path: at + ".pool", Pool: text, Line: v.Line, Column: v.Column})
 			}
 		case "labels":
 			s.Labels = p.labels(v, at+".labels")
@@ -104,8 +106,8 @@ func (p *parser) labels(n *yaml.Node, at string) []string {
 	out := make([]string, 0, len(items))
 	for _, it := range items {
 		switch {
-		case !poolNameRe.MatchString(it.value):
-			p.fail(it.node, it.path, CodeValue, fmt.Sprintf("%q is not a label", it.value), "use lower-case letters, digits, dots, underscores and hyphens, at most 63 characters")
+		case !stationrule.Label(it.value):
+			p.fail(it.node, it.path, CodeValue, fmt.Sprintf("%q is not a label", it.value), "use lower-case letters, digits, dots, underscores, hyphens and equals signs, at most 63 characters")
 		case slices.Contains(out, it.value):
 			p.fail(it.node, it.path, CodeValue, fmt.Sprintf("the label %q is listed twice", it.value), "remove one")
 		default:

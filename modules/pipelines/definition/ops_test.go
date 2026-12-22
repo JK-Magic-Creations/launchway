@@ -2,6 +2,7 @@ package definition
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -108,7 +109,7 @@ services:
 		t.Fatalf("got %v", r.Problems)
 	}
 	d := r.Definition
-	if d.Schema != 2 || d.Supersede == nil || !*d.Supersede || d.SupersedeDefaultBranch || !slices.Equal(d.Workspace.Exclude, []string{"backend/dist", "web/node_modules"}) ||
+	if d.Schema != heldSchema || d.Supersede == nil || !*d.Supersede || d.SupersedeDefaultBranch || !slices.Equal(d.Workspace.Exclude, []string{"backend/dist", "web/node_modules"}) ||
 		d.Station.Pool != "build" || !slices.Equal(d.Station.Labels, []string{"a", "b"}) {
 		t.Errorf("top level: %+v", d)
 	}
@@ -167,7 +168,8 @@ func TestADefinitionWithoutTheNewKeysStaysSchemaOne(t *testing.T) {
 	}
 }
 
-// A file needs version 2 of the format when it uses any one of the keys that version added, and only then.
+// A file needs a newer version of the format when it uses any one of the keys that version added, and only then: station needs version 2,
+// which this server reads, and a setting that does not run yet the version no server reads.
 func TestEachNewKeyAloneRaisesTheSchema(t *testing.T) {
 	for name, src := range map[string]string{
 		"workspace":      withTop("workspace: { exclude: [a] }\n", ""),
@@ -180,8 +182,12 @@ func TestEachNewKeyAloneRaisesTheSchema(t *testing.T) {
 		"defaults retry": withTop("defaults: { retry: 1 }\n", ""),
 	} {
 		t.Run(name, func(t *testing.T) {
+			want := heldSchema
+			if strings.HasSuffix(name, "station") {
+				want = stationSchema
+			}
 			r := openText(src)
-			if r.Definition == nil || r.Definition.Schema != 2 {
+			if r.Definition == nil || r.Definition.Schema != want {
 				t.Fatalf("got %+v %v", r.Definition, r.Problems)
 			}
 		})

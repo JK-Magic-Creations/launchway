@@ -15,7 +15,7 @@ import (
 )
 
 const getPool = `-- name: GetPool :one
-SELECT id, name, created_at, created_by FROM kernel.station_pools WHERE org_id = $1 AND id = $2
+SELECT id, name, created_at, created_by, serves, serves_events FROM kernel.station_pools WHERE org_id = $1 AND id = $2
 `
 
 type GetPoolParams struct {
@@ -24,10 +24,12 @@ type GetPoolParams struct {
 }
 
 type GetPoolRow struct {
-	ID        uuid.UUID
-	Name      string
-	CreatedAt time.Time
-	CreatedBy *uuid.UUID
+	ID           uuid.UUID
+	Name         string
+	CreatedAt    time.Time
+	CreatedBy    *uuid.UUID
+	Serves       []uuid.UUID
+	ServesEvents []string
 }
 
 // A pool of the Organization by its id.
@@ -39,6 +41,41 @@ func (q *Queries) GetPool(ctx context.Context, arg GetPoolParams) (GetPoolRow, e
 		&i.Name,
 		&i.CreatedAt,
 		&i.CreatedBy,
+		&i.Serves,
+		&i.ServesEvents,
+	)
+	return i, err
+}
+
+const getPoolByName = `-- name: GetPoolByName :one
+SELECT id, name, created_at, created_by, serves, serves_events FROM kernel.station_pools WHERE org_id = $1 AND name = $2
+`
+
+type GetPoolByNameParams struct {
+	OrgID uuid.UUID
+	Name  string
+}
+
+type GetPoolByNameRow struct {
+	ID           uuid.UUID
+	Name         string
+	CreatedAt    time.Time
+	CreatedBy    *uuid.UUID
+	Serves       []uuid.UUID
+	ServesEvents []string
+}
+
+// A pool of the Organization by its name.
+func (q *Queries) GetPoolByName(ctx context.Context, arg GetPoolByNameParams) (GetPoolByNameRow, error) {
+	row := q.db.QueryRow(ctx, getPoolByName, arg.OrgID, arg.Name)
+	var i GetPoolByNameRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.Serves,
+		&i.ServesEvents,
 	)
 	return i, err
 }
@@ -190,7 +227,7 @@ func (q *Queries) InsertStation(ctx context.Context, arg InsertStationParams) er
 }
 
 const listPools = `-- name: ListPools :many
-SELECT id, name, created_at, created_by FROM kernel.station_pools WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3
+SELECT id, name, created_at, created_by, serves, serves_events FROM kernel.station_pools WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3
 `
 
 type ListPoolsParams struct {
@@ -200,10 +237,12 @@ type ListPoolsParams struct {
 }
 
 type ListPoolsRow struct {
-	ID        uuid.UUID
-	Name      string
-	CreatedAt time.Time
-	CreatedBy *uuid.UUID
+	ID           uuid.UUID
+	Name         string
+	CreatedAt    time.Time
+	CreatedBy    *uuid.UUID
+	Serves       []uuid.UUID
+	ServesEvents []string
 }
 
 // The pools of the Organization after a pool id, in id order: at most row_limit.
@@ -221,6 +260,8 @@ func (q *Queries) ListPools(ctx context.Context, arg ListPoolsParams) ([]ListPoo
 			&i.Name,
 			&i.CreatedAt,
 			&i.CreatedBy,
+			&i.Serves,
+			&i.ServesEvents,
 		); err != nil {
 			return nil, err
 		}
@@ -398,6 +439,51 @@ func (q *Queries) LockStation(ctx context.Context, arg LockStationParams) (int32
 	return key_version, err
 }
 
+const poolPresence = `-- name: PoolPresence :many
+SELECT s.labels FROM kernel.stations s
+WHERE s.org_id = $1 AND s.pool_id = $2 AND s.revoked_at IS NULL AND (
+    EXISTS (SELECT 1 FROM kernel.station_seen w WHERE w.org_id = s.org_id AND w.id = s.id AND w.seen_at >= $3)
+    OR EXISTS (SELECT 1 FROM kernel.station_items i WHERE i.org_id = s.org_id AND i.pool_id = s.pool_id AND i.station_id = s.id
+        AND i.state = 'leased' AND i.lease_expires_at > $4::timestamptz))
+ORDER BY s.id LIMIT $5
+`
+
+type PoolPresenceParams struct {
+	OrgID     uuid.UUID
+	PoolID    uuid.UUID
+	SeenSince time.Time
+	Now       time.Time
+	RowLimit  int32
+}
+
+// The labels of the Stations of a pool that are there to take work: not revoked, and seen since the time given or holding an item whose
+// lease has not ended. At most row_limit.
+func (q *Queries) PoolPresence(ctx context.Context, arg PoolPresenceParams) ([][]string, error) {
+	rows, err := q.db.Query(ctx, poolPresence,
+		arg.OrgID,
+		arg.PoolID,
+		arg.SeenSince,
+		arg.Now,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := [][]string{}
+	for rows.Next() {
+		var labels []string
+		if err := rows.Scan(&labels); err != nil {
+			return nil, err
+		}
+		items = append(items, labels)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const purgeClaimAssertions = `-- name: PurgeClaimAssertions :execrows
 DELETE FROM kernel.station_claim_assertions WHERE (org_id, id) IN (
     SELECT a.org_id, a.id FROM kernel.station_claim_assertions a
@@ -505,6 +591,31 @@ func (q *Queries) RotateStationKey(ctx context.Context, arg RotateStationKeyPara
 	var key_version int32
 	err := row.Scan(&key_version)
 	return key_version, err
+}
+
+const setPoolServes = `-- name: SetPoolServes :execrows
+UPDATE kernel.station_pools SET serves = $1::uuid[], serves_events = $2::text[] WHERE org_id = $3 AND id = $4
+`
+
+type SetPoolServesParams struct {
+	Serves       []uuid.UUID
+	ServesEvents []string
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+}
+
+// Says whose work a pool of the Organization takes, and what may have started it.
+func (q *Queries) SetPoolServes(ctx context.Context, arg SetPoolServesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setPoolServes,
+		arg.Serves,
+		arg.ServesEvents,
+		arg.OrgID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const stationsWithoutMaker = `-- name: StationsWithoutMaker :one

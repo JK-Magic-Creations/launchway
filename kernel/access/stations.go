@@ -9,12 +9,14 @@ package access
 // signed under a key it rotated away from, is refused on every server from the commit on.
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"errors"
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +27,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/actor"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stationkey"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stationrule"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -82,6 +85,7 @@ func (l StationLimits) withDefaults() StationLimits {
 // The kinds of the entries about Stations.
 const (
 	KindStationPoolCreated entry.Kind = "access.station_pool.created"
+	KindStationPoolServes  entry.Kind = "access.station_pool.serves_changed"
 	KindStationCodeIssued  entry.Kind = "access.station_code.issued"
 	KindStationCodeVoided  entry.Kind = "access.station_code.voided"
 	KindStationJoined      entry.Kind = "access.station.joined"
@@ -97,6 +101,8 @@ const (
 func stationSpecs() []entry.Spec {
 	id := func(n string) entry.Field { return entry.Field{Name: n, Type: entry.FieldUUID} }
 	return []entry.Spec{
+		{Kind: KindStationPoolServes, Explain: "What a pool of Stations takes was changed: the pipelines and repositories it serves and what may have started their work.",
+			Fields: []entry.Field{id("pool"), {Name: "serves", Type: entry.FieldInt}, {Name: "events", Type: entry.FieldString, Max: 300}, {Name: "ids", Type: entry.FieldString, Max: maxServesText}}},
 		{Kind: KindStationPoolCreated, Explain: "A pool of Stations was made.", Fields: []entry.Field{id("pool"), {Name: "name", Type: entry.FieldString, Max: 40}}},
 		{Kind: KindStationCodeIssued, Explain: "A join code for a pool of Stations was issued: how many Stations may join with it, with which labels, and until when.", Fields: []entry.Field{id("code"), id("pool"), {Name: "uses", Type: entry.FieldInt}, {Name: "labels", Type: entry.FieldInt}, {Name: "expires_at", Type: entry.FieldTime}}},
 		{Kind: KindStationCodeVoided, Explain: "A join code for a pool of Stations was voided before it was used up.", Fields: []entry.Field{id("code")}},
@@ -113,8 +119,6 @@ var (
 	// ErrPoolExists: the Organization has a pool of that name.
 	ErrPoolExists = errors.New("access: a pool of that name exists")
 )
-
-var poolName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 
 // replays remembers the ids of the assertions a server accepted, until they expire, to accept each once. The memory is bounded as a
 // whole and for each principal (a Station or a replica): one that fills its own share is refused alone, and the others are served.
@@ -182,11 +186,80 @@ type Pool struct {
 	CreatedAt time.Time `json:"created_at"`
 	// CreatedBy is the member who made it, nil when that was not recorded.
 	CreatedBy *uuid.UUID `json:"created_by,omitempty"`
+	// Serves are the resources (pipelines, repositories) whose work the pool takes; none: the ones that chose it as their own.
+	Serves []uuid.UUID `json:"serves"`
+	// ServesEvents are what may have started the work the pool takes; none: anything.
+	ServesEvents []string `json:"serves_events"`
+}
+
+// The most a pool may list: the resources whose work it takes, and what may have started it.
+const (
+	maxPoolServes = 500
+	maxPoolEvents = 8
+)
+
+var eventCode = regexp.MustCompile(`^[a-z][a-z_]{0,31}$`)
+
+func poolOfRow(id uuid.UUID, name string, createdAt time.Time, createdBy *uuid.UUID, serves []uuid.UUID, events []string) Pool {
+	return Pool{ID: id, Name: name, CreatedAt: createdAt, CreatedBy: createdBy, Serves: append([]uuid.UUID{}, serves...), ServesEvents: append([]string{}, events...)}
+}
+
+// SetPoolServes says whose work a pool of the Organization takes (serves: ids of pipelines and repositories) and what may have started it
+// (events), replacing both lists, and records it. An empty serves leaves the pool to the ones that chose it as their own; empty events
+// takes work whatever started it. Only a pool that lists a pipeline or its repository takes work that pipeline's file sends to it by name.
+func (s *Service) SetPoolServes(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, pool uuid.UUID, serves []uuid.UUID, events []string) (Pool, error) {
+	ids, codes := append([]uuid.UUID{}, serves...), append([]string{}, events...)
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	slices.Sort(codes)
+	ids, codes = slices.Compact(ids), slices.Compact(codes)
+	if len(ids) > maxPoolServes || len(codes) > maxPoolEvents || slices.Contains(ids, uuid.Nil) ||
+		slices.ContainsFunc(codes, func(c string) bool { return !eventCode.MatchString(c) }) {
+		return Pool{}, ErrStationRequest
+	}
+	org := scope.Organization().ID()
+	q := stationdb.New(tx)
+	n, err := q.SetPoolServes(ctx, stationdb.SetPoolServesParams{OrgID: org, ID: pool, Serves: ids, ServesEvents: codes})
+	if err != nil {
+		return Pool{}, err
+	}
+	if n == 0 {
+		return Pool{}, ErrNotFound
+	}
+	p, err := q.GetPool(ctx, stationdb.GetPoolParams{OrgID: org, ID: pool})
+	if err != nil {
+		return Pool{}, err
+	}
+	listed := make([]string, len(ids))
+	for i, id := range ids {
+		listed[i] = id.String()
+	}
+	// The entry names as many of the ids as its field holds, with the count of them all.
+	return poolOfRow(p.ID, p.Name, p.CreatedAt, p.CreatedBy, p.Serves, p.ServesEvents), s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationPoolServes,
+		Target: entry.Ref{Kind: "station_pool", ID: pool}, Facts: map[string]any{
+			"pool": pool, "serves": int64(len(ids)), "events": strings.Join(codes, ","), "ids": clipList(listed, maxServesText),
+		}})
+}
+
+const maxServesText = 4000
+
+// clipList joins the items with commas, as many whole ones as fit in limit bytes.
+func clipList(items []string, limit int) string {
+	out := ""
+	for _, it := range items {
+		if len(out)+len(it)+1 > limit {
+			break
+		}
+		if out != "" {
+			out += ","
+		}
+		out += it
+	}
+	return out
 }
 
 // CreatePool makes a pool of the Organization's Stations, recorded in its ledger in the transaction given.
 func (s *Service) CreatePool(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, name string) (Pool, error) {
-	if !poolName.MatchString(name) {
+	if !stationrule.Pool(name) {
 		return Pool{}, ErrStationRequest
 	}
 	id, err := uuid.NewV7()
@@ -211,7 +284,7 @@ func (s *Service) CreatePool(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 	if err != nil {
 		return Pool{}, err
 	}
-	return Pool{ID: p.ID, Name: p.Name, CreatedAt: p.CreatedAt, CreatedBy: p.CreatedBy}, s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationPoolCreated, Target: entry.Ref{Kind: "station_pool", ID: id}, Facts: map[string]any{"pool": id, "name": name}})
+	return poolOfRow(p.ID, p.Name, p.CreatedAt, p.CreatedBy, p.Serves, p.ServesEvents), s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationPoolCreated, Target: entry.Ref{Kind: "station_pool", ID: id}, Facts: map[string]any{"pool": id, "name": name}})
 }
 
 // ListPools lists the Organization's pools after a pool id, at most limit.
@@ -222,7 +295,7 @@ func ListPools(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, after uu
 	}
 	out := make([]Pool, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Pool{ID: r.ID, Name: r.Name, CreatedAt: r.CreatedAt, CreatedBy: r.CreatedBy})
+		out = append(out, poolOfRow(r.ID, r.Name, r.CreatedAt, r.CreatedBy, r.Serves, r.ServesEvents))
 	}
 	return out, nil
 }

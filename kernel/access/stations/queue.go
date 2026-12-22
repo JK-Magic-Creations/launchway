@@ -21,6 +21,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stationrule"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -198,15 +199,12 @@ func (q *Queue) ModuleOf(kind string) (string, bool) {
 	return m, ok
 }
 
-var (
-	codePattern  = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
-	labelPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.=-]{0,62}$`)
-)
+var codePattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
 
 // ValidKind says whether a kind of item is well formed: a lower-case code of at most 64 characters.
 func ValidKind(kind string) bool { return codePattern.MatchString(kind) }
 
-// Labels checks and orders a set of labels: each of lower-case letters, digits, dots, dashes and equals signs, at most max of
+// Labels checks and orders a set of labels: each a label (stationrule.Label), at most max of
 // them; duplicates are dropped. The order is the canonical one, so two equal sets are equal slices.
 func Labels(in []string, limit int) ([]string, bool) {
 	out := slices.Clone(in)
@@ -216,7 +214,7 @@ func Labels(in []string, limit int) ([]string, bool) {
 		return nil, false
 	}
 	for _, l := range out {
-		if !labelPattern.MatchString(l) {
+		if !stationrule.Label(l) {
 			return nil, false
 		}
 	}

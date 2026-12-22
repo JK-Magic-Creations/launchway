@@ -1,12 +1,13 @@
 package definition
 
+import "github.com/jk-magic-creations/launchway-kernel/kernel/access/stationrule"
+
 // The keys that say how and where a step runs: services, resources, retry, station, and the pipeline's
 // supersede and workspace. They follow the production grammar (plan 20, ruling 5): a service is defined once by
 // name, and a step names the ones it starts.
 
 const (
 	serviceNamePattern = `^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`
-	poolNamePattern    = `^[a-z0-9][a-z0-9._-]{0,62}$`
 	cpuPattern         = `^([0-9]+(\.[0-9]+)?|[0-9]+m)$`
 	memoryPattern      = `^[0-9]+(\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$`
 	httpPathPattern    = `^/[A-Za-z0-9._~:@%/+,=-]*$`
@@ -102,9 +103,11 @@ func resourcesObject() object {
 
 func stationObject() object {
 	return object{id: "station", title: "station", keys: []keySpec{
-		{name: "pool", doc: "One pool of Stations that serves the Project.", shape: func(Limits) map[string]any { return stringShape(poolNamePattern, 63) }, example: "build"},
+		{name: "pool", doc: "One pool of Stations of the Organization. It must be the pipeline's own pool, or one that lists the pipeline or its repository among those it serves.", shape: func(Limits) map[string]any { return stringShape(stationrule.PoolPattern, stationrule.MaxPool) }, example: "build"},
 		{name: "labels", doc: "Labels a Station must all have. At most 16.",
-			shape: func(Limits) map[string]any { return textList(stringShape(poolNamePattern, 63), maxLabels) }, example: "[arm64]"},
+			shape: func(Limits) map[string]any {
+				return textList(stringShape(stationrule.LabelPattern, stationrule.MaxLabel), maxLabels)
+			}, example: "[arm64]"},
 	}}
 }
 
