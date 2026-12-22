@@ -31,9 +31,9 @@ const (
 type DefaultPush string
 
 const (
-	// DefaultPushRestricted: those who hold git.push_default. Every repository is made so.
+	// DefaultPushRestricted is for those who hold git.push_default. Every repository is made so.
 	DefaultPushRestricted DefaultPush = "restricted"
-	// DefaultPushOpen: everyone who may push.
+	// DefaultPushOpen is for everyone who may push.
 	DefaultPushOpen DefaultPush = "open"
 )
 
@@ -134,11 +134,18 @@ func (h *Hosting) setDefaultPush(ctx context.Context, call *api.OrgCall, in Defa
 	if header, _ := call.Header("If-Match"); strings.Contains(header, "*") {
 		return RepositoryBody{}, api.NewError("precondition_failed", "Who may push to the default branch is changed against the version read; If-Match: * is not accepted. Read the repository and send its ETag.")
 	}
+	return h.changeRead(ctx, call, func(r Repository) (Repository, error) {
+		return h.SetDefaultPush(ctx, call.Unit, r.ID, r.Version, DefaultPush(in.Push))
+	})
+}
+
+// changeRead makes a change of the live repository of the route against the version the caller read, and answers with what it is then.
+func (h *Hosting) changeRead(ctx context.Context, call *api.OrgCall, change func(Repository) (Repository, error)) (RepositoryBody, error) {
 	r, err := h.current(ctx, call)
 	if err != nil {
 		return RepositoryBody{}, err
 	}
-	r, err = h.SetDefaultPush(ctx, call.Unit, r.ID, r.Version, DefaultPush(in.Push))
+	r, err = change(r)
 	if err != nil {
 		return RepositoryBody{}, problem(err)
 	}

@@ -101,22 +101,11 @@ func TestADeveloperPushesBranchesAndTheDefaultBranchIsTheMaintainers(t *testing.
 	remote := w.url("acme", "payments")
 	dev, lead := w.joins(t, "Dana Example", access.RoleDeveloper), w.joins(t, "Morgan Example", access.RoleMaintainer)
 
-	refusedDefault := func(what string) {
-		t.Helper()
-		before := w.remoteRef(t, local, "payments", "refs/heads/main")
-		out, err := w.git(t, local, dev.token, "push", remote, "HEAD:main")
-		if err == nil || !strings.Contains(out, "it is the default branch") || !strings.Contains(out, "open a pull request") {
-			t.Errorf("%s: a developer's push to the default branch: %v\n%s", what, err, out)
-		}
-		if got := w.remoteRef(t, local, "payments", "refs/heads/main"); got != before {
-			t.Errorf("%s: main moved from %q to %q", what, before, got)
-		}
-	}
-	refusedDefault("an empty repository")
+	w.refusedDefault(t, local, dev.token, "an empty repository")
 	w.must(t, local, lead.token, "push", remote, "HEAD:main")
 	w.must(t, local, dev.token, "push", remote, "HEAD:refs/heads/topic")
 	w.commitMore(t, local, "second")
-	refusedDefault("a repository with commits")
+	w.refusedDefault(t, local, dev.token, "a repository with commits")
 	if out, err := w.git(t, local, dev.token, "push", remote, "HEAD:topic", "HEAD:main"); err == nil {
 		t.Errorf("a push of a branch and the default one: %s", out)
 	}
@@ -139,7 +128,26 @@ func TestADeveloperPushesBranchesAndTheDefaultBranchIsTheMaintainers(t *testing.
 	w.must(t, local, lead.token, "fetch", "-q", remote, "main")
 	w.must(t, local, "", "reset", "-q", "--hard", "FETCH_HEAD")
 	w.commitMore(t, local, "third")
+	w.opensAndRestricts(t, local, dev, lead)
+}
 
+// refusedDefault pushes to the default branch as someone who may not, and expects the words and that nothing moved.
+func (w *gitTokenWorld) refusedDefault(t *testing.T, local, token, what string) {
+	t.Helper()
+	before := w.remoteRef(t, local, "payments", "refs/heads/main")
+	out, err := w.git(t, local, token, "push", w.url("acme", "payments"), "HEAD:main")
+	if err == nil || !strings.Contains(out, "it is the default branch") || !strings.Contains(out, "open a pull request") {
+		t.Errorf("%s: a developer's push to the default branch: %v\n%s", what, err, out)
+	}
+	if got := w.remoteRef(t, local, "payments", "refs/heads/main"); got != before {
+		t.Errorf("%s: main moved from %q to %q", what, before, got)
+	}
+}
+
+// opensAndRestricts has everyone try to open the default branch, and pushes as the developer while it is open and after.
+func (w *gitTokenWorld) opensAndRestricts(t *testing.T, local string, dev, lead *teammate) {
+	t.Helper()
+	remote := w.url("acme", "payments")
 	for who, by := range map[string]*ownerSession{"a developer": dev.ownerSession, "a maintainer": lead.ownerSession} {
 		if status := w.setDefaultPush(t, by, "payments", "open"); status != http.StatusForbidden && status != http.StatusNotFound {
 			t.Errorf("%s opened the default branch: %d", who, status)
@@ -153,7 +161,7 @@ func TestADeveloperPushesBranchesAndTheDefaultBranchIsTheMaintainers(t *testing.
 		t.Fatalf("an Owner restricts the default branch: %d", status)
 	}
 	w.commitMore(t, local, "fourth")
-	refusedDefault("restricted again")
+	w.refusedDefault(t, local, dev.token, "restricted again")
 	w.auditEntries(t, string(gitmodule.KindDefaultPushChanged), 2)
 }
 
@@ -196,8 +204,8 @@ func TestADeveloperManagesNothingAndADemotionEndsTheirPush(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	ended := false
-	if err := wait.Every(ctx, 100*time.Millisecond, func(context.Context) {
-		if _, err := w.git(t, local, dev.token, "push", remote, "HEAD:refs/heads/late-"+uuid.NewString()); err != nil {
+	if err := wait.Every(ctx, 100*time.Millisecond, func(ctx context.Context) {
+		if _, err := w.gitIn(ctx, local, dev.token, "push", remote, "HEAD:refs/heads/late-"+uuid.NewString()); err != nil {
 			ended = true
 			cancel()
 		}

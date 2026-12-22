@@ -18,17 +18,9 @@ import (
 // plan tells the transport to run Git with the refusal of every update that is not a fast-forward. One refusal for the whole push, with
 // a line for each ref that breaks a rule. The default branch asks for a permission of its own besides (heldDefault). Rules that cannot be read refuse the push: an error here is never an allowance.
 func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (api.RefPlan, error) {
-	all, err := h.refRulesOf(ctx, u, repo)
+	rules, err := h.judgedRules(ctx, u, repo)
 	if err != nil {
 		return api.RefPlan{}, err
-	}
-	rules := make([]refrule.Rule, 0, len(all))
-	for _, r := range all {
-		rules = append(rules, r.judged())
-	}
-	rules, err = refrule.Prepare(rules)
-	if err != nil {
-		return api.RefPlan{}, err // a rule that is not readable refuses the push, as rules that cannot be read do: it is never one that covers nothing
 	}
 	held, err := heldDefault(ctx, u, repo)
 	if err != nil {
@@ -69,6 +61,20 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 			Record: refusalEntry(repo, first, len(lines))}
 	}
 	return plan, nil
+}
+
+// judgedRules are the rules of the repository, ready to judge with. A rule that is not readable is an error, as rules that cannot be read
+// are: it is never one that covers nothing.
+func (h *Hosting) judgedRules(ctx context.Context, u *work.Unit, repo uuid.UUID) ([]refrule.Rule, error) {
+	all, err := h.refRulesOf(ctx, u, repo)
+	if err != nil {
+		return nil, err
+	}
+	rules := make([]refrule.Rule, 0, len(all))
+	for _, r := range all {
+		rules = append(rules, r.judged())
+	}
+	return refrule.Prepare(rules)
 }
 
 // MaxRulesNamed is the most rules one line of a refusal names; the rest are counted.

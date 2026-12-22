@@ -258,16 +258,9 @@ func (h *Hosting) setVisibility(ctx context.Context, call *api.OrgCall, in Visib
 	if header, _ := call.Header("If-Match"); strings.Contains(header, "*") {
 		return RepositoryBody{}, api.NewError("precondition_failed", "A visibility is changed against the version read; If-Match: * is not accepted. Read the repository and send its ETag.")
 	}
-	r, err := h.current(ctx, call)
-	if err != nil {
-		return RepositoryBody{}, err
-	}
-	r, err = h.SetVisibility(ctx, call.Unit, r.ID, r.Version, Visibility(in.Visibility))
-	if err != nil {
-		return RepositoryBody{}, problem(err)
-	}
-	call.SetETag(etagOf(r))
-	return h.liveBody(call.Unit.Slug(), r), nil
+	return h.changeRead(ctx, call, func(r Repository) (Repository, error) {
+		return h.SetVisibility(ctx, call.Unit, r.ID, r.Version, Visibility(in.Visibility))
+	})
 }
 
 func (h *Hosting) deleteRepository(ctx context.Context, call *api.OrgCall, _ api.None) (TrashedBody, error) {
