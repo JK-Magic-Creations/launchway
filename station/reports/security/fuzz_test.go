@@ -3,16 +3,13 @@ package security
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func FuzzParseFindings(f *testing.F) {
-	files, _ := filepath.Glob(filepath.Join("testdata", "*.sarif"))
-	for _, name := range files {
-		if b, err := os.ReadFile(name); err == nil && len(b) < 100<<10 {
+	for _, name := range sampleNames(f, "*.sarif") {
+		if b := readFile(f, name); len(b) < 100<<10 {
 			f.Add(b)
 		}
 	}
@@ -31,10 +28,10 @@ func FuzzParseFindings(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		r, err := ParseFindings(context.Background(), data, lim)
 		if err != nil {
-			if errors.Is(err, ErrNotSARIF) && !strings.HasPrefix(err.Error(), "not a SARIF report: ") {
+			if errors.Is(err, ErrNotSARIF) && !strings.HasPrefix(said(err), "not a SARIF report: ") {
 				t.Errorf("error = %q", err)
 			}
-			checkString(t, "error", err.Error(), 1000, false)
+			checkString(t, "error", said(err), 1000, false)
 			return
 		}
 		checkReport(t, r, lim)

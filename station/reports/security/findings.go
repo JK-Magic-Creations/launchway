@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"math"
 	"time"
 )
@@ -22,7 +21,7 @@ const (
 )
 
 // Severities lists them from most to least severe.
-var Severities = []Severity{Critical, High, Medium, Low, Unknown}
+func Severities() []Severity { return []Severity{Critical, High, Medium, Low, Unknown} }
 
 // rank orders severities: a higher rank is more severe.
 func (s Severity) rank() int {
@@ -287,10 +286,6 @@ func ParseFindings(ctx context.Context, data []byte, lim FindingsLimits) (*Findi
 	}
 	p := newParser(dl, lim)
 	return p.parse(body)
-}
-
-func notSARIF(format string, args ...any) error {
-	return fmt.Errorf("%w: "+format, append([]any{ErrNotSARIF}, args...)...)
 }
 
 // startOfJSON checks the first bytes and returns the data from the

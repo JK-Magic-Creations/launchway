@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math/rand/v2"
 	"regexp"
 	"runtime"
 	"strings"
@@ -23,11 +22,7 @@ func bom(components string) string {
 }
 
 func TestContentThatIsNotAnSBOM(t *testing.T) {
-	random := make([]byte, 4096)
-	rng := rand.New(rand.NewPCG(3, 4))
-	for i := range random {
-		random[i] = byte(rng.UintN(256))
-	}
+	random := junk(4096)
 	random[0] = 0x8f
 	for _, tc := range []struct{ name, in, want string }{
 		{"empty file", "", "not a CycloneDX SBOM: the file is empty"},
@@ -51,10 +46,10 @@ func TestContentThatIsNotAnSBOM(t *testing.T) {
 			if !errors.Is(err, ErrNotSBOM) {
 				t.Fatalf("err = %v, want ErrNotSBOM", err)
 			}
-			if !strings.HasPrefix(err.Error(), "not a CycloneDX SBOM: ") || !strings.Contains(err.Error(), tc.want) {
+			if !strings.HasPrefix(said(err), "not a CycloneDX SBOM: ") || !strings.Contains(said(err), tc.want) {
 				t.Errorf("err = %q\nwant it to contain %q", err, tc.want)
 			}
-			checkPartsString(t, "error", err.Error(), 400)
+			checkPartsString(t, "error", said(err), 400)
 		})
 	}
 }
@@ -130,8 +125,8 @@ func TestDeepNesting(t *testing.T) {
 	for range 30 {
 		sb.WriteString(`]}`)
 	}
-	if r := mustParseParts(t, bom(sb.String()), PartsLimits{}); r.Total != 30 {
-		t.Errorf("total %d", r.Total)
+	if within := mustParseParts(t, bom(sb.String()), PartsLimits{}); within.Total != 30 {
+		t.Errorf("total %d", within.Total)
 	}
 	// Unclosed nesting is a file cut short.
 	r = mustParseParts(t, `{"bomFormat":"CycloneDX","components":[{"name":"a"},`+strings.Repeat("[", depth), PartsLimits{})
@@ -227,7 +222,7 @@ func TestTimeout(t *testing.T) {
 		t.Errorf("took %s", d)
 	}
 	if err != nil {
-		if !strings.HasPrefix(err.Error(), "parsing stopped after 20ms before any components were read") {
+		if !strings.HasPrefix(said(err), "parsing stopped after 20ms before any components were read") {
 			t.Errorf("err = %v", err)
 		}
 	} else if !regexp.MustCompile(`^parsing stopped after 20ms; components after line \d+ are missing$`).MatchString(r.Warning) || r.Total == 300_000 {

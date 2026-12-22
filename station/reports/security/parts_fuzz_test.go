@@ -3,18 +3,13 @@ package security
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func FuzzParsePartsList(f *testing.F) {
-	files, _ := filepath.Glob(filepath.Join("testdata", "*.json"))
-	for _, name := range files {
-		if b, err := os.ReadFile(name); err == nil {
-			f.Add(b)
-		}
+	for _, name := range sampleNames(f, "*.json") {
+		f.Add(readFile(f, name))
 	}
 	for _, s := range []string{
 		"",
@@ -29,10 +24,10 @@ func FuzzParsePartsList(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		r, err := ParsePartsList(context.Background(), data, lim)
 		if err != nil {
-			if errors.Is(err, ErrNotSBOM) && !strings.HasPrefix(err.Error(), "not a CycloneDX SBOM: ") {
+			if errors.Is(err, ErrNotSBOM) && !strings.HasPrefix(said(err), "not a CycloneDX SBOM: ") {
 				t.Errorf("error = %q", err)
 			}
-			checkPartsString(t, "error", err.Error(), 1000)
+			checkPartsString(t, "error", said(err), 1000)
 			return
 		}
 		checkPartsList(t, r, lim)

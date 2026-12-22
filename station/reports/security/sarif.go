@@ -49,15 +49,18 @@ func (p *propBag) UnmarshalJSON(b []byte) error {
 	jsonMembers(b, func(key string, v []byte) bool {
 		switch key {
 		case "security-severity":
-			_ = jsonDecode(v, &p.score)
+			if jsonDecode(v, &p.score) != nil {
+				p.score = jsonNum{}
+			}
 		case "issue_severity":
 			p.issueSev, _ = jsonString(v)
 		case "severity":
 			p.severity, _ = jsonString(v)
 		case "tags":
 			t := jsonStrings{Max: maxTags, Each: 4 * maxTagBytes}
-			_ = jsonDecode(v, &t)
-			p.tags = t.List
+			if jsonDecode(v, &t) == nil {
+				p.tags = t.List
+			}
 		}
 		return true
 	})
@@ -241,6 +244,7 @@ type parser struct {
 
 	badResults, deepResults, badRules, deepRules, badRuns int
 	dupRuns, dupResults, rulesDropped                     bool
+	runsSeen                                              bool
 	warnings                                              []string
 }
 
@@ -263,69 +267,95 @@ type fatalError struct{ err error }
 func (f *fatalError) Error() string { return f.err.Error() }
 
 func (p *parser) parse(body []byte) (*FindingsReport, error) {
-	s := newJSONScanner(body, p.dl)
-	p.s = s
-	runsSeen := false
-	err := s.Object(func(key string) error {
-		switch key {
-		case "version":
-			v, info, err := s.Value()
-			if err != nil {
-				return err
-			}
-			ver, ok := jsonString(jsonShrink(v, info, 100))
-			if !ok || v[0] != '"' {
-				return &fatalError{notSARIF("its \"version\" is not a string")}
-			}
-			if ver != "2.1.0" {
-				return &fatalError{notSARIF("version %s is not supported; write SARIF 2.1.0", strconv.Quote(textLine(ver, 40)))}
-			}
-			return nil
-		case "runs":
-			if runsSeen {
-				p.dupRuns = true
-				return s.Skip()
-			}
-			runsSeen = true
-			switch s.Peek() {
-			case '[':
-			case 0:
-				return s.Skip() // reports the end of the data
-			default:
-				return &fatalError{notSARIF("its \"runs\" is not a list")}
-			}
-			return s.Array(p.run)
+	p.s = newJSONScanner(body, p.dl)
+	if ended := p.s.Object(p.member); ended != nil {
+		if err := p.stopped(ended); err != nil {
+			return nil, err
 		}
-		return s.Skip()
-	})
+		return p.finish(), nil
+	}
+	if !p.runsSeen {
+		return nil, notSARIF("the JSON object has no \"runs\" list")
+	}
+	if p.s.Rest() {
+		p.warn("there is more data after the end of the report (line %d); it was ignored", p.s.Line(p.s.Pos()))
+	}
+	return p.finish(), nil
+}
+
+// member reads one member of the report's top-level object.
+func (p *parser) member(key string) error {
+	switch key {
+	case "version":
+		return p.version()
+	case "runs":
+		return p.runs()
+	}
+	return p.s.Skip()
+}
+
+func (p *parser) version() error {
+	v, info, err := p.s.Value()
+	if err != nil {
+		return err
+	}
+	ver, ok := jsonString(jsonShrink(v, info, 100))
+	if !ok || v[0] != '"' {
+		return &fatalError{notSARIF("its \"version\" is not a string")}
+	}
+	if ver != "2.1.0" {
+		return &fatalError{notSARIF("version %s is not supported; write SARIF 2.1.0", strconv.Quote(textLine(ver, 40)))}
+	}
+	return nil
+}
+
+func (p *parser) runs() error {
+	if p.runsSeen {
+		p.dupRuns = true
+		return p.s.Skip()
+	}
+	p.runsSeen = true
+	switch p.s.Peek() {
+	case '[':
+		return p.s.Array(p.run)
+	case 0:
+		return p.s.Skip() // reports the end of the data
+	}
+	return &fatalError{notSARIF("its \"runs\" is not a list")}
+}
+
+// stopped decides what the error that ended the reading means: nil keeps what
+// was read, with a warning.
+func (p *parser) stopped(err error) error {
 	var fe *fatalError
 	var se *jsonSyntaxError
 	switch {
 	case errors.As(err, &fe):
-		return nil, fe.err
-	case errors.Is(err, jsonErrStopped):
+		return fe.err
+	case errors.Is(err, errJSONStopped):
 		if p.elements == 0 && p.rep.Counts.Total == 0 {
-			return nil, p.dl.StopError("results")
+			return p.dl.StopError("results")
 		}
-		p.warnFirst(fmt.Sprintf("parsing %s; results after line %d are missing", p.dl.What(), s.Line(p.at)))
+		p.warnFirst(fmt.Sprintf("parsing %s; results after line %d are missing", p.dl.What(), p.s.Line(p.at)))
 	case errors.As(err, &se):
-		line := s.Line(se.Offset)
-		if !runsSeen {
-			return nil, notSARIF("the JSON could not be read (line %d: %s)", line, se.Msg)
-		}
-		if se.EOF {
-			p.warnFirst("the file ends part-way through; results after that are missing")
-		} else {
-			p.warnFirst(fmt.Sprintf("the JSON is broken at line %d (%s); results after that are missing", line, se.Msg))
-		}
-	case err != nil:
-		return nil, err
-	case !runsSeen:
-		return nil, notSARIF("the JSON object has no \"runs\" list")
-	case s.Rest():
-		p.warn("there is more data after the end of the report (line %d); it was ignored", s.Line(s.Pos()))
+		return p.broken(se)
+	default:
+		return err
 	}
-	return p.finish(), nil
+	return nil
+}
+
+func (p *parser) broken(se *jsonSyntaxError) error {
+	line := p.s.Line(se.Offset)
+	if !p.runsSeen {
+		return notSARIF("the JSON could not be read (line %d: %s)", line, se.Msg)
+	}
+	if se.EOF {
+		p.warnFirst("the file ends part-way through; results after that are missing")
+	} else {
+		p.warnFirst(fmt.Sprintf("the JSON is broken at line %d (%s); results after that are missing", line, se.Msg))
+	}
+	return nil
 }
 
 func (p *parser) warn(format string, args ...any) {
@@ -355,8 +385,24 @@ func (p *parser) run() error {
 		return s.Skip()
 	}
 	rc := &runCtx{byID: map[string]*ruleEntry{}}
-	resultsAt := -1
-	err := s.Object(func(key string) error {
+	resultsAt, err := p.outline(rc)
+	p.describeRun(rc)
+	if errors.Is(err, errJSONStopped) {
+		return err
+	}
+	if resultsAt >= 0 {
+		if rerr := p.results(rc, s.At(resultsAt)); rerr != nil {
+			return rerr
+		}
+	}
+	return err
+}
+
+// outline reads a run but for its results, and says where those start, or -1.
+func (p *parser) outline(rc *runCtx) (resultsAt int, err error) {
+	s := p.s
+	resultsAt = -1
+	err = s.Object(func(key string) error {
 		switch key {
 		case "tool":
 			if rc.driver != nil || rc.exts != nil {
@@ -364,14 +410,7 @@ func (p *parser) run() error {
 			}
 			return p.tool(rc)
 		case "originalUriBaseIds":
-			v, info, err := s.Value()
-			if err != nil {
-				return err
-			}
-			if 4+info.Depth <= p.lim.MaxDepth && jsonValid(v) {
-				rc.bases = readBases(jsonShrink(v, info, p.shrinkAt))
-			}
-			return nil
+			return p.bases(rc)
 		case "results":
 			if resultsAt >= 0 {
 				p.dupResults = true
@@ -379,10 +418,25 @@ func (p *parser) run() error {
 			}
 			s.Peek()
 			resultsAt = s.Pos()
-			return s.Skip()
 		}
 		return s.Skip()
 	})
+	return resultsAt, err
+}
+
+func (p *parser) bases(rc *runCtx) error {
+	v, info, err := p.s.Value()
+	if err != nil {
+		return err
+	}
+	if 4+info.Depth <= p.lim.MaxDepth && jsonValid(v) {
+		rc.bases = readBases(jsonShrink(v, info, p.shrinkAt))
+	}
+	return nil
+}
+
+// describeRun settles the run's tool once its outline has been read.
+func (p *parser) describeRun(rc *runCtx) {
 	if rc.driver != nil {
 		rc.tool = rc.driver.name
 	}
@@ -397,15 +451,6 @@ func (p *parser) run() error {
 	if rc.dropped {
 		p.rulesDropped = true
 	}
-	if errors.Is(err, jsonErrStopped) {
-		return err
-	}
-	if resultsAt >= 0 {
-		if rerr := p.results(rc, s.At(resultsAt)); rerr != nil {
-			return rerr
-		}
-	}
-	return err
 }
 
 func readBases(v []byte) map[string]string {
@@ -482,6 +527,15 @@ func (p *parser) component(rc *runCtx, c *component, depth int) error {
 	})
 }
 
+// ruleIDOf is a rule element's id; false means the element cannot be read.
+func ruleIDOf(v []byte) (string, bool) {
+	var head struct {
+		ID jsonStr `json:"id"`
+	}
+	ok := jsonDecode(v, &head) == nil
+	return string(head.ID), ok
+}
+
 // rule reads one rule element. Only its id is decoded now; the rest waits
 // until a result uses the rule, since tools such as semgrep describe a
 // thousand rules to report eight findings.
@@ -506,14 +560,12 @@ func (p *parser) rule(rc *runCtx, c *component, depth int) error {
 		return nil
 	}
 	v = jsonShrink(v, info, p.shrinkAt)
-	var head struct {
-		ID jsonStr `json:"id"`
-	}
-	if jsonDecode(v, &head) != nil {
+	id, ok := ruleIDOf(v)
+	if !ok {
 		p.badRules++
 		return nil
 	}
-	e.id = textLine(string(head.ID), p.lim.MaxNameBytes)
+	e.id = textLine(id, p.lim.MaxNameBytes)
 	e.raw = v
 	if _, dup := rc.byID[e.id]; e.id != "" && !dup {
 		rc.byID[e.id] = e
@@ -589,42 +641,16 @@ func (p *parser) resolve(rc *runCtx, r *sarifResult) (*ruleEntry, string) {
 		if tc := ref.ToolComponent; tc != nil {
 			switch {
 			case tc.Index.Set:
-				comp = nil
-				if tc.Index.OK && tc.Index.V >= 0 && tc.Index.V < int64(len(rc.exts)) {
-					comp = rc.exts[tc.Index.V]
-				}
+				comp = rc.extension(tc.Index)
 			case tc.Name != "":
-				comp = nil
-				name := textLine(string(tc.Name), p.lim.MaxNameBytes)
-				if rc.driver != nil && rc.driver.name == name {
-					comp = rc.driver
-				}
-				for _, x := range rc.exts {
-					if comp == nil && x.name == name {
-						comp = x
-					}
-				}
+				comp = rc.named(textLine(string(tc.Name), p.lim.MaxNameBytes))
 			}
 		}
 	}
 	id = textLine(id, p.lim.MaxNameBytes)
-	var e *ruleEntry
-	if idx.Set && idx.OK && comp != nil && idx.V >= 0 && idx.V < int64(len(comp.rules)) {
-		e = comp.rules[idx.V]
-		if e != nil && id != "" && e.id != id && !strings.HasPrefix(id, e.id+"/") {
-			e = nil // the index and the id disagree: trust the id
-		}
-	}
+	e := comp.ruleAt(idx, id)
 	if e == nil && id != "" {
-		e = rc.byID[id]
-		if e == nil {
-			// A hierarchical id such as "CA2000/1" names a sub-rule of CA2000.
-			if i := strings.IndexByte(id, '/'); i > 0 {
-				if base := rc.byID[id[:i]]; base != nil && strings.Count(id, "/") == 1 && !strings.Contains(base.id, "/") {
-					e = base
-				}
-			}
-		}
+		e = rc.lookup(id)
 	}
 	if id == "" && e != nil {
 		id = e.id
@@ -633,6 +659,55 @@ func (p *parser) resolve(rc *runCtx, r *sarifResult) (*ruleEntry, string) {
 		id = "(no rule)"
 	}
 	return e, id
+}
+
+func (rc *runCtx) extension(i jsonInt) *component {
+	if i.OK && i.V >= 0 && i.V < int64(len(rc.exts)) {
+		return rc.exts[i.V]
+	}
+	return nil
+}
+
+// named is the driver or the first extension of that name, or nil.
+func (rc *runCtx) named(name string) *component {
+	if rc.driver != nil && rc.driver.name == name {
+		return rc.driver
+	}
+	for _, x := range rc.exts {
+		if x.name == name {
+			return x
+		}
+	}
+	return nil
+}
+
+// ruleAt is the rule at idx, or nil if there is none or its id disagrees with
+// the result's: the id is then trusted.
+func (c *component) ruleAt(idx jsonInt, id string) *ruleEntry {
+	if c == nil || !idx.Set || !idx.OK || idx.V < 0 || idx.V >= int64(len(c.rules)) {
+		return nil
+	}
+	e := c.rules[idx.V]
+	if e != nil && id != "" && e.id != id && !strings.HasPrefix(id, e.id+"/") {
+		return nil
+	}
+	return e
+}
+
+// lookup finds a rule by id. A hierarchical id such as "CA2000/1" names a
+// sub-rule of CA2000.
+func (rc *runCtx) lookup(id string) *ruleEntry {
+	if e := rc.byID[id]; e != nil {
+		return e
+	}
+	i := strings.IndexByte(id, '/')
+	if i <= 0 || strings.Count(id, "/") != 1 {
+		return nil
+	}
+	if base := rc.byID[id[:i]]; base != nil && !strings.Contains(base.id, "/") {
+		return base
+	}
+	return nil
 }
 
 // results reads a run's results array.
@@ -661,40 +736,20 @@ func (p *parser) results(rc *runCtx, s *jsonScanner) error {
 }
 
 func (p *parser) result(rc *runCtx, v []byte) {
-	var r sarifResult
-	if len(v) == 0 || v[0] != '{' || jsonDecode(v, &r) != nil {
+	r, loc, ok := readResult(v)
+	if !ok {
 		p.badResults++
 		return
 	}
-	var loc sarifLocation
-	if r.Locations.V != nil && (r.Locations.V[0] != '{' || jsonDecode(r.Locations.V, &loc) != nil) {
-		p.badResults++
+	if !p.reported(r) {
 		return
 	}
-	switch toLowerTrim(string(r.Kind)) {
-	case "pass", "notapplicable", "informational":
-		return
-	}
-	if toLowerTrim(string(r.BaselineState)) == "absent" {
-		return // reported as gone since the baseline: not a finding now
-	}
-	if r.Suppressions {
-		p.rep.Counts.Suppressed++
-		return
-	}
-	e, ruleID := p.resolve(rc, &r)
+	e, ruleID := p.resolve(rc, r)
 	ri := p.info(rc, e)
 	secret := rc.secret || (ri != nil && ri.secret) || (ri == nil && mentionsSecret(ruleID))
-	sev, level := severityOf(&r, ri, secret)
+	sev, level := severityOf(r, ri, secret)
+	p.count(rc.tool, sev)
 
-	p.rep.Counts.add(sev)
-	tool := rc.tool
-	if _, ok := p.rep.ByTool[tool]; !ok && len(p.rep.ByTool) >= MaxToolCounts {
-		tool = OtherTools
-	}
-	tc := p.rep.ByTool[tool]
-	tc.add(sev)
-	p.rep.ByTool[tool] = tc
 	ids := r.PartialFingerprints
 	for _, kv := range r.Fingerprints {
 		ids = append(ids, fpPair{"fingerprints/" + kv.k, kv.v})
@@ -706,19 +761,77 @@ func (p *parser) result(rc *runCtx, v []byte) {
 	}
 
 	f := Finding{Tool: rc.tool, RuleID: ruleID, Severity: sev, Level: level, Secret: secret}
-	f.Message = p.message(&r, ri, ruleID, secret)
-	f.Fix = p.fixText(&r, secret)
-	p.location(rc, &loc, &f)
+	f.Message = p.message(r, ri, ruleID, secret)
+	f.Fix = p.fixText(r, secret)
+	p.location(rc, loc, &f)
 	p.rep.Findings = append(p.rep.Findings, f)
 	p.kept = append(p.kept, kept{partial: ids})
-	if ri != nil && !ri.written {
-		ri.written = true
-		key := ri.out.Tool + "\x00" + ri.out.ID
-		if _, ok := p.rules[key]; !ok {
-			out := ri.out
-			p.rules[key] = &out
-		}
+	p.keepRule(ri)
+}
+
+// readResult decodes a result element and its first location; false means it
+// cannot be read.
+func readResult(v []byte) (*sarifResult, *sarifLocation, bool) {
+	r, loc := &sarifResult{}, &sarifLocation{}
+	if len(v) == 0 || v[0] != '{' || jsonDecode(v, r) != nil {
+		return nil, nil, false
 	}
+	if r.Locations.V != nil && (r.Locations.V[0] != '{' || jsonDecode(r.Locations.V, loc) != nil) {
+		return nil, nil, false
+	}
+	return r, loc, true
+}
+
+// reported says whether a result is a finding now; suppressed ones are
+// counted.
+func (p *parser) reported(r *sarifResult) bool {
+	switch toLowerTrim(string(r.Kind)) {
+	case "pass", "notapplicable", "informational":
+		return false
+	}
+	if toLowerTrim(string(r.BaselineState)) == "absent" {
+		return false // reported as gone since the baseline
+	}
+	if r.Suppressions {
+		p.rep.Counts.Suppressed++
+		return false
+	}
+	return true
+}
+
+func (p *parser) count(tool string, sev Severity) {
+	p.rep.Counts.add(sev)
+	if _, ok := p.rep.ByTool[tool]; !ok && len(p.rep.ByTool) >= MaxToolCounts {
+		tool = OtherTools
+	}
+	tc := p.rep.ByTool[tool]
+	tc.add(sev)
+	p.rep.ByTool[tool] = tc
+}
+
+// keepRule keeps the description of a rule a kept finding uses.
+func (p *parser) keepRule(ri *ruleInfo) {
+	if ri == nil || ri.written {
+		return
+	}
+	ri.written = true
+	key := ri.out.Tool + "\x00" + ri.out.ID
+	if _, ok := p.rules[key]; !ok {
+		out := ri.out
+		p.rules[key] = &out
+	}
+}
+
+// scoredSeverity is the severity of the result's own score, else its rule's.
+func scoredSeverity(r *sarifResult, ri *ruleInfo) (Severity, bool) {
+	sev := Unknown
+	if r.Properties.score.OK {
+		sev = SeverityFromScore(r.Properties.score.V)
+	}
+	if sev == Unknown && ri != nil && ri.score.OK {
+		sev = SeverityFromScore(ri.score.V)
+	}
+	return sev, sev != Unknown
 }
 
 // severityOf applies the mapping described in the package comment.
@@ -730,15 +843,7 @@ func severityOf(r *sarifResult, ri *ruleInfo, secret bool) (Severity, string) {
 	if level == "" {
 		level = "warning"
 	}
-	sev, found := Unknown, false
-	if r.Properties.score.OK {
-		sev = SeverityFromScore(r.Properties.score.V)
-		found = sev != Unknown
-	}
-	if !found && ri != nil && ri.score.OK {
-		sev = SeverityFromScore(ri.score.V)
-		found = sev != Unknown
-	}
+	sev, found := scoredSeverity(r, ri)
 	if !found {
 		sev, found = severityWord(r.Properties.issueSev)
 	}
@@ -769,7 +874,7 @@ func (p *parser) message(r *sarifResult, ri *ruleInfo, ruleID string, secret boo
 			label = ri.out.Name
 		}
 		label = strings.TrimRight(Mask(textLine(label, 4*limit)), ".:; ")
-		return textCut(label+secretText, limit)
+		return textCut(label+hiddenValueNote, limit)
 	}
 	raw := r.Message.Text
 	if strings.TrimSpace(raw) == "" && ri != nil {
@@ -800,7 +905,7 @@ func boundRaw(s string, n int) string {
 func (p *parser) location(rc *runCtx, loc *sarifLocation, f *Finding) {
 	if pl := loc.PhysicalLocation; pl != nil {
 		if al := pl.ArtifactLocation; al != nil {
-			f.File = filePath(string(al.URI), string(al.URIBaseID), rc.bases, p.lim.MaxPathBytes)
+			f.File = filePath(string(al.URI), rc.bases, p.lim.MaxPathBytes)
 		}
 		if rg := pl.Region; rg != nil {
 			f.StartLine = lineNumber(rg.StartLine)

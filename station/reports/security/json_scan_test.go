@@ -74,7 +74,7 @@ func TestErrors(t *testing.T) {
 	dl, stop := newJSONDeadline(ctx, time.Minute)
 	defer stop()
 	_, _, err = newJSONScanner(big, dl).Value()
-	if !errors.Is(err, jsonErrStopped) {
+	if !errors.Is(err, errJSONStopped) {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -94,7 +94,7 @@ func TestObjectAndArray(t *testing.T) {
 		t.Errorf("keys %q, err %v", keys, err)
 	}
 	stop := errors.New("stop")
-	if err := newJSONScanner([]byte(`{"a":1}`), nil).Object(func(string) error { return stop }); err != stop {
+	if err := newJSONScanner([]byte(`{"a":1}`), nil).Object(func(string) error { return stop }); !errors.Is(err, stop) {
 		t.Errorf("err = %v", err)
 	}
 	if err := newJSONScanner([]byte(`[1]`), nil).Object(func(string) error { return nil }); err == nil {
@@ -172,18 +172,18 @@ func TestTypes(t *testing.T) {
 
 func TestCleanText(t *testing.T) {
 	for in, want := range map[string]string{
-		"plain":                        "plain",
-		"a\x00b\x07c":                  "abc",
-		"red \x1b[31mtext\x1b[0m":      "red text",
-		"osc \x1b]8;;http://x\x07link": "osc link",
-		"cr\r\nlf\rcr":                 "cr\nlf\ncr",
-		"tab\there":                    "tab here",
-		"bad \xff\xfe":                 "bad ��",
-		"c1 \u0085 \u009b":             "c1  ",
-		"bidi ‮evil‬ ⁦x":               "bidi evil x",
-		"emoji 😀 and accents é":        "emoji 😀 and accents é",
-		"\x1b":                         "",
-		"\x1b[":                        "[",
+		"plain":                         "plain",
+		"a\x00b\x07c":                   "abc",
+		"red \x1b[31mtext\x1b[0m":       "red text",
+		"osc \x1b]8;;http://x\x07link":  "osc link",
+		"cr\r\nlf\rcr":                  "cr\nlf\ncr",
+		"tab\there":                     "tab here",
+		"bad \xff\xfe":                  "bad ��",
+		"c1 \u0085 \u009b":              "c1  ",
+		"bidi \u202eevil\u202c \u2066x": "bidi evil x",
+		"emoji 😀 and accents é":         "emoji 😀 and accents é",
+		"\x1b":                          "",
+		"\x1b[":                         "[",
 	} {
 		if got := textClean(in); got != want {
 			t.Errorf("CleanText(%q) = %q, want %q", in, got, want)

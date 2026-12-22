@@ -19,8 +19,8 @@ import (
 //   - Percent escapes are decoded, a leading "./" is removed and the path is
 //     normalised with path.Clean. A uri with another scheme (https://...) is
 //     kept as written.
-func filePath(uri, baseID string, bases map[string]string, max int) string {
-	u := cutBytes(uri, 4*max)
+func filePath(uri string, bases map[string]string, limit int) string {
+	u := cutBytes(uri, 4*limit)
 	if u == "" {
 		return ""
 	}
@@ -37,9 +37,9 @@ func filePath(uri, baseID string, bases map[string]string, max int) string {
 	if d, err := url.PathUnescape(u); err == nil {
 		u = d
 	}
-	u = textLine(u, 4*max)
+	u = textLine(u, 4*limit)
 	if hasScheme(u) {
-		return textCut(u, max)
+		return textCut(u, limit)
 	}
 	for strings.HasPrefix(u, "./") {
 		u = u[2:]
@@ -48,7 +48,7 @@ func filePath(uri, baseID string, bases map[string]string, max int) string {
 		u = path.Clean(u)
 	}
 	// A path is shown in a table: space at either end would only mislead (found by the fuzz test).
-	return strings.TrimSpace(textCut(u, max))
+	return strings.TrimSpace(textCut(u, limit))
 }
 
 // underBase strips the longest originalUriBaseIds file:// uri that u
@@ -91,7 +91,8 @@ func hasScheme(s string) bool {
 	for j := 0; j < i; j++ {
 		c := s[j]
 		letter := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
-		if !letter && (j == 0 || !(c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.')) {
+		inner := c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.'
+		if !letter && (j == 0 || !inner) {
 			return false
 		}
 	}
@@ -103,13 +104,8 @@ func hasScheme(s string) bool {
 // text with spaces or control characters).
 func webURL(s string) string {
 	s = strings.TrimSpace(s)
-	if s == "" || len(s) > maxURIBytes {
+	if s == "" || len(s) > maxURIBytes || hasOddByte(s) {
 		return ""
-	}
-	for i := 0; i < len(s); i++ {
-		if c := s[i]; c <= 0x20 || c == 0x7f || c == '"' || c == '<' || c == '>' || c == '\\' || c >= 0x80 {
-			return ""
-		}
 	}
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" || u.User != nil {
@@ -119,4 +115,14 @@ func webURL(s string) string {
 		return ""
 	}
 	return s
+}
+
+// hasOddByte says whether s holds a byte no plain web address does.
+func hasOddByte(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c <= 0x20 || c >= 0x7f || c == '"' || c == '<' || c == '>' || c == '\\' {
+			return true
+		}
+	}
+	return false
 }

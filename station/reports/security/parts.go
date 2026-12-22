@@ -90,10 +90,6 @@ func partsRefusal() jsonRefusal {
 	}
 }
 
-func notSBOM(format string, args ...any) error {
-	return fmt.Errorf("%w: "+format, append([]any{ErrNotSBOM}, args...)...)
-}
-
 type partsParser struct {
 	lim       PartsLimits
 	dl        *jsonDeadline
@@ -104,7 +100,9 @@ type partsParser struct {
 	at        int // offset of the last component read
 	elements  int
 	bad, deep int
-	warnings  []string
+
+	formatSeen, compsSeen, specSeen bool
+	warnings                        []string
 }
 
 // ParsePartsList reads a CycloneDX JSON SBOM.
@@ -129,79 +127,109 @@ func ParsePartsList(ctx context.Context, data []byte, lim PartsLimits) (*PartsLi
 }
 
 func (p *partsParser) parse(body []byte) (*PartsList, error) {
-	s := newJSONScanner(body, p.dl)
-	p.s = s
-	format, formatSeen, compsSeen, specSeen := "", false, false, false
-	err := s.Object(func(key string) error {
-		switch key {
-		case "spdxVersion":
-			return &fatalError{notSBOM("this is an SPDX document; only CycloneDX JSON is read")}
-		case "bomFormat":
-			v, info, err := s.Value()
-			if err != nil {
-				return err
-			}
-			formatSeen = true
-			format, _ = jsonString(jsonShrink(v, info, 100))
-			if !strings.EqualFold(strings.TrimSpace(format), "CycloneDX") {
-				return &fatalError{notSBOM("its bomFormat is %s, not \"CycloneDX\"", strconv.Quote(textLine(format, 40)))}
-			}
-			return nil
-		case "specVersion":
-			v, info, err := s.Value()
-			if err != nil {
-				return err
-			}
-			specSeen = true
-			ver, _ := jsonString(jsonShrink(v, info, 100))
-			p.rep.SpecVersion = textLine(ver, 20)
-			return nil
-		case "components":
-			if compsSeen || s.Peek() != '[' {
-				return s.Skip()
-			}
-			compsSeen = true
-			return s.Array(p.element)
+	p.s = newJSONScanner(body, p.dl)
+	if ended := p.s.Object(p.member); ended != nil {
+		if err := p.stopped(ended); err != nil {
+			return nil, err
 		}
-		return s.Skip()
-	})
+	} else {
+		if !p.formatSeen {
+			return nil, notSBOM("the JSON object has no bomFormat \"CycloneDX\"")
+		}
+		if p.s.Rest() {
+			p.warn("there is more data after the end of the SBOM (line %d); it was ignored", p.s.Line(p.s.Pos()))
+		}
+		// Only said of a whole file: a cut one may have had it further on.
+		if !p.specSeen {
+			p.warn("the SBOM does not give its specVersion; it was read as CycloneDX 1.7")
+		}
+	}
+	if p.specSeen && !knownSpec(p.rep.SpecVersion) {
+		p.warn("specVersion %s is not one this reader knows (1.2 to 1.7); it was read anyway", strconv.Quote(p.rep.SpecVersion))
+	}
+	return p.finish(), nil
+}
+
+// member reads one member of the SBOM's top-level object.
+func (p *partsParser) member(key string) error {
+	switch key {
+	case "spdxVersion":
+		return &fatalError{notSBOM("this is an SPDX document; only CycloneDX JSON is read")}
+	case "bomFormat":
+		return p.bomFormat()
+	case "specVersion":
+		return p.specVersion()
+	case "components":
+		if p.compsSeen || p.s.Peek() != '[' {
+			return p.s.Skip()
+		}
+		p.compsSeen = true
+		return p.s.Array(p.element)
+	}
+	return p.s.Skip()
+}
+
+func (p *partsParser) bomFormat() error {
+	v, info, err := p.s.Value()
+	if err != nil {
+		return err
+	}
+	p.formatSeen = true
+	format, ok := jsonString(jsonShrink(v, info, 100))
+	if !ok || !strings.EqualFold(strings.TrimSpace(format), "CycloneDX") {
+		return &fatalError{notSBOM("its bomFormat is %s, not \"CycloneDX\"", strconv.Quote(textLine(format, 40)))}
+	}
+	return nil
+}
+
+func (p *partsParser) specVersion() error {
+	v, info, err := p.s.Value()
+	if err != nil {
+		return err
+	}
+	p.specSeen = true
+	ver, ok := jsonString(jsonShrink(v, info, 100))
+	if !ok {
+		ver = ""
+	}
+	p.rep.SpecVersion = textLine(ver, 20)
+	return nil
+}
+
+// stopped decides what the error that ended the reading means: nil keeps what
+// was read, with a warning.
+func (p *partsParser) stopped(err error) error {
 	var fe *fatalError
 	var se *jsonSyntaxError
 	switch {
 	case errors.As(err, &fe):
-		return nil, fe.err
-	case errors.Is(err, jsonErrStopped):
+		return fe.err
+	case errors.Is(err, errJSONStopped):
 		if p.elements == 0 {
-			return nil, p.dl.StopError("components")
+			return p.dl.StopError("components")
 		}
-		p.warnFirst(fmt.Sprintf("parsing %s; components after line %d are missing", p.dl.What(), s.Line(p.at)))
+		p.warnFirst(fmt.Sprintf("parsing %s; components after line %d are missing", p.dl.What(), p.s.Line(p.at)))
 	case errors.As(err, &se):
-		if !formatSeen {
-			if se.EOF {
-				return nil, notSBOM("the file ends before it says it is CycloneDX (it has no bomFormat)")
-			}
-			return nil, notSBOM("the JSON could not be read (line %d: %s)", s.Line(se.Offset), se.Msg)
-		}
-		if se.EOF {
-			p.warnFirst("the file ends part-way through; components after that are missing")
-		} else {
-			p.warnFirst(fmt.Sprintf("the JSON is broken at line %d (%s); components after that are missing", s.Line(se.Offset), se.Msg))
-		}
-	case err != nil:
-		return nil, err
-	case !formatSeen:
-		return nil, notSBOM("the JSON object has no bomFormat \"CycloneDX\"")
-	case s.Rest():
-		p.warn("there is more data after the end of the SBOM (line %d); it was ignored", s.Line(s.Pos()))
+		return p.broken(se)
+	default:
+		return err
 	}
+	return nil
+}
+
+func (p *partsParser) broken(se *jsonSyntaxError) error {
+	line := p.s.Line(se.Offset)
 	switch {
-	case !specSeen && err == nil:
-		// Only said of a whole file: a cut one may have had it further on.
-		p.warn("the SBOM does not give its specVersion; it was read as CycloneDX 1.7")
-	case specSeen && !knownSpec(p.rep.SpecVersion):
-		p.warn("specVersion %s is not one this reader knows (1.2 to 1.7); it was read anyway", strconv.Quote(p.rep.SpecVersion))
+	case !p.formatSeen && se.EOF:
+		return notSBOM("the file ends before it says it is CycloneDX (it has no bomFormat)")
+	case !p.formatSeen:
+		return notSBOM("the JSON could not be read (line %d: %s)", line, se.Msg)
+	case se.EOF:
+		p.warnFirst("the file ends part-way through; components after that are missing")
+	default:
+		p.warnFirst(fmt.Sprintf("the JSON is broken at line %d (%s); components after that are missing", line, se.Msg))
 	}
-	return p.finish(), nil
+	return nil
 }
 
 func knownSpec(v string) bool {
@@ -245,7 +273,7 @@ func (p *partsParser) element() error {
 	// The element is well-formed and within the depth limit; walk it again
 	// to pick out its fields and the components nested inside it.
 	if err := p.component(s.At(start)); err != nil {
-		if errors.Is(err, jsonErrStopped) {
+		if errors.Is(err, errJSONStopped) {
 			return err
 		}
 		p.bad++
@@ -261,55 +289,62 @@ func (p *partsParser) component(s *jsonScanner) error {
 		p.bad++
 		return s.Skip()
 	}
-	var name, group, version, typ, purl string
-	var licences []string
-	nested := -1
-	err := s.Object(func(key string) error {
-		switch key {
-		case "name", "group", "version", "type", "purl":
-			v, info, err := s.Value()
-			if err != nil {
-				return err
-			}
-			str, _ := jsonString(jsonShrink(v, info, p.shrinkAt))
-			switch key {
-			case "name":
-				name = str
-			case "group":
-				group = str
-			case "version":
-				version = str
-			case "type":
-				typ = str
-			default:
-				purl = str
-			}
-			return nil
-		case "licenses":
-			v, info, err := s.Value()
-			if err != nil {
-				return err
-			}
-			licences = readLicences(jsonShrink(v, info, p.shrinkAt))
-			return nil
-		case "components":
-			if nested >= 0 || s.Peek() != '[' {
-				return s.Skip()
-			}
-			nested = s.Pos()
-			return s.Skip()
-		}
-		return s.Skip()
-	})
-	if err != nil {
+	c := componentFields{nested: -1}
+	if err := s.Object(func(key string) error { return p.field(s, &c, key) }); err != nil {
 		return err
 	}
-	p.add(name, group, version, typ, purl, licences)
-	if nested >= 0 {
-		ns := s.At(nested)
+	p.add(c)
+	if c.nested >= 0 {
+		ns := s.At(c.nested)
 		return ns.Array(func() error { return p.component(ns) })
 	}
 	return nil
+}
+
+// componentFields is what is read of a component object.
+type componentFields struct {
+	name, group, version, typ, purl string
+	licences                        []string
+	nested                          int // where its components start, or -1
+}
+
+// text is the field a key of text fills, or nil.
+func (c *componentFields) text(key string) *string {
+	switch key {
+	case "name":
+		return &c.name
+	case "group":
+		return &c.group
+	case "version":
+		return &c.version
+	case "type":
+		return &c.typ
+	case "purl":
+		return &c.purl
+	}
+	return nil
+}
+
+func (p *partsParser) field(s *jsonScanner, c *componentFields, key string) error {
+	dst := c.text(key)
+	switch {
+	case dst != nil || key == "licenses":
+		v, info, err := s.Value()
+		if err != nil {
+			return err
+		}
+		if dst == nil {
+			c.licences = readLicences(jsonShrink(v, info, p.shrinkAt))
+		} else if str, ok := jsonString(jsonShrink(v, info, p.shrinkAt)); ok {
+			*dst = str
+		} else {
+			*dst = ""
+		}
+		return nil
+	case key == "components" && c.nested < 0 && s.Peek() == '[':
+		c.nested = s.Pos()
+	}
+	return s.Skip()
 }
 
 // readLicences reads a CycloneDX licenses list: each entry gives a licence
@@ -361,7 +396,8 @@ func contains(list []string, s string) bool {
 
 // add counts a component and keeps it while there is room. Components
 // without a name are not counted.
-func (p *partsParser) add(name, group, version, typ, purl string, licences []string) {
+func (p *partsParser) add(c componentFields) {
+	name, group, version, typ, purl, licences := c.name, c.group, c.version, c.typ, c.purl, c.licences
 	name = textLine(name, 4*p.lim.MaxNameBytes)
 	if name == "" {
 		return

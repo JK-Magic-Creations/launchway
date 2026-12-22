@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math/rand/v2"
 	"regexp"
 	"runtime"
 	"strings"
@@ -32,11 +31,7 @@ func slow(d time.Duration) time.Duration {
 }
 
 func TestContentThatIsNotSARIF(t *testing.T) {
-	random := make([]byte, 4096)
-	rng := rand.New(rand.NewPCG(1, 2))
-	for i := range random {
-		random[i] = byte(rng.UintN(256))
-	}
+	random := junk(4096)
 	random[0] = 0x8f
 	for _, tc := range []struct{ name, in, want string }{
 		{"empty file", "", "not a SARIF report: the file is empty"},
@@ -67,10 +62,10 @@ func TestContentThatIsNotSARIF(t *testing.T) {
 			if !errors.Is(err, ErrNotSARIF) {
 				t.Fatalf("err = %v, want ErrNotSARIF", err)
 			}
-			if !strings.HasPrefix(err.Error(), "not a SARIF report: ") || !strings.Contains(err.Error(), tc.want) {
+			if !strings.HasPrefix(said(err), "not a SARIF report: ") || !strings.Contains(said(err), tc.want) {
 				t.Errorf("err = %q\nwant it to contain %q", err, tc.want)
 			}
-			checkString(t, "error", err.Error(), 400, false)
+			checkString(t, "error", said(err), 400, false)
 		})
 	}
 }
@@ -294,7 +289,11 @@ func TestScalarsOfEitherKind(t *testing.T) {
 	if r.Counts.Total != 4 || r.Warning != "" {
 		t.Fatalf("counts %+v, warning %q", r.Counts, r.Warning)
 	}
-	f := r.Findings
+	checkScalarFindings(t, r.Findings)
+}
+
+func checkScalarFindings(t *testing.T, f []Finding) {
+	t.Helper()
 	if f[0].Message != "12" || f[0].StartLine != 12 || f[0].EndLine != 13 || f[0].StartColumn != 0 || f[0].Severity != High {
 		t.Errorf("finding 0 = %+v", f[0])
 	}
@@ -383,6 +382,10 @@ func TestFileCutShort(t *testing.T) {
 		t.Errorf("only %d findings read before the last cut", prev)
 	}
 
+}
+
+func TestFileCutInsideTheToolOrBroken(t *testing.T) {
+	full := readSample(t, "trivy-image.sarif")
 	// Results before the tool: a cut inside the tool keeps every result
 	// but loses the tool's name and rules.
 	h := readSample(t, "hadolint.sarif")
@@ -420,7 +423,7 @@ func TestTimeoutStopsParsing(t *testing.T) {
 		t.Errorf("took %s", d)
 	}
 	if err != nil {
-		if !strings.HasPrefix(err.Error(), "parsing stopped after 20ms before any results were read") {
+		if !strings.HasPrefix(said(err), "parsing stopped after 20ms before any results were read") {
 			t.Errorf("err = %v", err)
 		}
 	} else {
@@ -433,7 +436,7 @@ func TestTimeoutStopsParsing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_, err = ParseFindings(ctx, data, FindingsLimits{})
-	if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), "parsing was cancelled before any results were read") {
+	if !errors.Is(err, context.Canceled) || !strings.HasPrefix(said(err), "parsing was cancelled before any results were read") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -500,9 +503,9 @@ func raceSize(plain, underRace int) int {
 // itself.
 func allocationLimit(input int) uint64 {
 	if raceEnabled {
-		return 4 * uint64(input)
+		return 4 * uint64(max(input, 0))
 	}
-	return 3 * uint64(input)
+	return 3 * uint64(max(input, 0))
 }
 
 func TestMemoryIsBounded(t *testing.T) {

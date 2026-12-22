@@ -93,16 +93,19 @@ type jsonNum struct {
 }
 
 func (n *jsonNum) UnmarshalJSON(b []byte) error {
-	v, ok := jsonString(b)
-	if !ok {
-		return nil
+	if v, ok := jsonString(b); ok {
+		n.V, n.OK = finiteNumber(v)
 	}
-	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
-		return nil
-	}
-	n.V, n.OK = f, true
 	return nil
+}
+
+func finiteNumber(v string) (float64, bool) {
+	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+	ok := err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
+	if !ok {
+		return 0, false
+	}
+	return f, true
 }
 
 // jsonStrings keeps up to Max strings of an array, ignoring elements that are
@@ -125,25 +128,17 @@ func (t *jsonStrings) UnmarshalJSON(b []byte) error {
 	if each <= 0 {
 		each = 400
 	}
-	s := newJSONScanner(b, nil)
-	stop := errors.New("full")
-	err := s.Array(func() error {
-		v, _, err := s.Value()
-		if err != nil {
-			return err
+	jsonEach(b, func(v []byte) bool {
+		str, ok := jsonString(v)
+		if !ok {
+			return true
 		}
-		if str, ok := jsonString(v); ok {
-			if len(str) > each {
-				str = str[:textRuneStart(str, each)]
-			}
-			t.List = append(t.List, str)
-			if len(t.List) >= limit {
-				return stop
-			}
+		if len(str) > each {
+			str = str[:textRuneStart(str, each)]
 		}
-		return nil
+		t.List = append(t.List, str)
+		return len(t.List) < limit
 	})
-	_ = err // the bytes were checked when the element was read
 	return nil
 }
 
@@ -156,7 +151,7 @@ func jsonEach(b []byte, fn func(elem []byte) bool) {
 	}
 	s := newJSONScanner(b, nil)
 	stop := errors.New("stop")
-	_ = s.Array(func() error {
+	err := s.Array(func() error {
 		v, _, err := s.Value()
 		if err != nil {
 			return err
@@ -166,6 +161,10 @@ func jsonEach(b []byte, fn func(elem []byte) bool) {
 		}
 		return nil
 	})
+	if err != nil {
+		// Either fn asked to stop, or b was not read by Value after all.
+		return
+	}
 }
 
 // jsonMembers calls fn for each member of the JSON object b (already read by
@@ -176,7 +175,7 @@ func jsonMembers(b []byte, fn func(key string, value []byte) bool) {
 	}
 	s := newJSONScanner(b, nil)
 	stop := errors.New("stop")
-	_ = s.Object(func(key string) error {
+	err := s.Object(func(key string) error {
 		v, _, err := s.Value()
 		if err != nil {
 			return err
@@ -186,6 +185,9 @@ func jsonMembers(b []byte, fn func(key string, value []byte) bool) {
 		}
 		return nil
 	})
+	if err != nil {
+		return
+	}
 }
 
 // jsonRawFirst keeps a copy of the first element of an array, undecoded, so a

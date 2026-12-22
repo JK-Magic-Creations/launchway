@@ -191,29 +191,28 @@ func TestWebURL(t *testing.T) {
 
 func TestFilePath(t *testing.T) {
 	bases := map[string]string{"SRCROOT": "file:///work/repo/", "OTHER": "https://example.com/"}
-	for _, tc := range []struct{ uri, base, want string }{
-		{"src/a.go", "", "src/a.go"},
-		{"src/a.go", "%SRCROOT%", "src/a.go"},
-		{"./src/./b/../a.go", "", "src/a.go"},
-		{"file:///work/repo/src/a.go", "", "src/a.go"},
-		{"file:///elsewhere/a.go", "", "/elsewhere/a.go"},
-		{"file://localhost/etc/hosts", "", "/etc/hosts"},
-		{"src/my%20file.go", "", "src/my file.go"},
-		{"../../etc/passwd", "", "../../etc/passwd"},
-		{"%2e%2e/%2e%2e/etc/passwd", "", "../../etc/passwd"},
-		{"a/../../../etc/shadow", "", "../../etc/shadow"},
-		{"/abs/./x//y", "", "/abs/x/y"},
-		{"bad%zzescape", "", "bad%zzescape"},
-		{"line%0Abreak%00nul%1B[31m", "", "line breaknul"},
-		{"https://example.com/a/b.js", "", "https://example.com/a/b.js"},
-		{"C:\\src\\a.cs", "", "C:\\src\\a.cs"},
-		{"", "", ""},
+	for _, tc := range []struct{ uri, want string }{
+		{"src/a.go", "src/a.go"},
+		{"./src/./b/../a.go", "src/a.go"},
+		{"file:///work/repo/src/a.go", "src/a.go"},
+		{"file:///elsewhere/a.go", "/elsewhere/a.go"},
+		{"file://localhost/etc/hosts", "/etc/hosts"},
+		{"src/my%20file.go", "src/my file.go"},
+		{"../../etc/passwd", "../../etc/passwd"},
+		{"%2e%2e/%2e%2e/etc/passwd", "../../etc/passwd"},
+		{"a/../../../etc/shadow", "../../etc/shadow"},
+		{"/abs/./x//y", "/abs/x/y"},
+		{"bad%zzescape", "bad%zzescape"},
+		{"line%0Abreak%00nul%1B[31m", "line breaknul"},
+		{"https://example.com/a/b.js", "https://example.com/a/b.js"},
+		{"C:\\src\\a.cs", "C:\\src\\a.cs"},
+		{"", ""},
 	} {
-		if got := filePath(tc.uri, tc.base, bases, 500); got != tc.want {
-			t.Errorf("filePath(%q, %q) = %q, want %q", tc.uri, tc.base, got, tc.want)
+		if got := filePath(tc.uri, bases, 500); got != tc.want {
+			t.Errorf("filePath(%q) = %q, want %q", tc.uri, got, tc.want)
 		}
 	}
-	if got := filePath(strings.Repeat("dir/", 1000)+"x.go", "", nil, 50); len(got) > 50 || !strings.HasSuffix(got, "…") {
+	if got := filePath(strings.Repeat("dir/", 100), nil, 50); len(got) > 50 || !strings.HasSuffix(got, "…") {
 		t.Errorf("long path = %q", got)
 	}
 }

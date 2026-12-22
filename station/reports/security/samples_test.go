@@ -3,9 +3,11 @@ package security
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -13,12 +15,47 @@ import (
 	"unicode/utf8"
 )
 
-func readSample(t testing.TB, name string) []byte {
+// readFile reads a file under testdata.
+func readFile(t testing.TB, name string) []byte {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("testdata", name))
+	b, err := fs.ReadFile(os.DirFS("testdata"), name)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return b
+}
+
+// sampleNames lists the files under testdata that match pattern.
+func sampleNames(t testing.TB, pattern string) []string {
+	t.Helper()
+	names, err := fs.Glob(os.DirFS("testdata"), pattern)
+	if err != nil || len(names) == 0 {
+		t.Fatal("no samples match ", pattern)
+	}
+	return names
+}
+
+// said is the message of a parse error.
+func said(err error) string {
+	var e *Error
+	if errors.As(err, &e) {
+		return e.Message
+	}
+	return ""
+}
+
+// junk is n bytes that look random and are the same on every run.
+func junk(n int) []byte {
+	var out []byte
+	for block := sha256.Sum256(nil); len(out) < n; block = sha256.Sum256(block[:]) {
+		out = append(out, block[:]...)
+	}
+	return out[:n]
+}
+
+func readSample(t testing.TB, name string) []byte {
+	t.Helper()
+	b := readFile(t, name)
 	// Made-up tokens in the samples are written with @@ inside them, so
 	// that no file in the repository holds a string a secret scanner would
 	// take for a real credential.
@@ -50,80 +87,15 @@ var hex32 = regexp.MustCompile(`^[0-9a-f]{32}$`)
 func checkReport(t testing.TB, r *FindingsReport, lim FindingsLimits) {
 	t.Helper()
 	lim = lim.withDefaults()
-	n := r.Counts
-	if n.Total != n.Critical+n.High+n.Medium+n.Low+n.Unknown || n.Total < 0 || n.Suppressed < 0 {
-		t.Errorf("counts do not add up: %+v", n)
-	}
-	if len(r.Findings) > lim.MaxFindings || len(r.Findings) > n.Total {
-		t.Errorf("%d findings kept, counts %+v, MaxFindings %d", len(r.Findings), n, lim.MaxFindings)
-	}
-	if len(r.Findings) < n.Total && !r.Truncated {
-		t.Errorf("%d of %d findings kept, but not marked truncated", len(r.Findings), n.Total)
-	}
+	checkTotals(t, r, lim)
 	if r.Format != FormatSARIF || r.Findings == nil || r.Rules == nil || r.Tools == nil {
 		t.Errorf("format %q, nil lists: %v %v %v", r.Format, r.Findings == nil, r.Rules == nil, r.Tools == nil)
 	}
 	checkString(t, "Warning", r.Warning, maxWarnBytes, false)
-	tools := map[string]bool{}
-	for _, tool := range r.Tools {
-		checkString(t, "Tools", tool, lim.MaxNameBytes, false)
-		if tools[tool] || tool == "" {
-			t.Errorf("tool %q is listed twice or empty", tool)
-		}
-		tools[tool] = true
-	}
-	fps := map[string]bool{}
-	used := map[string]bool{}
-	for i, f := range r.Findings {
-		checkString(t, "Tool", f.Tool, lim.MaxNameBytes, false)
-		checkString(t, "RuleID", f.RuleID, lim.MaxNameBytes, false)
-		checkString(t, "Message", f.Message, lim.MaxMessageBytes, true)
-		checkString(t, "File", f.File, lim.MaxPathBytes, false)
-		if !tools[f.Tool] {
-			t.Errorf("finding %d: tool %q is not in Tools", i, f.Tool)
-		}
-		if f.RuleID == "" {
-			t.Errorf("finding %d has no rule id", i)
-		}
-		if !slices.Contains(Severities, f.Severity) {
-			t.Errorf("finding %d: severity %q", i, f.Severity)
-		}
-		switch f.Level {
-		case "error", "warning", "note", "none":
-		default:
-			t.Errorf("finding %d: level %q", i, f.Level)
-		}
-		for _, v := range []int{f.StartLine, f.EndLine, f.StartColumn} {
-			if v < 0 || v >= 10_000_000 {
-				t.Errorf("finding %d: line or column %d", i, v)
-			}
-		}
-		if !hex32.MatchString(f.Fingerprint) || fps[f.Fingerprint] {
-			t.Errorf("finding %d: fingerprint %q is malformed or repeated", i, f.Fingerprint)
-		}
-		fps[f.Fingerprint] = true
-		if f.Secret && (f.Severity.rank() < High.rank() || !strings.HasSuffix(f.Message, secretText) && !strings.HasSuffix(f.Message, "…")) {
-			t.Errorf("finding %d is a secret, but has severity %s and message %q", i, f.Severity, f.Message)
-		}
-		used[f.Tool+"\x00"+f.RuleID] = true
-	}
+	tools := checkTools(t, r, lim)
+	used := checkFindings(t, r, lim, tools)
 	for i, ru := range r.Rules {
-		checkString(t, "Rule.Tool", ru.Tool, lim.MaxNameBytes, false)
-		checkString(t, "Rule.ID", ru.ID, lim.MaxNameBytes, false)
-		checkString(t, "Rule.Name", ru.Name, lim.MaxNameBytes, false)
-		checkString(t, "Rule.Short", ru.Short, min(maxDescBytes, lim.MaxHelpBytes), true)
-		checkString(t, "Rule.Full", ru.Full, min(maxDescBytes, lim.MaxHelpBytes), true)
-		checkString(t, "Rule.Help", ru.Help, lim.MaxHelpBytes, true)
-		checkString(t, "Rule.HelpURI", ru.HelpURI, maxURIBytes, false)
-		if ru.HelpURI != "" && !strings.HasPrefix(ru.HelpURI, "http://") && !strings.HasPrefix(ru.HelpURI, "https://") {
-			t.Errorf("rule %d: help URI %q", i, ru.HelpURI)
-		}
-		if len(ru.Tags) > maxTags {
-			t.Errorf("rule %d has %d tags", i, len(ru.Tags))
-		}
-		for _, tag := range ru.Tags {
-			checkString(t, "Rule.Tags", tag, maxTagBytes, false)
-		}
+		checkRule(t, ru, lim)
 		if i > 0 {
 			prev := r.Rules[i-1]
 			if prev.Tool > ru.Tool || prev.Tool == ru.Tool && prev.ID >= ru.ID {
@@ -136,6 +108,98 @@ func checkReport(t testing.TB, r *FindingsReport, lim FindingsLimits) {
 	}
 }
 
+func checkTotals(t testing.TB, r *FindingsReport, lim FindingsLimits) {
+	t.Helper()
+	n := r.Counts
+	if n.Total != n.Critical+n.High+n.Medium+n.Low+n.Unknown || n.Total < 0 || n.Suppressed < 0 {
+		t.Errorf("counts do not add up: %+v", n)
+	}
+	if len(r.Findings) > lim.MaxFindings || len(r.Findings) > n.Total {
+		t.Errorf("%d findings kept, counts %+v, MaxFindings %d", len(r.Findings), n, lim.MaxFindings)
+	}
+	if len(r.Findings) < n.Total && !r.Truncated {
+		t.Errorf("%d of %d findings kept, but not marked truncated", len(r.Findings), n.Total)
+	}
+}
+
+func checkTools(t testing.TB, r *FindingsReport, lim FindingsLimits) map[string]bool {
+	t.Helper()
+	tools := map[string]bool{}
+	for _, tool := range r.Tools {
+		checkString(t, "Tools", tool, lim.MaxNameBytes, false)
+		if tools[tool] || tool == "" {
+			t.Errorf("tool %q is listed twice or empty", tool)
+		}
+		tools[tool] = true
+	}
+	return tools
+}
+
+// checkFindings checks every finding and says which rules are used.
+func checkFindings(t testing.TB, r *FindingsReport, lim FindingsLimits, tools map[string]bool) map[string]bool {
+	t.Helper()
+	fps := map[string]bool{}
+	used := map[string]bool{}
+	for i, f := range r.Findings {
+		if !tools[f.Tool] {
+			t.Errorf("finding %d: tool %q is not in Tools", i, f.Tool)
+		}
+		checkFinding(t, i, f, lim)
+		if !hex32.MatchString(f.Fingerprint) || fps[f.Fingerprint] {
+			t.Errorf("finding %d: fingerprint %q is malformed or repeated", i, f.Fingerprint)
+		}
+		fps[f.Fingerprint] = true
+		used[f.Tool+"\x00"+f.RuleID] = true
+	}
+	return used
+}
+
+func checkFinding(t testing.TB, i int, f Finding, lim FindingsLimits) {
+	t.Helper()
+	checkString(t, "Tool", f.Tool, lim.MaxNameBytes, false)
+	checkString(t, "RuleID", f.RuleID, lim.MaxNameBytes, false)
+	checkString(t, "Message", f.Message, lim.MaxMessageBytes, true)
+	checkString(t, "File", f.File, lim.MaxPathBytes, false)
+	if f.RuleID == "" {
+		t.Errorf("finding %d has no rule id", i)
+	}
+	if !slices.Contains(Severities(), f.Severity) {
+		t.Errorf("finding %d: severity %q", i, f.Severity)
+	}
+	if !slices.Contains([]string{"error", "warning", "note", "none"}, f.Level) {
+		t.Errorf("finding %d: level %q", i, f.Level)
+	}
+	for _, v := range []int{f.StartLine, f.EndLine, f.StartColumn} {
+		if v < 0 || v >= 10_000_000 {
+			t.Errorf("finding %d: line or column %d", i, v)
+		}
+	}
+	shown := strings.HasSuffix(f.Message, hiddenValueNote) || strings.HasSuffix(f.Message, "…")
+	if f.Secret && (f.Severity.rank() < High.rank() || !shown) {
+		t.Errorf("finding %d is a secret, but has severity %s and message %q", i, f.Severity, f.Message)
+	}
+}
+
+func checkRule(t testing.TB, ru Rule, lim FindingsLimits) {
+	t.Helper()
+	checkString(t, "Rule.Tool", ru.Tool, lim.MaxNameBytes, false)
+	checkString(t, "Rule.ID", ru.ID, lim.MaxNameBytes, false)
+	checkString(t, "Rule.Name", ru.Name, lim.MaxNameBytes, false)
+	checkString(t, "Rule.Short", ru.Short, min(maxDescBytes, lim.MaxHelpBytes), true)
+	checkString(t, "Rule.Full", ru.Full, min(maxDescBytes, lim.MaxHelpBytes), true)
+	checkString(t, "Rule.Help", ru.Help, lim.MaxHelpBytes, true)
+	checkString(t, "Rule.HelpURI", ru.HelpURI, maxURIBytes, false)
+	if ru.HelpURI != "" && !strings.HasPrefix(ru.HelpURI, "http://") && !strings.HasPrefix(ru.HelpURI, "https://") {
+		t.Errorf("rule %s: help URI %q", ru.ID, ru.HelpURI)
+	}
+	if len(ru.Tags) > maxTags {
+		t.Errorf("rule %s has %d tags", ru.ID, len(ru.Tags))
+	}
+	for _, tag := range ru.Tags {
+		checkString(t, "Rule.Tags", tag, maxTagBytes, false)
+	}
+}
+
 func ruleUsedBySubID(r *FindingsReport, ru Rule) bool {
 	for _, f := range r.Findings {
 		if f.Tool == ru.Tool && strings.HasPrefix(f.RuleID, ru.ID+"/") {
@@ -145,13 +209,13 @@ func ruleUsedBySubID(r *FindingsReport, ru Rule) bool {
 	return false
 }
 
-// checkString checks text is valid UTF-8 within max bytes, holds no
+// checkString checks text is valid UTF-8 within limit bytes, holds no
 // control characters (newlines only where multiline), and has no white
 // space at either end.
-func checkString(t testing.TB, field, s string, max int, multiline bool) {
+func checkString(t testing.TB, field, s string, limit int, multiline bool) {
 	t.Helper()
-	if len(s) > max {
-		t.Errorf("%s is %d bytes, over %d", field, len(s), max)
+	if len(s) > limit {
+		t.Errorf("%s is %d bytes, over %d", field, len(s), limit)
 	}
 	if !utf8.ValidString(s) {
 		t.Errorf("%s is not valid UTF-8: %q", field, s)
@@ -160,7 +224,8 @@ func checkString(t testing.TB, field, s string, max int, multiline bool) {
 		t.Errorf("%s has white space at an end: %q", field, s)
 	}
 	for _, r := range s {
-		if (r < 0x20 && !(multiline && r == '\n')) || r == 0x7f || (r >= 0x80 && r <= 0x9f) || (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069) {
+		newline := multiline && r == '\n'
+		if (r < 0x20 && !newline) || r == 0x7f || (r >= 0x80 && r <= 0x9f) || (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069) {
 			t.Errorf("%s holds control character %U: %q", field, r, s)
 			return
 		}
@@ -243,6 +308,10 @@ func TestBandit(t *testing.T) {
 	if f := findOne(t, r, "B404", "app.py", 1); f.Severity != Low || f.Level != "note" {
 		t.Errorf("B404 = %+v", f)
 	}
+}
+
+func TestBanditRules(t *testing.T) {
+	r := parseSample(t, "bandit.sarif")
 	ru := findRule(t, r, "B307")
 	if ru.Name != "blacklist" || ru.HelpURI != "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_calls.html#b307-eval" || !slices.Equal(ru.Tags, []string{"security", "external/cwe/cwe-78"}) {
 		t.Errorf("B307 rule = %+v", ru)
@@ -288,9 +357,20 @@ func dropResults(t testing.TB, data []byte, drop ...int) []byte {
 	if err := json.Unmarshal(data, &doc); err != nil {
 		t.Fatal(err)
 	}
-	run := doc["runs"].([]any)[0].(map[string]any)
+	runs, ok := doc["runs"].([]any)
+	if !ok || len(runs) == 0 {
+		t.Fatal("the sample has no runs")
+	}
+	run, ok := runs[0].(map[string]any)
+	if !ok {
+		t.Fatal("the first run is not an object")
+	}
+	results, ok := run["results"].([]any)
+	if !ok {
+		t.Fatal("the first run has no results")
+	}
 	var keep []any
-	for i, r := range run["results"].([]any) {
+	for i, r := range results {
 		if !slices.Contains(drop, i) {
 			keep = append(keep, r)
 		}
@@ -327,7 +407,6 @@ func TestFingerprintsSurviveOtherFixes(t *testing.T) {
 }
 
 func TestSemgrep(t *testing.T) {
-	data := readSample(t, "semgrep.sarif")
 	r := parseSample(t, "semgrep.sarif")
 	wantCounts(t, r, Counts{Total: 8, High: 2, Medium: 5, Low: 1})
 	if !slices.Equal(r.Tools, []string{"Semgrep OSS"}) || len(r.Rules) != 8 {
@@ -346,6 +425,11 @@ func TestSemgrep(t *testing.T) {
 		t.Errorf("rule = %+v", ru)
 	}
 
+}
+
+func TestSemgrepPlaceholderIsNotAFingerprint(t *testing.T) {
+	data := readSample(t, "semgrep.sarif")
+	r := parseSample(t, "semgrep.sarif")
 	// The "requires login" placeholder is not used: replacing it with
 	// another value every result shares changes nothing, while real,
 	// distinct values do change the fingerprints.
@@ -393,6 +477,10 @@ func TestTrivyImage(t *testing.T) {
 	if same[0].Fingerprint == same[1].Fingerprint || same[1].Fingerprint == same[2].Fingerprint {
 		t.Error("the same CVE in different packages got one fingerprint")
 	}
+}
+
+func TestTrivyImageRule(t *testing.T) {
+	r := parseSample(t, "trivy-image.sarif")
 	ru := findRule(t, r, "CVE-2022-48174")
 	if ru.HelpURI != "https://avd.aquasec.com/nvd/cve-2022-48174" || ru.Name != "OsPackageVulnerability" || !slices.Contains(ru.Tags, "CRITICAL") {
 		t.Errorf("rule = %+v", ru)
@@ -452,7 +540,7 @@ func TestGitleaks(t *testing.T) {
 	if !f.Secret || f.RuleID != "github-pat" || f.File != "app.py" || f.StartLine != 5 || f.Level != "warning" {
 		t.Errorf("finding = %+v", f)
 	}
-	if f.Message != "Uncovered a GitHub Personal Access Token, potentially leading to unauthorized repository access and sensitive content exposure"+secretText {
+	if f.Message != "Uncovered a GitHub Personal Access Token, potentially leading to unauthorized repository access and sensitive content exposure"+hiddenValueNote {
 		t.Errorf("message = %q", f.Message)
 	}
 	if len(r.Rules) != 1 || r.Rules[0].ID != "github-pat" {
@@ -461,8 +549,21 @@ func TestGitleaks(t *testing.T) {
 	noSecrets(t, r, "REDACTED", "github-pat has detected")
 }
 
+// checkDismissed checks what was suppressed, absent or passing.
+func checkDismissed(t *testing.T, r *FindingsReport) {
+	t.Helper()
+	// Suppressed with status accepted: counted, not kept. Under review: kept.
+	if xss := findOne(t, r, "js/reflected-xss", "src/routes/profile.js", 19); xss.Severity != Medium {
+		t.Errorf("xss = %+v", xss)
+	}
+	for _, f := range r.Findings {
+		if f.File == "src/routes/search.js" || f.File == "src/util/legacy.js" || f.Message == "No unused variables." {
+			t.Errorf("a suppressed, absent or passing result was kept: %+v", f)
+		}
+	}
+}
+
 func TestCodeQL(t *testing.T) {
-	data := readSample(t, "codeql.sarif")
 	r := parseSample(t, "codeql.sarif")
 	wantCounts(t, r, Counts{Total: 5, Critical: 1, High: 1, Medium: 2, Low: 1, Suppressed: 1})
 	if !slices.Equal(r.Tools, []string{"CodeQL"}) {
@@ -473,28 +574,22 @@ func TestCodeQL(t *testing.T) {
 	if sql.Severity != High || sql.Level != "error" || sql.StartColumn != 18 || sql.Message != "This query string depends on a [user-provided value](1)." {
 		t.Errorf("sql = %+v", sql)
 	}
-	// Suppressed with status accepted: counted, not kept. Under review: kept.
-	if xss := findOne(t, r, "js/reflected-xss", "src/routes/profile.js", 19); xss.Severity != Medium {
-		t.Errorf("xss = %+v", xss)
-	}
-	for _, f := range r.Findings {
-		if f.File == "src/routes/search.js" || f.File == "src/util/legacy.js" || f.Message == "No unused variables." {
-			t.Errorf("a suppressed, absent or passing result was kept: %+v", f)
-		}
-	}
+	checkDismissed(t, r)
 	creds := findOne(t, r, "js/hardcoded-credentials", "src/config/admin.js", 3)
-	if !creds.Secret || creds.Severity != Critical || creds.Message != "Hard-coded credentials"+secretText {
+	if !creds.Secret || creds.Severity != Critical || creds.Message != "Hard-coded credentials"+hiddenValueNote {
 		t.Errorf("creds = %+v", creds)
 	}
 	// ruleIndex 0 without a tool component is the driver's first rule.
 	if f := findOne(t, r, "js/unused-local-variable", "src/util/format.js", 8); f.Severity != Low || f.Level != "note" {
 		t.Errorf("unused = %+v", f)
 	}
-	nr := findOne(t, r, "(no rule)", "shop.checkout.Total", 0)
-	if nr.Severity != Medium || nr.Level != "warning" {
+	if nr := findOne(t, r, "(no rule)", "shop.checkout.Total", 0); nr.Severity != Medium || nr.Level != "warning" {
 		t.Errorf("no rule = %+v", nr)
 	}
+}
 
+func TestCodeQLRules(t *testing.T) {
+	r := parseSample(t, "codeql.sarif")
 	ru := findRule(t, r, "js/sql-injection")
 	if ru.Help != "# Database query built from user-controlled sources\nUse parameterised queries." || ru.HelpURI == "" || ru.Full == "" {
 		t.Errorf("rule = %+v", ru)
@@ -504,8 +599,14 @@ func TestCodeQL(t *testing.T) {
 			t.Errorf("%s kept help URI %q", id, ru.HelpURI)
 		}
 	}
-	noSecrets(t, r, "Sh0pAdm1n", "5f2c8d1a9e7b3c40", "<script>", "SELECT * FROM", "escaped by the template")
+	noSecrets(t, r, "Sh0pAdm1n", "5f2c8d1a9e7b3c40", "<script>", "* FROM", "escaped by the template")
+}
 
+func TestCodeQLFingerprintsFollowTheCode(t *testing.T) {
+	data := readSample(t, "codeql.sarif")
+	r := parseSample(t, "codeql.sarif")
+	sql := findOne(t, r, "js/sql-injection", "src/db/orders.js", 42)
+	nr := findOne(t, r, "(no rule)", "shop.checkout.Total", 0)
 	// Moving the code changes the line but not the partial fingerprint;
 	// a finding without one gets a new fingerprint.
 	moved := strings.Replace(string(data), `"startLine": 42,`, `"startLine": 50,`, 1)
@@ -533,7 +634,7 @@ func TestSecretSamples(t *testing.T) {
 	}
 	for i, w := range want {
 		f := r.Findings[i]
-		if f.Tool != w.tool || f.RuleID != w.rule || f.File != w.file || f.Message != w.msg+secretText || !f.Secret || f.Severity != High {
+		if f.Tool != w.tool || f.RuleID != w.rule || f.File != w.file || f.Message != w.msg+hiddenValueNote || !f.Secret || f.Severity != High {
 			t.Errorf("finding %d = %+v", i, f)
 		}
 	}
@@ -542,17 +643,23 @@ func TestSecretSamples(t *testing.T) {
 		"MIIEowIBAAKCAQEA", "BEGIN RSA", "xoxb-", "AbCdEfGhIjKlMnOpQrStUvWx",
 		"9fceb02d0ae598e95dc970b74767f19372d61af8", "dev@example.com", "Found verified")
 
+}
+
+func TestPasswordRulesAreSecretRules(t *testing.T) {
 	b := parseSample(t, "bandit-b105.sarif")
 	wantCounts(t, b, Counts{Total: 2, High: 1, Medium: 1})
 	f := findOne(t, b, "B105", "settings.py", 4)
-	if !f.Secret || f.Severity != High || f.Message != "hardcoded_password_string"+secretText {
+	if !f.Secret || f.Severity != High || f.Message != "hardcoded_password_string"+hiddenValueNote {
 		t.Errorf("B105 = %+v", f)
 	}
 	if f := findOne(t, b, "B608", "settings.py", 9); f.Secret || f.Severity != Medium {
 		t.Errorf("B608 = %+v", f)
 	}
-	noSecrets(t, b, "Tr0ub4dor", "xyzzy", "DB_PASSWORD", "SELECT * FROM users")
+	noSecrets(t, b, "Tr0ub4dor", "xyzzy", "DB_PASSWORD", "* FROM users")
 
+}
+
+func TestSecretsAreMaskedWhateverTheToolSays(t *testing.T) {
 	// The same file from a tool that is not a secret scanner, with rules
 	// that do not mention secrets: the messages are still masked.
 	plain := strings.NewReplacer(`"TruffleHog"`, `"LintAll"`, `"gitleaks"`, `"LintMore"`,

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -20,8 +21,8 @@ type jsonSyntaxError struct {
 
 func (e *jsonSyntaxError) Error() string { return e.Msg }
 
-// jsonErrStopped is returned when the time limit passes or the context ends.
-var jsonErrStopped = errors.New("parsing stopped")
+// errJSONStopped is returned when the time limit passes or the context ends.
+var errJSONStopped = errors.New("parsing stopped")
 
 // jsonInfo describes a value the Scanner skipped over.
 type jsonInfo struct {
@@ -95,7 +96,7 @@ func (s *jsonScanner) ws() {
 	}
 }
 
-func (s *jsonScanner) errAt(off int, format string, args ...any) error {
+func (*jsonScanner) errAt(off int, format string, args ...any) error {
 	return &jsonSyntaxError{Offset: off, Msg: fmt.Sprintf(format, args...)}
 }
 
@@ -117,7 +118,7 @@ func (s *jsonScanner) found(off int) string {
 
 func (s *jsonScanner) tick() error {
 	if s.dl != nil && s.dl.Tick() {
-		return jsonErrStopped
+		return errJSONStopped
 	}
 	return nil
 }
@@ -133,120 +134,132 @@ func (s *jsonScanner) Value() ([]byte, jsonInfo, error) {
 	s.ws()
 	start := s.pos
 	var info jsonInfo
-	// bits holds one bit per open container; n is how many are open.
-	bits := s.stack[:0]
-	n := 0
-	setTop := func(object bool) {
-		w, b := n/64, uint(n%64)
-		for len(bits) <= w {
-			bits = append(bits, 0)
-		}
-		if object {
-			bits[w] |= 1 << b
-		} else {
-			bits[w] &^= 1 << b
-		}
-		n++
-		info.Depth = max(info.Depth, n)
-	}
-	topIsObject := func() bool { return bits[(n-1)/64]&(1<<uint((n-1)%64)) != 0 }
-	defer func() { s.stack = bits[:0] }()
-
+	open := &jsonNest{bits: s.stack[:0]}
+	defer func() { s.stack = open.bits[:0] }()
 	for {
-		// A value starts here.
-		if err := s.tick(); err != nil {
-			return nil, info, err
-		}
-		s.ws()
-		if s.pos >= len(s.data) {
-			return nil, info, s.eof()
-		}
-		switch c := s.data[s.pos]; {
-		case c == '{':
-			s.pos++
-			setTop(true)
-			s.ws()
-			if s.pos < len(s.data) && s.data[s.pos] == '}' {
-				s.pos++
-				n--
-				break
-			}
-			if err := s.memberKey(&info); err != nil {
-				return nil, info, err
-			}
-			continue
-		case c == '[':
-			s.pos++
-			setTop(false)
-			s.ws()
-			if s.pos < len(s.data) && s.data[s.pos] == ']' {
-				s.pos++
-				n--
-				break
-			}
-			continue
-		case c == '"':
-			l, err := s.skipString()
-			if err != nil {
-				return nil, info, err
-			}
-			info.LongestString = max(info.LongestString, l)
-		case c == '-' || (c >= '0' && c <= '9'):
-			if err := s.skipNumber(); err != nil {
-				return nil, info, err
-			}
-		case c == 't':
-			if err := s.literal("true"); err != nil {
-				return nil, info, err
-			}
-		case c == 'f':
-			if err := s.literal("false"); err != nil {
-				return nil, info, err
-			}
-		case c == 'n':
-			if err := s.literal("null"); err != nil {
-				return nil, info, err
-			}
-		default:
-			return nil, info, s.errAt(s.pos, "expected a JSON value, found %s", s.found(s.pos))
-		}
-		// A value has ended: close containers until another value is due.
-		for {
-			if n == 0 {
+		again, err := s.begin(open, &info)
+		if err == nil && !again {
+			again, err = s.after(open, &info)
+			if err == nil && !again {
 				return s.data[start:s.pos], info, nil
 			}
-			s.ws()
-			if s.pos >= len(s.data) {
-				return nil, info, s.eof()
-			}
-			c := s.data[s.pos]
-			if topIsObject() {
-				if c == '}' {
-					s.pos++
-					n--
-					continue
-				}
-				if c != ',' {
-					return nil, info, s.errAt(s.pos, "expected ',' or '}' after an object member, found %s", s.found(s.pos))
-				}
-				s.pos++
-				if err := s.memberKey(&info); err != nil {
-					return nil, info, err
-				}
-				break
-			}
-			if c == ']' {
-				s.pos++
-				n--
-				continue
-			}
-			if c != ',' {
-				return nil, info, s.errAt(s.pos, "expected ',' or ']' after an array element, found %s", s.found(s.pos))
-			}
-			s.pos++
-			break
+		}
+		if err != nil {
+			return nil, info, err
 		}
 	}
+}
+
+// jsonNest is the containers open around a value: n of them, one bit each, 1
+// for an object and 0 for an array.
+type jsonNest struct {
+	bits []uint64
+	n    int
+}
+
+func (o *jsonNest) push(object bool) {
+	w, b := o.n/64, o.n%64
+	for len(o.bits) <= w {
+		o.bits = append(o.bits, 0)
+	}
+	if object {
+		o.bits[w] |= 1 << b
+	} else {
+		o.bits[w] &^= 1 << b
+	}
+	o.n++
+}
+
+func (o *jsonNest) topIsObject() bool { return o.bits[(o.n-1)/64]&(1<<((o.n-1)%64)) != 0 }
+
+func closer(object bool) byte {
+	if object {
+		return '}'
+	}
+	return ']'
+}
+
+// begin reads the value that starts here; again says it opened a container
+// whose first value is now due.
+func (s *jsonScanner) begin(open *jsonNest, info *jsonInfo) (again bool, err error) {
+	if err := s.tick(); err != nil {
+		return false, err
+	}
+	s.ws()
+	if s.pos >= len(s.data) {
+		return false, s.eof()
+	}
+	switch s.data[s.pos] {
+	case '{':
+		return s.enter(open, info, true)
+	case '[':
+		return s.enter(open, info, false)
+	}
+	return false, s.scalar(info)
+}
+
+// enter opens a container, and closes it again if it is empty.
+func (s *jsonScanner) enter(open *jsonNest, info *jsonInfo, object bool) (again bool, err error) {
+	s.pos++
+	open.push(object)
+	info.Depth = max(info.Depth, open.n)
+	s.ws()
+	if s.pos < len(s.data) && s.data[s.pos] == closer(object) {
+		s.pos++
+		open.n--
+		return false, nil
+	}
+	if object {
+		return true, s.memberKey(info)
+	}
+	return true, nil
+}
+
+// scalar reads a string, a number, true, false or null.
+func (s *jsonScanner) scalar(info *jsonInfo) error {
+	switch c := s.data[s.pos]; {
+	case c == '"':
+		l, err := s.skipString()
+		info.LongestString = max(info.LongestString, l)
+		return err
+	case c == '-' || isDigit(c):
+		return s.skipNumber()
+	case c == 't':
+		return s.literal("true")
+	case c == 'f':
+		return s.literal("false")
+	case c == 'n':
+		return s.literal("null")
+	}
+	return s.errAt(s.pos, "expected a JSON value, found %s", s.found(s.pos))
+}
+
+// after closes containers once a value has ended, until another value is
+// due; again is false when the outermost value has ended.
+func (s *jsonScanner) after(open *jsonNest, info *jsonInfo) (again bool, err error) {
+	for open.n > 0 {
+		s.ws()
+		if s.pos >= len(s.data) {
+			return false, s.eof()
+		}
+		c, object := s.data[s.pos], open.topIsObject()
+		switch {
+		case c == closer(object):
+			s.pos++
+			open.n--
+		case c != ',' && object:
+			return false, s.errAt(s.pos, "expected ',' or '}' after an object member, found %s", s.found(s.pos))
+		case c != ',':
+			return false, s.errAt(s.pos, "expected ',' or ']' after an array element, found %s", s.found(s.pos))
+		default:
+			s.pos++
+			if object {
+				return true, s.memberKey(info)
+			}
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // memberKey reads `"key" :` inside an object.
@@ -330,52 +343,43 @@ func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
 // skipNumber checks -?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)? .
 func (s *jsonScanner) skipNumber() error {
-	d, i := s.data, s.pos
-	start := i
-	bad := func() error {
-		if i >= len(d) {
-			return s.eof()
-		}
-		return s.errAt(start, "a number is not written the way JSON allows")
+	start := s.pos
+	s.accept("-")
+	ok := s.accept("0") || s.digits()
+	if ok && s.accept(".") {
+		ok = s.digits()
 	}
-	if d[i] == '-' {
-		i++
+	if ok && s.accept("eE") {
+		s.accept("+-")
+		ok = s.digits()
 	}
-	if i >= len(d) {
-		return bad()
+	if ok {
+		return nil
 	}
-	if d[i] == '0' {
-		i++
-	} else if d[i] >= '1' && d[i] <= '9' {
-		for i < len(d) && isDigit(d[i]) {
-			i++
-		}
-	} else {
-		return bad()
+	short := s.pos >= len(s.data)
+	s.pos = start
+	if short {
+		return s.eof()
 	}
-	if i < len(d) && d[i] == '.' {
-		i++
-		if i >= len(d) || !isDigit(d[i]) {
-			return bad()
-		}
-		for i < len(d) && isDigit(d[i]) {
-			i++
-		}
+	return s.errAt(start, "a number is not written the way JSON allows")
+}
+
+// accept moves past the next byte if it is one of set.
+func (s *jsonScanner) accept(set string) bool {
+	if s.pos >= len(s.data) || strings.IndexByte(set, s.data[s.pos]) < 0 {
+		return false
 	}
-	if i < len(d) && (d[i] == 'e' || d[i] == 'E') {
-		i++
-		if i < len(d) && (d[i] == '+' || d[i] == '-') {
-			i++
-		}
-		if i >= len(d) || !isDigit(d[i]) {
-			return bad()
-		}
-		for i < len(d) && isDigit(d[i]) {
-			i++
-		}
+	s.pos++
+	return true
+}
+
+// digits moves past the digits here; false means there were none.
+func (s *jsonScanner) digits() bool {
+	start := s.pos
+	for s.pos < len(s.data) && isDigit(s.data[s.pos]) {
+		s.pos++
 	}
-	s.pos = i
-	return nil
+	return s.pos > start
 }
 
 func (s *jsonScanner) literal(word string) error {

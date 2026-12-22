@@ -50,8 +50,5 @@ func (d *jsonDeadline) What() string {
 // StopError is returned when the time ran out before anything was read.
 // what names the things not read, such as "results".
 func (d *jsonDeadline) StopError(what string) error {
-	if err := d.caller.Err(); err != nil {
-		return fmt.Errorf("parsing %s before any %s were read: %w", d.What(), what, err)
-	}
-	return fmt.Errorf("parsing %s before any %s were read", d.What(), what)
+	return &Error{Message: fmt.Sprintf("parsing %s before any %s were read", d.What(), what), cause: d.caller.Err()}
 }

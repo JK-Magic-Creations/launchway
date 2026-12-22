@@ -3,8 +3,6 @@ package security
 import (
 	"context"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,11 +11,7 @@ import (
 
 func readPartsSample(t testing.TB, name string) []byte {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("testdata", name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
+	return readFile(t, name)
 }
 
 func parsePartsBytes(t testing.TB, data []byte, lim PartsLimits) *PartsList {
@@ -51,6 +45,19 @@ func checkPartsList(t testing.TB, r *PartsList, lim PartsLimits) {
 	}
 	checkPartsString(t, "SpecVersion", r.SpecVersion, 20)
 	checkPartsString(t, "Warning", r.Warning, maxWarnBytes)
+	checkLicences(t, r)
+	for i, c := range r.Components {
+		checkComponent(t, i, c, lim)
+		for _, l := range c.Licenses {
+			if _, ok := r.Licenses[l]; !ok && r.Licenses[OtherLicences] == 0 {
+				t.Errorf("licence %q is not counted", l)
+			}
+		}
+	}
+}
+
+func checkLicences(t testing.TB, r *PartsList) {
+	t.Helper()
 	// Every component is counted once under "(none)" or once per licence,
 	// so the counts add up to at least the total.
 	sum, keys := 0, 0
@@ -67,30 +74,29 @@ func checkPartsList(t testing.TB, r *PartsList, lim PartsLimits) {
 	if keys > MaxLicenceKeys || sum < r.Total || r.Licenses[NoLicence] > r.Total {
 		t.Errorf("%d licence keys, counts add to %d for %d components", keys, sum, r.Total)
 	}
-	for i, c := range r.Components {
-		checkPartsString(t, "Name", c.Name, lim.MaxNameBytes)
-		checkPartsString(t, "Version", c.Version, maxVersionBytes)
-		checkPartsString(t, "Type", c.Type, maxTypeBytes)
-		checkPartsString(t, "PURL", c.PURL, maxPURLBytes)
-		if c.Name == "" {
-			t.Errorf("component %d has no name", i)
-		}
-		if len(c.Licenses) > maxLicences {
-			t.Errorf("component %d has %d licences", i, len(c.Licenses))
-		}
-		for _, l := range c.Licenses {
-			checkPartsString(t, "licence", l, maxLicenceBytes)
-			if _, ok := r.Licenses[l]; !ok && r.Licenses[OtherLicences] == 0 {
-				t.Errorf("licence %q is not counted", l)
-			}
-		}
+}
+
+func checkComponent(t testing.TB, i int, c Component, lim PartsLimits) {
+	t.Helper()
+	checkPartsString(t, "Name", c.Name, lim.MaxNameBytes)
+	checkPartsString(t, "Version", c.Version, maxVersionBytes)
+	checkPartsString(t, "Type", c.Type, maxTypeBytes)
+	checkPartsString(t, "PURL", c.PURL, maxPURLBytes)
+	if c.Name == "" {
+		t.Errorf("component %d has no name", i)
+	}
+	if len(c.Licenses) > maxLicences {
+		t.Errorf("component %d has %d licences", i, len(c.Licenses))
+	}
+	for _, l := range c.Licenses {
+		checkPartsString(t, "licence", l, maxLicenceBytes)
 	}
 }
 
-func checkPartsString(t testing.TB, field, s string, max int) {
+func checkPartsString(t testing.TB, field, s string, limit int) {
 	t.Helper()
-	if len(s) > max {
-		t.Errorf("%s is %d bytes, over %d", field, len(s), max)
+	if len(s) > limit {
+		t.Errorf("%s is %d bytes, over %d", field, len(s), limit)
 	}
 	if !utf8.ValidString(s) || s != strings.TrimSpace(s) {
 		t.Errorf("%s is not valid UTF-8 or has white space at an end: %q", field, s)
@@ -128,7 +134,10 @@ func TestSyftSamples(t *testing.T) {
 		t.Errorf("file component = %+v", c)
 	}
 
-	r = parsePartsSample(t, "sbom-py.cdx.json")
+}
+
+func TestSyftSampleFromPython(t *testing.T) {
+	r := parsePartsSample(t, "sbom-py.cdx.json")
 	if r.Total != 5 || !maps.Equal(r.Licenses, map[string]int{"BSD-3-Clause": 1, "GPL-2.0-or-later": 1, "MIT": 1, "Apache 2.0": 1, NoLicence: 1}) {
 		t.Errorf("total %d, licences %v", r.Total, r.Licenses)
 	}
@@ -136,7 +145,10 @@ func TestSyftSamples(t *testing.T) {
 		t.Errorf("requests = %+v", c)
 	}
 
-	r = parsePartsSample(t, "sbom-small.cdx.json")
+}
+
+func TestSmallSample(t *testing.T) {
+	r := parsePartsSample(t, "sbom-small.cdx.json")
 	if r.Total != 3 || r.Components[0].Name != "golang.org/x/net" || r.Components[0].Version != "v0.0.0-20210226172049-e18ecbb05110" || r.Licenses["BSD-3-Clause"] != 2 {
 		t.Errorf("report = %+v", r)
 	}
