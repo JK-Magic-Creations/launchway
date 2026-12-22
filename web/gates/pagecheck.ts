@@ -59,6 +59,7 @@ export const shippedTargets: readonly Target[] = [
   "/learn",
   "/settings",
   "/account/ssh-keys",
+  "/account/tokens",
   "/deploy-keys",
   "/stations",
 ]
@@ -119,6 +120,7 @@ export function targets(organization: string): readonly Target[] {
     same("/settings"),
     same("/account"),
     same("/account/ssh-keys"),
+    same("/account/tokens"),
     same("/deploy-keys"),
     same("/stations"),
     same("/installation"),

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { memberSession } from "../access/memberSession.ts";
 import { operatorSession } from "../access/session.ts";
 import { About } from "./About.tsx";
 import { Crash } from "./Crash.tsx";
@@ -62,10 +63,25 @@ const unavailable: Reply = {
   },
 };
 
+const signedOut: Reply = {
+  status: 401,
+  body: { type: "t", title: "t", status: 401, code: "unauthenticated", detail: "Sign in.", request_id: "id-401" },
+};
+
 describe("Home", () => {
   beforeEach(async () => {
-    server({ "/v1/access/me": { status: 200, body: me } });
+    server({ "/v1/access/me": { status: 200, body: me }, "/v1/access/member/me": signedOut });
     await operatorSession.read();
+    await memberSession.read();
+  });
+
+  it("asks the server nothing while it is not known whether the operator is a member too", async () => {
+    memberSession.forget();
+    const asked = vi.fn(() => Promise.reject(new TypeError("Failed to fetch")));
+    vi.stubGlobal("fetch", asked);
+    render(<Home />);
+    expect(screen.getByRole("status").textContent).toBe("Reading your session…");
+    expect(asked).not.toHaveBeenCalled();
   });
 
   it("shows a ready server, with each request id", async () => {
