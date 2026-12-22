@@ -21,8 +21,12 @@ import (
 
 const (
 	// writesAtOnce and writesPerOrg are how many commits are put together at once, in all and for one Organization. A commit's place in the
-	// staging directory holds its texts, their objects and an index of the repository's files, so this bounds what one Organization takes.
-	writesAtOnce, writesPerOrg = 8, 2
+	// staging directory holds its texts, their objects and an index of the repository's files, so this bounds what one Organization takes. The
+	// caller may hold a connection to the database while it asks, so the first is less than half of the connections a server has
+	// (data.DefaultMaxConns), and one more than may be is told to try again at once: it does not wait with a connection in its hand.
+	writesAtOnce, writesPerOrg = 4, 2
+	// prepareTime is how long a commit may take to be put together, with every wait in it.
+	prepareTime = 10 * time.Second
 	// maxWritePack is the largest pack of a commit of files: the most text, stored without gain, and the directories.
 	maxWritePack = 48 << 20
 	// publishTime is how long Git may take to receive the pack and move the ref.
@@ -32,7 +36,7 @@ const (
 )
 
 func newWriteLimiter(clk clock.Clock) *limiter {
-	return newLimiter(Limits{MaxConcurrent: writesAtOnce, MaxPerCaller: writesPerOrg, MaxPending: 4 * writesAtOnce}, clk)
+	return newLimiter(Limits{MaxConcurrent: writesAtOnce, MaxPerCaller: writesPerOrg, MaxPending: writesAtOnce}, clk)
 }
 
 // writer puts one commit together.
@@ -49,19 +53,22 @@ type writer struct {
 }
 
 // PrepareWrite makes the commit a write asks for and changes nothing in the repository. The answer is an *gitview.Conflict when the branch
-// or a file is not what the caller read.
+// or a file is not what the caller read, and gitview.ErrBusy when as many commits are being made as may, or when this one took longer than
+// prepareTime: it is to be sent again. Nothing is left of it whatever the end.
 func (s *Server) PrepareWrite(ctx context.Context, c gitview.Caller, w gitview.Write) (gitview.Prepared, error) {
 	w, err := w.Check()
 	if err != nil {
 		return gitview.Prepared{}, err
 	}
-	leave, err := s.writes.acquire(ctx, c.Organization.String(), s.limits.Browse.QueueWait, nil)
+	leave, err := s.writes.acquire(ctx, c.Organization.String(), 0, nil)
 	if err != nil {
 		return gitview.Prepared{}, slotError(err)
 	}
 	defer leave()
+	within, end := context.WithTimeout(ctx, s.prepareTime)
+	defer end()
 	var out gitview.Prepared
-	err = s.read(ctx, c, func(ctx context.Context, r reader) (rerr error) {
+	err = s.read(within, c, func(ctx context.Context, r reader) (rerr error) {
 		area, aerr := s.storage.newWorkArea(w)
 		if aerr != nil {
 			return aerr
@@ -71,6 +78,10 @@ func (s *Server) PrepareWrite(ctx context.Context, c gitview.Caller, w gitview.W
 		out, rerr = wr.prepare(ctx)
 		return rerr
 	})
+	if err != nil && ctx.Err() == nil && (within.Err() != nil || errors.Is(err, context.DeadlineExceeded)) {
+		s.log.Warn("a commit of files took too long to put together", "organization", c.Organization, "repository", c.Repository, "error", err)
+		return gitview.Prepared{}, gitview.ErrBusy
+	}
 	return out, err
 }
 

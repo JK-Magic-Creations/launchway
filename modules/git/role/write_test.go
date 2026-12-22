@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -356,22 +358,76 @@ func TestACommitOfFilesPassesTheGateAndTheObjectChecksOfAPush(t *testing.T) {
 	}
 }
 
-func TestOneOrganizationPutsTogetherOnlyItsShareOfCommitsAtOnce(t *testing.T) {
-	hs := newHistory(t, func(c *Config) { c.Limits.Browse.QueueWait = 10 * time.Millisecond })
+// hang makes every Git process of the server wait until it is ended, and answers how many are waiting as they come.
+func (hs *history) hang() <-chan struct{} {
+	entered := make(chan struct{}, 64)
+	hs.h.srv.storage.git.runner = runnerFunc(func(ctx context.Context, _ Process) error {
+		entered <- struct{}{}
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	return entered
+}
+
+// A Git that hangs ends a commit after the time a commit has, with the answer to send it again, and leaves nothing.
+func TestAGitThatHangsEndsTheCommitInItsTimeAndLeavesNothing(t *testing.T) {
+	hs := newHistory(t)
 	_, _, third := hs.standard()
-	for range writesPerOrg {
-		leave, err := hs.h.srv.writes.acquire(t.Context(), hs.org.String(), time.Second, nil)
-		if err != nil {
-			t.Fatal(err)
+	if hs.h.srv.prepareTime != 10*time.Second {
+		t.Errorf("a commit has %v", hs.h.srv.prepareTime)
+	}
+	hs.h.srv.prepareTime = 50 * time.Millisecond
+	git := hs.h.srv.storage.git.runner
+	hs.hang()
+	start := time.Now()
+	_, err := hs.h.srv.PrepareWrite(t.Context(), hs.caller, written(third, add("x", "x")))
+	if took := time.Since(start); !errors.Is(err, gitview.ErrBusy) || took > 5*time.Second {
+		t.Errorf("a commit Git hangs on: %v after %v, want ErrBusy", err, took)
+	}
+	hs.nothingStaged()
+	hs.h.srv.storage.git.runner, hs.h.srv.prepareTime = git, prepareTime
+	hs.save(written(third, add("x", "x"))) // its place was given back
+}
+
+// While Git hangs, one Organization holds its share of the commits being made and the server its bound; the next is told at once to try again,
+// as its caller may hold a connection to the database.
+func TestCommitsPastTheBoundAreToldAtOnceToTryAgain(t *testing.T) {
+	hs := newHistory(t, func(c *Config) { c.Limits.Browse.QueueWait = time.Minute })
+	_, _, third := hs.standard()
+	others := make([]gitview.Caller, writesAtOnce)
+	for i := range others {
+		others[i] = gitview.Caller{Key: uuid.NewString(), Organization: uuid.New(), Repository: uuid.New()}
+		hs.h.repository(others[i].Organization, others[i].Repository, "main", policy{})
+	}
+	entered := hs.hang()
+	ctx, stop := context.WithCancel(t.Context())
+	var running sync.WaitGroup
+	defer func() { stop(); running.Wait() }()
+	begin := func(c gitview.Caller) {
+		running.Go(func() {
+			if _, err := hs.h.srv.PrepareWrite(ctx, c, written("", add("x", "x"))); !errors.Is(err, context.Canceled) {
+				t.Errorf("a commit that was stopped: %v", err)
+			}
+		})
+		<-entered
+	}
+	busy := func(what string, c gitview.Caller) {
+		start := time.Now()
+		_, err := hs.h.srv.PrepareWrite(t.Context(), c, written(third, add("x", "x")))
+		if took := time.Since(start); !errors.Is(err, gitview.ErrBusy) || took > 5*time.Second {
+			t.Errorf("%s: %v after %v, want ErrBusy at once", what, err, took)
 		}
-		t.Cleanup(leave)
 	}
-	hs.refuses("past its share", written(third, add("x", "x")), gitview.ErrBusy, "")
-	leave, err := hs.h.srv.writes.acquire(t.Context(), uuid.NewString(), time.Second, nil)
-	if err != nil {
-		t.Fatalf("another Organization waits for it: %v", err)
+	for i := range writesPerOrg {
+		c := hs.caller
+		c.Key = strconv.Itoa(i)
+		begin(c)
 	}
-	leave()
+	busy("past an Organization's share", hs.caller)
+	for _, c := range others[:writesAtOnce-writesPerOrg] {
+		begin(c)
+	}
+	busy("past the server's bound", others[writesAtOnce-1])
 }
 
 func TestTheSweepRemovesTheCommitACrashLeftUnfinished(t *testing.T) {

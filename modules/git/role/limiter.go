@@ -124,6 +124,11 @@ func (l *limiter) acquire(ctx context.Context, caller string, wait time.Duration
 		}
 		l.mu.Unlock()
 	}
+	select {
+	case l.slots <- struct{}{}: // free now, also for a caller that does not wait
+		return func() { <-l.slots; undo() }, nil
+	default:
+	}
 	waitCtx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	l.addWaiter(1)
