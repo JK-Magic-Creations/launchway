@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // Callers with no sign-in have half the slots together and a few each, so that public repositories cannot take them all.
@@ -18,7 +19,7 @@ func TestCallersWithNoSignInCannotTakeEverySlot(t *testing.T) {
 	if limits.MaxAnonymous != 6 || limits.MaxPerAnonymous != 4 || limits.AnonymousMaxDuration != 30*time.Minute {
 		t.Fatalf("the defaults: %d, %d, %v", limits.MaxAnonymous, limits.MaxPerAnonymous, limits.AnonymousMaxDuration)
 	}
-	l := newLimiter(limits, clock.Real())
+	l := newLimiter(limits, clock.NewFake(time.Unix(0, 0)))
 	take := func(caller string) (func(), error) {
 		return l.acquireAnonymous(t.Context(), caller, time.Millisecond, nil)
 	}
@@ -75,14 +76,13 @@ func TestAnAnonymousFetchPastItsShareIsRefused(t *testing.T) {
 	}
 	// The first request's place is given back a moment after its answer.
 	var release func()
-	for end := time.After(5 * time.Second); release == nil; {
+	for tries := 0; release == nil; tries++ {
 		if got, err := h.srv.slots.acquireAnonymous(t.Context(), "anonymous 198.51.100.9", time.Second, nil); err == nil {
 			release = got
-		}
-		select {
-		case <-end:
+		} else if tries == 5000 {
 			t.Fatal("the place did not come back")
-		case <-time.After(time.Millisecond):
+		} else if werr := wait.For(t.Context(), "the first request's place", time.Millisecond); werr != nil {
+			t.Fatal(werr)
 		}
 	}
 	defer release()

@@ -159,11 +159,14 @@ func (p *pipe) recordRefusal(ctx context.Context, pair, whole RateKey) *Error {
 
 // ceremony is the gate of a step of a passkey ceremony, which is someone proving who they are: it is held to the limits of
 // credentials, because a ceremony that fails is a credential refused. An address that has had too many refused is not served,
-// and every request of a ceremony is counted against its address like a request from nobody; a ceremony that fails is counted
-// as a refusal (see execute).
+// and every request of a ceremony is counted against its address, once: at the door when its route needs no credential, here
+// when it needs one. A ceremony that fails is counted as a refusal (see execute).
 func (p *pipe) ceremony(ctx context.Context) *Error {
 	if d := p.s.cfg.Limiter.Allow(ctx, RateKey{Address: p.rq.addr, Failed: true, Peek: true}); !d.Allowed {
 		return NewError("rate_limited", "Too many credentials were refused. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
+	}
+	if p.rt.op.Auth == "none" {
+		return nil
 	}
 	d := p.s.cfg.Limiter.Allow(ctx, RateKey{Address: p.rq.addr})
 	p.rq.noteRate(d)
@@ -491,7 +494,8 @@ func (p *pipe) readBody(ctx context.Context) *Error {
 		return NewError("payload_too_large", "The body is larger than this route allows.")
 	}
 	if p.rt.op.Auth == "none" && p.r.ContentLength != 0 {
-		defer p.s.holdBody(ctx, p.rt, p.rq)()
+		done := p.s.holdBody(ctx, p.rt, p.rq)
+		defer func() { done(p.hasBody) }()
 	}
 	data, err := io.ReadAll(io.LimitReader(p.r.Body, limit+1))
 	var netErr net.Error

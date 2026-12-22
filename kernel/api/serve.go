@@ -17,6 +17,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // maxPath is the longest path the server looks at.
@@ -46,7 +47,7 @@ type reqState struct {
 	// flight holds what the request is counted against in the caps on requests being served.
 	flight *slotHold
 	// readBy gives the connection the time by which what is left of the request must have arrived.
-	readBy func(time.Time)
+	readBy func(time.Time) error
 	// addr is the network address of the client.
 	addr string
 	// client is the client's own address as the server believes it, and peer the proxy it came through; both for the log.
@@ -148,11 +149,7 @@ func apiPath(p string) bool { return p == "/v1" || strings.HasPrefix(p, "/v1/") 
 func (s *Server) respond(w http.ResponseWriter, r *http.Request, rq *reqState) *response {
 	defer rq.flight.Release()
 	rc := http.NewResponseController(w)
-	rq.readBy = func(at time.Time) {
-		if err := rc.SetReadDeadline(at); err != nil && !errors.Is(err, http.ErrNotSupported) {
-			s.cfg.Logger.LogAttrs(r.Context(), slog.LevelDebug, "read deadline", slog.Any("error", err))
-		}
-	}
+	rq.readBy = rc.SetReadDeadline
 	rt, values, refusal := s.admit(rc, r, rq)
 	if refusal != nil {
 		return refusal
@@ -267,31 +264,35 @@ func (s *Server) waitAnonymous(ctx context.Context, rq *reqState) bool {
 	ctx, cancel := context.WithTimeout(ctx, anonymousWait)
 	defer cancel()
 	for !s.enterAnonymous(rq) {
-		select {
-		case <-ctx.Done():
+		if wait.For(ctx, "a place for a request with no sign-in", anonymousWaitStep) != nil {
 			return false
-		case <-time.After(anonymousWaitStep):
 		}
 	}
 	return true
 }
 
 // holdBody takes in a body about to be read of a request that needs no credential: it gets a short time to arrive, and is
-// dropped when the pool is full and its sender holds most. done gives its place back and the connection the route's own time.
-// It is given back also when the request ends.
-func (s *Server) holdBody(ctx context.Context, rt *route, rq *reqState) (done func()) {
+// dropped when the pool is full and its sender holds most. done gives its place back and, to a body that came whole, the
+// connection the route's own time; one that did not keeps the short time, so the answer does not wait for the rest of it. The
+// place is given back also when the request ends.
+func (s *Server) holdBody(ctx context.Context, rt *route, rq *reqState) (done func(whole bool)) {
 	if rq.readBy == nil {
-		return func() {}
+		return func(bool) {}
+	}
+	readBy := func(at time.Time) {
+		if err := rq.readBy(at); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			s.cfg.Logger.LogAttrs(ctx, slog.LevelDebug, "read deadline", slog.Any("error", err))
+		}
 	}
 	if dl, ok := deadlineIn(ctx, anonymousBodyTime); ok {
-		rq.readBy(dl)
+		readBy(dl)
 	}
-	release := s.bodies.enter(rq.addr, func() { rq.readBy(time.Unix(1, 0)) })
+	release := s.bodies.enter(rq.addr, func() { readBy(time.Unix(1, 0)) })
 	rq.flight.add(release)
-	return func() {
+	return func(whole bool) {
 		release()
-		if dl, ok := ctx.Deadline(); ok {
-			rq.readBy(dl.Add(-rt.timeout / 4))
+		if dl, ok := ctx.Deadline(); ok && whole {
+			readBy(dl.Add(-rt.timeout / 4))
 		}
 	}
 }

@@ -14,6 +14,18 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
+const countCeremonies = `-- name: CountCeremonies :one
+SELECT (SELECT count(*) FROM kernel.ceremonies) + (SELECT count(*) FROM kernel.person_ceremonies)
+`
+
+// How many ceremonies are kept, of operators and of people: what a test reads to see that a start keeps nothing.
+func (q *Queries) CountCeremonies(ctx context.Context) (int32, error) {
+	row := q.db.QueryRow(ctx, countCeremonies)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getCeremony = `-- name: GetCeremony :one
 SELECT id, kind, challenge, binding_sealed, handle_sealed, session_id, host_code_id, operator_id, expires_at
 FROM kernel.ceremonies

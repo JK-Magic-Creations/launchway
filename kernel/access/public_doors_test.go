@@ -60,16 +60,13 @@ func statusLine(t *testing.T, conn net.Conn) string {
 		answered <- strings.TrimSpace(line)
 		return err
 	})
-	select {
-	case line := <-answered:
-		if err := task.Wait(t.Context()); err != nil {
-			t.Error(err)
-		}
-		return line
-	case <-time.After(5 * time.Second):
-		t.Error("no answer in five seconds")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := task.Wait(ctx); err != nil {
+		t.Error("no answer in five seconds:", err)
 		return ""
 	}
+	return <-answered
 }
 
 // Junk tries from a site, at codes there are none of, never refuse the right code: a site's count is of one code.

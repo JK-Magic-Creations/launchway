@@ -144,6 +144,15 @@ type ceremonyRow struct {
 	challenge, handle      []byte
 }
 
+// rowOf is the id of the row a ceremony ends: the one in the cookie's token, or the one named when there is no cookie.
+func rowOf(cookie string, named uuid.UUID) (uuid.UUID, bool) {
+	if cookie == "" {
+		return named, true
+	}
+	id, _, ok := parseToken(cookie)
+	return id, ok
+}
+
 // takeCeremony finds the ceremony a browser's cookie (or a session) names, checks it is bound to that browser (or session), of
 // the kind asked, and not expired, and uses it, in a transaction of its own: whatever happens after, it is never used again. Any
 // failure is errRefused.
@@ -151,12 +160,9 @@ func (s *Service) takeCeremony(ctx context.Context, kind, cookie string, ceremon
 	if isCarried(cookie) {
 		return s.spendCeremony(ctx, kind, cookie)
 	}
-	if cookie != "" {
-		id, _, ok := parseToken(cookie)
-		if !ok {
-			return ceremonyRow{}, errRefused
-		}
-		ceremony = id
+	ceremony, ok := rowOf(cookie, ceremony)
+	if !ok {
+		return ceremonyRow{}, errRefused
 	}
 	var out ceremonyRow
 	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {

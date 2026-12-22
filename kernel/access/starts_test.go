@@ -23,7 +23,7 @@ func TestStartingCeremoniesStopsNobodyElse(t *testing.T) {
 	start := func(b *browser) {
 		t.Helper()
 		if got := s.do(b, "POST", "/v1/access/sign-in/start", map[string]any{}); got.status != 200 {
-			t.Fatalf("a start: %d %s", got.status, got.body)
+			t.Fatalf("a start from %s: %d %s", b.address, got.status, got.body)
 		}
 	}
 	for i := range 1500 {

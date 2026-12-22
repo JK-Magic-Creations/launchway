@@ -286,8 +286,8 @@ func (*Service) me(_ context.Context, call *api.Call, _ api.None) (Me, error) {
 
 func (s *Service) installation(ctx context.Context, call *api.Call, _ api.None) (InstallationState, error) {
 	st, err := s.State(ctx)
-	from := call.Reading()
-	read := RequestReading{Client: from.Client, Peer: from.Peer, ForwardedFor: from.ForwardedFor, Rule: call.ProxyRule(), Proxies: from.Proxies}
+	from := api.ReadingOf(call)
+	read := RequestReading{Client: from.Client, Peer: from.Peer, ForwardedFor: from.ForwardedFor, Rule: api.ProxyRuleOf(call), Proxies: from.Proxies}
 	return InstallationState{Cell: st.Cell, Operators: st.Operators, Request: read}, answer(err)
 }
 

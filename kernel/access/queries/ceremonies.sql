@@ -19,3 +19,7 @@ UPDATE kernel.ceremonies SET used_at = @now::timestamptz WHERE id = @id AND used
 INSERT INTO kernel.ceremonies (id, kind, challenge, binding_sealed, handle_sealed, host_code_id, operator_id, expires_at, used_at)
 VALUES (@id, @kind, @challenge, @binding_sealed, @handle_sealed, @host_code_id, @operator_id, @expires_at, @used_at)
 ON CONFLICT (id) DO NOTHING;
+
+-- name: CountCeremonies :one
+-- How many ceremonies are kept, of operators and of people: what a test reads to see that a start keeps nothing.
+SELECT (SELECT count(*) FROM kernel.ceremonies) + (SELECT count(*) FROM kernel.person_ceremonies);

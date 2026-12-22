@@ -919,9 +919,11 @@ func (s *Service) CarriedOfOrigin(ctx context.Context, cookie, origin string) (s
 
 // CountCeremonies is how many ceremonies are kept.
 func (s *Service) CountCeremonies(ctx context.Context) (int, error) {
-	var n int
+	var n int32
 	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
-		return tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM kernel.ceremonies) + (SELECT count(*) FROM kernel.person_ceremonies)").Scan(&n)
+		var err error
+		n, err = accessdb.New(tx).CountCeremonies(ctx)
+		return err
 	})
-	return n, err
+	return int(n), err
 }
