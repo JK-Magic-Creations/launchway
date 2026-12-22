@@ -20,11 +20,14 @@ export function repositoryAddress(name: string, tab: RepositoryTab = "code", bra
 /** The parts of a repository's address on real data: which screen, the ref (a branch, a tag or a commit id) and the directory or file
  * at it, and the commit read. A part left out is the default: the Code screen, the default branch, the root. */
 export type RepositoryView = {
-  readonly tab?: "code" | "branches" | "commits";
+  readonly tab?: "code" | "branches" | "commits" | "compare";
   readonly ref?: string;
   readonly path?: string;
   readonly file?: string;
   readonly commit?: string;
+  /** The two refs compared. */
+  readonly base?: string;
+  readonly head?: string;
   /** How a file is shown, when not as the file's kind is shown by itself. */
   readonly as?: FileMode;
 };
@@ -42,6 +45,8 @@ export function viewAddress(name: string, view: RepositoryView = {}): string {
     ["path", view.path],
     ["file", view.file],
     ["commit", view.commit],
+    ["base", view.base],
+    ["head", view.head],
     ["as", view.as],
   ] as const) {
     if (value !== undefined && value !== "") {
@@ -61,12 +66,16 @@ export function viewOf(query: URLSearchParams): RepositoryView {
   const file = part("file");
   const commit = part("commit");
   const as = part("as");
+  const base = part("base");
+  const head = part("head");
   return {
-    tab: tab === "branches" || tab === "commits" ? tab : "code",
+    tab: tab === "branches" || tab === "commits" || tab === "compare" ? tab : "code",
     ...(ref === undefined ? {} : { ref }),
     ...(path === undefined ? {} : { path }),
     ...(file === undefined ? {} : { file }),
     ...(commit === undefined ? {} : { commit }),
+    ...(base === undefined ? {} : { base }),
+    ...(head === undefined ? {} : { head }),
     ...(as !== undefined && fileModes.includes(as) ? { as: as as FileMode } : {}),
   };
 }

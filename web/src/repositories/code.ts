@@ -67,6 +67,7 @@ export function serverCode(organization: string, repository: string): CodeSource
         )
       ).data,
     commit: async (id, signal) => (await memberCall("gitGetCommit", { path: { ...path, commit: id } }, signal)).data,
+    compare: async (query, signal) => (await memberCall("gitCompare", { path, query }, signal)).data,
   };
 }
 

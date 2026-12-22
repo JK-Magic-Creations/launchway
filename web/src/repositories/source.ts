@@ -41,4 +41,9 @@ export type CodeSource = {
     signal: AbortSignal,
   ) => Promise<Schemas["GitBlame"]>;
   readonly commit: (id: string, signal: AbortSignal) => Promise<Schemas["GitCommit"]>;
+  /** What the head has that the base lacks; with path, the patch of that file too. */
+  readonly compare: (
+    query: { readonly base: string; readonly head: string; readonly path?: string },
+    signal: AbortSignal,
+  ) => Promise<Schemas["GitCompare"]>;
 };

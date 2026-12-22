@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { lazy, Suspense, useCallback } from "react";
 import { ApiError } from "../api/http.ts";
 import { useKeyset } from "../app/useKeyset.ts";
 import { useRead } from "../app/useRead.ts";
@@ -10,7 +10,6 @@ import { Loading } from "../kit/Loading.tsx";
 import { Stack, Toolbar } from "../kit/layout.tsx";
 import { type ListRow, RowList } from "../kit/RowList.tsx";
 import { ShowMore } from "../kit/ShowMore.tsx";
-import { Table } from "../kit/Table.tsx";
 import { Time } from "../kit/Time.tsx";
 import { type RepositoryView, viewAddress } from "./addresses.ts";
 import { commitIdPattern, hasHidden } from "./code.ts";
@@ -19,14 +18,7 @@ import { HiddenNote, Name } from "./Name.tsx";
 import { RefPicker } from "./RefPicker.tsx";
 import type { CodeSource } from "./source.ts";
 
-const statusWords: Readonly<Record<string, string>> = {
-  A: "Added",
-  M: "Changed",
-  D: "Deleted",
-  R: "Renamed",
-  C: "Copied",
-  T: "Type changed",
-};
+const Changes = lazy(() => import("./Changes.tsx").then((m) => ({ default: m.Changes })));
 
 function Read({
   source,
@@ -97,42 +89,16 @@ function Read({
           { name: "Changed", value: `${c.additions} lines added, ${c.deletions} removed` },
         ]}
       />
-      {c.files.length === 0 ? (
-        <p>This commit changed no file.</p>
-      ) : (
-        <Table
-          caption="Files this commit changed"
-          rowKey={(f) => f.path}
-          rows={c.files}
-          columns={[
-            {
-              heading: "File",
-              cell: (f) =>
-                f.status === "D" ? (
-                  <code>
-                    <Name>{f.path}</Name>
-                  </code>
-                ) : (
-                  <Link to={viewAddress(name, { ref: c.id, file: f.path })}>
-                    <code>
-                      <Name>{f.path}</Name>
-                    </code>
-                  </Link>
-                ),
-            },
-            { heading: "Change", cell: (f) => statusWords[f.status] ?? f.status },
-            {
-              heading: "Lines",
-              cell: (f) => (f.binary ? "Binary file" : `+${f.additions} −${f.deletions}`),
-            },
-          ]}
+      <Suspense fallback={<Loading what="the changes" />}>
+        <Changes
+          source={source}
+          repository={name}
+          between={c.parents[0] === undefined ? null : { base: c.parents[0], head: c.id }}
+          head={c.id}
+          files={c.files}
+          truncated={c.files_truncated}
         />
-      )}
-      {c.files_truncated ? (
-        <p role="note" className="muted">
-          This commit changed more files than are listed: the server lists the first {c.files.length}.
-        </p>
-      ) : null}
+      </Suspense>
     </Card>
   );
 }

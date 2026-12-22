@@ -486,13 +486,13 @@ describe("the commits", () => {
     expect(await screen.findByText("Because the retry was wrong.", { exact: false })).toBeTruthy();
     expect(screen.getByText(/Carries a signature, which is not checked here/)).toBeTruthy();
     expect(screen.getByText("3 lines added, 1 removed")).toBeTruthy();
-    expect(screen.getByText("+2 −1")).toBeTruthy();
-    expect(screen.getByText("Binary file")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "src/a.go" }).getAttribute("href")).toBe(
+    expect(await screen.findByText("Changed · +2 −1")).toBeTruthy();
+    expect(screen.getByText("Added · Binary file")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "View file src/a.go" }).getAttribute("href")).toBe(
       `/repositories/payments?ref=${sha(5)}&file=src%2Fa.go`,
     );
-    expect(screen.queryByRole("link", { name: "old.go" })).toBeNull();
-    expect(screen.getByText(/more files than are listed: the server lists the first 3/)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "View file old.go" })).toBeNull();
+    expect(screen.getByText(/More files changed than are listed: the server lists the first 3/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Back to the commits" })).toBeTruthy();
   });
 

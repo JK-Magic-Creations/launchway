@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useOrganizationSlug } from "../access/memberSession.ts";
 import type { Schemas } from "../api/contract.gen.ts";
 import { useParam, useQueryString } from "../app/router.ts";
@@ -18,7 +18,9 @@ import { ServerCommits } from "./ServerCommits.tsx";
 import type { CodeSource } from "./source.ts";
 
 const visibilityWords = { private: "Private", internal: "Internal", public: "Public" } as const;
-const tabWords = { code: "Code", branches: "Branches", commits: "Commits" } as const;
+const tabWords = { code: "Code", branches: "Branches", commits: "Commits", compare: "Compare" } as const;
+
+const Compare = lazy(() => import("./Compare.tsx").then((m) => ({ default: m.Compare })));
 
 /** Landing is where the keyboard and a screen reader go when the screen inside a repository changes without the page changing: another
  * folder, ref or tab only changes the address's query, which the frame does not follow. It takes the focus on a change, never when the
@@ -57,7 +59,7 @@ function Sections({ source, repo }: { readonly source: CodeSource; readonly repo
       <Tabs
         label={`${repo.name} sections`}
         current={tab}
-        tabs={(["code", "branches", "commits"] as const).map((t) => ({
+        tabs={(["code", "branches", "commits", "compare"] as const).map((t) => ({
           id: t,
           label: tabWords[t],
           to: viewAddress(repo.name, { tab: t }),
@@ -68,6 +70,11 @@ function Sections({ source, repo }: { readonly source: CodeSource; readonly repo
         {tab === "branches" ? <ServerBranches source={source} name={repo.name} /> : null}
         {tab === "commits" ? (
           <ServerCommits source={source} name={repo.name} defaultBranch={repo.default_branch} view={view} />
+        ) : null}
+        {tab === "compare" ? (
+          <Suspense fallback={<Loading what="the comparison" />}>
+            <Compare source={source} repository={repo.name} defaultBranch={repo.default_branch} view={view} />
+          </Suspense>
         ) : null}
       </Landing>
     </>
