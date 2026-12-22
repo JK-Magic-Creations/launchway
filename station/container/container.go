@@ -66,14 +66,11 @@ const (
 	minMemory = 6 << 20
 	// maxStep is the longest step a Config may allow.
 	maxStep = 24 * time.Hour
-	// endSettle is how long a container may take to be seen as ended once its output has ended. One that is still running after it
-	// has lost its output stream.
-	endSettle = 5 * time.Second
 	// labelWorkspace names the workspace a container was made for, so Cleanup finds the containers of a step with no record of its own.
 	labelWorkspace = "launchway.station.workspace"
 	// stopGrace is how long a step that was asked to end has before it is killed, unless the Config says otherwise.
 	stopGrace = 10 * time.Second
-	// stopWait bounds the kill of a container and its exit; drainWait bounds the read of its output after it exits.
+	// stopWait bounds the kill of a container and its exit, and how long the end of one whose output has ended may take to be seen; drainWait bounds the read of its output after it exits.
 	stopWait  = 30 * time.Second
 	drainWait = 30 * time.Second
 	// oomStatus is the exit status of a process the kernel killed for memory, or that was killed with SIGKILL.
@@ -397,9 +394,10 @@ func (e *Executor) attach(ctx context.Context, id string, stdout, stderr io.Writ
 // errOutputCut is an output stream that ended while its container went on running.
 var errOutputCut = errors.New("container: the runtime ended the output stream while the step was running")
 
-// endedWithItsOutput says whether a container whose output has ended is ending: a stream also ends when it breaks between two writes.
+// endedWithItsOutput says whether a container whose output has ended is ending: a stream also ends when it breaks between two writes. It
+// gives the runtime as long to say so as it has for a kill, since a busy machine answers the wait long after the output has ended.
 func (e *Executor) endedWithItsOutput(ctx context.Context, id string) error {
-	settle, cancel := context.WithTimeout(ctx, endSettle)
+	settle, cancel := context.WithTimeout(ctx, stopWait)
 	defer cancel()
 	if _, err := e.waitForExit(settle, id); err != nil {
 		return errors.Join(errOutputCut, err)

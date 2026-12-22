@@ -35,14 +35,20 @@ import (
 // output it was given, each frame with the time the runtime would stamp it, and ends with the exit status it was given. A container
 // ends when it is killed, when the test releases it (later), or at once (the default); hang holds it until it is killed.
 type fakeEngine struct {
-	t          *testing.T
-	mu         sync.Mutex
-	socket     string
-	creates    []map[string]any
-	deletes    []url.Values
-	kills      int
+	t       *testing.T
+	mu      sync.Mutex
+	socket  string
+	creates []map[string]any
+	deletes []url.Values
+	kills   int
+	// absent says the runtime holds no image named by a digest; pulls counts the pulls asked for; pullStatus refuses them with it.
+	absent     bool
+	pulls      int
+	pullStatus int
+	// slowWait is how long after it is asked the runtime answers that a container has ended.
+	slowWait time.Duration
 	// starting, when set, is called before a start is answered: the container runs already.
-	starting func()
+	starting   func()
 	waitCalls  int
 	containers map[string]*fakeContainer
 	digests    []string
@@ -337,6 +343,13 @@ func (f *fakeEngine) wait(w http.ResponseWriter, r *http.Request, c *fakeContain
 	select {
 	case f.waits <- struct{}{}:
 	default:
+	}
+	if f.slowWait > 0 {
+		f.mu.Unlock()
+		late, cancel := context.WithTimeout(r.Context(), f.slowWait)
+		<-late.Done()
+		cancel()
+		f.mu.Lock()
 	}
 	if !c.hang && !c.later {
 		finish(c, c.exit)
@@ -713,6 +726,18 @@ func TestAStopDuringTheStartLetsTheStepCleanUp(t *testing.T) {
 			t.Errorf("%d TERMs and %d kills, want 1 and 0", f.terms, f.kills)
 		}
 	})
+}
+
+// A runtime that says a container has ended long after its output has ended, as a loaded machine does, has not cut the output: the step
+// keeps its result.
+func TestAnEndSeenLateIsNotACutOutput(t *testing.T) {
+	f := newFakeEngine(t)
+	f.stdout, f.slowWait = "done\n", 10*time.Second
+	var stdout bytes.Buffer
+	out, err := executor(t, f).Run(t.Context(), &stdout, &bytes.Buffer{}, step(t, 0))
+	if err != nil || out != (agent.Outcome{}) || stdout.String() != "done\n" {
+		t.Errorf("outcome = %+v, %v, stdout %q, want success", out, err, stdout.String())
+	}
 }
 
 // TestAStopEndsItsStepAlone checks that a step whose Stop closes is asked to end and is canceled, while another one of the same executor goes on.
