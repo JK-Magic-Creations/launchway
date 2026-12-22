@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-136 tables and 1365 columns.
+141 tables and 1438 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 21 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1315 |
+| operational | 1384 |
 | public | 6 |
 
 ## Tables
@@ -423,7 +423,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.pull_threads` | `pull_request_id` | operational | clear | - | - | - |
 | `git.pull_threads` | `seq` | operational | clear | - | - | the number of the thread in its pull request |
 | `git.pull_threads` | `revision` | operational | clear | - | - | the revision the thread was started at |
-| `git.pull_threads` | `commit_id` | operational | clear | - | - | the commit whose file the lines are numbered in |
+| `git.pull_threads` | `at_commit` | operational | clear | - | - | the commit whose file the lines are numbered in |
 | `git.pull_threads` | `path` | operational | clear | - | - | the path of a file, as in the Git tree, empty for a thread about the whole pull request |
 | `git.pull_threads` | `side` | operational | clear | - | - | the file as the source branch has it or as it was at the merge base |
 | `git.pull_threads` | `start_line` | operational | clear | - | - | zero for the whole file |
@@ -443,7 +443,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.pull_viewed` | `pull_request_id` | operational | clear | - | - | - |
 | `git.pull_viewed` | `person` | operational | clear | - | - | the id of the person whose mark it is, never a name |
 | `git.pull_viewed` | `path` | operational | clear | - | - | the path of a file, as in the Git tree |
-| `git.pull_viewed` | `change_id` | operational | clear | - | - | the id of the change to the file that was viewed, the same as long as its two versions are |
+| `git.pull_viewed` | `change` | operational | clear | - | - | the id of the change to the file that was viewed, the same as long as its two versions are |
 | `git.pull_viewed` | `viewed_at` | operational | clear | - | - | - |
 | `git.push_counters` | `org_id` | operational | clear | - | - | - |
 | `git.push_counters` | `id` | operational | clear | - | - | - |
@@ -1497,6 +1497,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | `replaced_by` | operational | clear | - | - | the id of the Flight of a newer push for which this one was canceled, none for any other |
 | `pipelines.flights` | `replaced_by_number` | operational | clear | - | - | the number of the Flight for which this one was canceled |
 | `pipelines.flights` | `allowed_failures` | operational | clear | - | - | how many steps failed in a Flight that went on without them, counted when it ended |
+| `pipelines.flights` | `asked_at` | operational | clear | - | - | when what the Flight runs was first asked for: the push, or for a repeat the first of its family, empty for a Flight started by hand |
+| `pipelines.flights` | `repeated_in_person_at` | operational | clear | - | - | when a signed-in person started this repeat, empty when a token or an agent did and for a Flight that repeats none |
 | `pipelines.grant_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `held` | operational | clear | - | - | the grants held |

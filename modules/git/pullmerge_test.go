@@ -87,10 +87,7 @@ func TestAMergeLandsThePullRequestAndIsRecordedAsAPush(t *testing.T) {
 			s.says(t, "before", "cy", "ready yes")
 			a := s.merge(t, "cy", ofHead(tipSource, `,"method":"`+method+`"`))
 			expect(t, "merge", a, 200, "commit", hex("d"), "branch_deleted", "false", "checks_judged", "false")
-			pr := object(t, a.body["pull_request"])
-			if pr["state"] != "merged" || pr["merge_commit"] != hex("d") || pr["merge_method"] != method || pr["merged_by"] != cy.String() || pr["merged_at"] == nil {
-				t.Errorf("the pull request: %v", pr)
-			}
+			isMergedBy(t, object(t, a.body["pull_request"]), cy, method, hex("d"))
 			if got := string(s.fb.lastMerge.Method); got != method || s.fb.lastMerge.Head != tipSource || s.fb.lastMerge.DeleteSource || s.fb.lastMerge.CreditAuthors != (method == "squash") {
 				t.Errorf("Git was asked for %+v", s.fb.lastMerge)
 			}
@@ -101,17 +98,30 @@ func TestAMergeLandsThePullRequestAndIsRecordedAsAPush(t *testing.T) {
 			expect(t, "again", s.merge(t, "cy", ofHead(tipSource, "")), 409, "detail~", "already merged")
 			s.says(t, "after", "cy", "merged")
 			s.published(t, 1)
-			n := 0
-			for _, k := range s.w.kinds() {
-				if k == git.KindPullMerged {
-					n++
-				}
-			}
-			if n != 1 {
+			if n := s.mergesRecorded(); n != 1 {
 				t.Errorf("%d entries of the merge, want 1", n)
 			}
 		})
 	}
+}
+
+// isMergedBy says that the pull request of an answer is merged: by whom, how and in which commit.
+func isMergedBy(t *testing.T, pr map[string]any, who uuid.UUID, method, commit string) {
+	t.Helper()
+	if pr["state"] != "merged" || pr["merge_commit"] != commit || pr["merge_method"] != method || pr["merged_by"] != who.String() || pr["merged_at"] == nil {
+		t.Errorf("the pull request: %v", pr)
+	}
+}
+
+// mergesRecorded is how many entries of a merge there are.
+func (s mergeServer) mergesRecorded() int {
+	n := 0
+	for _, k := range s.w.kinds() {
+		if k == git.KindPullMerged {
+			n++
+		}
+	}
+	return n
 }
 
 // lastMove is the last signal of a ref that moved.

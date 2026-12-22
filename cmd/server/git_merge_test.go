@@ -54,7 +54,7 @@ func TestAPullRequestIsReviewedMergedAndItsBranchDeleted(t *testing.T) {
 			}
 			merged := call(dev, "PUT", "/1/merge", merge, http.StatusOK)
 			commit := fmt.Sprint(merged["commit"])
-			if merged["branch_deleted"] != true || obj(merged["pull_request"])["state"] != "merged" || !strings.HasPrefix(w.remoteRef(t, local, "payments", "refs/heads/main"), commit) {
+			if fmt.Sprint(merged["branch_deleted"]) != "true" || obj(merged["pull_request"])["state"] != "merged" || !strings.HasPrefix(w.remoteRef(t, local, "payments", "refs/heads/main"), commit) {
 				t.Errorf("merged: %v", merged)
 			}
 			if at := w.remoteRef(t, local, "payments", "refs/heads/topic"); at != "" {

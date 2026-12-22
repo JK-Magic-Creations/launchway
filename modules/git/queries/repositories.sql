@@ -143,10 +143,11 @@ SELECT id, state FROM git.repositories WHERE org_id = @org_id AND id = ANY(@ids:
 DELETE FROM git.push_counters WHERE org_id = @org_id::uuid;
 
 -- name: NextPushOrder :one
--- The number of the next push of the Organization, taken on its one row, which the push's transaction holds until it ends.
+-- The number of the next push of the Organization, taken on its one row, which the push's transaction holds until it ends, and when that
+-- transaction began, by the clock of the database.
 INSERT INTO git.push_counters (org_id, id, last_order) VALUES (@org_id, @id, 1)
 ON CONFLICT (org_id) DO UPDATE SET last_order = git.push_counters.last_order + 1
-RETURNING last_order;
+RETURNING last_order, now()::timestamptz AS recorded_at;
 
 -- name: PlatformRepositoriesBefore :many
 -- A page of the repositories of the Organization, live or in the trash, that live on the platform's Git server and were made before

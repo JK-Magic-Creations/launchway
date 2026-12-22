@@ -253,8 +253,8 @@ type signed struct {
 	date string
 }
 
-// prepared runs make in a place for a new commit, in the bounds of every commit the server makes.
-func (s *Server) prepared(ctx context.Context, c gitview.Caller, w gitview.Write, make func(ctx context.Context, w *writer) (gitview.Prepared, error)) (gitview.Prepared, error) {
+// prepared runs build in a place for a new commit, in the bounds of every commit the server makes.
+func (s *Server) prepared(ctx context.Context, c gitview.Caller, w gitview.Write, build func(ctx context.Context, w *writer) (gitview.Prepared, error)) (gitview.Prepared, error) {
 	leave, err := s.writes.acquire(ctx, c.Organization.String(), 0, nil)
 	if err != nil {
 		return gitview.Prepared{}, slotError(err)
@@ -269,7 +269,7 @@ func (s *Server) prepared(ctx context.Context, c gitview.Caller, w gitview.Write
 			return aerr
 		}
 		defer func() { rerr = errors.Join(rerr, area.remove()) }()
-		out, rerr = make(ctx, &writer{reader: r, w: w, area: area})
+		out, rerr = build(ctx, &writer{reader: r, w: w, area: area})
 		return rerr
 	})
 	if err != nil && ctx.Err() == nil && (within.Err() != nil || errors.Is(err, context.DeadlineExceeded)) {

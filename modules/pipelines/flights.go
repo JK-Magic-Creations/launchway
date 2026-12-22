@@ -402,6 +402,9 @@ func (f *Flights) begin(ctx context.Context, u *work.Unit, row pipelinesdb.Pipel
 			OrgID: u.Organization(), ID: id, PipelineID: row.ID, Number: number, WaitReason: &wait, Ref: ref, StartedByKind: string(by.Kind), StartedBy: by.Ref,
 			DeadlineAt: deadline, PlanItemID: &item, TriggerEvent: &trigger.Event, TriggerCommit: &trigger.Commit, TriggerRefKind: trigger.RefKind, TriggerChanged: trigger.column(), TriggerPush: &trigger.Push,
 		}
+		if !trigger.At.IsZero() {
+			params.PushedAt = &trigger.At
+		}
 		params.TriggerPushOrder.Int64, params.TriggerPushOrder.Valid = trigger.Order, true
 		inserted, err = pipelinesdb.New(u.Tx()).InsertTriggeredFlight(ctx, params)
 	}

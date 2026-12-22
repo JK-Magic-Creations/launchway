@@ -1337,7 +1337,7 @@ func runNextPushOrder(ctx context.Context, qr *gitdb.Queries, v call.Values, tun
 	collectgitdbNextPushOrderParams(&out.Given, a1)
 	r0, err := qr.NextPushOrder(ctx, a1)
 	out.Err = err
-	out.Number, out.HasNumber = r0, true
+	collectgitdbNextPushOrderRow(&out.Returned, r0)
 	return out
 }
 
@@ -3506,6 +3506,9 @@ func makegitdbNextPushOrderParams(v call.Values) gitdb.NextPushOrderParams {
 func collectgitdbNextPushOrderParams(dst *[]string, v gitdb.NextPushOrderParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func collectgitdbNextPushOrderRow(dst *[]string, v gitdb.NextPushOrderRow) {
 }
 
 func makegitdbOpenPullBetweenParams(v call.Values) gitdb.OpenPullBetweenParams {

@@ -423,7 +423,7 @@ func (f *Flights) beginRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.P
 	by, wait := u.Actor(), flight.WaitNoStation
 	params := pipelinesdb.InsertRerunParams{
 		OrgID: u.Organization(), ID: id, FirstID: r.first.ID, Number: number, Event: eventOf(r.first), StartedByKind: string(by.Kind), StartedBy: by.Ref,
-		DeadlineAt: u.Now().Add(time.Duration(hours) * time.Hour),
+		DeadlineAt: u.Now().Add(time.Duration(hours) * time.Hour), InPerson: by.InPerson(),
 	}
 	if r.ReadsDefinition {
 		wait = flight.WaitDefinitionPending

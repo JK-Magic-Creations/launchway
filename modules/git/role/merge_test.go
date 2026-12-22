@@ -33,7 +33,7 @@ func (hs *history) merge(m gitview.Merge) gitview.Prepared {
 }
 
 // mergeRefused says that the merge cannot be made and why, and that no ref moved.
-func (hs *history) mergeRefused(m gitview.Merge, why, words string) *gitview.NoMerge {
+func (hs *history) mergeRefused(m gitview.Merge, why, words string) gitview.NoMerge {
 	hs.t.Helper()
 	before := hs.bare("for-each-ref")
 	_, err := hs.h.srv.PrepareMerge(hs.t.Context(), hs.caller, m)
@@ -45,7 +45,7 @@ func (hs *history) mergeRefused(m gitview.Merge, why, words string) *gitview.NoM
 		hs.t.Errorf("a merge that was refused moved a ref:\n%s\n%s", before, after)
 	}
 	hs.nothingStaged()
-	return no
+	return *no
 }
 
 // Each method lands the same files, in the shape that is its own.

@@ -135,6 +135,10 @@ type PipelinesFlight struct {
 	ReplacedByNumber pgtype.Int8
 	// class=operational; note=how many steps failed in a Flight that went on without them, counted when it ended
 	AllowedFailures pgtype.Int4
+	// class=operational; note=when what the Flight runs was first asked for: the push, or for a repeat the first of its family, empty for a Flight started by hand
+	AskedAt *time.Time
+	// class=operational; note=when a signed-in person started this repeat, empty when a token or an agent did and for a Flight that repeats none
+	RepeatedInPersonAt *time.Time
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes

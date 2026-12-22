@@ -110,6 +110,10 @@ type Actor struct {
 // agent's to do for them.
 func (a Actor) DrivenByAgent() bool { return a.Kind == ActorAgent || a.Via == ViaMCP }
 
+// InPerson says whether a person who is signed in does it: not a token of theirs, which may be in anybody's or anything's hands, and not an
+// agent that acts for them.
+func (a Actor) InPerson() bool { return a.Kind == ActorPerson && a.Via == ViaSession }
+
 type actorKey struct{}
 
 // WithActor returns a context that carries who is acting. Only the code that authenticated the caller calls it.

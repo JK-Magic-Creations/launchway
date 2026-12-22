@@ -737,7 +737,7 @@ func (q *Queries) MarkCommitRecorded(ctx context.Context, arg MarkCommitRecorded
 const nextPushOrder = `-- name: NextPushOrder :one
 INSERT INTO git.push_counters (org_id, id, last_order) VALUES ($1, $2, 1)
 ON CONFLICT (org_id) DO UPDATE SET last_order = git.push_counters.last_order + 1
-RETURNING last_order
+RETURNING last_order, now()::timestamptz AS recorded_at
 `
 
 type NextPushOrderParams struct {
@@ -745,12 +745,18 @@ type NextPushOrderParams struct {
 	ID    uuid.UUID
 }
 
-// The number of the next push of the Organization, taken on its one row, which the push's transaction holds until it ends.
-func (q *Queries) NextPushOrder(ctx context.Context, arg NextPushOrderParams) (int64, error) {
+type NextPushOrderRow struct {
+	LastOrder  int64
+	RecordedAt time.Time
+}
+
+// The number of the next push of the Organization, taken on its one row, which the push's transaction holds until it ends, and when that
+// transaction began, by the clock of the database.
+func (q *Queries) NextPushOrder(ctx context.Context, arg NextPushOrderParams) (NextPushOrderRow, error) {
 	row := q.db.QueryRow(ctx, nextPushOrder, arg.OrgID, arg.ID)
-	var last_order int64
-	err := row.Scan(&last_order)
-	return last_order, err
+	var i NextPushOrderRow
+	err := row.Scan(&i.LastOrder, &i.RecordedAt)
+	return i, err
 }
 
 const platformRepositoriesBefore = `-- name: PlatformRepositoriesBefore :many

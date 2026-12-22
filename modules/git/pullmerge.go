@@ -146,19 +146,19 @@ func branchBlocker(refused *api.RefusedPush, target string) pulls.Blocker {
 }
 
 // gitBlocker is the reason Git gives, or false for an error that is none.
-func gitBlocker(err error) (pulls.Blocker, *gitview.NoMerge, bool) {
+func gitBlocker(err error) (pulls.Blocker, gitview.NoMerge, bool) {
 	var no *gitview.NoMerge
 	if errors.Is(err, gitview.ErrBusy) {
-		return pulls.Blocker{Code: pulls.BlockChecking, Text: "the server is too busy to try the merge; ask again in a moment"}, nil, true
+		return pulls.Blocker{Code: pulls.BlockChecking, Text: "the server is too busy to try the merge; ask again in a moment"}, gitview.NoMerge{}, true
 	}
 	if !errors.As(err, &no) {
-		return pulls.Blocker{}, nil, false
+		return pulls.Blocker{}, gitview.NoMerge{}, false
 	}
 	code, ok := map[string]pulls.Code{
 		gitview.SourceMoved: pulls.BlockMoved, gitview.SourceGone: pulls.BlockSourceGone, gitview.TargetGone: pulls.BlockTargetGone, gitview.TargetMoved: pulls.BlockChecking,
 		gitview.Conflicts: pulls.BlockConflicts, gitview.NothingToMerge: pulls.BlockNothing, gitview.Unrelated: pulls.BlockUnrelated, gitview.NotRebased: pulls.BlockMethod,
 	}[no.Why]
-	return pulls.Blocker{Code: code, Text: no.Detail}, no, ok
+	return pulls.Blocker{Code: code, Text: no.Detail}, *no, ok
 }
 
 func mergeOver(row gitdb.GitPullRequest) error {
@@ -185,7 +185,7 @@ func (h *Hosting) getMergeability(ctx context.Context, call *api.OrgCall, _ api.
 	for _, m := range gitview.Methods() {
 		out.Methods = append(out.Methods, string(m))
 	}
-	if mergeOver(row) != nil {
+	if !pullLive(row) {
 		return out, nil
 	}
 	g, err := h.gateOf(ctx, call.Unit, repo, row)
@@ -198,7 +198,7 @@ func (h *Hosting) getMergeability(ctx context.Context, call *api.OrgCall, _ api.
 			return MergeabilityBody{}, browseProblem(tried)
 		}
 		g.blockers = append(g.blockers, why)
-		if no != nil && no.Why == gitview.Conflicts {
+		if no.Why == gitview.Conflicts {
 			out.Conflicts, out.ConflictsMore = no.Files, no.More
 		}
 	}
@@ -366,11 +366,7 @@ func (l *landing) decide(ctx context.Context, call *api.OrgCall) (MergedBody, er
 	}
 	if len(g.blockers) > 0 {
 		if g.refused != nil && g.refused.Record != nil {
-			if err = u.Record(ctx, *g.refused.Record); err != nil {
-				return MergedBody{}, err
-			}
-			api.KeepAndRefuse(call, notMerged(g.blockers))
-			return MergedBody{}, nil
+			return MergedBody{}, &api.RefusedPush{Message: g.refused.Message, Record: g.refused.Record, Answer: notMerged(g.blockers)} // the door answers it, with its entry
 		}
 		return MergedBody{}, notMerged(g.blockers)
 	}
@@ -426,7 +422,7 @@ func (l *landing) judgeAgain(ctx context.Context, u *work.Unit) error {
 			l.refusal = g.refused.Record
 		}
 	}
-	if l.refused != nil || !l.drop {
+	if l.isRefused() || !l.drop {
 		return nil
 	}
 	if ok, _, derr := l.mayDrop(ctx, u); derr != nil {
@@ -455,10 +451,10 @@ func (l *landing) askMerge(ctx context.Context) error {
 
 // publish is the second step: Git moves the target, and removes the source when it goes with it, both or neither.
 func (l *landing) publish(ctx context.Context) error {
-	if l.refused == nil {
+	if !l.isRefused() {
 		l.refused = l.askMerge(ctx)
 	}
-	if l.refused != nil {
+	if l.isRefused() {
 		return nil
 	}
 	var err error

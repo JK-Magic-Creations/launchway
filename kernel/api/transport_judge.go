@@ -36,10 +36,12 @@ type RefPlan struct {
 
 // RefusedPush is the judge's refusal of a push, in words the pusher is shown. Record, when set, is the entry of the refusal: the door
 // writes it on the trail, in the name of the pusher, in a unit of its own (the judge's own unit reads only), and a push is refused
-// whether or not that succeeds.
+// whether or not that succeeds. Answer, when set, is what the caller of an operation that moves a ref is told instead of the message (a merge
+// says everything it waits for).
 type RefusedPush struct {
 	Message string
 	Record  *entry.Entry
+	Answer  error
 }
 
 // Error is the message.

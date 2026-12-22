@@ -318,7 +318,7 @@ func (m *madeCommit) decide(ctx context.Context, call *api.OrgCall) (CommitMadeB
 	plan, err := m.h.judgePush(ctx, u, m.repo.ID, []api.RefChange{m.move()})
 	var refused *api.RefusedPush
 	if errors.As(err, &refused) {
-		return CommitMadeBody{}, refusedCommit(ctx, call, refused)
+		return CommitMadeBody{}, refused // the door answers it, with its entry
 	}
 	if err != nil {
 		return CommitMadeBody{}, err
@@ -370,19 +370,6 @@ func (m *madeCommit) stillThere(ctx context.Context, u *work.Unit) error {
 
 func archivedCommit() error {
 	return api.NewError("conflict", "This repository is archived, so nothing can be committed to it. Take the repository out of the archive first.")
-}
-
-// refusedCommit keeps the entry of a refusal, which the unit of the request must commit, and answers the refusal once it has.
-func refusedCommit(ctx context.Context, call *api.OrgCall, refused *api.RefusedPush) error {
-	answer := api.NewError("unprocessable", refused.Message)
-	if refused.Record == nil {
-		return answer
-	}
-	if err := call.Unit.Record(ctx, *refused.Record); err != nil {
-		return err
-	}
-	api.KeepAndRefuse(call, answer)
-	return nil
 }
 
 // mergeOf is what the intent of a merge says besides: its pull request, how it is merged, and the branch that goes with it.
@@ -448,6 +435,9 @@ func (m *madeCommit) askRuns(ctx context.Context) {
 		m.held = []string{permissionRunPipelines}
 	}
 }
+
+// isRefused says whether the commit was refused after its intent was written; the third step answers why.
+func (m *madeCommit) isRefused() bool { return m.refused != nil }
 
 // stillMay says whether the caller may still have the commit made, and keeps the refusal when not. One the last judgement refused is not asked for.
 func (m *madeCommit) stillMay(ctx context.Context) bool {

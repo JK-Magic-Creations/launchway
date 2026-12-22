@@ -210,7 +210,7 @@ func (h *Hosting) secretsReachOf(ctx context.Context, u *work.Unit, repo uuid.UU
 var errNoSecretsReach = errors.New("git: an agent writes to a ref, and the server gave the module no way to ask whether its runs are given secrets")
 
 // writtenByAgent is what an agent is told of a ref whose runs are given secrets: what to do instead.
-const writtenByAgent = "runs of it are given secrets and nobody has set a rule for it (the rule a repository is made with counts once a person has changed it), so an agent does not write to it: push another branch and open a pull request, or ask a person to set the rule of this ref"
+const writtenByAgent = "runs of it are given secrets and no rule of this repository that a person set covers it (the one a repository is made with counts once a person has changed it, and one of the Organization when it forbids direct pushes), so an agent does not write to it: push another branch and open a pull request, or ask a person to set the rule of this ref"
 
 // heldFromAgent are the refs a granted secret reaches that an agent may not write to: no rule that a person made for
 // this repository, or that forbids direct pushes, covers them. A rule of the Organization that lets everyone push says nothing about this ref.
