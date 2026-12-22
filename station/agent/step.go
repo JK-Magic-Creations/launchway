@@ -60,6 +60,18 @@ func (h *StepHandler) setRunning(item uuid.UUID, s *Step) {
 	h.running[item] = *s
 }
 
+// openLog opens the log of an item. A new Station's work directory is empty, so the directory of the logs is made here.
+func (h *StepHandler) openLog(item uuid.UUID) (*os.File, error) {
+	if err := os.MkdirAll(h.LogDir, 0o700); err != nil {
+		return nil, fmt.Errorf("agent: making the log's directory: %w", err)
+	}
+	f, err := os.OpenFile(filepath.Join(h.LogDir, item.String()+".log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("agent: making the log: %w", err)
+	}
+	return f, nil
+}
+
 // Handle runs the item's step. A failure to start the step is an error of the handler; a step that ran and exited is a result.
 func (h *StepHandler) Handle(ctx context.Context, w Work) (res Result, err error) {
 	s, err := h.Plan(w)
@@ -82,9 +94,9 @@ func (h *StepHandler) Handle(ctx context.Context, w Work) (res Result, err error
 	if err = os.MkdirAll(s.Workspace, 0o700); err != nil {
 		return Result{}, fmt.Errorf("agent: making the workspace: %w", err)
 	}
-	logf, err := os.OpenFile(filepath.Join(h.LogDir, w.Item.String()+".log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	logf, err := h.openLog(w.Item)
 	if err != nil {
-		return Result{}, fmt.Errorf("agent: making the log: %w", err)
+		return Result{}, err
 	}
 	// A close that fails may be the loss of the log's last writes, so it is an error of the step like any other.
 	defer func() { err = errors.Join(err, logf.Close()) }()

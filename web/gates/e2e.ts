@@ -32,6 +32,8 @@ import { walkPages } from "./walk.ts";
 
 const axeSource = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const wcag = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+// walkers is how many pages are walked at once.
+const walkers = 6;
 const views = [
   { name: "wide light", width: 1280, height: 800, scheme: "light" },
   { name: "wide dark", width: 1280, height: 800, scheme: "dark" },
@@ -87,38 +89,72 @@ async function axe(page: Page, where: string): Promise<string[]> {
 
 // inspect opens each address in each view and returns everything found. It follows the links of the application from the first.
 async function inspect(browser: Browser, origin: string, start: readonly string[], expected: readonly string[] = []) {
+  const seen = new Set<string>(start);
+  const queue = [...seen];
+  const found = new Map<string, string[]>();
+  let busy = 0;
+  // Several pages are walked at once: each view is a browser context of its own and only reads. A walker with nothing to take waits while
+  // another is busy, for that page's links may bring more.
+  const walker = async () => {
+    while (queue.length > 0 || busy > 0) {
+      const next = queue.shift();
+      if (next === undefined) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        continue;
+      }
+      busy++;
+      try {
+        const { findings, links } = await inspectPage(browser, origin, next, expected);
+        found.set(next, findings);
+        for (const link of links.filter((l) => !seen.has(l))) {
+          seen.add(link);
+          queue.push(link);
+        }
+      } finally {
+        busy--;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: walkers }, walker));
+  return { findings: [...seen].flatMap((address) => found.get(address) ?? []), seen };
+}
+
+// inspectPage walks one page in every view: what it does wrong, and where its links lead.
+async function inspectPage(browser: Browser, origin: string, address: string, expected: readonly string[]) {
   const findings: string[] = [];
-  const seen = new Set<string>();
-  const queue = [...start];
-  while (queue.length > 0) {
-    const next = queue.shift() ?? "/";
-    if (seen.has(next)) {
-      continue;
+  const links: string[] = [];
+  for (const view of views) {
+    const context = await browser.newContext({
+      viewport: { width: view.width, height: view.height },
+      colorScheme: view.scheme,
+    });
+    const page = await context.newPage();
+    const w: Watch = { findings: [], expected };
+    watch(page, origin, w);
+    await page.goto(origin + address);
+    await settle(page);
+    findings.push(...(await axe(page, `${address} (${view.name})`)));
+    if (await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) {
+      findings.push(`${address} (${view.name}): the page scrolls sideways`);
     }
-    seen.add(next);
-    for (const view of views) {
-      const context = await browser.newContext({
-        viewport: { width: view.width, height: view.height },
-        colorScheme: view.scheme,
-      });
-      const page = await context.newPage();
-      const w: Watch = { findings: [], expected };
-      watch(page, origin, w);
-      await page.goto(origin + next);
-      await settle(page);
-      findings.push(...(await axe(page, `${next} (${view.name})`)));
-      if (await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) {
-        findings.push(`${next} (${view.name}): the page scrolls sideways`);
+    if (view.name === "wide light") {
+      const all = await page.$$eval("a[href^='/']", (as) => as.map((a) => a.getAttribute("href") ?? "/"));
+      links.push(...all.filter((l) => !l.startsWith("/v1/")));
+      // A link to the API is a file to keep, not a page to walk: it must be answered, and never as a page. That the server says to keep
+      // it is held by the tests of kernel/api; the test server here sends no such header.
+      for (const file of new Set(all.filter((l) => l.startsWith("/v1/")))) {
+        const answer = await context.request.get(origin + file);
+        if (!answer.ok() || (answer.headers()["content-type"] ?? "").startsWith("text/html")) {
+          findings.push(
+            `${address}: the file ${file} is answered ${answer.status()} as ${answer.headers()["content-type"]}`,
+          );
+        }
       }
-      if (view.name === "wide light") {
-        const links = await page.$$eval("a[href^='/']", (as) => as.map((a) => a.getAttribute("href") ?? "/"));
-        queue.push(...links);
-      }
-      findings.push(...w.findings.map((f) => `${next} (${view.name}): ${f}`));
-      await context.close();
     }
+    findings.push(...w.findings.map((f) => `${address} (${view.name}): ${f}`));
+    await context.close();
   }
-  return { findings, seen };
+  return { findings, links };
 }
 
 // opened opens a page in a browser of its own. expected are the addresses whose failing answer the scenario asked for: a browser with no
@@ -1194,7 +1230,7 @@ function personFlows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
       expected: [memberMe],
       run: async (page, server, out) => {
         server.answer({ getMemberMe: "unauthenticated" });
-        await press(page, "Sign out of the Organization");
+        await press(page, "Sign out of acme");
         await arrives(page, origin, "/organization/sign-in", out);
       },
     },

@@ -40,6 +40,22 @@ async function checkPage(browser: Browser, origin: string, t: Target, mode: Mode
   return [...found, ...differences(name, readLayout(name), now)];
 }
 
+// Pages checked at once. Each check opens browser contexts of its own and only reads, so pages do not touch each other.
+const walkers = 4;
+
+// checkPages checks pages side by side and returns what it found in the order of the pages.
+async function checkPages(browser: Browser, origin: string, pages: readonly Target[], mode: Mode): Promise<string[]> {
+  const found = new Map<Target, string[]>();
+  const queue = [...pages];
+  const walker = async () => {
+    for (let t = queue.shift(); t !== undefined; t = queue.shift()) {
+      found.set(t, await checkPage(browser, origin, t, mode));
+    }
+  };
+  await Promise.all(Array.from({ length: walkers }, walker));
+  return pages.flatMap((t) => found.get(t) ?? []);
+}
+
 /** walkPages checks every routed page and returns what it found, or (in update mode) writes the layouts and returns the rest. */
 export async function walkPages(browser: Browser, mode: Mode): Promise<string[]> {
   mkdirSync(shots, { recursive: true });
@@ -47,26 +63,20 @@ export async function walkPages(browser: Browser, mode: Mode): Promise<string[]>
   const found: string[] = [...coverageOfBriefs()];
   const { server, organization } = await sampleApplication();
   try {
-    for (const t of targets(organization)) {
-      found.push(...(await checkPage(browser, server.url, t, mode)));
-    }
+    found.push(...(await checkPages(browser, server.url, targets(organization), mode)));
   } finally {
     await server.close();
   }
   const built = await bundle(scratch("entrance-dist"));
   const entrance = await serve(built.dist, { getOperatorMe: "unauthenticated", getMemberMe: "unauthenticated" });
   try {
-    for (const t of signedOutTargets) {
-      found.push(...(await checkPage(browser, entrance.url, t, mode)).map((f) => `signed out: ${f}`));
-    }
+    found.push(...(await checkPages(browser, entrance.url, signedOutTargets, mode)).map((f) => `signed out: ${f}`));
   } finally {
     await entrance.close();
   }
   const shipped = await serve(built.dist, { getOperatorMe: "unauthenticated" });
   try {
-    for (const t of shippedTargets) {
-      found.push(...(await checkPage(browser, shipped.url, t, mode)).map((f) => `shipped build: ${f}`));
-    }
+    found.push(...(await checkPages(browser, shipped.url, shippedTargets, mode)).map((f) => `shipped build: ${f}`));
   } finally {
     await shipped.close();
   }
