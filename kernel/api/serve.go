@@ -17,7 +17,6 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // maxPath is the longest path the server looks at.
@@ -255,10 +254,7 @@ func (s *Server) enterAnonymous(rq *reqState) bool {
 }
 
 // The longest a request that needs no credential waits for a place to run in.
-const (
-	anonymousWait     = 100 * time.Millisecond
-	anonymousWaitStep = 5 * time.Millisecond
-)
+const anonymousWait = 100 * time.Millisecond
 
 // takesAnonymousSlot says whether a request of the route runs in the places of those that need no credential: all of them but
 // health, readiness and the contract, which are answered from memory.
@@ -274,12 +270,17 @@ func takesAnonymousSlot(rt *route) bool {
 func (s *Server) waitAnonymous(ctx context.Context, rq *reqState) bool {
 	ctx, cancel := context.WithTimeout(ctx, anonymousWait)
 	defer cancel()
-	for !s.enterAnonymous(rq) {
-		if wait.For(ctx, "a place for a request with no sign-in", anonymousWaitStep) != nil {
+	for {
+		room := s.anonymous.room()
+		if s.enterAnonymous(rq) {
+			return true
+		}
+		select {
+		case <-ctx.Done():
 			return false
+		case <-room:
 		}
 	}
-	return true
 }
 
 // holdBody takes in a body about to be read of a request that needs no credential: it gets a short time to arrive, and is
@@ -324,11 +325,22 @@ func (rq *reqState) addresses() []slog.Attr {
 	return attrs
 }
 
+// countNobody counts a request of nobody known against its address and then its site. The site is asked only of an address
+// within its own limit, so one network cannot use up its neighbours'. The decision noted for the answer's headers is the
+// address's.
+func (s *Server) countNobody(ctx context.Context, rq *reqState) RateDecision {
+	d := s.cfg.Limiter.Allow(ctx, RateKey{Address: rq.addr})
+	rq.noteRate(d)
+	if site := siteOf(rq.addr); d.Allowed && site != rq.addr {
+		d = s.cfg.Limiter.Allow(ctx, RateKey{Site: site})
+	}
+	return d
+}
+
 // addressRefusal counts a request that is from nobody known against its network address and answers 429 when the address has
 // made too many.
 func (s *Server) addressRefusal(ctx context.Context, rq *reqState) *response {
-	d := s.cfg.Limiter.Allow(ctx, RateKey{Address: rq.addr})
-	rq.noteRate(d)
+	d := s.countNobody(ctx, rq)
 	if d.Allowed {
 		return nil
 	}
