@@ -434,3 +434,28 @@ func TestAnOwnerMadeWhileAChangeWaitedKeepsTheWayIn(t *testing.T) {
 		t.Errorf("the only Owner who can sign in gave up the role: %v", err)
 	}
 }
+
+// During a rollout a server of the older build takes a provider's word for a passkey, so no connection is turned on before the removing
+// migrations, which run when those servers have stopped, are all recorded.
+func TestNoConnectionIsTurnedOnBeforeTheOlderBuildIsGone(t *testing.T) {
+	for _, held := range []string{"contract_identity_connections_recorded", "contract_validate_session_proof", ""} {
+		database := ""
+		if held != "" {
+			database = testlib.DatabaseURLBeforeKernel(t, held)
+		}
+		w, s := newProviderWorldOn(t, database)
+		_, owner, _ := s.owner("acme", webauthntest.New(origin, "launchway.test"))
+		c := read[access.IdentityConnectionJSON](t, must(t, s.do(owner, "POST", connections, w.newConnection("Example ID")), 201))
+		answer := s.do(owner, "PUT", connections+"/"+c.ID.String()+"/turn-on", map[string]any{})
+		if held == "" {
+			must(t, answer, 200)
+			continue
+		}
+		if must(t, answer, 422); !strings.Contains(string(answer.body), "removing migrations") || !strings.Contains(string(answer.body), "older release has stopped") {
+			t.Errorf("%s held: the answer does not say what to wait for: %s", held, answer.body)
+		}
+		if listed := must(t, s.do(owner, "GET", connections, nil), 200); strings.Contains(string(listed.body), `"state":"on"`) {
+			t.Errorf("%s held: the connection is on: %s", held, listed.body)
+		}
+	}
+}

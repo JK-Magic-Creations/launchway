@@ -4,6 +4,10 @@
 -- The three tables are the Organization's: a connection, a link and a sign-in under way are read and changed only in a transaction
 -- bound to it, and go with it. A link names the member and holds the provider's id of the account (its subject), sealed, with a blind
 -- index to find it by. Nothing else a provider says is kept: no e-mail address, no name, no group and no token.
+--
+-- This file and the seven after it change tables that servers use while they run. Each locks one of those, and no more: a file that held
+-- one and waited for another would wait for a request that holds the other and waits for the first. This one locks the members, which
+-- the table of links refers to; its own tables are new and nobody uses them yet.
 
 CREATE TABLE kernel.identity_connections (
     org_id uuid NOT NULL,
@@ -114,24 +118,3 @@ COMMENT ON COLUMN kernel.identity_ceremonies.return_path IS 'class=operational; 
 COMMENT ON COLUMN kernel.identity_ceremonies.created_at IS 'class=operational';
 COMMENT ON COLUMN kernel.identity_ceremonies.expires_at IS 'class=operational';
 COMMENT ON COLUMN kernel.identity_ceremonies.used_at IS 'class=operational';
-
--- The connection a session came through, so that turning the connection off ends it. Unset for a session a passkey started. The
--- column is no reference: the session is the installation's row and the connection an Organization's.
-ALTER TABLE kernel.person_sessions ADD COLUMN connection_id uuid;
-COMMENT ON COLUMN kernel.person_sessions.connection_id IS 'class=operational; note=the provider connection the session came through, unset for a session a passkey started';
-
--- How the person of a session last proved who they are. What a provider says is good for this session and never makes what outlives the
--- connection: a passkey and an SSH key are the person's in every Organization, and ask for a passkey's proof. Every session there was
--- before this file, and every one an older build starts, stands on a passkey. The file after this one adds the check of the two words.
-ALTER TABLE kernel.person_sessions ADD COLUMN proved_by text DEFAULT 'passkey';
-COMMENT ON COLUMN kernel.person_sessions.proved_by IS 'class=operational; note=how the person last proved who they are: passkey, or provider for the word of the connection the session came through';
-
--- The connection whose word stood behind the member who made a token: the token ends with the member's link and with the connection.
--- The column is no reference, because the row outlives the connection and says why the token ended.
-ALTER TABLE kernel.tokens ADD COLUMN connection_id uuid;
-COMMENT ON COLUMN kernel.tokens.connection_id IS 'class=operational; note=the provider connection a member had proved who they are through when they made the token, unset for one made after a passkey';
-
--- When the host last recovered the person. A recovery is for a person who lost control of their sign-in, so an account linked before
--- it signs in no more, in any Organization: a recovery runs in one Organization and cannot reach the links of the others.
-ALTER TABLE kernel.people ADD COLUMN recovered_at timestamptz;
-COMMENT ON COLUMN kernel.people.recovered_at IS 'class=operational; note=when the person was last recovered with a code of the host: an account linked before then signs in no more';

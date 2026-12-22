@@ -42,6 +42,7 @@ Terms used exactly. A **connection** is one provider an Organization connected: 
 | IAM-68 | A provider's word adds or removes no passkey or SSH key, adds no deploy key, links no account, issues no join code of a Station or a server role, and confirms no replica: they ask for the proof of a passkey. One exception: a person with no passkey adds their first, or links an account, while they belong to this one Organization and the connection is on. Unlinking an account only takes a way in away, so any proof will do | Code (`provedByPasskey`, `mayAddWayIn`); column `person_sessions.proved_by` | `TestAProvidersWordMakesNoLastingCredential`, `TestAProvidersWordLetsNoMachineJoin`, `TestAFirstPasskeyNeedsOneOrganization`, `TestAFirstPasskeyNeedsTheConnectionOn` |
 | IAM-69 | An API token made on a provider's word, for the member or for a service account, names the connection and ends with the maker's link to it, and with turning off or removing the connection | Code (`holdLink`, `endLinkTokens`, `closeConnection`); column `tokens.connection_id` | `TestNothingMadeThroughAProviderOutlivesItsConnection`, `TestATokenAndTheEndOfItsLinkDoNotPassEachOther` |
 | IAM-70 | An Organization can fill only its own places for talking to providers, whatever issuers it types, and learns nothing of the installation's network from a provider that cannot be reached | Code (`idprovider.enter`, `noAnswer`) | `TestAnOrganizationFillsOnlyItsOwnPlaces`, `TestAnInsideAddressNeedsTheOperator` |
+| IAM-71 | A connection is turned on only when the ledger of migrations holds the last removing migration of this feature. The operator runs those once every server of the older release has stopped; such a server takes a provider's word for a passkey, and a token made there would not end with the connection | Code (`TurnOnIdentityConnection`, `olderBuildsGone`) | `TestNoConnectionIsTurnedOnBeforeTheOlderBuildIsGone` |
 
 ## Mechanism
 
@@ -82,6 +83,12 @@ A person who came with an account and has no passkey needs some way to a first o
 
 What such a member does for the Organization with their role stays, as it does for any member: a service account, a pool of Stations or a changed role is the Organization's, and the ledger says who made it.
 
+### What the ledger holds when a connection ends
+
+Turning a connection off, or removing it, writes one entry: it names the connection and counts the sessions and tokens that ended. There is no entry for each token. Each token's row and the entry of its issue name the connection, so the tokens that ended with it can still be found. Unlinking one member's account writes an entry for each token it ends.
+
+A passkey or an SSH key a person added stays when the connection goes: it is theirs, and lets them in for as long as they are a member.
+
 ### A return address for each connection
 
 An installation has many Organizations, and any of them can connect a provider it runs itself. With one return address for all, a hostile provider could send a browser on to another provider and be handed that provider's code (the mix-up attack). The ids of the Organization and the connection in the return address close this: a provider sends a code only to an address registered with it, and the server refuses a code that arrives at the page of another connection. Neither id is a secret.
@@ -106,7 +113,7 @@ An operator cannot sign in through a provider in this slice. The design allows i
 | `kernel.external_identities` | yes | `subject_sealed` is an envelope and `subject_index` a blind index; one link for an account, and one for a member, at a connection |
 | `kernel.identity_ceremonies` | yes | `binding_sealed` and `exchange_sealed` are envelopes; `used_at` is set once; a trip goes with its connection |
 | `kernel.person_sessions` | no | `connection_id` names the connection a session began at; `proved_by` says how its person last proved who they are |
-| `kernel.tokens` | yes | `connection_id` names the connection a token ends with; the reason is then `revoked`, and the ledger says that the connection ended it |
+| `kernel.tokens` | yes | `connection_id` names the connection a token ends with; the reason is then `revoked` |
 | `kernel.people` | no | `recovered_at` is the last recovery |
 
 ## Failure modes
@@ -119,6 +126,7 @@ An operator cannot sign in through a provider in this slice. The design allows i
 | A change to passkeys, keys or links on a provider's word | Nothing changes | 401 `step_up_required` |
 | An account nobody linked | Nobody is signed in and nobody is made | 401 `unauthenticated` |
 | A connection turned on while its provider cannot be read, or signs with the client secret | It stays off, and the answer says why | 422 |
+| A connection turned on before the removing migrations of the upgrade have run | It stays off, and the answer says what to wait for | 422 |
 | The last way in would go | Nothing changes | 409 `conflict` |
 | A person is disabled at the provider | They cannot sign in again; an open session lasts until its 8 hours end, unless the connection is turned off | none |
 
@@ -144,11 +152,10 @@ An operator cannot sign in through a provider in this slice. The design allows i
 
 ## Verification
 
-`kernel/access/identity_test.go` runs every flow against PostgreSQL and a provider in the test (`idprovidertest`) that misbehaves on request. `kernel/access/internal/idprovider/idprovider_test.go` holds the checks of the answer and the limits of the requests.
+`kernel/access/identity_test.go` runs every flow against PostgreSQL and a provider in the test (`idprovidertest`) that misbehaves on request. `kernel/access/internal/idprovider/idprovider_test.go` holds the checks of the answer and the limits of the requests. The browser gate walks the pages and goes through a sign-in, a link and a step-up.
 
 ## Known limits
 
-- The pages are not built, so the flow has no browser test yet.
 - An invitation can be accepted with an account only below the API: no route starts it, because an Organization has no connection before its first Owner, and inviting others is not built.
 - A provider with a certificate of a private authority cannot be connected.
 - A recovery cannot reach the tokens made on a provider's word in another Organization. The link there signs nobody in, and its tokens live until they expire, are revoked, or the connection there is turned off.
