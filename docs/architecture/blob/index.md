@@ -27,7 +27,7 @@ Each invariant is a property a test can fail. The tests are in `kernel/blob`, `k
 | Id | Property | Enforced by | Test |
 |---|---|---|---|
 | BLOB-1 | One Organization cannot read, list, link, hold, delete, upload to or commit anything of another. | Every statement names `org_id`; every table is registered with `kernel.wall`. | `TestOneOrganizationCannotReachAnythingOfAnother`, `TestTheWallSuitePassesTheBlobTables` |
-| BLOB-2 | A key in a store is `<organization id>/<kind>/<last two hex digits of the id>/<id>`, made here: one prefix for each Organization, and no part of a key comes from a caller. | `storeKey`, `store.ValidateKey`. | `TestTheStoreKeyIsMadeOfTheOrganizationTheKindAndAnIdAndNothingTheCallerSays` |
+| BLOB-2 | A key in a store is `<organization id>/<kind>/<last two hex digits of the id>/<id>`, with `-<id of the making>` after it for an object made from a growing one, made here: one prefix for each Organization, and no part of a key comes from a caller. | `storeKey`, `attemptKey`, `store.ValidateKey`. | `TestTheStoreKeyIsMadeOfTheOrganizationTheKindAndAnIdAndNothingTheCallerSays` |
 | BLOB-3 | The digest of a part is recorded once, and bytes that do not match it are never stored. | `ClaimPart` and the checked reader. | `TestBytesThatAreNotWhatWasDeclaredCommitNothing`, `TestAPartsDigestIsRecordedOnceAndAReissueWithAnotherDigestIsRefused` |
 | BLOB-4 | An object, its first reference, the quota settlement and its ledger entry commit in one transaction, or none does. | `CommitTx`. | `TestACallerTransactionThatFailsAfterCommitTxRollsTheCommitBack` |
 | BLOB-5 | Customer content is sealed; there is no option, field or seal mode that stores it unsealed. Every kind the platform keeps by default is customer content. | `newKinds` refuses an unsealed customer-content kind; `DefaultKinds`; no key service is `ErrNoKeys`. | `TestNoSettingTurnsSealingOffAndCustomerContentIsRefusedUnsealed`, `TestEveryDefaultKindIsCustomerContentAndSealed`, `TestNothingIsStoredForAKindThatMustBeEncryptedWhenThereIsNoKeyService` |
@@ -47,6 +47,7 @@ Each invariant is a property a test can fail. The tests are in `kernel/blob`, `k
 | BLOB-21 | The part does not start in a cell that does not list its participant of deletion, nor, when it seals, the key service's. | `Config.Cell` (`tenancy.Participants`), asked by `New`. | `TestThePartDoesNotStartInACellThatDoesNotListItsParticipant`, `TestACellSaysWhichParticipantsItLists` |
 | BLOB-19 | Bytes at an S3-compatible store that no row names, and uploads no session names, are found by listing and removed once old enough. | `reconcile`, `abortOrphanUploads`. | `TestTheReconcilerFindsOrphanObjectsAndUploadsAtTheS3Store`, `TestTheReconcilerRemovesBytesNoRowNamesAndOnlyWhenTheyAreOldEnough` |
 | BLOB-20 | A part sent straight to an S3-compatible store by a signed URL carries its SHA-256 checksum, the upload is created with that algorithm, and the completion names the checksum of every part. | `store/s3`; the fake refuses what the protocol refuses. | `TestTheFakeRefusesWhatTheServiceRefusesAboutChecksums`, `TestTheStoreKeepsTheRulesOfARealService` |
+| BLOB-31 | A key in a store is written by one upload only. Whatever cleans up after an upload that was given up, however late it runs and whatever the clock says, deletes no byte of an object, and a making that stalled commits nothing but its own upload. | A key of its own for each making (`attemptKey`); `CommitSession`, `SetUploadHandle` and every statement that claims, records, closes or removes a session or its parts name the key; `recheck` and the reconciliation compare keys, not ids. | `TestADelayedCleanupOfAnEarlierMakingDoesNotDeleteTheObject`, `TestAStalledMakingCannotCommitTheSessionOfALaterOne`, `TestTheReconciliationKeepsTheMadeObjectAndRemovesWhatAGivenUpMakingLeft`, `TestAStalledMakingRecordsNoPartInTheSessionOfALaterOne`, `TestALateCloserLeavesTheSessionOfALaterMaking`, `TestASessionWithAnOlderServersUploadEnds` |
 
 Every statement is also held by an index: `TestStatementsOverTablesThatGrowAreServedByIndexes` seeds 3,000 rows of each growing table for two Organizations and fails on a sequential scan.
 
@@ -122,7 +123,7 @@ stateDiagram-v2
 
 *Figure: an object becomes a tombstone by collection or by expiry, and its bytes are removed only after its undo window.*
 
-The sweep (`blob.sweep`, each Organization, at most 12 hours apart) does what the event jobs would have done: it ends sessions, removes due tombstones, expires objects, writes the last use of caches, verifies digests, collects and folds. The last use of a cache is noted in memory when it is read and written by the sweep in one statement, so a read writes no row.
+The sweep (`blob.sweep`, each Organization, at most 12 hours apart) does what the event jobs would have done: it ends sessions, removes due tombstones (one that cannot be ended or removed does not stop the others; the job then fails with its error), expires objects, writes the last use of caches, verifies digests, collects and folds. The last use of a cache is noted in memory when it is read and written by the sweep in one statement, so a read writes no row.
 
 | Kind | Lifetime | Undo window |
 |---|---|---|
@@ -252,6 +253,9 @@ The gates that hold this page true are `arch` (the home of each construct, the m
 
 ## Known limits
 
+- **Open: age is judged by two clocks.** A segment of a growing object is written to its store before its row, and the reconciliation tells such bytes from an orphan only by their age (`ReconcileMinAge`, two hours), measured between the server's clock and the store's. A server ahead of a filesystem store by more than that can remove a segment between its write and its row; the append is then accepted and the data is lost while success is reported. Judging age by the store's own clock would close it. S3 refuses requests from a clock that far out.
+- **Open: an object that stays committed is not reported.** A growing object whose making keeps failing stays `committed`; its parts are read all the same, but nothing raises an alert after hours without it being composed.
+- While servers of two releases run, a making that one begins and the other continues can fail until its session expires; the session then ends, the upload is aborted under both keys, and the next making succeeds. After a rollback, the second looks queued for keys of the newer form fail on the older release. No data is lost in either.
 - Objects written in parts while they are read, and invariants BLOB-22 to BLOB-30, are on [Growing objects](growing.md).
 - **Not built:** a scrub that reads stored bytes on a schedule; a lock enforced by the store (planned as opt-in, governance mode only); store credentials scoped to one Organization; the registry formats on top of objects; moving a placement (`RequestMove` says `ErrNotImplemented`).
 - The real-service test runs in the daily gate `real-store` when the run names a service in `LAUNCHWAY_TEST_S3`; until one is configured, that gate says it did not run.
