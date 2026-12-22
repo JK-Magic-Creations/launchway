@@ -40,6 +40,7 @@ func newJudgeWorld(t *testing.T) *judgeWorld {
 	man := git.Module{}.Manifest()
 	cell, _ := wall.NewCellAt(t, wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	h, _ := onDisk(t, git.Config{})
+	h.SetHoldsForTest(func(context.Context, entry.Actor, string, string) (bool, error) { return true, nil })
 	w := &judgeWorld{h: h, scope: wall.NewOrganization(t, cell, "judge"), rec: recordtest.Memory()}
 	if err := w.rec.Registry().Declare(man.Name, man.Records...); err != nil {
 		t.Fatal(err)

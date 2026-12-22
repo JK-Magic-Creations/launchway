@@ -19,6 +19,7 @@ type RepositoryBody struct {
 	Name          string    `json:"name"`
 	Visibility    string    `json:"visibility"`
 	DefaultBranch string    `json:"default_branch"`
+	DefaultPush   string    `json:"default_branch_push"`
 	GitServer     string    `json:"git_server"`
 	Archived      bool      `json:"archived"`
 	CreatedAt     time.Time `json:"created_at"`
@@ -105,7 +106,7 @@ type PurgeBody struct {
 
 func bodyOf(r Repository) RepositoryBody {
 	return RepositoryBody{
-		ID: r.ID.String(), Name: r.Name, Visibility: string(r.Visibility), DefaultBranch: r.DefaultBranch, GitServer: r.GitServer.String(),
+		ID: r.ID.String(), Name: r.Name, Visibility: string(r.Visibility), DefaultBranch: r.DefaultBranch, DefaultPush: string(r.DefaultPush), GitServer: r.GitServer.String(),
 		Archived: r.Archived, CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC(),
 	}
 }
@@ -237,6 +238,9 @@ func (h *Hosting) getRepository(ctx context.Context, call *api.OrgCall, _ api.No
 func (h *Hosting) updateRepository(ctx context.Context, call *api.OrgCall, in ChangeBody) (RepositoryBody, error) {
 	r, err := h.current(ctx, call)
 	if err != nil {
+		return RepositoryBody{}, err
+	}
+	if err = h.mayNameDefault(ctx, call.Unit, r, in.DefaultBranch); err != nil {
 		return RepositoryBody{}, err
 	}
 	c := Change(in)

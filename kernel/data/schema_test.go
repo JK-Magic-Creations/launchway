@@ -142,6 +142,40 @@ func TestTheRunBeforeARolloutHoldsRemovingMigrationsBack(t *testing.T) {
 	}
 }
 
+// The first and last file that let a member be a maintainer or a developer.
+const firstRolesMigration, lastRolesMigration = 87, 90
+
+// A server that has every file before the roles of members is rolled out with HoldRemoving: a wider CHECK is no removal, so none of them is
+// held back and the new build starts.
+func TestTheMigrationsOfTheRolesOfMembersAreExpandingAndTheRunBeforeARolloutHoldsNoneBack(t *testing.T) {
+	files, err := data.Load(data.KernelSource())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before, release []data.Migration
+	for _, m := range files {
+		switch {
+		case m.Version < firstRolesMigration:
+			before = append(before, m)
+		case m.Version <= lastRolesMigration:
+			release = append(release, m)
+		}
+	}
+	if len(release) != lastRolesMigration-firstRolesMigration+1 {
+		t.Fatalf("the files of the roles: %v", names(release))
+	}
+	url := testlib.EmptyDatabaseURL(t)
+	if _, err = data.ApplyFiles(t.Context(), ownerConfig(url), before); err != nil {
+		t.Fatal(err)
+	}
+	cfg := ownerConfig(url)
+	cfg.HoldRemoving = true
+	res, err := data.ApplyFiles(t.Context(), cfg, append(slices.Clone(before), release...))
+	if err != nil || len(res.Held) != 0 || !slices.Equal(names(res.Done), names(release)) {
+		t.Fatalf("the run before the rollout: done %v held %v, %v", names(res.Done), names(res.Held), err)
+	}
+}
+
 // The release of the members and of the graph's spans adds twelve files (0075 to 0086). A server of the release before it (everything
 // before 0075 applied, removing files included) is rolled out as the job before the rollout runs with HoldRemoving: none of them may be
 // held back, or the new build would stop at its start (ErrBehind) until an operator ran the removing job with the older builds stopped,

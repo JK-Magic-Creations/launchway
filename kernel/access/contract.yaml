@@ -6168,7 +6168,7 @@ components:
           properties:
             id: {type: string, format: uuid, description: "The Organization's id."}
             slug: {type: string, description: "The slug its routes take: a signed-in person never types it.", pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", maxLength: 40}
-        role: {type: string, description: "The member's role.", enum: [owner, viewer]}
+        role: {type: string, description: "The member's role.", enum: [owner, maintainer, developer, viewer]}
         session: {type: string, format: uuid, description: "The session the request came with."}
         authenticated_at: {type: string, format: date-time, description: "When the member last proved who they are in this session."}
         proved_by: {type: string, description: "How they did: with a passkey, or through an identity provider, which is not enough to change passkeys, keys and linked accounts.", enum: [passkey, provider]}
@@ -6181,7 +6181,7 @@ components:
       properties:
         id: {type: string, format: uuid, description: "The member."}
         name: {type: string, maxLength: 80, description: "The name it goes by in this Organization; left out when it has none yet."}
-        role: {type: string, description: "Its role.", enum: [owner, viewer]}
+        role: {type: string, description: "Its role.", enum: [owner, maintainer, developer, viewer]}
         state: {type: string, description: "Its state.", enum: [active]}
         origin: {type: string, description: "How it became a member: by the invitation of its Organization's first Owner, made by the host's command, or by another member's invitation.", enum: [first_owner, host, invited]}
         joined_at: {type: string, format: date-time, description: "When it became a member."}
@@ -6243,7 +6243,7 @@ components:
       required: [name, role]
       properties:
         name: {type: string, minLength: 1, maxLength: 80, description: "What the other members call the person. They may change it."}
-        role: {type: string, description: "The role it gives.", enum: [owner, viewer]}
+        role: {type: string, description: "The role it gives.", enum: [owner, maintainer, developer, viewer]}
     MemberInvitation:
       type: object
       description: "An invitation a member made: never its link."
@@ -6252,7 +6252,7 @@ components:
       properties:
         id: {type: string, format: uuid, description: "The invitation."}
         name: {type: string, maxLength: 80, description: "The name the new member starts with. Only the answer to a retry of the request that made the invitation leaves it out: no retry record holds a name."}
-        role: {type: string, description: "The role it gives.", enum: [owner, viewer]}
+        role: {type: string, description: "The role it gives.", enum: [owner, maintainer, developer, viewer]}
         invited_by: {type: string, format: uuid, description: "The member who made it."}
         created_at: {type: string, format: date-time, description: "When it was made."}
         expires_at: {type: string, format: date-time, description: "When its link stops working, or stopped."}
@@ -6283,7 +6283,7 @@ components:
       required: [organization, role, expires_at, providers]
       properties:
         organization: {type: string, description: "The slug of the Organization.", maxLength: 40}
-        role: {type: string, description: "The role it gives.", enum: [owner, viewer]}
+        role: {type: string, description: "The role it gives.", enum: [owner, maintainer, developer, viewer]}
         name: {type: string, maxLength: 80, description: "The name the new member starts with; left out when none was given."}
         expires_at: {type: string, format: date-time, description: "When it stops working."}
         providers:
@@ -6328,7 +6328,7 @@ components:
       additionalProperties: false
       required: [role]
       properties:
-        role: {type: string, description: "The role.", enum: [owner, viewer]}
+        role: {type: string, description: "The role.", enum: [owner, maintainer, developer, viewer]}
     StationJoin:
       type: object
       description: "A Station's request to join a pool."

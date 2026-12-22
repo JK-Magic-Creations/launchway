@@ -79,6 +79,8 @@ type RefProtectionBody struct {
 	Ref       string        `json:"ref"`
 	Protected bool          `json:"protected"`
 	Rules     []RefRuleBody `json:"rules"`
+	// DefaultBranch is given when the ref is the default branch.
+	DefaultBranch *DefaultBranchBody `json:"default_branch,omitempty"`
 }
 
 func ids(in []uuid.UUID) []string {
@@ -244,6 +246,9 @@ func (h *Hosting) getRefProtection(ctx context.Context, call *api.OrgCall, _ api
 	out := RefProtectionBody{Ref: v.Ref, Protected: v.Protected, Rules: make([]RefRuleBody, 0, len(v.Rules))}
 	for _, rule := range v.Rules {
 		out.Rules = append(out.Rules, ruleBodyOf(rule))
+	}
+	if ref == branchRefPrefix+r.DefaultBranch {
+		out.DefaultBranch = &DefaultBranchBody{Push: string(r.DefaultPush), Consequence: r.DefaultPush.consequence()}
 	}
 	return out, nil
 }

@@ -191,3 +191,9 @@ ORDER BY id LIMIT 1;
 -- name: EraseCommitIntents :execrows
 -- The commits of an Organization that are not recorded, for its deletion: there are few, as each lives for minutes.
 DELETE FROM git.commit_intents WHERE org_id = @org_id::uuid;
+
+-- name: SetDefaultPush :one
+-- Who may push to the default branch of a live repository, at the version that was read; no row when the version moved.
+UPDATE git.repositories SET is_default_push_open = @is_default_push_open, version = version + 1, updated_at = now()
+WHERE org_id = @org_id AND id = @id AND state = 'live' AND version = @version
+RETURNING *;

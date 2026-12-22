@@ -265,13 +265,15 @@ func (h *Hosting) signature(a entry.Actor) (by gitview.Person, behalf *gitview.P
 
 // madeCommit is a commit on its way from the first unit to its record.
 type madeCommit struct {
-	h        *Hosting
-	b        Browser
-	c        gitview.Caller
-	repo     Repository
-	branch   string
-	prepared gitview.Prepared
-	pull     *pulls.New
+	h      *Hosting
+	b      Browser
+	c      gitview.Caller
+	repo   Repository
+	branch string
+	// toDefault says that the branch is the default one and asks for the right to push to it.
+	toDefault bool
+	prepared  gitview.Prepared
+	pull      *pulls.New
 	// id is the intent, and the id of the push the commit is recorded as.
 	id uuid.UUID
 	// floor is the number of the last push recorded before the branches were compared for the pull request.
@@ -307,6 +309,11 @@ func (m *madeCommit) decide(ctx context.Context, call *api.OrgCall) (CommitMadeB
 	if err := m.stillThere(ctx, u); err != nil {
 		return CommitMadeBody{}, err
 	}
+	held, err := heldDefault(ctx, u, m.repo.ID)
+	if err != nil {
+		return CommitMadeBody{}, problem(err)
+	}
+	m.toDefault = held == branchRefPrefix+m.branch
 	plan, err := m.h.judgePush(ctx, u, m.repo.ID, []api.RefChange{m.move()})
 	var refused *api.RefusedPush
 	if errors.As(err, &refused) {
@@ -388,6 +395,9 @@ func (m *madeCommit) ask(ctx context.Context) error {
 	if m.pull != nil {
 		needs = append(needs, permissionOpenPull)
 	}
+	if m.toDefault {
+		needs = append(needs, permissionPushDefault)
+	}
 	for _, permission := range needs {
 		ok, err := m.h.holds(ctx, m.who, m.org, permission)
 		switch {
@@ -395,6 +405,8 @@ func (m *madeCommit) ask(ctx context.Context) error {
 			return api.NewError("unavailable", "The request could not be authorised. Nothing was written. Try again.").WithCause(err).WithRetryAfter(1)
 		case !ok && permission == permissionPush:
 			return problem(ErrNotFound) // as for anyone who may not push
+		case !ok && permission == permissionPushDefault:
+			return api.NewError("unprocessable", "The commit was refused, and nothing was changed: "+defaultRefusal+".")
 		case !ok:
 			return mayNotOpen()
 		}

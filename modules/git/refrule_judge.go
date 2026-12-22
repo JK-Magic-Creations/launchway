@@ -16,7 +16,7 @@ import (
 // judgePush holds the refs a push asks to move to the rules of the repository, before Git runs: by name, so that nothing of the push is
 // stored when a rule refuses it. A rule that forbids a forced update is Git's to enforce, with the objects of the push, and so the
 // plan tells the transport to run Git with the refusal of every update that is not a fast-forward. One refusal for the whole push, with
-// a line for each ref that breaks a rule. Rules that cannot be read refuse the push: an error here is never an allowance.
+// a line for each ref that breaks a rule. The default branch asks for a permission of its own besides (heldDefault). Rules that cannot be read refuse the push: an error here is never an allowance.
 func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (api.RefPlan, error) {
 	all, err := h.refRulesOf(ctx, u, repo)
 	if err != nil {
@@ -29,6 +29,14 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 	rules, err = refrule.Prepare(rules)
 	if err != nil {
 		return api.RefPlan{}, err // a rule that is not readable refuses the push, as rules that cannot be read do: it is never one that covers nothing
+	}
+	held, err := heldDefault(ctx, u, repo)
+	if err != nil {
+		return api.RefPlan{}, err
+	}
+	notDefault, err := h.refusesDefault(ctx, u, held, changes)
+	if err != nil {
+		return api.RefPlan{}, err // who may move the default branch could not be told, which is no allowance
 	}
 	who := refrule.Actor{ID: u.Actor().Ref}
 	var plan api.RefPlan
@@ -45,6 +53,9 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 				plan.Bypassed = map[string][]api.RefBypass{}
 			}
 			plan.Bypassed[c.Ref] = append(plan.Bypassed[c.Ref], api.RefBypass{Rule: use.Rule, Kind: use.Kind, Pattern: use.Pattern, Reason: use.Reason})
+		}
+		if notDefault && c.Ref == held { // a bypass of a rule is of that rule alone: it does not give the default branch
+			v.Refused = append([]refrule.Use{{Kind: kindDefaultBranch}}, v.Refused...)
 		}
 		if len(v.Refused) > 0 {
 			lines = append(lines, refusalLine(c.Ref, v.Refused))
@@ -97,6 +108,10 @@ func refusalLine(ref string, uses []refrule.Use) string {
 		if i >= MaxRulesNamed {
 			more = len(uses) - MaxRulesNamed
 			break
+		}
+		if use.Kind == kindDefaultBranch {
+			parts = append(parts, defaultRefusal)
+			continue
 		}
 		if use.Scope == refrule.ScopeDefault {
 			parts = append(parts, fmt.Sprintf("%s (no rule covers this tag, and a tag is not moved or removed unless a rule says it may be)", refusedWords(use.Kind)))

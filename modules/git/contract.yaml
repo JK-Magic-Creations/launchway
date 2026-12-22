@@ -27,7 +27,15 @@ x-launchway-permissions:
     held: organization
     roles: [owner]
   git.push:
-    description: "Lets a member push to the Organization's repositories over the Git transport. An API token of a member who holds it carries it; a caller who does not is refused as if the repository were not there."
+    description: "Lets a member push to the Organization's repositories over the Git transport and commit to them from the browser, as far as the rules of their refs allow; the default branch asks for git.push_default as well. An API token of a member who holds it carries it; a caller who does not is refused as if the repository were not there."
+    held: organization
+    roles: [developer, maintainer, owner]
+  git.push_default:
+    description: "Lets a member who may push move, make and delete the default branch of a repository, and choose which branch is the default one. The secrets of a repository's pipelines are given to runs of its default branch, so whoever may push there can use them. An Owner can open the default branch of a repository to everyone who may push."
+    held: organization
+    roles: [maintainer, owner]
+  git.default_branch:
+    description: "Lets a member set who may push to the default branch of a repository: maintainers and Owners, or everyone who may push."
     held: organization
     roles: [owner]
   git.pull_write:
@@ -94,6 +102,7 @@ paths:
                     name: payments
                     visibility: private
                     default_branch: main
+                    default_branch_push: restricted
                     git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                     archived: false
                     created_at: "2026-01-02T03:04:05Z"
@@ -144,6 +153,7 @@ paths:
                 name: payments
                 visibility: private
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
@@ -186,6 +196,7 @@ paths:
                 name: payments
                 visibility: private
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
@@ -199,7 +210,7 @@ paths:
     patch:
       operationId: gitUpdateRepository
       summary: Change a repository
-      description: "Changes the name, default branch or archived mark of a live repository, when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger; a change to the values it has changes nothing. After a rename the old name keeps leading reads to the repository, and no other repository may take it, until it is released (gitReleaseOldName) or ends after the days the installation sets. A change addressed by an old name is refused (conflict) with the current name, so a change never lands on a repository its sender did not mean. The visibility is not changed here but by gitSetRepositoryVisibility. If-Match: * skips the version check."
+      description: "Changes the name, default branch or archived mark of a live repository (another default branch asks for git.push_default as well), when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger; a change to the values it has changes nothing. After a rename the old name keeps leading reads to the repository, and no other repository may take it, until it is released (gitReleaseOldName) or ends after the days the installation sets. A change addressed by an old name is refused (conflict) with the current name, so a change never lands on a repository its sender did not mean. The visibility is not changed here but by gitSetRepositoryVisibility. If-Match: * skips the version check."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -238,6 +249,7 @@ paths:
                 name: billing
                 visibility: private
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 archived: true
                 created_at: "2026-01-02T03:04:05Z"
@@ -286,6 +298,7 @@ paths:
                 name: payments
                 visibility: private
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
@@ -344,10 +357,72 @@ paths:
                 name: payments
                 visibility: private
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
                 updated_at: "2026-01-03T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+  /v1/organizations/{organization}/git/repositories/{repository}/default-branch-push:
+    put:
+      operationId: gitSetDefaultBranchPush
+      summary: Set who may push to the default branch
+      description: "Opens the default branch of a live repository to everyone who may push, or restricts it to maintainers and Owners again, when If-Match holds the ETag of the version that was read. Every repository is made restricted. The secrets of a repository's pipelines are given to runs of its default branch, so whoever may push there can use them: the change needs a permission of its own (git.default_branch), held by Owners, and a passkey assertion of the last five minutes, and is recorded on the repository. The rules of its refs hold besides. Send an Idempotency-Key to make a retry safe."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.default_branch
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-safety: decision
+      x-launchway-records: [git.default_branch_push_changed]
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [step_up_required, conflict, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitDefaultBranchPush"
+            example:
+              push: open
+      responses:
+        "200":
+          description: The repository as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRepository"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                name: payments
+                visibility: private
+                default_branch: main
+                default_branch_push: open
+                git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-03T03:04:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Suspended"
         "404":
@@ -402,6 +477,7 @@ paths:
                 name: payments
                 visibility: internal
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
@@ -469,6 +545,7 @@ paths:
                     name: payments
                     visibility: private
                     default_branch: main
+                    default_branch_push: restricted
                     git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                     archived: false
                     created_at: "2026-01-02T03:04:05Z"
@@ -521,6 +598,7 @@ paths:
                 name: payments-old
                 visibility: private
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
@@ -3104,6 +3182,16 @@ components:
         archived:
           type: boolean
           description: Whether the repository is archived.
+    GitDefaultBranchPush:
+      type: object
+      description: Who may push to the default branch.
+      additionalProperties: false
+      required: [push]
+      properties:
+        push:
+          type: string
+          description: "Restricted is maintainers and Owners. Open is everyone who may push, and whoever may push there can use the secrets of this repository's runs."
+          enum: [restricted, open]
     GitRepositoryVisibility:
       type: object
       description: Who may read the repository.
@@ -3153,7 +3241,7 @@ components:
       type: object
       description: A live repository of the Organization.
       additionalProperties: false
-      required: [id, name, visibility, default_branch, git_server, archived, created_at, updated_at]
+      required: [id, name, visibility, default_branch, default_branch_push, git_server, archived, created_at, updated_at]
       properties:
         id:
           type: string
@@ -3173,6 +3261,10 @@ components:
         default_branch:
           type: string
           description: The default branch, without refs/heads/.
+        default_branch_push:
+          type: string
+          description: "Who may push to the default branch: restricted is maintainers and Owners (git.push_default), open is everyone who may push. Whoever may push there can use the secrets of this repository's runs."
+          enum: [restricted, open]
         archived:
           type: boolean
           description: Whether the repository is archived.
@@ -3194,7 +3286,7 @@ components:
       type: object
       description: A repository in the trash of the Organization.
       additionalProperties: false
-      required: [id, name, visibility, default_branch, git_server, archived, created_at, updated_at, trashed_at, etag]
+      required: [id, name, visibility, default_branch, default_branch_push, git_server, archived, created_at, updated_at, trashed_at, etag]
       properties:
         id:
           type: string
@@ -3214,6 +3306,10 @@ components:
         default_branch:
           type: string
           description: The default branch, without refs/heads/.
+        default_branch_push:
+          type: string
+          description: "Who may push to the default branch: restricted is maintainers and Owners (git.push_default), open is everyone who may push. Whoever may push there can use the secrets of this repository's runs."
+          enum: [restricted, open]
         archived:
           type: boolean
           description: Whether the repository is archived.
@@ -3532,6 +3628,19 @@ components:
           description: The rules that cover the ref, the Organization's and the repository's, with the rule that decides each choice among them.
           items:
             $ref: "#/components/schemas/GitRefRule"
+        default_branch:
+          type: object
+          description: Given when the ref is the default branch, which asks for more than the right to push unless an Owner opened it.
+          additionalProperties: false
+          required: [push, consequence]
+          properties:
+            push:
+              type: string
+              description: Who may push to it.
+              enum: [restricted, open]
+            consequence:
+              type: string
+              description: What that comes to, in words.
     GitMirror:
       type: object
       description: A push mirror of a repository and the state of its copying.

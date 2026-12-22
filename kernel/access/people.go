@@ -30,12 +30,17 @@ const (
 	InvitationLife = 72 * time.Hour
 )
 
-// The built-in roles a member can hold today. The contract names the others (BuiltInRoles); they are held by nobody until the
-// operations that need them exist.
+// The built-in roles a member can hold today (MemberRoles). The contract names the others (BuiltInRoles), which no member can be given yet:
+// a service account may hold some of them (ServiceRoles).
 const (
-	RoleOwner  = "owner"
-	RoleViewer = "viewer"
+	RoleOwner      = "owner"
+	RoleMaintainer = "maintainer"
+	RoleDeveloper  = "developer"
+	RoleViewer     = "viewer"
 )
+
+// MemberRoles are the roles a member can be given and invited to, the one that may do most first. The tables hold the same list in a CHECK.
+func MemberRoles() []string { return []string{RoleOwner, RoleMaintainer, RoleDeveloper, RoleViewer} }
 
 // The kinds of a person's ceremony.
 const (

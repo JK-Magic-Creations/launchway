@@ -58,6 +58,8 @@ type Repository struct {
 	Visibility    Visibility
 	DefaultBranch string
 	Archived      bool
+	// DefaultPush says who may push to the default branch.
+	DefaultPush DefaultPush
 	// GitServer is the Git server that holds the repository's data.
 	GitServer uuid.UUID
 	// Version counts the changes of the repository; a change names the version it was made against.
@@ -71,7 +73,8 @@ type Repository struct {
 func fromRow(r gitdb.GitRepository) Repository {
 	return Repository{
 		ID: r.ID, Name: r.Name, Visibility: Visibility(r.Visibility), DefaultBranch: r.DefaultBranch, Archived: r.IsArchived,
-		GitServer: r.GitServerID, Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, TrashedAt: r.TrashedAt,
+		DefaultPush: defaultPushOf(r.IsDefaultPushOpen),
+		GitServer:   r.GitServerID, Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, TrashedAt: r.TrashedAt,
 	}
 }
 

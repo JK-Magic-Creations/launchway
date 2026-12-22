@@ -72,7 +72,7 @@ func (q *Queries) AliasByKey(ctx context.Context, arg AliasByKeyParams) (AliasBy
 const beginPurge = `-- name: BeginPurge :one
 UPDATE git.repositories SET purging_at = now(), version = version + 1, updated_at = now()
 WHERE org_id = $1 AND id = $2 AND state = 'trashed' AND purging_at IS NULL
-RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at
+RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, is_default_push_open
 `
 
 type BeginPurgeParams struct {
@@ -99,6 +99,7 @@ func (q *Queries) BeginPurge(ctx context.Context, arg BeginPurgeParams) (GitRepo
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.IsDefaultPushOpen,
 	)
 	return i, err
 }
@@ -133,7 +134,7 @@ const createRepository = `-- name: CreateRepository :one
 INSERT INTO git.repositories (org_id, id, name, name_key, visibility, default_branch, git_server_id, created_at, updated_at)
 SELECT s.org_id, $1, $2, $3, $4, $5, s.id, now(), now()
 FROM git.servers s WHERE s.org_id = $6 AND s.id = $7
-RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at
+RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, is_default_push_open
 `
 
 type CreateRepositoryParams struct {
@@ -174,6 +175,7 @@ func (q *Queries) CreateRepository(ctx context.Context, arg CreateRepositoryPara
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.IsDefaultPushOpen,
 	)
 	return i, err
 }
@@ -350,7 +352,7 @@ func (q *Queries) InsertCommitIntent(ctx context.Context, arg InsertCommitIntent
 }
 
 const listLive = `-- name: ListLive :many
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at FROM git.repositories
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, is_default_push_open FROM git.repositories
 WHERE org_id = $1 AND state = 'live' AND name_key > $2::bytea
 ORDER BY name_key
 LIMIT $3::int
@@ -387,6 +389,7 @@ func (q *Queries) ListLive(ctx context.Context, arg ListLiveParams) ([]GitReposi
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.PurgingAt,
+			&i.IsDefaultPushOpen,
 		); err != nil {
 			return nil, err
 		}
@@ -399,7 +402,7 @@ func (q *Queries) ListLive(ctx context.Context, arg ListLiveParams) ([]GitReposi
 }
 
 const listTrashed = `-- name: ListTrashed :many
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at FROM git.repositories
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, is_default_push_open FROM git.repositories
 WHERE org_id = $1 AND state = 'trashed' AND purging_at IS NULL AND id > $2::uuid
 ORDER BY id
 LIMIT $3::int
@@ -436,6 +439,7 @@ func (q *Queries) ListTrashed(ctx context.Context, arg ListTrashedParams) ([]Git
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.PurgingAt,
+			&i.IsDefaultPushOpen,
 		); err != nil {
 			return nil, err
 		}
@@ -448,7 +452,7 @@ func (q *Queries) ListTrashed(ctx context.Context, arg ListTrashedParams) ([]Git
 }
 
 const liveByAlias = `-- name: LiveByAlias :one
-SELECT r.org_id, r.id, r.name, r.name_key, r.visibility, r.default_branch, r.is_archived, r.git_server_id, r.state, r.version, r.trashed_at, r.created_at, r.updated_at, r.purging_at FROM git.aliases a
+SELECT r.org_id, r.id, r.name, r.name_key, r.visibility, r.default_branch, r.is_archived, r.git_server_id, r.state, r.version, r.trashed_at, r.created_at, r.updated_at, r.purging_at, r.is_default_push_open FROM git.aliases a
 JOIN git.repositories r ON r.org_id = a.org_id AND r.id = a.repository_id
 WHERE a.org_id = $1 AND a.name_key = $2 AND a.created_at > $3::timestamptz AND r.state = 'live'
 `
@@ -478,12 +482,13 @@ func (q *Queries) LiveByAlias(ctx context.Context, arg LiveByAliasParams) (GitRe
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.IsDefaultPushOpen,
 	)
 	return i, err
 }
 
 const liveByID = `-- name: LiveByID :one
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'live'
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, is_default_push_open FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'live'
 `
 
 type LiveByIDParams struct {
@@ -510,12 +515,13 @@ func (q *Queries) LiveByID(ctx context.Context, arg LiveByIDParams) (GitReposito
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.IsDefaultPushOpen,
 	)
 	return i, err
 }
 
 const liveByKey = `-- name: LiveByKey :one
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at FROM git.repositories WHERE org_id = $1 AND name_key = $2 AND state = 'live'
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, is_default_push_open FROM git.repositories WHERE org_id = $1 AND name_key = $2 AND state = 'live'
 `
 
 type LiveByKeyParams struct {
@@ -542,6 +548,7 @@ func (q *Queries) LiveByKey(ctx context.Context, arg LiveByKeyParams) (GitReposi
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.IsDefaultPushOpen,
 	)
 	return i, err
 }
@@ -596,7 +603,7 @@ func (q *Queries) LockCommitMove(ctx context.Context, arg LockCommitMoveParams) 
 }
 
 const lockLive = `-- name: LockLive :one
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'live' FOR UPDATE
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, is_default_push_open FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'live' FOR UPDATE
 `
 
 type LockLiveParams struct {
@@ -623,12 +630,13 @@ func (q *Queries) LockLive(ctx context.Context, arg LockLiveParams) (GitReposito
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.IsDefaultPushOpen,
 	)
 	return i, err
 }
 
 const lockPurging = `-- name: LockPurging :one
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'trashed' AND purging_at IS NOT NULL FOR UPDATE
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, is_default_push_open FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'trashed' AND purging_at IS NOT NULL FOR UPDATE
 `
 
 type LockPurgingParams struct {
@@ -655,12 +663,13 @@ func (q *Queries) LockPurging(ctx context.Context, arg LockPurgingParams) (GitRe
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.IsDefaultPushOpen,
 	)
 	return i, err
 }
 
 const lockTrashed = `-- name: LockTrashed :one
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'trashed' AND purging_at IS NULL FOR UPDATE
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, is_default_push_open FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'trashed' AND purging_at IS NULL FOR UPDATE
 `
 
 type LockTrashedParams struct {
@@ -687,6 +696,7 @@ func (q *Queries) LockTrashed(ctx context.Context, arg LockTrashedParams) (GitRe
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.IsDefaultPushOpen,
 	)
 	return i, err
 }
@@ -847,7 +857,7 @@ func (q *Queries) ReleaseAlias(ctx context.Context, arg ReleaseAliasParams) (int
 }
 
 const repositoryExists = `-- name: RepositoryExists :one
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at FROM git.repositories WHERE org_id = $1 AND id = $2
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, is_default_push_open FROM git.repositories WHERE org_id = $1 AND id = $2
 `
 
 type RepositoryExistsParams struct {
@@ -874,6 +884,7 @@ func (q *Queries) RepositoryExists(ctx context.Context, arg RepositoryExistsPara
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.IsDefaultPushOpen,
 	)
 	return i, err
 }
@@ -917,7 +928,7 @@ const restoreRepository = `-- name: RestoreRepository :one
 UPDATE git.repositories
 SET state = 'live', trashed_at = NULL, name = $1, name_key = $2, visibility = 'private', version = version + 1, updated_at = now()
 WHERE org_id = $3 AND id = $4 AND state = 'trashed' AND purging_at IS NULL
-RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at
+RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, is_default_push_open
 `
 
 type RestoreRepositoryParams struct {
@@ -952,12 +963,13 @@ func (q *Queries) RestoreRepository(ctx context.Context, arg RestoreRepositoryPa
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.IsDefaultPushOpen,
 	)
 	return i, err
 }
 
 const searchLive = `-- name: SearchLive :many
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at FROM git.repositories
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, is_default_push_open FROM git.repositories
 WHERE org_id = $1 AND state = 'live' AND name_key >= $2::bytea AND name_key < $3::bytea AND name_key > $4::bytea
 ORDER BY name_key
 LIMIT $5::int
@@ -1003,6 +1015,7 @@ func (q *Queries) SearchLive(ctx context.Context, arg SearchLiveParams) ([]GitRe
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.PurgingAt,
+			&i.IsDefaultPushOpen,
 		); err != nil {
 			return nil, err
 		}
@@ -1014,10 +1027,52 @@ func (q *Queries) SearchLive(ctx context.Context, arg SearchLiveParams) ([]GitRe
 	return items, nil
 }
 
+const setDefaultPush = `-- name: SetDefaultPush :one
+UPDATE git.repositories SET is_default_push_open = $1, version = version + 1, updated_at = now()
+WHERE org_id = $2 AND id = $3 AND state = 'live' AND version = $4
+RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, is_default_push_open
+`
+
+type SetDefaultPushParams struct {
+	IsDefaultPushOpen bool
+	OrgID             uuid.UUID
+	ID                uuid.UUID
+	Version           int64
+}
+
+// Who may push to the default branch of a live repository, at the version that was read; no row when the version moved.
+func (q *Queries) SetDefaultPush(ctx context.Context, arg SetDefaultPushParams) (GitRepository, error) {
+	row := q.db.QueryRow(ctx, setDefaultPush,
+		arg.IsDefaultPushOpen,
+		arg.OrgID,
+		arg.ID,
+		arg.Version,
+	)
+	var i GitRepository
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.Name,
+		&i.NameKey,
+		&i.Visibility,
+		&i.DefaultBranch,
+		&i.IsArchived,
+		&i.GitServerID,
+		&i.State,
+		&i.Version,
+		&i.TrashedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.PurgingAt,
+		&i.IsDefaultPushOpen,
+	)
+	return i, err
+}
+
 const trashRepository = `-- name: TrashRepository :one
 UPDATE git.repositories SET state = 'trashed', trashed_at = now(), version = version + 1, updated_at = now()
 WHERE org_id = $1 AND id = $2 AND state = 'live' AND version = $3
-RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at
+RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, is_default_push_open
 `
 
 type TrashRepositoryParams struct {
@@ -1045,6 +1100,7 @@ func (q *Queries) TrashRepository(ctx context.Context, arg TrashRepositoryParams
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.IsDefaultPushOpen,
 	)
 	return i, err
 }
@@ -1054,7 +1110,7 @@ UPDATE git.repositories
 SET name = $1, name_key = $2, visibility = $3, default_branch = $4, is_archived = $5,
     version = version + 1, updated_at = now()
 WHERE org_id = $6 AND id = $7 AND state = 'live' AND version = $8
-RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at
+RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, is_default_push_open
 `
 
 type UpdateRepositoryParams struct {
@@ -1096,6 +1152,7 @@ func (q *Queries) UpdateRepository(ctx context.Context, arg UpdateRepositoryPara
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.IsDefaultPushOpen,
 	)
 	return i, err
 }

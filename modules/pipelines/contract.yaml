@@ -1991,7 +1991,7 @@ components:
           description: The id of the hosted repository whose pushes start the pipeline's Flights; absent when none is linked.
         secret_refs:
           type: array
-          description: The refs the pipeline's secrets may be used on besides the default branch.
+          description: "The refs the pipeline's secrets may be used on besides the default branch. Whoever may push to such a ref can use the secrets, and a developer may push to every ref no rule holds: add a rule of refs for it."
           items:
             type: string
         archived:
@@ -2052,7 +2052,7 @@ components:
           description: The id of the hosted repository whose pushes start the pipeline's Flights; absent when none is linked.
         secret_refs:
           type: array
-          description: The refs the pipeline's secrets may be used on besides the default branch.
+          description: "The refs the pipeline's secrets may be used on besides the default branch. Whoever may push to such a ref can use the secrets, and a developer may push to every ref no rule holds: add a rule of refs for it."
           items:
             type: string
         archived:
