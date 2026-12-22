@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -621,6 +622,49 @@ func TestOnlyAnOwnersSessionManagesConnections(t *testing.T) {
 	} {
 		if r.status != 401 {
 			t.Errorf("a program: %d %s", r.status, r.body)
+		}
+	}
+}
+
+// No answer about a connection says anything of its client secret: its fields are the ones listed here, none of which is about the
+// secret (so not its length either), and no answer, a refusal included, holds as much as six characters of it in a row.
+func TestNoAnswerAboutAConnectionSaysAnythingOfItsSecret(t *testing.T) {
+	w, s := newProviderWorld(t)
+	_, owner, _ := s.owner("acme", webauthntest.New(origin, "launchway.test"))
+	const first, second = "Qz7-first-hidden-value-Kp4", "Wx9-second-hidden-value-Jm2"
+	add := w.newConnection("Example ID")
+	add["client_secret"] = first
+	made := must(t, s.do(owner, "POST", connections, add), 201)
+	at := connections + "/" + read[access.IdentityConnectionJSON](t, made).ID.String()
+	answers := map[string]reply{
+		"add": made, "add a name again": must(t, s.do(owner, "POST", connections, add), 409),
+		"replace":           must(t, s.do(owner, "PUT", at+"/credentials", map[string]string{"client_id": "launchway", "client_secret": second}), 204),
+		"replace, refused":  must(t, s.do(owner, "PUT", at+"/credentials", map[string]string{"client_id": "a\nb", "client_secret": second}), 422),
+		"list":              must(t, s.do(owner, "GET", connections, nil), 200),
+		"turn on":           must(t, s.do(owner, "PUT", at+"/turn-on", map[string]any{}), 200),
+		"sign-in providers": must(t, s.do(owner, "GET", "/v1/access/member/sign-in/providers?organization=acme", nil), 200),
+		"turn off":          must(t, s.do(owner, "PUT", at+"/turn-off", map[string]any{}), 204),
+	}
+	for what, r := range answers {
+		for _, secret := range []string{first, second} {
+			for i := range len(secret) - 5 {
+				if strings.Contains(string(r.body), secret[i:i+6]) {
+					t.Errorf("%s answers with %q of the secret: %s", what, secret[i:i+6], r.body)
+				}
+			}
+		}
+	}
+	listed := read[struct {
+		Connections []map[string]any `json:"connections"`
+	}](t, answers["list"]).Connections
+	if len(listed) != 1 {
+		t.Fatalf("listed %v", listed)
+	}
+	for what, c := range map[string]map[string]any{"add": read[map[string]any](t, made), "list": listed[0], "turn on": read[map[string]any](t, answers["turn on"])} {
+		for field := range c {
+			if !slices.Contains([]string{"id", "name", "issuer", "client_id", "state", "created_at", "checked_at"}, field) {
+				t.Errorf("%s answers with the field %q", what, field)
+			}
 		}
 	}
 }
