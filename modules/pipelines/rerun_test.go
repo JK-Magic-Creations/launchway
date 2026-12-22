@@ -531,3 +531,26 @@ func TestAStoppedStepThatDidNotEndWithZeroIsNotTakenOver(t *testing.T) {
 		}
 	}
 }
+
+// A repeat of a push whose Flight ended before its definition was read is held to the on.push of the definition, as the first would have been: a
+// push the file does not want is not run as one.
+func TestARepeatThatReadsTheDefinitionRunsOnlyAPushTheFileWants(t *testing.T) {
+	const steps = "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  build: {run: make}\n"
+	for on, wanted := range map[string]bool{
+		"":                                false,
+		"on: {push: {branches: [other]}}": false,
+		"on: {push: {tags: ['*']}}":       false,
+		"on: {push: {branches: [main]}}":  true,
+		"on: {push: {branches: [main], paths: ['docs/**']}}": true,
+	} {
+		w := newFlightWorld(t)
+		first := w.pushed(t, "refs/heads/main")
+		w.mustCancel(t, first.ID, "")
+		again := w.mustRerun(t, first.ID, pipelines.RerunSelection{})
+		item, fence := w.fix.ClaimQueued(t, w.station)
+		w.reportPushed(t, item, fence, on+"\n"+steps)
+		if f := w.flightOf(t, again.ID); (f.Status == flight.Running || f.Status == flight.Queued) != wanted || (f.Cause == pipelines.CauseNotTriggered) == wanted {
+			t.Errorf("%q: the repeat is %s with the cause %q, wanted %v", on, f.Status, f.Cause, wanted)
+		}
+	}
+}

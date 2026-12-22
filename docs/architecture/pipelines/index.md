@@ -208,7 +208,7 @@ A Flight that ended can be run again by anyone who may start one. The repeat is 
 - **What would run.** `pipelinesPlanRerun` answers that for the same choice, and starts nothing. Its `notes` say in words what to know before, such as a step that ended with 0 after it was asked to stop.
 - **Files.** What is taken over is stored once and goes when it would have gone anyway: each artifact says when (`expires_at`).
 - **Secrets.** The grants are those of now, wider or narrower than at the first run. The commit must also be in the history of its branch or tag now. If it was taken off, the repeat runs without secrets and says so (`secrets_withheld: commit_not_on_ref`), so that a commit removed from a protected branch does not get that branch's secrets by being run again. If the Git server does not answer, nothing is started.
-- **What cannot be repeated.** A Flight that is open, one its definition did not want (`not_triggered`), and one that ended before its commit was known: start a new Flight on the ref. One that ended before its definition was read, at a commit that is known, has it read again at that commit.
+- **What cannot be repeated.** A Flight that is open, one its definition did not want (`not_triggered`), and one that ended before its commit was known: start a new Flight on the ref. One that ended before its definition was read, at a commit that is known, has it read again at that commit. If a push started it, the file must want the push, as at the first time.
 
 A repeat counts as an open Flight of its pipeline.
 
