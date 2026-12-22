@@ -25,10 +25,11 @@ VALUES (@org_id, @id, NULL, @name, @path, @ancestors::uuid[], 1, true, @now::tim
 ON CONFLICT DO NOTHING;
 
 -- name: ListProjectsSinceAfterID :many
--- The Projects of the Organization made at or after a time, after an id, in the order of their ids: at most row_limit. The second look
--- of the catch-up reads the Projects made since it began, which an id order alone did not show it.
+-- The Projects of the Organization made or changed at or after a time, after an id, in the order of their ids: at most row_limit. The
+-- second look of the catch-up reads the Projects made or changed since it began, which an id order alone did not show it. Every
+-- change of a Project sets updated_at.
 SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
-FROM kernel.projects WHERE org_id = @org_id AND created_at >= @since::timestamptz AND id > @after ORDER BY id LIMIT @row_limit;
+FROM kernel.projects WHERE org_id = @org_id AND updated_at >= @since::timestamptz AND id > @after ORDER BY id LIMIT @row_limit;
 
 -- name: ListProjectsAfterID :many
 -- The Projects of the Organization after an id, in the order of their ids: at most row_limit. A Project that is renamed or moved
@@ -207,6 +208,21 @@ SELECT id, state FROM kernel.projects WHERE org_id = @org_id AND id = ANY (@ids:
 -- name: ListHookMarks :many
 -- How far each module's hooks have been told of the Organization's existing Projects: at most one row for each module.
 SELECT module, after_id, is_done, (settled_at IS NOT NULL)::boolean AS is_settled, began_at, updated_at FROM kernel.project_hook_marks WHERE org_id = @org_id ORDER BY module LIMIT @row_limit;
+
+-- name: ReopenHookMark :exec
+-- Makes a settled mark look again: at the Projects made or changed since a margin before it was settled (began_at moves there), or,
+-- when is_done is false, from the start.
+UPDATE kernel.project_hook_marks SET after_id = @after_id, is_done = @is_done, settled_at = NULL,
+    began_at = updated_at - make_interval(secs => @margin_seconds::float8), updated_at = @now::timestamptz
+WHERE org_id = @org_id AND module = @module AND settled_at IS NOT NULL;
+
+-- name: AnyProjectChangedSince :one
+-- Whether a Project was made or changed since a time.
+SELECT EXISTS (SELECT 1 FROM kernel.projects WHERE org_id = @org_id AND updated_at >= @since::timestamptz);
+
+-- name: ExistingProjects :many
+-- Which of the ids given are Projects of the Organization.
+SELECT id FROM kernel.projects WHERE org_id = @org_id AND id = ANY (@ids::uuid[]);
 
 -- name: UpsertHookMark :exec
 -- Moves a module's mark: the last Project it was told of, whether it has been told of them all, and whether the second look is done.

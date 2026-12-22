@@ -530,6 +530,9 @@ func compose(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a ser
 	if err != nil {
 		return nil, err
 	}
+	if err = jobReg.Every(resweepName, w.sweepInterval(), newResweeper(cell, places, clk, places.Limits().SettleDelay).run); err != nil {
+		return nil, fmt.Errorf("the look at every Organization's graph: %w", err)
+	}
 	askable := &module.LateAuthorizer{}
 	started, err := set.Start(ctx, module.Deps{Graph: softwareGraph, Jobs: jobs.RegistryOf(jobReg), Queue: fwd.late.Units(), Clock: clk, Logger: log, Projects: places.Units(), Stations: sp.units, Blobs: module.NewBlobs(svc.Units(), sp.objects.Units()), Crypt: keys, Authorizer: askable, Organizations: api.CellOrganizations(cell)})
 	if err != nil {

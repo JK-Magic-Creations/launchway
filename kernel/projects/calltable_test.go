@@ -19,9 +19,10 @@ import (
 // projectCalls is every query of the Projects part's generated package.
 func projectCalls() call.Table[projectsdb.Queries] {
 	return call.Table[projectsdb.Queries]{
-		Names: []string{"AnyChildOf", "AnyResourceIn", "ArchivedIn", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteProject", "DeleteResource", "DropOldestAliases", "FindAliases", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertResource", "ListChildProjects", "ListHookMarks", "ListProjectRange", "ListProjectResources", "ListProjectsAfterID", "ListProjectsAmong", "ListProjectsFiltered", "ListProjectsSinceAfterID", "ListResources", "ListTopProjects", "LockAncestors", "LockProject", "LockResource", "MoveDescendants", "MoveResource", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "UpdateProjectPlace", "UpsertHookMark", "UpsertSettings"},
+		Names: []string{"AnyChildOf", "AnyProjectChangedSince", "AnyResourceIn", "ArchivedIn", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteProject", "DeleteResource", "DropOldestAliases", "ExistingProjects", "FindAliases", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertResource", "ListChildProjects", "ListHookMarks", "ListProjectRange", "ListProjectResources", "ListProjectsAfterID", "ListProjectsAmong", "ListProjectsFiltered", "ListProjectsSinceAfterID", "ListResources", "ListTopProjects", "LockAncestors", "LockProject", "LockResource", "MoveDescendants", "MoveResource", "ReopenHookMark", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "UpdateProjectPlace", "UpsertHookMark", "UpsertSettings"},
 		Calls: []call.Call[projectsdb.Queries]{
 			{Name: "AnyChildOf", Run: runAnyChildOf},
+			{Name: "AnyProjectChangedSince", Run: runAnyProjectChangedSince},
 			{Name: "AnyResourceIn", Run: runAnyResourceIn},
 			{Name: "ArchivedIn", Run: runArchivedIn},
 			{Name: "CountAliases", Run: runCountAliases},
@@ -31,6 +32,7 @@ func projectCalls() call.Table[projectsdb.Queries] {
 			{Name: "DeleteProject", Run: runDeleteProject},
 			{Name: "DeleteResource", Run: runDeleteResource},
 			{Name: "DropOldestAliases", Run: runDropOldestAliases},
+			{Name: "ExistingProjects", Run: runExistingProjects},
 			{Name: "FindAliases", Run: runFindAliases},
 			{Name: "GetProject", Run: runGetProject},
 			{Name: "GetProjectByPath", Run: runGetProjectByPath},
@@ -55,6 +57,7 @@ func projectCalls() call.Table[projectsdb.Queries] {
 			{Name: "LockResource", Run: runLockResource},
 			{Name: "MoveDescendants", Run: runMoveDescendants},
 			{Name: "MoveResource", Run: runMoveResource},
+			{Name: "ReopenHookMark", Run: runReopenHookMark},
 			{Name: "SetProjectState", Run: runSetProjectState},
 			{Name: "SetResourceVisibility", Run: runSetResourceVisibility},
 			{Name: "SubtreeIDs", Run: runSubtreeIDs},
@@ -1128,4 +1131,34 @@ func handUpdateProjectPlace(v call.Values) projectsdb.UpdateProjectPlaceParams {
 
 func handUpsertSettings(v call.Values) projectsdb.UpsertSettingsParams {
 	return projectsdb.UpsertSettingsParams{OrgID: v.OrgID(), ID: v.ID(), MaxDepth: 4, Now: callTime(), Version: 1}
+}
+
+func runReopenHookMark(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.ReopenHookMarkParams{OrgID: v.OrgID(), Module: "projects_graph", AfterID: v.ID(), IsDone: true, Now: callTime()}
+	call.Tune(tune, "ReopenHookMark", &a1)
+	call.IDs(&out.Given, []uuid.UUID{a1.AfterID})
+	out.Err = qr.ReopenHookMark(ctx, a1)
+	return out
+}
+
+func runAnyProjectChangedSince(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.AnyProjectChangedSinceParams{OrgID: v.OrgID(), Since: callTime()}
+	call.Tune(tune, "AnyProjectChangedSince", &a1)
+	r0, err := qr.AnyProjectChangedSince(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = boolNumber(r0), true
+	return out
+}
+
+func runExistingProjects(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.ExistingProjectsParams{OrgID: v.OrgID(), Ids: []uuid.UUID{v.ID()}}
+	call.Tune(tune, "ExistingProjects", &a1)
+	call.IDs(&out.Given, a1.Ids)
+	r0, err := qr.ExistingProjects(ctx, a1)
+	out.Err = err
+	call.IDs(&out.Returned, r0)
+	return out
 }

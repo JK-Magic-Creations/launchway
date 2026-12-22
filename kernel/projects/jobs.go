@@ -93,8 +93,8 @@ func (s *Service) RegisterJobs(reg *jobs.Registry, every time.Duration) error {
 //
 // A teller goes through three states. It catches up: pages by id from the start, the graph written with each Project (a Project
 // already there with the same properties changes nothing) and the module told of each (Created). Then it waits the settle delay
-// (Config.SettleDelay) from the end of the walk. Then it looks again, by page, at the Projects made since the catch-up began, which
-// a build still running during a rollout may have made without telling it, with an id below the mark that the walk had passed. Only
+// (Config.SettleDelay) from the end of the walk. Then it looks again, by page, at the Projects made or changed since the catch-up began, which
+// a build still running during a rollout may have made or changed without telling it, with an id below the mark that the walk had passed. Only
 // when every teller has done all three does the job end its schedule.
 func (s *Service) backfillJob(ctx context.Context, u *work.Unit, _ []byte) error {
 	if s.graph == nil && len(s.hooks) == 0 {
@@ -118,13 +118,15 @@ func (s *Service) backfillJob(ctx context.Context, u *work.Unit, _ []byte) error
 	}
 	waiting, now := false, s.now()
 	for _, t := range s.tellers() {
-		var m projectsdb.ListHookMarksRow
-		if i := slices.IndexFunc(marks, func(m projectsdb.ListHookMarksRow) bool { return m.Module == t.mark }); i >= 0 {
-			m = marks[i]
-		}
+		m := markOf(marks, t.mark)
 		switch {
+		case t.ended && !markOf(marks, graphMark).IsSettled:
+			waiting = true // the nodes of deleted Projects are looked for once the graph is filled
+			continue
 		case m.IsSettled:
 			continue
+		case t.ended:
+			return s.endPage(ctx, u, k, q, t, m)
 		case !m.IsDone:
 			return s.tellPage(ctx, u, k, q, t, m, false)
 		case m.AfterID == uuid.Nil && now.Before(m.UpdatedAt.Add(s.lim.SettleDelay)):
@@ -139,17 +141,32 @@ func (s *Service) backfillJob(ctx context.Context, u *work.Unit, _ []byte) error
 	return jobs.ErrStopSchedule
 }
 
+// markOf is the mark kept under a name, the zero mark when there is none.
+func markOf(marks []projectsdb.ListHookMarksRow, name string) projectsdb.ListHookMarksRow {
+	if i := slices.IndexFunc(marks, func(m projectsdb.ListHookMarksRow) bool { return m.Module == name }); i >= 0 {
+		return marks[i]
+	}
+	return projectsdb.ListHookMarksRow{}
+}
+
 // teller is what is told of the Projects of an Organization that were there before it: the graph, or one module's hooks.
 type teller struct {
 	// mark is the name its mark is kept under: the module's name, or graphMark.
 	mark  string
 	hooks *NamedHooks
+	// ended is the teller that ends the nodes of Projects that are gone: it tells nothing of the Projects that are there.
+	ended bool
 }
 
-// graphMark is the name the mark of the graph is kept under: the part refuses (ErrConfig) the hooks of a module of that name.
-const graphMark = "projects_graph"
+// graphMark and endedMark are the names the marks of the graph are kept under: the part refuses (ErrConfig) the hooks of a module
+// of either name.
+const (
+	graphMark = "projects_graph"
+	endedMark = "projects_ended"
+)
 
-// tellers are the graph (when there is one), then the modules' hooks in the order of their names.
+// tellers are the graph (when there is one), then the modules' hooks in the order of their names, then the end of the nodes of
+// Projects that are gone.
 func (s *Service) tellers() []teller {
 	var out []teller
 	if s.graph != nil {
@@ -158,7 +175,125 @@ func (s *Service) tellers() []teller {
 	for i := range s.hooks {
 		out = append(out, teller{mark: s.hooks[i].Module, hooks: &s.hooks[i]})
 	}
+	if s.graph != nil {
+		out = append(out, teller{mark: endedMark, ended: true})
+	}
 	return out
+}
+
+// gone reads one page of the nodes of Projects that hold, after a node id, and answers those whose Project is not there, with the
+// id to go on from and whether there may be more.
+func (s *Service) gone(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, after uuid.UUID) (refs []graph.Ref, next uuid.UUID, more bool, err error) {
+	size := min(backfillPage, s.graph.Settings().MaxPage, s.graph.Settings().MaxBatch)
+	held, err := s.graph.HoldingOf(ctx, tx, scope, kernelViewer{}, projectKind, after, size)
+	if err != nil || len(held) == 0 {
+		return nil, after, false, err
+	}
+	ids := make([]uuid.UUID, 0, len(held))
+	for _, h := range held {
+		id, perr := uuid.Parse(h.Key)
+		if perr != nil {
+			return nil, after, false, fmt.Errorf("projects: the key of a node of a Project: %w", perr)
+		}
+		ids = append(ids, id)
+	}
+	there, err := projectsdb.New(tx).ExistingProjects(ctx, projectsdb.ExistingProjectsParams{OrgID: scope.Organization().ID(), Ids: ids})
+	if err != nil {
+		return nil, after, false, err
+	}
+	exists := make(map[uuid.UUID]bool, len(there))
+	for _, id := range there {
+		exists[id] = true
+	}
+	for i, h := range held {
+		if !exists[ids[i]] {
+			refs = append(refs, graph.Ref{Kind: projectKind, Key: h.Key})
+		}
+	}
+	return refs, held[len(held)-1].ID, len(held) >= size, nil
+}
+
+// endPage ends the nodes of one page whose Projects are gone (a build from before the graph deleted them), and moves the mark.
+func (s *Service) endPage(ctx context.Context, u *work.Unit, k work.Kernel, q *projectsdb.Queries, t teller, m projectsdb.ListHookMarksRow) error {
+	org := k.Scope.Organization().ID()
+	refs, next, more, err := s.gone(ctx, k.Tx, k.Scope, m.AfterID)
+	if err != nil {
+		return err
+	}
+	if len(refs) > 0 {
+		if err = s.graphWrite(ctx, k.Tx, k.Scope, graph.Batch{Removes: refs}); err != nil {
+			return err
+		}
+	}
+	if err = q.UpsertHookMark(ctx, projectsdb.UpsertHookMarkParams{OrgID: org, ID: uuid.NewSHA1(org, []byte(t.mark)), Module: t.mark, AfterID: next,
+		IsDone: !more, IsSettled: !more, Now: s.now()}); err != nil {
+		return err
+	}
+	return u.Record(ctx, entry.Entry{Kind: KindGraphBackfilled, Target: entry.Ref{Kind: "projects.settings", ID: u.Organization()}, Outcome: entry.Succeeded,
+		Facts: map[string]any{"projects": int64(0), "removed": int64(len(refs))}})
+}
+
+// Resweep looks, for one Organization, for what a build from before the graph may have changed since its graph was filled, and
+// starts the job for it: the server runs it for every Organization once it has started, so an Organization nobody changes is filled
+// too, and a change made while an older build served (a rollout, a rollback) is found when a newer one starts again. It writes
+// nothing when the Organization is filled and nothing changed. It costs reads bounded by the Projects the Organization has.
+func (s *Service) Resweep(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
+	if s.graph == nil && len(s.hooks) == 0 {
+		return nil
+	}
+	q := projectsdb.New(tx)
+	org := scope.Organization().ID()
+	if _, err := lock(ctx, q, org, DefaultID(org)); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil // no default Project, no Project
+		}
+		return err
+	}
+	marks, err := q.ListHookMarks(ctx, projectsdb.ListHookMarksParams{OrgID: org, RowLimit: maxHookMarks})
+	if err != nil {
+		return err
+	}
+	var settled []teller
+	for _, t := range s.tellers() {
+		if markOf(marks, t.mark).IsSettled {
+			settled = append(settled, t)
+		}
+	}
+	if len(settled) < len(s.tellers()) {
+		return s.subscribe(ctx, tx, scope)
+	}
+	missed, err := s.missed(ctx, tx, scope, q, marks, settled)
+	if err != nil || !missed {
+		return err
+	}
+	for _, t := range settled {
+		if err = q.ReopenHookMark(ctx, projectsdb.ReopenHookMarkParams{OrgID: org, Module: t.mark, AfterID: uuid.Nil, IsDone: !t.ended,
+			MarginSeconds: s.lim.SettleDelay.Seconds(), Now: s.now()}); err != nil {
+			return err
+		}
+	}
+	return s.subscribe(ctx, tx, scope)
+}
+
+// missed says whether a Project was made or changed since a little before the marks settled, or a node holds of a Project that is gone.
+func (s *Service) missed(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, q *projectsdb.Queries, marks []projectsdb.ListHookMarksRow, settled []teller) (bool, error) {
+	since := s.now()
+	for _, t := range settled {
+		if at := markOf(marks, t.mark).UpdatedAt; at.Before(since) {
+			since = at
+		}
+	}
+	changed, err := q.AnyProjectChangedSince(ctx, projectsdb.AnyProjectChangedSinceParams{OrgID: scope.Organization().ID(), Since: since.Add(-s.lim.SettleDelay)})
+	if err != nil || changed || s.graph == nil {
+		return changed, err
+	}
+	for after, more := uuid.Nil, true; more; {
+		var refs []graph.Ref
+		if refs, after, more, err = s.gone(ctx, tx, scope, after); err != nil || len(refs) > 0 {
+			return len(refs) > 0, err
+		}
+	}
+	return false, nil
 }
 
 // page reads the Projects after an id, in the order of ids.
@@ -168,7 +303,7 @@ func (s *Service) page(ctx context.Context, q *projectsdb.Queries, org, after uu
 }
 
 // pageFor reads the page of Projects a teller is to be told of next: after its mark by id, and, in the second look, only those made
-// since its catch-up began.
+// or changed since its catch-up began.
 func (s *Service) pageFor(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, m projectsdb.ListHookMarksRow, second bool) ([]row, error) {
 	if !second {
 		return s.page(ctx, q, org, m.AfterID, backfillPage)

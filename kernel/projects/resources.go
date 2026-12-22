@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -108,29 +109,46 @@ func (s *Service) visible(ctx context.Context, q *projectsdb.Queries, org uuid.U
 // deletion until the transaction ends: the placement commits into a Project that is there and not frozen.
 //
 // It answers the Project as the graph's node holds it, so that a placement writes the node of the Project in the same batch as its
-// edge: a Project made before the graph existed can be placed into before the backfill has reached it.
+// edge: a Project made before the graph existed can be placed into before the backfill has reached it. What it answers is read after
+// the locks: a change that was being made when it asked for them has been committed by then, and the values read before are its past.
 func (*Service) home(ctx context.Context, q *projectsdb.Queries, scope tenancy.Scope, id uuid.UUID) (graphProject, error) {
 	org := scope.Organization().ID()
-	r, err := q.GetProject(ctx, projectsdb.GetProjectParams{OrgID: org, ID: id})
-	if tenancy.IsNoRows(err) {
-		return graphProject{}, ErrNotFound
-	}
-	if err != nil {
-		return graphProject{}, err
-	}
-	locked, err := q.LockAncestors(ctx, projectsdb.LockAncestorsParams{OrgID: org, Ids: r.Ancestors})
-	if err != nil {
-		return graphProject{}, err
-	}
-	if len(locked) != len(r.Ancestors) {
-		return graphProject{}, ErrNotFound
-	}
-	for _, l := range locked {
-		if l.State == StateArchived {
-			return graphProject{}, ErrArchived
+	read := func() (projectsdb.GetProjectRow, error) {
+		r, err := q.GetProject(ctx, projectsdb.GetProjectParams{OrgID: org, ID: id})
+		if tenancy.IsNoRows(err) {
+			return r, ErrNotFound
 		}
+		return r, err
 	}
-	return graphProject{id: r.ID, name: r.Name, path: string(r.Path), archived: r.State == StateArchived}, nil
+	r, err := read()
+	if err != nil {
+		return graphProject{}, err
+	}
+	// Once the Project itself is locked its ancestors stay, so a second turn is the last unless it was moved before that.
+	for range HardDepth {
+		locked, lerr := q.LockAncestors(ctx, projectsdb.LockAncestorsParams{OrgID: org, Ids: r.Ancestors})
+		if lerr != nil {
+			return graphProject{}, lerr
+		}
+		now, rerr := read()
+		if rerr != nil {
+			return graphProject{}, rerr
+		}
+		if !slices.Equal(now.Ancestors, r.Ancestors) {
+			r = now // moved while the locks were waited for: the Projects above it now are locked too
+			continue
+		}
+		if len(locked) != len(now.Ancestors) {
+			return graphProject{}, ErrNotFound
+		}
+		for _, l := range locked {
+			if l.State == StateArchived {
+				return graphProject{}, ErrArchived
+			}
+		}
+		return graphProject{id: now.ID, name: now.Name, path: string(now.Path), archived: now.State == StateArchived}, nil
+	}
+	return graphProject{}, ErrVersion
 }
 
 // owned reads a resource the module may change: one of its own kinds, placed. The row is locked for the rest of the transaction, so a
@@ -169,6 +187,10 @@ func (s *Service) Place(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 	}
 	home, err := s.homeIn(ctx, tx, q, scope, project)
 	if err != nil {
+		return Resource{}, err
+	}
+	// An Organization whose resources are placed and whose Projects are never changed has its graph filled too.
+	if err = s.subscribe(ctx, tx, scope); err != nil {
 		return Resource{}, err
 	}
 	now := s.now()

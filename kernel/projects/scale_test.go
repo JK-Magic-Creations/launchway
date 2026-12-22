@@ -130,6 +130,8 @@ func planCases(d scaleData) []planCase {
 		{"read a resource", "getResource", 1, []string{orgArg, uuidLit(one)}},
 		{"list the resources of a Project", "listResources", 101, []string{orgArg, uuidLit(children[0]), "'" + kind + "'", uuidLit(uuid.Nil), "true", "100"}},
 		{"list the resources of every kind in a Project", "listProjectResources", 101, []string{orgArg, uuidLit(children[0]), "''", uuidLit(uuid.Nil), "true", "100"}},
+		{"list the resources of a Project that are not private", "listResources", 101, []string{orgArg, uuidLit(children[0]), "'" + kind + "'", uuidLit(uuid.Nil), "false", "100"}},
+		{"list the resources of every kind that are not private", "listProjectResources", 101, []string{orgArg, uuidLit(children[0]), "''", uuidLit(uuid.Nil), "false", "100"}},
 		{"lock a resource", "lockResource", 1, []string{orgArg, uuidLit(one)}},
 		{"list the Projects by id", "listProjectsAfterID", 101, []string{orgArg, uuidLit(uuid.Nil), "100"}},
 		{"count the old paths, to a bound", "countAliases", 10_001, []string{orgArg, "10001"}},

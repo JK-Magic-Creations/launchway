@@ -282,6 +282,10 @@ func CheckedUnit(ctx context.Context, tx Tx) bool { return core.CheckedUnit(ctx,
 // IsTimeout reports whether a statement or the caller's deadline ran out.
 func IsTimeout(err error) bool { return core.IsTimeout(err) }
 
+// RunAgain is what a kernel part returns when a concurrent unit of work passed this one and it has to run again;
+// IsConflicting matches it.
+func RunAgain(why string) error { return core.RunAgain(why) }
+
 // IsConflicting reports whether the transaction kept failing against concurrent ones until its retries were used up.
 func IsConflicting(err error) bool { return core.IsConflicting(err) }
 

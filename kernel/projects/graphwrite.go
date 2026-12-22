@@ -1,9 +1,11 @@
 package projects
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -52,6 +54,18 @@ func (s *Service) graphWriteChanged(ctx context.Context, tx tenancy.Tx, scope te
 	}
 	changed := false
 	most := s.graph.Settings().MaxBatch
+	// The graph writes a batch in the order of its ids; one that is cut in several is put in that order first, so the parts together
+	// take the nodes in the order every other writer does.
+	if len(b.Nodes) > most || len(b.Removes) > most {
+		org := scope.Organization().ID()
+		byID := func(x, y graph.Ref) int {
+			i, j := graph.NodeID(org, x.Kind, x.Key), graph.NodeID(org, y.Kind, y.Key)
+			return bytes.Compare(i[:], j[:])
+		}
+		b.Nodes, b.Removes = slices.Clone(b.Nodes), slices.Clone(b.Removes)
+		slices.SortFunc(b.Nodes, func(x, y graph.Node) int { return byID(x.Ref, y.Ref) })
+		slices.SortFunc(b.Removes, byID)
+	}
 	for len(b.Nodes)+len(b.Edges)+len(b.Ends)+len(b.Removes) > 0 {
 		var part graph.Batch
 		room := most

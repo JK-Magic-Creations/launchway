@@ -32,10 +32,10 @@ func (w *world) backAgain() {
 	w.mustWrite(graph.Batch{Edges: []graph.Edge{dependsEdge("a", "b")}})
 }
 
-// An edge that goes and comes back within the gap holds again in the span it had: no row is added, so an edge that flaps does not
-// grow the table, and the edge holds.
-func TestAnEdgeThatComesBackWithinTheGapIsReopenedAndNoRowIsAdded(t *testing.T) {
-	w := newWorld(t, graph.Settings{})
+// Where a gap is set, an edge that goes and comes back within it holds again in the span it had: no row is added, so an edge that
+// flaps does not grow the table, and the edge holds.
+func TestAnEdgeThatComesBackWithinASetGapIsReopenedAndNoRowIsAdded(t *testing.T) {
+	w := newWorld(t, graph.Settings{ReopenGap: graph.Gap(time.Minute)})
 	w.seedDepends()
 	for range 5 {
 		w.endDepends()
@@ -59,7 +59,7 @@ func TestAnEdgeThatComesBackAfterTheGapOrChangedIsANewSpan(t *testing.T) {
 	if n := len(late.spans(late.a, true)); n != 2 {
 		t.Errorf("an edge back after a gap of a nanosecond has %d spans, want 2", n)
 	}
-	changed := newWorld(t, graph.Settings{})
+	changed := newWorld(t, graph.Settings{ReopenGap: graph.Gap(time.Minute)})
 	changed.mustWrite(graph.Batch{Nodes: append(repoNodes("a"), graph.Node{Ref: image("x"), How: graph.Observed}), Edges: []graph.Edge{builds(repo("a"), image("x"), "one")}})
 	changed.mustWrite(graph.Batch{Ends: []graph.EdgeEnd{{Kind: "notes.builds", From: repo("a"), To: image("x")}}})
 	changed.mustWrite(graph.Batch{Edges: []graph.Edge{builds(repo("a"), image("x"), "two")}})
@@ -89,9 +89,9 @@ func TestAnEdgeAtItsMostSpansIsRefusedAndNothingOfTheBatchIsKept(t *testing.T) {
 	}
 }
 
-// A gap of none keeps every gap: an edge that comes back at once is a span of its own, however soon, and the unset gap is the default
-// (the edge that comes back at once is reopened).
-func TestAGapOfNoneKeepsEveryGapAndAnUnsetGapIsTheDefault(t *testing.T) {
+// A gap of none keeps every gap: an edge that comes back at once is a span of its own, however soon. The unset gap is none, so what
+// held when, and what followers of the changes are told, is what happened.
+func TestAGapOfNoneKeepsEveryGapAndAnUnsetGapIsNone(t *testing.T) {
 	none := newWorld(t, graph.Settings{ReopenGap: graph.Gap(0)})
 	none.seedDepends()
 	none.endDepends()
@@ -102,14 +102,18 @@ func TestAGapOfNoneKeepsEveryGapAndAnUnsetGapIsTheDefault(t *testing.T) {
 		t.Errorf("an edge that went and came back twice with a gap of none has %d spans, want 3", n)
 	}
 	unset := newWorld(t, graph.Settings{})
-	if g := unset.g.Settings().ReopenGap; g == nil || *g != time.Minute {
-		t.Errorf("the unset gap is %v, want a minute", g)
+	if g := unset.g.Settings().ReopenGap; g == nil || *g != 0 {
+		t.Errorf("the unset gap is %v, want none", g)
 	}
 	unset.seedDepends()
 	unset.endDepends()
+	between := time.Now()
 	unset.backAgain()
-	if n := len(unset.spans(unset.a, true)); n != 1 {
-		t.Errorf("an edge that came back at once with the default gap has %d spans, want 1", n)
+	if n := len(unset.spans(unset.a, true)); n != 2 {
+		t.Errorf("an edge that came back at once with no gap set has %d spans, want 2", n)
+	}
+	if got := unset.neighbors(repo("a"), "notes.depends_on", graph.Out, &between, 10); len(got) != 0 {
+		t.Errorf("the edge is said to have held while it did not: %v", got)
 	}
 }
 

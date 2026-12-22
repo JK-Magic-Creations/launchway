@@ -228,8 +228,8 @@ func (c *Config) timesAndHooks() error {
 	if c.HookTimeout < 0 || c.SettleDelay < 0 {
 		return fmt.Errorf("%w: the hook timeout or the settle delay is below zero", ErrConfig)
 	}
-	if slices.ContainsFunc(c.Hooks, func(h NamedHooks) bool { return h.Module == graphMark }) {
-		return fmt.Errorf("%w: %s is the name of the mark of the graph, not of a module", ErrConfig, graphMark)
+	if slices.ContainsFunc(c.Hooks, func(h NamedHooks) bool { return h.Module == graphMark || h.Module == endedMark }) {
+		return fmt.Errorf("%w: %s and %s are names of marks of the graph, not of modules", ErrConfig, graphMark, endedMark)
 	}
 	return nil
 }

@@ -61,7 +61,7 @@ func Kinds() []entry.Spec {
 		{KindResourceMoved, "A resource was moved to another Project, and takes what is granted there from then on."},
 		{KindResourceRemoved, "A module removed one of its resources from the register."},
 		{KindVisibilityChanged, "Who may read a resource beyond its grants was changed."},
-		{KindGraphBackfilled, "A page of the Projects that were there before the software graph, or made while they were being written, was written into it."},
+		{KindGraphBackfilled, "A page of the Projects that were there before the software graph, or changed while an older build served, was written into it, or the nodes of Projects deleted meanwhile were ended."},
 		{KindHooksCaughtUp, "A module whose hooks on Projects are new to the server was told of a page of the Projects that were already there, or made while it was being told."},
 	}
 	out := make([]entry.Spec, 0, len(explain))
@@ -69,7 +69,7 @@ func Kinds() []entry.Spec {
 		fs := fields()
 		switch e.kind {
 		case KindGraphBackfilled:
-			fs = []entry.Field{{Name: "projects", Type: entry.FieldInt}}
+			fs = []entry.Field{{Name: "projects", Type: entry.FieldInt}, {Name: "removed", Type: entry.FieldInt}}
 		case KindHooksCaughtUp:
 			fs = []entry.Field{{Name: "module", Type: entry.FieldString, Max: 40}, {Name: "projects", Type: entry.FieldInt}}
 		}

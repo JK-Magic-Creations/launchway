@@ -85,6 +85,12 @@ type graphWorld struct {
 
 func newGraphWorld(t *testing.T, change ...func(*projects.Config)) *graphWorld {
 	t.Helper()
+	return newGraphWorldWith(t, graph.Settings{}, change...)
+}
+
+// newGraphWorldWith is newGraphWorld with the graph's settings given.
+func newGraphWorldWith(t *testing.T, set graph.Settings, change ...func(*projects.Config)) *graphWorld {
+	t.Helper()
 	cell, appURL := wall.NewCellAt(t)
 	clk := clock.NewFake(start())
 	mem := recordtest.Memory(entry.WithClock(clk))
@@ -103,7 +109,7 @@ func newGraphWorld(t *testing.T, change ...func(*projects.Config)) *graphWorld {
 	must(reg.Declare("ping", graph.Decl{Nodes: []graph.NodeKind{{Name: "ping.thing", Explain: "A thing.", Props: []graph.Prop{{Name: "name", Type: graph.PropString, Max: 40}}}}}))
 	must(reg.Declare("pong", graph.Decl{Nodes: []graph.NodeKind{{Name: "pong.ball", Explain: "A ball."}}}))
 	must(reg.Seal())
-	g, err := graph.New(reg, graph.Settings{})
+	g, err := graph.New(reg, set)
 	must(err)
 	cfg := projects.Config{Recorder: mem, Clock: clk, Graph: g, Kinds: map[string][]projects.KindDecl{
 		pingModule:  {{Name: thing, Explain: "A thing the ping module keeps."}},

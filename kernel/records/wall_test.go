@@ -117,6 +117,10 @@ func tuneGraphNodeWrites(params any) {
 		p.NodeIds = []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}
 	case *recordsdb.MissingNodesParams:
 		p.NodeIds = []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}
+	case *recordsdb.LockNodesParams:
+		p.NodeIds = []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}
+	case *recordsdb.NodesNotAsGivenParams:
+		p.NodeIds, p.Props, p.Hows = []uuid.UUID{seedNode(p.OrgID, 0)}, [][]byte{other}, []string{"declared"}
 	case *recordsdb.DeleteNodesBegunHereParams:
 		p.NodeIds, p.Writer, p.Request = []uuid.UUID{seedNode(p.OrgID, 0)}, wallWriter, wallRequest
 	case *recordsdb.EndNodesParams:
@@ -139,6 +143,8 @@ func tuneGraphEdgeWrites(params any) {
 		p.FromIds, p.Kinds, p.ToIds, p.Most = []uuid.UUID{seedNode(p.OrgID, 0)}, []string{"wall.edge"}, []uuid.UUID{seedNode(p.OrgID, 1)}, 1000
 	case *recordsdb.ReopenEdgesParams:
 		p.FromIds, p.Kinds, p.ToIds, p.Props, p.Hows, p.GapSeconds = []uuid.UUID{seedNode(p.OrgID, 0)}, []string{"wall.edge"}, []uuid.UUID{seedNode(p.OrgID, 1)}, [][]byte{other}, []string{"declared"}, 60
+	case *recordsdb.EdgesNotAsGivenParams:
+		p.FromIds, p.Kinds, p.ToIds, p.Props, p.Hows = []uuid.UUID{seedNode(p.OrgID, 0)}, []string{"wall.edge"}, []uuid.UUID{seedNode(p.OrgID, 1)}, [][]byte{other}, []string{"declared"}
 	case *recordsdb.LiveEdgesFromParams:
 		p.NodeIds, p.Kinds, p.Most = []uuid.UUID{seedNode(p.OrgID, 0)}, []string{"wall.edge"}, 100
 	case *recordsdb.LiveEdgesToParams:
@@ -157,6 +163,8 @@ func tuneGraphReads(params any) {
 		p.NodeID = seedNode(p.OrgID, 0)
 	case *recordsdb.GraphNodesHoldingParams:
 		p.NodeIds = []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}
+	case *recordsdb.GraphKeysHoldingParams:
+		p.Kind = "wall.node"
 	case *recordsdb.GraphNodeAtParams:
 		p.NodeID, p.At = seedNode(p.OrgID, 0), wallFrom
 	case *recordsdb.GraphOutHoldingParams:

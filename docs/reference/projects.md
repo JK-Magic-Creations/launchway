@@ -105,4 +105,4 @@ Every entry's thing is the Project (or the resource, or the Organization for a s
 | `projects.resource.removed` | A module removed a resource. |
 | `projects.resource.visibility_changed` | A resource's visibility was changed. |
 | `projects.hooks.caught_up` | A module whose hooks were new was told of a page of the Projects that were there before them, or of the Projects made while it was being told (`module`, `projects`); one for each page. |
-| `projects.graph.backfilled` | A page of the Projects that were there before the software graph, or made while they were being written, was written into it (`projects`); one for each page. |
+| `projects.graph.backfilled` | A page of the Projects that were there before the software graph, or changed while an older build served, was written into it, or the nodes of Projects deleted meanwhile were ended (`projects`, `removed`); one for each page. |

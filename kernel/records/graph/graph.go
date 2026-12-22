@@ -1,12 +1,14 @@
 package graph
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -70,9 +72,10 @@ type Settings struct {
 	// MaxEndedByRemove is the most edges the removal of the nodes of one write ends.
 	MaxEndedByRemove int
 	// ReopenGap is how long an edge may have been gone and be written again with the same properties and how for its last span to
-	// hold again, with no row added: the graph does not keep a gap shorter than this. Nil is the default (Defaults, one minute); a
-	// pointer to zero (Gap(0)) is never to reopen, so every gap is a span of its own; a negative gap, or one past an hour, is
-	// refused (ErrNotReady). It is a pointer because the zero value of a duration cannot say both "unset" and "none".
+	// hold again, with no row added. It is off unless set (nil, the default, and Gap(0) alike: every gap is a span of its own),
+	// because a reopened span says the edge held through the gap: a read at a time inside it answers so, and a follower of Changes
+	// is told nothing. A kind with KeepsEveryGap is never reopened whatever this says. A negative gap, or one past an hour, is
+	// refused (ErrNotReady).
 	ReopenGap *time.Duration
 	// MaxEdgeSpans is the most spans one edge (a kind and its two ends) may have; a write past it is refused (ErrTooManySpans).
 	MaxEdgeSpans int
@@ -96,7 +99,7 @@ func Gap(d time.Duration) *time.Duration { return &d }
 
 // Defaults are the settings a server has unless its configuration says otherwise.
 func Defaults() Settings {
-	return Settings{MaxBatch: 1000, MaxKeyBytes: CeilingKeyBytes, MaxPropsBytes: 5120, MaxStringBytes: 1024, MaxEndedByRemove: 10000, ReopenGap: Gap(time.Minute), MaxEdgeSpans: 1000,
+	return Settings{MaxBatch: 1000, MaxKeyBytes: CeilingKeyBytes, MaxPropsBytes: 5120, MaxStringBytes: 1024, MaxEndedByRemove: 10000, ReopenGap: Gap(0), MaxEdgeSpans: 1000,
 		Page: 100, MaxPage: 1000, WalkDepth: 8, MaxWalkDepth: 64, WalkRows: 2000, MaxWalkRows: 50000, WalkTime: 5 * time.Second, MaxWalkTime: time.Minute}
 }
 
@@ -315,23 +318,49 @@ func (g *Graph) write(ctx context.Context, tx tenancy.Tx, org uuid.UUID, writer 
 	return r, nil
 }
 
-// writeNodes ends the spans of the nodes that change and begins the spans of all the nodes of the batch.
+// writeTries is the most times a write of a batch is made again because another transaction wrote the same things while it did.
+const writeTries = 3
+
+// errLate is what a write answers when a transaction that began after this one has written the same node or edge: this one's now()
+// is before what that one left, so the unit of work has to run again. It is a conflict (tenancy.IsConflicting).
+func errLate(what string) error {
+	return tenancy.RunAgain("a transaction that began later has written the same " + what)
+}
+
+// writeNodes ends the spans of the nodes that change and begins the spans of all the nodes of the batch. A node another transaction
+// recorded while this one did is not written over in silence: the batch is looked at again after the write, and written again until
+// it holds as given.
 func (g *Graph) writeNodes(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, p *prepared, r *Result) error {
-	var err error
-	if err = g.endStaleEdges(ctx, q, org, writer, call, p, r); err != nil {
+	if err := g.endStaleEdges(ctx, q, org, writer, call, p, r); err != nil {
 		return err
 	}
-	if r.NodesChanged, err = q.ChangeNodesBegunHere(ctx, recordsdb.ChangeNodesBegunHereParams{OrgID: org, NodeIds: p.nodes.nodeIDs, Props: p.nodes.props, Hows: p.nodes.hows, Writer: writer, Request: call.Request}); err != nil {
-		return err
+	for range writeTries {
+		changed, err := q.ChangeNodesBegunHere(ctx, recordsdb.ChangeNodesBegunHereParams{OrgID: org, NodeIds: p.nodes.nodeIDs, Props: p.nodes.props, Hows: p.nodes.hows, Writer: writer, Request: call.Request})
+		if err != nil {
+			return err
+		}
+		ended, err := q.EndChangedNodes(ctx, recordsdb.EndChangedNodesParams{OrgID: org, NodeIds: p.nodes.nodeIDs, Props: p.nodes.props, Hows: p.nodes.hows, Writer: writer, Request: call.Request})
+		if err != nil {
+			return err
+		}
+		begun, err := q.InsertNodes(ctx, recordsdb.InsertNodesParams{OrgID: org, Writer: writer, Operation: call.Operation, Request: call.Request,
+			Ids: p.nodes.ids, NodeIds: p.nodes.nodeIDs, Kinds: p.nodes.kinds, Keys: p.nodes.keys, Props: p.nodes.props, Hows: p.nodes.hows})
+		if err != nil {
+			return err
+		}
+		r.NodesChanged, r.NodesEnded, r.NodesBegun = r.NodesChanged+changed, r.NodesEnded+ended, r.NodesBegun+begun
+		left, err := q.NodesNotAsGiven(ctx, recordsdb.NodesNotAsGivenParams{OrgID: org, NodeIds: p.nodes.nodeIDs, Props: p.nodes.props, Hows: p.nodes.hows})
+		if err != nil {
+			return err
+		}
+		if len(left) == 0 {
+			return nil
+		}
+		if slices.ContainsFunc(left, func(l recordsdb.NodesNotAsGivenRow) bool { return l.IsLate }) {
+			return errLate("node")
+		}
 	}
-	if r.NodesEnded, err = q.EndChangedNodes(ctx, recordsdb.EndChangedNodesParams{OrgID: org, NodeIds: p.nodes.nodeIDs, Props: p.nodes.props, Hows: p.nodes.hows, Writer: writer, Request: call.Request}); err != nil {
-		return err
-	}
-	if r.NodesBegun, err = q.InsertNodes(ctx, recordsdb.InsertNodesParams{OrgID: org, Writer: writer, Operation: call.Operation, Request: call.Request,
-		Ids: p.nodes.ids, NodeIds: p.nodes.nodeIDs, Kinds: p.nodes.kinds, Keys: p.nodes.keys, Props: p.nodes.props, Hows: p.nodes.hows}); err != nil {
-		return err
-	}
-	return nil
+	return tenancy.RunAgain("other transactions kept writing the same nodes")
 }
 
 // writeEdges refuses a batch whose edges name a node that holds no span now, then ends the spans of the edges that change and
@@ -345,27 +374,66 @@ func (g *Graph) writeEdges(ctx context.Context, q *recordsdb.Queries, org uuid.U
 		ref := p.ends2[missing[0]]
 		return fmt.Errorf("%w: %s %q holds no span now", ErrNoNode, ref.Kind, ref.Key)
 	}
-	if r.EdgesChanged, err = q.ChangeEdgesBegunHere(ctx, recordsdb.ChangeEdgesBegunHereParams{OrgID: org, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows, Writer: writer, Request: call.Request}); err != nil {
+	for range writeTries {
+		if err = g.writeEdgesOnce(ctx, q, org, writer, call, p, r); err != nil {
+			return err
+		}
+		left, err := q.EdgesNotAsGiven(ctx, recordsdb.EdgesNotAsGivenParams{OrgID: org, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows})
+		if err != nil {
+			return err
+		}
+		if len(left) == 0 {
+			return nil
+		}
+		if slices.Contains(left, true) {
+			return errLate("edge")
+		}
+	}
+	return tenancy.RunAgain("other transactions kept writing the same edges")
+}
+
+// writeEdgesOnce is one pass of writeEdges over the batch.
+func (g *Graph) writeEdgesOnce(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, p *prepared, r *Result) error {
+	changed, err := q.ChangeEdgesBegunHere(ctx, recordsdb.ChangeEdgesBegunHereParams{OrgID: org, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows, Writer: writer, Request: call.Request})
+	if err != nil {
 		return err
 	}
-	if r.EdgesEnded, err = q.EndChangedEdges(ctx, recordsdb.EndChangedEdgesParams{OrgID: org, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows, Writer: writer, Request: call.Request}); err != nil {
+	ended, err := q.EndChangedEdges(ctx, recordsdb.EndChangedEdgesParams{OrgID: org, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows, Writer: writer, Request: call.Request})
+	if err != nil {
 		return err
 	}
 	var reopened int64
 	if gap := *g.set.ReopenGap; gap > 0 { // a gap of none keeps every gap: nothing is reopened
-		if reopened, err = q.ReopenEdges(ctx, recordsdb.ReopenEdgesParams{OrgID: org, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows, GapSeconds: gap.Seconds()}); err != nil {
+		if reopened, err = g.reopen(ctx, q, org, gap, p); err != nil {
 			return err
 		}
 	}
 	if err = g.refuseTooManySpans(ctx, q, org, writer, p); err != nil {
 		return err
 	}
-	if r.EdgesBegun, err = q.InsertEdges(ctx, recordsdb.InsertEdgesParams{OrgID: org, Writer: writer, Operation: call.Operation, Request: call.Request,
-		Ids: p.edges.ids, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows}); err != nil {
+	begun, err := q.InsertEdges(ctx, recordsdb.InsertEdgesParams{OrgID: org, Writer: writer, Operation: call.Operation, Request: call.Request,
+		Ids: p.edges.ids, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows})
+	if err != nil {
 		return err
 	}
-	r.EdgesBegun += reopened
+	r.EdgesChanged, r.EdgesEnded, r.EdgesBegun = r.EdgesChanged+changed, r.EdgesEnded+ended, r.EdgesBegun+begun+reopened
 	return nil
+}
+
+// reopen reopens the edges of the batch that may be: those of the kinds that do not keep every gap.
+func (g *Graph) reopen(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, gap time.Duration, p *prepared) (int64, error) {
+	a := recordsdb.ReopenEdgesParams{OrgID: org, GapSeconds: gap.Seconds()}
+	for i, k := range p.edges.kinds {
+		if d, ok := g.reg.edge(k); ok && d.kind.KeepsEveryGap {
+			continue
+		}
+		a.FromIds, a.Kinds, a.ToIds = append(a.FromIds, p.edges.from[i]), append(a.Kinds, k), append(a.ToIds, p.edges.to[i])
+		a.Props, a.Hows = append(a.Props, p.edges.props[i]), append(a.Hows, p.edges.hows[i])
+	}
+	if len(a.Kinds) == 0 {
+		return 0, nil
+	}
+	return q.ReopenEdges(ctx, a)
 }
 
 // refuseTooManySpans (and counts, logs and records it: see refuse) refuses a batch that would begin a span of an edge that already has the most spans it may: the edge is named in
@@ -408,7 +476,7 @@ func (g *Graph) refuseTooManySpans(ctx context.Context, q *recordsdb.Queries, or
 
 // endStaleEdges ends the edges that other owners left pointing at a node that ended, when a write begins that node again: the node
 // is a new one, and an edge drawn to the node that was must not hold to it. Only a node that holds no span and had one is looked at
-// (two probes each), and at most MaxEndedByRemove edges are ended at once, as a removal does.
+// (one probe each), and at most MaxEndedByRemove edges are ended at once, as a removal does.
 func (g *Graph) endStaleEdges(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, p *prepared, r *Result) error {
 	again, err := q.RecreatedNodes(ctx, recordsdb.RecreatedNodesParams{OrgID: org, NodeIds: p.nodes.nodeIDs})
 	if err != nil || len(again) == 0 {
@@ -508,6 +576,10 @@ func (g *Graph) liveEdges(ctx context.Context, q *recordsdb.Queries, org uuid.UU
 
 // remove ends the nodes of the batch and every edge of the writer that holds to or from them, within MaxEndedByRemove edges.
 func (g *Graph) remove(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, p *prepared, r *Result) error {
+	// Locked before the edges are looked at: an edge being written to one of the nodes is seen, or waits and is refused.
+	if _, err := q.LockNodes(ctx, recordsdb.LockNodesParams{OrgID: org, NodeIds: p.removes}); err != nil {
+		return err
+	}
 	if err := g.refuseHeld(ctx, q, org, p.removes); err != nil {
 		return err
 	}
@@ -582,7 +654,14 @@ type seen struct {
 }
 
 func (g *Graph) prepareNodes(org uuid.UUID, writer string, b Batch, p *prepared) error {
+	type nodeRow struct {
+		sid, id   uuid.UUID
+		kind, key string
+		props     []byte
+		how       string
+	}
 	nodes := map[uuid.UUID]seen{}
+	rows := make([]nodeRow, 0, len(b.Nodes))
 	for _, n := range b.Nodes {
 		d, err := g.own(n.Kind, writer, true)
 		if err != nil {
@@ -610,9 +689,16 @@ func (g *Graph) prepareNodes(org uuid.UUID, writer string, b Batch, p *prepared)
 		if err != nil {
 			return err
 		}
-		p.nodes.ids, p.nodes.nodeIDs = append(p.nodes.ids, sid), append(p.nodes.nodeIDs, id)
-		p.nodes.kinds, p.nodes.keys = append(p.nodes.kinds, n.Kind), append(p.nodes.keys, n.Key)
-		p.nodes.props, p.nodes.hows = append(p.nodes.props, props), append(p.nodes.hows, string(n.How))
+		rows = append(rows, nodeRow{sid: sid, id: id, kind: n.Kind, key: n.Key, props: props, how: string(n.How)})
+	}
+	// Written in the order of the node ids, as edges are in theirs: two transactions that write the same things take them in one
+	// order, so neither waits for the other while it is waited for. The span ids were given in the order of the batch, which is the
+	// order a reader of the changes is told of them in.
+	slices.SortFunc(rows, func(a, b nodeRow) int { return slices.Compare(a.id[:], b.id[:]) })
+	for _, r := range rows {
+		p.nodes.ids, p.nodes.nodeIDs = append(p.nodes.ids, r.sid), append(p.nodes.nodeIDs, r.id)
+		p.nodes.kinds, p.nodes.keys = append(p.nodes.kinds, r.kind), append(p.nodes.keys, r.key)
+		p.nodes.props, p.nodes.hows = append(p.nodes.props, r.props), append(p.nodes.hows, r.how)
 	}
 	return nil
 }
@@ -622,7 +708,14 @@ func (g *Graph) prepareEdges(org uuid.UUID, writer string, b Batch, p *prepared)
 		from, to uuid.UUID
 		kind     string
 	}
+	type edgeRow struct {
+		edgeKey
+		sid   uuid.UUID
+		props []byte
+		how   string
+	}
 	edges := map[edgeKey]seen{}
+	rows := make([]edgeRow, 0, len(b.Edges))
 	for _, e := range b.Edges {
 		d, err := g.ownEdge(e.Kind, writer)
 		if err != nil {
@@ -652,8 +745,14 @@ func (g *Graph) prepareEdges(org uuid.UUID, writer string, b Batch, p *prepared)
 		if err != nil {
 			return err
 		}
-		p.edges.ids, p.edges.from, p.edges.to = append(p.edges.ids, sid), append(p.edges.from, from), append(p.edges.to, to)
-		p.edges.kinds, p.edges.props, p.edges.hows = append(p.edges.kinds, e.Kind), append(p.edges.props, props), append(p.edges.hows, string(e.How))
+		rows = append(rows, edgeRow{edgeKey: k, sid: sid, props: props, how: string(e.How)})
+	}
+	slices.SortFunc(rows, func(a, b edgeRow) int {
+		return cmp.Or(slices.Compare(a.from[:], b.from[:]), strings.Compare(a.kind, b.kind), slices.Compare(a.to[:], b.to[:]))
+	})
+	for _, r := range rows {
+		p.edges.ids, p.edges.from, p.edges.to = append(p.edges.ids, r.sid), append(p.edges.from, r.from), append(p.edges.to, r.to)
+		p.edges.kinds, p.edges.props, p.edges.hows = append(p.edges.kinds, r.kind), append(p.edges.props, r.props), append(p.edges.hows, r.how)
 	}
 	return nil
 }
@@ -696,6 +795,7 @@ func (g *Graph) prepareRemoves(org uuid.UUID, writer string, b Batch, p *prepare
 			p.inIDs, p.inK = append(p.inIDs, id), append(p.inK, k)
 		}
 	}
+	slices.SortFunc(p.removes, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
 	return nil
 }
 

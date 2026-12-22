@@ -7,15 +7,63 @@
 -- the primary key each.
 
 -- name: MissingNodes :many
--- The ids among those given that have no span holding now: the ends of an edge must be nodes that hold.
+-- The ids among those given that have no span holding now: the ends of an edge must be nodes that hold. Each span found is locked
+-- against its end (FOR KEY SHARE: ended_at is a column of a unique index) until the transaction ends, so a removal of the node and an
+-- edge to it are made one after the other: the removal ends the edge, or the edge is refused. The ids are given in order.
 SELECT w.node_id::uuid AS node_id
 FROM unnest(@node_ids::uuid[]) AS w (node_id)
 LEFT JOIN LATERAL (
     SELECT n.id FROM kernel.graph_nodes AS n
     WHERE n.org_id = @org_id AND n.node_id = w.node_id AND n.ended_at = 'infinity'::timestamptz
     LIMIT 1
+    FOR KEY SHARE
 ) AS h ON true
 WHERE h.id IS NULL;
+
+-- name: LockNodes :many
+-- The spans that hold of the nodes given, each locked for the rest of the transaction: a removal takes this before it looks at the
+-- edges of the nodes, so an edge being written to one of them is either seen or waits and is refused. The ids are given in order.
+SELECT h.id FROM unnest(@node_ids::uuid[]) AS w (node_id)
+CROSS JOIN LATERAL (
+    SELECT x.id FROM kernel.graph_nodes AS x
+    WHERE x.org_id = @org_id AND x.node_id = w.node_id AND x.ended_at = 'infinity'::timestamptz
+    LIMIT 1
+    FOR UPDATE
+) AS h;
+
+-- name: NodesNotAsGiven :many
+-- After a write: the nodes of the batch that do not hold as given (another transaction wrote them while this one did: the write is
+-- made again), and whether a transaction that began later has written them (is_late: this one's now() is before what it left, so it
+-- runs again with a new one).
+SELECT w.node_id::uuid AS node_id, (coalesce(h.begun_at > now(), false) OR l.ended_at IS NOT NULL)::boolean AS is_late
+FROM (SELECT unnest(@node_ids::uuid[]) AS node_id, unnest(@props::jsonb[]) AS props, unnest(@hows::text[]) AS how) AS w
+LEFT JOIN LATERAL (
+    SELECT n.id, n.props, n.how, n.begun_at FROM kernel.graph_nodes AS n
+    WHERE n.org_id = @org_id AND n.node_id = w.node_id AND n.ended_at = 'infinity'::timestamptz
+    LIMIT 1
+) AS h ON true
+LEFT JOIN LATERAL (
+    SELECT x.ended_at FROM kernel.graph_nodes AS x
+    WHERE x.org_id = @org_id AND x.node_id = w.node_id AND x.ended_at > now() AND x.ended_at < 'infinity'::timestamptz
+    LIMIT 1
+) AS l ON true
+WHERE h.id IS NULL OR h.props <> w.props OR h.how <> w.how OR l.ended_at IS NOT NULL;
+
+-- name: EdgesNotAsGiven :many
+-- NodesNotAsGiven for the edges of a batch.
+SELECT (coalesce(h.begun_at > now(), false) OR l.ended_at IS NOT NULL)::boolean AS is_late
+FROM (SELECT unnest(@from_ids::uuid[]) AS from_id, unnest(@kinds::text[]) AS kind, unnest(@to_ids::uuid[]) AS to_id, unnest(@props::jsonb[]) AS props, unnest(@hows::text[]) AS how) AS w
+LEFT JOIN LATERAL (
+    SELECT e.id, e.props, e.how, e.begun_at FROM kernel.graph_edges AS e
+    WHERE e.org_id = @org_id AND e.from_id = w.from_id AND e.kind_name = w.kind AND e.ended_at = 'infinity'::timestamptz AND e.to_id = w.to_id
+    LIMIT 1
+) AS h ON true
+LEFT JOIN LATERAL (
+    SELECT x.ended_at FROM kernel.graph_edges AS x
+    WHERE x.org_id = @org_id AND x.from_id = w.from_id AND x.kind_name = w.kind AND x.to_id = w.to_id AND x.ended_at > now() AND x.ended_at < 'infinity'::timestamptz
+    LIMIT 1
+) AS l ON true
+WHERE h.id IS NULL OR h.props <> w.props OR h.how <> w.how OR l.ended_at IS NOT NULL;
 
 -- name: ChangeNodesBegunHere :execrows
 -- A node begun in this transaction whose properties or how changed is changed in place: the spans begun in this transaction are a
@@ -50,7 +98,8 @@ LEFT JOIN LATERAL (
     WHERE n.org_id = @org_id AND n.node_id = w.node_id AND n.ended_at = 'infinity'::timestamptz
     LIMIT 1
 ) AS h ON true
-WHERE h.id IS NULL;
+WHERE h.id IS NULL
+ON CONFLICT DO NOTHING;
 
 -- name: ChangeEdgesBegunHere :execrows
 -- An edge begun in this transaction whose properties or how changed is changed in place.
@@ -114,22 +163,29 @@ LEFT JOIN LATERAL (
     ORDER BY x.ended_at DESC
     LIMIT 1
 ) AS p ON true
-WHERE p.id IS NULL OR p.ended_at < 'infinity'::timestamptz;
+WHERE p.id IS NULL OR p.ended_at < 'infinity'::timestamptz
+ON CONFLICT DO NOTHING;
 
 -- name: RecreatedNodes :many
--- Of the nodes given, those that hold no span now but had one: a write is about to begin the node again. Each is two probes of
--- graph_nodes_org_id_node_id_ended_at_key.
+-- Of the nodes given, those that hold no span now but had one: a write is about to begin the node again. Each is one probe of the
+-- last span of the node in graph_nodes_org_id_node_id_ended_at_key.
 SELECT w.node_id::uuid AS node_id
 FROM unnest(@node_ids::uuid[]) AS w (node_id)
-WHERE NOT EXISTS (SELECT 1 FROM kernel.graph_nodes AS n WHERE n.org_id = @org_id AND n.node_id = w.node_id AND n.ended_at = 'infinity'::timestamptz)
-    AND EXISTS (SELECT 1 FROM kernel.graph_nodes AS n WHERE n.org_id = @org_id AND n.node_id = w.node_id AND n.ended_at < 'infinity'::timestamptz);
+CROSS JOIN LATERAL (
+    SELECT n.ended_at FROM kernel.graph_nodes AS n
+    WHERE n.org_id = @org_id AND n.node_id = w.node_id
+    ORDER BY n.ended_at DESC
+    LIMIT 1
+) AS h
+WHERE h.ended_at < 'infinity'::timestamptz;
 
 -- name: LiveEdgesFrom :many
 -- The ids of the edges that hold out of the nodes given, of the kinds given (pairs), at most @most of them: a walk of the key.
 SELECT h.id FROM (SELECT unnest(@node_ids::uuid[]) AS node_id, unnest(@kinds::text[]) AS kind) AS w
 CROSS JOIN LATERAL (
     SELECT e.id FROM kernel.graph_edges AS e
-    WHERE e.org_id = @org_id AND e.from_id = w.node_id AND e.kind_name = w.kind AND e.ended_at = 'infinity'::timestamptz
+    WHERE e.org_id = @org_id AND e.from_id = w.node_id AND e.kind_name = w.kind AND e.ended_at >= 'infinity'::timestamptz
+    ORDER BY e.ended_at, e.to_id
     LIMIT @most
 ) AS h
 LIMIT @most;
@@ -140,6 +196,7 @@ SELECT h.id FROM (SELECT unnest(@node_ids::uuid[]) AS node_id, unnest(@kinds::te
 CROSS JOIN LATERAL (
     SELECT e.id FROM kernel.graph_edges AS e
     WHERE e.org_id = @org_id AND e.to_id = w.node_id AND e.kind_name = w.kind AND e.ended_at = 'infinity'::timestamptz
+    ORDER BY e.ended_at, e.from_id
     LIMIT @most
 ) AS h
 LIMIT @most;
@@ -192,6 +249,10 @@ WHERE n.org_id = @org_id AND n.ended_at = 'infinity'::timestamptz AND n.id = ANY
 -- else; each is bounded by its LIMIT or by one node. A span holds at a time t when begun_at <= t < ended_at. Each returns ends_at,
 -- the end of a span, or the last day of the year 9999 while it holds, which the program reads as no end.
 
+-- The walks of one node's edges are ordered by (ended_at, other end) although what holds all ends at infinity, and say what holds
+-- as a range of ended_at (nothing ends after infinity): an equality would let the planner drop ended_at from the order and take the
+-- index of the last span between two nodes, whose scan would read every ended span and every other kind.
+
 -- name: GraphNodeHolding :many
 -- The span of a node that holds now: one probe of graph_nodes_org_id_node_id_ended_at_key.
 SELECT node_id, kind_name, key, props::text AS props, how, writer, operation, request, begun_at, LEAST(ended_at, '9999-12-31T00:00:00Z'::timestamptz)::timestamptz AS ends_at, ended_request
@@ -228,10 +289,9 @@ FROM kernel.graph_edges AS e
 JOIN LATERAL (
     SELECT m.kind_name, m.key, m.ended_at < 'infinity'::timestamptz AS gone FROM kernel.graph_nodes AS m WHERE m.org_id = @org_id AND m.node_id = e.to_id ORDER BY m.ended_at DESC LIMIT 1
 ) AS n ON true
-WHERE e.org_id = @org_id AND e.from_id = @node_id AND e.kind_name = @kind AND e.ended_at = 'infinity'::timestamptz
-    AND e.to_id > @after_id
+WHERE e.org_id = @org_id AND e.from_id = @node_id AND e.kind_name = @kind AND (e.ended_at, e.to_id) > ('infinity'::timestamptz, @after_id::uuid)
     AND (coalesce(cardinality(@allowed::text[]), 0) = 0 OR n.kind_name = ANY (@allowed::text[]))
-ORDER BY e.to_id
+ORDER BY e.ended_at, e.to_id
 LIMIT @page_size::int;
 
 -- name: GraphOutEndedAfter :many
@@ -257,10 +317,9 @@ FROM kernel.graph_edges AS e
 JOIN LATERAL (
     SELECT m.kind_name, m.key, m.ended_at < 'infinity'::timestamptz AS gone FROM kernel.graph_nodes AS m WHERE m.org_id = @org_id AND m.node_id = e.from_id ORDER BY m.ended_at DESC LIMIT 1
 ) AS n ON true
-WHERE e.org_id = @org_id AND e.to_id = @node_id AND e.kind_name = @kind AND e.ended_at = 'infinity'::timestamptz
-    AND e.from_id > @after_id
+WHERE e.org_id = @org_id AND e.to_id = @node_id AND e.kind_name = @kind AND (e.ended_at, e.from_id) > ('infinity'::timestamptz, @after_id::uuid)
     AND (coalesce(cardinality(@allowed::text[]), 0) = 0 OR n.kind_name = ANY (@allowed::text[]))
-ORDER BY e.from_id
+ORDER BY e.ended_at, e.from_id
 LIMIT @page_size::int;
 
 -- name: GraphInEndedAfter :many
@@ -289,6 +348,7 @@ JOIN LATERAL (
     SELECT x.* FROM kernel.graph_edges AS x
     WHERE x.org_id = @org_id AND x.from_id = f.node_id AND x.kind_name = k.kind AND x.ended_at > @at::timestamptz
         AND (coalesce(cardinality(@allowed::text[]), 0) = 0 OR EXISTS (SELECT 1 FROM kernel.graph_nodes AS a WHERE a.org_id = @org_id AND a.node_id = x.to_id AND a.kind_name = ANY (@allowed::text[])))
+    ORDER BY x.ended_at, x.to_id
     LIMIT @most::int
 ) AS e ON true
 JOIN LATERAL (
@@ -306,6 +366,7 @@ JOIN LATERAL (
     SELECT x.* FROM kernel.graph_edges AS x
     WHERE x.org_id = @org_id AND x.to_id = f.node_id AND x.kind_name = k.kind AND x.ended_at > @at::timestamptz
         AND (coalesce(cardinality(@allowed::text[]), 0) = 0 OR EXISTS (SELECT 1 FROM kernel.graph_nodes AS a WHERE a.org_id = @org_id AND a.node_id = x.from_id AND a.kind_name = ANY (@allowed::text[])))
+    ORDER BY x.ended_at, x.from_id
     LIMIT @most::int
 ) AS e ON true
 JOIN LATERAL (
@@ -343,4 +404,12 @@ SELECT id, kind_name, from_id, to_id, props::text AS props, how, writer, operati
 FROM kernel.graph_edges
 WHERE org_id = @org_id AND ended_at <= @until_at::timestamptz AND (ended_at, id) > (@after_at::timestamptz, @after_id::uuid)
 ORDER BY ended_at, id
+LIMIT @page_size::int;
+
+-- name: GraphKeysHolding :many
+-- The keys of the nodes of a kind that hold now, after a node id, in the order of ids
+-- (graph_nodes_org_id_kind_name_node_id_idx, which holds only the spans that hold).
+SELECT node_id, key FROM kernel.graph_nodes
+WHERE org_id = @org_id AND kind_name = @kind AND ended_at = 'infinity'::timestamptz AND node_id > @after_id
+ORDER BY node_id
 LIMIT @page_size::int;

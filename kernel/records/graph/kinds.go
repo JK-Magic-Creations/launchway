@@ -65,6 +65,9 @@ type EdgeKind struct {
 	// cannot be removed by its owner (ErrStillHeld). The part that holds a resource in a Project says so, so a module cannot remove
 	// the node of a resource the register still places, and the graph and the register keep agreeing.
 	Pins bool
+	// KeepsEveryGap makes an edge of the kind never reopen, whatever Settings.ReopenGap says: each time it holds is a span of its
+	// own, for an edge whose gaps matter (where a resource was, and when).
+	KeepsEveryGap bool
 }
 
 // Shared is a kind of node or of edge a kernel part lets modules read though they did not declare it and do not need its owner: a

@@ -4,8 +4,10 @@
 -- whether it is done (is_done). No row means the job has not begun for that module.
 -- The catch-up ends with a second look. A Project made on a build that was still running during a rollout, and not told to a module,
 -- may have an id below the module's mark: the id order that the catch-up walks does not show it. began_at is when the catch-up for the
--- module began; once the walk reached the end (is_done), the job waits a while and looks again at the Projects made since began_at,
--- each told once more (Created is idempotent), and sets settled_at. A mark with no settled_at is not finished.
+-- module began; once the walk reached the end (is_done), the job waits a while and looks again at the Projects made or changed since
+-- began_at, each told once more (Created is idempotent), and sets settled_at. A mark with no settled_at is not finished. A server
+-- that starts and finds that something changed since a mark settled (a build from before may have served meanwhile) reopens it:
+-- settled_at is cleared and began_at moves to shortly before the mark was settled.
 CREATE TABLE kernel.project_hook_marks (
     org_id uuid NOT NULL,
     id uuid NOT NULL,
@@ -29,5 +31,5 @@ COMMENT ON COLUMN kernel.project_hook_marks.module IS 'class=operational; note=t
 COMMENT ON COLUMN kernel.project_hook_marks.after_id IS 'class=operational; note=the id of the last Project the module was told of, in the order of ids';
 COMMENT ON COLUMN kernel.project_hook_marks.is_done IS 'class=operational';
 COMMENT ON COLUMN kernel.project_hook_marks.updated_at IS 'class=operational';
-COMMENT ON COLUMN kernel.project_hook_marks.began_at IS 'class=operational; note=when the catch-up of the module began: the second look reads the Projects made since';
+COMMENT ON COLUMN kernel.project_hook_marks.began_at IS 'class=operational; note=when the catch-up of the module began: the second look reads the Projects made or changed since';
 COMMENT ON COLUMN kernel.project_hook_marks.settled_at IS 'class=operational; note=when the second look at the Projects made since the catch-up began was done';

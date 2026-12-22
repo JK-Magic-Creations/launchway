@@ -273,6 +273,50 @@ func (g *Graph) NodesNow(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	return out, nil
 }
 
+// Holding is a node that holds now: its id, which orders a listing, and its key.
+type Holding struct {
+	ID  uuid.UUID
+	Key string
+}
+
+// HoldingOf lists the nodes of a kind that hold now, after an id (the zero id is from the start), in the order of ids, at most
+// limit and at most the setting MaxPage. A part that owns a kind uses it to find the nodes it should have ended.
+func (g *Graph) HoldingOf(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v Viewer, kind string, after uuid.UUID, limit int) (out []Holding, err error) {
+	if tx == nil {
+		return nil, ErrNoTransaction
+	}
+	most, err := int32Of(min(max(limit, 1), g.set.MaxPage))
+	if err != nil {
+		return nil, err
+	}
+	if err = tenancy.BoundTo(ctx, tx, scope); err != nil {
+		return nil, err
+	}
+	if err = g.allowed(ctx, v, scope); err != nil {
+		return nil, err
+	}
+	if _, err = g.own(kind, "", false); err != nil {
+		return nil, err
+	}
+	_, release, err := tenancy.HoldToIndexesBriefly(ctx, tx, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		rctx, stop := tenancy.Cleanup(ctx)
+		defer stop()
+		err = errors.Join(err, release(rctx))
+	}()
+	rows, err := recordsdb.New(tx).GraphKeysHolding(ctx, recordsdb.GraphKeysHoldingParams{OrgID: id0(scope), Kind: kind, AfterID: after, PageSize: most})
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		out = append(out, Holding{ID: r.NodeID, Key: r.Key})
+	}
+	return out, nil
+}
+
 // node is Node on a reader that is open: the Organization's id and the statements of its transaction.
 func (*Graph) node(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, ref Ref, at *time.Time) (NodeSpan, error) {
 	id := NodeID(org, ref.Kind, ref.Key)

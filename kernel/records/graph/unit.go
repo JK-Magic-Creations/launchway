@@ -56,6 +56,11 @@ func (u *Units) begin(unit *work.Unit) (*Graph, error) {
 // (Batch.Ends, or Batch.Removes of a node), never deleted: its span stays, with the time it ended. The unit must record an entry of
 // its own: the graph's rows are not bookkeeping, so a unit that wrote them and recorded nothing does not commit. A read-only unit
 // writes nothing (ErrReadOnly); an ended one, ErrUnitEnded.
+//
+// A batch is written in the order of its nodes' ids, so two units that write the same things do not wait for each other in a
+// circle. A unit that writes several batches orders only within each: another that takes the same things the other way round may be
+// ended by the database as a deadlock, a conflict (tenancy.IsConflicting) after which the unit runs again. So does a unit that
+// began before another wrote the same thing and writes it after.
 func (u *Units) WriteIn(ctx context.Context, unit *work.Unit, b Batch) (Result, error) {
 	g, err := u.begin(unit)
 	if err != nil {

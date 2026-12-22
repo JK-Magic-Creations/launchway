@@ -142,9 +142,9 @@ func TestTheRunBeforeARolloutHoldsRemovingMigrationsBack(t *testing.T) {
 	}
 }
 
-// The graph's release adds its spans column, its hook marks and its index of the last span of an edge (0070 to 0072). A server of
-// the release before it (everything before 0070 applied, removing files included) is rolled out as the job before the rollout runs
-// with HoldRemoving: none of the three may be held back, or the new build would stop at its start (ErrBehind) until an operator
+// The graph's release adds its spans column, its hook marks and its indexes of the last span of an edge and of the nodes of a kind (0075 to 0078). A server of
+// the release before it (everything before 0075 applied, removing files included) is rolled out as the job before the rollout runs
+// with HoldRemoving: none of them may be held back, or the new build would stop at its start (ErrBehind) until an operator
 // ran the removing job with the older builds stopped, which is downtime.
 func TestTheMigrationsOfTheGraphReleaseAreAllExpandingAndTheRunBeforeARolloutHoldsNoneBack(t *testing.T) {
 	files, err := data.Load(data.KernelSource())
@@ -154,14 +154,14 @@ func TestTheMigrationsOfTheGraphReleaseAreAllExpandingAndTheRunBeforeARolloutHol
 	var before, release []data.Migration
 	for _, m := range files {
 		switch {
-		case m.Version <= 69:
+		case m.Version <= 74:
 			before = append(before, m)
-		case m.Version <= 72:
+		case m.Version <= 78:
 			release = append(release, m)
 		}
 	}
-	if len(release) != 3 {
-		t.Fatalf("the release is the three files 0070 to 0072, got %v", names(release))
+	if len(release) != 4 {
+		t.Fatalf("the release is the four files 0075 to 0078, got %v", names(release))
 	}
 	for _, m := range release {
 		if m.Removing() {

@@ -29,6 +29,23 @@ func (q *Queries) AnyChildOf(ctx context.Context, arg AnyChildOfParams) (bool, e
 	return exists, err
 }
 
+const anyProjectChangedSince = `-- name: AnyProjectChangedSince :one
+SELECT EXISTS (SELECT 1 FROM kernel.projects WHERE org_id = $1 AND updated_at >= $2::timestamptz)
+`
+
+type AnyProjectChangedSinceParams struct {
+	OrgID uuid.UUID
+	Since time.Time
+}
+
+// Whether a Project was made or changed since a time.
+func (q *Queries) AnyProjectChangedSince(ctx context.Context, arg AnyProjectChangedSinceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, anyProjectChangedSince, arg.OrgID, arg.Since)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const anyResourceIn = `-- name: AnyResourceIn :one
 SELECT EXISTS (SELECT 1 FROM kernel.resources WHERE org_id = $1 AND project_id = ANY ($2::uuid[]))
 `
@@ -211,6 +228,36 @@ func (q *Queries) DropOldestAliases(ctx context.Context, arg DropOldestAliasesPa
 			return nil, err
 		}
 		items = append(items, path)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const existingProjects = `-- name: ExistingProjects :many
+SELECT id FROM kernel.projects WHERE org_id = $1 AND id = ANY ($2::uuid[])
+`
+
+type ExistingProjectsParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+// Which of the ids given are Projects of the Organization.
+func (q *Queries) ExistingProjects(ctx context.Context, arg ExistingProjectsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, existingProjects, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -970,7 +1017,7 @@ func (q *Queries) ListProjectsFiltered(ctx context.Context, arg ListProjectsFilt
 
 const listProjectsSinceAfterID = `-- name: ListProjectsSinceAfterID :many
 SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
-FROM kernel.projects WHERE org_id = $1 AND created_at >= $2::timestamptz AND id > $3 ORDER BY id LIMIT $4
+FROM kernel.projects WHERE org_id = $1 AND updated_at >= $2::timestamptz AND id > $3 ORDER BY id LIMIT $4
 `
 
 type ListProjectsSinceAfterIDParams struct {
@@ -995,8 +1042,9 @@ type ListProjectsSinceAfterIDRow struct {
 	ArchivedAt *time.Time
 }
 
-// The Projects of the Organization made at or after a time, after an id, in the order of their ids: at most row_limit. The second look
-// of the catch-up reads the Projects made since it began, which an id order alone did not show it.
+// The Projects of the Organization made or changed at or after a time, after an id, in the order of their ids: at most row_limit. The
+// second look of the catch-up reads the Projects made or changed since it began, which an id order alone did not show it. Every
+// change of a Project sets updated_at.
 func (q *Queries) ListProjectsSinceAfterID(ctx context.Context, arg ListProjectsSinceAfterIDParams) ([]ListProjectsSinceAfterIDRow, error) {
 	rows, err := q.db.Query(ctx, listProjectsSinceAfterID,
 		arg.OrgID,
@@ -1332,6 +1380,35 @@ func (q *Queries) MoveResource(ctx context.Context, arg MoveResourceParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const reopenHookMark = `-- name: ReopenHookMark :exec
+UPDATE kernel.project_hook_marks SET after_id = $1, is_done = $2, settled_at = NULL,
+    began_at = updated_at - make_interval(secs => $3::float8), updated_at = $4::timestamptz
+WHERE org_id = $5 AND module = $6 AND settled_at IS NOT NULL
+`
+
+type ReopenHookMarkParams struct {
+	AfterID       uuid.UUID
+	IsDone        bool
+	MarginSeconds float64
+	Now           time.Time
+	OrgID         uuid.UUID
+	Module        string
+}
+
+// Makes a settled mark look again: at the Projects made or changed since a margin before it was settled (began_at moves there), or,
+// when is_done is false, from the start.
+func (q *Queries) ReopenHookMark(ctx context.Context, arg ReopenHookMarkParams) error {
+	_, err := q.db.Exec(ctx, reopenHookMark,
+		arg.AfterID,
+		arg.IsDone,
+		arg.MarginSeconds,
+		arg.Now,
+		arg.OrgID,
+		arg.Module,
+	)
+	return err
 }
 
 const setProjectState = `-- name: SetProjectState :execrows
