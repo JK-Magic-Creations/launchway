@@ -241,17 +241,18 @@ func (s *Service) takeInvitation(ctx context.Context, tx tenancy.Tx, scope tenan
 	return row, err
 }
 
-// endInvitationsBy ends the invitations a member made, who may not make them any more, and returns the entries that record it.
-func endInvitationsBy(ctx context.Context, tx tenancy.Tx, org, member uuid.UUID, reason string) ([]entry.Entry, error) {
-	ids, err := memberdb.New(tx).DeleteMemberInvitationsBy(ctx, memberdb.DeleteMemberInvitationsByParams{OrgID: org, InvitedBy: member})
+// withdrawInvitationsBy ends and records the invitations a member made, who may not make them any more, and says how many.
+func (s *Service) withdrawInvitationsBy(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, member uuid.UUID, reason string) (int64, error) {
+	ids, err := memberdb.New(tx).DeleteMemberInvitationsBy(ctx, memberdb.DeleteMemberInvitationsByParams{OrgID: scope.Organization().ID(), InvitedBy: member})
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
-	out := make([]entry.Entry, 0, len(ids))
 	for _, id := range ids {
-		out = append(out, withdrawnEntry(id, reason))
+		if err = s.rec.Record(ctx, tx, scope, withdrawnEntry(id, reason)); err != nil {
+			return 0, err
+		}
 	}
-	return out, nil
+	return int64(len(ids)), nil
 }
 
 // admission is what a used invitation makes of the person who accepted it.

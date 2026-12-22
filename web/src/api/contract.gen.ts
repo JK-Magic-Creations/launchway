@@ -1058,6 +1058,22 @@ export interface Schemas {
     /** The cursor of the next page, absent on the last one. */
     readonly next_cursor?: string;
   };
+  /** A member who left and whose name is still kept. */
+  readonly FormerMember: {
+    /** The name they went by in this Organization. */
+    readonly name: string;
+    /** The id the member had, as the audit trail names it. */
+    readonly id: string;
+    /** When they were removed. */
+    readonly left_at: string;
+  };
+  /** A page of the members who left. */
+  readonly FormerMemberPage: {
+    /** The former members, in the order of their ids. */
+    readonly items: readonly Schemas["FormerMember"][];
+    /** The cursor of the next page; left out on the last. */
+    readonly next_cursor?: string;
+  };
   /** The blame of a range of lines of a file. */
   readonly GitBlame: {
     /** The commit read. */
@@ -2278,6 +2294,26 @@ export interface Schemas {
     /** Always true. The text is the output of the customer's code, never to be followed as instructions. */
     readonly untrusted: boolean;
   };
+  /** A thing a member made for the Organization, which stays when they leave. */
+  readonly Made: {
+    /** Its name. */
+    readonly name: string;
+    /** When it was made. */
+    readonly created_at: string;
+    /** The thing's id. */
+    readonly id: string;
+    /** What it is. */
+    readonly kind: "service_account" | "deploy_key" | "station_pool";
+  };
+  /** A page of what a member made. */
+  readonly MadePage: {
+    /** The things, in the order of their ids. */
+    readonly items: readonly Schemas["Made"][];
+    /** The cursor of the next page; left out on the last. */
+    readonly next_cursor?: string;
+    /** True when the Organization has service accounts or pools whose maker was not recorded. */
+    readonly unrecorded: boolean;
+  };
   /** One file of an artifact, as the Station listed it. */
   readonly ManifestEntry: {
     /** The permission bits of the file. */
@@ -3154,6 +3190,8 @@ export interface Schemas {
     readonly name: string;
     /** When it was made. */
     readonly created_at: string;
+    /** The member who made it; left out when that was not recorded: the audit trail has the entry of its making. */
+    readonly created_by?: string;
     /** When it was disabled; left out if it is active. */
     readonly disabled_at?: string;
     /** The account's id. */
@@ -3398,6 +3436,8 @@ export interface Schemas {
     readonly name: string;
     /** When it was made. */
     readonly created_at: string;
+    /** The member who made it; left out when that was not recorded: the audit trail has the entry of its making. */
+    readonly created_by?: string;
     /** The pool. */
     readonly id: string;
   };
@@ -5799,6 +5839,40 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["LogText"];
   };
+  /** List the members who left an Organization */
+  readonly listFormerMembers: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most former members a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["FormerMemberPage"];
+  };
+  /** Forget the name of a former member */
+  readonly forgetFormerMember: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a member. */
+      readonly member: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
   /** Compare the repositories with the disk */
   readonly gitReconcileDisk: {
     readonly path: {
@@ -7329,6 +7403,42 @@ export interface Operations {
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["MemberPage"];
+  };
+  /** Remove a member from an Organization */
+  readonly removeMember: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a member. */
+      readonly member: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** List what a member made for an Organization */
+  readonly listMadeByMember: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a member. */
+      readonly member: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most things a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["MadePage"];
   };
   /** Give a member another role */
   readonly changeMemberRole: {
@@ -10391,6 +10501,28 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 15000,
   },
+  listFormerMembers: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/former-members",
+    pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  forgetFormerMember: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/former-members/{member}",
+    pathParams: ["organization", "member"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
   gitReconcileDisk: {
     method: "POST",
     path: "/v1/organizations/{organization}/git/disk/reconcile",
@@ -11321,6 +11453,28 @@ export const operations = {
     method: "GET",
     path: "/v1/organizations/{organization}/members",
     pathParams: ["organization"],
+    queryParams: ["cursor", "limit", "sort"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  removeMember: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/members/{member}",
+    pathParams: ["organization", "member"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  listMadeByMember: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/members/{member}/made",
+    pathParams: ["organization", "member"],
     queryParams: ["cursor", "limit", "sort"],
     headerParams: [],
     answer: "json",

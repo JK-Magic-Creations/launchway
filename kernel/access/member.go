@@ -736,16 +736,10 @@ func (s *Service) endBeyondRole(ctx context.Context, tx tenancy.Tx, scope tenanc
 	if s.roleWithin(from, to) {
 		return nil
 	}
-	ended, err := endInvitationsBy(ctx, tx, scope.Organization().ID(), member, invitationRoleChanged)
-	if err != nil {
+	if _, err := s.withdrawInvitationsBy(ctx, tx, scope, member, invitationRoleChanged); err != nil {
 		return err
 	}
-	for _, e := range ended {
-		if err = s.rec.Record(ctx, tx, scope, e); err != nil {
-			return err
-		}
-	}
-	_, err = s.EndHolderTokens(ctx, tx, scope, TokenHolder{Kind: HolderMember, ID: member}, RevokedRoleChanged)
+	_, err := s.EndHolderTokens(ctx, tx, scope, TokenHolder{Kind: HolderMember, ID: member}, RevokedRoleChanged)
 	return err
 }
 

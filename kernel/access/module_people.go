@@ -86,6 +86,10 @@ func (s *Service) registerPeople(r *api.Registry) error {
 		api.Handle(r, "removeMemberSSHKey", s.removeMemberSSHKey),
 		api.HandlePart(r, "listMembers", s.listMembers),
 		api.HandlePart(r, "changeMemberRole", s.changeMemberRole),
+		api.HandlePart(r, "removeMember", s.removeMember),
+		api.HandlePart(r, "listMadeByMember", s.listMadeByMember),
+		api.HandlePart(r, "listFormerMembers", s.listFormerMembers),
+		api.HandlePart(r, "forgetFormerMember", s.forgetFormerMember),
 		api.Handle(r, "renameMember", s.renameMember),
 		api.HandlePart(r, "listInvitations", s.listInvitations),
 		api.HandlePart(r, "inviteMember", s.inviteMember),
@@ -367,16 +371,4 @@ func (s *Service) listMembers(ctx context.Context, call *api.PartCall, _ api.Non
 		out.Items = append(out.Items, MemberJSON{ID: m.ID, Name: m.Name, Role: m.Role, State: m.State, Origin: m.Origin, JoinedAt: m.JoinedAt.UTC()})
 	}
 	return out, nil
-}
-
-func (s *Service) changeMemberRole(ctx context.Context, call *api.PartCall, in RoleChange) (api.None, error) {
-	id, err := uuid.Parse(call.Path("member"))
-	if err != nil {
-		return api.None{}, answer(ErrNotFound)
-	}
-	if _, err = s.ChangeRole(ctx, call.Tx, call.Scope, id, in.Role); err != nil {
-		return api.None{}, answer(err)
-	}
-	call.SetStatus(204)
-	return api.None{}, nil
 }

@@ -59,8 +59,10 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `access create-station-pool` | `createStationPool` | Make a pool of Stations | `stations.manage` |
 | `access disable-service-account <account>` | `disableServiceAccount` | Disable a service account | `service_accounts.manage` |
 | `access list-deploy-keys` | `listDeployKeys` | List the deploy keys of the Organization | `deploy_keys.manage` |
+| `access list-former-members` | `listFormerMembers` | List the members who left an Organization | `member.manage` |
 | `access list-identity-connections` | `listIdentityConnections` | List the providers the Organization connected | `identity_connections.read` |
 | `access list-invitations` | `listInvitations` | List the invitations of an Organization | `member.manage` |
+| `access list-made-by-member <member>` | `listMadeByMember` | List what a member made for an Organization | `member.manage` |
 | `access list-members` | `listMembers` | List the members of an Organization | `member.read` |
 | `access list-my-tokens` | `listMyTokens` | List the caller's API tokens | `tokens.manage` |
 | `access list-service-account-tokens <account>` | `listServiceAccountTokens` | List the API tokens of a service account | `service_accounts.read` |
@@ -296,6 +298,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `finishOperatorStepUp` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `finishProviderTrip` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `finishStationItem` | route of a Station, which signs its own requests |
+| `forgetFormerMember` | the route does not take a bearer token |
 | `getContract` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `getHealth` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `getInstallation` | an operator's route outside every Organization: the command line makes no commands for these yet |
@@ -373,6 +376,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `rejectRoleReplica` | the route does not take a bearer token |
 | `releaseStationItem` | route of a Station, which signs its own requests |
 | `removeIdentityConnection` | the route does not take a bearer token |
+| `removeMember` | the route does not take a bearer token |
 | `removeMemberIdentity` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `removeMemberPasskey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `removeMemberSSHKey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |

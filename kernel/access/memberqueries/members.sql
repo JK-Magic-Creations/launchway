@@ -67,3 +67,12 @@ SELECT id FROM kernel.members WHERE org_id = @org_id AND role = 'owner' ORDER BY
 -- A member of the Organization, locked against any other lock on the row until the end of the transaction (FOR UPDATE): two commands
 -- of the host that look at the member's tokens and then make one run one after the other.
 SELECT id, role, state FROM kernel.members WHERE org_id = @org_id AND id = @id FOR UPDATE;
+
+-- name: LockLeavingMember :one
+-- The member who is to be removed or given another role, and how they came, locked against any other lock on the row (FOR UPDATE): a token
+-- or an invitation being made for them is waited for, and then ended. Taken after the Owners (LockOwners).
+SELECT id, role, origin FROM kernel.members WHERE org_id = @org_id AND id = @id FOR UPDATE;
+
+-- name: DeleteMember :execrows
+-- Removes a member of the Organization. RemoveMember is the one place that does, after it has read under the lock that an Owner is left.
+DELETE FROM kernel.members WHERE org_id = @org_id AND id = @id;

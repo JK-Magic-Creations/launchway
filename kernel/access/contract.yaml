@@ -7,7 +7,7 @@ x-launchway-permissions:
     held: organization
     roles: [viewer, reporter, developer, maintainer, owner, people_admin, auditor]
   member.manage:
-    description: "Lets a member give the Organization's members other roles."
+    description: "Lets a member invite people to the Organization, give its members other roles and remove them, as far as their own role goes: only an Owner makes, demotes or removes an Owner, or has a former member forgotten."
     held: organization
     roles: [owner, people_admin]
   stations.read:
@@ -2370,6 +2370,12 @@ paths:
                     state: active
                     origin: first_owner
                     joined_at: "2026-01-02T03:04:05Z"
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac7
+                    name: Sam Example
+                    role: viewer
+                    state: active
+                    origin: invited
+                    joined_at: "2026-01-03T03:04:05Z"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2380,7 +2386,7 @@ paths:
     put:
       operationId: changeMemberRole
       summary: Give a member another role
-      description: "Gives a member of the Organization another role. The last Owner cannot be given another role. Every server uses the new role within two seconds. It needs a passkey assertion of the last five minutes."
+      description: "Gives a member of the Organization another role. The last Owner cannot be given another role, nor a member the host's command made; only an Owner makes or demotes an Owner. Every server uses the new role within two seconds. It needs a passkey assertion of the last five minutes, which a sign-in through an identity provider is not."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2391,7 +2397,7 @@ paths:
       x-launchway-safety: decision
       x-launchway-records: [access.member.role_changed]
       x-launchway-step-up: 300
-      x-launchway-error-codes: [not_found, conflict, organization_suspended, step_up_required]
+      x-launchway-error-codes: [not_found, conflict, unprocessable, organization_suspended, step_up_required]
       parameters:
         - $ref: "#/components/parameters/Organization"
         - $ref: "#/components/parameters/Member"
@@ -2417,6 +2423,191 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/members/{member}:
+    delete:
+      operationId: removeMember
+      summary: Remove a member from an Organization
+      description: "Removes a member, or the caller themselves. Their sessions, API tokens, links to accounts at identity providers and open invitations in the Organization end, on every server within two seconds, and a Git transfer that is running stops. Their passkeys and SSH keys are their own: they stay, and are deleted after a day if the person is in no other Organization. What they made for the Organization stays. The last Owner cannot be removed, nor a member the host's command made; only an Owner removes an Owner. It needs a passkey assertion of the last five minutes, which a sign-in through an identity provider is not."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-records: [access.member.removed]
+      x-launchway-step-up: 300
+      x-launchway-permission: member.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-error-codes: [not_found, unprocessable, conflict, organization_suspended, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Member"
+        - $ref: "#/components/parameters/CSRFWithSession"
+      responses:
+        "204":
+          description: "The member is removed."
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/members/{member}/made:
+    get:
+      operationId: listMadeByMember
+      summary: List what a member made for an Organization
+      description: "Returns a page of the active service accounts, the deploy keys and the pools of Stations a member made, which stay when the member is removed. unrecorded says that the Organization has some whose maker was not recorded; the audit trail has the entries of their making."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: member.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [id]
+        default-sort: id
+        default-limit: 50
+        max-limit: 100
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Member"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: "The most things a page holds."
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sort
+          in: query
+          required: false
+          description: "The order of the list."
+          schema:
+            type: string
+            enum: [id]
+      responses:
+        "200":
+          description: "A page of things."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MadePage"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac5
+                    kind: deploy_key
+                    name: mirror
+                    created_at: "2026-01-02T03:04:05Z"
+                unrecorded: false
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/former-members:
+    get:
+      operationId: listFormerMembers
+      summary: List the members who left an Organization
+      description: "Returns a page of the members who left and whose name is still kept: for 365 days, or until an Owner has it forgotten. The audit trail names members by their ids; this says who an id was."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: member.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [id]
+        default-sort: id
+        default-limit: 50
+        max-limit: 100
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: "The most former members a page holds."
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sort
+          in: query
+          required: false
+          description: "The order of the list."
+          schema:
+            type: string
+            enum: [id]
+      responses:
+        "200":
+          description: "A page of former members."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FormerMemberPage"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac6
+                    name: Kim Example
+                    left_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/former-members/{member}:
+    delete:
+      operationId: forgetFormerMember
+      summary: Forget the name of a former member
+      description: "Removes the name of a member who left, before its 365 days are over. The audit trail keeps the member's id. Only an Owner may. It needs a passkey assertion of the last five minutes, which a sign-in through an identity provider is not."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-records: [access.member.name_forgotten]
+      x-launchway-step-up: 300
+      x-launchway-permission: member.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-error-codes: [not_found, unprocessable, organization_suspended, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Member"
+        - $ref: "#/components/parameters/CSRFWithSession"
+      responses:
+        "204":
+          description: "The name is gone."
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
   /v1/organizations/{organization}/invitations:
     get:
       operationId: listInvitations
@@ -5981,6 +6172,56 @@ components:
         state: {type: string, description: "Its state.", enum: [active]}
         origin: {type: string, description: "How it became a member: by the invitation of its Organization's first Owner, made by the host's command, or by another member's invitation.", enum: [first_owner, host, invited]}
         joined_at: {type: string, format: date-time, description: "When it became a member."}
+    Made:
+      type: object
+      description: "A thing a member made for the Organization, which stays when they leave."
+      additionalProperties: false
+      required: [id, kind, name, created_at]
+      properties:
+        id: {type: string, format: uuid, description: "The thing's id."}
+        kind: {type: string, description: "What it is.", enum: [service_account, deploy_key, station_pool]}
+        name: {type: string, description: "Its name.", maxLength: 60}
+        created_at: {type: string, format: date-time, description: "When it was made."}
+    MadePage:
+      type: object
+      description: "A page of what a member made."
+      additionalProperties: false
+      required: [items, unrecorded]
+      properties:
+        items:
+          type: array
+          description: "The things, in the order of their ids."
+          maxItems: 100
+          items: {$ref: "#/components/schemas/Made"}
+        unrecorded: {type: boolean, description: "True when the Organization has service accounts or pools whose maker was not recorded."}
+        next_cursor:
+          type: string
+          description: "The cursor of the next page; left out on the last."
+          maxLength: 1024
+    FormerMember:
+      type: object
+      description: "A member who left and whose name is still kept."
+      additionalProperties: false
+      required: [id, name, left_at]
+      properties:
+        id: {type: string, format: uuid, description: "The id the member had, as the audit trail names it."}
+        name: {type: string, maxLength: 80, description: "The name they went by in this Organization."}
+        left_at: {type: string, format: date-time, description: "When they were removed."}
+    FormerMemberPage:
+      type: object
+      description: "A page of the members who left."
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: "The former members, in the order of their ids."
+          maxItems: 100
+          items: {$ref: "#/components/schemas/FormerMember"}
+        next_cursor:
+          type: string
+          description: "The cursor of the next page; left out on the last."
+          maxLength: 1024
     MemberInvite:
       type: object
       description: "A person to invite."
@@ -6114,6 +6355,7 @@ components:
         id: {type: string, format: uuid, description: "The pool."}
         name: {type: string, description: "Its name.", maxLength: 40}
         created_at: {type: string, format: date-time, description: "When it was made."}
+        created_by: {type: string, format: uuid, description: "The member who made it; left out when that was not recorded: the audit trail has the entry of its making."}
     StationPoolPage:
       type: object
       description: "A page of pools."
@@ -6496,6 +6738,7 @@ components:
         state: {type: string, description: "Whether it can hold working tokens.", enum: [active, disabled]}
         created_at: {type: string, format: date-time, description: "When it was made."}
         disabled_at: {type: string, format: date-time, description: "When it was disabled; left out if it is active."}
+        created_by: {type: string, format: uuid, description: "The member who made it; left out when that was not recorded: the audit trail has the entry of its making."}
     ServiceAccountPage:
       type: object
       description: "A page of service accounts."

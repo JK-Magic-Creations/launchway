@@ -791,3 +791,23 @@ func (s *Service) MarkRecoveredForTest(ctx context.Context, org, member uuid.UUI
 		return q.MarkPersonRecovered(ctx, accessdb.MarkPersonRecoveredParams{ID: person, Now: s.clock.Now()})
 	})
 }
+
+// MayChangeForTest asks whether a member may give another one the role, as the operation does before it changes anything.
+func (s *Service) MayChangeForTest(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, by, member uuid.UUID, role string) error {
+	_, _, err := s.mayChange(ctx, tx, scope.Organization().ID(), by, member, role)
+	return err
+}
+
+// StartSessionForTest makes a session of the person bound to the member, as a sign-in that ran beside a removal could have left one.
+func (s *Service) StartSessionForTest(ctx context.Context, person, org, member uuid.UUID) (string, error) {
+	var token string
+	err := s.inOrg(ctx, org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+		st, err := s.startPersonSession(ctx, tx, person, org, member, s.clock.Now(), "")
+		if err != nil {
+			return ctx, nil, err
+		}
+		token = st.token
+		return asMember(ctx, member, st.session), st.entries, nil
+	})
+	return token, err
+}

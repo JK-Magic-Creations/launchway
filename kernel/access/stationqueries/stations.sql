@@ -1,14 +1,14 @@
 -- name: InsertPool :exec
 -- A new pool of the Organization's Stations.
-INSERT INTO kernel.station_pools (org_id, id, name) VALUES (@org_id, @id, @name);
+INSERT INTO kernel.station_pools (org_id, id, name, created_by) VALUES (@org_id, @id, @name, sqlc.narg('created_by'));
 
 -- name: GetPool :one
 -- A pool of the Organization by its id.
-SELECT id, name, created_at FROM kernel.station_pools WHERE org_id = @org_id AND id = @id;
+SELECT id, name, created_at, created_by FROM kernel.station_pools WHERE org_id = @org_id AND id = @id;
 
 -- name: ListPools :many
 -- The pools of the Organization after a pool id, in id order: at most row_limit.
-SELECT id, name, created_at FROM kernel.station_pools WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit;
+SELECT id, name, created_at, created_by FROM kernel.station_pools WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit;
 
 -- name: InsertJoinCode :exec
 -- A new join code for a pool.
@@ -80,3 +80,12 @@ ON CONFLICT (org_id, id) DO NOTHING;
 DELETE FROM kernel.station_claim_assertions WHERE (org_id, id) IN (
     SELECT a.org_id, a.id FROM kernel.station_claim_assertions a
     WHERE a.org_id = @org_id AND a.expires_at < @now::timestamptz ORDER BY a.expires_at LIMIT @batch FOR UPDATE SKIP LOCKED);
+
+-- name: ListPoolsMadeBy :many
+-- The pools of the Organization a member made, after a pool id, in id order: at most row_limit.
+SELECT id, name, created_at FROM kernel.station_pools
+WHERE org_id = @org_id AND created_by = @created_by::uuid AND id > @after ORDER BY id LIMIT @row_limit;
+
+-- name: AnyPoolWithoutMaker :one
+-- Whether the Organization has a pool whose maker was not recorded.
+SELECT EXISTS (SELECT 1 FROM kernel.station_pools WHERE org_id = @org_id AND created_by IS NULL);

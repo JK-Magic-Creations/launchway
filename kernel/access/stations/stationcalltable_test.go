@@ -14,8 +14,9 @@ import (
 // stationCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb.
 func stationCalls() call.Table[stationdb.Queries] {
 	return call.Table[stationdb.Queries]{
-		Names: []string{"GetPool", "GetStation", "HoldStation", "InsertJoinCode", "InsertPool", "InsertStation", "ListPools", "ListStations", "LockStation", "PurgeClaimAssertions", "ReadJoinCode", "RevokeStation", "RotateStationKey", "TakeClaimAssertion", "UseJoinCode", "VoidJoinCode"},
+		Names: []string{"AnyPoolWithoutMaker", "GetPool", "GetStation", "HoldStation", "InsertJoinCode", "InsertPool", "InsertStation", "ListPools", "ListPoolsMadeBy", "ListStations", "LockStation", "PurgeClaimAssertions", "ReadJoinCode", "RevokeStation", "RotateStationKey", "TakeClaimAssertion", "UseJoinCode", "VoidJoinCode"},
 		Calls: []call.Call[stationdb.Queries]{
+			{Name: "AnyPoolWithoutMaker", Run: runAnyPoolWithoutMaker},
 			{Name: "GetPool", Run: runGetPool},
 			{Name: "GetStation", Run: runGetStation},
 			{Name: "HoldStation", Run: runHoldStation},
@@ -23,6 +24,7 @@ func stationCalls() call.Table[stationdb.Queries] {
 			{Name: "InsertPool", Run: runInsertPool},
 			{Name: "InsertStation", Run: runInsertStation},
 			{Name: "ListPools", Run: runListPools},
+			{Name: "ListPoolsMadeBy", Run: runListPoolsMadeBy},
 			{Name: "ListStations", Run: runListStations},
 			{Name: "LockStation", Run: runLockStation},
 			{Name: "PurgeClaimAssertions", Run: runPurgeClaimAssertions},
@@ -425,4 +427,27 @@ func makestationdbLockStationParams(v call.Values) stationdb.LockStationParams {
 func collectstationdbLockStationParams(dst *[]string, v stationdb.LockStationParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func runAnyPoolWithoutMaker(ctx context.Context, qr *stationdb.Queries, v call.Values, _ call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	org := v.OrgID()
+	call.ID(&out.Given, org)
+	_, out.Err = qr.AnyPoolWithoutMaker(ctx, org)
+	return out
+}
+
+func runListPoolsMadeBy(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := stationdb.ListPoolsMadeByParams{OrgID: v.OrgID(), CreatedBy: v.ID(), RowLimit: 100}
+	call.Tune(tune, "ListPoolsMadeBy", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.CreatedBy)
+	r0, err := qr.ListPoolsMadeBy(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, r stationdb.ListPoolsMadeByRow) {
+		call.ID(dst, r.ID)
+		call.Text(dst, r.Name)
+	})
+	return out
 }

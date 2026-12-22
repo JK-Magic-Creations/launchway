@@ -14,8 +14,20 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
+const anyPoolWithoutMaker = `-- name: AnyPoolWithoutMaker :one
+SELECT EXISTS (SELECT 1 FROM kernel.station_pools WHERE org_id = $1 AND created_by IS NULL)
+`
+
+// Whether the Organization has a pool whose maker was not recorded.
+func (q *Queries) AnyPoolWithoutMaker(ctx context.Context, orgID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, anyPoolWithoutMaker, orgID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const getPool = `-- name: GetPool :one
-SELECT id, name, created_at FROM kernel.station_pools WHERE org_id = $1 AND id = $2
+SELECT id, name, created_at, created_by FROM kernel.station_pools WHERE org_id = $1 AND id = $2
 `
 
 type GetPoolParams struct {
@@ -27,13 +39,19 @@ type GetPoolRow struct {
 	ID        uuid.UUID
 	Name      string
 	CreatedAt time.Time
+	CreatedBy *uuid.UUID
 }
 
 // A pool of the Organization by its id.
 func (q *Queries) GetPool(ctx context.Context, arg GetPoolParams) (GetPoolRow, error) {
 	row := q.db.QueryRow(ctx, getPool, arg.OrgID, arg.ID)
 	var i GetPoolRow
-	err := row.Scan(&i.ID, &i.Name, &i.CreatedAt)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.CreatedBy,
+	)
 	return i, err
 }
 
@@ -129,18 +147,24 @@ func (q *Queries) InsertJoinCode(ctx context.Context, arg InsertJoinCodeParams) 
 }
 
 const insertPool = `-- name: InsertPool :exec
-INSERT INTO kernel.station_pools (org_id, id, name) VALUES ($1, $2, $3)
+INSERT INTO kernel.station_pools (org_id, id, name, created_by) VALUES ($1, $2, $3, $4)
 `
 
 type InsertPoolParams struct {
-	OrgID uuid.UUID
-	ID    uuid.UUID
-	Name  string
+	OrgID     uuid.UUID
+	ID        uuid.UUID
+	Name      string
+	CreatedBy *uuid.UUID
 }
 
 // A new pool of the Organization's Stations.
 func (q *Queries) InsertPool(ctx context.Context, arg InsertPoolParams) error {
-	_, err := q.db.Exec(ctx, insertPool, arg.OrgID, arg.ID, arg.Name)
+	_, err := q.db.Exec(ctx, insertPool,
+		arg.OrgID,
+		arg.ID,
+		arg.Name,
+		arg.CreatedBy,
+	)
 	return err
 }
 
@@ -174,7 +198,7 @@ func (q *Queries) InsertStation(ctx context.Context, arg InsertStationParams) er
 }
 
 const listPools = `-- name: ListPools :many
-SELECT id, name, created_at FROM kernel.station_pools WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3
+SELECT id, name, created_at, created_by FROM kernel.station_pools WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3
 `
 
 type ListPoolsParams struct {
@@ -187,6 +211,7 @@ type ListPoolsRow struct {
 	ID        uuid.UUID
 	Name      string
 	CreatedAt time.Time
+	CreatedBy *uuid.UUID
 }
 
 // The pools of the Organization after a pool id, in id order: at most row_limit.
@@ -199,6 +224,55 @@ func (q *Queries) ListPools(ctx context.Context, arg ListPoolsParams) ([]ListPoo
 	items := []ListPoolsRow{}
 	for rows.Next() {
 		var i ListPoolsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.CreatedAt,
+			&i.CreatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPoolsMadeBy = `-- name: ListPoolsMadeBy :many
+SELECT id, name, created_at FROM kernel.station_pools
+WHERE org_id = $1 AND created_by = $2::uuid AND id > $3 ORDER BY id LIMIT $4
+`
+
+type ListPoolsMadeByParams struct {
+	OrgID     uuid.UUID
+	CreatedBy uuid.UUID
+	After     uuid.UUID
+	RowLimit  int32
+}
+
+type ListPoolsMadeByRow struct {
+	ID        uuid.UUID
+	Name      string
+	CreatedAt time.Time
+}
+
+// The pools of the Organization a member made, after a pool id, in id order: at most row_limit.
+func (q *Queries) ListPoolsMadeBy(ctx context.Context, arg ListPoolsMadeByParams) ([]ListPoolsMadeByRow, error) {
+	rows, err := q.db.Query(ctx, listPoolsMadeBy,
+		arg.OrgID,
+		arg.CreatedBy,
+		arg.After,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPoolsMadeByRow{}
+	for rows.Next() {
+		var i ListPoolsMadeByRow
 		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
 			return nil, err
 		}

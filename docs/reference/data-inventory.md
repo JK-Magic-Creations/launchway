@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-130 tables and 1263 columns.
+130 tables and 1265 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 17 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1213 |
+| operational | 1215 |
 | public | 6 |
 
 ## Tables
@@ -1161,6 +1161,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.service_accounts` | `state` | operational | clear | - | - | - |
 | `kernel.service_accounts` | `created_at` | operational | clear | - | - | - |
 | `kernel.service_accounts` | `disabled_at` | operational | clear | - | - | - |
+| `kernel.service_accounts` | `created_by` | operational | clear | - | - | the member who made the account, a random id, unset when that was not recorded |
 | `kernel.sessions` | `id` | operational | clear | - | - | - |
 | `kernel.sessions` | `operator_id` | operational | clear | - | - | - |
 | `kernel.sessions` | `verifier_sealed` | secret | sealed | checking the secret of a session cookie | `1d` | the SHA-256 of the secret, sealed with the row id as the row |
@@ -1213,6 +1214,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_pools` | `id` | operational | clear | - | - | - |
 | `kernel.station_pools` | `name` | operational | clear | - | - | an address of lower-case letters, digits and dashes, like an Organization slug |
 | `kernel.station_pools` | `created_at` | operational | clear | - | - | - |
+| `kernel.station_pools` | `created_by` | operational | clear | - | - | the member who made the pool, a random id, unset when that was not recorded |
 | `kernel.station_seen` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_seen` | `id` | operational | clear | - | - | the id of the Station |
 | `kernel.station_seen` | `seen_at` | operational | clear | - | - | - |

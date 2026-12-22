@@ -3535,6 +3535,8 @@ type KernelServiceAccount struct {
 	CreatedAt time.Time
 	// class=operational
 	DisabledAt pgtype.Timestamptz
+	// class=operational; note=the member who made the account, a random id, unset when that was not recorded
+	CreatedBy pgtype.UUID
 }
 
 // class=secret; about=the sessions of the operators
@@ -3687,6 +3689,8 @@ type KernelStationPool struct {
 	Name string
 	// class=operational
 	CreatedAt time.Time
+	// class=operational; note=the member who made the pool, a random id, unset when that was not recorded
+	CreatedBy pgtype.UUID
 }
 
 // class=operational; about=when each Station of an Organization was last seen

@@ -14,6 +14,24 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
+const forgetFormerName = `-- name: ForgetFormerName :execrows
+DELETE FROM kernel.member_names WHERE org_id = $1 AND id = $2 AND left_at IS NOT NULL
+`
+
+type ForgetFormerNameParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// Removes the name of a member who left; the name of one who is still a member is not found.
+func (q *Queries) ForgetFormerName(ctx context.Context, arg ForgetFormerNameParams) (int64, error) {
+	result, err := q.db.Exec(ctx, forgetFormerName, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getMemberName = `-- name: GetMemberName :one
 SELECT name_sealed FROM kernel.member_names WHERE org_id = $1 AND id = $2
 `
@@ -29,6 +47,60 @@ func (q *Queries) GetMemberName(ctx context.Context, arg GetMemberNameParams) (c
 	var name_sealed crypt.Sealed
 	err := row.Scan(&name_sealed)
 	return name_sealed, err
+}
+
+const listFormerNames = `-- name: ListFormerNames :many
+SELECT id, name_sealed, left_at FROM kernel.member_names
+WHERE org_id = $1 AND left_at IS NOT NULL AND id > $2 ORDER BY id LIMIT $3
+`
+
+type ListFormerNamesParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	RowLimit int32
+}
+
+type ListFormerNamesRow struct {
+	ID         uuid.UUID
+	NameSealed crypt.Sealed
+	LeftAt     *time.Time
+}
+
+// The members who left and whose name is still kept, after a member id, in id order: at most row_limit.
+func (q *Queries) ListFormerNames(ctx context.Context, arg ListFormerNamesParams) ([]ListFormerNamesRow, error) {
+	rows, err := q.db.Query(ctx, listFormerNames, arg.OrgID, arg.After, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFormerNamesRow{}
+	for rows.Next() {
+		var i ListFormerNamesRow
+		if err := rows.Scan(&i.ID, &i.NameSealed, &i.LeftAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markFormerName = `-- name: MarkFormerName :exec
+UPDATE kernel.member_names SET left_at = $1::timestamptz WHERE org_id = $2 AND id = $3
+`
+
+type MarkFormerNameParams struct {
+	LeftAt time.Time
+	OrgID  uuid.UUID
+	ID     uuid.UUID
+}
+
+// The member has left: the name they went by is kept until it is swept or an Owner asks for it to go.
+func (q *Queries) MarkFormerName(ctx context.Context, arg MarkFormerNameParams) error {
+	_, err := q.db.Exec(ctx, markFormerName, arg.LeftAt, arg.OrgID, arg.ID)
+	return err
 }
 
 const setMemberName = `-- name: SetMemberName :exec

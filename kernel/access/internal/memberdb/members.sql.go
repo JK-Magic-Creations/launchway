@@ -42,6 +42,24 @@ func (q *Queries) CountMembers(ctx context.Context, orgID uuid.UUID) (int64, err
 	return count, err
 }
 
+const deleteMember = `-- name: DeleteMember :execrows
+DELETE FROM kernel.members WHERE org_id = $1 AND id = $2
+`
+
+type DeleteMemberParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// Removes a member of the Organization. RemoveMember is the one place that does, after it has read under the lock that an Owner is left.
+func (q *Queries) DeleteMember(ctx context.Context, arg DeleteMemberParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteMember, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getInvitation = `-- name: GetInvitation :one
 SELECT id, purpose, role, verifier_sealed, live, expires_at FROM kernel.invitations WHERE org_id = $1 AND id = $2 FOR UPDATE
 `
@@ -219,6 +237,30 @@ func (q *Queries) ListOwners(ctx context.Context, orgID uuid.UUID) ([]uuid.UUID,
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockLeavingMember = `-- name: LockLeavingMember :one
+SELECT id, role, origin FROM kernel.members WHERE org_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockLeavingMemberParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type LockLeavingMemberRow struct {
+	ID     uuid.UUID
+	Role   string
+	Origin string
+}
+
+// The member who is to be removed or given another role, and how they came, locked against any other lock on the row (FOR UPDATE): a token
+// or an invitation being made for them is waited for, and then ended. Taken after the Owners (LockOwners).
+func (q *Queries) LockLeavingMember(ctx context.Context, arg LockLeavingMemberParams) (LockLeavingMemberRow, error) {
+	row := q.db.QueryRow(ctx, lockLeavingMember, arg.OrgID, arg.ID)
+	var i LockLeavingMemberRow
+	err := row.Scan(&i.ID, &i.Role, &i.Origin)
+	return i, err
 }
 
 const lockMember = `-- name: LockMember :one
