@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { memberSession, rememberOrganization } from "../../access/memberSession.ts";
+import { memberSession } from "../../access/memberSession.ts";
 import { fakeServer, problem, type Reply } from "../../api/testing.server.ts";
 import { App } from "../../app/App.tsx";
 import { fakeAuthenticator } from "../../webauthn/testing.passkeys.ts";
@@ -39,7 +39,6 @@ async function open(routes: Readonly<Record<string, Reply | readonly Reply[]>>) 
   fakeAuthenticator();
   const sent = fakeServer({ ...asMember, ...memberStepUp, ...routes });
   await memberSession.read();
-  rememberOrganization("acme");
   render(<App />);
   return sent;
 }
@@ -71,7 +70,6 @@ describe("Stations page", () => {
       url.includes("station-pools") ? new Promise(() => undefined) : real(url, init),
     );
     await memberSession.read();
-    rememberOrganization("acme");
     render(<App />);
     expect(await screen.findByText("Reading the pools…")).toBeTruthy();
   });
@@ -80,7 +78,6 @@ describe("Stations page", () => {
     window.history.replaceState(null, "", "/settings");
     fakeServer({ ...asMember });
     await memberSession.read();
-    rememberOrganization("acme");
     render(<App />);
     expect(await screen.findByRole("link", { name: /Stations/ })).toBeTruthy();
   });

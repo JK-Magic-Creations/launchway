@@ -82,19 +82,19 @@ export const briefs: Readonly<Record<string, Brief>> = {
   "/pipelines/:pipeline": longer(
     brief(
       "The person who writes or reviews a pipeline.",
-      ["What does this pipeline do?", "What are its steps and in what order?", "What changed since the saved file?"],
+      ["What does this pipeline do?", "What are its steps and in what order?", "How did its recent runs go?"],
       leading,
       primary,
-      ["the file text", "a step's other options", "the change and its flags"],
+      ["the file text", "older runs", "how to change the pipeline"],
     ),
   ),
   "/pipelines/:pipeline/runs/:number": longer(
     brief(
       "Someone reading a run.",
-      ["Did it pass, and if not why?", "Which step stopped it?", "What did it test and cover?"],
+      ["Did it pass, and if not why?", "Which step stopped it?", "What did that step print?"],
       leading,
-      primary,
-      ["the whole log", "every test", "what the run was given"],
+      null,
+      ["earlier lines of a log", "the log of every other step", "the files of an artifact"],
     ),
   ),
   "/projects": longer(
@@ -267,13 +267,6 @@ export const briefs: Readonly<Record<string, Brief>> = {
     leading,
     null,
     ["recovery"],
-  ),
-  "/organization": brief(
-    "A member whose page does not know the Organization's slug.",
-    ["Which Organization is this?", "How do I open it?", "Where do I go next?"],
-    leading,
-    null,
-    ["nothing"],
   ),
   "/o/:slug/members": longer(
     brief("An Owner or a member.", ["Who is a member?", "Who is an Owner?", "How do I change a role?"], leading, null, [

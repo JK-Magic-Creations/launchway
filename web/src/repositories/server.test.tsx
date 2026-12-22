@@ -1,8 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { memberSession, rememberOrganization } from "../access/memberSession.ts";
+import { memberSession } from "../access/memberSession.ts";
 import { fakeServer, problem, type Reply } from "../api/testing.server.ts";
 import { App } from "../app/App.tsx";
 import { Params } from "../app/router.ts";
@@ -92,7 +92,6 @@ async function open(address: string, routes: Readonly<Record<string, Reply | rea
   window.history.replaceState(null, "", address);
   const sent = fakeServer({ ...asMember, ...common, ...routes });
   await memberSession.read();
-  rememberOrganization("acme");
   render(
     <Params value={{ repository: "payments" }}>
       <ServerRepository />
@@ -141,7 +140,6 @@ describe("the registration", () => {
       "GET /v1/organizations/acme/git/repositories?limit=50": { status: 200, body: { items: [repository()] } },
     });
     await memberSession.read();
-    rememberOrganization("acme");
     render(<RepositoriesList />);
     const link = await screen.findByRole("link", { name: /payments/ });
     expect(link.getAttribute("href")).toBe("/repositories/payments");
@@ -531,18 +529,6 @@ describe("when a read fails", () => {
     });
     expect(await screen.findByRole("heading", { name: "The server refused the request" })).toBeTruthy();
   });
-
-  it("asks for the Organization when it is not known", async () => {
-    fakeServer({ ...asMember });
-    await memberSession.read();
-    rememberOrganization(null);
-    render(
-      <Params value={{ repository: "payments" }}>
-        <ServerRepository />
-      </Params>,
-    );
-    expect(screen.getByRole("heading", { name: "Name your Organization first" })).toBeTruthy();
-  });
 });
 
 describe("in the application", () => {
@@ -554,7 +540,6 @@ describe("in the application", () => {
       "GET /v1/organizations/acme/git/repositories?limit=50": { status: 200, body: { items: [repository()] } },
     });
     await memberSession.read();
-    rememberOrganization("acme");
     render(<App />);
     fireEvent.click(await screen.findByRole("link", { name: /payments/ }));
     const heading = await screen.findByRole("heading", { level: 1, name: "payments" }, { timeout: 10000 });

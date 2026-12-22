@@ -82,6 +82,12 @@ RETURNING *;
 SELECT f.* FROM pipelines.flights f WHERE f.org_id = @org_id AND f.id = @id
   AND NOT EXISTS (SELECT 1 FROM pipelines.pipelines p WHERE p.org_id = f.org_id AND p.id = f.pipeline_id AND p.purging_at IS NOT NULL);
 
+-- name: GetFlightByNumber :one
+-- A Flight of a pipeline by its number, unless its pipeline is being purged (it is read as gone then). The unique index on the
+-- Organization, the pipeline and the number finds it.
+SELECT f.* FROM pipelines.flights f WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id AND f.number = @number
+  AND NOT EXISTS (SELECT 1 FROM pipelines.pipelines p WHERE p.org_id = f.org_id AND p.id = f.pipeline_id AND p.purging_at IS NOT NULL);
+
 -- name: ListFlights :many
 -- A page of the Flights of a pipeline, newest first, those with a number below the last one seen (the largest number for the first page).
 -- A Flight a push started and the definition did not want (not_triggered), or a newer push replaced (superseded), is left out unless asked for.
@@ -156,11 +162,16 @@ RETURNING *;
 -- A Flight that has not ended, ended in the status given with the cause and the problems that say why (none for a success), and with
 -- the commit and kind of ref a Station read when it got that far. No row when the Flight had ended.
 UPDATE pipelines.flights
-SET status = @status, wait_reason = NULL, cause = sqlc.narg('cause'), problems = sqlc.narg('problems')::jsonb,
+SET status = @status, wait_reason = NULL, cause = sqlc.narg('cause'), problems = COALESCE(sqlc.narg('problems')::jsonb, problems),
     revision = COALESCE(sqlc.narg('revision'), revision), ref_kind = COALESCE(sqlc.narg('ref_kind'), ref_kind),
     finished_at = now(), version = version + 1
 WHERE org_id = @org_id AND id = @id AND status IN ('queued', 'running')
 RETURNING *;
+
+-- name: NoteFlightProblems :execrows
+-- The problems of a Flight that has not ended and holds none yet: a step's checkout that could not read the repository says so.
+UPDATE pipelines.flights SET problems = @problems::jsonb
+WHERE org_id = @org_id AND id = @id AND status IN ('queued', 'running') AND problems IS NULL;
 
 -- name: GetStepAttempt :one
 -- One attempt of a step, by its id.

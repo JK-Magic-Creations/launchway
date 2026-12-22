@@ -1215,6 +1215,41 @@ func (q *Queries) InsertPlacement(ctx context.Context, arg InsertPlacementParams
 	return err
 }
 
+const insertPlacementIfNone = `-- name: InsertPlacementIfNone :execrows
+INSERT INTO kernel.blob_placements (org_id, id, kind_name, store, allowed_stores, allowed_regions, retention_days, seal_mode, generation, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, 0, $7, 1, $8, $8)
+ON CONFLICT (org_id, kind_name) DO NOTHING
+`
+
+type InsertPlacementIfNoneParams struct {
+	OrgID          uuid.UUID
+	ID             uuid.UUID
+	KindName       string
+	Store          string
+	AllowedStores  []string
+	AllowedRegions []string
+	SealMode       string
+	Now            time.Time
+}
+
+// The first write of a kind places it. Two writers at once make one row: the second waits for the first and then inserts nothing.
+func (q *Queries) InsertPlacementIfNone(ctx context.Context, arg InsertPlacementIfNoneParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertPlacementIfNone,
+		arg.OrgID,
+		arg.ID,
+		arg.KindName,
+		arg.Store,
+		arg.AllowedStores,
+		arg.AllowedRegions,
+		arg.SealMode,
+		arg.Now,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertRef = `-- name: InsertRef :exec
 INSERT INTO kernel.blob_refs (org_id, id, object_id, holder_name, holder_id, created_at)
 VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (org_id, object_id, holder_name, holder_id) DO NOTHING

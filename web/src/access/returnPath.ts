@@ -22,7 +22,8 @@ export function returnPath(raw: string | null): string | null {
   } catch {
     return null;
   }
-  if (url.origin !== window.location.origin) {
+  // Dot segments are resolved by now: a path that begins with two slashes would be read as a host by whatever opens it next.
+  if (url.origin !== window.location.origin || url.pathname.startsWith("//")) {
     return null;
   }
   const page = url.pathname.length > 1 && url.pathname.endsWith("/") ? url.pathname.slice(0, -1) : url.pathname;

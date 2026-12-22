@@ -6,6 +6,7 @@ import type { ComponentType } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import words from "../../gates/words.json";
 import { memberSession } from "../access/memberSession.ts";
+import { App } from "../app/App.tsx";
 import { Params } from "../app/router.ts";
 import { PipelinePage } from "../pipelines/PipelinePage.tsx";
 import { PipelinesList } from "../pipelines/PipelinesList.tsx";
@@ -15,18 +16,18 @@ import { ProductPage } from "../projects/ProductPage.tsx";
 import { ProjectPage } from "../projects/ProjectPage.tsx";
 import { ProjectsList } from "../projects/ProjectsList.tsx";
 import { projectSamplePages } from "../projects/pages.ts";
+import { repositorySamplePages } from "../repositories/pages.ts";
 import { RepositoriesList } from "../repositories/RepositoriesList.tsx";
 import { RepositoryPage } from "../repositories/RepositoryPage.tsx";
-import { repositorySamplePages } from "../repositories/pages.ts";
 import { installSampleServer } from "../sample/server.ts";
 import { briefs } from "./briefs.ts";
 import { pages } from "./core.ts";
-import { Downloads } from "./learn/Downloads.tsx";
-import { Learn } from "./learn/Learn.tsx";
-import { learnSamplePages } from "./learn/pages.ts";
 import { Home } from "./Home.tsx";
 import { DeployKeys } from "./keys/DeployKeys.tsx";
 import { SshKeys } from "./keys/SshKeys.tsx";
+import { Downloads } from "./learn/Downloads.tsx";
+import { Learn } from "./learn/Learn.tsx";
+import { learnSamplePages } from "./learn/pages.ts";
 import { Settings } from "./Settings.tsx";
 import { Stations } from "./stations/Stations.tsx";
 
@@ -139,6 +140,25 @@ describe("the structure of each page that is drawn", () => {
       }
     }, 20_000);
   }
+
+  it("asks no page of a signed-in member for their Organization: not one has a box for its slug or a prompt for it", async () => {
+    const asked = /Which Organization is this|Name your Organization|Open your Organization/;
+    const memberPages = all.filter((p) => p.access === "member");
+    expect(memberPages.length).toBeGreaterThan(8);
+    for (const p of memberPages) {
+      cleanup();
+      window.history.replaceState(null, "", p.path.replace(":slug", "acme").replace(/:[a-z]+/g, "x"));
+      const { container } = render(<App />);
+      await waitFor(() => expect(container.querySelector("h1")).not.toBeNull(), { timeout: 8000 });
+      await waitFor(() => expect(container.querySelector(".state.loading")).toBeNull(), { timeout: 8000 });
+      expect(
+        screen.queryByRole("textbox", { name: /organization|slug/i }),
+        `a box for the slug on ${p.path}`,
+      ).toBeNull();
+      expect(container.textContent, `a prompt for the Organization on ${p.path}`).not.toMatch(asked);
+      expect(screen.queryByRole("link", { name: "Sign in" }), `a way to sign in on ${p.path}`).toBeNull();
+    }
+  }, 120_000);
 
   it("restores what the sample server replaced", () => {
     window.fetch = realFetch;

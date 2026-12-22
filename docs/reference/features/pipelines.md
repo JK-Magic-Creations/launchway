@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in pipelines, and where 
 
 # Feature ledger: Pipelines
 
-**In short.** 21 capabilities in this area. Each row carries its own status: this area mixes rows that are built, being built and planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 26 capabilities in this area. Each row carries its own status: this area mixes rows that are built, being built and planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -49,5 +49,10 @@ question: "Which capabilities does the platform specify in pipelines, and where 
 |---|---|---|---|
 | Start a Flight dialog with branch or tag picker, declared inputs drawn as a form with every input type, the server resolving again after each change, a what-will-run preview, variables in effect and library overrides | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Planned |
 | Flight page header with Project, pipeline, number, commit title, status including canceling and every wait kind, allowed-failure, draft and library-override badges, live dot, ref and commit chips, sentence line, estimate line and trace link | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Planned |
+| Read one Flight by the number of its pipeline, as a link carries it | The same permission as reading a Flight by id; a number nobody has and another Organization's pipeline are the same not found | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Built |
+| A Flight says who started it (kind and id) and what started it: a push or a person | Read from the Flight's own row, so a list costs no query for each Flight; the platform keeps no name for a person | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Built |
+| A pipeline says whether the caller may start a Flight of it, so a page can hide or explain the action | Asked of the Authorizer as the start is; an archived pipeline says no | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Built |
+| Check the text of a pipeline file without running it, and see the problems with their lines and the graph a Flight would run | The same parser and planner a Flight uses; bounded in size and time; runs nothing and reads no repository | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Built |
+| Follow the log of a step as text, waiting for new bytes, with the offset to ask for next and whether the log has ended | The same wait as the bytes form, shared | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Built |
 | One API contract generating documentation, an API explorer and MCP tools | - | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Built |
 | Start a Flight through the API with ref, inputs, libraries and an idempotency key | A person session starts a Flight at a branch, tag or commit with an idempotency key; inputs and libraries are not accepted yet, and a token cannot start one | [Pipelines: Interfaces](../../architecture/pipelines/index.md#interfaces) | Building |

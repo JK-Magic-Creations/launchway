@@ -1,13 +1,7 @@
-import { type FormEvent, type ReactNode, useState } from "react";
-import {
-  memberSession,
-  membersAddress,
-  rememberOrganization,
-  useOrganizationSlug,
-} from "../../access/memberSession.ts";
-import { memberCall } from "../../access/operatorCall.ts";
+import type { ReactNode } from "react";
+import { memberSession, membersAddress } from "../../access/memberSession.ts";
 import type { Schemas } from "../../api/contract.gen.ts";
-import { ApiError } from "../../api/http.ts";
+import type { ApiError } from "../../api/http.ts";
 import { Bar } from "../../kit/Bar.tsx";
 import { Button } from "../../kit/Button.tsx";
 import { Card, type Span } from "../../kit/Card.tsx";
@@ -20,12 +14,10 @@ import { Grid, Page, Split, Stack } from "../../kit/layout.tsx";
 import { Pill } from "../../kit/Pill.tsx";
 import { type ListRow, RowList } from "../../kit/RowList.tsx";
 import { StatTile } from "../../kit/StatTile.tsx";
-import { TextField } from "../../kit/TextField.tsx";
 import { Time } from "../../kit/Time.tsx";
 import { runAddress } from "../../pipelines/addresses.ts";
 import { sampleDataOn } from "../../sample/flag.ts";
 import "./home.css";
-import { slugError } from "../slug.ts";
 import {
   changedToday,
   duration,
@@ -74,51 +66,6 @@ function CardLoading({ title, what, span }: { readonly title: string; readonly w
     <Card title={title} span={span}>
       <Loading what={what} />
     </Card>
-  );
-}
-
-/** The Organization's slug is not known to this page after it was loaded again: the server names the Organization of a session by
- * its id and its pages by its slug. The person names it once, and the server's answer confirms it. */
-function FindOrganization() {
-  const [slug, setSlug] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const bad = slugError(slug);
-    if (bad !== null) {
-      setProblem(bad);
-      return;
-    }
-    setBusy(true);
-    memberCall("listMembers", { path: { organization: slug }, query: { limit: 1 } }).then(
-      () => rememberOrganization(slug),
-      (err: unknown) => {
-        setBusy(false);
-        if (err instanceof ApiError) {
-          setProblem("No Organization with this slug is open to you.");
-        } else {
-          throw err;
-        }
-      },
-    );
-  };
-  return (
-    <form onSubmit={submit} noValidate={true} className="card">
-      <TextField
-        label="Which Organization is this?"
-        hint="Its slug: the short name in its addresses, the one you sign in with. This page asks once after it is loaded again."
-        value={slug}
-        onChange={(v) => setSlug(v.trim().toLowerCase())}
-        maxLength={40}
-        {...(problem === null ? {} : { error: problem })}
-      />
-      <div className="actions">
-        <Button kind="primary" submit={true} busy={busy}>
-          Show Home
-        </Button>
-      </div>
-    </form>
   );
 }
 
@@ -231,7 +178,7 @@ function runRow(run: Run, detail: string): ListRow {
     detail,
     code: true,
     end: <Time at={run.createdAt} relative={true} />,
-    ...(sampleDataOn() ? { to: runAddress(run.pipeline, run.number) } : {}),
+    to: runAddress(run.pipeline, run.number, run.id),
   };
 }
 
@@ -298,7 +245,7 @@ function NeedsAttention({
             title: `${r.repository} · ${r.pipeline} failed`,
             detail: `Run ${r.number} on ${r.ref}`,
             end: <Time at={r.createdAt} relative={true} />,
-            ...(sampleDataOn() ? { to: runAddress(r.pipeline, r.number) } : {}),
+            to: runAddress(r.pipeline, r.number, r.id),
           }))}
         />
       )}
@@ -399,17 +346,16 @@ function Cards({ me, slug }: { readonly me: Me; readonly slug: string }) {
  * of the contract; a card whose operation does not exist yet is not drawn, and one the person may not read is left out. */
 export function MemberHome() {
   const session = memberSession.useSession();
-  const slug = useOrganizationSlug();
   if (session.state !== "signed-in") {
     return null;
   }
   return (
     <Page
       title="Home"
-      lead={slug === null ? "Name your Organization to see it." : `Here is ${slug} right now.`}
+      lead={`Here is ${session.me.organization.slug} right now.`}
       {...(sampleDataOn() ? { badge: <Pill tone="info">Sample data</Pill> } : {})}
     >
-      {slug === null ? <FindOrganization /> : <Cards me={session.me} slug={slug} />}
+      <Cards me={session.me} slug={session.me.organization.slug} />
     </Page>
   );
 }

@@ -1,0 +1,1780 @@
+[
+  {
+    "name": "valid/all-branches",
+    "text": "# A push with no branch and no tag listed starts the pipeline for every branch, and for no tag.\n# The file has no pipeline name, so it is the default pipeline and is named default.\non:\n  push: {}\nsteps:\n  test:\n    image: registry.example/tools/go:1.24\n    run: go test ./...\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "default",
+      "starts": [
+        "push"
+      ],
+      "steps": [
+        {
+          "name": "test",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "valid/defaults",
+    "text": "# What defaults give every step, and what a step's own value does to it.\npipeline: with-defaults\ndefaults:\n  image: registry.example/tools/base:1.4\n  env:\n    TZ: UTC\n    LOG_LEVEL: info\n  timeout: 30m\nsteps:\n  lint:\n    run: make lint\n  test:\n    needs: lint\n    env:\n      LOG_LEVEL: debug\n      GO_VERSION: 1.10\n    timeout: 1h30m\n    run: make test\n  package:\n    needs: [test, lint]\n    image: registry.example/tools/builder@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n    run: make package\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "with-defaults",
+      "steps": [
+        {
+          "name": "lint",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "test",
+          "needs": [
+            "lint"
+          ],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "package",
+          "needs": [
+            "lint",
+            "test"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "valid/diamond",
+    "text": "pipeline: diamond\ncheckout: false\nsteps:\n  prepare: { image: \"registry.example/t:1\", run: ./prepare }\n  left:    { image: \"registry.example/t:1\", run: ./left,  needs: prepare }\n  right:   { image: \"registry.example/t:1\", run: ./right, needs: prepare }\n  join:    { image: \"registry.example/t:1\", run: ./join,  needs: [right, left] }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "diamond",
+      "steps": [
+        {
+          "name": "prepare",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "left",
+          "needs": [
+            "prepare"
+          ],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "right",
+          "needs": [
+            "prepare"
+          ],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "join",
+          "needs": [
+            "left",
+            "right"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "valid/full",
+    "text": "# Every key of the format that is supported, once.\npipeline: full\non:\n  push:\n    branches: [main, \"release/**\"]\n    tags: [\"v*\"]\n    paths_ignore: [\"docs/**\", \"**/*.md\"]\n  pull_request:\n    into: [main]\n    paths: [\"src/**\", go.mod]\ncheckout:\n  depth: 0\n  sparse: [src/, go.mod]\n  submodules: recursive\n  large_files: true\ndefaults:\n  image: registry.example:5000/tools/go:1.24\n  env:\n    CGO_ENABLED: 0\n  timeout: 45m\nsteps:\n  test:\n    description: Run the unit tests\n    run: |\n      go vet ./...\n      go test ./...\n    env:\n      GOFLAGS: -mod=readonly\n  publish:\n    description: Push the image\n    needs: [test]\n    image: registry.example/tools/builder:2\n    when:\n      if: flight.branch == 'main' \u0026\u0026 flight.event != 'pull_request'\n    timeout: 20m\n    secrets:\n      REGISTRY_USER: { store: kube, key: registry-credentials, field: username }\n      REGISTRY_PASSWORD: { store: kube, key: registry-credentials, field: password }\n    artifacts:\n      - name: digest\n        paths: [out/digest.txt]\n      - name: sbom\n        paths: [out/sbom.json, out/licenses/]\n    run: ./scripts/publish.sh\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "full",
+      "starts": [
+        "push",
+        "pull_request"
+      ],
+      "steps": [
+        {
+          "name": "test",
+          "needs": [],
+          "description": "Run the unit tests",
+          "conditional": false
+        },
+        {
+          "name": "publish",
+          "needs": [
+            "test"
+          ],
+          "description": "Push the image",
+          "conditional": true
+        }
+      ]
+    }
+  },
+  {
+    "name": "valid/guide",
+    "text": "# .launchway/pipeline.yaml: the example of the guide \"Using pipelines\"\npipeline: build\non:\n  push:\n    branches: [main]\nsteps:\n  test:\n    image: registry.example/tools/go@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n    run: |\n      go test ./...\n  package:\n    needs: test\n    image: registry.example/tools/go@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n    run: |\n      mkdir -p out\n      go build -o out/app ./cmd/app\n      sha256sum out/app \u003e out/app.sha256\n    artifacts:\n      - name: app\n        paths: [out/app, out/app.sha256]\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "build",
+      "starts": [
+        "push"
+      ],
+      "steps": [
+        {
+          "name": "test",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "package",
+          "needs": [
+            "test"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "valid/image-only",
+    "text": "# A step whose image already holds its code needs no clone: nothing else changes.\npipeline: image-job\ncheckout: false\nsteps:\n  run-job:\n    image: registry.example/jobs/report@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n    run: /app/report --since yesterday\n    secrets:\n      REPORT_TOKEN: { store: kube, key: report-token }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "image-job",
+      "steps": [
+        {
+          "name": "run-job",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "valid/minimal",
+    "text": "pipeline: hello\nsteps:\n  say:\n    image: registry.example/tools/shell:1\n    run: echo hello\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "hello",
+      "steps": [
+        {
+          "name": "say",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "valid/reordered",
+    "text": "# The same definition as full.yaml with the keys in another order, other quoting and flow style: it\n# must normalize to exactly the same JSON. (The order of the steps is kept as written, so it is the same.)\nsteps:\n  test:\n    env: { GOFLAGS: \"-mod=readonly\" }\n    run: \"go vet ./...\\ngo test ./...\\n\"\n    description: Run the unit tests\n  publish:\n    run: ./scripts/publish.sh\n    artifacts:\n      - { paths: [out/digest.txt], name: digest }\n      - { paths: [\"out/sbom.json\", \"out/licenses/\"], name: sbom }\n    secrets:\n      REGISTRY_PASSWORD: { field: password, key: registry-credentials, store: kube }\n      REGISTRY_USER: { field: username, key: registry-credentials, store: kube }\n    timeout: 20m\n    when: { if: \"flight.branch == 'main' \u0026\u0026 flight.event != 'pull_request'\" }\n    image: \"registry.example/tools/builder:2\"\n    needs: test\n    description: \"Push the image\"\ndefaults:\n  timeout: 45m\n  env: { CGO_ENABLED: \"0\" }\n  image: registry.example:5000/tools/go:1.24\ncheckout: { large_files: true, submodules: recursive, sparse: [\"src/\", \"go.mod\"], depth: 0 }\non:\n  pull_request: { paths: [go.mod, \"src/**\"], into: [main] }\n  push:\n    paths_ignore: [\"**/*.md\", \"docs/**\"]\n    tags: [v*]\n    branches: [main, release/**]\npipeline: full\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "full",
+      "starts": [
+        "push",
+        "pull_request"
+      ],
+      "steps": [
+        {
+          "name": "test",
+          "needs": [],
+          "description": "Run the unit tests",
+          "conditional": false
+        },
+        {
+          "name": "publish",
+          "needs": [
+            "test"
+          ],
+          "description": "Push the image",
+          "conditional": true
+        }
+      ]
+    }
+  },
+  {
+    "name": "valid/triggers",
+    "text": "pipeline: triggers\non:\n  push: { branches: [main], tags: [\"v*\"] }\n  pull_request:\nsteps:\n  s: { image: \"registry.example/t:1\", run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "triggers",
+      "starts": [
+        "push",
+        "pull_request"
+      ],
+      "steps": [
+        {
+          "name": "s",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid/anchors",
+    "text": "pipeline: ci\nsteps:\n  a: \u0026base { image: \"registry.example/t:1\", run: x }\n  b: *base\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "the anchor \u0026base is not supported: a reviewer reads the file as it runs, and an anchor hides what a step takes"
+    }
+  },
+  {
+    "name": "invalid/condition",
+    "text": "pipeline: ci\nsteps:\n  build:\n    image: registry.example/t:1\n    run: make\n    when: { if: \"flight.brnch == 'main' \u0026\u0026 flight.tag\" }\n  other:\n    image: registry.example/t:1\n    run: make\n    when: flight.branch == 'main'\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "flight has no key \"brnch\""
+    }
+  },
+  {
+    "name": "invalid/cycle",
+    "text": "pipeline: ci\nsteps:\n  a: { image: \"registry.example/t:1\", run: x, needs: [c] }\n  b: { image: \"registry.example/t:1\", run: x, needs: [a] }\n  c: { image: \"registry.example/t:1\", run: x, needs: [b] }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "steps need each other in a loop: a needs c, c needs b, b needs a"
+    }
+  },
+  {
+    "name": "invalid/needs",
+    "text": "pipeline: ci\nsteps:\n  build: { image: \"registry.example/t:1\", run: x }\n  test:\n    image: registry.example/t:1\n    run: x\n    needs: [buid, test]\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "needs \"buid\", but no step has that name"
+    }
+  },
+  {
+    "name": "invalid/not-yet",
+    "text": "pipeline: ci\nsteps:\n  build:\n    image: registry.example/t:1\n    run: make\n    retry: 2\n    matrix: { os: [a, b] }\n    if: flight.branch == 'main'\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "retrying a step is not supported yet"
+    }
+  },
+  {
+    "name": "invalid/other-tools-steps",
+    "text": "pipeline: build\nsteps:\n  test:\n    image: golang:1.24\n    script: go test ./...\n    requires: [lint]\n    if: flight.branch == 'main'\n    variables: { A: 1 }\n    shell: python\n    allow_failure: true\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "the step \"test\" has no commands to run"
+    }
+  },
+  {
+    "name": "invalid/other-tools",
+    "text": "# A file written the way other tools write it.\nname: build\nversion: 2\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - script: make test\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "\"name\" is not a key of the top level of the file: the pipeline's name is written pipeline:"
+    }
+  },
+  {
+    "name": "invalid/secrets",
+    "text": "pipeline: ci\nsteps:\n  push:\n    image: registry.example/t:1\n    env:\n      REPO_URL: https://deploy:pa55word@git.example/repo.git\n      DB_PASSWORD: correct-horse-battery\n    secrets:\n      REGISTRY_PASSWORD: hunter2\n      OTHER: { store: kube, key: k, value: abc }\n    run: |\n      echo ok\n      curl https://user:pa55word@registry.example/v2/\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "this looks like a password in an address, and a definition is stored in Git where everyone with access reads it"
+    }
+  },
+  {
+    "name": "invalid/short-image",
+    "text": "pipeline: api\nsteps:\n  build:\n    image: alpine:3.22\n    run: echo hi\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "\"alpine:3.22\" does not say which registry the image comes from: a short name silently means a public registry, and an image must come from a registry the Organization connected"
+    }
+  },
+  {
+    "name": "invalid/tab",
+    "text": "pipeline: ci\nsteps:\n  build:\n\timage: registry.example/t:1\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "this line is indented with a tab; YAML is indented with spaces, never tabs"
+    }
+  },
+  {
+    "name": "invalid/unknown-key",
+    "text": "pipeline: api\nsteps:\n  build:\n    image: registry.example/tools/go:1.24\n    run: go build ./...\n    colour: blue\n    timout: 10m\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "\"colour\" is not a key of a step"
+    }
+  },
+  {
+    "name": "invalid/values",
+    "text": "pipeline: ci\nsteps:\n  a:\n    image: registry.example/t:1\n    run: x\n    timeout: 25h\n    description: \"one\n      two\"\n    artifacts:\n      - name: a\n        paths: [../etc/passwd]\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "a timeout is from 1s to 24h, not 25h"
+    }
+  },
+  {
+    "name": "m1 flow mapping on the line after its key",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b:\n    { image: registry.example/t:1, run: y, needs: a }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "m2 escaped quote in a flow step",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b: { image: registry.example/t:1, run: \"echo \\\"\", needs: a }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "escaped quote then comma in a flow step",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b: { image: registry.example/t:1, run: \"a\\\", b\", needs: a }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "two needs",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b:\n    image: registry.example/t:1\n    run: y\n    needs: a\n    needs: a\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "\"needs\" is written twice in a step (the first is on line 7)"
+    }
+  },
+  {
+    "name": "two steps",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\nsteps:\n  b: { image: registry.example/t:1, run: y }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "\"steps\" is written twice in the top level of the file (the first is on line 2)"
+    }
+  },
+  {
+    "name": "two pipeline names",
+    "text": "pipeline: demo\npipeline: other\nsteps:\n  a: { image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "\"pipeline\" is written twice in the top level of the file (the first is on line 1)"
+    }
+  },
+  {
+    "name": "the same step twice",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  a: { image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "\"a\" is written twice in steps (the first is on line 3)"
+    }
+  },
+  {
+    "name": "the same key twice in a flow step",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x, run: y }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "\"run\" is written twice in a step (the first is on line 3)"
+    }
+  },
+  {
+    "name": "byte order mark",
+    "text": "﻿pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "end marker after the file",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n...\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "end marker then more",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n...\nsteps: {}\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "the file holds more than one YAML document"
+    }
+  },
+  {
+    "name": "start marker",
+    "text": "---\npipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "start marker with a comment",
+    "text": "--- # a pipeline\npipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a second document",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n---\npipeline: x\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "the file holds more than one YAML document"
+    }
+  },
+  {
+    "name": "tab indent",
+    "text": "pipeline: demo\nsteps:\n  a:\n\timage: registry.example/t:1\n\trun: x\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "this line is indented with a tab; YAML is indented with spaces, never tabs"
+    }
+  },
+  {
+    "name": "tab after the colon",
+    "text": "pipeline: demo\nsteps:\n  a:\t{ image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "anchor",
+    "text": "x: \u0026r [1]\npipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "\"x\" is not a key of the top level of the file"
+    }
+  },
+  {
+    "name": "alias",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b: *r\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "unknown anchor 'r' referenced"
+    }
+  },
+  {
+    "name": "tag",
+    "text": "pipeline: demo\nsteps:\n  a: !!map { image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "a tag is not supported: every value is plain text, a number, true or false, a list or a mapping"
+    }
+  },
+  {
+    "name": "flow sequence needs",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b: { image: registry.example/t:1, run: y }\n  c: { image: registry.example/t:1, run: z, needs: [a, b] }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "c",
+          "needs": [
+            "a",
+            "b"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "flow sequence needs on a block step",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b:\n    image: registry.example/t:1\n    run: y\n    needs: [ a ]\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "quoted names in a flow sequence",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b: { image: registry.example/t:1, run: y, needs: [\"a\", 'a'] }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "\"a\" is listed twice"
+    }
+  },
+  {
+    "name": "block sequence needs",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b:\n    image: registry.example/t:1\n    run: y\n    needs:\n      - a\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "block sequence needs at the key's indent",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b:\n    image: registry.example/t:1\n    run: y\n    needs:\n    - a\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a flow sequence over two lines",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b:\n    image: registry.example/t:1\n    run: y\n    needs: [\n      a ]\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a flow mapping over two lines",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b: { image: registry.example/t:1,\n    run: y, needs: a }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "quoted key of a step",
+    "text": "pipeline: demo\nsteps:\n  \"a\": { image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "quoted key of a field",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b:\n    image: registry.example/t:1\n    \"run\": y\n    \"needs\": a\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "quoted key in a flow step",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b: { image: registry.example/t:1, run: y, \"needs\": a }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a flow mapping as the key",
+    "text": "pipeline: demo\nsteps:\n  { a: 1 }: { image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "a key must be plain text, not a list or a mapping"
+    }
+  },
+  {
+    "name": "a merge key",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b:\n    \u003c\u003c: { image: registry.example/t:1 }\n    run: y\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "the merge key \u003c\u003c is not supported: it hides what a step takes"
+    }
+  },
+  {
+    "name": "a step named on",
+    "text": "pipeline: demo\nsteps:\n  on: { image: registry.example/t:1, run: x }\n  b: { image: registry.example/t:1, run: y, needs: on }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "on",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "on"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a step named yes",
+    "text": "pipeline: demo\nsteps:\n  yes: { image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "yes",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a step named 1",
+    "text": "pipeline: demo\nsteps:\n  1: { image: registry.example/t:1, run: x }\n  b: { image: registry.example/t:1, run: y, needs: 1 }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "1",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "1"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a step named true and one named null",
+    "text": "pipeline: demo\nsteps:\n  true: { image: registry.example/t:1, run: x }\n  null: { image: registry.example/t:1, run: y }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "true",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "null",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a step named with a quoted number",
+    "text": "pipeline: demo\nsteps:\n  \"1\": { image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "1",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "crlf lines",
+    "text": "pipeline: demo\r\nsteps:\r\n  a: { image: registry.example/t:1, run: x }\r\n  b: { image: registry.example/t:1, run: y, needs: a }\r\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "crlf lines in a text block",
+    "text": "pipeline: demo\r\nsteps:\r\n  a:\r\n    image: registry.example/t:1\r\n    run: |\r\n      needs: z\r\n      echo\r\n  b: { image: registry.example/t:1, run: y, needs: a }\r\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a double quoted value over two lines",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b:\n    image: registry.example/t:1\n    description: \"one\n      two\"\n    run: y\n    needs: a\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "one two",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a double quoted value over two lines that looks like a key",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b:\n    image: registry.example/t:1\n    run: \"echo\n    needs: nothing\"\n    needs: a\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a single quoted value over two lines",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b:\n    image: registry.example/t:1\n    run: 'echo\n    needs: nothing'\n    needs: a\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a quote in the middle of a plain value",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b:\n    image: registry.example/t:1\n    run: echo it's \"here\"\n    needs: a\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a plain value that ends with a quote",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b:\n    image: registry.example/t:1\n    run: echo \"a\n    needs: a\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "an escape in a quoted description",
+    "text": "pipeline: demo\nsteps:\n  a:\n    image: registry.example/t:1\n    description: \"say \\\"hi\\\" \\\\ now\"\n    run: x\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "say \"hi\" \\ now",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a hex escape in a quoted description",
+    "text": "pipeline: demo\nsteps:\n  a:\n    image: registry.example/t:1\n    description: \"caf\\xe9\"\n    run: x\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "café",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a doubled quote in a single quoted description",
+    "text": "pipeline: demo\nsteps:\n  a:\n    image: registry.example/t:1\n    description: 'it''s here'\n    run: x\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "it's here",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a description with a colon and a hash",
+    "text": "pipeline: demo\nsteps:\n  a:\n    image: registry.example/t:1\n    description: 'say: hello # not a comment'\n    run: x\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "say: hello # not a comment",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a description as a text block",
+    "text": "pipeline: demo\nsteps:\n  a:\n    image: registry.example/t:1\n    description: \u003e\n      folded text\n    run: x\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "folded text",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a description with spaces round it",
+    "text": "pipeline: demo\nsteps:\n  a:\n    image: registry.example/t:1\n    description: '  spaced  '\n    run: x\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "spaced",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a condition",
+    "text": "pipeline: demo\nsteps:\n  a:\n    image: registry.example/t:1\n    run: x\n    when:\n      if: flight.branch == 'main'\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": true
+        }
+      ]
+    }
+  },
+  {
+    "name": "a condition in a flow step",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x, when: { if: \"flight.branch == 'main'\" } }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": true
+        }
+      ]
+    }
+  },
+  {
+    "name": "a text block that holds needs",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b:\n    image: registry.example/t:1\n    run: |\n      needs: zzz\n      - a\n    needs: a\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a comment that holds needs",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b:\n    image: registry.example/t:1\n    run: y\n    # needs: zzz\n    needs: a\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "needs left empty",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b:\n    image: registry.example/t:1\n    run: y\n    needs:\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "needs written as an empty list",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b: { image: registry.example/t:1, run: y, needs: [] }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "needs written as a mapping",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b: { image: registry.example/t:1, run: y, needs: { a: 1 } }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "steps.b.needs must be a list of text, but this is a mapping"
+    }
+  },
+  {
+    "name": "needs written as a nested list",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b: { image: registry.example/t:1, run: y, needs: [[a]] }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "steps.b.needs[0] must be text, but this is a list"
+    }
+  },
+  {
+    "name": "needs a step that is not there",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n  b: { image: registry.example/t:1, run: y, needs: q }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "needs \"q\", but no step has that name"
+    }
+  },
+  {
+    "name": "a step that waits for itself",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x, needs: a }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "the step \"a\" needs itself"
+    }
+  },
+  {
+    "name": "a step with no keys",
+    "text": "pipeline: demo\nsteps:\n  a:\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "the step \"a\" has no keys"
+    }
+  },
+  {
+    "name": "no steps",
+    "text": "pipeline: demo\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "the file has no steps: a pipeline needs at least one"
+    }
+  },
+  {
+    "name": "steps written as a list",
+    "text": "pipeline: demo\nsteps:\n  - a\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "steps is a mapping of step names to steps, but this is a list"
+    }
+  },
+  {
+    "name": "steps in braces on the key's line",
+    "text": "pipeline: demo\nsteps: { a: { image: registry.example/t:1, run: x } }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "steps first, the name after",
+    "text": "steps:\n  a: { image: registry.example/t:1, run: x }\npipeline: demo\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "steps indented by four",
+    "text": "pipeline: demo\nsteps:\n    a:\n        image: registry.example/t:1\n        run: x\n    b: { image: registry.example/t:1, run: y, needs: a }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a file that is a list",
+    "text": "- a\n- b\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "the top level of the file must be a mapping of keys, but this is a list"
+    }
+  },
+  {
+    "name": "an empty file",
+    "text": "",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "the file is empty"
+    }
+  },
+  {
+    "name": "only comments",
+    "text": "# nothing here\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "the file is empty"
+    }
+  },
+  {
+    "name": "the pipeline named in quotes",
+    "text": "pipeline: \"demo\"  # a name\nsteps:\n  a: { image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "the pipeline named with an escape",
+    "text": "pipeline: \"de\\x6do\"\nsteps:\n  a: { image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "the pipeline name left empty",
+    "text": "pipeline:\nsteps:\n  a: { image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "the pipeline's name is empty"
+    }
+  },
+  {
+    "name": "the pipeline name not a name",
+    "text": "pipeline: Demo Pipeline\nsteps:\n  a: { image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "\"Demo Pipeline\" is not a valid pipeline name"
+    }
+  },
+  {
+    "name": "push and pull request",
+    "text": "pipeline: demo\non:\n  push:\n  pull_request:\nsteps:\n  a: { image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "starts": [
+        "push",
+        "pull_request"
+      ],
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "starts in braces",
+    "text": "pipeline: demo\non: { push: { branches: [main] }, pull_request: {} }\nsteps:\n  a: { image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "starts": [
+        "push",
+        "pull_request"
+      ],
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "push with branches",
+    "text": "pipeline: demo\non:\n  push:\n    branches: [main, \"release/*\"]\nsteps:\n  a: { image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "starts": [
+        "push"
+      ],
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "steps and a defaults block",
+    "text": "pipeline: demo\ndefaults:\n  image: registry.example/t:1\nsteps:\n  a: { run: x }\n  b: { run: y, needs: [a] }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a long double quoted value that holds a hash and braces",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: \"echo {a: [b, c]} # x\" }\n  b: { image: registry.example/t:1, run: y, needs: a }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a plain value that holds braces",
+    "text": "pipeline: demo\nsteps:\n  a:\n    image: registry.example/t:1\n    run: echo {a, b} [c\n  b: { image: registry.example/t:1, run: y, needs: a }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "b",
+          "needs": [
+            "a"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "no pipeline name, the default file",
+    "text": "steps:\n  a: { image: registry.example/t:1, run: x }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "default",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "no pipeline name, a file in the folder",
+    "text": "steps:\n  a: { image: registry.example/t:1, run: x }\n",
+    "key": "nightly",
+    "server": {
+      "accepted": true,
+      "name": "nightly",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "no pipeline name, a file whose name is not a name",
+    "text": "steps:\n  a: { image: registry.example/t:1, run: x }\n",
+    "key": "Night ly",
+    "server": {
+      "accepted": false,
+      "problem": "the file name \"Night ly\" is not a valid pipeline name"
+    }
+  },
+  {
+    "name": "the longest file",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n",
+    "pad_to": 262144,
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "demo",
+      "steps": [
+        {
+          "name": "a",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a file one byte too long",
+    "text": "pipeline: demo\nsteps:\n  a: { image: registry.example/t:1, run: x }\n",
+    "pad_to": 262145,
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "the file is 262145 bytes long and the longest allowed is 262144"
+    }
+  }
+]

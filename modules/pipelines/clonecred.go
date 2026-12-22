@@ -1,0 +1,50 @@
+package pipelines
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
+)
+
+// A Station reads a repository this installation hosts with a credential made for the item it holds: the kernel's read credential of an
+// item (stations.Units.MintReadIn). It reads that one repository over HTTPS and nothing else, never pushes, is bound to the Station that
+// holds the item and ends with the item's lease. It is stored nowhere: it is in the answer of the held read and nowhere else.
+
+// KindCloneCredential is the entry of a run-only clone credential given to a Station. It names the item, never the credential.
+const KindCloneCredential entry.Kind = "pipelines.clone_credential_issued"
+
+func cloneKinds() []entry.Spec {
+	return []entry.Spec{{
+		Kind: KindCloneCredential, Explain: "A Station that holds a plan or step item of a Flight was given a credential that reads the Flight's repository while it holds the item, and nothing else.",
+		Fields: []entry.Field{
+			{Name: "flight", Type: entry.FieldUUID}, {Name: "repository", Type: entry.FieldUUID}, {Name: "item", Type: entry.FieldUUID}, {Name: "station", Type: entry.FieldUUID},
+		},
+	}}
+}
+
+// wantsCloneToken says whether the Station is given the run's own credential: the pipeline names no credential of its own, and it reads a
+// repository this installation hosts, which is one it is linked to, at the repository's own address. gitDefault is what linkAndGrants said
+// of the link, empty for every other case, so that a credential is never sent to an address that may name another repository.
+func wantsCloneToken(pr pipelinesdb.PipelinesPipeline, gitDefault string) bool {
+	_, named := namedCredential(pr)
+	return !named && pr.RepositoryID != nil && gitDefault != ""
+}
+
+// cloneToken gives the Station that holds the item under the fence the run-only credential of the repository, and records that it did.
+func (f *Flights) cloneToken(ctx context.Context, u *work.Unit, item uuid.UUID, fence int64, flightID, repository uuid.UUID) (string, error) {
+	station := u.Actor().Ref
+	cred, err := f.units.MintReadIn(ctx, u, station, item, fence, repository)
+	if err != nil {
+		return "", err
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindCloneCredential, Target: flightTarget(flightID), Facts: map[string]any{
+		"flight": flightID, "repository": repository, "item": item, "station": station,
+	}}); err != nil {
+		return "", err
+	}
+	return cred.Text, nil
+}

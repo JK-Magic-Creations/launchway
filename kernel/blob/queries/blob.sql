@@ -14,6 +14,12 @@ FROM kernel.blob_placements WHERE org_id = @org_id ORDER BY kind_name LIMIT 100;
 INSERT INTO kernel.blob_placements (org_id, id, kind_name, store, allowed_stores, allowed_regions, retention_days, lifetime_days, undo_ms, seal_mode, generation, created_at, updated_at)
 VALUES (@org_id, @id, @kind_name, @store, @allowed_stores, @allowed_regions, @retention_days, sqlc.narg('lifetime_days'), sqlc.narg('undo_ms'), @seal_mode, 1, @now, @now);
 
+-- name: InsertPlacementIfNone :execrows
+-- The first write of a kind places it. Two writers at once make one row: the second waits for the first and then inserts nothing.
+INSERT INTO kernel.blob_placements (org_id, id, kind_name, store, allowed_stores, allowed_regions, retention_days, seal_mode, generation, created_at, updated_at)
+VALUES (@org_id, @id, @kind_name, @store, @allowed_stores, @allowed_regions, 0, @seal_mode, 1, @now, @now)
+ON CONFLICT (org_id, kind_name) DO NOTHING;
+
 -- name: UpdatePlacement :execrows
 -- Only when nobody changed it since the caller read it: the generation is the one that was read.
 UPDATE kernel.blob_placements

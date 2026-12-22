@@ -14,6 +14,8 @@ export type Step = {
   readonly options: Readonly<Record<string, OptionValue>>;
   /** "only on main": the condition, in the words of the file. */
   readonly when: string | null;
+  /** The line the file says the step is for, which the picture draws in a Name of its own (it is the file author's text). */
+  readonly description?: string;
   /** The step comes from the project, not from this file's author: it cannot be removed here. */
   readonly fromProject: boolean;
 };

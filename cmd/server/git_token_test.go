@@ -107,6 +107,7 @@ type gitTokenWorld struct {
 	stranger           access.Minted // an Owner's token of the other Organization
 	r                  *running
 	session            *ownerSession // the Owner of acme in a browser, for what a token may not do
+	logs               *lockedBuffer // the server's log
 }
 
 // mint makes a token of the role for the Owner of the Organization, as the Owner would.
@@ -143,6 +144,7 @@ func newGitTokenWorldWith(t *testing.T, public string, extra ...string) *gitToke
 	s.args = append(s.args, extra...)
 	var mu sync.Mutex
 	logs := &lockedBuffer{}
+	w.logs = logs
 	ctx, stop := context.WithCancel(t.Context())
 	t.Cleanup(func() {
 		if t.Failed() {
