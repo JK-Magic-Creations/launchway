@@ -189,6 +189,7 @@ The flags belong to `cmd/server` (`cmd/server/serve.go`, `config.go`). The serve
 | `-project-limit` | `0` (10,000) | How many Projects one Organization may have. |
 | `-project-alias-limit` | `0` (10,000) | How many old paths of Projects one Organization keeps; the oldest go past it. |
 | `-project-subtree-limit` | `0` (1,000) | The most Projects one move rewrites or one recursive deletion removes. |
+| `-mcp-closed` | false | Do not serve the [tools endpoint](mcp.md): it is answered 404 to everybody. The chart sets it with `server.toolsEndpoint: false`. |
 | `-mcp-calls-per-token` | `0` (4) | How many tool calls of the [tools endpoint](mcp.md) one token may have in progress on this server instance. |
 | `-mcp-calls` | `0` (32) | How many tool calls this server instance serves at once, all tokens together. |
 | `-mcp-max-answer` | `0` (1 MiB) | The most bytes of an operation's answer a tool call returns; a larger answer is refused and the caller is told to page it. |

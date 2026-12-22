@@ -99,8 +99,7 @@ func (w *flightWorld) linkedAt(t *testing.T, name string, repository uuid.UUID, 
 	})
 }
 
-// A grant to a repository covers the pipelines linked to it when it is made, by their definition paths, and not a pipeline a developer
-// links later; "any pipeline of the repository" is a choice made out loud, and the entry shows it.
+// A grant to a repository covers the pipelines whose definition paths it names, and not a pipeline a developer links later with another; "any pipeline of the repository" is a choice made out loud, and the entry shows it.
 func TestAGrantToARepositoryIsNotPickedUpByAPipelineLinkedLater(t *testing.T) {
 	w := newFlightWorld(t)
 	repo := w.repository("repo")
@@ -146,13 +145,17 @@ func (w *flightWorld) checkGrantTrail(t *testing.T) {
 // A grant to a repository may name the definition paths it covers, and can not name both them and any pipeline.
 func TestAGrantToARepositoryNamesItsDefinitionPathsOrAnyPipeline(t *testing.T) {
 	w := newFlightWorld(t)
-	repo := w.repository("repo")
+	repo, seen := w.repository("repo"), w.pipeline(t, w.a, "p")
 	for name, in := range map[string]pipelines.NewGrant{
 		"the paths and any":            {Store: "vault", Key: "k", TargetKind: pipelines.GrantToRepository, TargetID: repo, AnyPipeline: true, DefinitionPaths: []string{"a.yaml"}},
 		"a path that climbs":           {Store: "vault", Key: "k", TargetKind: pipelines.GrantToRepository, TargetID: repo, DefinitionPaths: []string{"../a.yaml"}},
-		"paths on a pipeline's grant":  {Store: "vault", Key: "k", TargetKind: pipelines.GrantToPipeline, TargetID: w.pipeline(t, w.a, "p").ID, DefinitionPaths: []string{"a.yaml"}},
+		"paths on a pipeline's grant":  {Store: "vault", Key: "k", TargetKind: pipelines.GrantToPipeline, TargetID: seen.ID, DefinitionPaths: []string{"a.yaml"}},
 		"any pipeline on a pipeline's": {Store: "vault", Key: "k", TargetKind: pipelines.GrantToPipeline, TargetID: uuid.New(), AnyPipeline: true},
-		"a use that is not one":        {Store: "vault", Key: "k", Use: "write", TargetKind: pipelines.GrantToRepository, TargetID: repo},
+		"a use that is not one":        {Store: "vault", Key: "k", Use: "write", TargetKind: pipelines.GrantToRepository, TargetID: repo, AnyPipeline: true},
+		"neither paths nor any":        {Store: "vault", Key: "k", TargetKind: pipelines.GrantToRepository, TargetID: repo},
+		"a pipeline that was not seen": {Store: "vault", Key: "k", TargetKind: pipelines.GrantToPipeline, TargetID: seen.ID},
+		"a pipeline seen in part":      {Store: "vault", Key: "k", TargetKind: pipelines.GrantToPipeline, TargetID: seen.ID, Seen: pipelines.PipelineSource{RepositoryURL: seen.RepositoryURL}},
+		"what was seen of a pipeline":  {Store: "vault", Key: "k", TargetKind: pipelines.GrantToRepository, TargetID: repo, AnyPipeline: true, Seen: pipelines.PipelineSource{DefinitionPath: "a.yaml"}},
 	} {
 		if _, err := w.grantNew(t, in); !errors.Is(err, pipelines.ErrInvalid) {
 			t.Errorf("%s: %v", name, err)

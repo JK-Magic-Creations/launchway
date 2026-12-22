@@ -2,6 +2,7 @@ package git_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -52,5 +53,60 @@ func TestAnAgentIsNobodyARuleNames(t *testing.T) {
 				t.Errorf("%s, %s: a refused push is said to bypass %v", name, what, plan.Bypassed)
 			}
 		}
+	}
+}
+
+// Where runs are given secrets an agent writes nothing, unless a person made a rule for the ref: whichever way it is known to be an agent, and
+// for the default branch in spite of the rule every repository is made with. What it cannot be told is refused, and a deletion gives nobody
+// anything.
+func TestAnAgentWritesNothingWhereSecretsAreGivenUnlessARuleSaysSo(t *testing.T) {
+	w := newJudgeWorld(t)
+	var asked []string
+	var failed error
+	w.h.SetSecretsReachForTest(func(_ context.Context, _ *work.Unit, repository uuid.UUID, defaultBranch string, refs []string) (map[string]bool, error) {
+		if repository != w.repo || defaultBranch != "trunk" {
+			t.Errorf("asked of %s with the default branch %s", repository, defaultBranch)
+		}
+		asked = refs
+		return map[string]bool{"refs/heads/trunk": true, "refs/tags/v1": true}, failed
+	})
+	judge := func(kind entry.ActorKind, via string, change ...api.RefChange) error {
+		t.Helper()
+		var err error
+		if e := w.units.Do(actortest.As(t.Context(), entry.Actor{Kind: kind, Ref: uuid.New(), Via: via, TokenRef: uuid.New()}, uuid.New()), w.scope, true, func(ctx context.Context, u *work.Unit) error {
+			_, err = w.h.JudgePush(ctx, u, w.repo, change)
+			return nil
+		}); e != nil {
+			t.Fatal(e)
+		}
+		return err
+	}
+	agents := map[entry.ActorKind]string{entry.ActorPerson: entry.ViaMCP, entry.ActorService: entry.ViaMCP, entry.ActorAgent: entry.ViaToken}
+	for kind, via := range agents {
+		for _, change := range []api.RefChange{update("refs/heads/trunk"), make1("refs/heads/trunk"), make1("refs/tags/v1")} {
+			said := refused(t, judge(kind, via, change))
+			if !strings.Contains(said, change.Ref) || !strings.Contains(said, "push another branch and open a pull request") {
+				t.Errorf("%s by %s to %s: %s", kind, via, change.Ref, said)
+			}
+		}
+		if err := judge(kind, via, update("refs/heads/topic")); err != nil {
+			t.Errorf("%s by %s, to a branch whose runs get none: %v", kind, via, err)
+		}
+	}
+	asked = nil
+	if err := judge(entry.ActorPerson, entry.ViaToken, update("refs/heads/trunk")); err != nil || asked != nil {
+		t.Errorf("a person's token: %v, asked of %v", err, asked)
+	}
+	failed = errors.New("no answer")
+	if err := judge(entry.ActorPerson, entry.ViaMCP, update("refs/heads/topic")); !errors.Is(err, failed) {
+		t.Errorf("no answer: %v", err)
+	}
+	w.rule(t, false, git.RefRuleSettings{Pattern: "refs/heads/tr*", AllowDelete: true, AllowForce: true, AllowDirect: true, AllowCreate: true})
+	if err := judge(entry.ActorPerson, entry.ViaMCP, update("refs/heads/trunk")); err != nil {
+		t.Errorf("a ref a person made a rule for: %v", err)
+	}
+	w.h.SetSecretsReachForTest(nil)
+	if err := judge(entry.ActorPerson, entry.ViaMCP, update("refs/heads/topic")); err == nil {
+		t.Error("a server that cannot ask let it pass")
 	}
 }

@@ -3319,14 +3319,18 @@ export interface Schemas {
   };
   /** What a grant is made with. */
   readonly SecretGrantNew: {
-    /** For a grant to a repository, grant every pipeline linked to it, now and later. It is a choice made out loud and the trail shows it. When it is not set, the grant covers the definition paths below. */
+    /** For a grant to a repository, grant every pipeline linked to it, now and later. It is a choice made out loud and the trail shows it. When it is not set, the definition paths below are named. */
     readonly any_pipeline?: boolean;
-    /** For a grant to a repository that is not for any pipeline, the definition paths of the pipelines it covers. When none are given, the definition paths of the pipelines linked to the repository now. */
+    /** For a grant to a pipeline, and required there, the file the pipeline reads as you were shown it. */
+    readonly definition_path?: string;
+    /** For a grant to a repository that is not for any pipeline, the definition paths of the pipelines it covers. One of the two is required, and nothing is filled in. */
     readonly definition_paths?: readonly string[];
     /** The one field that is granted; any field when it is left out. */
     readonly field?: string;
     /** The key of the secret in its store, or a prefix that ends in /* to grant every key under it. */
     readonly key: string;
+    /** For a grant to a pipeline, and required there, the address the pipeline reads from as you were shown it. */
+    readonly repository_url?: string;
     /** The name of the store the secret is kept in. */
     readonly store: string;
     readonly target: Schemas["SecretGrantTarget"];

@@ -16,7 +16,30 @@ import (
 // grant grants a secret reference to a repository or a pipeline of the first Organization, as a person.
 func (w *flightWorld) grant(t *testing.T, store, key, field, kind string, target uuid.UUID) (pipelines.Grant, error) {
 	t.Helper()
-	return w.grantNew(t, pipelines.NewGrant{Store: store, Key: key, Field: field, TargetKind: kind, TargetID: target})
+	return w.grantNew(t, w.saying(t, pipelines.NewGrant{Store: store, Key: key, Field: field, TargetKind: kind, TargetID: target}))
+}
+
+// saying completes a grant with what the one who makes it was shown: where the pipeline reads from now, or the file most pipelines of
+// these tests have in their repository.
+func (w *flightWorld) saying(t *testing.T, in pipelines.NewGrant) pipelines.NewGrant {
+	t.Helper()
+	if in.TargetKind != pipelines.GrantToPipeline {
+		in.DefinitionPaths = []string{".launchway/pipeline.yaml"}
+		return in
+	}
+	in.Seen = pipelines.PipelineSource{RepositoryURL: "https://git.example.com/none.git", DefinitionPath: "none.yaml"}
+	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
+		all, err := w.records.List(ctx, u, nil, 100)
+		for _, p := range all {
+			if p.ID == in.TargetID {
+				in.Seen = pipelines.PipelineSource{RepositoryURL: p.RepositoryURL, DefinitionPath: p.DefinitionPath}
+			}
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return in
 }
 
 // grantNew makes a grant of the first Organization as a person.
@@ -209,7 +232,7 @@ func TestTheGrantRoutesAnswerAsTheContractNamesAndAreRefusedWithoutThePermission
 	}
 	id := fmt.Sprint(made.body["id"])
 	grant := func(token, key, target string) answer {
-		return s.rawAs(t, token, "POST", "/secret-grants", fmt.Sprintf(`{"store":"vault","key":%q,"target":{"kind":"pipeline","id":%q}}`, key, target), "Idempotency-Key", "grant-key-"+strings.NewReplacer("/", "-", "*", "star").Replace(key)+"-"+target[:8])
+		return s.rawAs(t, token, "POST", "/secret-grants", fmt.Sprintf(`{"store":"vault","key":%q,"target":{"kind":"pipeline","id":%q},"repository_url":"https://git.example.com/acme/payments.git","definition_path":".launchway/pipeline.yaml"}`, key, target), "Idempotency-Key", "grant-key-"+strings.NewReplacer("/", "-", "*", "star").Replace(key)+"-"+target[:8])
 	}
 	if got := grant("maintainer", "apps/x", id); got.status != 404 {
 		t.Errorf("a member without secrets.grant made a grant: %d (inside an Organization a refusal is not found)", got.status)
@@ -259,7 +282,7 @@ func TestAPipelineComesToASecretOnlyWithAPasskeyWhicheverWayItIsMade(t *testing.
 // mustGrantUse is mustGrant for a use.
 func (w *flightWorld) mustGrantUse(t *testing.T, use, store, key, kind string, target uuid.UUID) pipelines.Grant {
 	t.Helper()
-	g, err := w.grantNew(t, pipelines.NewGrant{Store: store, Key: key, Use: use, TargetKind: kind, TargetID: target})
+	g, err := w.grantNew(t, w.saying(t, pipelines.NewGrant{Store: store, Key: key, Use: use, TargetKind: kind, TargetID: target}))
 	if err != nil {
 		t.Fatalf("grant %s/%s: %v", store, key, err)
 	}

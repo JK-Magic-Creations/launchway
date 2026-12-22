@@ -286,3 +286,6 @@ func (h *Hosting) PurgeStep(ctx context.Context, u *work.Unit, payload []byte) e
 func (h *Hosting) DecideTransport(ctx context.Context, u *work.Unit, name, operation string, authorize func(context.Context, string) error) (uuid.UUID, int64, bool, error) {
 	return h.decideTransport(ctx, u, name, operation, authorize)
 }
+
+// SetSecretsReachForTest sets which refs have runs that a granted secret can reach.
+func (h *Hosting) SetSecretsReachForTest(f SecretsReach) { h.secretsReach = f }
