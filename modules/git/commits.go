@@ -516,7 +516,10 @@ func (m *madeCommit) settle(ctx context.Context, u *work.Unit) error {
 // there is none.
 func (m *madeCommit) again(ctx context.Context, call *api.OrgCall) (CommitMadeBody, error) {
 	u := call.Unit
-	var err error
+	err := m.stillThere(ctx, u)
+	if err != nil {
+		return CommitMadeBody{}, err
+	}
 	if m.floor, err = pushFloor(ctx, u); err != nil {
 		return CommitMadeBody{}, err
 	}

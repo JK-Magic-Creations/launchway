@@ -585,7 +585,8 @@ func TestTheRightsAreAskedForAgainJustBeforeGitIsGivenTheCommit(t *testing.T) {
 	expect(t, "a commit that is there already", w.save(t, saving), 404)
 }
 
-// A repository that was archived or moved to the trash while the commit was put together takes it no more.
+// A repository that was archived or moved to the trash while the commit was put together takes it no more, also when it turns out that the
+// commit is there already.
 func TestARepositoryThatIsClosedWhileTheCommitIsPutTogetherTakesNone(t *testing.T) {
 	for name, c := range map[string]struct {
 		close  func(t *testing.T, w commitWorld, etag string)
@@ -598,15 +599,18 @@ func TestARepositoryThatIsClosedWhileTheCommitIsPutTogetherTakesNone(t *testing.
 			expect(t, "trash", w.w.call(t, "DELETE", "/repositories/payments", "", "If-Match", etag, "Idempotency-Key", key()), 200)
 		}, 404},
 	} {
-		t.Run(name, func(t *testing.T) {
-			w := newCommitWorld(t)
-			etag := w.w.call(t, "GET", "/repositories/payments", "").etag
-			w.fb.preparing = func(context.Context) { c.close(t, w, etag) }
-			expect(t, "the commit", w.save(t, saving), c.status)
-			if n := w.fb.times("publish"); n != 0 || w.q.has(git.KindCommitSettle) {
-				t.Errorf("Git was given the commit %d times", n)
-			}
-		})
+		for _, repeated := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, repeated %v", name, repeated), func(t *testing.T) {
+				w := newCommitWorld(t)
+				w.fb.prepared.Repeated = repeated
+				etag := w.w.call(t, "GET", "/repositories/payments", "").etag
+				w.fb.preparing = func(context.Context) { c.close(t, w, etag) }
+				expect(t, "the commit", w.save(t, saving), c.status)
+				if n := w.fb.times("publish"); n != 0 || w.q.has(git.KindCommitSettle) {
+					t.Errorf("Git was given the commit %d times", n)
+				}
+			})
+		}
 	}
 }
 
