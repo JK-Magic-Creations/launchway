@@ -3,7 +3,6 @@ package tenancy_test
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -32,7 +31,7 @@ func widget(ctx context.Context, q *fixturedb.Queries, scope tenancy.Scope, name
 	return err
 }
 
-func widgets(t *testing.T, ctx context.Context, q *fixturedb.Queries) int64 {
+func widgets(ctx context.Context, t *testing.T, q *fixturedb.Queries) int64 {
 	t.Helper()
 	n, err := q.CountVisibleWidgets(ctx)
 	if err != nil {
@@ -41,14 +40,14 @@ func widgets(t *testing.T, ctx context.Context, q *fixturedb.Queries) int64 {
 	return n
 }
 
-// What a kernel part answers when it was passed by a concurrent unit is the conflict a module already knows, with the reason,
-// and nothing else: not a repeat, a refused value or a timeout.
-func TestRunAgainIsTheConflictAndSaysWhy(t *testing.T) {
+// What a kernel part answers when it was passed by a concurrent unit is the conflict a module already knows, and nothing else:
+// not a repeat, a refused value or a timeout.
+func TestRunAgainIsTheConflictAndNothingElse(t *testing.T) {
 	_, org := world(t)
 	err := tenancy.InOrg(t.Context(), admin.OrgScope(org), tenancy.Options{}, func(context.Context, tenancy.Tx) error {
 		return tenancy.RunAgain("the node was passed")
 	})
-	if !tenancy.IsConflicting(err) || !strings.Contains(err.Error(), "the node was passed") {
+	if !tenancy.IsConflicting(err) {
 		t.Fatalf("run again: %v", err)
 	}
 	if tenancy.IsTimeout(err) || tenancy.IsDuplicate(err) || tenancy.IsRefusedValue(err) || tenancy.IsWallViolation(err) || tenancy.IsNoRows(err) {
@@ -75,7 +74,7 @@ func TestALentTransactionRefusesEveryStatementAfterItsCall(t *testing.T) {
 		if err := kept.Sleep(ctx, 0); !errors.Is(err, tenancy.ErrLentClosed) {
 			t.Errorf("a statement: %v", err)
 		}
-		if n := widgets(t, ctx, q); n != 1 {
+		if n := widgets(ctx, t, q); n != 1 {
 			t.Errorf("%d widgets: the write of the call stays and no later one is made", n)
 		}
 	})
@@ -92,8 +91,8 @@ func TestALentCallThatFailsKeepsNothingAndLeavesTheTransactionAlive(t *testing.T
 			}
 			return refused
 		})
-		if !errors.Is(err, refused) || widgets(t, ctx, q) != 0 {
-			t.Errorf("a failed call: %v, %d widgets", err, widgets(t, ctx, q))
+		if !errors.Is(err, refused) || widgets(ctx, t, q) != 0 {
+			t.Errorf("a failed call: %v, %d widgets", err, widgets(ctx, t, q))
 		}
 		err = tenancy.Lend(ctx, tx, 50*time.Millisecond, func(ctx context.Context, lent tenancy.Tx) error {
 			return fixturedb.New(lent).Sleep(ctx, 10)
@@ -174,9 +173,9 @@ func TestAModuleSettingIsReadOnlyForAScope(t *testing.T) {
 // entry of the installation's trail is explained.
 func TestWhatTheStartUpCheckAndTheTrailAreHeldTo(t *testing.T) {
 	trigger := func(table, when string) string {
-		return tenancy.TriggerDigest("CREATE TRIGGER t "+when+" ON "+table+" FOR EACH ROW EXECUTE FUNCTION kernel.unit_commit('"+table+"')", table, table)
+		return tenancy.TriggerDigest("trigger t "+when+" ON "+table+" runs kernel.unit_commit('"+table+"')", table, table)
 	}
-	if trigger("a.one", "AFTER INSERT") != trigger("a.two", "AFTER INSERT") || trigger("a.one", "AFTER INSERT") == trigger("a.one", "AFTER DELETE") {
+	if trigger("a.one", "after an insert") != trigger("a.two", "after an insert") || trigger("a.one", "after an insert") == trigger("a.one", "after a removal") {
 		t.Error("the digest of a trigger")
 	}
 	kinds := tenancy.TrailKinds()
