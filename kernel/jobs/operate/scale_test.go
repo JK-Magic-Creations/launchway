@@ -223,38 +223,24 @@ func claimsPerSecond(t *testing.T, w *world, workers, n int) float64 {
 	return float64(total) / databaseTime(t, w).Sub(started).Seconds()
 }
 
-// The claim path reads only through indexes however many jobs are queued. (How fast it claims is a figure, not an assertion here: the
-// plans are what does not depend on the machine; the figures are in `make bench-jobs`.)
-func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
-	w := newWorld(t, func(w *world) {
-		register(t, w, "disk", noteless(new(atomic.Int64)), KindOptions{Needs: "disk"})
-	}, func(c *Config) { c.StateClock, c.Has = nil, map[string]func() bool{"disk": never} })
-	seedScale(t, w)
-	for _, table := range []string{"kernel.jobs", "kernel.job_orgs"} {
-		testlib.Analyze(t, w.url, table)
-	}
-	// Some jobs are running, so the plans see every state the claim path meets.
-	t.Logf("%.0f claims a second with one worker, before the plans are read", claimsPerSecond(t, w, 1, 2000))
-	seedWakes(t, w, 3000)
-	seedNeeds(t, w)
-	for _, table := range []string{"kernel.jobs", "kernel.job_orgs", "kernel.job_wakes", "kernel.job_count_changes"} {
-		testlib.Analyze(t, w.url, table)
-	}
-	const sample = 5000
-	org := scaleOrgID(sample).String()
+// claimPlan is a statement of the claim path and the arguments its plan is read with.
+type claimPlan struct {
+	name, dir, query string
+	bound            bool
+	args             []string
+	// uses is an index the plan must use, when the case is there to prove one.
+	uses string
+}
+
+// claimPlans is every statement of the claim path, for one Organization.
+func claimPlans(org string) []claimPlan {
 	orgArg, none := "'"+org+"'::uuid", "NULL::timestamptz"
 	needArg := strconv.Itoa(int(needCode("disk")))
 	needsArg := "'{" + needArg + "}'::int4[]"
 	jobs := "kernel/jobs/internal/jobsdb"
 	const dedupIndex = "jobs_org_id_topic_dedup_key_key"
 	claim := "kernel/jobs/internal/claimdb"
-	cases := []struct {
-		name, dir, query string
-		bound            bool
-		args             []string
-		// uses is an index the plan must use, when the case is there to prove one.
-		uses string
-	}{
+	return []claimPlan{
 		{"claim jobs", jobs, "claimJobs", true, []string{none, "30000", "'w'", orgArg, "32", "'{}'::int4[]"}, "jobs_org_id_priority_run_at_id_any_idx"},
 		{"claim jobs that need something", jobs, "claimJobs", true, []string{none, "30000", "'w'", orgArg, "32", needsArg}, "jobs_org_id_needs_priority_run_at_id_idx"},
 		{"put needs in the Organization's row", jobs, "applyNeeds", true, []string{orgArg, needsArg, none, "1000"}, ""},
@@ -288,7 +274,28 @@ func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
 		{"read the Organizations with old wakes", claim, "staleWoken", false, []string{none, "100", "'00000000-0000-0000-0000-000000000000'::uuid"}, ""},
 		{"read the changes of one bucket", claim, "changedOrganizations", false, []string{"3", "'00000000-0000-0000-0000-000000000000'::uuid"}, ""},
 	}
-	for _, c := range cases {
+}
+
+// The claim path reads only through indexes however many jobs are queued. (How fast it claims is a figure, not an assertion here: the
+// plans are what does not depend on the machine; the figures are in `make bench-jobs`.)
+func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
+	w := newWorld(t, func(w *world) {
+		register(t, w, "disk", noteless(new(atomic.Int64)), KindOptions{Needs: "disk"})
+	}, func(c *Config) { c.StateClock, c.Has = nil, map[string]func() bool{"disk": never} })
+	seedScale(t, w)
+	for _, table := range []string{"kernel.jobs", "kernel.job_orgs"} {
+		testlib.Analyze(t, w.url, table)
+	}
+	// Some jobs are running, so the plans see every state the claim path meets.
+	t.Logf("%.0f claims a second with one worker, before the plans are read", claimsPerSecond(t, w, 1, 2000))
+	seedWakes(t, w, 3000)
+	seedNeeds(t, w)
+	for _, table := range []string{"kernel.jobs", "kernel.job_orgs", "kernel.job_wakes", "kernel.job_count_changes"} {
+		testlib.Analyze(t, w.url, table)
+	}
+	const sample = 5000
+	org := scaleOrgID(sample).String()
+	for _, c := range claimPlans(org) {
 		var plan testlib.Plan
 		if c.bound {
 			plan = testlib.ExplainGenericBound(t, w.url, org, c.dir, c.query, c.args...)

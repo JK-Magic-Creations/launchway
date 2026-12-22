@@ -209,6 +209,31 @@ func (q *Queue) parkOrganization(ctx context.Context, org uuid.UUID) error {
 // wakeTake is how many wakes of one Organization one application takes.
 const wakeTake = 256
 
+// wakeSum is what several wakes of one Organization say together: due is nil when all of them are for ready jobs that need something.
+type wakeSum struct {
+	ready, clears bool
+	due           *time.Time
+	needs         []int32
+}
+
+func sumWakes(wakes []jobsdb.TakeWakesRow) (said wakeSum, ids []uuid.UUID) {
+	for _, w := range wakes {
+		ids = append(ids, w.ID)
+		if w.Needs != 0 && w.IsReady && !w.IsFullClear {
+			if !slices.Contains(said.needs, w.Needs) {
+				said.needs = append(said.needs, w.Needs)
+			}
+			continue
+		}
+		said.ready = said.ready || w.IsReady
+		said.clears = said.clears || (w.IsReady && w.IsFullClear)
+		if said.due == nil || w.DueAt.Before(*said.due) {
+			said.due = &w.DueAt
+		}
+	}
+	return said, ids
+}
+
 // applyOrgWakes applies the wakes of one Organization, in its transaction. A wake for a ready job that needs what not every server has puts the
 // Organization before the servers that have it, any other before every server.
 func (q *Queue) applyOrgWakes(ctx context.Context, jq *jobsdb.Queries, org uuid.UUID) error {
@@ -216,32 +241,15 @@ func (q *Queue) applyOrgWakes(ctx context.Context, jq *jobsdb.Queries, org uuid.
 	if err != nil || len(wakes) == 0 {
 		return err
 	}
-	var needs []int32
-	var due *time.Time
-	ready, clears := false, false
-	ids := make([]uuid.UUID, 0, len(wakes))
-	for _, w := range wakes {
-		ids = append(ids, w.ID)
-		if w.Needs != 0 && w.IsReady && !w.IsFullClear {
-			if !slices.Contains(needs, w.Needs) {
-				needs = append(needs, w.Needs)
-			}
-			continue
-		}
-		ready = ready || w.IsReady
-		clears = clears || (w.IsReady && w.IsFullClear)
-		if due == nil || w.DueAt.Before(*due) {
-			due = &w.DueAt
-		}
-	}
-	if due != nil {
-		applied, aerr := jq.ApplyWake(ctx, jobsdb.ApplyWakeParams{OrgID: org, Ready: ready, Clears: clears, DueAt: due})
+	said, ids := sumWakes(wakes)
+	if said.due != nil {
+		applied, aerr := jq.ApplyWake(ctx, jobsdb.ApplyWakeParams{OrgID: org, Ready: said.ready, Clears: said.clears, DueAt: said.due})
 		if aerr != nil || !applied {
 			return aerr
 		}
 	}
-	if len(needs) > 0 {
-		applied, aerr := jq.ApplyNeeds(ctx, jobsdb.ApplyNeedsParams{OrgID: org, Needs: needs, Now: q.now(), LookMs: q.lookAgain().Milliseconds()})
+	if len(said.needs) > 0 {
+		applied, aerr := jq.ApplyNeeds(ctx, jobsdb.ApplyNeedsParams{OrgID: org, Needs: said.needs, Now: q.now(), LookMs: q.lookAgain().Milliseconds()})
 		if aerr != nil || !applied {
 			return aerr
 		}

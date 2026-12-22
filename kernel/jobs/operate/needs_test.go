@@ -365,6 +365,20 @@ func TestAConfigurationThatLeavesOutANeedIsRefused(t *testing.T) {
 	}
 }
 
+// startFor starts a server and returns what stops it.
+func startFor(t *testing.T, q *Queue) (stop func()) {
+	t.Helper()
+	r, err := q.Start(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if serr := r.Stop(t.Context()); serr != nil {
+			t.Error(serr)
+		}
+	}
+}
+
 // Two servers of which one has the disk, at the pace a server runs at (a poll a second): two hundred Organizations each make a job that
 // needs it, one after the other, and none waits for more than a second. (The wait is the time from when the job was ready to its claim, by
 // the database's clock, as the observer is told.)
@@ -377,17 +391,8 @@ func TestNoJobWaitsLongForTheOnlyServerThatCanRunIt(t *testing.T) {
 		scopes[i] = w.org("needs-wait-" + strconv.Itoa(i))
 	}
 	w.obs.target, w.obs.done = jobs, make(chan struct{})
-	for _, q := range []*Queue{w.q, git} {
-		r, err := q.Start(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() {
-			if serr := r.Stop(t.Context()); serr != nil {
-				t.Error(serr)
-			}
-		}()
-	}
+	defer startFor(t, w.q)()
+	defer startFor(t, git)()
 	for _, s := range scopes {
 		w.enqueueQuietly(s, "disk", nil)
 	}
