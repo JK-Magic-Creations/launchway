@@ -96,7 +96,11 @@ The encryption is OpenSSL's `aes-256-cbc` with a key derived from the passphrase
 sh /opt/backup/restore.sh /backup/daily/SET --blobs-to /restored/blobs
 ```
 
-   Set `RESTORE_OWNER_LOGIN`, `RESTORE_APP_LOGIN`, `RESTORE_READ_LOGIN` and `RESTORE_ERASE_LOGIN` to the names of the four logins (and `RESTORE_BACKUP_LOGIN` when you use one). The script checks the set's checksums and their HMAC, creates those roles and the roles the dump names that the server lacks (without a login), restores in one transaction that stops at the first error, then applies the database's settings the dump does not carry (who may connect, each login's limits, the guard against schema changes) by running the server program in the image, and puts the blobs the set names into the empty directory. A blob index that names a path outside the store is refused. Each restored blob is compared with the SHA-256 the set recorded. Afterward, give each login a password.
+   Set `RESTORE_OWNER_LOGIN`, `RESTORE_APP_LOGIN`, `RESTORE_READ_LOGIN` and `RESTORE_ERASE_LOGIN` to the names of the four logins (and `RESTORE_BACKUP_LOGIN` when you use one). The script checks the set's checksums and their HMAC, creates those roles and the roles the dump names that the server lacks (without a login), restores in one transaction that stops at the first error, then applies the database's settings the dump does not carry (who may connect, each login's limits, the guard against schema changes) by running the server program in the image, and puts the blobs the set names into the empty directory. A blob index that names a path outside the store is refused. Each restored blob is compared with the SHA-256 the set recorded. A role the restore makes cannot log in. As the database's administrator, give each of the four logins (and the backup login) the right and a password, with `\password` in `psql` or:
+
+```sql
+ALTER ROLE app_login LOGIN PASSWORD 'a-new-password';
+```
 3. Make the Git disk. Add `--git-bundles-to /restored/bundles` to the command of step 2 (or run it in that step), then, with the Git server stopped and an empty volume for its disk, run the server program of the Git server's image on that volume:
 
 ```sh

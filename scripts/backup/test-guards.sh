@@ -15,3 +15,5 @@ sh_in "mkdir /backup/status.new; printf '[launchway]\nhost=/var/run/postgresql\n
 refuse "a backup whose status cannot be written fails" sh_in "$as_job export PGSERVICEFILE=/work/gone.conf; sh /opt/backup/backup.sh"
 check "and it leaves no half-made set" sh_in '! ls /backup/daily | grep -q partial'
 sh_in 'rmdir /backup/status.new'
+
+check "the guide says how a restored login is let in" grep -qF 'LOGIN PASSWORD' "$root/docs/guide/backup-and-restore.md"
