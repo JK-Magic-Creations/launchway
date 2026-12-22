@@ -63,6 +63,7 @@ func (q *Queue) nextBatch(ctx context.Context) (orgs []uuid.UUID, due bool, err 
 	q.cursorMu.Lock()
 	defer q.cursorMu.Unlock()
 	stole := false
+	var needing []uuid.UUID
 	err = admin.ReadGlobal(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) error {
 		cq := claimdb.New(tx)
 		var derr error
@@ -72,6 +73,9 @@ func (q *Queue) nextBatch(ctx context.Context) (orgs []uuid.UUID, due bool, err 
 		// One batch in stealEvery is from the whole round, wherever the Organizations are: the server whose part they are in may have
 		// every worker in a long job, or be gone and not yet known to be.
 		q.batches++
+		if needing, derr = q.nextNeeding(ctx, cq); derr != nil {
+			return derr
+		}
 		if stole = q.share.parts > 1 && q.batches%stealEvery == 0; stole {
 			orgs, derr = q.share.read(ctx, cq, q.stealCursor, 1, 0)
 			return derr
@@ -90,7 +94,10 @@ func (q *Queue) nextBatch(ctx context.Context) (orgs []uuid.UUID, due bool, err 
 	if len(orgs) > 0 {
 		*cursor = orgs[len(orgs)-1]
 	}
-	return orgs, due, err
+	if len(needing) > 0 {
+		q.needCursor = needing[len(needing)-1]
+	}
+	return joinTurns(orgs, needing), due, err
 }
 
 // stealEvery is how often a server reads a batch of the whole round instead of its own part: one in this many. An Organization that is
@@ -178,7 +185,9 @@ func (q *Queue) applyWakesOf(ctx context.Context, org uuid.UUID) error {
 		}
 		return err
 	}
-	err = tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return applyOrgWakes(ctx, jobsdb.New(tx), org) })
+	err = tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		return q.applyOrgWakes(ctx, jobsdb.New(tx), org)
+	})
 	switch {
 	case errors.Is(err, tenancy.ErrSuspended):
 		return q.parkOrganization(ctx, org)
@@ -200,25 +209,42 @@ func (q *Queue) parkOrganization(ctx context.Context, org uuid.UUID) error {
 // wakeTake is how many wakes of one Organization one application takes.
 const wakeTake = 256
 
-// applyOrgWakes applies the wakes of one Organization, in its transaction.
-func applyOrgWakes(ctx context.Context, jq *jobsdb.Queries, org uuid.UUID) error {
+// applyOrgWakes applies the wakes of one Organization, in its transaction. A wake for a ready job that needs what not every server has puts the
+// Organization before the servers that have it, any other before every server.
+func (q *Queue) applyOrgWakes(ctx context.Context, jq *jobsdb.Queries, org uuid.UUID) error {
 	wakes, err := jq.TakeWakes(ctx, jobsdb.TakeWakesParams{OrgID: org, Batch: wakeTake})
 	if err != nil || len(wakes) == 0 {
 		return err
 	}
-	ready, clears, due := false, false, wakes[0].DueAt
+	var needs []int32
+	var due *time.Time
+	ready, clears := false, false
 	ids := make([]uuid.UUID, 0, len(wakes))
 	for _, w := range wakes {
 		ids = append(ids, w.ID)
+		if w.Needs != 0 && w.IsReady && !w.IsFullClear {
+			if !slices.Contains(needs, w.Needs) {
+				needs = append(needs, w.Needs)
+			}
+			continue
+		}
 		ready = ready || w.IsReady
 		clears = clears || (w.IsReady && w.IsFullClear)
-		if w.DueAt.Before(due) {
-			due = w.DueAt
+		if due == nil || w.DueAt.Before(*due) {
+			due = &w.DueAt
 		}
 	}
-	applied, err := jq.ApplyWake(ctx, jobsdb.ApplyWakeParams{OrgID: org, Ready: ready, Clears: clears, DueAt: &due})
-	if err != nil || !applied {
-		return err
+	if due != nil {
+		applied, aerr := jq.ApplyWake(ctx, jobsdb.ApplyWakeParams{OrgID: org, Ready: ready, Clears: clears, DueAt: due})
+		if aerr != nil || !applied {
+			return aerr
+		}
+	}
+	if len(needs) > 0 {
+		applied, aerr := jq.ApplyNeeds(ctx, jobsdb.ApplyNeedsParams{OrgID: org, Needs: needs, Now: q.now(), LookMs: q.lookAgain().Milliseconds()})
+		if aerr != nil || !applied {
+			return aerr
+		}
 	}
 	return jq.DeleteWakes(ctx, jobsdb.DeleteWakesParams{OrgID: org, Ids: ids})
 }
@@ -419,9 +445,10 @@ func (q *Queue) claimOpened(ctx context.Context, jq *jobsdb.Queries, tx tenancy.
 	if keysDown != nil {
 		want = maxClaimBatch // nothing will run: hold back as many as one claim takes
 	}
+	has := q.has()
 	for range claimRounds {
 		rows, err := jq.ClaimJobs(ctx, jobsdb.ClaimJobsParams{OrgID: org, Now: q.now(), LeaseMs: q.cfg.Lease.Milliseconds(), LeasedBy: q.name,
-			Batch: clamp32(want - len(got))})
+			Batch: clamp32(want - len(got)), Has: has})
 		if err != nil {
 			return nil, err
 		}
@@ -628,14 +655,20 @@ func (q *Queue) settle(ctx context.Context, jq *jobsdb.Queries, org uuid.UUID, r
 	if err != nil {
 		return err
 	}
-	if !needs.HasPending && needs.NextRunMs == 0 && needs.NextLeaseMs == 0 {
+	pending := needs.HasPending || len(needs.Needs) > 0
+	if !pending && needs.NextRunMs == 0 && needs.NextLeaseMs == 0 {
 		return jq.DropIdleOrganization(ctx, org)
 	}
-	_, err = jq.SettleOrganization(ctx, jobsdb.SettleOrganizationParams{
-		OrgID: org, HasPending: needs.HasPending, Running: clamp32(running), RunLimit: clamp32(int(min(max(limit, 0), 1<<30))), Now: q.now(),
+	room := int64(running) < limit
+	row := jobsdb.SettleOrganizationParams{
+		OrgID: org, IsReady: needs.HasPending && room, IsFull: pending && !room, Now: q.now(),
 		NextRun: fromMillis(needs.NextRunMs), NextLease: fromMillis(needs.NextLeaseMs), RecheckMs: q.cfg.FullRecheck.Milliseconds(),
-		Weight: clamp32(int(min(max(limit, 1), 1000000))),
-	})
+		LookMs: q.lookAgain().Milliseconds(), Weight: clamp32(int(min(max(limit, 1), 1000000))),
+	}
+	if room && len(needs.Needs) > 0 {
+		row.Needs = needs.Needs
+	}
+	_, err = jq.SettleOrganization(ctx, row)
 	return err
 }
 

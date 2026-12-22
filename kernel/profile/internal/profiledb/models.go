@@ -1313,6 +1313,8 @@ type KernelJob struct {
 	FirstHeldAt pgtype.Timestamptz
 	// class=operational; note=why a job is held back, one of the kernel words
 	HoldReason pgtype.Text
+	// class=operational; note=what the job needs of the server that runs it, as the number of its name
+	Needs pgtype.Int4
 }
 
 // class=operational; about=how many jobs each Organization has in each state, folded from the changes
@@ -1369,6 +1371,8 @@ type KernelJobOrg struct {
 	DueAt time.Time
 	// class=operational
 	Weight int32
+	// class=operational; note=what the ready jobs of the Organization need that not every server has
+	Needs []int32
 }
 
 // class=operational; about=the schedules of the whole cell and when each last fired
@@ -1409,6 +1413,8 @@ type KernelJobServer struct {
 	SeenAt time.Time
 	// class=operational
 	IsSaturated bool
+	// class=operational; note=what the server has that a job may need, unset for a server that does not say
+	Has []int32
 }
 
 // class=operational; about=the work that exactly one server of the cell does, and who holds it
@@ -1437,6 +1443,8 @@ type KernelJobWake struct {
 	IsFullClear bool
 	// class=operational
 	DueAt time.Time
+	// class=operational; note=what the ready job the wake is about needs of the server that runs it
+	Needs pgtype.Int4
 }
 
 // class=operational; about=the members of an Organization, each known to it by its own random id and role only

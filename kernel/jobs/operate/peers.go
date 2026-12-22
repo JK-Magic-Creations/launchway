@@ -26,7 +26,7 @@ func (q *Queue) refreshPeers(ctx context.Context, saturated bool) error {
 	var live []claimdb.LiveServersRow
 	err = admin.Housekeep(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
 		cq := claimdb.New(tx)
-		if err = cq.RegisterServer(ctx, claimdb.RegisterServerParams{ID: id, Name: q.name, Now: q.now(), IsSaturated: saturated}); err != nil {
+		if err = cq.RegisterServer(ctx, claimdb.RegisterServerParams{ID: id, Name: q.name, Now: q.now(), IsSaturated: saturated, Has: q.has()}); err != nil {
 			return err
 		}
 		if err = cq.ForgetStaleServers(ctx, claimdb.ForgetStaleServersParams{Now: q.now(), OlderMs: (forgetServersAfter * q.cfg.PeerEvery).Milliseconds()}); err != nil {
@@ -38,13 +38,18 @@ func (q *Queue) refreshPeers(ctx context.Context, saturated bool) error {
 	if err != nil {
 		return err
 	}
-	names := unsaturated(live)
-	if rank := slices.Index(names, q.name); rank >= 0 {
-		q.useShare(rank, len(names))
-	} else {
-		q.useShare(0, 1)
-	}
+	q.useShare(q.placeAmong(unsaturated(live)))
+	q.useNeedShare(q.placeAmong(unsaturated(q.havingTheSame(live))))
+	q.silent.Store(slices.ContainsFunc(live, func(s claimdb.LiveServersRow) bool { return s.IsSilent }))
 	return nil
+}
+
+// placeAmong is the place of this server among the servers named and how many they are: all of the round when it is not among them.
+func (q *Queue) placeAmong(names []string) (part, parts int) {
+	if rank := slices.Index(names, q.name); rank >= 0 {
+		return rank, len(names)
+	}
+	return 0, 1
 }
 
 // unsaturated is the names of the servers that share the round: those not saturated (every worker busy for a while), so that the part

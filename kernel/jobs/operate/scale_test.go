@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -133,7 +134,7 @@ func seedWakesOf(t *testing.T, w *world, ids []int, per int) {
 				}
 				err = tenancy.InOrg(ctx, admin.OrgScope(org), tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 					for range per {
-						if werr := w.q.touch(ctx, jobsdb.New(tx), org.ID(), options{}); werr != nil {
+						if werr := w.q.touch(ctx, jobsdb.New(tx), org.ID(), "note", options{}); werr != nil {
 							return werr
 						}
 					}
@@ -148,6 +149,36 @@ func seedWakesOf(t *testing.T, w *world, ids []int, per int) {
 	}
 	for _, task := range tasks {
 		if err := task.Wait(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// seedNeeds gives the Organization the plans are read for, and two thousand others, jobs that need what no server of the test has: fifty
+// thousand in the one, one in each other, with wakes left for some.
+func seedNeeds(t *testing.T, w *world) {
+	t.Helper()
+	need := needCode("disk")
+	give := func(ctx context.Context, n, jobs int, wake bool) error {
+		org, err := w.cell.GetByID(ctx, scaleOrgID(n))
+		if err != nil {
+			return err
+		}
+		scope := admin.OrgScope(org)
+		return tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+			jq := jobsdb.New(tx)
+			if _, eerr := w.q.EnqueueMany(ctx, tx, scope, "disk", make([]any, jobs)); eerr != nil || wake {
+				return eerr
+			}
+			_, aerr := jq.ApplyNeeds(ctx, jobsdb.ApplyNeedsParams{OrgID: org.ID(), Needs: []int32{need}, LookMs: 60000})
+			return aerr
+		})
+	}
+	if err := give(t.Context(), 5000, 50000, false); err != nil {
+		t.Fatal(err)
+	}
+	for n := range 2000 {
+		if err := give(t.Context(), n+6001, 1, n%2 == 0); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -195,7 +226,9 @@ func claimsPerSecond(t *testing.T, w *world, workers, n int) float64 {
 // The claim path reads only through indexes however many jobs are queued. (How fast it claims is a figure, not an assertion here: the
 // plans are what does not depend on the machine; the figures are in `make bench-jobs`.)
 func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
-	w := newWorld(t, nil, func(c *Config) { c.StateClock = nil })
+	w := newWorld(t, func(w *world) {
+		register(t, w, "disk", noteless(new(atomic.Int64)), KindOptions{Needs: "disk"})
+	}, func(c *Config) { c.StateClock, c.Has = nil, map[string]func() bool{"disk": never} })
 	seedScale(t, w)
 	for _, table := range []string{"kernel.jobs", "kernel.job_orgs"} {
 		testlib.Analyze(t, w.url, table)
@@ -203,12 +236,15 @@ func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
 	// Some jobs are running, so the plans see every state the claim path meets.
 	t.Logf("%.0f claims a second with one worker, before the plans are read", claimsPerSecond(t, w, 1, 2000))
 	seedWakes(t, w, 3000)
+	seedNeeds(t, w)
 	for _, table := range []string{"kernel.jobs", "kernel.job_orgs", "kernel.job_wakes", "kernel.job_count_changes"} {
 		testlib.Analyze(t, w.url, table)
 	}
 	const sample = 5000
 	org := scaleOrgID(sample).String()
 	orgArg, none := "'"+org+"'::uuid", "NULL::timestamptz"
+	needArg := strconv.Itoa(int(needCode("disk")))
+	needsArg := "'{" + needArg + "}'::int4[]"
 	jobs := "kernel/jobs/internal/jobsdb"
 	const dedupIndex = "jobs_org_id_topic_dedup_key_key"
 	claim := "kernel/jobs/internal/claimdb"
@@ -219,7 +255,15 @@ func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
 		// uses is an index the plan must use, when the case is there to prove one.
 		uses string
 	}{
-		{"claim jobs", jobs, "claimJobs", true, []string{none, "30000", "'w'", orgArg, "32"}, ""},
+		{"claim jobs", jobs, "claimJobs", true, []string{none, "30000", "'w'", orgArg, "32", "'{}'::int4[]"}, "jobs_org_id_priority_run_at_id_any_idx"},
+		{"claim jobs that need something", jobs, "claimJobs", true, []string{none, "30000", "'w'", orgArg, "32", needsArg}, "jobs_org_id_needs_priority_run_at_id_idx"},
+		{"put needs in the Organization's row", jobs, "applyNeeds", true, []string{orgArg, needsArg, none, "1000"}, ""},
+		{"say what a job needs", jobs, "needJob", true, []string{needArg, none, orgArg, "'00000000-0000-0000-0000-000000000001'::uuid", "1"}, dedupIndex},
+		{"when the oldest ready job was due", jobs, "oldestPending", true, []string{orgArg}, ""},
+		{"take the next Organizations with jobs that need something", claim, "nextNeeding", false, []string{needsArg, "'80000000-0000-0000-0000-000000000000'::uuid", "1", "0"}, "job_orgs_needs_organization_id_idx"},
+		{"look for jobs that need something", claim, "anyNeeding", false, []string{needsArg}, "job_orgs_needs_organization_id_idx"},
+		{"read the wakes of jobs that need something", claim, "listNeedWakes", false, []string{needsArg, "'00000000-0000-0000-0000-000000000000'::uuid"}, "job_wakes_needs_organization_id_idx"},
+		{"what waits for a server that has it", claim, "waitingNeeds", false, nil, "job_orgs_needs_organization_id_idx"},
 		{"find expired leases", jobs, "listExpiredLeases", true, []string{orgArg, "100"}, ""},
 		{"find expired leases at a time", jobs, "listExpiredLeasesAt", true, []string{orgArg, "now()", "100"}, ""},
 		{"promote scheduled jobs", jobs, "promoteScheduled", true, []string{orgArg, "1000"}, ""},
@@ -227,7 +271,7 @@ func TestTheClaimPathUsesOnlyIndexesWithAMillionQueuedJobs(t *testing.T) {
 		{"count running jobs", jobs, "countRunning", true, []string{orgArg, "20"}, ""},
 		{"what the Organization needs", jobs, "organizationNeeds", true, []string{orgArg}, ""},
 		{"lock the Organization's row", jobs, "lockOrganization", true, []string{orgArg}, ""},
-		{"settle the Organization's row", jobs, "settleOrganization", true, []string{"true", "1", "20", none, none, none, "5000", "20", orgArg}, ""},
+		{"settle the Organization's row", jobs, "settleOrganization", true, []string{"true", "false", needsArg, "20", orgArg, none, none, none, "5000", "60000"}, ""},
 		{"find the holder of a key", jobs, "findPending", true, []string{orgArg, "'work'", "'k'"}, ""},
 		{"fail a job", jobs, "failJob", true, []string{none, "1000", "NULL", orgArg, "'00000000-0000-0000-0000-000000000001'::uuid", "1"}, dedupIndex},
 		{"expire a job", jobs, "expireJob", true, []string{none, "1000", "NULL", orgArg, "'00000000-0000-0000-0000-000000000001'::uuid", "1"}, dedupIndex},

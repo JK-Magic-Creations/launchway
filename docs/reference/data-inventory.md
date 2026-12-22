@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-132 tables and 1288 columns.
+132 tables and 1292 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 17 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1238 |
+| operational | 1242 |
 | public | 6 |
 
 ## Tables
@@ -842,6 +842,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.job_orgs` | `is_full` | operational | clear | - | - | - |
 | `kernel.job_orgs` | `due_at` | operational | clear | - | - | - |
 | `kernel.job_orgs` | `weight` | operational | clear | - | - | - |
+| `kernel.job_orgs` | `needs` | operational | clear | - | - | what the ready jobs of the Organization need that not every server has |
 | `kernel.job_schedules` | `id` | operational | clear | - | - | - |
 | `kernel.job_schedules` | `name` | operational | clear | - | - | - |
 | `kernel.job_schedules` | `period_ms` | operational | clear | - | - | - |
@@ -858,6 +859,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.job_servers` | `name` | operational | clear | - | - | the name of a server |
 | `kernel.job_servers` | `seen_at` | operational | clear | - | - | - |
 | `kernel.job_servers` | `is_saturated` | operational | clear | - | - | - |
+| `kernel.job_servers` | `has` | operational | clear | - | - | what the server has that a job may need, unset for a server that does not say |
 | `kernel.job_singletons` | `id` | operational | clear | - | - | - |
 | `kernel.job_singletons` | `name` | operational | clear | - | - | - |
 | `kernel.job_singletons` | `holder` | operational | clear | - | - | the name of a server |
@@ -868,6 +870,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.job_wakes` | `is_ready` | operational | clear | - | - | - |
 | `kernel.job_wakes` | `is_full_clear` | operational | clear | - | - | - |
 | `kernel.job_wakes` | `due_at` | operational | clear | - | - | - |
+| `kernel.job_wakes` | `needs` | operational | clear | - | - | what the ready job the wake is about needs of the server that runs it |
 | `kernel.jobs` | `org_id` | operational | clear | - | - | - |
 | `kernel.jobs` | `id` | operational | clear | - | - | - |
 | `kernel.jobs` | `topic` | operational | clear | - | - | - |
@@ -891,6 +894,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.jobs` | `holds` | operational | clear | - | - | - |
 | `kernel.jobs` | `first_held_at` | operational | clear | - | - | - |
 | `kernel.jobs` | `hold_reason` | operational | clear | - | - | why a job is held back, one of the kernel words |
+| `kernel.jobs` | `needs` | operational | clear | - | - | what the job needs of the server that runs it, as the number of its name |
 | `kernel.member_invitations` | `org_id` | operational | clear | - | - | - |
 | `kernel.member_invitations` | `id` | operational | clear | - | - | - |
 | `kernel.member_invitations` | `role` | operational | clear | - | - | - |

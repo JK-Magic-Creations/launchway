@@ -77,6 +77,10 @@ type Config struct {
 	Observer Observer
 	// Server is the name of this server in leases and in the record of a schedule. Empty makes a unique one.
 	Server string
+	// Has says, for each thing a kind of the registry needs (KindOptions.Needs), whether this server has it now: it is asked again and again,
+	// so a server that gets it later (a disk that is checked first) begins to claim such jobs then. NewQueue refuses a need Has does not
+	// name. Nil is a server that has everything, for a program that runs one server and for tests.
+	Has map[string]func() bool
 	// Concurrency is how many jobs this server runs at once.
 	Concurrency int
 	// Lease is how long a claim lasts before the job may be taken from a server that went quiet; a running handler renews it
@@ -180,6 +184,15 @@ type Queue struct {
 	staleAfter uuid.UUID
 	sweeps     int
 	share      share
+	// needShare is this server's part of the Organizations with jobs that need what it has, needCursor where it stopped among them and
+	// needWakeAfter where its last read of their wakes stopped; guarded by cursorMu.
+	needShare     share
+	needCursor    uuid.UUID
+	needWakeAfter uuid.UUID
+	// silent says a server that is alive does not say what it has: one of an older build.
+	silent atomic.Bool
+	// unserved is since when this server has seen ready jobs need what no server that is alive has. Used by the watch task alone.
+	unserved map[int32]time.Time
 	// foldAfter is the Organization the last fold of counts stopped at, in each bucket. Guarded by foldMu.
 	foldAfter bucketCursors
 	foldMu    sync.Mutex
@@ -223,6 +236,9 @@ func NewQueue(cfg Config) (*Queue, error) {
 	if err := cfg.fits(); err != nil {
 		return nil, err
 	}
+	if err := cfg.saysWhatItHas(); err != nil {
+		return nil, err
+	}
 	cfg.Registry.sealed = true
 	name := cfg.Server
 	if name == "" {
@@ -250,7 +266,9 @@ func NewQueue(cfg Config) (*Queue, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Queue{crypt: cfg.Crypt, payloadCol: payloadCol, errorCol: errorCol, cfg: cfg, reg: cfg.Registry, cell: cfg.Cell, obs: cfg.Observer, name: name, beat: make(chan struct{}, 1), cursor: start, stealCursor: steal, scopes: map[uuid.UUID]tenancy.Scope{}, applying: orgSet{m: map[uuid.UUID]bool{}}, folding: orgSet{m: map[uuid.UUID]bool{}}}, nil
+	q := &Queue{crypt: cfg.Crypt, payloadCol: payloadCol, errorCol: errorCol, cfg: cfg, reg: cfg.Registry, cell: cfg.Cell, obs: cfg.Observer, name: name, beat: make(chan struct{}, 1), cursor: start, stealCursor: steal, scopes: map[uuid.UUID]tenancy.Scope{}, applying: orgSet{m: map[uuid.UUID]bool{}}, folding: orgSet{m: map[uuid.UUID]bool{}}, unserved: map[int32]time.Time{}}
+	q.silent.Store(true) // until the servers that are alive are read, one may be of an older build
+	return q, nil
 }
 
 // fits refuses a configuration whose use of the pool could starve the program's own requests, or a kind that works in a transaction
@@ -411,11 +429,11 @@ func (q *Queue) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 			return uuid.Nil, err
 		}
 		row, err := jq.InsertJob(ctx, jobsdb.InsertJobParams{
-			OrgID: org, ID: id, Topic: kind, PayloadVersion: o.version, PayloadSealed: sealed, Priority: o.priority, DedupKey: o.dedup,
+			OrgID: org, ID: id, Topic: kind, PayloadVersion: o.version, PayloadSealed: sealed, Priority: o.priority, DedupKey: o.dedup, Needs: q.needOf(kind),
 			MaxAttempts: o.maxAttempts, TimeoutMs: o.timeout.Milliseconds(), RunAt: o.runAt, Now: q.now(), DelayMs: o.delay.Milliseconds(),
 		})
 		if err == nil {
-			return row.ID, q.touch(ctx, jq, org, o)
+			return row.ID, q.touch(ctx, jq, org, kind, o)
 		}
 		if !tenancy.IsNoRows(err) || o.dedup == nil {
 			return uuid.Nil, wrongOrganization(err)
@@ -470,7 +488,7 @@ func (q *Queue) EnqueueMany(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 			}
 		}
 		if _, err = jq.InsertJobs(ctx, jobsdb.InsertJobsParams{
-			OrgID: org, Ids: chunkIDs, Topic: kind, PayloadVersion: o.version, PayloadsSealed: crypt.SealedBytes(bodies), Priority: o.priority,
+			OrgID: org, Ids: chunkIDs, Topic: kind, PayloadVersion: o.version, PayloadsSealed: crypt.SealedBytes(bodies), Priority: o.priority, Needs: q.needOf(kind),
 			MaxAttempts: o.maxAttempts, TimeoutMs: o.timeout.Milliseconds(), RunAt: o.runAt, Now: q.now(), DelayMs: o.delay.Milliseconds(),
 		}); err != nil {
 			return nil, wrongOrganization(err)
@@ -478,7 +496,7 @@ func (q *Queue) EnqueueMany(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 		ids = append(ids, chunkIDs...)
 	}
 	if len(ids) > 0 {
-		if err = q.touch(ctx, jq, org, o); err != nil {
+		if err = q.touch(ctx, jq, org, kind, o); err != nil {
 			return nil, err
 		}
 	}
@@ -528,8 +546,21 @@ func (q *Queue) holdTimeout(kind string, o *options) error {
 }
 
 // touch tells the round that the Organization has work, in the same transaction as the job: it adds a row (a wake) and takes no lock.
-func (q *Queue) touch(ctx context.Context, jq *jobsdb.Queries, org uuid.UUID, o options) error {
-	return wrongOrganization(q.wake(ctx, jq, org, o.delay == 0 && o.runAt == nil, false, o.runAt, o.delay))
+// A ready job that needs what not every server has wakes the servers that have it.
+func (q *Queue) touch(ctx context.Context, jq *jobsdb.Queries, org uuid.UUID, kind string, o options) error {
+	if o.delay == 0 && o.runAt == nil {
+		return wrongOrganization(q.wakeFor(ctx, jq, org, q.needOf(kind)))
+	}
+	return wrongOrganization(q.wake(ctx, jq, org, false, false, o.runAt, o.delay))
+}
+
+// wakeFor adds a wake of the Organization for a ready job that needs what the number names (zero: any server can run it).
+func (q *Queue) wakeFor(ctx context.Context, jq *jobsdb.Queries, org uuid.UUID, need int32) error {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return err
+	}
+	return jq.InsertWake(ctx, jobsdb.InsertWakeParams{ID: id, OrgID: org, Ready: true, Needs: need, Now: q.now()})
 }
 
 // wake adds a wake of the Organization: a ready job (ready), a job that ended in an Organization that was at its limit (clears), or a
@@ -562,7 +593,7 @@ func (q *Queue) Retry(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, i
 	if err != nil || n == 0 {
 		return false, err
 	}
-	return true, q.touch(ctx, jq, org, options{})
+	return true, q.wake(ctx, jq, org, true, false, nil, 0)
 }
 
 // Stuck is a job that needs a person: it failed for good or is parked.
@@ -750,6 +781,8 @@ type View struct {
 	Scheduled, Pending, Running, Failed, Parked int64
 	Organizations                               int64
 	OldestReady                                 time.Duration
+	// Unserved is what ready jobs need that no server that is alive has: they wait, with their attempts, until one has it.
+	Unserved []Unserved
 }
 
 // OperatorView reads the counts every Organization keeps and sums them: a read of one small table with a row for each Organization
