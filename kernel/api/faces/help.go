@@ -45,6 +45,9 @@ func (c Command) Help() string {
 			fmt.Fprintf(&b, "\nExample body:\n  %s\n", text)
 		}
 	}
+	if c.Wait != nil {
+		fmt.Fprintf(&b, "\nThe command waits up to 30 seconds while %s is %s, and prints what it reads then; --no-wait prints the first answer.\n", c.Wait.Field, c.Wait.While)
+	}
 	fmt.Fprintf(&b, "\nPermission: %s\n", orNone(c.Operation.Permission))
 	return b.String()
 }

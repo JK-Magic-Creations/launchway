@@ -10,3 +10,7 @@ LIMIT 200;
 INSERT INTO kernel.directory_keys (id, purpose, version, state, kek_ref, key_wrapped)
 VALUES (@id, @purpose, @version, 'active', @kek_ref, @key_wrapped)
 ON CONFLICT DO NOTHING;
+
+-- name: RetireDirectoryKey :exec
+-- The active version of the purpose is retired: a newer one is being made in the same transaction.
+UPDATE kernel.directory_keys SET state = 'retired', retired_at = now() WHERE purpose = @purpose AND state = 'active';

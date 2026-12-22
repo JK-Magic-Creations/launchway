@@ -304,6 +304,20 @@ type GitRepository struct {
 	PurgingAt *time.Time
 }
 
+// class=operational; about=repositories not yet made on disk by the platform Git server, removed once made
+type GitRepositoryStorage struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=the id of the repository
+	ID uuid.UUID
+	// class=operational; note=preparing or failed
+	State string
+	// class=operational; note=why the making failed, in one of a few fixed sentences
+	Reason string
+	// class=operational; note=when the making was last asked for, or failed
+	Since time.Time
+}
+
 // class=operational; about=the Git servers that hold the data of the repositories of an Organization
 type GitServer struct {
 	// class=operational

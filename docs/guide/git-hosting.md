@@ -39,6 +39,8 @@ flowchart LR
 
 1. **Create or connect a repository.** Create one in a Project, or pick repositories from a connected outside host. A connection's capability list shows what that host supports.
 
+   The Git server makes a new repository just after you ask for it, usually within two seconds. Until then its `storage` is `preparing`: the page shows **Being made** and moves on by itself, and `launchway git create-repository` waits up to 30 seconds (`--no-wait` does not). A program reads the repository again until `storage` is `ready`.
+
 2. **Clone and push.** The clone address is the Organization and the repository:
 
    ```sh
@@ -96,6 +98,7 @@ flowchart LR
 | A tag push is refused. | Tags cannot be moved once pushed, and only branches and tags are accepted. | Push a new tag ([GIT-4, GIT-5](../architecture/git/index.md#invariants)). |
 | A pipeline or agent push is refused by a rule. | Automated credentials cannot push past a rule. | Open a pull request ([GIT-6](../architecture/git/index.md#invariants)). |
 | Merge is refused although checks passed. | The head moved after the checks ran. | Let the checks run on the new head ([GIT-21](../architecture/git/review.md#invariants)). |
+| A clone or push answers "This repository is not on the Git server". | It is still being made, or its making failed. | Read the repository: `storage` says which, and `storage_detail` why. For `failed`, press **Try again** or run `launchway git prepare-repository NAME`. |
 | A new token cannot be created. | Every credential must have an expiry. | Set one ([GIT-41](../architecture/git/access.md#invariants)). |
 
 ## What an enterprise adds

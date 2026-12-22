@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/observe"
@@ -29,12 +30,7 @@ var errNoOperatorFlag = errors.New("server: recovery-code needs -reason and eith
 func hostCode(ctx context.Context, which string, args []string, out, errOut io.Writer, w wiring) int {
 	fs := flag.NewFlagSet(which, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	var a serveArgs
-	fs.StringVar(&a.cell, "cell", "main", "the name of this cell")
-	fs.StringVar(&a.dbFile, "database-url-file", "", "a file that holds the database address (the application login)")
-	fs.StringVar(&a.keyringFile, "keyring-file", "", "a keyring file (readable by its owner only) that holds the key-encryption keys")
-	fs.StringVar(&a.keyRef, "key-ref", "", "the reference of the key-encryption key that wraps new keys")
-	fs.StringVar(&a.origin, "public-origin", "", "the installation's public origin, https://host[:port], as browsers reach it")
+	a := hostCommandFlags(fs)
 	operator := fs.String("operator", "", "recovery-code: the id of the operator")
 	org := fs.String("organization", "", "recovery-code: the slug of the Organization of the member")
 	member := fs.String("member", "", "recovery-code: the id of the member whose person lost every passkey")
@@ -44,13 +40,8 @@ func hostCode(ctx context.Context, which string, args []string, out, errOut io.W
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return fail(errOut, "server: will not run", errUsage)
 	}
-	switch {
-	case a.dbFile == "":
-		return fail(errOut, "server: will not run", errNoDatabase)
-	case a.keyringFile == "" || a.keyRef == "":
-		return fail(errOut, "server: will not run", errNoKeyService)
-	case a.origin == "":
-		return fail(errOut, "server: will not run", errNoOrigin)
+	if err := checkHostFlags(a); err != nil {
+		return fail(errOut, "server: will not run", err)
 	}
 	var t target
 	if which == "recovery-code" {
@@ -59,11 +50,61 @@ func hostCode(ctx context.Context, which string, args []string, out, errOut io.W
 			return fail(errOut, "server: will not run", errNoOperatorFlag)
 		}
 	}
-	code, err := issueCode(ctx, a, w, t, *reason, *note, errOut)
+	code, err := issueCode(ctx, *a, w, t, *reason, *note, errOut)
 	if err != nil {
 		return fail(errOut, "server: no code was issued", err)
 	}
 	if _, err = fmt.Fprintln(out, code); err != nil {
+		return 1
+	}
+	return 0
+}
+
+// hostCommandFlags are the flags every command of the host that reads the keys takes.
+func hostCommandFlags(fs *flag.FlagSet) *serveArgs {
+	a := &serveArgs{}
+	fs.StringVar(&a.cell, "cell", "main", "the name of this cell")
+	fs.StringVar(&a.dbFile, "database-url-file", "", "a file that holds the database address (the application login)")
+	fs.StringVar(&a.keyringFile, "keyring-file", "", "a keyring file (readable by its owner only) that holds the key-encryption keys")
+	fs.StringVar(&a.keyRef, "key-ref", "", "the reference of the key-encryption key that wraps new keys")
+	fs.StringVar(&a.origin, "public-origin", "", "the installation's public origin, https://host[:port], as browsers reach it")
+	return a
+}
+
+func checkHostFlags(a *serveArgs) error {
+	switch {
+	case a.dbFile == "":
+		return errNoDatabase
+	case a.keyringFile == "" || a.keyRef == "":
+		return errNoKeyService
+	case a.origin == "":
+		return errNoOrigin
+	}
+	return nil
+}
+
+// rotatePeerKey is the host's command that gives the cell's servers a new key to prove themselves to one another with. They read it
+// when they start, and go on accepting the one before it: restart every server after it, and after a theft run both twice.
+func rotatePeerKey(ctx context.Context, args []string, out, errOut io.Writer, w wiring) int {
+	fs := flag.NewFlagSet("rotate-peer-key", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	a := hostCommandFlags(fs)
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
+		return fail(errOut, "server: will not run", errUsage)
+	}
+	if err := checkHostFlags(a); err != nil {
+		return fail(errOut, "server: will not run", err)
+	}
+	ids, _, done, err := onHost(ctx, *a, w, errOut)
+	if err != nil {
+		return fail(errOut, "server: the key was not rotated", err)
+	}
+	defer done()
+	version, err := ids.RotatePeerKey(ctx)
+	if err != nil {
+		return fail(errOut, "server: the key was not rotated", err)
+	}
+	if _, err = fmt.Fprintf(out, "The cell's peer key is at version %d. Restart every server so that each reads it.\n", version); err != nil {
 		return 1
 	}
 	return 0
@@ -92,10 +133,11 @@ func targetOf(operator, org, member string, owner bool) (target, error) {
 	return target{}, errNoOperatorFlag
 }
 
-func issueCode(ctx context.Context, a serveArgs, w wiring, t target, reason, note string, errOut io.Writer) (string, error) {
+// onHost is the identity part and the cell as a command of the host uses them, with the server's files; done closes the database.
+func onHost(ctx context.Context, a serveArgs, w wiring, errOut io.Writer) (ids *access.Service, cell *admin.Cell, done func(), err error) {
 	url, err := readSecret(a.dbFile)
 	if err != nil {
-		return "", err
+		return nil, nil, nil, err
 	}
 	clk := w.clock
 	if clk == nil {
@@ -104,28 +146,41 @@ func issueCode(ctx context.Context, a serveArgs, w wiring, t target, reason, not
 	log := slog.New(observe.Scrub(slog.NewJSONHandler(errOut, nil)))
 	pool, err := data.Open(ctx, data.Config{URL: string(url), Name: "launchway-host-code"})
 	if err != nil {
-		return "", fmt.Errorf("open the database: %w", err)
+		return nil, nil, nil, fmt.Errorf("open the database: %w", err)
 	}
-	defer pool.Close()
+	defer func() {
+		if err != nil {
+			pool.Close()
+		}
+	}()
 	sources, err := servedSources()
 	if err != nil {
-		return "", err
+		return nil, nil, nil, err
 	}
 	if _, err = pool.CheckSchema(ctx, sources...); err != nil {
-		return "", fmt.Errorf("the schema: %w", err)
+		return nil, nil, nil, fmt.Errorf("the schema: %w", err)
 	}
 	keys, err := keyService(log, clk, a)
 	if err != nil {
+		return nil, nil, nil, err
+	}
+	cell, err = admin.New(admin.Config{Name: a.cell, Pool: pool, Clock: clk, Participants: participants(keys, &lateBlob{})})
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("the cell: %w", err)
+	}
+	ids, err = identity(log, clk, a, cell, keys, wait.Real(), identityParts{})
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return ids, cell, pool.Close, nil
+}
+
+func issueCode(ctx context.Context, a serveArgs, w wiring, t target, reason, note string, errOut io.Writer) (string, error) {
+	ids, cell, done, err := onHost(ctx, a, w, errOut)
+	if err != nil {
 		return "", err
 	}
-	cell, err := admin.New(admin.Config{Name: a.cell, Pool: pool, Clock: clk, Participants: participants(keys, &lateBlob{})})
-	if err != nil {
-		return "", fmt.Errorf("the cell: %w", err)
-	}
-	ids, err := identity(log, clk, a, cell, keys, wait.Real(), identityParts{})
-	if err != nil {
-		return "", err
-	}
+	defer done()
 	switch {
 	case t.org != "":
 		o, gerr := cell.GetBySlug(ctx, t.org)

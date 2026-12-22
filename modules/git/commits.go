@@ -588,6 +588,8 @@ func commitProblem(err error, in CommitFilesBody) error {
 		return conflictAnswer(c, in)
 	case errors.Is(err, gitview.ErrUnknown):
 		return api.NewError("unavailable", "Git ended before it said whether the branch moved, so it is not known whether the commit was made. Send the same request again: it answers with the commit if it was, and makes it if it was not.").WithRetryAfter(5)
+	case errors.Is(err, gitview.ErrTooLarge):
+		return api.NewError("unprocessable", "The files of this commit are more than the server takes at once. Nothing was written. Commit them in several parts.")
 	case errors.Is(err, gitview.ErrBusy):
 		return api.NewError("unavailable", "The server is making as many commits as it may, or this one took too long. Nothing was written. Try again in a moment.").WithRetryAfter(5)
 	}

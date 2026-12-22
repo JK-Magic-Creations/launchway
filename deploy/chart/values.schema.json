@@ -494,6 +494,7 @@
           "maximum": 1,
           "description": "the Git storage root belongs to one process on one volume: the role is never scaled out"
         },
+        "peerPort": { "type": "integer", "minimum": 1024, "maximum": 65535 },
         "binary": {
           "type": "string",
           "pattern": "^/[^ ]+$"

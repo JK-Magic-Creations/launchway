@@ -197,6 +197,8 @@ The flags belong to `cmd/server` (`cmd/server/serve.go`, `config.go`). The serve
 | `-probe-listen` | none | The address of the probe port, for the installation's monitoring only (see [Run the server](run-the-server.md)). |
 | `-git-bundle-dir` | empty | With `-git-listen`: the absolute directory every Git repository is written into as a verified bundle, with a manifest, for [backups](../guide/backup-and-restore.md). Empty leaves it off. Nothing is written until the check of the storage has passed. |
 | `-git-bundle-every` | `6h` | The time between two runs of the bundles, at least a minute. A run makes only the bundles of repositories that changed. |
+| `-git-peer-listen` | empty | With `-git-listen`: the address the server that keeps the repositories answers the cell's other servers on. TLS 1.3 both ways, each side proving the cell's peer key ([cell peers](../architecture/server-roles.md#cell-peers-are-not-role-servers)). Nothing else may reach it: route no traffic to it. |
+| `-git-role-address` | empty | For a server that keeps no repositories: the host and port of that other server's `-git-peer-listen`, through which it reads repositories and commits to them. Empty, those reads answer 503. |
 | `-setting` | none | The cell's value of a setting of a module, `module.name=value`, given once for each setting. A module or a setting the server does not have, a value the declaration does not take, or a setting given twice refuses the start. A change takes a restart; an Organization's own value is the operator's at run time (see [Modules](../architecture/modules/index.md#settings)). |
 | `-station-renew-every` | `10s` | How often a Station renews the lease of a step it runs, from `1s` to `30s`. It is also how soon a running step hears that it was canceled. Each running step costs one request in that time: 1,000 a second for 10,000 running steps at `10s`. |
 
@@ -215,6 +217,7 @@ Readiness (`/v1/ready`) passes when the application login and the erase login an
 | `server git-restore -git-root DIR -git-bundle-dir DIR [-git-binary P]` | Makes a Git disk from the bundles and manifest of another one, into a directory that holds no repository, and compares every ref with the manifest. The server must not be running on it. |
 | `server contract` | Prints the merged contract and exits. |
 | `server setup-code` and `server recovery-code` | Print a one-time code for an operator's passkey and exit; their flags are in [Operator access reference](operator-access.md#host-commands). |
+| `server rotate-peer-key` | Make a new version of the key the servers of a cell prove themselves to one another with, and exit. Takes `-cell`, `-database-url-file`, `-keyring-file`, `-key-ref` and `-public-origin` as the server does. See [Cell peers](../architecture/server-roles.md#cell-peers-are-not-role-servers). |
 
 ## Behind a public proxy
 

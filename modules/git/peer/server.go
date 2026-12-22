@@ -1,0 +1,91 @@
+package peer
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+
+	git "github.com/jk-magic-creations/launchway-kernel/modules/git"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
+)
+
+// Handler answers the calls of Client with the Git of this server, which source gives once it is there. It is served only on the
+// listener of cell peers, never on the one people reach.
+func Handler(source func() (git.Browser, bool), log *slog.Logger) http.Handler {
+	mux := http.NewServeMux()
+	handle(mux, source, log, opRefs, func(ctx context.Context, b git.Browser, who gitview.Caller, q gitview.RefQuery) (gitview.RefPage, error) {
+		return b.Refs(ctx, who, q)
+	})
+	handle(mux, source, log, opCommits, func(ctx context.Context, b git.Browser, who gitview.Caller, q gitview.CommitQuery) (gitview.CommitPage, error) {
+		return b.Commits(ctx, who, q)
+	})
+	handle(mux, source, log, opCommit, func(ctx context.Context, b git.Browser, who gitview.Caller, a revPath) (gitview.Commit, error) {
+		return b.Commit(ctx, who, a.Rev, a.Path)
+	})
+	handle(mux, source, log, opRaw, func(ctx context.Context, b git.Browser, who gitview.Caller, a revPath) ([]byte, error) {
+		return b.Raw(ctx, who, a.Rev, a.Path)
+	})
+	handle(mux, source, log, opTree, func(ctx context.Context, b git.Browser, who gitview.Caller, q gitview.TreeQuery) (gitview.Tree, error) {
+		return b.Tree(ctx, who, q)
+	})
+	handle(mux, source, log, opBlob, func(ctx context.Context, b git.Browser, who gitview.Caller, a revPath) (gitview.Blob, error) {
+		return b.Blob(ctx, who, a.Rev, a.Path)
+	})
+	handle(mux, source, log, opCompare, func(ctx context.Context, b git.Browser, who gitview.Caller, q gitview.CompareQuery) (gitview.Compare, error) {
+		return b.Compare(ctx, who, q)
+	})
+	handle(mux, source, log, opBlame, func(ctx context.Context, b git.Browser, who gitview.Caller, q gitview.BlameQuery) (gitview.Blame, error) {
+		return b.Blame(ctx, who, q)
+	})
+	handle(mux, source, log, opPrepare, func(ctx context.Context, b git.Browser, who gitview.Caller, w gitview.Write) (gitview.Prepared, error) {
+		return b.PrepareWrite(ctx, who, w)
+	})
+	handle(mux, source, log, opPublish, func(ctx context.Context, b git.Browser, who gitview.Caller, p gitview.Prepared) (gitview.Published, error) {
+		return b.PublishWrite(ctx, who, p)
+	})
+	handle(mux, source, log, opHolds, func(ctx context.Context, b git.Browser, who gitview.Caller, a branchCommit) (bool, error) {
+		return b.Holds(ctx, who, a.Branch, a.Commit)
+	})
+	return mux
+}
+
+func handle[A, R any](mux *http.ServeMux, source func() (git.Browser, bool), log *slog.Logger, op string,
+	run func(ctx context.Context, b git.Browser, who gitview.Caller, args A) (R, error),
+) {
+	mux.HandleFunc("POST "+pathPrefix+op, func(w http.ResponseWriter, r *http.Request) {
+		var in request[A]
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequest)).Decode(&in); err != nil {
+			status := http.StatusBadRequest
+			var large *http.MaxBytesError
+			if errors.As(err, &large) {
+				status = http.StatusRequestEntityTooLarge
+			}
+			http.Error(w, "the call cannot be read", status)
+			return
+		}
+		level := slog.LevelDebug
+		if op == opPublish {
+			level = slog.LevelInfo
+		}
+		log.LogAttrs(r.Context(), level, "a cell peer asks", slog.String("operation", op), slog.String("for", in.Caller.Key),
+			slog.String("organization", in.Caller.Organization.String()), slog.String("repository", in.Caller.Repository.String()))
+		var out answer[R]
+		b, ready := source()
+		if !ready {
+			out.Error = encodeError(gitview.ErrNotReady)
+		} else if result, err := run(r.Context(), b, in.Caller, in.Args); err != nil {
+			log.Debug("a call of a cell peer failed", "operation", op, "error", err)
+			out.Error = encodeError(err)
+		} else {
+			out.Result = result
+		}
+		w.Header().Set("Content-Type", "application/json")
+		enc := json.NewEncoder(w)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(out); err != nil {
+			log.Warn("the answer to a cell peer could not be sent", "operation", op, "error", err)
+		}
+	})
+}
