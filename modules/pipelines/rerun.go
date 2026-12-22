@@ -60,7 +60,7 @@ func (f *Flights) olderBuildsGone(ctx context.Context, u *work.Unit) error {
 		gone, err = f.ledger.Migrated(ctx, u, RerunsReady)
 	}
 	if err == nil && !gone {
-		return refuse(ErrUpgrading, "the upgrade of this installation is not finished: a Flight can be run again once every server of the older release has stopped and the operator has run the removing migrations; until then start a new Flight on the ref")
+		return refuse(ErrUpgrading, "the upgrade of this installation is not finished: a Flight can be run again once the operator of this installation has run the removing migrations, which nothing runs by itself: after the rollout, when no server of the older release is left, `server migrate -removing -older-builds-stopped`, or an upgrade of the chart with migrate.removing.run. Until then start a new Flight on the ref")
 	}
 	return err
 }
