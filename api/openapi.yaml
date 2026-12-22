@@ -7796,7 +7796,7 @@ paths:
         - pipelines
       operationId: pipelinesCancelFlight
       summary: Cancel a Flight
-      description: 'Cancels a Flight that has not ended. Whoever may start a Flight may cancel one, also one that somebody else or a push started. What no Station works on ends at once. The Station of each step that runs is told to stop it: the step gets the signal to end and ten seconds to do so, then the Station sends its log and its artifacts and reports. Until then the Flight is open and says stopping; a Station that answers and does not report within two minutes is no longer waited for. One that does not answer cannot be told: it ends the step when its lease ends (station_silent_since and may_run_until of the step), and the Flight says stopping until then. A person who knows that its machine is gone ends the wait by a second cancel with force true; the step may still be running there, which the ledger records with who forced it. A run again of the Flight and a newer push that replaces it wait until the step can no longer run; a Flight started anew does not, and may run beside it. No other step starts. The reason is shown with the Flight; the ledger says that one was given and not what it says. To cancel a canceled Flight again without force changes nothing: the first person and the first reason stay. A Flight that has ended is a conflict, which says how it ended.'
+      description: 'Cancels a Flight that has not ended. Whoever may start a Flight may cancel one, also one that somebody else or a push started. What no Station works on ends at once. The Station of each step that runs is told to stop it: the step gets the signal to end and ten seconds to do so, then the Station sends its log and its artifacts and reports. Until then the Flight is open and says stopping; a Station that answers and does not report within two minutes is no longer waited for. One that does not answer cannot be told: it ends the step when its lease ends (station_silent_since and may_run_until of the step), and the Flight says stopping until then. A person who knows that its machine is gone ends the wait by a second cancel with force true; the step may still be running there, which the ledger records with who forced it. A run again of the Flight and a newer push that replaces it wait until the step can no longer run; a Flight started anew does not, and may run beside it. No other step starts, but for those that run always (when: always): they clean up once the rest has stopped, for at most fifteen minutes from the cancel, or from the end of the lease of a Station that does not answer. The reason is shown with the Flight; the ledger says that one was given and not what it says. To cancel a canceled Flight again without force changes nothing: the first person and the first reason stay. A Flight that has ended is a conflict, which says how it ended.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -21457,7 +21457,7 @@ components:
             items:
               type: string
         starts_on:
-          description: What starts a Flight of the pipeline besides a person who asks for one (push, pull_request). Empty when the file names none.
+          description: What starts a Flight of the pipeline besides a person who asks for one (push). Empty when the file names none. A trigger that starts nothing yet is not listed and has a warning.
           type: array
           items:
             type: string

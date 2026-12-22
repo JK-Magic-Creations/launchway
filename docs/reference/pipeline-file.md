@@ -45,7 +45,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | Key | Value | Default | Meaning |
 |---|---|---|---|
 | `push` | mapping, or empty | none | Start a Flight when a branch or tag is pushed. Written push: {} it starts for every branch and no tag; branches and tags narrow it. |
-| `pull_request` | mapping or empty | none | Start a Flight for a pull request. Written pull_request: {} it matches every pull request. |
+| `pull_request` | mapping or empty | none | Start a Flight for a pull request, which is read and does not start runs yet. Written pull_request: {} it matches every pull request. |
 
 ### `on.push`
 
@@ -817,6 +817,7 @@ Source: `Codes` in `modules/pipelines/definition/problem.go`.
 | `no_substitution` | warning | A value holds another tool's substitution syntax, which is not filled in. |
 | `secret_name_literal` | warning | A variable named like a credential has a literal value. |
 | `inline_code_long` | warning | The commands of a step written in `run` are more than 10 non-blank lines. |
+| `trigger_not_started` | warning | The file has `on: pull_request`. Pull requests do not start runs yet; a push to their branch does. |
 
 ## Step condition
 

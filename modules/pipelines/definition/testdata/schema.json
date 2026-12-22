@@ -145,7 +145,7 @@
       "properties": {
         "pull_request": {
           "$ref": "#/$defs/pull_request",
-          "description": "Start a Flight for a pull request. Written pull_request: {} it matches every pull request."
+          "description": "Start a Flight for a pull request, which is read and does not start runs yet. Written pull_request: {} it matches every pull request."
         },
         "push": {
           "$ref": "#/$defs/push",

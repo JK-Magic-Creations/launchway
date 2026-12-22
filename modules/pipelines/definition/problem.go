@@ -45,13 +45,15 @@ const (
 	CodeFloatingTag    Code = "image_floating_tag"
 	CodeReserved       Code = "reserved_name"
 	CodeInlineLong     Code = "inline_code_long"
+	// CodeNotStarted is of a trigger that is read and starts nothing yet.
+	CodeNotStarted Code = "trigger_not_started"
 )
 
 // Codes lists every problem code, for the reference and for a program that maps codes to its own words.
 func Codes() []Code {
 	return []Code{CodeSyntax, CodeUnknownKey, CodeDuplicateKey, CodeNotYet, CodeAnchor, CodeType, CodeRequired, CodeValue,
 		CodeReserved, CodeNeedsUnknown, CodeNeedsSelf, CodeNeedsDuplicate, CodeNeedsCycle, CodeImage, CodeInlineSecret,
-		CodeEnvConflict, CodeExpression, CodeLimitExceeded, CodeFloatingTag, CodeSubstitution, CodeSecretName, CodeInlineLong}
+		CodeEnvConflict, CodeExpression, CodeLimitExceeded, CodeFloatingTag, CodeSubstitution, CodeSecretName, CodeInlineLong, CodeNotStarted}
 }
 
 // Problem is one thing wrong with a definition file, with where it is. Line and Column start at 1 and count

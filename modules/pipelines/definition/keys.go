@@ -228,7 +228,7 @@ func onObject() object {
 	return object{id: "on", title: "on", keys: withLater([]keySpec{
 		{name: "push", doc: "Start a Flight when a branch or tag is pushed. Written push: {} it starts for every branch and no tag; branches and tags narrow it.",
 			shape: ref("push"), example: "{ branches: [main] }"},
-		{name: "pull_request", doc: "Start a Flight for a pull request. Written pull_request: {} it matches every pull request.",
+		{name: "pull_request", doc: "Start a Flight for a pull request, which is read and does not start runs yet. Written pull_request: {} it matches every pull request.",
 			shape: ref("pull_request"), example: "{}"},
 	}, later("schedules are not supported yet", "schedule"), later("named webhooks are not supported yet", "webhook"))}
 }

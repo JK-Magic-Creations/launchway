@@ -2967,7 +2967,7 @@ components:
       properties:
         starts_on:
           type: array
-          description: What starts a Flight of the pipeline besides a person who asks for one (push, pull_request). Empty when the file names none.
+          description: What starts a Flight of the pipeline besides a person who asks for one (push). Empty when the file names none. A trigger that starts nothing yet is not listed and has a warning.
           items:
             type: string
         steps:

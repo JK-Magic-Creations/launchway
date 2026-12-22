@@ -170,16 +170,16 @@ function descriptionOf(field: Field | undefined): string | null {
 /** conditionsOf reads the key "when": failed, always, or a mapping with "after", "if" or both; null when it is none of these. */
 function conditionsOf(field: Field | undefined): Pick<Listed, "after" | "conditional"> | null {
   if (field === undefined || !field.body) {
-    return { after: "", conditional: false };
+    return { conditional: false, after: "" };
   }
   if (field.inline !== "" && !field.inline.startsWith("{")) {
     const after = afterOf(field.inline);
-    return after === null ? null : { after, conditional: false };
+    return after === null ? null : { conditional: false, after };
   }
   const keys = fieldsOf(field);
   const said = keys?.get("after");
   const after = said === undefined ? "" : afterOf(said.inline);
-  return keys === null || after === null ? null : { after, conditional: keys.has("if") };
+  return keys === null || after === null ? null : { conditional: keys.has("if"), after };
 }
 
 function afterOf(written: string): After | null {
@@ -449,7 +449,8 @@ function readGraph(text: string, fallback: string): Graph | string {
   return { name, starts, steps: listed };
 }
 
-const startWords: Readonly<Record<string, string>> = { push: "push", pull_request: "pull request" };
+/** The trigger that is read and starts nothing yet: the server says so in a warning, and the picture does not name it as a start. */
+const idleTrigger = "pull_request";
 
 /** readRunway reads the text of a pipeline file and draws it as a runway. A file it cannot read says why in one plain sentence. */
 export function readRunway(text: string, fallback = "pipeline"): Read {
@@ -460,7 +461,7 @@ export function readRunway(text: string, fallback = "pipeline"): Read {
         ok: true,
         definition: definitionOf(
           graph.name,
-          graph.starts.map((k) => startWords[k] ?? k),
+          graph.starts.filter((k) => k !== idleTrigger),
           layersOf(graph.steps),
         ),
         graph,

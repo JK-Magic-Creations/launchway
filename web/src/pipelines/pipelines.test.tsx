@@ -238,7 +238,7 @@ describe("the pipeline list from the server's own operations", () => {
     expect(link.getAttribute("href")).toBe("/pipelines/checkout-build");
     const line = link.closest("li") as HTMLElement;
     expect(within(line).getByText("Checkout")).toBeTruthy();
-    expect(within(line).getByText("Starts on every push and pull request")).toBeTruthy();
+    expect(within(line).getByText("Starts on every push")).toBeTruthy();
     // The word at the end of the line opens its latest run, and says which one.
     expect(
       within(line)
@@ -286,9 +286,7 @@ describe("one pipeline with sample data: the same page as on the server", () => 
     await signedIn({});
     openPipeline("checkout-build");
     expect(await screen.findByRole("heading", { level: 1, name: "checkout-build" })).toBeTruthy();
-    expect(
-      await screen.findByText(/^On every push and every pull request: lint and test, then build-image/),
-    ).toBeTruthy();
+    expect(await screen.findByText(/^On every push: lint and test, then build-image/)).toBeTruthy();
     const runway = await screen.findByRole("region", { name: /^Runway of/ }, { timeout: 3000 });
     expect(within(runway).getByRole("group", { name: "Together" })).toBeTruthy();
     expect(within(runway).getByText("214", { exact: false })).toBeTruthy();

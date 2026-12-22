@@ -365,7 +365,7 @@ describe("reading the pipeline file", () => {
       ["two"],
       ["three"],
     ]);
-    expect(read.ok && read.definition.starts).toEqual(["push", "pull request"]);
+    expect(read.ok && read.definition.starts).toEqual(["push"]);
     expect(read.ok && read.definition.name).toBe("quoted");
     expect(read.ok && read.definition.blocks[0]?.steps[0]?.description).toBe("Say: hello # not a comment");
     expect(read.ok && read.definition.blocks[1]?.steps[0]?.when).toBe("only on a condition");

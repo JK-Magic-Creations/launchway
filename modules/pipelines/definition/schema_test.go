@@ -230,7 +230,7 @@ func checkRead(t *testing.T, parse func(string) Result, object string, k keySpec
 		t.Fatalf("a supported key needs a doc, a shape and an example")
 	}
 	src := place(object, k.name, k.example)
-	if r := parse(src); len(r.Problems) != 0 {
+	if r := parse(src); len(blocking(r.Problems)) != 0 {
 		t.Fatalf("the example %q was not accepted:\n%s", k.example, r.Problems.Format([]byte(src)))
 	}
 	// a value that is right for no key is a problem at that key or below it: the key is read

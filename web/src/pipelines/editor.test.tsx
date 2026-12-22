@@ -210,7 +210,7 @@ describe("the runway and the file, one text", () => {
   it("names forms it does not change", () => {
     open("runway", {
       initial:
-        "steps:\n  - name: a\n    run: >\n      x\n    image: a\n      b\n    description: a\n      b\n    when: [1]\n    timeout: 1\n      m\n",
+        "steps:\n  - name: a\n    run: >\n      x\n    image: a\n      b\n    description: a\n      b\n    when:\n      if: >\n        flight.branch\n    timeout: 1\n      m\n",
     });
     fireEvent.click(marker("a"));
     press("More options");

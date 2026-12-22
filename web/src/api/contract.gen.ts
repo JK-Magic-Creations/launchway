@@ -270,7 +270,7 @@ export interface Schemas {
   readonly DefinitionGraph: {
     /** The names of the steps of each stage, stage one first; the steps in one list can run at once. */
     readonly stages: readonly (readonly string[])[];
-    /** What starts a Flight of the pipeline besides a person who asks for one (push, pull_request). Empty when the file names none. */
+    /** What starts a Flight of the pipeline besides a person who asks for one (push). Empty when the file names none. A trigger that starts nothing yet is not listed and has a warning. */
     readonly starts_on: readonly string[];
     /** The steps in the order a Flight makes them. */
     readonly steps: readonly Schemas["DefinitionGraphStep"][];

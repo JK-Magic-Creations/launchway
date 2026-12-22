@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -294,6 +295,10 @@ func (f *Flights) planRead(ctx context.Context, u *work.Unit, fl pipelinesdb.Pip
 		return err
 	}
 	if err = f.plan(ctx, u, fl, pr, res.Definition, in, waits); err != nil {
+		return err
+	}
+	idle := slices.DeleteFunc(slices.Clone(res.Problems), func(p definition.Problem) bool { return p.Code != definition.CodeNotStarted })
+	if err = noteFlight(ctx, u, fl.ID, idle); err != nil {
 		return err
 	}
 	return f.queueReplace(ctx, u, fl, res.Definition, waits)
