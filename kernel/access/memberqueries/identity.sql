@@ -24,7 +24,7 @@ SELECT id, name, issuer, client_name, state, created_at, checked_at FROM kernel.
 -- Turns a connection on or off. The time of the check is kept when there is no new one.
 UPDATE kernel.identity_connections SET state = @state, checked_at = coalesce(sqlc.narg(checked_at)::timestamptz, checked_at) WHERE org_id = @org_id AND id = @id;
 
--- name: SetIdentityConnectionCredentials :execrows
+-- name: SetIdentityConnectionClient :execrows
 -- Replaces the client id and secret of a connection.
 UPDATE kernel.identity_connections SET client_name = @client_name, client_secret_sealed = @client_secret_sealed WHERE org_id = @org_id AND id = @id;
 

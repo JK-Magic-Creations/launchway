@@ -9,7 +9,7 @@ UPDATE kernel.person_sessions SET ended_at = @now::timestamptz, end_reason = 're
 WHERE organization_id = @organization_id AND connection_id = @connection_id::uuid AND person_id = @person_id AND ended_at IS NULL
 RETURNING id;
 
--- name: AnyMemberHasPasskey :one
+-- name: AnyMemberHasOwnKey :one
 -- Whether any of the members of the Organization is a person who holds a passkey.
 SELECT EXISTS (
     SELECT 1 FROM kernel.memberships m

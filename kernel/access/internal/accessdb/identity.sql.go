@@ -12,7 +12,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const anyMemberHasPasskey = `-- name: AnyMemberHasPasskey :one
+const anyMemberHasOwnKey = `-- name: AnyMemberHasOwnKey :one
 SELECT EXISTS (
     SELECT 1 FROM kernel.memberships m
     JOIN kernel.person_passkeys k ON k.person_id = m.person_id
@@ -20,14 +20,14 @@ SELECT EXISTS (
 )
 `
 
-type AnyMemberHasPasskeyParams struct {
+type AnyMemberHasOwnKeyParams struct {
 	OrganizationID uuid.UUID
 	MemberIds      []uuid.UUID
 }
 
 // Whether any of the members of the Organization is a person who holds a passkey.
-func (q *Queries) AnyMemberHasPasskey(ctx context.Context, arg AnyMemberHasPasskeyParams) (bool, error) {
-	row := q.db.QueryRow(ctx, anyMemberHasPasskey, arg.OrganizationID, arg.MemberIds)
+func (q *Queries) AnyMemberHasOwnKey(ctx context.Context, arg AnyMemberHasOwnKeyParams) (bool, error) {
+	row := q.db.QueryRow(ctx, anyMemberHasOwnKey, arg.OrganizationID, arg.MemberIds)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

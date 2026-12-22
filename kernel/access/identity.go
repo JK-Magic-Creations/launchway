@@ -180,7 +180,7 @@ func (s *Service) ReplaceIdentityCredentials(ctx context.Context, tx tenancy.Tx,
 	if err != nil {
 		return err
 	}
-	n, err := memberdb.New(tx).SetIdentityConnectionCredentials(ctx, memberdb.SetIdentityConnectionCredentialsParams{OrgID: scope.Organization().ID(), ID: id, ClientName: clientID, ClientSecretSealed: sealed})
+	n, err := memberdb.New(tx).SetIdentityConnectionClient(ctx, memberdb.SetIdentityConnectionClientParams{OrgID: scope.Organization().ID(), ID: id, ClientName: clientID, ClientSecretSealed: sealed})
 	if err != nil {
 		return err
 	}
@@ -365,7 +365,7 @@ func haveWayIn(ctx context.Context, tx tenancy.Tx, org uuid.UUID, members []uuid
 	if len(members) == 0 {
 		return nil
 	}
-	ok, err := accessdb.New(tx).AnyMemberHasPasskey(ctx, accessdb.AnyMemberHasPasskeyParams{OrganizationID: org, MemberIds: members})
+	ok, err := accessdb.New(tx).AnyMemberHasOwnKey(ctx, accessdb.AnyMemberHasOwnKeyParams{OrganizationID: org, MemberIds: members})
 	if err != nil || ok {
 		return err
 	}

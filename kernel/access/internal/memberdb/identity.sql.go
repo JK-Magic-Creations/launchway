@@ -465,11 +465,11 @@ func (q *Queries) LockIdentityConnection(ctx context.Context, arg LockIdentityCo
 	return i, err
 }
 
-const setIdentityConnectionCredentials = `-- name: SetIdentityConnectionCredentials :execrows
+const setIdentityConnectionClient = `-- name: SetIdentityConnectionClient :execrows
 UPDATE kernel.identity_connections SET client_name = $1, client_secret_sealed = $2 WHERE org_id = $3 AND id = $4
 `
 
-type SetIdentityConnectionCredentialsParams struct {
+type SetIdentityConnectionClientParams struct {
 	ClientName         string
 	ClientSecretSealed crypt.Sealed
 	OrgID              uuid.UUID
@@ -477,8 +477,8 @@ type SetIdentityConnectionCredentialsParams struct {
 }
 
 // Replaces the client id and secret of a connection.
-func (q *Queries) SetIdentityConnectionCredentials(ctx context.Context, arg SetIdentityConnectionCredentialsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setIdentityConnectionCredentials,
+func (q *Queries) SetIdentityConnectionClient(ctx context.Context, arg SetIdentityConnectionClientParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setIdentityConnectionClient,
 		arg.ClientName,
 		arg.ClientSecretSealed,
 		arg.OrgID,
