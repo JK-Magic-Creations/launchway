@@ -45,14 +45,14 @@ ORDER BY trigger_push_order
 LIMIT @most::int
 FOR UPDATE;
 
--- name: NewestPushAfter :one
--- The Flight of the newest push to a branch after the push of the number order that the definition wanted and nobody canceled, open or
--- ended: a start that waited for room can come after the start of a newer push.
-SELECT id, number FROM pipelines.flights
+-- name: NewerPushes :many
+-- The Flights of the pushes to a branch after the push of the number order that the definition wanted and nobody canceled, open or ended,
+-- newest first, at most most of them: a start that waited for room can come after the start of a newer push.
+SELECT * FROM pipelines.flights
 WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND ref = @ref AND trigger_ref_kind = 'branch' AND trigger_push_order > @push_order::bigint
     AND definition_id IS NOT NULL AND NOT is_cancel_requested
 ORDER BY trigger_push_order DESC
-LIMIT 1;
+LIMIT @most::int;
 
 -- name: InsertFlight :one
 -- A new Flight, queued and waiting for its definition: no row when there is no such pipeline.

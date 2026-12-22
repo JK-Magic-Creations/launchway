@@ -1553,38 +1553,87 @@ func (q *Queries) LockWaitingPushes(ctx context.Context, arg LockWaitingPushesPa
 	return items, nil
 }
 
-const newestPushAfter = `-- name: NewestPushAfter :one
-SELECT id, number FROM pipelines.flights
+const newerPushes = `-- name: NewerPushes :many
+SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number FROM pipelines.flights
 WHERE org_id = $1 AND pipeline_id = $2 AND ref = $3 AND trigger_ref_kind = 'branch' AND trigger_push_order > $4::bigint
     AND definition_id IS NOT NULL AND NOT is_cancel_requested
 ORDER BY trigger_push_order DESC
-LIMIT 1
+LIMIT $5::int
 `
 
-type NewestPushAfterParams struct {
+type NewerPushesParams struct {
 	OrgID      uuid.UUID
 	PipelineID uuid.UUID
 	Ref        string
 	PushOrder  int64
+	Most       int32
 }
 
-type NewestPushAfterRow struct {
-	ID     uuid.UUID
-	Number int64
-}
-
-// The Flight of the newest push to a branch after the push of the number order that the definition wanted and nobody canceled, open or
-// ended: a start that waited for room can come after the start of a newer push.
-func (q *Queries) NewestPushAfter(ctx context.Context, arg NewestPushAfterParams) (NewestPushAfterRow, error) {
-	row := q.db.QueryRow(ctx, newestPushAfter,
+// The Flights of the pushes to a branch after the push of the number order that the definition wanted and nobody canceled, open or ended,
+// newest first, at most most of them: a start that waited for room can come after the start of a newer push.
+func (q *Queries) NewerPushes(ctx context.Context, arg NewerPushesParams) ([]PipelinesFlight, error) {
+	rows, err := q.db.Query(ctx, newerPushes,
 		arg.OrgID,
 		arg.PipelineID,
 		arg.Ref,
 		arg.PushOrder,
+		arg.Most,
 	)
-	var i NewestPushAfterRow
-	err := row.Scan(&i.ID, &i.Number)
-	return i, err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PipelinesFlight{}
+	for rows.Next() {
+		var i PipelinesFlight
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.PipelineID,
+			&i.Number,
+			&i.Status,
+			&i.WaitReason,
+			&i.Ref,
+			&i.Revision,
+			&i.DefinitionID,
+			&i.StartedByKind,
+			&i.StartedBy,
+			&i.IsCancelRequested,
+			&i.CancelReason,
+			&i.DeadlineAt,
+			&i.Version,
+			&i.CreatedAt,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.RefKind,
+			&i.Cause,
+			&i.Problems,
+			&i.TriggerEvent,
+			&i.TriggerCommit,
+			&i.TriggerRefKind,
+			&i.TriggerChanged,
+			&i.TriggerPush,
+			&i.TriggerPushOrder,
+			&i.PlanItemID,
+			&i.CancelRequestedAt,
+			&i.CancelRequestedByKind,
+			&i.CancelRequestedBy,
+			&i.CancelCause,
+			&i.Event,
+			&i.RerunOf,
+			&i.RerunOfNumber,
+			&i.SecretsWithheld,
+			&i.ReplacedBy,
+			&i.ReplacedByNumber,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const pinStepImage = `-- name: PinStepImage :execrows

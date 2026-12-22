@@ -183,3 +183,26 @@ func TestManyOlderFlightsAreReplacedInSmallUnits(t *testing.T) {
 		t.Errorf("%d jobs are left", len(w.queued.replaces))
 	}
 }
+
+// The definition of the newer push decides whether it takes the place of an older one, also when the older one starts late: a push that took
+// supersede out of the file replaces nothing, and one before it that has it does.
+func TestAnOlderPushThatStartsLateIsReplacedOnlyByOneThatReplaces(t *testing.T) {
+	w := newFlightWorld(t)
+	repo := w.repository("repo")
+	w.linked(t, "p", repo)
+	source := "supersede: true\n" + replacing
+	w.pushRunning(t, repo, "refs/heads/topic", replacing, 9)
+	late, _ := w.pushRunning(t, repo, "refs/heads/topic", source, 3)
+	w.runReplaces(t)
+	w.wantOpen(t, "the older push, whose newer one replaces nothing", late.ID)
+	between, _ := w.pushRunning(t, repo, "refs/heads/topic", source, 5)
+	w.runReplaces(t)
+	w.wantOpen(t, "the push between them", between.ID)
+	later, _ := w.pushRunning(t, repo, "refs/heads/topic", source, 4)
+	w.runReplaces(t)
+	for _, id := range []uuid.UUID{late.ID, later.ID} {
+		if c := w.flightOf(t, id).Cancel; c == nil || c.ReplacedBy == nil || c.ReplacedBy.ID != between.ID {
+			t.Errorf("a push before the one that replaces: canceled %+v, want for Flight %d", c, between.Number)
+		}
+	}
+}
