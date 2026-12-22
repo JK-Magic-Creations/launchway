@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"context"
+	"errors"
 	"path"
 	"slices"
 	"strings"
@@ -194,6 +195,8 @@ type Request struct {
 type Grant struct {
 	Value string
 	Scope string
+	// User is set for a credential that is made for the address (a codecommit store): the value is its password.
+	User string
 }
 
 // Layer is the Station's one way to read a secret: it checks a request against the stores, the ceiling and the credential's list
@@ -242,9 +245,31 @@ func (l *Layer) Resolve(ctx context.Context, req Request) (Grant, error) {
 	if l.resolver.stores[req.Ref.Store] == nil {
 		return Grant{}, ErrUnknownStore
 	}
+	if signer, ok := l.resolver.stores[req.Ref.Store].(gitSigner); ok {
+		return l.sign(ctx, signer, req, scope)
+	}
 	value, err := l.resolver.Resolve(ctx, req.Ref)
 	if err != nil {
 		return Grant{}, err
 	}
 	return Grant{Value: value, Scope: scope}, nil
+}
+
+// sign asks a store for a credential made for the address, under the same time limit and with the same classes of failure as a read.
+func (l *Layer) sign(ctx context.Context, signer gitSigner, req Request, scope string) (Grant, error) {
+	within, cancel := context.WithTimeout(ctx, l.resolver.timeout)
+	defer cancel()
+	user, password, err := signer.signGit(within, req)
+	var refused Refusal
+	switch {
+	case ctx.Err() != nil:
+		return Grant{}, ctx.Err()
+	case errors.As(err, &refused):
+		return Grant{}, refused
+	case errors.Is(err, ErrReaderUnavailable):
+		return Grant{}, ErrUnavailable
+	case err != nil:
+		return Grant{}, ErrRead
+	}
+	return Grant{Value: password, User: user, Scope: scope}, nil
 }

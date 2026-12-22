@@ -141,9 +141,19 @@ func (c *Client) credentialSettings(ctx context.Context, auth Auth, u *url.URL) 
 		return "", "", nil, nil, fmt.Errorf("%w: %q", ErrNoCredential, auth.Credential)
 	}
 	scope := grant.Scope
+	// A credential made for this address (a codecommit store) brings its own user name, which holds a session token.
+	if grant.User != "" {
+		if strings.ContainsAny(grant.User, "\r\n:") {
+			return "", "", nil, nil, fmt.Errorf("%w: %q", ErrNoCredential, auth.Credential)
+		}
+		auth.User = grant.User
+	}
 	header, masked, err := c.credential(auth, grant.Value)
 	if err != nil {
 		return "", "", nil, nil, err
+	}
+	if grant.User != "" {
+		masked = append(masked, grant.User)
 	}
 	// The header is scoped to the entry's address, prefix included, so git itself sends it only under that prefix: a submodule on the
 	// same host outside the prefix gets none.
