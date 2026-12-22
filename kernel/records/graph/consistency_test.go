@@ -401,13 +401,27 @@ func TestTheRowOfADroppedScopeGoesAfterItsNode(t *testing.T) {
 func TestARemovalBesideAFirstPageLeavesNoScopeBehind(t *testing.T) {
 	w := newWorld(t, graph.Settings{})
 	w.repos("one")
+	removalWaitsForPage(t, w, 1, uses("one", "go.mod", "a"))
+}
+
+// A scope said empty holds nothing: a removal beside the page that says something again waits for it as for a first one.
+func TestARemovalBesideAPageOfAScopeSaidEmptyWaits(t *testing.T) {
+	w := newWorld(t, graph.Settings{})
+	w.repos("one")
+	w.mustSay("one", 1, 10, nil)
+	removalWaitsForPage(t, w, 2, []graph.Evidence{{Node: pkg("a"), File: "go.mod", How: graph.Observed}})
+}
+
+// removalWaitsForPage says a run of repository one's scope and keeps its transaction open: a removal of the repository waits for
+// it, and then is refused for the scope it sees.
+func removalWaitsForPage(t *testing.T, w *world, run int64, items []graph.Evidence) {
+	t.Helper()
 	said, release, done := make(chan error, 1), make(chan struct{}), make(chan error, 1)
 	free := sync.OnceFunc(func() { close(release) })
 	t.Cleanup(free)
-	items := uses("one", "go.mod", "a")
 	// page says the first page and keeps its transaction open until it is released.
 	page := func(ctx context.Context, u *graph.Units, unit *work.Unit) error {
-		_, err := u.SayIn(ctx, unit, graph.EvidencePage{Scope: manifests("one"), Run: 1, Commit: "c1", Total: len(items), Items: items, Last: true})
+		_, err := u.SayIn(ctx, unit, graph.EvidencePage{Scope: manifests("one"), Run: run, Commit: "c1", Total: len(items), Items: items, Last: true})
 		said <- err
 		<-release
 		return err

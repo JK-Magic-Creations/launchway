@@ -13,7 +13,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -70,12 +69,16 @@ func start(t *testing.T) (*module.Set, *module.Started, *projects.Service, *reco
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	return newWorldOn(t, testlib.DatabaseURL)
+	return newWorldOn(t, false)
 }
 
-// newWorldOn is newWorld on a database made as database says.
-func newWorldOn(t *testing.T, database func(testing.TB, ...data.Source) string) *world {
+// newWorldOn is newWorld on a database whose collation is a linguistic one, when asked.
+func newWorldOn(t *testing.T, linguistic bool) *world {
 	t.Helper()
+	database := testlib.DatabaseURL
+	if linguistic {
+		database = testlib.LinguisticDatabaseURL
+	}
 	set, _, svc, rec := start(t)
 	man := inventory.Module{}.Manifest()
 	source := wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir})
