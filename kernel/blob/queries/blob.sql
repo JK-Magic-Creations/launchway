@@ -55,27 +55,32 @@ WHERE org_id = @org_id AND id = @id AND store_key = @store_key AND state = 'open
 -- name: ClaimSession :execrows
 -- Takes an open session to abandon it (the uploader gave up, or its time is up). After this a commit cannot win.
 UPDATE kernel.blob_sessions SET state = 'closing', closed_reason = @reason
-WHERE org_id = @org_id AND id = @id AND state = 'open' AND (@reason::text = 'aborted' OR expires_at <= @now);
+WHERE org_id = @org_id AND id = @id AND store_key = @store_key AND state = 'open' AND (@reason::text = 'aborted' OR expires_at <= @now);
 
 -- name: FinishSession :execrows
-UPDATE kernel.blob_sessions SET state = 'closed', finished_at = @now WHERE org_id = @org_id AND id = @id AND state = 'closing';
+UPDATE kernel.blob_sessions SET state = 'closed', finished_at = @now WHERE org_id = @org_id AND id = @id AND store_key = @store_key AND state = 'closing';
 
 -- name: DeleteSession :execrows
-DELETE FROM kernel.blob_sessions WHERE org_id = @org_id AND id = @id AND state IN ('committed', 'closed');
+DELETE FROM kernel.blob_sessions WHERE org_id = @org_id AND id = @id AND store_key = @store_key AND state IN ('committed', 'closed');
 
 -- name: DeleteSessionParts :execrows
-DELETE FROM kernel.blob_parts WHERE org_id = @org_id AND session_id = @session_id;
+DELETE FROM kernel.blob_parts p WHERE p.org_id = @org_id AND p.session_id = @session_id
+  AND EXISTS (SELECT 1 FROM kernel.blob_sessions s WHERE s.org_id = p.org_id AND s.id = p.session_id AND s.store_key = @store_key);
 
 -- name: ClaimPart :execrows
 -- Records the checksum of a part, once: the first checksum recorded for a part of a session is the one the part has, and a later
--- claim with another checksum finds the row and changes nothing.
+-- claim with another checksum finds the row and changes nothing. The key says which session of the id the part is of, and its row
+-- is held, so a session begun later under the id is given no part of this one.
 INSERT INTO kernel.blob_parts (org_id, id, session_id, part_number, size, checksum, etag, created_at)
-VALUES (@org_id, @id, @session_id, @part_number, @size, @checksum, @etag, @now)
+SELECT s.org_id, @id, s.id, @part_number, @size, @checksum, @etag, @now FROM kernel.blob_sessions s
+WHERE s.org_id = @org_id AND s.id = @session_id AND s.store_key = @store_key AND s.state = 'open'
+FOR SHARE
 ON CONFLICT (org_id, session_id, part_number) DO NOTHING;
 
 -- name: SetPartETag :execrows
-UPDATE kernel.blob_parts SET etag = @etag
-WHERE org_id = @org_id AND session_id = @session_id AND part_number = @part_number AND checksum = @checksum;
+UPDATE kernel.blob_parts p SET etag = @etag
+WHERE p.org_id = @org_id AND p.session_id = @session_id AND p.part_number = @part_number AND p.checksum = @checksum
+  AND EXISTS (SELECT 1 FROM kernel.blob_sessions s WHERE s.org_id = p.org_id AND s.id = p.session_id AND s.store_key = @store_key AND s.state = 'open');
 
 -- name: ListParts :many
 SELECT part_number, size, checksum, etag FROM kernel.blob_parts WHERE org_id = @org_id AND session_id = @session_id ORDER BY part_number LIMIT 10001;
@@ -309,7 +314,7 @@ SELECT EXISTS (SELECT 1 FROM kernel.blob_sessions s WHERE s.org_id = @org_id AND
 -- Records the checksum of the plaintext this part computed from the bytes it received, while the session is open and its checksum is in
 -- the state the caller read (the caller compared a declared checksum with the computed one first).
 UPDATE kernel.blob_sessions SET content_digest_sealed = @content_digest_sealed, content_check = 'verified'
-WHERE org_id = @org_id AND id = @id AND state = 'open' AND content_check = @was;
+WHERE org_id = @org_id AND id = @id AND store_key = @store_key AND state = 'open' AND content_check = @was;
 
 -- name: SetSessionDigest :execrows
 -- The digest of the content of an object made from the parts of a growing object, on its session while it is open: computed from the
