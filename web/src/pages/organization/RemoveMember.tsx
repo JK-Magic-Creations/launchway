@@ -31,8 +31,10 @@ const removeWording: Wording = {
 
 const madeWords: Readonly<Record<Made["kind"], string>> = {
   service_account: "Service account",
+  service_token: "Token of a service account",
   deploy_key: "Deploy key",
   station_pool: "Station pool",
+  identity_connection: "Identity provider",
 };
 
 /** placeOf is where a person sees the thing: its page, or what the audit trail says of it when it has none. */
@@ -42,13 +44,15 @@ function placeOf(slug: string, made: Made): string {
       return "/deploy-keys";
     case "station_pool":
       return "/stations";
+    case "identity_connection":
+      return "/identity-providers";
     default:
       return `${trailAddress(slug)}?target=${made.id}`;
   }
 }
 
-/** Stays lists what the member made, which goes on without them. */
-function Stays({ slug, member }: { readonly slug: string; readonly member: string }) {
+/** useMade reads what the member made, a page at a time, and whether the maker of some things was not recorded. */
+function useMade(slug: string, member: string) {
   const [unrecorded, setUnrecorded] = useState(false);
   const load = useCallback(
     async (cursor: string | undefined, signal: AbortSignal) => {
@@ -65,24 +69,54 @@ function Stays({ slug, member }: { readonly slug: string; readonly member: strin
     },
     [slug, member],
   );
-  const list = useKeyset(load);
+  return { list: useKeyset(load), unrecorded };
+}
+
+/** Stays lists what the member made, which goes on without them. When it could not be read it says so, and offers to go on all the same. */
+function Stays({
+  slug,
+  member,
+  made: { list, unrecorded },
+  unseen,
+  onUnseen,
+}: {
+  readonly slug: string;
+  readonly member: string;
+  readonly made: ReturnType<typeof useMade>;
+  /** Whether the reader chose to go on without the list. */
+  readonly unseen: boolean;
+  readonly onUnseen: () => void;
+}) {
   if (list.state === "loading") {
     return <Loading what="what they made" />;
   }
   if (list.state === "failed") {
-    return <Failure error={list.error} />;
+    return (
+      <>
+        <Failure error={list.error} />
+        <p>
+          What they made could not be read, so you do not see here what stays and goes on working. They may know its
+          secrets.
+        </p>
+        {unseen ? (
+          <p role="status">You go on without the list. Look for what they made afterward.</p>
+        ) : (
+          <Button onClick={onUnseen}>Go on without the list</Button>
+        )}
+      </>
+    );
   }
   return (
     <>
       {list.items.length === 0 ? (
-        <p>No service account, deploy key or Station pool is recorded as made by them.</p>
+        <p>Nothing that stays is recorded as made by them.</p>
       ) : (
         <>
           <p>This stays, and goes on working. Look at each: they may know its secret.</p>
           <ul aria-label="What stays">
-            {list.items.map((made) => (
-              <li key={made.id}>
-                {madeWords[made.kind]} <Link to={placeOf(slug, made)}>{made.name}</Link>
+            {list.items.map((thing) => (
+              <li key={thing.id}>
+                {madeWords[thing.kind]} <Link to={placeOf(slug, thing)}>{thing.name}</Link>
               </li>
             ))}
           </ul>
@@ -105,30 +139,35 @@ function Stays({ slug, member }: { readonly slug: string; readonly member: strin
   );
 }
 
-/** RemoveMember removes a member, after saying what ends, what stays, and what happens to their passkeys. */
-export function RemoveMember({
-  slug,
-  member,
-  you,
-  onRemoved,
-}: {
+type Asked = {
   readonly slug: string;
   readonly member: Schemas["MemberInfo"];
   readonly you: boolean;
   readonly onRemoved: () => void;
-}) {
+};
+
+/** RemoveMember removes a member, after saying what ends, what stays, and what happens to their passkeys. */
+export function RemoveMember(props: Asked) {
   const { asking, ask, close, opener } = useQuestion();
-  const action = useAction();
-  const who = you ? "yourself" : called(member);
-  if (!asking) {
-    return (
-      <div ref={opener}>
-        <Button kind="danger" onClick={ask} label={`Remove member ${called(member)}`}>
-          Remove
-        </Button>
-      </div>
-    );
+  if (asking) {
+    return <Question {...props} onClose={close} />;
   }
+  return (
+    <div ref={opener}>
+      <Button kind="danger" onClick={ask} label={`Remove member ${called(props.member)}`}>
+        Remove
+      </Button>
+    </div>
+  );
+}
+
+/** Question asks before the removal. Its button waits until what stays was read, or the reader said to go on without it. */
+function Question({ slug, member, you, onRemoved, onClose }: Asked & { readonly onClose: () => void }) {
+  const action = useAction();
+  const made = useMade(slug, member.id);
+  const [unseen, setUnseen] = useState(false);
+  const who = you ? "yourself" : called(member);
+  const ready = made.list.state === "done" || (made.list.state === "failed" && unseen);
   const remove = () =>
     void action.run(async (signal) => {
       await memberCall("removeMember", { path: { organization: slug, member: member.id }, headers: csrf }, signal);
@@ -139,19 +178,19 @@ export function RemoveMember({
       <fieldset className="confirm quiet">
         <legend>{`Remove ${who} from ${slug}?`}</legend>
         <p>
-          At once, on every server: their sessions, API tokens and Git access to {slug} end, over HTTPS and SSH, and so
-          do the invitations they made.
+          Within two seconds, on every server: their sessions, API tokens and Git access to {slug} end, over HTTPS and
+          SSH, and so do the invitations they made and the join codes they issued.
         </p>
         <p>
-          If they are in no other Organization, their passkeys and SSH keys are deleted after a day. To come back they
-          need a new invitation.
+          Copies they have already cloned stay with them. If they are in no other Organization, their passkeys and SSH
+          keys are deleted after a day. To come back they need a new invitation.
         </p>
-        <Stays slug={slug} member={member.id} />
+        <Stays slug={slug} member={member.id} made={made} unseen={unseen} onUnseen={() => setUnseen(true)} />
         <div className="actions">
-          <Button kind="danger" onClick={remove} busy={action.busy}>
+          <Button kind="danger" onClick={remove} busy={action.busy} disabled={!ready}>
             {`Remove ${who}`}
           </Button>
-          <Button onClick={close}>No, keep them</Button>
+          <Button onClick={onClose}>No, keep them</Button>
         </div>
         <p className="muted">You may be asked to use your passkey first.</p>
         {action.error === null ? null : (

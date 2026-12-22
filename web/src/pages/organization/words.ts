@@ -16,6 +16,11 @@ export const roles: readonly Choice<Role>[] = [
 /** The longest name of a member the server takes. */
 export const longestMemberName = 80;
 
+/** invitee is what the pages call who an invitation is for: the answer to a retry leaves the name out. */
+export function invitee(invitation: Schemas["MemberInvitation"]): string {
+  return invitation.name ?? "them";
+}
+
 /** called is what the pages call a member: their name, or their id when they have none. */
 export function called(member: Schemas["MemberInfo"]): string {
   return member.name ?? member.id;

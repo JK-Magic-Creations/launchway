@@ -98,6 +98,12 @@ function ChangeRole({
     <fieldset className="confirm quiet" ref={choices}>
       <legend>{`Role of member ${called(member)}`}</legend>
       <SelectField label="Role" value={role} choices={roles} onChange={setRole} />
+      {member.role === "owner" && role !== "owner" ? (
+        <p>
+          Their API tokens end, and so do the open invitations they made and the join codes they issued. A new role does
+          not bring them back.
+        </p>
+      ) : null}
       <p>Every server uses the new role within two seconds. You may be asked to use your passkey first.</p>
       <div className="actions">
         <Button kind="primary" onClick={save} busy={action.busy} disabled={role === member.role}>

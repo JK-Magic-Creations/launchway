@@ -49,6 +49,8 @@ describe("removing a member", () => {
           { id: `${thing}1`, kind: "service_account", name: "deployer", created_at: at },
           { id: `${thing}2`, kind: "deploy_key", name: "mirror", created_at: at },
           { id: `${thing}3`, kind: "station_pool", name: "builders", created_at: at },
+          { id: `${thing}4`, kind: "service_token", name: "nightly", created_at: at },
+          { id: `${thing}5`, kind: "identity_connection", name: "Example ID", created_at: at },
         ],
         { unrecorded: true },
       ),
@@ -56,14 +58,21 @@ describe("removing a member", () => {
     });
     await ask();
     const asked = await question();
-    expect(asked.textContent).toContain("At once, on every server");
+    expect(asked.textContent).toContain("Within two seconds, on every server");
+    expect(asked.textContent).toContain("Copies they have already cloned stay with them");
     expect(asked.textContent).toContain("passkeys and SSH keys are deleted after a day");
     const stays = await within(asked).findByRole("list", { name: "What stays" });
     expect(
       within(stays)
         .getAllByRole("link")
         .map((l) => l.getAttribute("href")),
-    ).toEqual([`/o/acme/trail?target=${thing}1`, "/deploy-keys", "/stations"]);
+    ).toEqual([
+      `/o/acme/trail?target=${thing}1`,
+      "/deploy-keys",
+      "/stations",
+      `/o/acme/trail?target=${thing}4`,
+      "/identity-providers",
+    ]);
     expect(within(asked).getByText(/the maker is not recorded/)).toBeTruthy();
     expect(sent.some((s) => s.route === remove)).toBe(false);
     fireEvent.click(within(asked).getByRole("button", { name: "Remove Sam Example" }));
@@ -76,11 +85,29 @@ describe("removing a member", () => {
     const sent = open({});
     await ask();
     const asked = await question();
-    expect(await within(asked).findByText(/No service account, deploy key or Station pool/)).toBeTruthy();
+    expect(await within(asked).findByText(/Nothing that stays is recorded/)).toBeTruthy();
     expect(within(asked).queryByText(/the maker is not recorded/)).toBeNull();
     fireEvent.click(within(asked).getByRole("button", { name: "No, keep them" }));
     expect(document.activeElement?.textContent).toBe("Remove");
     expect(sent.some((s) => s.route === remove)).toBe(false);
+  });
+
+  it("waits until what stays was read", async () => {
+    open({});
+    await ask();
+    const asked = screen.getByRole("group", { name: "Remove Sam Example from acme?" });
+    const button = within(asked).getByRole("button", { name: "Remove Sam Example" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    await within(asked).findByText(/Nothing that stays is recorded/);
+    expect(button.disabled).toBe(false);
+  });
+
+  it("says before a demotion that tokens, invitations and join codes end", async () => {
+    open({ [list]: page([alex, { ...samIn, role: "owner" }]) });
+    fireEvent.click(await screen.findByRole("button", { name: "Change role of member Sam Example" }));
+    expect(screen.queryByText(/Their API tokens end/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Role"), { target: { value: "viewer" } });
+    expect(screen.getByText(/Their API tokens end/)).toBeTruthy();
   });
 
   it("says why the last Owner stays", async () => {
@@ -92,7 +119,12 @@ describe("removing a member", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Remove member Alex Example" }));
     const asked = await screen.findByRole("group", { name: "Remove yourself from acme?" });
     expect(await within(asked).findByRole("alert")).toBeTruthy();
-    fireEvent.click(within(asked).getByRole("button", { name: "Remove yourself" }));
+    // What stays could not be read: the removal waits for a word of its own.
+    const button = within(asked).getByRole("button", { name: "Remove yourself" });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(asked).getByRole("button", { name: "Go on without the list" }));
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(button);
     expect(await within(asked).findByText("The Organization needs an Owner who can sign in")).toBeTruthy();
   });
 

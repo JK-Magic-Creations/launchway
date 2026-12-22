@@ -16,7 +16,7 @@ import { TextField } from "../../kit/TextField.tsx";
 import { Time } from "../../kit/Time.tsx";
 import { ConfirmRemove } from "../keys/ConfirmRemove.tsx";
 import { ShowLink } from "../ShowLink.tsx";
-import { longestMemberName, type Role, roles, roleWords } from "./words.ts";
+import { invitee, longestMemberName, type Role, roles, roleWords } from "./words.ts";
 
 type Invitation = Schemas["MemberInvitation"];
 type Issued = Schemas["IssuedMemberInvitation"];
@@ -98,8 +98,8 @@ function InviteForm({
 function Given({ issued, onDone }: { readonly issued: Issued; readonly onDone: () => void }) {
   const { invitation, link, note } = issued;
   return (
-    <FocusHere label={`The link for ${invitation.name}`}>
-      <h3>{`Give the link to ${invitation.name}`}</h3>
+    <FocusHere label={`The link for ${invitee(invitation)}`}>
+      <h3>{`Give the link to ${invitee(invitation)}`}</h3>
       <p>
         Give it by a way only they read, such as a call or an end-to-end encrypted message: whoever opens it first can
         join as {roleWords[invitation.role]}. It works once, until <Time at={invitation.expires_at} />.
@@ -129,7 +129,8 @@ function Row({
   readonly onIssued: (issued: Issued) => void;
   readonly onWithdrawn: () => void;
 }) {
-  const { id, name, role, expires_at } = invitation;
+  const { id, role, expires_at } = invitation;
+  const name = invitee(invitation);
   const action = useAction();
   const at = { path: { organization: slug, invitation: id }, headers: csrf } as const;
   const reissue = () =>
@@ -233,7 +234,7 @@ export function Invitations({ slug }: { readonly slug: string }) {
               onIssued={give}
               onWithdrawn={() => {
                 setIssued(null);
-                setNotice(`The invitation of ${i.name} is withdrawn: its link works no more.`);
+                setNotice(`The invitation of ${invitee(i)} is withdrawn: its link works no more.`);
                 again();
               }}
             />
