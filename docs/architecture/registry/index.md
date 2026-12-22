@@ -11,8 +11,8 @@ question: "How will the platform store and serve container images and other regi
 
 **In short.** A registry module will serve the standard registry protocol at `/v2/` beside the API. Each image repository is a resource of a Project, and its address names the Organization first, so no address can reach another Organization's content. Layers and manifests are stored on blob storage, sealed and content-addressed inside one repository; their bytes never pass through PostgreSQL. An upload in chunks can be continued on any server, and a digest that does not match the bytes commits nothing. Garbage collection cannot remove anything a manifest of its repository needs, and retention never deletes an image a Launch uses or a tag a rule makes immutable. Outside images reach a Flight only after a Station has pulled them in, a stored scanner has scanned them and someone has approved them.
 
-::: warning Planned
-Nothing on this page is built. It is the specification that the registry module is written against. Every invariant on it is planned, and a name in a code span is a planned spelling, not an identifier that exists in the repository, except where the text says a kernel part exists today. Some kernel seams the design needs do not exist yet; [Kernel seams](#kernel-seams) names each one and says which are built.
+::: warning Mostly planned
+The first slice is built: see [The first slice, as built](#the-first-slice-as-built). The rest of this page is the specification the registry module is written against: its invariants are planned, and a name in a code span there is a planned spelling, except where the text says a thing exists today. Some kernel seams the design needs do not exist yet; [Kernel seams](#kernel-seams) names each one and says which are built.
 :::
 
 **Up:** [Registry and packages](../../concepts/next/registry.md) · [Architecture](../index.md)  
@@ -31,6 +31,26 @@ Out of scope: package formats other than OCI (npm, PyPI, Maven, Go modules, gene
 | One developer | `docker login` with an API token, then push and pull under `launchway.example.com/acme/api`; the repository is made by the first push into the default Project. An image step of a pipeline pushes to the platform's registry with no credential to set up. Default retention keeps everything; nothing to configure. |
 | A team | Repositories in Projects, public repositories pulled anonymously, Helm charts pushed with `helm push oci://`, tags such as `v*` made immutable, a retention rule for untagged images, a quota per Project. |
 | An enterprise | Immutability, retention and quota set at the Organization and narrowed per Project, intake of outside images with approvals, scan on push with results attached to each image, signatures and attestations stored as referrers and checked at Launch, replication by digest to its own outside registries through its Stations, every change on the ledger and pulls counted. |
+
+## The first slice, as built
+
+`modules/registry` serves push and pull of container images to standard clients at `/v2/`, inside one Organization, signed in with an access token as the password of Basic.
+
+| Part | What it does today |
+|---|---|
+| Routes | The version check; blob `GET` and `HEAD`; uploads (whole, in chunks, resumed on any server, abandoned, mounted); manifests `GET`, `HEAD`, `PUT`, `DELETE`; the tag list. No token endpoint, catalog or referrers. |
+| Names | A repository is found by its name, everything after the Organization in the address, in as many segments as it has (the OCI grammar, at most 255 characters). The words `blobs`, `manifests`, `tags` and `uploads` are read from the end, so they may also be parts of a name. The first push makes the repository, in the default Project; its Project is a property of the record and no part of the address. |
+| Sharing | A repository holds its own blobs. A blob is shared only by a mount from a repository of the same Organization by a caller who may read it; a mount that cannot be made starts an ordinary upload, whatever the reason. |
+| Permissions | `registry.read` to pull and list, `registry.push` to push, mount and make a repository, `registry.delete` to delete manifests and tags. All are held in the Organization. The permission is asked again after a body has been read and just before the change is committed, so a caller removed during a long push makes nothing lasting; what remains is the time of that one commit. |
+| Manifests and tags | OCI image manifests and indexes and the Docker version 2 pair. A manifest is taken only when the repository holds everything it names. The manifest and its tag are written in one unit, so a reader sees a tag on the old manifest or on the new one. |
+| Ledger | A repository made, a manifest pushed or deleted, a tag set, moved or deleted: each an entry in the unit of the change. Pulls are not counted yet. |
+| Collection | A blob no manifest names is first hidden, a day after it was last asked about, and removed a day later; a manifest that arrives in between takes it back. An upload nobody writes goes after a day. Removing an object leaves blob storage's undo window of seven days. |
+| Limits | Settings for the size of a blob and of a manifest, the descriptors of a manifest, the tags of a repository and the repositories of an Organization; blob storage's quota and upload limits; the door's rate limits. |
+| Erasure | The module's rows are removed with the Organization, the bytes by blob storage. |
+
+Signatures, referrers and the artifact type and subject of a manifest come later; they are read from the stored bytes of the manifests already there.
+
+A request that names an Organization the caller is not a member of is answered as one that names no Organization. The two differ by one read of the database, so their timing is not identical.
 
 ## Invariants
 
@@ -119,7 +139,7 @@ erDiagram
 
 ### Addresses
 
-An address is `/v2/<organization>/<project path>/<name>/...`: the Organization's slug first, then the path of the Project, then one segment that names the repository. A repository of the default Project is `/v2/<organization>/<name>/...`. The name is one segment of the OCI grammar (lower-case letters and digits with `.`, `_`, `__` or `-` between), so the split is never ambiguous: the last segment is the repository, everything between is the Project path. A Project path or slug that the OCI grammar refuses cannot hold a repository, and making one there is refused with the reason. After a Project is renamed or moved, the old path keeps answering, as PROJ-6 holds for Projects, until another Project takes it. The whole name is at most 255 characters.
+An address is `/v2/<organization>/<name>/...`: the Organization's slug first, then the name of the repository, which may have several segments (`acme/team/api`). The name is everything up to the last `blobs`, `manifests` or `tags` of the address, so the split is never ambiguous. It follows the OCI grammar (lower-case letters and digits with `.`, `_`, `__` or `-` between, in segments) and is at most 255 characters. The Project a repository belongs to is a property of it, so moving a repository to another Project changes no address.
 
 ### The protocol surface
 
@@ -157,7 +177,7 @@ Deploy keys are SSH keys for Git and do not work at this door, which speaks HTTP
 
 ### Authorization and the wall
 
-The door reads the Organization from the address and resolves it like the Git door (`api.CellOrganizations`), before any lookup of the module. The module's decide function resolves the Project path and the name in a read-only unit and asks the Authorizer, then answers allowed, denied (the caller may read, so may be told), or unknown (REG-2). The permissions are the module's, held in the Organization, as every permission is today:
+The door reads the Organization from the address and resolves it like the Git door (`api.CellOrganizations`), before any lookup of the module. The module's decide function resolves the name in a read-only unit and asks the Authorizer, then answers allowed, denied (the caller may read, so may be told), or unknown (REG-2). The permissions are the module's, held in the Organization, as every permission is today:
 
 | Permission | Lets a caller | Recommended roles |
 |---|---|---|
@@ -328,7 +348,7 @@ The management API is under `/v1/organizations/{organization}/registry/` and fol
 | Deduplication inside one repository and by explicit mount. | Across an Organization, or across Organizations. | A blob's existence never tells a caller about a repository it cannot read. | Storage for the same layer in two repositories that were not mounted. |
 | Proxy every byte. | Redirect to signed store URLs. | Blob storage never gives a URL for bytes the platform sealed. | Servers carry the traffic; they scale out. |
 | Running hash kept sealed in the upload row. | Hash state in one server's memory. | Any server can take the next chunk. | One sealed write per chunk. |
-| One-segment repository names under a Project path. | Nested names. | The split of an address is never ambiguous. | A deeper name is a deeper Project. |
+| A repository name of any depth, the Project a property of it. | A Project path in the address. | The address is the one clients write and does not change when a Project is renamed or a repository moves. | A name alone does not say which Project a repository is in. |
 | Intake, never a pull-through fetch. | A cache that fetches on a miss. | Nothing from a third party is fetched while a Flight runs. | A new outside image needs a request and an approval first. |
 
 ## Verification
@@ -350,7 +370,7 @@ For the lead, each with a recommendation.
 |---|---|---|
 | 1 | A new protocol door in `kernel/api`, or widen `Kit.Transport` to take this protocol? | Decided and built: a new door beside the Git one (`Kit.Protocol`), sharing its refusals and Organization resolution; the Git door stays as it is. |
 | 2 | Digests as blind indexes and sealed values, or in the clear like tag names? | Blind and sealed, for the reason blob storage seals its own; the module blind-index seam is built. |
-| 3 | The address of the default Project: `acme/api` or `acme/default/api`? | `acme/api`, two segments, one address per repository. |
+| 3 | Is the Project part of a repository's address? | Decided: no. The name is the whole path after the Organization; the Project is a property. |
 | 4 | Make a repository on the first push? | Yes by default, with `create_on_push` to turn it off. |
 | 5 | Who may push? | developer and above (Git push is held by owner only today). |
 | 6 | Keep `/v2/_catalog`? | Yes, inside the credential's Organization only, refused to anonymous callers (the old product served it). |
