@@ -498,6 +498,6 @@ func grantHint(org string, pr pipelinesdb.PipelinesPipeline, withheld []Withheld
 		return ""
 	}
 	w := withheld[0]
-	return fmt.Sprintf("No grant covers the secret %s/%s for the pipeline %s. A member who holds secrets.grant (an owner or a maintainer) grants it with POST /v1/organizations/%s/secret-grants, naming the store %q, the key %q and the pipeline %s as the target.",
-		w.Store, w.Key, pr.Name, org, w.Store, w.Key, pr.ID)
+	return fmt.Sprintf("No grant covers the secret %s/%s for the pipeline %s. A member who holds secrets.grant (an owner or a maintainer) grants it with POST /v1/organizations/%s/secret-grants, naming the store %q, the key %q, the pipeline %s as the target, and what it reads: the repository_url %s and the definition_path %s.",
+		w.Store, w.Key, pr.Name, org, w.Store, w.Key, pr.ID, pr.RepositoryUrl, pr.DefinitionPath)
 }

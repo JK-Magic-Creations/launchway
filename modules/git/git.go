@@ -137,6 +137,9 @@ type Module struct {
 	// Elsewhere says, on a server with no Disk, whether repositories of the platform's Git server are kept on the disk of another server: the
 	// deletion of an Organization then waits for that server, which alone can remove them. Nil says there is no such server.
 	Elsewhere func(ctx context.Context) (bool, error)
+	// SecretsReach says which refs have runs that a granted secret can reach, which the server gives from the part that keeps the pipelines.
+	// With none, an agent writes only to refs that a rule covers.
+	SecretsReach SecretsReach
 }
 
 // Manifest says what the module brings: its tables, its part of the contract, its kinds of entry and its part in the deletion
@@ -215,7 +218,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 	if err != nil {
 		return err
 	}
-	h.recordsOnly = recordsOnly
+	h.recordsOnly, h.secretsReach = recordsOnly, m.SecretsReach
 	if tune != nil {
 		tune(h)
 	}

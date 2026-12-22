@@ -160,6 +160,9 @@ imagePullSecrets:
 {{- range $key, $value := $v.server.settings }}
 - {{ printf "-setting=%s=%s" $key (toString $value) | quote }}
 {{- end }}
+{{- if not $v.server.toolsEndpoint }}
+- "-mcp-closed"
+{{- end }}
 {{- with $v.server.projects }}
 {{- if .depthCeiling }}
 - {{ printf "-project-depth-ceiling=%d" (int .depthCeiling) | quote }}

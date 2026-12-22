@@ -588,6 +588,16 @@ func (w *cloneWorld) withStore(t *testing.T, pipeline string) {
 	w.secrets = secrets.NewLayer(readers, limits)
 	w.session.stepUp(t, w.r)
 	grant := map[string]any{"store": "local", "key": "db", "use": "secret", "target": map[string]string{"kind": "pipeline", "id": pipeline}}
+	_, all := w.callAs(t, w.owner.Text, "GET", "/v1/organizations/acme/pipelines", "", "")
+	items, ok := all["items"].([]any)
+	if !ok {
+		t.Fatalf("the pipelines: %v", all)
+	}
+	for _, x := range items {
+		if p := obj(x); p["id"] == pipeline {
+			grant["repository_url"], grant["definition_path"] = p["repository_url"], p["definition_path"]
+		}
+	}
 	if status, body := w.r.browse(w.session.cookies, "POST", "/v1/organizations/acme/secret-grants", grant, "Idempotency-Key", "grant-the-secret-1"); status != 201 {
 		t.Fatalf("grant the secret: %d %s", status, body)
 	}
