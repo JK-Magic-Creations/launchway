@@ -5,51 +5,51 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [0, 60, 248, 880],
+        "box": [0, 60, 248, 840],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:Storefront",
         "kind": "main",
-        "box": [248, 60, 1192, 880],
+        "box": [248, 60, 1192, 864],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:Storefront",
         "kind": "page",
-        "box": [284, 92, 1120, 784],
+        "box": [284, 84, 1120, 776],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "nav:Breadcrumb",
         "kind": "nav",
-        "box": [284, 92, 1120, 20],
+        "box": [284, 84, 1120, 20],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-small",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 208, 1120, 668],
+        "box": [284, 212, 1120, 648],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -60,7 +60,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 208, 1120, 668],
+        "box": [284, 212, 1120, 648],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -71,7 +71,7 @@
       {
         "id": "grid",
         "kind": "grid",
-        "box": [284, 208, 1120, 144],
+        "box": [284, 212, 1120, 100],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -82,62 +82,62 @@
       {
         "id": "tile:Projects",
         "kind": "tile",
-        "box": [284, 208, 268, 144],
+        "box": [284, 212, 268, 100],
         "cols": "1-3",
         "weight": "supporting",
         "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 17.4
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
       },
       {
         "id": "tile:Runs, 7 days",
         "kind": "tile",
-        "box": [568, 208, 268, 144],
+        "box": [568, 212, 268, 100],
         "cols": "4-6",
         "weight": "supporting",
         "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 17.4
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
       },
       {
         "id": "tile:Security",
         "kind": "tile",
-        "box": [852, 208, 268, 144],
+        "box": [852, 212, 268, 100],
         "cols": "7-9",
         "weight": "supporting",
         "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 17.4
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
       },
       {
         "id": "tile:Live",
         "kind": "tile",
-        "box": [1136, 208, 268, 144],
+        "box": [1136, 212, 268, 100],
         "cols": "10-12",
         "weight": "supporting",
         "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 17.4
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
       },
       {
         "id": "card:Projects in this product",
         "kind": "card",
-        "box": [284, 368, 1120, 220],
+        "box": [284, 332, 1120, 236],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 600, 1120, 276],
+        "box": [284, 580, 1120, 280],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -148,24 +148,24 @@
       {
         "id": "card:How the projects connect",
         "kind": "card",
-        "box": [284, 600, 736, 276],
+        "box": [284, 580, 724, 280],
         "cols": "1-8",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:About",
         "kind": "card",
-        "box": [1036, 600, 368, 208],
+        "box": [1040, 580, 364, 220],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       }
     ]
   },
@@ -175,35 +175,35 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:Storefront",
         "kind": "main",
-        "box": [0, 60, 392, 1756],
+        "box": [0, 60, 392, 1800],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:Storefront",
         "kind": "page",
-        "box": [16, 76, 360, 1724],
+        "box": [16, 76, 360, 1768],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "nav:Breadcrumb",
@@ -214,12 +214,12 @@
         "level": 0,
         "size": "fs-small",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 216, 360, 1584],
+        "box": [16, 264, 360, 1580],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -230,7 +230,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 216, 360, 1584],
+        "box": [16, 264, 360, 1580],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -241,7 +241,7 @@
       {
         "id": "grid",
         "kind": "grid",
-        "box": [16, 216, 360, 316],
+        "box": [16, 264, 360, 252],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -252,62 +252,62 @@
       {
         "id": "tile:Projects",
         "kind": "tile",
-        "box": [16, 216, 172, 144],
+        "box": [16, 264, 172, 100],
         "cols": "1-6",
         "weight": "supporting",
         "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 17.4
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
       },
       {
         "id": "tile:Runs, 7 days",
         "kind": "tile",
-        "box": [204, 216, 172, 144],
+        "box": [204, 264, 172, 100],
         "cols": "7-12",
         "weight": "supporting",
         "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 17.4
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
       },
       {
         "id": "tile:Security",
         "kind": "tile",
-        "box": [16, 376, 172, 156],
+        "box": [16, 380, 172, 136],
         "cols": "1-6",
         "weight": "supporting",
         "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 17.4
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
       },
       {
         "id": "tile:Live",
         "kind": "tile",
-        "box": [204, 376, 172, 156],
+        "box": [204, 380, 172, 136],
         "cols": "7-12",
         "weight": "supporting",
         "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 17.4
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
       },
       {
         "id": "card:Projects in this product",
         "kind": "card",
-        "box": [16, 548, 360, 752],
+        "box": [16, 536, 360, 780],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 1316, 360, 484],
+        "box": [16, 1332, 360, 512],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -318,24 +318,24 @@
       {
         "id": "card:How the projects connect",
         "kind": "card",
-        "box": [16, 1316, 360, 196],
+        "box": [16, 1332, 360, 204],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:About",
         "kind": "card",
-        "box": [16, 1528, 360, 272],
+        "box": [16, 1560, 360, 284],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       }
     ]
   },
@@ -345,51 +345,51 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [0, 60, 248, 880],
+        "box": [0, 60, 248, 840],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:Storefront",
         "kind": "main",
-        "box": [248, 60, 1192, 880],
+        "box": [248, 60, 1192, 864],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:Storefront",
         "kind": "page",
-        "box": [284, 92, 1120, 784],
+        "box": [284, 84, 1120, 776],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "nav:Breadcrumb",
         "kind": "nav",
-        "box": [284, 92, 1120, 20],
+        "box": [284, 84, 1120, 20],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-small",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 208, 1120, 668],
+        "box": [284, 212, 1120, 648],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -400,7 +400,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 208, 1120, 668],
+        "box": [284, 212, 1120, 648],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -411,7 +411,7 @@
       {
         "id": "grid",
         "kind": "grid",
-        "box": [284, 208, 1120, 144],
+        "box": [284, 212, 1120, 100],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -422,62 +422,62 @@
       {
         "id": "tile:Projects",
         "kind": "tile",
-        "box": [284, 208, 268, 144],
+        "box": [284, 212, 268, 100],
         "cols": "1-3",
         "weight": "supporting",
         "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 14.5
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
       },
       {
         "id": "tile:Runs, 7 days",
         "kind": "tile",
-        "box": [568, 208, 268, 144],
+        "box": [568, 212, 268, 100],
         "cols": "4-6",
         "weight": "supporting",
         "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 14.5
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
       },
       {
         "id": "tile:Security",
         "kind": "tile",
-        "box": [852, 208, 268, 144],
+        "box": [852, 212, 268, 100],
         "cols": "7-9",
         "weight": "supporting",
         "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 14.5
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
       },
       {
         "id": "tile:Live",
         "kind": "tile",
-        "box": [1136, 208, 268, 144],
+        "box": [1136, 212, 268, 100],
         "cols": "10-12",
         "weight": "supporting",
         "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 14.5
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
       },
       {
         "id": "card:Projects in this product",
         "kind": "card",
-        "box": [284, 368, 1120, 220],
+        "box": [284, 332, 1120, 236],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 600, 1120, 276],
+        "box": [284, 580, 1120, 280],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -488,24 +488,24 @@
       {
         "id": "card:How the projects connect",
         "kind": "card",
-        "box": [284, 600, 736, 276],
+        "box": [284, 580, 724, 280],
         "cols": "1-8",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:About",
         "kind": "card",
-        "box": [1036, 600, 368, 208],
+        "box": [1040, 580, 364, 220],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       }
     ]
   },
@@ -515,35 +515,35 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:Storefront",
         "kind": "main",
-        "box": [0, 60, 392, 1756],
+        "box": [0, 60, 392, 1800],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:Storefront",
         "kind": "page",
-        "box": [16, 76, 360, 1724],
+        "box": [16, 76, 360, 1768],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "nav:Breadcrumb",
@@ -554,12 +554,12 @@
         "level": 0,
         "size": "fs-small",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 216, 360, 1584],
+        "box": [16, 264, 360, 1580],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -570,7 +570,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 216, 360, 1584],
+        "box": [16, 264, 360, 1580],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -581,7 +581,7 @@
       {
         "id": "grid",
         "kind": "grid",
-        "box": [16, 216, 360, 316],
+        "box": [16, 264, 360, 252],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -592,62 +592,62 @@
       {
         "id": "tile:Projects",
         "kind": "tile",
-        "box": [16, 216, 172, 144],
+        "box": [16, 264, 172, 100],
         "cols": "1-6",
         "weight": "supporting",
         "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 14.5
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
       },
       {
         "id": "tile:Runs, 7 days",
         "kind": "tile",
-        "box": [204, 216, 172, 144],
+        "box": [204, 264, 172, 100],
         "cols": "7-12",
         "weight": "supporting",
         "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 14.5
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
       },
       {
         "id": "tile:Security",
         "kind": "tile",
-        "box": [16, 376, 172, 156],
+        "box": [16, 380, 172, 136],
         "cols": "1-6",
         "weight": "supporting",
         "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 14.5
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
       },
       {
         "id": "tile:Live",
         "kind": "tile",
-        "box": [204, 376, 172, 156],
+        "box": [204, 380, 172, 136],
         "cols": "7-12",
         "weight": "supporting",
         "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 14.5
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
       },
       {
         "id": "card:Projects in this product",
         "kind": "card",
-        "box": [16, 548, 360, 752],
+        "box": [16, 536, 360, 780],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 1316, 360, 484],
+        "box": [16, 1332, 360, 512],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -658,24 +658,24 @@
       {
         "id": "card:How the projects connect",
         "kind": "card",
-        "box": [16, 1316, 360, 196],
+        "box": [16, 1332, 360, 204],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:About",
         "kind": "card",
-        "box": [16, 1528, 360, 272],
+        "box": [16, 1560, 360, 284],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       }
     ]
   }

@@ -436,7 +436,6 @@ function Body({
           />
         )}
       </Verdict>
-      {held.mayRun ? <Again source={source} pipeline={pipeline} flight={flight} /> : null}
       {hasHidden(...latest.map((s) => s.step)) ? <HiddenNote what="name" /> : null}
       <Notes held={held} trouble={trouble} />
       <Split ratio="2:1">
@@ -456,34 +455,29 @@ function Body({
   );
 }
 
-/** Again starts a new run at the ref of a run that ended, for a person the pipeline says may run it. The ref may have moved since, and
- * the button says what it does: a new run at the ref, not this one once more. */
+/** Again is the one action of the page of a run that ended, for a person the pipeline says may run it: a new run at the same ref. The
+ * ref may have moved since, and the button says what it does: a new run at the ref, not this one once more. */
 function Again({
   source,
   pipeline,
   flight,
+  action,
 }: {
   readonly source: PipelineSource;
   readonly pipeline: string;
   readonly flight: Flight;
+  readonly action: ReturnType<typeof useAction>;
 }) {
-  const action = useAction();
   const startRun = useStartRun(source);
-  if (!flightEnded(flight.status) || !refPattern.test(flight.ref)) {
-    return null;
-  }
   const start = () =>
     action.run(async (signal) => {
       const made = await startRun(flight.ref, flight.ref, signal);
       navigate(runAddress(pipeline, made.number, made.id));
     });
   return (
-    <div>
-      <Button onClick={start} busy={action.busy}>
-        Start a new run at <Name>{flight.ref}</Name>
-      </Button>
-      {action.error === null ? null : <StartFailed error={action.error} />}
-    </div>
+    <Button kind="primary" onClick={start} busy={action.busy}>
+      Start a new run at <Name>{flight.ref}</Name>
+    </Button>
   );
 }
 
@@ -569,8 +563,17 @@ function Followed({
 }) {
   const run = useRun(source, first);
   const { flight } = run.held;
+  const action = useAction();
+  const again = run.held.mayRun && flightEnded(flight.status) && refPattern.test(flight.ref);
   return (
-    <Page crumbs={crumbsOf(name)} here={`Run ${flight.number}`} title={`Run ${flight.number}`} lead={leadOf(flight)}>
+    <Page
+      crumbs={crumbsOf(name)}
+      here={`Run ${flight.number}`}
+      title={`Run ${flight.number}`}
+      lead={leadOf(flight)}
+      {...(again ? { actions: <Again source={source} pipeline={name} flight={flight} action={action} /> } : {})}
+    >
+      {action.error === null ? null : <StartFailed error={action.error} />}
       <Body source={source} slug={slug} pipeline={name} run={run} />
     </Page>
   );

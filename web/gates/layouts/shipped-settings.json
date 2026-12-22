@@ -11,7 +11,7 @@
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:Settings",
@@ -22,23 +22,23 @@
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:Settings",
         "kind": "page",
-        "box": [284, 92, 1120, 644],
+        "box": [284, 84, 1120, 676],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 176, 1120, 560],
+        "box": [284, 180, 1120, 580],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -49,13 +49,13 @@
       {
         "id": "card:Your Organization",
         "kind": "card",
-        "box": [284, 176, 1120, 560],
+        "box": [284, 180, 1120, 580],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       }
     ]
   },
@@ -65,40 +65,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:Settings",
         "kind": "main",
-        "box": [0, 60, 392, 784],
+        "box": [0, 60, 392, 900],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:Settings",
         "kind": "page",
-        "box": [16, 76, 360, 688],
+        "box": [16, 76, 360, 868],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 184, 360, 580],
+        "box": [16, 200, 360, 744],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -109,13 +109,13 @@
       {
         "id": "card:Your Organization",
         "kind": "card",
-        "box": [16, 184, 360, 580],
+        "box": [16, 200, 360, 744],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       }
     ]
   },
@@ -131,7 +131,7 @@
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:Settings",
@@ -142,23 +142,23 @@
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:Settings",
         "kind": "page",
-        "box": [284, 92, 1120, 644],
+        "box": [284, 84, 1120, 676],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 176, 1120, 560],
+        "box": [284, 180, 1120, 580],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -169,13 +169,13 @@
       {
         "id": "card:Your Organization",
         "kind": "card",
-        "box": [284, 176, 1120, 560],
+        "box": [284, 180, 1120, 580],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       }
     ]
   },
@@ -185,40 +185,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:Settings",
         "kind": "main",
-        "box": [0, 60, 392, 784],
+        "box": [0, 60, 392, 900],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:Settings",
         "kind": "page",
-        "box": [16, 76, 360, 688],
+        "box": [16, 76, 360, 868],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 184, 360, 580],
+        "box": [16, 200, 360, 744],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -229,13 +229,13 @@
       {
         "id": "card:Your Organization",
         "kind": "card",
-        "box": [16, 184, 360, 580],
+        "box": [16, 200, 360, 744],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       }
     ]
   }

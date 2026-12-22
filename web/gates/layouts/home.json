@@ -5,40 +5,62 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [0, 60, 248, 1208],
+        "box": [0, 60, 248, 840],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:Home",
         "kind": "main",
-        "box": [248, 60, 1192, 1208],
+        "box": [248, 60, 1192, 840],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:Home",
         "kind": "page",
-        "box": [284, 92, 1120, 1112],
+        "box": [284, 84, 1120, 708],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 176, 1120, 1028],
+        "box": [284, 180, 1120, 612],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "numbers:The week in numbers",
+        "kind": "numbers",
+        "box": [284, 180, 1120, 108],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "split",
+        "kind": "split",
+        "box": [284, 304, 1120, 488],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -49,84 +71,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 176, 1120, 1028],
-        "cols": "1-12",
-        "weight": "",
-        "level": 0,
-        "size": "",
-        "ink": "",
-        "contrast": 0
-      },
-      {
-        "id": "grid",
-        "kind": "grid",
-        "box": [284, 176, 1120, 124],
-        "cols": "1-12",
-        "weight": "",
-        "level": 0,
-        "size": "",
-        "ink": "",
-        "contrast": 0
-      },
-      {
-        "id": "tile:Repositories",
-        "kind": "tile",
-        "box": [284, 176, 268, 124],
-        "cols": "1-3",
-        "weight": "supporting",
-        "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 17.4
-      },
-      {
-        "id": "tile:Runs, last 7 days",
-        "kind": "tile",
-        "box": [568, 176, 268, 124],
-        "cols": "4-6",
-        "weight": "supporting",
-        "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 17.4
-      },
-      {
-        "id": "tile:Stations",
-        "kind": "tile",
-        "box": [852, 176, 268, 124],
-        "cols": "7-9",
-        "weight": "supporting",
-        "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 17.4
-      },
-      {
-        "id": "tile:Members",
-        "kind": "tile",
-        "box": [1136, 176, 268, 124],
-        "cols": "10-12",
-        "weight": "supporting",
-        "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 17.4
-      },
-      {
-        "id": "split",
-        "kind": "split",
-        "box": [284, 316, 1120, 884],
-        "cols": "1-12",
-        "weight": "",
-        "level": 0,
-        "size": "",
-        "ink": "",
-        "contrast": 0
-      },
-      {
-        "id": "stack #3",
-        "kind": "stack",
-        "box": [284, 316, 736, 476],
+        "box": [284, 304, 724, 488],
         "cols": "1-8",
         "weight": "",
         "level": 0,
@@ -135,31 +80,31 @@
         "contrast": 0
       },
       {
-        "id": "card:Needs attention",
+        "id": "card:Right now",
         "kind": "card",
-        "box": [284, 316, 736, 196],
+        "box": [284, 304, 724, 200],
         "cols": "1-8",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "card:Recently changed",
         "kind": "card",
-        "box": [284, 528, 736, 264],
+        "box": [284, 532, 724, 264],
         "cols": "1-8",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
-        "id": "stack #4",
+        "id": "stack #3",
         "kind": "stack",
-        "box": [1036, 316, 368, 884],
+        "box": [1040, 304, 364, 396],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -170,24 +115,13 @@
       {
         "id": "card:My recent runs",
         "kind": "card",
-        "box": [1036, 316, 368, 564],
+        "box": [1040, 304, 364, 396],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
-      },
-      {
-        "id": "card:Get started",
-        "kind": "card",
-        "box": [1036, 896, 368, 304],
-        "cols": "9-12",
-        "weight": "quiet",
-        "level": 2,
-        "size": "fs-small",
-        "ink": "ink-3 on bg",
-        "contrast": 5.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       }
     ]
   },
@@ -197,40 +131,62 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:Home",
         "kind": "main",
-        "box": [0, 60, 392, 1812],
+        "box": [0, 60, 392, 1632],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:Home",
         "kind": "page",
-        "box": [16, 76, 360, 1780],
+        "box": [16, 76, 360, 1600],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 160, 360, 1696],
+        "box": [16, 200, 360, 1476],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "numbers:The week in numbers",
+        "kind": "numbers",
+        "box": [16, 200, 360, 344],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "split",
+        "kind": "split",
+        "box": [16, 556, 360, 1120],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -241,7 +197,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 160, 360, 1696],
+        "box": [16, 556, 360, 700],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -250,108 +206,31 @@
         "contrast": 0
       },
       {
-        "id": "grid",
-        "kind": "grid",
-        "box": [16, 160, 360, 304],
-        "cols": "1-12",
-        "weight": "",
-        "level": 0,
-        "size": "",
-        "ink": "",
-        "contrast": 0
-      },
-      {
-        "id": "tile:Repositories",
-        "kind": "tile",
-        "box": [16, 160, 172, 164],
-        "cols": "1-6",
-        "weight": "supporting",
-        "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 17.4
-      },
-      {
-        "id": "tile:Runs, last 7 days",
-        "kind": "tile",
-        "box": [204, 160, 172, 164],
-        "cols": "7-12",
-        "weight": "supporting",
-        "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 17.4
-      },
-      {
-        "id": "tile:Stations",
-        "kind": "tile",
-        "box": [16, 340, 172, 124],
-        "cols": "1-6",
-        "weight": "supporting",
-        "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 17.4
-      },
-      {
-        "id": "tile:Members",
-        "kind": "tile",
-        "box": [204, 340, 172, 124],
-        "cols": "7-12",
-        "weight": "supporting",
-        "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 17.4
-      },
-      {
-        "id": "split",
-        "kind": "split",
-        "box": [16, 480, 360, 1380],
-        "cols": "1-12",
-        "weight": "",
-        "level": 0,
-        "size": "",
-        "ink": "",
-        "contrast": 0
-      },
-      {
-        "id": "stack #3",
-        "kind": "stack",
-        "box": [16, 480, 360, 476],
-        "cols": "1-12",
-        "weight": "",
-        "level": 0,
-        "size": "",
-        "ink": "",
-        "contrast": 0
-      },
-      {
-        "id": "card:Needs attention",
+        "id": "card:Right now",
         "kind": "card",
-        "box": [16, 480, 360, 196],
+        "box": [16, 556, 360, 388],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "card:Recently changed",
         "kind": "card",
-        "box": [16, 692, 360, 264],
+        "box": [16, 972, 360, 284],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
-        "id": "stack #4",
+        "id": "stack #3",
         "kind": "stack",
-        "box": [16, 972, 360, 884],
+        "box": [16, 1280, 360, 396],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -362,24 +241,13 @@
       {
         "id": "card:My recent runs",
         "kind": "card",
-        "box": [16, 972, 360, 564],
+        "box": [16, 1280, 360, 396],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
-      },
-      {
-        "id": "card:Get started",
-        "kind": "card",
-        "box": [16, 1552, 360, 304],
-        "cols": "1-12",
-        "weight": "quiet",
-        "level": 2,
-        "size": "fs-small",
-        "ink": "ink-3 on bg",
-        "contrast": 5.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       }
     ]
   },
@@ -389,40 +257,62 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [0, 60, 248, 1208],
+        "box": [0, 60, 248, 840],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:Home",
         "kind": "main",
-        "box": [248, 60, 1192, 1208],
+        "box": [248, 60, 1192, 840],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:Home",
         "kind": "page",
-        "box": [284, 92, 1120, 1112],
+        "box": [284, 84, 1120, 708],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 176, 1120, 1028],
+        "box": [284, 180, 1120, 612],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "numbers:The week in numbers",
+        "kind": "numbers",
+        "box": [284, 180, 1120, 108],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "split",
+        "kind": "split",
+        "box": [284, 304, 1120, 488],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -433,84 +323,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 176, 1120, 1028],
-        "cols": "1-12",
-        "weight": "",
-        "level": 0,
-        "size": "",
-        "ink": "",
-        "contrast": 0
-      },
-      {
-        "id": "grid",
-        "kind": "grid",
-        "box": [284, 176, 1120, 124],
-        "cols": "1-12",
-        "weight": "",
-        "level": 0,
-        "size": "",
-        "ink": "",
-        "contrast": 0
-      },
-      {
-        "id": "tile:Repositories",
-        "kind": "tile",
-        "box": [284, 176, 268, 124],
-        "cols": "1-3",
-        "weight": "supporting",
-        "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 14.5
-      },
-      {
-        "id": "tile:Runs, last 7 days",
-        "kind": "tile",
-        "box": [568, 176, 268, 124],
-        "cols": "4-6",
-        "weight": "supporting",
-        "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 14.5
-      },
-      {
-        "id": "tile:Stations",
-        "kind": "tile",
-        "box": [852, 176, 268, 124],
-        "cols": "7-9",
-        "weight": "supporting",
-        "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 14.5
-      },
-      {
-        "id": "tile:Members",
-        "kind": "tile",
-        "box": [1136, 176, 268, 124],
-        "cols": "10-12",
-        "weight": "supporting",
-        "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 14.5
-      },
-      {
-        "id": "split",
-        "kind": "split",
-        "box": [284, 316, 1120, 884],
-        "cols": "1-12",
-        "weight": "",
-        "level": 0,
-        "size": "",
-        "ink": "",
-        "contrast": 0
-      },
-      {
-        "id": "stack #3",
-        "kind": "stack",
-        "box": [284, 316, 736, 476],
+        "box": [284, 304, 724, 488],
         "cols": "1-8",
         "weight": "",
         "level": 0,
@@ -519,31 +332,31 @@
         "contrast": 0
       },
       {
-        "id": "card:Needs attention",
+        "id": "card:Right now",
         "kind": "card",
-        "box": [284, 316, 736, 196],
+        "box": [284, 304, 724, 200],
         "cols": "1-8",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "card:Recently changed",
         "kind": "card",
-        "box": [284, 528, 736, 264],
+        "box": [284, 532, 724, 264],
         "cols": "1-8",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
-        "id": "stack #4",
+        "id": "stack #3",
         "kind": "stack",
-        "box": [1036, 316, 368, 884],
+        "box": [1040, 304, 364, 396],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -554,24 +367,13 @@
       {
         "id": "card:My recent runs",
         "kind": "card",
-        "box": [1036, 316, 368, 564],
+        "box": [1040, 304, 364, 396],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
-      },
-      {
-        "id": "card:Get started",
-        "kind": "card",
-        "box": [1036, 896, 368, 304],
-        "cols": "9-12",
-        "weight": "quiet",
-        "level": 2,
-        "size": "fs-small",
-        "ink": "ink-3 on bg",
-        "contrast": 6.4
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       }
     ]
   },
@@ -581,40 +383,62 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:Home",
         "kind": "main",
-        "box": [0, 60, 392, 1812],
+        "box": [0, 60, 392, 1632],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:Home",
         "kind": "page",
-        "box": [16, 76, 360, 1780],
+        "box": [16, 76, 360, 1600],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 160, 360, 1696],
+        "box": [16, 200, 360, 1476],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "numbers:The week in numbers",
+        "kind": "numbers",
+        "box": [16, 200, 360, 344],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "split",
+        "kind": "split",
+        "box": [16, 556, 360, 1120],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -625,7 +449,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 160, 360, 1696],
+        "box": [16, 556, 360, 700],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -634,108 +458,31 @@
         "contrast": 0
       },
       {
-        "id": "grid",
-        "kind": "grid",
-        "box": [16, 160, 360, 304],
-        "cols": "1-12",
-        "weight": "",
-        "level": 0,
-        "size": "",
-        "ink": "",
-        "contrast": 0
-      },
-      {
-        "id": "tile:Repositories",
-        "kind": "tile",
-        "box": [16, 160, 172, 164],
-        "cols": "1-6",
-        "weight": "supporting",
-        "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 14.5
-      },
-      {
-        "id": "tile:Runs, last 7 days",
-        "kind": "tile",
-        "box": [204, 160, 172, 164],
-        "cols": "7-12",
-        "weight": "supporting",
-        "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 14.5
-      },
-      {
-        "id": "tile:Stations",
-        "kind": "tile",
-        "box": [16, 340, 172, 124],
-        "cols": "1-6",
-        "weight": "supporting",
-        "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 14.5
-      },
-      {
-        "id": "tile:Members",
-        "kind": "tile",
-        "box": [204, 340, 172, 124],
-        "cols": "7-12",
-        "weight": "supporting",
-        "level": 0,
-        "size": "34px",
-        "ink": "ink on sheet",
-        "contrast": 14.5
-      },
-      {
-        "id": "split",
-        "kind": "split",
-        "box": [16, 480, 360, 1380],
-        "cols": "1-12",
-        "weight": "",
-        "level": 0,
-        "size": "",
-        "ink": "",
-        "contrast": 0
-      },
-      {
-        "id": "stack #3",
-        "kind": "stack",
-        "box": [16, 480, 360, 476],
-        "cols": "1-12",
-        "weight": "",
-        "level": 0,
-        "size": "",
-        "ink": "",
-        "contrast": 0
-      },
-      {
-        "id": "card:Needs attention",
+        "id": "card:Right now",
         "kind": "card",
-        "box": [16, 480, 360, 196],
+        "box": [16, 556, 360, 388],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "card:Recently changed",
         "kind": "card",
-        "box": [16, 692, 360, 264],
+        "box": [16, 972, 360, 284],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
-        "id": "stack #4",
+        "id": "stack #3",
         "kind": "stack",
-        "box": [16, 972, 360, 884],
+        "box": [16, 1280, 360, 396],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -746,24 +493,13 @@
       {
         "id": "card:My recent runs",
         "kind": "card",
-        "box": [16, 972, 360, 564],
+        "box": [16, 1280, 360, 396],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
-      },
-      {
-        "id": "card:Get started",
-        "kind": "card",
-        "box": [16, 1552, 360, 304],
-        "cols": "1-12",
-        "weight": "quiet",
-        "level": 2,
-        "size": "fs-small",
-        "ink": "ink-3 on bg",
-        "contrast": 6.4
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       }
     ]
   }

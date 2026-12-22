@@ -85,7 +85,23 @@
   align-items: flex-start;
   gap: var(--sp-4);
   margin-bottom: var(--sp-4);
-  padding-inline-start: var(--sp-half);
+  padding: var(--sp-4) var(--sp-5);
+  border: 1px solid var(--line);
+  border-inline-start: 5px solid var(--control-line);
+  border-radius: var(--r-sheet);
+  background: var(--sheet);
+}
+
+.verdict.ok {
+  border-inline-start-color: var(--ok);
+}
+
+.verdict.failed {
+  border-inline-start-color: var(--bad);
+}
+
+.verdict.running {
+  border-inline-start-color: var(--signal);
 }
 
 .verdict h2 {

@@ -19,7 +19,7 @@ export function Verdict({
 }) {
   return (
     <Focal>
-      <section className="verdict" aria-label="How this run stands">
+      <section className={`verdict ${state}`} aria-label="How this run stands">
         <Light state={state} large={true} />
         <div>
           <h2>{says}</h2>

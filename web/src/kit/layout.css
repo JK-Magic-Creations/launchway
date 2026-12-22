@@ -118,11 +118,11 @@
 }
 
 .row.c4.tail {
-  grid-template-columns: minmax(14rem, 2fr) minmax(0, 1fr) var(--strip) 5.5rem;
+  grid-template-columns: minmax(14rem, 2fr) minmax(0, 1fr) var(--strip) 7rem;
 }
 
 .row.c5.tail {
-  grid-template-columns: minmax(13rem, 1.6fr) minmax(0, 1.2fr) minmax(0, 1fr) var(--strip) 5.5rem;
+  grid-template-columns: minmax(13rem, 1.6fr) minmax(0, 1.2fr) minmax(0, 1fr) var(--strip) 7rem;
 }
 
 a.row:hover {

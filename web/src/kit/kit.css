@@ -788,6 +788,10 @@ a.tile:hover {
   text-decoration: none;
 }
 
+.card > .list:last-child > li:last-child .list-row {
+  padding-bottom: 0;
+}
+
 .list-title {
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -1563,6 +1567,10 @@ a.list-row:hover .button.secondary {
   /* The steps go under the words on a narrow screen. */
   .list-row:has(.step-strip) {
     flex-wrap: wrap;
+  }
+
+  .list-row:has(.step-strip) .list-main {
+    flex: 1 1 calc(100% - 3rem);
   }
 
   .list-row .step-strip {
