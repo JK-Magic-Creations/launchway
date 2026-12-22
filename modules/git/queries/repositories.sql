@@ -155,3 +155,39 @@ FROM git.repositories r JOIN git.servers s ON s.org_id = r.org_id AND s.id = r.g
 WHERE r.org_id = @org_id AND s.run_by = 'platform' AND r.created_at < @before AND r.id > @after
 ORDER BY r.id
 LIMIT @page_size;
+
+-- name: InsertCommitIntent :exec
+-- A commit that was decided, before Git is asked for it.
+INSERT INTO git.commit_intents (org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at)
+VALUES (@org_id, @id, @repository_id, @branch, @old_commit, @new_commit, @way, @actor_kind, @actor, @bypassed, @is_pull_asked, @created_at);
+
+-- name: GetCommitIntent :one
+-- An intent by its id, read and not locked.
+SELECT * FROM git.commit_intents WHERE org_id = @org_id AND id = @id;
+
+-- name: LockCommitMove :many
+-- Every intent of the move that the intent of an id is for (the same branch from the same commit to the same commit), locked in the order of
+-- their ids: two requests that made one commit each wrote one, and the units that end them run one after the other.
+SELECT i.* FROM git.commit_intents i JOIN git.commit_intents mine
+    ON mine.org_id = i.org_id AND mine.repository_id = i.repository_id AND mine.branch = i.branch AND mine.old_commit = i.old_commit AND mine.new_commit = i.new_commit
+WHERE i.org_id = @org_id AND mine.id = @id
+ORDER BY i.id
+FOR UPDATE OF i;
+
+-- name: MarkCommitRecorded :exec
+-- The intent whose move is recorded stays until its job has looked, so that another request for the same move finds that it is.
+UPDATE git.commit_intents SET recorded_at = @recorded_at::timestamptz WHERE org_id = @org_id AND id = @id;
+
+-- name: DeleteCommitIntent :exec
+-- An intent that is done with.
+DELETE FROM git.commit_intents WHERE org_id = @org_id AND id = @id;
+
+-- name: CommitIntentOf :one
+-- The id of a commit of a branch that is not recorded yet; no row when it was recorded.
+SELECT id FROM git.commit_intents
+WHERE org_id = @org_id AND repository_id = @repository_id AND branch = @branch AND new_commit = @new_commit AND recorded_at IS NULL
+ORDER BY id LIMIT 1;
+
+-- name: EraseCommitIntents :execrows
+-- The commits of an Organization that are not recorded, for its deletion: there are few, as each lives for minutes.
+DELETE FROM git.commit_intents WHERE org_id = @org_id::uuid;

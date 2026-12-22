@@ -14,7 +14,7 @@ import (
 )
 
 // Browser is the part of the Git server that reads a repository: the refs, the log, a commit, a directory, a file, the difference of two
-// refs and the blame of a file. It is the Git role's server, which the module is given once the Git transport has made it (see
+// refs and the blame of a file, and that makes a commit of files (Writer). It is the Git role's server, which the module is given once the Git transport has made it (see
 // DiskLink.SetBrowser). Each read runs Git under bounds of time, output and concurrency.
 type Browser interface {
 	Refs(ctx context.Context, c gitview.Caller, q gitview.RefQuery) (gitview.RefPage, error)
@@ -25,6 +25,7 @@ type Browser interface {
 	Blob(ctx context.Context, c gitview.Caller, rev, path string) (gitview.Blob, error)
 	Compare(ctx context.Context, c gitview.Caller, q gitview.CompareQuery) (gitview.Compare, error)
 	Blame(ctx context.Context, c gitview.Caller, q gitview.BlameQuery) (gitview.Blame, error)
+	Writer
 }
 
 // browserHolder is where a DiskLink keeps its Browser.

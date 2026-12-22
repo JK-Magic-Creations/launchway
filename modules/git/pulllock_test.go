@@ -82,6 +82,18 @@ func (b *heldBrowser) Compare(ctx context.Context, c gitview.Caller, q gitview.C
 	return got, err
 }
 
+func (b *heldBrowser) PrepareWrite(ctx context.Context, c gitview.Caller, w gitview.Write) (gitview.Prepared, error) {
+	got, err := b.fakeBrowser.PrepareWrite(ctx, c, w)
+	b.holds.hold(ctx)
+	return got, err
+}
+
+func (b *heldBrowser) PublishWrite(ctx context.Context, c gitview.Caller, p gitview.Prepared) (gitview.Published, error) {
+	got, err := b.fakeBrowser.PublishWrite(ctx, c, p)
+	b.holds.hold(ctx)
+	return got, err
+}
+
 func (b *heldBrowser) Commits(ctx context.Context, c gitview.Caller, q gitview.CommitQuery) (gitview.CommitPage, error) {
 	got, err := b.fakeBrowser.Commits(ctx, c, q)
 	b.holds.hold(ctx)
