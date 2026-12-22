@@ -23,9 +23,9 @@
   --warn-wash: #fbecd1;
   --warn-ink: #7d4806;
   --tar: #2b2e35;
-  --tar-off: #d9dbe0;
+  --tar-off: #a9adb6;
+  --band: #23262d;
   --paint: #ffffff;
-  --wait: #e8a100;
   color-scheme: light;
 }
 
@@ -51,10 +51,10 @@
     --bad-ink: #ffaba4;
     --warn-wash: #35260a;
     --warn-ink: #f6cf86;
-    --tar: #3a3e47;
-    --tar-off: #26292e;
+    --tar: #2b2e35;
+    --tar-off: #565b66;
+    --band: #1c2027;
     --paint: #ffffff;
-    --wait: #f0b429;
     color-scheme: dark;
   }
 }
@@ -80,10 +80,10 @@
   --bad-ink: #ffaba4;
   --warn-wash: #35260a;
   --warn-ink: #f6cf86;
-  --tar: #3a3e47;
-  --tar-off: #26292e;
+  --tar: #2b2e35;
+  --tar-off: #565b66;
+  --band: #1c2027;
   --paint: #ffffff;
-  --wait: #f0b429;
   color-scheme: dark;
 }
 

@@ -1,31 +1,45 @@
 import type { ReactNode } from "react";
+import { Icon } from "../kit/Icon.tsx";
 import { Cell, Grid, Split } from "../kit/layout.tsx";
 import { Link } from "../kit/Link.tsx";
+import { Pill } from "../kit/Pill.tsx";
+import { ResultPill } from "../pipelines/parts.tsx";
 import "./front.css";
 
 // The front page: what a visitor who is not signed in sees at "/". It reads nothing from the server. What it says works is held to
 // docs/status.json: a part that is not built is said under "Coming next", never among the rest.
 
-/** One step of the way a change goes, with an example of what it looks like. */
-type Stop = { readonly title: string; readonly text: string; readonly example: ReactNode };
+/** One step of the way a change goes, with a picture of the product at that step, drawn with sample data. */
+type Stop = { readonly title: string; readonly text: string; readonly name: string; readonly picture: ReactNode };
 
-const stops: readonly Stop[] = [
-  {
-    title: "Your code lives here",
-    text: "Private Git repositories over HTTPS and SSH. Push what you already have and its history comes with it. A new repository's default branch refuses force pushes and deletion, and you can add your own rules for branches and tags.",
-    example: (
-      <pre>
-        <code>{`git remote add launchway <your repository>
-git push launchway main`}</code>
-      </pre>
-    ),
-  },
-  {
-    title: "A push starts your pipeline",
-    text: "The pipeline is a file in your repository: each step is a container image and the commands to run in it. Start it with a push or by hand. Steps that do not wait for each other can run side by side.",
-    example: (
-      <pre>
-        <code>{`on:
+const code = (
+  <>
+    <p className="front-caption">checkout-api · main</p>
+    <ul className="rows">
+      <li className="row">
+        <div className="row-line">
+          <div className="row-main">
+            <p className="row-title">Import: skip empty rows</p>
+            <p className="row-meta">
+              <code>3f9c2ab</code> · Sam Osei · 2 hours ago
+            </p>
+          </div>
+        </div>
+      </li>
+      {[".launchway/", "cmd/", "internal/", "README.md"].map((file) => (
+        <li key={file} className="row">
+          <code>{file}</code>
+        </li>
+      ))}
+    </ul>
+  </>
+);
+
+const file = (
+  <>
+    <p className="front-caption">The pipeline file</p>
+    <pre>
+      <code>{`on:
   push: {}
 steps:
   test:
@@ -35,40 +49,94 @@ steps:
     image: golang:1.26
     needs: test
     run: make package`}</code>
-      </pre>
-    ),
+    </pre>
+  </>
+);
+
+const machine = (
+  <ul className="rows">
+    <li className="row">
+      <div className="row-line">
+        <Icon name="device" />
+        <div className="row-main">
+          <p className="row-title">
+            <code>build-01</code>
+          </p>
+          <p className="row-meta">linux, kubernetes · last seen just now</p>
+        </div>
+        <Pill tone="ok">Active</Pill>
+      </div>
+    </li>
+  </ul>
+);
+
+const run = (
+  <>
+    <p className="front-caption">checkout-build · run 42</p>
+    <ul className="rows">
+      <li className="row">
+        <div className="row-line">
+          <p className="row-main row-title">test</p>
+          <span className="row-meta">1m 12s</span>
+          <ResultPill status="passed" />
+        </div>
+      </li>
+      <li className="row">
+        <div className="row-line">
+          <p className="row-main row-title">build</p>
+          <ResultPill status="running" />
+        </div>
+      </li>
+    </ul>
+    <ol className="log-lines">
+      <li>$ make package</li>
+      <li>compiling checkout-api</li>
+      <li>writing dist/checkout-api.tar</li>
+    </ol>
+  </>
+);
+
+const secret = (
+  <>
+    <p className="front-caption">checkout-build · deploy · log</p>
+    <ol className="log-lines">
+      <li>$ ./deploy.sh</li>
+      <li>signing in with token ***</li>
+      <li>uploaded checkout-api</li>
+    </ol>
+  </>
+);
+
+const stops: readonly Stop[] = [
+  {
+    title: "Your code lives here",
+    text: "Private Git repositories over HTTPS and SSH. Push what you already have and its history comes with it. A new repository's default branch refuses force pushes and deletion, and you can add your own rules for branches and tags.",
+    name: "A repository: its latest commit and its files",
+    picture: code,
+  },
+  {
+    title: "A push starts your pipeline",
+    text: "The pipeline is a file in your repository: each step is a container image and the commands to run in it. Start it with a push or by hand. Steps that do not wait for each other can run side by side.",
+    name: "A pipeline's file",
+    picture: file,
   },
   {
     title: "Your machines do the work",
     text: "Put a Station on a laptop, a server or Kubernetes. It runs each step in a container or a pod. It calls out to Launchway, so you open nothing to the internet.",
-    example: (
-      <pre>
-        <code>{`station join --server <this server> …
-station run --executor container …`}</code>
-      </pre>
-    ),
+    name: "A connected Station",
+    picture: machine,
   },
   {
     title: "You watch it happen",
     text: "Each step shows its state and its log while it runs. The files a step keeps are there to download afterwards.",
-    example: (
-      <ul>
-        <li>test: succeeded</li>
-        <li>build: running</li>
-      </ul>
-    ),
+    name: "A run: one step passed, one running, and its log",
+    picture: run,
   },
   {
     title: "Your secrets stay with you",
     text: "The Station reads a secret on your side at the moment a step needs it, and hides its value in the step's log. You say which pipelines may use which secret.",
-    example: (
-      <pre>
-        <code>{`secrets:
-  TOKEN:
-    store: deploy
-    key: token`}</code>
-      </pre>
-    ),
+    name: "A step's log with the secret's value hidden",
+    picture: secret,
   },
 ];
 
@@ -88,21 +156,18 @@ const yours: readonly Point[] = [
     text: "The command line and AI assistants use the same API, with the same permissions as a person, and an assistant is never given a decision to make.",
   },
   {
-    title: "No passwords",
-    text: "You sign in with a passkey, so there is no password to guess or to steal.",
+    title: "Sign in with a passkey",
+    text: "Your fingerprint, your face or a security key opens the door.",
   },
 ];
 
 const coming: readonly Point[] = [
-  { title: "Pull requests and review", text: "Look over a change together and merge it here." },
-  { title: "Test results and coverage", text: "See which tests a change broke, not a wall of text." },
-  { title: "Security checks", text: "Catch leaked passwords, unsafe libraries and risky code before they ship." },
-  { title: "Clearance", text: "A change waits for a yes from the right person. An AI agent can never give it." },
-  {
-    title: "Gradual rollout",
-    text: "A few visitors get the new version first, and everyone goes back if errors rise.",
-  },
-  { title: "Run it on your laptop first", text: "Try the same pipeline before you push." },
+  { title: "Pull requests and review", text: "Look over a change together." },
+  { title: "Test results and coverage", text: "See which tests a change broke." },
+  { title: "Security checks", text: "Catch leaked secrets and unsafe libraries." },
+  { title: "Clearance", text: "A person says yes. An AI agent never can." },
+  { title: "Gradual rollout", text: "A few visitors first, and back if errors rise." },
+  { title: "Run it on your laptop first", text: "Try a pipeline before you push." },
 ];
 
 function Ways() {
@@ -118,16 +183,14 @@ function Ways() {
   );
 }
 
-function Points({ points }: { readonly points: readonly Point[] }) {
+function Points({ points, className }: { readonly points: readonly Point[]; readonly className: string }) {
   return (
-    <div className="front-points">
+    <div className={className}>
       <Grid>
         {points.map((p) => (
           <Cell key={p.title} span={6}>
-            <div className="front-point">
-              <h3>{p.title}</h3>
-              <p>{p.text}</p>
-            </div>
+            <h3>{p.title}</h3>
+            <p>{p.text}</p>
           </Cell>
         ))}
       </Grid>
@@ -138,52 +201,45 @@ function Points({ points }: { readonly points: readonly Point[] }) {
 export function Front() {
   return (
     <div className="front">
-      <section className="front-hero" data-focal="">
-        <h1 tabIndex={-1}>Your code’s runway to production.</h1>
-        <p className="front-lead">
-          Launchway keeps your Git repositories and runs your pipelines on your own machines. Every feature is included,
-          for everyone.
-        </p>
-        <Ways />
-      </section>
-      <section aria-labelledby="front-how">
-        <h2 id="front-how">How it works</h2>
-        <ol className="front-way">
-          {stops.map((s) => (
-            <li key={s.title}>
-              <span className="front-lamp" aria-hidden="true" />
-              <Split ratio="1:1">
-                <div>
-                  <h3>{s.title}</h3>
-                  <p>{s.text}</p>
-                </div>
-                <figure>
-                  <figcaption>Example</figcaption>
-                  {s.example}
-                </figure>
-              </Split>
-            </li>
-          ))}
-        </ol>
-      </section>
-      <section aria-labelledby="front-yours">
+      <div className="front-run">
+        <span className="front-tar" aria-hidden="true" />
+        <section className="front-hero" data-focal="">
+          <h1 tabIndex={-1}>Your code’s runway to production.</h1>
+          <p className="front-lead">
+            Launchway keeps your Git repositories and runs your pipelines on your own machines. Every feature is
+            included, for everyone.
+          </p>
+          <Ways />
+        </section>
+        <section aria-labelledby="front-how">
+          <h2 id="front-how" className="visually-hidden">
+            How it works
+          </h2>
+          <ol className="front-stops">
+            {stops.map((s) => (
+              <li key={s.title}>
+                <span className="front-lamp" aria-hidden="true" />
+                <Split ratio="1:1">
+                  <div>
+                    <h3>{s.title}</h3>
+                    <p>{s.text}</p>
+                  </div>
+                  <figure aria-label={s.name}>{s.picture}</figure>
+                </Split>
+              </li>
+            ))}
+          </ol>
+          <p className="front-quiet">Pictures with sample data</p>
+        </section>
+      </div>
+      <section aria-labelledby="front-yours" className="front-yours">
         <h2 id="front-yours">Built to be yours</h2>
-        <Points points={yours} />
+        <Points points={yours} className="front-points" />
       </section>
-      <section aria-labelledby="front-next" className="front-next">
+      <section aria-labelledby="front-next">
         <h2 id="front-next">Coming next</h2>
         <p>None of these work yet. They are what we are building.</p>
-        <ul className="front-way unpaved">
-          {coming.map((p) => (
-            <li key={p.title}>
-              <span className="front-lamp" aria-hidden="true" />
-              <div>
-                <h3>{p.title}</h3>
-                <p>{p.text}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
+        <Points points={coming} className="front-points front-coming" />
       </section>
       <section aria-labelledby="front-end" className="front-end">
         <h2 id="front-end">Bring your first change to the runway.</h2>
