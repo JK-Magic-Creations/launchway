@@ -148,10 +148,14 @@ export function Finish({ text, ...wanted }: Wanted & { readonly text: string }) 
         </li>
         <li>
           Make the pipeline.
-          {address === undefined ? null : (
-            <Create key={`${repository.id}/${name}`} wanted={wanted} address={address} text={text} />
+          {address === undefined ? (
+            <p className="muted">The server does not say this repository's address, so make it from a terminal:</p>
+          ) : (
+            <>
+              <Create key={`${repository.id}/${name}`} wanted={wanted} address={address} text={text} />
+              <p className="muted">Or from a terminal:</p>
+            </>
           )}
-          <p className="muted">Or from a terminal:</p>
           <pre className="command">{command}</pre>
         </li>
       </ol>

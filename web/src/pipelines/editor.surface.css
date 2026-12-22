@@ -18,7 +18,7 @@
 
 .rw-threshold {
   top: 0;
-  height: 44px;
+  height: 48px;
   border-radius: var(--r0) var(--r0) 0 0;
   background-image: repeating-linear-gradient(to right, transparent 0 4px, var(--way-dash) 4px 8px);
   background-position: 0 8px;
@@ -558,8 +558,14 @@ button.rw-marker.sel:hover {
   font-weight: 600;
 }
 
-/* An empty box is as wide as what it says applies. */
+/* An empty box takes the room there is, to show what applies; on a narrow screen it gives way. */
+.chip:has(input:placeholder-shown) {
+  flex: 1 1 100%;
+}
+
 .chip input:placeholder-shown {
+  flex: 1 1 auto;
+  width: 100%;
   max-width: 100%;
 }
 

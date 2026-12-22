@@ -186,7 +186,7 @@
       {
         "id": "main:New pipeline",
         "kind": "main",
-        "box": [0, 60, 392, 1740],
+        "box": [0, 60, 392, 1784],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -197,7 +197,7 @@
       {
         "id": "page:New pipeline",
         "kind": "page",
-        "box": [16, 76, 360, 1708],
+        "box": [16, 76, 360, 1752],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -219,7 +219,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 232, 360, 1552],
+        "box": [16, 232, 360, 1600],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -230,7 +230,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 232, 360, 1552],
+        "box": [16, 232, 360, 1600],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -329,7 +329,7 @@
       {
         "id": "card:Two steps to finish",
         "kind": "card",
-        "box": [16, 1236, 360, 548],
+        "box": [16, 1236, 360, 592],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -526,7 +526,7 @@
       {
         "id": "main:New pipeline",
         "kind": "main",
-        "box": [0, 60, 392, 1740],
+        "box": [0, 60, 392, 1784],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -537,7 +537,7 @@
       {
         "id": "page:New pipeline",
         "kind": "page",
-        "box": [16, 76, 360, 1708],
+        "box": [16, 76, 360, 1752],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -559,7 +559,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 232, 360, 1552],
+        "box": [16, 232, 360, 1600],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -570,7 +570,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 232, 360, 1552],
+        "box": [16, 232, 360, 1600],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -669,7 +669,7 @@
       {
         "id": "card:Two steps to finish",
         "kind": "card",
-        "box": [16, 1236, 360, 548],
+        "box": [16, 1236, 360, 592],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
