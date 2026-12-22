@@ -229,7 +229,7 @@ func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
 // serves; nil for every other use of the set, which keeps no repositories on disk. cloneBase and sshAddress are where people reach the
 // server's Git over HTTPS and over SSH, empty when the server was not told.
 func modules(disk *git.DiskLink, cloneBase, sshAddress string) []module.Module {
-	return []module.Module{delivery.Module{}, devices.Module{}, git.Module{Disk: disk, Config: git.Config{CloneBase: cloneBase, MirrorSourceURL: cloneBase, SSHAddress: sshAddress}}, inventory.Module{}, ping.Module{}, pipelines.Module{}, toggles.Module{}, vault.Module{}}
+	return []module.Module{delivery.Module{}, devices.Module{}, git.Module{Disk: disk, SecretRefs: pipelines.SecretRefsAmong, Config: git.Config{CloneBase: cloneBase, MirrorSourceURL: cloneBase, SSHAddress: sshAddress}}, inventory.Module{}, ping.Module{}, pipelines.Module{Covered: coveredRefs(disk)}, toggles.Module{}, vault.Module{}}
 }
 
 // sourcesOf are the modules' migrations as the data layer's runner takes them: one source for each module that has tables, named
@@ -295,6 +295,8 @@ func hostCommand(ctx context.Context, args []string, out, errOut io.Writer, w wi
 		return hostCode(ctx, args[0], args[1:], out, errOut, w), true
 	case "owner-token":
 		return ownerToken(ctx, args[1:], out, errOut, w), true
+	case "branch-rights-report":
+		return branchRightsReport(ctx, args[1:], out, errOut, w), true
 	case "create-organization":
 		return createOrganization(ctx, args[1:], out, errOut, w), true
 	}

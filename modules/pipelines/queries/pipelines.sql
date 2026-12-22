@@ -144,3 +144,17 @@ SELECT id FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state
 -- name: LinkedDefinitionPaths :many
 -- The definition paths of the live pipelines linked to a repository, which a grant to the repository covers by default.
 SELECT definition_path FROM pipelines.pipelines WHERE org_id = @org_id AND repository_id = @repository_id AND state = 'live' ORDER BY definition_path;
+
+-- name: ListSecretRefPipelines :many
+-- The pipelines of an Organization that are linked to a repository and whose secrets may be used on more refs than its default branch, by id
+-- after the one given. An archived one counts, because it can be taken out of the archive; one in the trash does not.
+SELECT id, repository_id, secret_refs FROM pipelines.pipelines
+WHERE org_id = @org_id AND id > @after AND state = 'live' AND repository_id IS NOT NULL AND cardinality(secret_refs) > 0
+ORDER BY id LIMIT @page_size;
+
+-- name: SecretRefsOfRepository :many
+-- What the pipelines linked to a repository name for their secrets besides its default branch, archived pipelines included: asked for each
+-- push. At most as many as an Organization may hold.
+SELECT name, secret_refs FROM pipelines.pipelines
+WHERE org_id = @org_id AND repository_id = @repository_id::uuid AND state = 'live' AND cardinality(secret_refs) > 0
+ORDER BY id;

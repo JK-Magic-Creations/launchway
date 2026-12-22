@@ -133,6 +133,9 @@ type Module struct {
 	// its storage. With it the module makes and removes the repositories on disk, by jobs, as their records come and go, and erases
 	// an Organization's repositories from disk when the Organization is deleted. Nil keeps records only.
 	Disk *DiskLink
+	// SecretRefs says which refs may be used for the secrets of a pipeline (SecretRefs), which the server gives from the part that keeps the
+	// pipelines. Nil on a server with none.
+	SecretRefs SecretRefs
 }
 
 // Manifest says what the module brings: its tables, its part of the contract, its kinds of entry and its part in the deletion
@@ -223,6 +226,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		}
 		h.disk, h.jobs, h.log = m.Disk, kit.Jobs(), kit.Logger()
 	}
+	h.secretRefs = m.SecretRefs
 	h.takeFromKit(kit)
 	h.askThrough(kit)
 	if kj := kit.Jobs(); kj != nil && h.jobs == nil {

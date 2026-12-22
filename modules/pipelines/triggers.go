@@ -137,7 +137,7 @@ func secretsWithheldFor(pr pipelinesdb.PipelinesPipeline, fl pipelinesdb.Pipelin
 	switch {
 	case pr.RepositoryID == nil || gitDefault == "":
 		return WithheldUnlinked
-	case full == "" || refKindOf(fl) == RefCommit || !anyMatch(secretRefPatterns(pr, gitDefault), full):
+	case full == "" || refKindOf(fl) == RefCommit || !anySecretRefCovers(secretRefPatterns(pr, gitDefault), full):
 		return WithheldRef
 	}
 	return ""

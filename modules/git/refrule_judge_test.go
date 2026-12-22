@@ -330,13 +330,12 @@ func TestAStationOnWhoseBehalfAnItemActsIsNotWhoBypasses(t *testing.T) {
 	}
 }
 
-// The default rule made with a repository is the whole of its protection at the judge: take it away and the default branch may be
-// deleted there; the judge has no other reason to refuse it (the storage's floor, before the judge, is another).
-func TestTheDefaultRuleAloneProtectsTheDefaultBranchAtTheJudge(t *testing.T) {
+// The default branch is never deleted: the rule made with a repository says so, and the judge says so by itself when that rule is gone.
+func TestTheDefaultBranchIsNotDeletedWithOrWithoutItsRule(t *testing.T) {
 	w := newJudgeWorld(t)
 	person := uuid.New()
 	_, err := w.judge(t, person, del("refs/heads/trunk"))
-	if m := refused(t, err); !strings.Contains(m, "refs/heads/trunk: it may not be deleted") {
+	if m := refused(t, err); !strings.Contains(m, "it may not be deleted (the rule") || !strings.Contains(m, "which is never deleted") {
 		t.Errorf("the default branch deleted: %q", m)
 	}
 	var id uuid.UUID
@@ -351,8 +350,9 @@ func TestTheDefaultRuleAloneProtectsTheDefaultBranchAtTheJudge(t *testing.T) {
 		t.Fatal("the repository has no default rule")
 	}
 	w.do(t, person, false, func(ctx context.Context, u *work.Unit) error { return w.h.DeleteRefRule(ctx, u, w.repo, id) })
-	if _, err = w.judge(t, person, del("refs/heads/trunk")); err != nil {
-		t.Errorf("the default branch deleted with its rule removed: %v", err)
+	_, err = w.judge(t, person, del("refs/heads/trunk"))
+	if m := refused(t, err); strings.Contains(m, "(the rule") || !strings.Contains(m, "which is never deleted") {
+		t.Errorf("the default branch deleted with its rule removed: %q", m)
 	}
 	if plan, err := w.judge(t, person, update("refs/heads/other")); err != nil || !plan.DenyNonFastForward {
 		t.Errorf("a branch no rule covers is held to a fast-forward by the default floor alone: %+v %v", plan, err)

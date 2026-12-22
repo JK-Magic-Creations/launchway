@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,6 +30,10 @@ const (
 	// kindDefaultDeleted is what it says when it would have deleted it, and kindBesideDefault when it asked for a name that stands in its place.
 	kindDefaultDeleted = "default_branch_deleted"
 	kindBesideDefault  = "beside_default_branch"
+	// kindSecretRef is what it says of a ref that may use the secrets of a pipeline.
+	kindSecretRef = "secret_ref"
+
+	permissionReadPipelines = "pipelines.read"
 )
 
 // DefaultPush says who may push to the default branch of a repository.
@@ -103,28 +109,93 @@ func (d defaultHold) kindOf(c api.RefChange) string {
 	return ""
 }
 
-// refusesDefault says what of a push is refused for the default branch, by ref. Its deletion is refused to everybody; the rest to one who may
-// not move it, while it is not open. It fails when who may cannot be told, and a push that cannot be judged is refused. A deploy key and a
-// credential of an item never hold the permission.
-func (h *Hosting) refusesDefault(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (map[string]string, error) {
+// SecretRefs says which of the full refs of a repository may be used for the secrets of a pipeline, each with the name of one such pipeline, in
+// the unit given. Archived pipelines count, those in the trash do not.
+type SecretRefs func(ctx context.Context, u *work.Unit, repository uuid.UUID, refs []string) (map[string]string, error)
+
+// heldRef is a ref a push may not have for a reason that is no rule's: the kind of it for the trail, and the words.
+type heldRef struct{ kind, words string }
+
+// heldFrom says what of a push is refused for the default branch and for the refs that may use secrets, by ref. The deletion of the default
+// branch is refused to everybody; the rest to one who may not move the default branch. The switch that opens the default branch opens it
+// alone. It fails when who may, or which refs may use secrets, cannot be told, and a push that cannot be judged is refused. A deploy key and
+// a credential of an item never hold the permission.
+func (h *Hosting) heldFrom(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (map[string]heldRef, error) {
 	hold, err := defaultHoldOf(ctx, u, repo)
 	if err != nil {
 		return nil, err
 	}
-	refused, asked, may := map[string]string{}, false, hold.open
+	secret, err := h.secretRefsOf(ctx, u, repo, hold, changes)
+	if err != nil {
+		return nil, err
+	}
+	refused, needs := map[string]heldRef{}, map[string]heldRef{}
 	for _, c := range changes {
 		kind := hold.kindOf(c)
-		if kind != "" && kind != kindDefaultDeleted && !may && !asked {
-			if may, err = h.mayPushDefault(ctx, u); err != nil {
-				return nil, err
-			}
-			asked = true
-		}
-		if kind == kindDefaultDeleted || kind != "" && !may {
-			refused[c.Ref] = kind
+		_, uses := secret[c.Ref]
+		switch {
+		case kind == kindDefaultDeleted:
+			refused[c.Ref] = heldRef{kind, deletedRefusal}
+		case kind == kindDefaultBranch && !hold.open:
+			needs[c.Ref] = heldRef{kind, defaultRefusal}
+		case kind == kindBesideDefault && !hold.open:
+			needs[c.Ref] = heldRef{kind, besideRefusal}
+		case uses && !isZeroObject(c.New):
+			needs[c.Ref] = heldRef{kindSecretRef, secretRefusal("")}
 		}
 	}
+	if len(needs) == 0 {
+		return refused, nil
+	}
+	if may, err := h.mayPushDefault(ctx, u); err != nil || may {
+		return refused, err
+	}
+	h.nameSecretRefs(ctx, u, needs, secret)
+	maps.Copy(refused, needs)
 	return refused, nil
+}
+
+// nameSecretRefs names the pipeline in the refusal of each ref that may use its secrets, to one who may read pipelines.
+func (h *Hosting) nameSecretRefs(ctx context.Context, u *work.Unit, held map[string]heldRef, secret map[string]string) {
+	of := func(r heldRef) bool { return r.kind == kindSecretRef }
+	if !slices.ContainsFunc(slices.Collect(maps.Values(held)), of) || !h.mayReadPipelines(ctx, u) {
+		return
+	}
+	for ref, r := range held {
+		if of(r) {
+			held[ref] = heldRef{kindSecretRef, secretRefusal(secret[ref])}
+		}
+	}
+}
+
+// secretRefsOf are the refs of a push that may use the secrets of a pipeline, with the pipeline's name. The default branch is not asked about:
+// it has its own answer.
+func (h *Hosting) secretRefsOf(ctx context.Context, u *work.Unit, repo uuid.UUID, hold defaultHold, changes []api.RefChange) (map[string]string, error) {
+	var refs []string
+	for _, c := range changes {
+		if c.Ref != hold.ref && !isZeroObject(c.New) {
+			refs = append(refs, c.Ref)
+		}
+	}
+	if h.secretRefs == nil || len(refs) == 0 {
+		return nil, nil
+	}
+	return h.secretRefs(ctx, u, repo, refs)
+}
+
+// mayReadPipelines says whether a refusal may name a pipeline to the one who pushes. When it cannot be told it does not.
+func (h *Hosting) mayReadPipelines(ctx context.Context, u *work.Unit) bool {
+	ok, err := h.may(ctx, u, permissionReadPipelines)
+	return err == nil && ok
+}
+
+// secretRefusal is what one is told who may not move the default branch, of a ref that may use the secrets of the pipeline named.
+func secretRefusal(pipeline string) string {
+	whose := ""
+	if pipeline != "" {
+		whose = fmt.Sprintf(" of the pipeline %q", pipeline)
+	}
+	return "it is a ref that may use secrets" + whose + ", so maintainers and Owners make and move it. Push another branch and open a pull request"
 }
 
 func (h *Hosting) mayPushDefault(ctx context.Context, u *work.Unit) (bool, error) {

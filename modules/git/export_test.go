@@ -266,6 +266,9 @@ func (h *Hosting) SetHoldsForTest(f func(ctx context.Context, who entry.Actor, o
 	}
 }
 
+// SetSecretRefsForTest sets which refs may be used for the secrets of a pipeline.
+func (h *Hosting) SetSecretRefsForTest(f SecretRefs) { h.secretRefs = f }
+
 // Sealer is what the module seals and opens the descriptions of pull requests with.
 type Sealer = sealerOf
 

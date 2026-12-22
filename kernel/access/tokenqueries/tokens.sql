@@ -149,3 +149,16 @@ WHERE org_id = @org_id AND created_by = @created_by::uuid AND state = 'active' A
 -- name: AnyServiceAccountWithoutMaker :one
 -- Whether the Organization has an active service account whose maker was not recorded.
 SELECT EXISTS (SELECT 1 FROM kernel.service_accounts WHERE org_id = @org_id AND state = 'active' AND created_by IS NULL);
+
+-- name: ListBranchAuths :many
+-- The live tokens of an Organization that were given the role of a developer or a maintainer, by id after the one given: what a role that
+-- begins to push changes for them.
+SELECT id, scheme, role FROM kernel.tokens
+WHERE org_id = @org_id AND id > @after AND revoked_at IS NULL AND expires_at > @now::timestamptz AND role IN ('developer', 'maintainer')
+ORDER BY id LIMIT @page_size;
+
+-- name: ListBranchServiceAccounts :many
+-- The active service accounts and agents of an Organization with the role of a developer or a maintainer, by id after the one given.
+SELECT id, kind, role FROM kernel.service_accounts
+WHERE org_id = @org_id AND id > @after AND state = 'active' AND role IN ('developer', 'maintainer')
+ORDER BY id LIMIT @page_size;
