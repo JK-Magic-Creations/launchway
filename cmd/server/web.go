@@ -61,7 +61,7 @@ type webPolicy struct {
 func requiredPolicy() map[string][]string {
 	none, self := []string{"'none'"}, []string{"'self'"}
 	return map[string][]string{
-		"default-src": none, "script-src": self, "style-src": self, "style-src-attr": none, "img-src": self, "font-src": none,
+		"default-src": none, "script-src": self, "style-src": self, "style-src-attr": none, "img-src": self, "font-src": self,
 		"connect-src": self, "manifest-src": none, "worker-src": none, "frame-src": none, "frame-ancestors": none,
 		"form-action": none, "base-uri": none, "object-src": none, "require-trusted-types-for": {"'script'"}, "trusted-types": none,
 	}
