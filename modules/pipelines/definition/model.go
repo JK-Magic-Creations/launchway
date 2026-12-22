@@ -16,11 +16,13 @@ import (
 // of one Definition is the lowest that can read it (see Definition.Schema): it rises only when a definition
 // uses a key that an older reader would misread, so a definition written today stays readable as the format
 // grows. A reader that meets a higher version refuses the definition and leaves it alone (PIPE-14).
-const SchemaVersion = 1
+//
+// Version 2 added retry and on_failure: a reader of version 1 would run such a step once and fail the Flight.
+const SchemaVersion = 2
 
 // heldSchema is the version of a definition that holds a setting written ahead of what runs it. Parse gives no
 // such definition, and Decode refuses one, so that nothing runs a definition while leaving a setting of it out.
-const heldSchema = 2
+const heldSchema = 3
 
 // ErrNewerSchema is returned by Decode for a definition that needs a newer reader than this package.
 var ErrNewerSchema = errors.New("the definition needs a newer version of the format than this reader knows")
@@ -314,21 +316,25 @@ func schemaMember(data []byte) (int, error) {
 }
 
 // schemaRequired is the lowest version of the format that can read the definition. A setting that is not run yet
-// (services, resources, retry, on_failure, station, workspace, cache, reports, a kind of step) raises
-// it for the definitions that hold it and no others.
+// (services, resources, station, workspace, cache, reports, a kind of step) raises it past what any reader knows, for the
+// definitions that hold it and no others.
 func schemaRequired(d *Definition) int {
 	if d.Workspace != nil || d.Station != nil {
 		return heldSchema
 	}
+	version := 1
 	for _, s := range d.Steps {
-		if s.Resources != nil || s.Retry != nil || s.OnFailure != "" || s.Station != nil || len(s.Services) > 0 || len(s.Cache) > 0 || s.Reports != nil {
+		if s.Resources != nil || s.Station != nil || len(s.Services) > 0 || len(s.Cache) > 0 || s.Reports != nil {
 			return heldSchema
 		}
 		if s.Kind != "" {
 			return heldSchema
 		}
+		if s.Retry != nil || s.OnFailure != "" {
+			version = 2
+		}
 	}
-	return SchemaVersion
+	return version
 }
 
 // size estimates the bytes of text the definition holds, for the limit on its growth.

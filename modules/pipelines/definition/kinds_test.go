@@ -162,7 +162,7 @@ func TestKindStepsAreNormalized(t *testing.T) {
 	if r.Definition == nil || len(r.Problems) != 0 {
 		t.Fatalf("got %v", r.Problems)
 	}
-	if r.Definition.Schema != 2 {
+	if r.Definition.Schema != heldSchema {
 		t.Errorf("schema %d", r.Definition.Schema)
 	}
 	by := map[string]Step{}

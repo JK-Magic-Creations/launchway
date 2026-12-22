@@ -96,8 +96,41 @@
     }
   },
   {
+    "name": "valid/failure",
+    "text": "# retry, defaults.retry and on_failure\npipeline: failure\ndefaults:\n  image: registry.example/golang:1.27\n  retry: 1\nsteps:\n  lint:\n    run: make lint\n    on_failure: continue\n  test:\n    needs: lint\n    run: make test\n    retry: { times: 3, wait: 20s, backoff: 2, on: [timeout, infrastructure] }\n  publish:\n    needs: test\n    run: make publish\n    retry: 0\n    on_failure: stop\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "failure",
+      "steps": [
+        {
+          "name": "lint",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "test",
+          "needs": [
+            "lint"
+          ],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "publish",
+          "needs": [
+            "test"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
     "name": "valid/full",
-    "text": "# Every key of the format that is supported, once.\npipeline: full\non:\n  push:\n    branches: [main, \"release/**\"]\n    tags: [\"v*\"]\n    paths_ignore: [\"docs/**\", \"**/*.md\"]\n  pull_request:\n    into: [main]\n    paths: [\"src/**\", go.mod]\ncheckout:\n  depth: 0\n  sparse: [src/, go.mod]\n  submodules: recursive\n  large_files: true\ndefaults:\n  image: registry.example:5000/tools/go:1.24\n  env:\n    CGO_ENABLED: 0\n  timeout: 45m\nsteps:\n  test:\n    description: Run the unit tests\n    run: |\n      go vet ./...\n      go test ./...\n    env:\n      GOFLAGS: -mod=readonly\n  publish:\n    description: Push the image\n    needs: [test]\n    image: registry.example/tools/builder:2\n    when:\n      if: flight.branch == 'main' \u0026\u0026 flight.event != 'pull_request'\n    timeout: 20m\n    secrets:\n      REGISTRY_USER: { store: kube, key: registry-credentials, field: username }\n      REGISTRY_PASSWORD: { store: kube, key: registry-credentials, field: password }\n    artifacts:\n      - name: digest\n        paths: [out/digest.txt]\n      - name: sbom\n        paths: [out/sbom.json, out/licenses/]\n    run: ./scripts/publish.sh\n",
+    "text": "# Every key of the format that is supported, once.\npipeline: full\non:\n  push:\n    branches: [main, \"release/**\"]\n    tags: [\"v*\"]\n    paths_ignore: [\"docs/**\", \"**/*.md\"]\n  pull_request:\n    into: [main]\n    paths: [\"src/**\", go.mod]\ncheckout:\n  depth: 0\n  sparse: [src/, go.mod]\n  submodules: recursive\n  large_files: true\ndefaults:\n  image: registry.example:5000/tools/go:1.24\n  env:\n    CGO_ENABLED: 0\n  timeout: 45m\nsteps:\n  test:\n    description: Run the unit tests\n    run: |\n      go vet ./...\n      go test ./...\n    env:\n      GOFLAGS: -mod=readonly\n    retry: { times: 2, wait: 10s, backoff: 2, on: [exit, timeout] }\n    on_failure: continue\n  publish:\n    description: Push the image\n    needs: [test]\n    image: registry.example/tools/builder:2\n    when:\n      if: flight.branch == 'main' \u0026\u0026 flight.event != 'pull_request'\n    timeout: 20m\n    secrets:\n      REGISTRY_USER: { store: kube, key: registry-credentials, field: username }\n      REGISTRY_PASSWORD: { store: kube, key: registry-credentials, field: password }\n    artifacts:\n      - name: digest\n        paths: [out/digest.txt]\n      - name: sbom\n        paths: [out/sbom.json, out/licenses/]\n    run: ./scripts/publish.sh\n",
     "key": "",
     "server": {
       "accepted": true,
@@ -238,7 +271,7 @@
   },
   {
     "name": "valid/reordered",
-    "text": "# The same definition as full.yaml with the keys in another order, other quoting and flow style: it\n# must normalize to exactly the same JSON. (The order of the steps is kept as written, so it is the same.)\nsteps:\n  test:\n    env: { GOFLAGS: \"-mod=readonly\" }\n    run: \"go vet ./...\\ngo test ./...\\n\"\n    description: Run the unit tests\n  publish:\n    run: ./scripts/publish.sh\n    artifacts:\n      - { paths: [out/digest.txt], name: digest }\n      - { paths: [\"out/sbom.json\", \"out/licenses/\"], name: sbom }\n    secrets:\n      REGISTRY_PASSWORD: { field: password, key: registry-credentials, store: kube }\n      REGISTRY_USER: { field: username, key: registry-credentials, store: kube }\n    timeout: 20m\n    when: { if: \"flight.branch == 'main' \u0026\u0026 flight.event != 'pull_request'\" }\n    image: \"registry.example/tools/builder:2\"\n    needs: test\n    description: \"Push the image\"\ndefaults:\n  timeout: 45m\n  env: { CGO_ENABLED: \"0\" }\n  image: registry.example:5000/tools/go:1.24\ncheckout: { large_files: true, submodules: recursive, sparse: [\"src/\", \"go.mod\"], depth: 0 }\non:\n  pull_request: { paths: [go.mod, \"src/**\"], into: [main] }\n  push:\n    paths_ignore: [\"**/*.md\", \"docs/**\"]\n    tags: [v*]\n    branches: [main, release/**]\npipeline: full\n",
+    "text": "# The same definition as full.yaml with the keys in another order, other quoting and flow style: it\n# must normalize to exactly the same JSON. (The order of the steps is kept as written, so it is the same.)\nsteps:\n  test:\n    on_failure: continue\n    retry: { on: [timeout, exit], backoff: 2, wait: 10s, times: 2 }\n    env: { GOFLAGS: \"-mod=readonly\" }\n    run: \"go vet ./...\\ngo test ./...\\n\"\n    description: Run the unit tests\n  publish:\n    run: ./scripts/publish.sh\n    artifacts:\n      - { paths: [out/digest.txt], name: digest }\n      - { paths: [\"out/sbom.json\", \"out/licenses/\"], name: sbom }\n    secrets:\n      REGISTRY_PASSWORD: { field: password, key: registry-credentials, store: kube }\n      REGISTRY_USER: { field: username, key: registry-credentials, store: kube }\n    timeout: 20m\n    when: { if: \"flight.branch == 'main' \u0026\u0026 flight.event != 'pull_request'\" }\n    image: \"registry.example/tools/builder:2\"\n    needs: test\n    description: \"Push the image\"\ndefaults:\n  timeout: 45m\n  env: { CGO_ENABLED: \"0\" }\n  image: registry.example:5000/tools/go:1.24\ncheckout: { large_files: true, submodules: recursive, sparse: [\"src/\", \"go.mod\"], depth: 0 }\non:\n  pull_request: { paths: [go.mod, \"src/**\"], into: [main] }\n  push:\n    paths_ignore: [\"**/*.md\", \"docs/**\"]\n    tags: [v*]\n    branches: [main, release/**]\npipeline: full\n",
     "key": "",
     "server": {
       "accepted": true,
@@ -324,11 +357,11 @@
   },
   {
     "name": "invalid/not-yet",
-    "text": "pipeline: ci\nsteps:\n  build:\n    image: registry.example/t:1\n    run: make\n    retry: 2\n    matrix: { os: [a, b] }\n    if: flight.branch == 'main'\n",
+    "text": "pipeline: ci\nsteps:\n  build:\n    image: registry.example/t:1\n    run: make\n    resources: { cpu: 1 }\n    matrix: { os: [a, b] }\n    if: flight.branch == 'main'\n",
     "key": "",
     "server": {
       "accepted": false,
-      "problem": "retrying a step is not supported yet"
+      "problem": "setting CPU and memory is not supported yet"
     }
   },
   {
