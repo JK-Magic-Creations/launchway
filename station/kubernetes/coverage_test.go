@@ -24,6 +24,8 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 )
 
 func TestTheTypedErrorsCarryTheirReasonAndCause(t *testing.T) {
@@ -39,7 +41,8 @@ func TestTheTypedErrorsCarryTheirReasonAndCause(t *testing.T) {
 		t.Error("a StartError made with no cause has no cause")
 	}
 	ce := &CapacityError{Code: WaitQuotaFull, Reason: "room", Err: cause}
-	if !errors.Is(ce, ErrCapacity) || !errors.Is(ce, cause) {
+	// the agent tries a step again by its own name for the same thing
+	if !errors.Is(ce, ErrCapacity) || !errors.Is(ce, agent.ErrNoRoom) || !errors.Is(ce, cause) {
 		t.Errorf("CapacityError does not wrap its sentinel and its cause")
 	}
 	if c, ok := AsCapacity(fmt.Errorf("outer: %w", ce)); !ok || c.Code != WaitQuotaFull {

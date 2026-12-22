@@ -22,6 +22,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
 	"github.com/jk-magic-creations/launchway-kernel/station/git"
+	"github.com/jk-magic-creations/launchway-kernel/station/mask"
 	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
 )
 
@@ -57,6 +58,9 @@ type StepHandler struct {
 func NewStepHandler(exec agent.Executor, g Git, caller CallerOf, workspaces, logDir string) *StepHandler {
 	h := &StepHandler{Git: g, Caller: caller, Workspaces: workspaces, logDir: logDir, prepared: map[uuid.UUID]agent.Step{}}
 	h.inner = agent.NewStepHandler(exec, h.plan, workspaces, logDir)
+	h.inner.Waiting = func(w agent.Work, why error) {
+		h.logger().Info("a step waits for room", "item", w.Item.String(), "error", why)
+	}
 	return h
 }
 
@@ -116,6 +120,9 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 			stream.abandon(ctx)
 			return agent.Result{Started: true}, herr // the lease is lost or the Station is stopping: the server is not told a result
 		}
+		if herr != nil {
+			h.sayWhy(work, &step, herr)
+		}
 		out = resultOf(inner, herr)
 		out.Artifacts, out.LogUnfinished = h.sendBytes(ctx, w, stream, workspace, work.Artifacts)
 	}
@@ -126,6 +133,16 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 		return agent.Result{Started: true, Reported: ctx.Err() == nil}, fmt.Errorf("flight: reporting the step: %w", err)
 	}
 	return agent.Result{Outcome: out.Outcome, Code: out.Code, Reported: true, Digest: out.ImageDigest}, nil
+}
+
+// sayWhy says in the Station's log why a step could not run, with the step's secrets masked: the result carries only a code.
+func (h *StepHandler) sayWhy(work stepWork, step *agent.Step, herr error) {
+	// A step with more secrets than the masker takes failed for that reason, which holds none of them.
+	why := herr
+	if masker, err := mask.New(step.Secrets...); err == nil {
+		why = masker.Hide(herr)
+	}
+	h.logger().Warn("a step could not run", "flight", work.Flight, "step", work.Step, "error", why)
 }
 
 // logger is the Station's log, or one that says nothing.

@@ -81,7 +81,7 @@ executor:
     # Memory is the request and the limit, and /tmp is in that memory (at most 768 MiB of it): a step that fills /tmp can be killed
     # for memory. stepCPUs is the CPU limit; a step asks for 0.25. stepDiskMiB bounds the workspace and the files a step writes. A
     # helper container that copies the workspace has small fixed sizes of its own, added to these. What the namespace's LimitRanges
-    # and ResourceQuotas do not allow fails the step with the limit's name, or waits for room.
+    # and ResourceQuotas do not allow fails the step with the limit's name; a pod they have no room for yet waits, for up to 30 minutes.
     stepMemoryMiB: 2048
     stepCPUs: 2
     stepDiskMiB: 20480

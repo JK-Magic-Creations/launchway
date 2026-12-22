@@ -8,6 +8,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 )
 
 // Codes of the waits the executor reports; a CapacityError carries one.
@@ -32,8 +34,10 @@ func (e *CapacityError) Error() string { return e.Reason }
 // Unwrap returns the API server's error, if there is one.
 func (e *CapacityError) Unwrap() error { return e.Err }
 
-// Is says a CapacityError is an ErrCapacity.
-func (*CapacityError) Is(target error) bool { return target == ErrCapacity }
+// Is says a CapacityError is an ErrCapacity, and the agent's ErrNoRoom, by which the step is tried again.
+func (*CapacityError) Is(target error) bool {
+	return target == ErrCapacity || target == agent.ErrNoRoom
+}
 
 // AsCapacity returns the capacity wait in err, if it is one.
 func AsCapacity(err error) (*CapacityError, bool) {
