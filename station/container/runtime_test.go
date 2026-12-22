@@ -523,3 +523,22 @@ func awaitReal(t *testing.T, what string, limit time.Time, is func() bool) {
 		}
 	}
 }
+
+// TestRealShortStepsLoseNoLastLine runs thirty steps that print just before they end, with the driver the executor asks for and with
+// the journald a machine may have as its default, and checks that none lacks its last line, nor the lines before it.
+func TestRealShortStepsLoseNoLastLine(t *testing.T) {
+	const steps = 30
+	for _, driver := range []string{"json-file", "journald"} {
+		t.Run(driver, func(t *testing.T) {
+			e := realExecutor(t, 64<<20, time.Minute)
+			container.UseLogDriver(e, driver)
+			workspace := t.TempDir()
+			for i := range steps {
+				_, stdout, _ := runStep(t, e, workspace, 0, "i=0; while [ $i -lt 200 ]; do echo line $i; i=$((i+1)); done", "echo step a ended")
+				if lines := strings.Count(stdout, "\n"); lines != 201 || !strings.HasSuffix(stdout, "step a ended\n") {
+					t.Fatalf("step %d: %d of 201 lines, ending %q", i, lines, stdout[max(0, len(stdout)-60):])
+				}
+			}
+		})
+	}
+}

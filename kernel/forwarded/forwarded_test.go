@@ -32,7 +32,7 @@ func TestTheClientAddressIsReadOnlyThroughTrustedProxiesFromTheRightHand(t *test
 		t.Fatal(err)
 	}
 	var table struct {
-		Trusted []netip.Prefix `json:"trusted"`
+		Trusted [][]netip.Prefix `json:"trusted"`
 		Cases   []struct {
 			Name      string   `json:"name"`
 			Peer      string   `json:"peer"`
@@ -61,7 +61,7 @@ func TestTheClientAddressIsReadOnlyThroughTrustedProxiesFromTheRightHand(t *test
 }
 
 func TestARequestIsSecureOnlyOnTLSOrByTheWordOfTheNearestTrustedProxy(t *testing.T) {
-	network, err := forwarded.New([]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")})
+	network, err := forwarded.New([][]netip.Prefix{{netip.MustParsePrefix("10.0.0.0/8")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestTheListOfProxiesIsCheckedAndCopied(t *testing.T) {
 		t.Error("no network was accepted")
 	}
 	proxies := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
-	network, err := forwarded.New(proxies)
+	network, err := forwarded.New([][]netip.Prefix{proxies})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,8 +119,14 @@ func TestTheListOfProxiesIsCheckedAndCopied(t *testing.T) {
 		t.Errorf("the caller changed the proxies after the Network was made: %s", got)
 	}
 	for _, p := range []netip.Prefix{{}, netip.MustParsePrefix("127.0.0.1/8")} {
-		if _, err = forwarded.New([]netip.Prefix{p}); err == nil {
+		if _, err = forwarded.New([][]netip.Prefix{{p}}); err == nil {
 			t.Errorf("trusted proxy %q was accepted; want an invalid or unmasked network refused", p)
 		}
+	}
+}
+
+func TestAProxyWithNoNetworkIsRefused(t *testing.T) {
+	if _, err := forwarded.New([][]netip.Prefix{{netip.MustParsePrefix("10.0.0.0/8")}, {}}); err == nil {
+		t.Error("an empty proxy was accepted")
 	}
 }

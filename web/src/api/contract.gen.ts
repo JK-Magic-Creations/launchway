@@ -2050,6 +2050,7 @@ export interface Schemas {
     readonly cell: string;
     /** How many operators the installation has. */
     readonly operators: number;
+    readonly request: Schemas["RequestReading"];
   };
   /** Who did the work on the installation. */
   readonly InstallationActor: {
@@ -2722,6 +2723,8 @@ export interface Schemas {
     /** When the pipeline was made. */
     readonly created_at: string;
     readonly credential?: Schemas["SecretReference"];
+    /** True in the answer of a change that took the credential reference off because the pipeline now reads from another place; name it again with pipelinesSetCredential, for the new place. Absent otherwise. */
+    readonly credential_cleared?: boolean;
     /** The default branch, without refs/heads/. */
     readonly default_branch: string;
     /** The path of the definition file in the repository. */
@@ -3090,6 +3093,19 @@ export interface Schemas {
     readonly timeout: number;
     /** The user is verified. */
     readonly userVerification: "required";
+  };
+  /** How this request's own address was read, so that a wrong setting of the proxies is seen. */
+  readonly RequestReading: {
+    /** The address the server took you to be. */
+    readonly client: string;
+    /** The entries of X-Forwarded-For as they arrived, the last sixteen. */
+    readonly forwarded_for: readonly string[];
+    /** The address that connected to the server. */
+    readonly peer: string;
+    /** How many proxies are named: the most entries of X-Forwarded-For a request is read past. */
+    readonly proxies: number;
+    /** How the server reads a forwarded request, in words. */
+    readonly rule: string;
   };
   /** A role to give. */
   readonly RoleChange: {

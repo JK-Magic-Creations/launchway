@@ -14,6 +14,18 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
+const countCeremonies = `-- name: CountCeremonies :one
+SELECT (SELECT count(*) FROM kernel.ceremonies) + (SELECT count(*) FROM kernel.person_ceremonies)
+`
+
+// How many ceremonies are kept, of operators and of people: what a test reads to see that a start keeps nothing.
+func (q *Queries) CountCeremonies(ctx context.Context) (int32, error) {
+	row := q.db.QueryRow(ctx, countCeremonies)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getCeremony = `-- name: GetCeremony :one
 SELECT id, kind, challenge, binding_sealed, handle_sealed, session_id, host_code_id, operator_id, expires_at
 FROM kernel.ceremonies
@@ -82,6 +94,43 @@ func (q *Queries) InsertCeremony(ctx context.Context, arg InsertCeremonyParams) 
 		arg.ExpiresAt,
 	)
 	return err
+}
+
+const spendCeremony = `-- name: SpendCeremony :execrows
+INSERT INTO kernel.ceremonies (id, kind, challenge, binding_sealed, handle_sealed, host_code_id, operator_id, expires_at, used_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (id) DO NOTHING
+`
+
+type SpendCeremonyParams struct {
+	ID            uuid.UUID
+	Kind          string
+	Challenge     []byte
+	BindingSealed crypt.Sealed
+	HandleSealed  crypt.Sealed
+	HostCodeID    *uuid.UUID
+	OperatorID    *uuid.UUID
+	ExpiresAt     time.Time
+	UsedAt        *time.Time
+}
+
+// The row of a ceremony that was held in its cookie, written at its end and already used: no row means it was used before.
+func (q *Queries) SpendCeremony(ctx context.Context, arg SpendCeremonyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, spendCeremony,
+		arg.ID,
+		arg.Kind,
+		arg.Challenge,
+		arg.BindingSealed,
+		arg.HandleSealed,
+		arg.HostCodeID,
+		arg.OperatorID,
+		arg.ExpiresAt,
+		arg.UsedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const useCeremony = `-- name: UseCeremony :execrows

@@ -167,6 +167,17 @@ A step runs a container image on the machine the Station runs on. The executor t
 
 The one setting that is not a restriction is that SELinux labelling is turned off for the container, so the workspace can be read on a system that labels home directories. The old executor made the same choice.
 
+**Where a step's output is kept.** The executor asks the runtime to keep each step container's output in a file that is removed with the container (the `json-file` driver), whatever the machine's default is. The step log you read is the one the Station writes, with secrets masked; the runtime's copy is the output as the step wrote it.
+
+A machine that ran steps with an earlier version and whose runtime defaults to `journald` (Podman on several distributions) still holds that unmasked output in its journal. Delete it, and rotate any secret a step may have printed. Vacuuming removes the whole journal of the machine, not only the Station's entries, so save first what you must keep:
+
+```sh
+sudo journalctl --rotate
+sudo journalctl --vacuum-time=1s
+```
+
+A journal that was forwarded elsewhere has to be cleaned there too.
+
 **Images are resolved to digests.** Before a step runs, the Station pulls its image and resolves it to a digest, and runs the image at that digest. The log of the item starts with the digest, `image name@sha256:…`, so the record says what ran. An image that cannot be pulled, because the machine is offline or the image does not exist, fails the item before any container starts.
 
 **Timeouts and memory.** A step that runs past its timeout is killed and reported as timed out. A step that the kernel kills for memory fails with the result `other` (there is no result of its own for it yet), and its log says it was killed for memory. Either way the step's container is removed, with its anonymous volumes, before the step ends, whether the step succeeded or not. A container that could not be removed does not change the step's result: the Station's log says so, and it is removed when the Station starts again. A step that is stopped early is killed first.

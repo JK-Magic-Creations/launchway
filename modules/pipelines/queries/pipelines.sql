@@ -6,6 +6,13 @@ VALUES (@org_id, @id, @name, @name_key, @repository_url, sqlc.narg('credential_s
     sqlc.narg('credential_field'), @default_branch, @definition_path, @settings::jsonb, sqlc.narg('pool_id'), sqlc.narg('repository_id'), sqlc.narg('secret_refs')::text[], now(), now())
 RETURNING *;
 
+-- name: ClearAccessOfRepository :many
+-- Takes the credential off every pipeline of the Organization linked to a hosted repository that is going, trashed ones too, and answers
+-- which: another repository may be made at the address the credential was named for.
+UPDATE pipelines.pipelines SET credential_store = NULL, credential_key = NULL, credential_field = NULL, version = version + 1, updated_at = now()
+WHERE org_id = @org_id AND repository_id = @repository_id AND credential_store IS NOT NULL
+RETURNING id;
+
 -- name: UnlinkRepository :many
 -- Takes the link to a hosted repository off every pipeline of the Organization that has it, trashed ones too, and answers which.
 UPDATE pipelines.pipelines SET repository_id = NULL, version = version + 1, updated_at = now()

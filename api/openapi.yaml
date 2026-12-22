@@ -54,6 +54,13 @@ paths:
               example:
                 cell: cell-1
                 operators: 1
+                request:
+                  client: 203.0.113.5
+                  forwarded_for:
+                    - 203.0.113.5
+                  peer: 10.0.0.1
+                  proxies: 1
+                  rule: a connection from [10.0.0.0/8] is read through X-Forwarded-For, from the right; the next entry is the client and everything left of it is ignored. A connection from any other address is its own client
         "401":
           $ref: '#/components/responses/Unauthenticated'
         "403":
@@ -9575,7 +9582,7 @@ paths:
         - git
       operationId: gitCreateMirror
       summary: Make a push mirror
-      description: 'Makes a push mirror of a live repository: every push to the repository is then copied to the address, by a Station of the pool, with a credential that the Station resolves in its own stores. The address is https with a public host and no user part; the credential is a reference (store and key), never a value. The first push is queued at once. A repository has a bounded number of mirrors. A mirror that is enabled is refused (unprocessable) when the server has no address of its own Git for a Station to read from (-git-public-url); one made disabled is not. Send an Idempotency-Key to make a retry safe.'
+      description: 'Makes a push mirror of a live repository: every push to the repository is then copied to the address, by a Station of the pool, with a credential that the Station resolves in its own stores. The address is https with a public host and no user part; the credential is a reference (store and key), never a value. The first push is queued at once. A repository has a bounded number of mirrors. A mirror that is enabled is refused (unprocessable) when the server has no address of its own Git for a Station to read from (-git-public-url); one made disabled is not. It sends the repository and a credential of a store to a place outside, so it is a decision that needs a passkey assertion of the last five minutes; a sign-in through an identity provider is not enough. Send an Idempotency-Key to make a retry safe.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -9648,8 +9655,9 @@ paths:
         - git.push_mirror_queued
         - git.push_mirror_no_pool
         - access.station_item.queued
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: organization
+      x-launchway-step-up: 300
   /v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}:
     delete:
       tags:
@@ -9739,7 +9747,7 @@ paths:
         - git
       operationId: gitUpdateMirror
       summary: Change a push mirror
-      description: Replaces the settings of a push mirror. A change of the address, the credential reference, the pool or the refs, or enabling it, makes the target out of date and queues a push; disabling it takes back the push that is out. Enabling it is refused (unprocessable) when the server has no address of its own Git for a Station to read from. Send an Idempotency-Key to make a retry safe.
+      description: Replaces the settings of a push mirror. A change of the address, the credential reference, the pool or the refs, or enabling it, makes the target out of date and queues a push; disabling it takes back the push that is out. Enabling it is refused (unprocessable) when the server has no address of its own Git for a Station to read from. Another address, another credential or another pool, or the choice of an address inside a network, needs a passkey assertion of the last five minutes (step_up_required); a sign-in through an identity provider is not enough. Disabling the mirror, and a change of anything else, the refs it copies among them, needs none. Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -9815,7 +9823,7 @@ paths:
         - git.push_mirror_queued
         - git.push_mirror_no_pool
         - access.station_item.queued
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}/sync:
     post:
@@ -14755,7 +14763,7 @@ paths:
         - pipelines
       operationId: pipelinesUpdatePipeline
       summary: Change a pipeline
-      description: Changes the repository address, default branch, definition path, settings or repository link of a live pipeline, when If-Match holds the ETag of the version that was read. Each changed field is its own entry in the ledger, which names the field and never its value; a change to the values a pipeline has changes nothing. The credential reference and the refs the pipeline's secrets may be used on are changed by their own routes (pipelinesSetCredential, pipelinesSetSecretRefs), which need a passkey of the last five minutes. The name is not changed here.
+      description: 'Changes the repository address, default branch, definition path, settings or repository link of a live pipeline, when If-Match holds the ETag of the version that was read. Each changed field is its own entry in the ledger, which names the field and never its value; a change to the values a pipeline has changes nothing. A change of the address, or of the link of a linked pipeline, takes the credential reference off: it was named for the place the pipeline read from, the answer says credential_cleared, the ledger says which change did it, and a person names it again with pipelinesSetCredential. The credential reference and the refs the pipeline''s secrets may be used on are changed by their own routes (pipelinesSetCredential, pipelinesSetSecretRefs), which need a passkey of the last five minutes. The name is not changed here.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -19891,8 +19899,8 @@ components:
       required: false
       schema:
         type: string
-        maxLength: 64
-        pattern: ^[A-Za-z0-9_-]{64}$
+        maxLength: 2048
+        pattern: ^[A-Za-z0-9_-]+$
     ContentSHA256:
       description: 'The SHA-256 of the bytes of the body, in lower-case hexadecimal: the server refuses a body that is not these bytes.'
       name: X-Content-SHA256
@@ -20184,8 +20192,8 @@ components:
       required: false
       schema:
         type: string
-        maxLength: 64
-        pattern: ^[A-Za-z0-9_-]{64}$
+        maxLength: 2048
+        pattern: ^[A-Za-z0-9_-]+$
     PersonCookie:
       description: A person's session the browser already holds, which ends when a new one starts.
       name: __Host-lw_session
@@ -20238,8 +20246,8 @@ components:
       required: false
       schema:
         type: string
-        maxLength: 64
-        pattern: ^[A-Za-z0-9_-]{64}$
+        maxLength: 2048
+        pattern: ^[A-Za-z0-9_-]+$
     ResourceID:
       description: The id of the resource, which its module gave it.
       name: resource
@@ -25463,6 +25471,7 @@ components:
       required:
         - cell
         - operators
+        - request
       type: object
       additionalProperties: false
       properties:
@@ -25474,6 +25483,8 @@ components:
           description: How many operators the installation has.
           type: integer
           minimum: 0
+        request:
+          $ref: '#/components/schemas/RequestReading'
     InstallationActor:
       description: Who did the work on the installation.
       required:
@@ -27141,6 +27152,9 @@ components:
           format: date-time
         credential:
           $ref: '#/components/schemas/SecretReference'
+        credential_cleared:
+          description: True in the answer of a change that took the credential reference off because the pipeline now reads from another place; name it again with pipelinesSetCredential, for the new place. Absent otherwise.
+          type: boolean
         default_branch:
           description: The default branch, without refs/heads/.
           type: string
@@ -27991,6 +28005,40 @@ components:
           type: string
           enum:
             - required
+    RequestReading:
+      description: How this request's own address was read, so that a wrong setting of the proxies is seen.
+      required:
+        - client
+        - peer
+        - forwarded_for
+        - rule
+        - proxies
+      type: object
+      additionalProperties: false
+      properties:
+        client:
+          description: The address the server took you to be.
+          type: string
+          maxLength: 64
+        forwarded_for:
+          description: The entries of X-Forwarded-For as they arrived, the last sixteen.
+          type: array
+          items:
+            type: string
+            maxLength: 64
+          maxItems: 16
+        peer:
+          description: The address that connected to the server.
+          type: string
+          maxLength: 64
+        proxies:
+          description: 'How many proxies are named: the most entries of X-Forwarded-For a request is read past.'
+          type: integer
+          minimum: 0
+        rule:
+          description: How the server reads a forwarded request, in words.
+          type: string
+          maxLength: 8192
     RoleChange:
       description: A role to give.
       required:

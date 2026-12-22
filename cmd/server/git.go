@@ -46,7 +46,7 @@ type gitArgs struct {
 	prefixes prefixList
 	// trusted are the proxies in front of the transport, the ones whose X-Forwarded-For and X-Forwarded-Proto are believed; serve sets it
 	// from -trusted-proxies, so a request that a trusted proxy carried over TLS counts as secure and is not refused for its Basic credential.
-	trusted []netip.Prefix
+	trusted [][]netip.Prefix
 	// ssh is Git over SSH, which is served beside the transport in the same Git role.
 	ssh sshArgs
 	// publicURL is the address clients reach the server's own Git at, with its prefix if it has one (-git-public-url); a pipeline is linked
@@ -421,5 +421,5 @@ func (o gitObserver) Observe(ob role.Observation) {
 	}
 	say("git request", "transport", ob.Transport, "service", ob.Service, "advertise", ob.Advertise,
 		"outcome", string(ob.Outcome), "status", ob.Status, "duration", ob.Duration, "bytes_in", ob.BytesIn, "bytes_out", ob.BytesOut,
-		"organization", ob.Organization, "repository", ob.Repository, "verdict", int(ob.Verdict))
+		"organization", ob.Organization, "repository", ob.Repository, "verdict", int(ob.Verdict), "client", ob.Client.String())
 }

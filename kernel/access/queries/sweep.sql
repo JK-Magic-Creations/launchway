@@ -3,8 +3,8 @@
 DELETE FROM kernel.access_feed WHERE txn_at < now() - make_interval(secs => 3600);
 
 -- name: SweepCeremonies :execrows
--- Removes the ceremonies that expired an hour ago or more.
-DELETE FROM kernel.ceremonies WHERE expires_at < now() - make_interval(secs => 3600);
+-- Removes the ceremonies that expired: one that did can no longer be finished, and anybody may start them.
+DELETE FROM kernel.ceremonies WHERE expires_at < now() - interval '1 hour';
 
 -- name: SweepCodes :execrows
 -- Removes the codes that were made a day ago or more.

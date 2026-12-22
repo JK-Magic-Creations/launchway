@@ -103,8 +103,10 @@ exit $LAUNCHWAY_EXIT`
 
 // Executor runs steps in containers. It is made with New and is safe for concurrent use by the agent's items.
 type Executor struct {
-	cfg  Config
-	http *httpclient.Client
+	cfg Config
+	// logDriver is what the runtime is asked to keep a container's output with (create); only a test sets another.
+	logDriver string
+	http      *httpclient.Client
 
 	mu      sync.Mutex
 	running map[*stepRun]struct{}
@@ -143,7 +145,7 @@ func New(cfg Config) (*Executor, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
 	}
-	return &Executor{cfg: cfg, http: hc, running: map[*stepRun]struct{}{}}, nil
+	return &Executor{cfg: cfg, logDriver: fileLogs, http: hc, running: map[*stepRun]struct{}{}}, nil
 }
 
 // Pull pulls the image from its registry and returns its digest, as "sha256:" and the hash. An image given with a digest is pulled as
@@ -214,7 +216,8 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 			return out, fmt.Errorf("%w: %w", agent.ErrBegun, kerr)
 		}
 	}
-	logs, stopLogs := e.stream(ctx, id, stdout, stderr)
+	given := &logCursor{}
+	logs, stopLogs := e.stream(ctx, id, given, stdout, stderr)
 	// Whatever way Run returns, the copy of the output is stopped and waited for before it does.
 	defer func() {
 		if lerr := endLogs(ctx, logs, stopLogs); lerr != nil && err == nil {
@@ -227,6 +230,12 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	drained, drainCancel := context.WithTimeout(ctx, drainWait)
 	defer drainCancel()
 	lerr := logs.Wait(drained)
+	if lerr == nil {
+		// A followed stream that ended is not proof that everything was given: one more read, not followed, gives what it left out.
+		if lerr = e.rest(drained, id, given, stdout, stderr); lerr != nil {
+			lerr = fmt.Errorf("container: the end of the output could not be read: %w", lerr)
+		}
+	}
 	if lerr == nil && out.OOM {
 		// The output has ended, so the note is the last thing written.
 		_, lerr = fmt.Fprintf(stderr, "the step was killed because it used more memory than its limit (%d MiB): raise the Station's --step-memory-mib, which /tmp counts against, or reduce parallelism\n", e.cfg.MemoryBytes>>20)
@@ -377,11 +386,12 @@ func (e *Executor) terminate(ctx context.Context, id string) (asked bool, err er
 	return true, fmt.Errorf("container: the request that asks a step to end failed with status %d: %q", done.ExitCode, said)
 }
 
-// stream starts the output of a container to the writers. It ends when the container does, or when the returned function is called.
-func (e *Executor) stream(ctx context.Context, id string, stdout, stderr io.Writer) (*spawn.Task, context.CancelFunc) {
+// stream starts the output of a container to the writers, counting in given what it gave. It ends when the runtime ends it, or when the
+// returned function is called. given is read once the task has ended.
+func (e *Executor) stream(ctx context.Context, id string, given *logCursor, stdout, stderr io.Writer) (*spawn.Task, context.CancelFunc) {
 	logCtx, cancel := context.WithCancel(ctx)
 	task := spawn.Go(logCtx, "step output "+id, func(c context.Context) error {
-		return e.logs(c, id, stdout, stderr)
+		return e.logs(c, id, given, stdout, stderr)
 	})
 	return task, cancel
 }
@@ -552,6 +562,14 @@ func checkStep(s agent.Step) error {
 	return nil
 }
 
+// fileLogs is the log driver of a step's container: a file removed with the container.
+const fileLogs = "json-file"
+
+// logConfig names the driver a runtime keeps a container's output with.
+type logConfig struct {
+	Type string `json:"Type"`
+}
+
 // create makes the step's container: the workspace as its only bind mount, the sandbox flags, the limits and the script.
 func (e *Executor) create(ctx context.Context, s agent.Step) (string, error) {
 	type hostConfig struct {
@@ -565,6 +583,7 @@ func (e *Executor) create(ctx context.Context, s agent.Step) (string, error) {
 		ReadonlyRootfs bool              `json:"ReadonlyRootfs"`
 		NetworkMode    string            `json:"NetworkMode"`
 		Tmpfs          map[string]string `json:"Tmpfs"`
+		LogConfig      logConfig         `json:"LogConfig"`
 	}
 	body := struct {
 		Image      string            `json:"Image"`
@@ -594,6 +613,10 @@ func (e *Executor) create(ctx context.Context, s agent.Step) (string, error) {
 			ReadonlyRootfs: true,
 			NetworkMode:    "bridge",
 			Tmpfs:          map[string]string{"/tmp": tmpfs},
+			// The output is kept in a file that is removed with the container, whatever the machine's runtime does by default. With
+			// journald it would stay in the machine's journal, unmasked, long after the step, and the runtime can end a followed read
+			// before the last lines. Docker and Podman both take json-file (Podman's name for it is k8s-file).
+			LogConfig: logConfig{Type: e.logDriver},
 		},
 	}
 	var out struct {
@@ -688,29 +711,63 @@ func (r *refusal) Error() string {
 	return fmt.Sprintf("container: %s %s: %s: %s", r.method, r.path, r.status, r.message)
 }
 
-// logs streams the container's output to the writers, in windows like the wait. A window that ends asks again from the last line given,
-// until the stream ends because the container did. Each line carries the time the runtime wrote it, and a line at or before the last one
-// given is not given again.
-func (e *Executor) logs(ctx context.Context, id string, stdout, stderr io.Writer) error {
-	var last time.Time
+// logCursor is how far the output of a container has been given: the time of the last line, and how many lines of that time were given,
+// as a runtime may give many lines the same time.
+type logCursor struct {
+	last   time.Time
+	atLast int
+}
+
+// gave counts a line given.
+func (c *logCursor) gave(at time.Time) {
+	switch {
+	case at.After(c.last):
+		c.last, c.atLast = at, 1
+	case at.Equal(c.last):
+		c.atLast++
+	}
+}
+
+// logs streams the container's output to the writers, in windows like the wait. A window that ends asks again from where the last one
+// stood, until the runtime ends the stream. That end is not proof that all was given (rest).
+func (e *Executor) logs(ctx context.Context, id string, given *logCursor, stdout, stderr io.Writer) error {
 	for {
-		done, err := e.logWindow(ctx, id, &last, stdout, stderr)
+		done, err := e.logWindow(ctx, id, given, stdout, stderr)
 		if err != nil || done {
 			return err
 		}
 	}
 }
 
-// logWindow makes one request for the output after last, which lasts for the poll window. It reports whether the stream is over.
-func (e *Executor) logWindow(ctx context.Context, id string, last *time.Time, stdout, stderr io.Writer) (done bool, err error) {
+// openLogs asks for the output from where given stands: followed, or only what there is.
+func (e *Executor) openLogs(ctx context.Context, id string, given *logCursor, follow bool) (*http.Response, error) {
+	q := url.Values{"stdout": {"1"}, "stderr": {"1"}, "timestamps": {"1"}}
+	if follow {
+		q.Set("follow", "1")
+	}
+	if !given.last.IsZero() {
+		// The runtimes take a unix time with its fraction; RFC 3339 is refused. It is asked from just before the last line, so that the
+		// lines of the same time come again and demux skips the ones already given, whether the runtime counts since as inclusive or not.
+		since := given.last.Add(-time.Nanosecond)
+		q.Set("since", fmt.Sprintf("%d.%09d", since.Unix(), since.Nanosecond()))
+	}
+	return e.open(ctx, http.MethodGet, "/containers/"+id+"/logs", q, nil)
+}
+
+// rest reads, after the container has ended, what there is after the lines given, and gives it.
+func (e *Executor) rest(ctx context.Context, id string, given *logCursor, stdout, stderr io.Writer) error {
+	resp, err := e.openLogs(ctx, id, given, false)
+	if err != nil {
+		return err
+	}
+	return errors.Join(demux(resp.Body, given, stdout, stderr), resp.Body.Close())
+}
+
+// logWindow makes one followed request for the output after given, which lasts for the poll window. It reports whether the stream is over.
+func (e *Executor) logWindow(ctx context.Context, id string, given *logCursor, stdout, stderr io.Writer) (done bool, err error) {
 	window, cancel := context.WithTimeout(ctx, e.cfg.Poll)
 	defer cancel()
-	q := url.Values{"stdout": {"1"}, "stderr": {"1"}, "follow": {"1"}, "timestamps": {"1"}}
-	if !last.IsZero() {
-		// The runtimes take a unix time with its fraction; RFC 3339 is refused.
-		q.Set("since", fmt.Sprintf("%d.%09d", last.Unix(), last.Nanosecond()))
-	}
-	resp, err := e.open(window, http.MethodGet, "/containers/"+id+"/logs", q, nil)
+	resp, err := e.openLogs(window, id, given, true)
 	if err != nil {
 		switch {
 		case ctx.Err() != nil:
@@ -720,7 +777,7 @@ func (e *Executor) logWindow(ctx context.Context, id string, last *time.Time, st
 		}
 		return false, err
 	}
-	demuxErr := demux(resp.Body, last, stdout, stderr)
+	demuxErr := demux(resp.Body, given, stdout, stderr)
 	closeErr := resp.Body.Close()
 	switch {
 	case demuxErr == nil, ctx.Err() != nil:
@@ -733,9 +790,12 @@ func (e *Executor) logWindow(ctx context.Context, id string, last *time.Time, st
 
 // demux copies the frames of a container's output to stdout and stderr, and ends cleanly at the end of the stream, at a frame boundary.
 // A frame is an eight-byte header, the stream (1 for standard output, 2 for standard error), three zero bytes and the length of the
-// payload, then the payload, which is the time the runtime wrote it, a space, and the text. A frame at or before last is skipped; last
-// is the time of the last frame given.
-func demux(r io.Reader, last *time.Time, stdout, stderr io.Writer) error {
+// payload, then the payload, which is the time the runtime wrote it, a space, and the text. The stream may start with lines given
+// before: those earlier than the last one given are skipped, and as many of its time as were given. From the first new line on, nothing
+// is skipped, so lines of one time are all given.
+func demux(r io.Reader, given *logCursor, stdout, stderr io.Writer) error {
+	from, repeated := given.last, given.atLast
+	fresh := from.IsZero()
 	var header [8]byte
 	for {
 		if _, err := io.ReadFull(r, header[:]); err != nil {
@@ -760,8 +820,15 @@ func demux(r io.Reader, last *time.Time, stdout, stderr io.Writer) error {
 		if err != nil {
 			return fmt.Errorf("container: an output frame's time: %w", err)
 		}
-		if !last.IsZero() && !at.After(*last) {
-			continue
+		if !fresh {
+			if at.Before(from) {
+				continue
+			}
+			if at.Equal(from) && repeated > 0 {
+				repeated--
+				continue
+			}
+			fresh = true
 		}
 		dst := stdout
 		if header[0] == 2 {
@@ -770,7 +837,7 @@ func demux(r io.Reader, last *time.Time, stdout, stderr io.Writer) error {
 		if _, err := dst.Write(text); err != nil {
 			return fmt.Errorf("container: writing the output: %w", err)
 		}
-		*last = at
+		given.gave(at)
 	}
 }
 

@@ -37,7 +37,7 @@ The tables list the operations of `kernel/access/contract.yaml`, the cookies and
 
 | Name | Kind | Meaning | Source |
 |---|---|---|---|
-| `__Host-lw_ceremony` | cookie | Binds a setup or sign-in ceremony to the browser; 64 characters; lives 5 minutes | `CeremonyCookie` |
+| `__Host-lw_ceremony` | cookie | Holds a setup or sign-in ceremony, sealed, and binds it to the browser; lives 5 minutes | `CeremonyCookie` |
 | `__Host-lw_operator` | cookie | The session; 64 characters; lives at most 12 hours | `SessionCookie` |
 | `Origin` | header | Must equal `-public-origin` on a request that changes something | `Service.sameOrigin` |
 | `Sec-Fetch-Site` | header | When sent, must be `same-origin` on a request that changes something | `Service.sameOrigin` |

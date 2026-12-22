@@ -1,0 +1,272 @@
+{{- $v := .Values -}}
+{{- $e := $v.edgeProxy -}}
+{{- if $e.enabled }}
+{{- $name := printf "%s-edge" (include "launchway.fullname" .) -}}
+{{- $full := include "launchway.fullname" . }}
+{{- /* Refused at render: an image with no digest, a missing certificate, and a proxy nobody is named to reach. */}}
+{{- $_ := include "launchway.image" $e.image }}
+{{- if not $e.serverCertificate.name }}{{ fail "edgeProxy.serverCertificate.name is required: the Secret with the certificate shown for the public name" }}{{ end }}
+{{- if not $e.clientAuthority.name }}{{ fail "edgeProxy.clientAuthority.name is required: the Secret with the authority of the client certificates to accept" }}{{ end }}
+{{- if and $v.global.networkPolicy.enabled (not $e.from) }}{{ fail "edgeProxy.from is required: who may connect to the edge proxy, such as the gateway's namespace" }}{{ end }}
+# The edge proxy: it takes a connection only with a client certificate of the given authority, such as the one a public proxy in
+# front shows (authenticated origin pulls), and passes the request on. It ends TLS, so put it behind a passthrough listener.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "launchway.labels" (dict "root" . "component" "edge") | nindent 4 }}
+data:
+  # The certificates are read through files that are watched, so a Secret that changes is taken up with no restart.
+  server.yaml: |
+    resources:
+      - "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.Secret
+        name: server
+        tls_certificate:
+          certificate_chain: {filename: /etc/edge/server/tls.crt}
+          private_key: {filename: /etc/edge/server/tls.key}
+          watched_directory: {path: /etc/edge/server}
+  clients.yaml: |
+    resources:
+      - "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.Secret
+        name: clients
+        validation_context:
+          trusted_ca: {filename: /etc/edge/clients/ca.crt}
+          watched_directory: {path: /etc/edge/clients}
+  envoy.yaml: |
+    node: {id: edge, cluster: edge}
+    overload_manager:
+      resource_monitors:
+        - name: envoy.resource_monitors.global_downstream_max_connections
+          typed_config:
+            "@type": type.googleapis.com/envoy.extensions.resource_monitors.downstream_connections.v3.DownstreamConnectionsConfig
+            max_active_downstream_connections: {{ int $e.maxConnections }}
+    static_resources:
+      listeners:
+        - name: public
+          address: {socket_address: {address: 0.0.0.0, port_value: {{ int $e.port }}}}
+          per_connection_buffer_limit_bytes: 1048576
+          filter_chains:
+            - transport_socket:
+                name: envoy.transport_sockets.tls
+                typed_config:
+                  "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+                  require_client_certificate: true
+                  common_tls_context:
+                    tls_params: {tls_minimum_protocol_version: TLSv1_2}
+                    alpn_protocols: [h2, http/1.1]
+                    tls_certificate_sds_secret_configs:
+                      - name: server
+                        sds_config: {path_config_source: {path: /etc/edge/config/server.yaml}}
+                    validation_context_sds_secret_config:
+                      name: clients
+                      sds_config: {path_config_source: {path: /etc/edge/config/clients.yaml}}
+              filters:
+                - name: envoy.filters.network.http_connection_manager
+                  typed_config:
+                    "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                    stat_prefix: edge
+                    # X-Forwarded-For goes on as it came: the proxy in front wrote the visitor's address, and this proxy
+                    # does not see where its own connections come from behind a passthrough listener.
+                    use_remote_address: false
+                    normalize_path: true
+                    common_http_protocol_options: {headers_with_underscores_action: REJECT_REQUEST, idle_timeout: 900s}
+                    request_headers_timeout: 20s
+                    # Long polls and log streams stay open; a request or answer that stops moving this long is ended.
+                    stream_idle_timeout: {{ $e.idleTimeout | quote }}
+                    route_config:
+                      request_headers_to_add:
+                        - header: {key: x-forwarded-proto, value: https}
+                          append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                      virtual_hosts:
+                        - name: launchway
+                          domains: [{{ include "launchway.host" . | quote }}, {{ printf "%s:443" (include "launchway.host" .) | quote }}]
+                          routes:
+                            {{- if $v.git.enabled }}
+                            - match: {path_separated_prefix: {{ $v.git.pathPrefix | quote }}}
+                              route: {cluster: git, timeout: 0s}
+                            {{- end }}
+                            - match: {prefix: /}
+                              route: {cluster: server, timeout: 0s}
+                    http_filters:
+                      - name: envoy.filters.http.router
+                        typed_config: {"@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router}
+        - name: ready
+          address: {socket_address: {address: 0.0.0.0, port_value: {{ int $e.readyPort }}}}
+          filter_chains:
+            - filters:
+                - name: envoy.filters.network.http_connection_manager
+                  typed_config:
+                    "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                    stat_prefix: ready
+                    route_config:
+                      virtual_hosts:
+                        - name: ready
+                          domains: ["*"]
+                          routes:
+                            - match: {path: /ready}
+                              direct_response: {status: 200}
+                    http_filters:
+                      - name: envoy.filters.http.router
+                        typed_config: {"@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router}
+      clusters:
+        - name: server
+          type: STRICT_DNS
+          connect_timeout: 5s
+          load_assignment:
+            cluster_name: server
+            endpoints: [{lb_endpoints: [{endpoint: {address: {socket_address: {address: {{ $full }}-server, port_value: 80}}}}]}]
+        {{- if $v.git.enabled }}
+        - name: git
+          type: STRICT_DNS
+          connect_timeout: 5s
+          load_assignment:
+            cluster_name: git
+            endpoints: [{lb_endpoints: [{endpoint: {address: {socket_address: {address: {{ $full }}-git, port_value: 80}}}}]}]
+        {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "launchway.labels" (dict "root" . "component" "edge") | nindent 4 }}
+spec:
+  replicas: {{ $e.replicas }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "launchway.selectorLabels" (dict "root" . "component" "edge") | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  template:
+    metadata:
+      labels:
+        {{- include "launchway.labels" (dict "root" . "component" "edge") | nindent 8 }}
+      annotations:
+        checksum/config: {{ printf "%v%v%s%s" $e $v.git.enabled $v.git.pathPrefix $v.publicOrigin | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      {{- include "launchway.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "launchway.selectorLabels" (dict "root" . "component" "edge") | nindent 14 }}
+      containers:
+        - name: proxy
+          image: {{ include "launchway.image" $e.image | quote }}
+          command: ["envoy", "-c", "/etc/edge/config/envoy.yaml", "--concurrency", "2", "--disable-hot-restart", "--log-level", "warning"]
+          ports:
+            - {name: https, containerPort: {{ int $e.port }}, protocol: TCP}
+            - {name: ready, containerPort: {{ int $e.readyPort }}, protocol: TCP}
+          readinessProbe:
+            httpGet: {path: /ready, port: ready}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /ready, port: ready}
+            periodSeconds: 10
+            failureThreshold: 6
+          securityContext:
+            {{- include "launchway.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml $e.resources | nindent 12 }}
+          volumeMounts:
+            - {name: edge-config, mountPath: /etc/edge/config, readOnly: true}
+            - {name: server, mountPath: /etc/edge/server, readOnly: true}
+            - {name: clients, mountPath: /etc/edge/clients, readOnly: true}
+      # The certificates are mounted into the proxy itself, not copied once, so that a changed Secret is taken up with no restart.
+      # The pod holds this one container and these two secrets, each only the keys named.
+      volumes:
+        - name: edge-config
+          configMap: {name: {{ $name }}}
+        - name: server
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: {{ $e.serverCertificate.name | quote }}
+                  items:
+                    - {key: {{ $e.serverCertificate.certKey | quote }}, path: tls.crt}
+                    - {key: {{ $e.serverCertificate.keyKey | quote }}, path: tls.key}
+        - name: clients
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: {{ $e.clientAuthority.name | quote }}
+                  items:
+                    - {key: {{ $e.clientAuthority.key | quote }}, path: ca.crt}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "launchway.labels" (dict "root" . "component" "edge") | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "launchway.selectorLabels" (dict "root" . "component" "edge") | nindent 4 }}
+  ports:
+    - {name: https, port: 443, targetPort: https, protocol: TCP}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "launchway.labels" (dict "root" . "component" "edge") | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "launchway.selectorLabels" (dict "root" . "component" "edge") | nindent 6 }}
+{{- if $e.tlsRoute.parentRefs }}
+---
+# The passthrough listener of the Gateway must be for this name alone: the other names of the Gateway are not asked for a
+# certificate.
+apiVersion: {{ $e.tlsRoute.apiVersion }}
+kind: TLSRoute
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "launchway.labels" (dict "root" . "component" "edge") | nindent 4 }}
+spec:
+  parentRefs:
+    {{- toYaml $e.tlsRoute.parentRefs | nindent 4 }}
+  hostnames:
+    - {{ include "launchway.host" . | quote }}
+  rules:
+    - backendRefs:
+        - name: {{ $name }}
+          port: 443
+{{- end }}
+{{- if $v.global.networkPolicy.enabled }}
+{{- /* From the gateway to the proxy's port; from the proxy to the server and the Git role, and nothing else. Policies add up, so
+       the two that let the proxy in are of their own and the server's and the Git role's stay as they are. */}}
+{{- $ns := .Release.Namespace }}
+{{- $edge := list (dict "namespace" $ns "podLabels" (include "launchway.selectorLabels" (dict "root" . "component" "edge") | fromYaml)) }}
+{{- $server := dict "peers" (list (dict "namespace" $ns "podLabels" (include "launchway.selectorLabels" (dict "root" . "component" "server") | fromYaml))) "ports" (list (dict "port" $v.ports.http)) }}
+{{- $out := list $server }}
+{{- if $v.git.enabled }}{{ $out = append $out (dict "peers" (list (dict "namespace" $ns "podLabels" (include "launchway.selectorLabels" (dict "root" . "component" "git") | fromYaml))) "ports" (list (dict "port" $v.ports.git))) }}{{ end }}
+---
+{{ include "launchway.policy" (dict "root" . "name" $name "component" "edge" "ingress" (list (dict "peers" $e.from "ports" (list (dict "port" $e.port)))) "egress" $out) }}
+---
+{{ include "launchway.policy" (dict "root" . "name" (printf "%s-server-from-edge" $full) "component" "server" "ingress" (list (dict "peers" $edge "ports" (list (dict "port" $v.ports.http)))) "egress" (list)) }}
+{{- if $v.git.enabled }}
+---
+{{ include "launchway.policy" (dict "root" . "name" (printf "%s-git-from-edge" $full) "component" "git" "ingress" (list (dict "peers" $edge "ports" (list (dict "port" $v.ports.git)))) "egress" (list)) }}
+{{- end }}
+{{- end }}
+{{- end }}

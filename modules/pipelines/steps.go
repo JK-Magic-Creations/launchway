@@ -277,7 +277,7 @@ func (f *Flights) linkAndGrants(ctx context.Context, u *work.Unit, pr pipelinesd
 		return "", nil, false, err
 	}
 	if !ok || found.Address == "" || strings.TrimSuffix(strings.TrimSuffix(pr.RepositoryUrl, "/"), ".git") != found.Address {
-		return "", grantsOfPipeline(grants), ok, nil // stale: the repository is there, and is not at the address the pipeline clones
+		return "", grantsOfPipeline(grants), true, nil // stale: the address is not, or no longer, that of the repository the pipeline is linked to
 	}
 	return found.DefaultBranch, grants, false, nil
 }

@@ -101,6 +101,9 @@ type Config struct {
 	Backlog func(NoticeBacklog)
 	// FallbackWait is how long a request waits for a place to read the database while the feed is stale (default 100 ms).
 	FallbackWait time.Duration
+	// ReadPlaces is how many reads of one kind of credential (sessions, tokens, Stations) run at once, at least 2; the server
+	// sets it so that the three together stay below the database pool. The default is 16.
+	ReadPlaces int
 	// MemoryOff has every question answered from the database, as a server does whose feed is stale: a test's way to see that nothing
 	// depends on what the memory happens to hold. The server never sets it.
 	MemoryOff bool
@@ -175,7 +178,9 @@ type Service struct {
 	// tokenFallback caps the reads of API tokens from the database, apart from the sessions': a spray of well-formed random tokens fills
 	// these places and no more.
 	tokenFallback *fallback
-	refused       refusals
+	// stationFallback caps the reads of Stations and replicas, which are made on every request of theirs.
+	stationFallback *fallback
+	refused         refusals
 	// uses is what this server has noted of the use of API tokens and not yet written.
 	uses    *tokenUses
 	polled  func(error)
@@ -186,11 +191,9 @@ type Service struct {
 	// dummyVerifier is a session verifier no session has, sealed and compared when a request names a session that does not
 	// exist, so it costs what one that exists costs.
 	dummyVerifier []byte
-	// codeTries slows the tries of host codes address by address, inviteTries the tries of invitations, and signInTries the
-	// refused sign-ins of members.
+	// codeTries slows the tries of host and recovery codes, and inviteTries the tries of invitations (see addressTries).
 	codeTries   *addressTries
 	inviteTries *addressTries
-	signInTries *addressTries
 	rec         Recorder
 	orgs        Organizations
 	orgByID     func(ctx context.Context, id uuid.UUID) (tenancy.Organization, error)
@@ -303,14 +306,18 @@ func New(cfg Config) (*Service, error) {
 	if err != nil {
 		return nil, errors.Join(ErrConfig, err)
 	}
+	places := cfg.ReadPlaces
+	if places <= 0 {
+		places = fallbackPlaces
+	}
 	waitFor := cfg.FallbackWait
 	if waitFor <= 0 {
 		waitFor = 100 * time.Millisecond
 	}
 	s := &Service{
 		door: cfg.Door, keys: cfg.Keys, rp: rp, cell: cfg.Cell, clock: cfg.Clock, pacer: cfg.Pacer, log: cfg.Logger, cols: cols,
-		polled: cfg.Polled, backlog: cfg.Backlog, cache: newCache(cfg.Clock), fallback: newFallback(fallbackPlaces, waitFor), tokenFallback: newFallback(fallbackPlaces, waitFor), dummy: dummyKey(), codeTries: newAddressTries(),
-		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)), inviteTries: newAddressTries(), signInTries: newAddressTries(), rec: cfg.Recorder, orgs: cfg.Organizations, orgByID: cfg.OrganizationByID, migrated: cfg.Migrated,
+		polled: cfg.Polled, backlog: cfg.Backlog, cache: newCache(cfg.Clock), fallback: newFallback(places, waitFor), tokenFallback: newFallback(places, waitFor), stationFallback: newFallback(places, waitFor), dummy: dummyKey(), codeTries: newAddressTries(),
+		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)), inviteTries: newAddressTries(), rec: cfg.Recorder, orgs: cfg.Organizations, orgByID: cfg.OrganizationByID, migrated: cfg.Migrated,
 		uses: newTokenUses(), holds: map[string]map[string]bool{}, noticeKinds: append(noticeSpecs(), cfg.NoticeKinds...),
 	}
 	s.cache.off = cfg.MemoryOff

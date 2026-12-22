@@ -302,14 +302,18 @@ type Joined struct {
 
 // Join exchanges a join code, the Station's public key and the proof that it holds the private key (stationkey.JoinProof over the
 // code) for an identity in the code's pool. Whatever is wrong (the text, the proof, the Organization, the code, its secret, its
-// uses, its time) it is refused the same way, after the same comparison; each address has CodeTriesFree tries, then one each
-// CodeAddressEvery. The join is recorded in the Organization's ledger in the Station's name.
+// uses, its time) it is refused the same way, after the same comparison; each address has CodeTriesFree tries at one code, then
+// one each CodeAddressEvery. The join is recorded in the Organization's ledger in the Station's name.
 func (s *Service) Join(ctx context.Context, address, code, publicKey, proof string) (Joined, error) {
-	if !s.joinTries.take(address, s.clock.Now()) {
+	org, id, secret, ok := parseJoinCode(code)
+	of := ""
+	if ok {
+		of = id.String()
+	}
+	if !s.joinTries.take(address, of, s.clock.Now()) {
 		s.refuse(ctx, "station_join")
 		return Joined{}, errRefused
 	}
-	org, id, secret, ok := parseJoinCode(code)
 	key, kerr := stationkey.DecodeKey(publicKey)
 	if !ok || kerr != nil || !stationkey.VerifyJoinProof(key, code, proof) {
 		sameVerifier(verifier(purposeStationJoin, make([]byte, secretBytes)), s.dummyVerifier)
@@ -338,6 +342,7 @@ func (s *Service) Join(ctx context.Context, address, code, publicKey, proof stri
 	if err != nil {
 		return Joined{}, err
 	}
+	s.joinTries.give(address, of, s.clock.Now())
 	return out, nil
 }
 
@@ -374,6 +379,7 @@ func (s *Service) joinIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 			}
 		}
 	}
+	s.stationFallback.good(station) // a new Station is read before a stranger's guess
 	return Joined{Station: station, Organization: org, Pool: row.PoolID, KeyVersion: 1, Labels: row.Labels},
 		[]entry.Entry{{Kind: KindStationJoined, Target: entry.Ref{Kind: "station", ID: station}, Facts: map[string]any{"pool": row.PoolID, "code": id, "labels": int64(len(row.Labels))}}}, nil, nil
 }
@@ -488,6 +494,16 @@ func stationIdempotencyKey(r *http.Request) (key string, ok bool) {
 // readStation reads the Station an assertion names from its Organization, on every request: found is false when the Organization
 // does not have it, and an Organization that is gone is a Station that is not found.
 func (s *Service) readStation(ctx context.Context, org, station uuid.UUID) (row stationdb.GetStationRow, found bool, err error) {
+	release, ok := s.stationFallback.take(ctx, station)
+	if !ok {
+		return row, false, ErrBusy
+	}
+	defer release()
+	defer func() {
+		if found {
+			s.stationFallback.good(station)
+		}
+	}()
 	err = s.door.Org(ctx, org, true, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
 		var gerr error
 		row, gerr = stationdb.New(tx).GetStation(ctx, stationdb.GetStationParams{OrgID: org, ID: station})

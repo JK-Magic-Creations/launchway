@@ -187,7 +187,8 @@ type removed struct {
 // KindUnlinked is the entry of a pipeline whose link to a hosted repository was taken off, and why.
 const KindUnlinked entry.Kind = "pipelines.pipeline_unlinked"
 
-// Unlink is the job of a repository removed for good: every pipeline linked to it is unlinked, and each says why in the ledger. A
+// Unlink is the job of a repository removed for good: every pipeline linked to it is unlinked and loses the credential it named, since
+// another repository may take the address, and each says why in the ledger. A
 // pipeline linked to nothing starts no Flight for a push, and shows no link.
 func Unlink(ctx context.Context, u *work.Unit, raw []byte) error {
 	var body module.SignalBody
@@ -198,7 +199,17 @@ func Unlink(ctx context.Context, u *work.Unit, raw []byte) error {
 	if body.Version != 1 || body.Signal != SignalRemoved || json.Unmarshal(body.Payload, &gone) != nil || gone.Repository == uuid.Nil {
 		return fmt.Errorf("the payload of a removed repository is not one this module reads")
 	}
-	ids, err := pipelinesdb.New(u.Tx()).UnlinkRepository(ctx, pipelinesdb.UnlinkRepositoryParams{OrgID: u.Organization(), RepositoryID: &gone.Repository})
+	q := pipelinesdb.New(u.Tx())
+	cleared, err := q.ClearAccessOfRepository(ctx, pipelinesdb.ClearAccessOfRepositoryParams{OrgID: u.Organization(), RepositoryID: &gone.Repository})
+	if err != nil {
+		return err
+	}
+	for _, id := range cleared {
+		if err = u.Record(ctx, entry.Entry{Kind: KindChanged, Target: target(id), Facts: map[string]any{"field": "credential", "cleared_by": "repository"}}); err != nil {
+			return err
+		}
+	}
+	ids, err := q.UnlinkRepository(ctx, pipelinesdb.UnlinkRepositoryParams{OrgID: u.Organization(), RepositoryID: &gone.Repository})
 	if err != nil {
 		return err
 	}

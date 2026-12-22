@@ -28,6 +28,7 @@ func calls1() []call.Call[pipelinesdb.Queries] {
 		{Name: "AttemptsOfFlightAfter", Run: runAttemptsOfFlightAfter},
 		{Name: "BeginPurge", Run: runBeginPurge},
 		{Name: "CancelStepAttempt", Run: runCancelStepAttempt},
+		{Name: "ClearAccessOfRepository", Run: runClearAccessOfRepository},
 		{Name: "CountFlightHoldings", Run: runCountFlightHoldings},
 		{Name: "CountGrantsOfRepository", Run: runCountGrantsOfRepository},
 		{Name: "CountOpenFlights", Run: runCountOpenFlights},
@@ -193,6 +194,17 @@ func runCancelStepAttempt(ctx context.Context, qr *pipelinesdb.Queries, v call.V
 	r0, err := qr.CancelStepAttempt(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runClearAccessOfRepository(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbClearAccessOfRepositoryParams(v)
+	call.Tune(tune, "ClearAccessOfRepository", &a1)
+	collectpipelinesdbClearAccessOfRepositoryParams(&out.Given, a1)
+	r0, err := qr.ClearAccessOfRepository(ctx, a1)
+	out.Err = err
+	call.IDs(&out.Returned, r0)
 	return out
 }
 
@@ -1266,6 +1278,18 @@ func collectpipelinesdbCancelStepAttemptParams(dst *[]string, v pipelinesdb.Canc
 	call.TextPtr(dst, v.Cause)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func makepipelinesdbClearAccessOfRepositoryParams(v call.Values) pipelinesdb.ClearAccessOfRepositoryParams {
+	var out pipelinesdb.ClearAccessOfRepositoryParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = call.Ptr(v.ID())
+	return out
+}
+
+func collectpipelinesdbClearAccessOfRepositoryParams(dst *[]string, v pipelinesdb.ClearAccessOfRepositoryParams) {
+	call.ID(dst, v.OrgID)
+	call.IDPtr(dst, v.RepositoryID)
 }
 
 func collectpipelinesdbCountFlightHoldingsRow(dst *[]string, v pipelinesdb.CountFlightHoldingsRow) {

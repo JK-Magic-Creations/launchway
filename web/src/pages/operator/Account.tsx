@@ -10,6 +10,7 @@ import { Time } from "../../kit/Time.tsx";
 import { operatorAccount } from "../account/ops.ts";
 import { Passkeys } from "../account/Passkeys.tsx";
 import { Sessions } from "../account/Sessions.tsx";
+import { ForwardingCheck } from "./ForwardingCheck.tsx";
 
 async function readInstallation(signal: AbortSignal) {
   return (await operatorCall("getInstallation", {}, signal)).data;
@@ -23,12 +24,29 @@ function Operators() {
   if (read.state === "failed") {
     return <ErrorState error={read.error} />;
   }
-  const n = read.value.operators;
+  const { operators: n, request } = read.value;
   return (
-    <dl className="details">
-      <dt>Operators of this installation</dt>
-      <dd>{n === 1 ? "1, you" : String(n)}</dd>
-    </dl>
+    <>
+      <dl className="details">
+        <dt>Operators of this installation</dt>
+        <dd>{n === 1 ? "1, you" : String(n)}</dd>
+        <dt>This server sees you at</dt>
+        <dd>
+          <code>{request.client}</code>
+        </dd>
+        <dt>Connected from</dt>
+        <dd>
+          <code>{request.peer}</code>
+        </dd>
+        <dt>Forwarded addresses received</dt>
+        <dd>
+          <code>{request.forwarded_for.join(", ") || "none"}</code>
+        </dd>
+        <dt>How a forwarded request is read</dt>
+        <dd>{request.rule}</dd>
+      </dl>
+      <ForwardingCheck client={request.client} />
+    </>
   );
 }
 

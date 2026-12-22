@@ -129,8 +129,8 @@ func kinds() []entry.Spec {
 		{Kind: KindCreated, Explain: "A pipeline was made: where its definition is read from.", Fields: []entry.Field{
 			name, {Name: "default_branch", Type: entry.FieldString, Max: branchBound}, {Name: "definition_path", Type: entry.FieldString, Max: pathBound},
 		}},
-		{Kind: KindChanged, Explain: "A field of a pipeline was changed; the entry names the field, never its value.",
-			Fields: []entry.Field{{Name: "field", Type: entry.FieldString, Max: 40}}},
+		{Kind: KindChanged, Explain: "A field of a pipeline was changed; the entry names the field, never its value. cleared_by names the change that took the credential off, when nobody took it off by itself.",
+			Fields: []entry.Field{{Name: "field", Type: entry.FieldString, Max: 40}, {Name: "cleared_by", Type: entry.FieldString, Max: 40}}},
 		{Kind: KindArchived, Explain: "A pipeline was archived: it keeps its record and starts no Flight."},
 		{Kind: KindUnarchived, Explain: "A pipeline was taken out of the archive."},
 		{Kind: KindTrashed, Explain: "A pipeline was moved to the trash; its name is free from then on.", Fields: []entry.Field{name}},
@@ -463,7 +463,8 @@ func lockLive(ctx context.Context, q *pipelinesdb.Queries, org, id uuid.UUID, ve
 }
 
 // Update changes a live pipeline of the unit's Organization, made against version, and records each change as an entry of its own.
-// A change to the values a pipeline has changes nothing and records nothing. A credential is recorded as a field name only.
+// A change to the values a pipeline has changes nothing and records nothing. A credential is recorded as a field name only. A change of
+// where the pipeline reads from takes the credential off (credentialCleared).
 func (r *Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, c Change) (Pipeline, error) {
 	q, org := pipelinesdb.New(u.Tx()), u.Organization()
 	row, err := lockLive(ctx, q, org, id, version)
@@ -499,6 +500,7 @@ func (r *Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 
 // apply checks a change against a pipeline and returns the pipeline as it would be and the entries the change makes.
 func apply(p Pipeline, c Change) (Pipeline, []entry.Entry, error) {
+	was := p
 	var out []entry.Entry
 	for _, step := range []func(*Pipeline, Change) (string, bool, error){
 		setRepositoryURL, setCredential, setDefaultBranch, setDefinitionPath, setSettings, setPool, setRepository, setSecretRefs,
@@ -511,6 +513,10 @@ func apply(p Pipeline, c Change) (Pipeline, []entry.Entry, error) {
 			out = append(out, entry.Entry{Kind: KindChanged, Facts: map[string]any{"field": field}})
 		}
 	}
+	if by := credentialCleared(was, p, c); by != "" {
+		p.Credential = keys.SecretRef{}
+		out = append(out, entry.Entry{Kind: KindChanged, Facts: map[string]any{"field": "credential", "cleared_by": by}})
+	}
 	if c.Archived != nil && *c.Archived != p.Archived {
 		p.Archived = *c.Archived
 		kind := KindUnarchived
@@ -520,6 +526,22 @@ func apply(p Pipeline, c Change) (Pipeline, []entry.Entry, error) {
 		out = append(out, entry.Entry{Kind: kind})
 	}
 	return p, out, nil
+}
+
+// credentialCleared names the field whose change takes the credential off a pipeline that names one, or nothing. The one who named the
+// credential named it for the place the pipeline read from then, and a grant covers the pipeline, not a place: kept, it would be sent to
+// wherever a later change points. So any other address, or another link or none, takes it off, and it is named again as a decision
+// (pipelinesSetCredential). A change that names the credential itself says where it is to go.
+func credentialCleared(was, is Pipeline, c Change) string {
+	switch {
+	case is.Credential == (keys.SecretRef{}) || c.Credential != nil:
+		return ""
+	case is.RepositoryURL != was.RepositoryURL:
+		return "repository_url"
+	case is.RepositoryID != was.RepositoryID && was.RepositoryID != uuid.Nil:
+		return "repository"
+	}
+	return ""
 }
 
 // The steps of a change: each sets its field when the change gives a new value for it, and says the field's name and whether it
