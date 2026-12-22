@@ -112,10 +112,29 @@
   color-scheme: dark;
 }
 
+/* The title face: our own cut of Cantarell Extra Bold (kit/fonts/README.md). Until it is there a system face stands in, sized to the same
+   width and line, so that a title does not move when the font arrives. */
+@font-face {
+  font-family: Cantarell;
+  src: url("./fonts/cantarell-extrabold.woff2") format("woff2");
+  font-weight: 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Title fallback";
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("LiberationSans-Bold");
+  font-weight: 800;
+  size-adjust: 98.3%;
+  ascent-override: 100%;
+  descent-override: 22.1%;
+  line-gap-override: 0%;
+}
+
 /* Type, space, shape. A 4 px base. Titles and the one big fact of a page are Cantarell Extra Bold; everything else is the system face. */
 :root {
   --font: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif;
-  --title: Cantarell, var(--font);
+  --title: Cantarell, "Title fallback", var(--font);
   --mono: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
   --fs-small: 0.84375rem;
   --fs-body: 0.9375rem;

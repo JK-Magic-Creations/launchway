@@ -33,6 +33,8 @@ FROM scratch
 COPY --from=server /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=server /out/server /server
 COPY --from=web /out/web /srv/web
+# The license of the one font the application ships goes out with it.
+COPY web/src/kit/fonts/OFL.txt /srv/licenses/cantarell-OFL.txt
 COPY web/security-headers.json /srv/headers/security-headers.json
 USER 10001:10001
 EXPOSE 8080
