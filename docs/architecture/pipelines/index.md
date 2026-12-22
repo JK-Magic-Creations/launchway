@@ -37,7 +37,7 @@ Nothing an enterprise adds changes the format a developer writes. An enterprise 
 
 ## Invariants
 
-Every invariant is planned. The "Will be held by" column names the mechanism the code must use; the test column states the test that must fail when the property breaks.
+Every invariant is planned, but for what its row says is built. The "Will be held by" column names the mechanism the code must use; the test column states the test that must fail when the property breaks.
 
 | Id | Property | Will be held by | Test that must fail it | Status |
 |---|---|---|---|---|
@@ -48,7 +48,7 @@ Every invariant is planned. The "Will be held by" column names the mechanism the
 | PIPE-5 | An event that starts no Flight, a Flight that waits, and a step that waits each carry a recorded reason that the API returns. | A reason column on every waiting state; one event record per trigger. | Each wait kind of [waits and reasons](#waits-and-reasons) returns its reason code. | Planned |
 | PIPE-6 | A step's result counts only when it arrives with the live lease and fence of its attempt. | The kernel's fence (see [leases and fencing](../jobs/leases-and-fencing.md)). | A Station whose lease was taken reports and is refused. | Planned |
 | PIPE-7 | A value reaches a step's commands only as an environment variable or a file. No input, output or expression result is pasted into the commands text. | The definition has no substitution syntax inside `run`. | A definition that places `${...}` text in `run` gets it verbatim, unexpanded. | Planned |
-| PIPE-8 | A re-run uses the recorded commit, definition hash, library versions and image digests of the Flight it re-runs. | The re-run copies them from the earlier Flight. | Publish a new library tag, re-run, check that the old version ran. | Planned |
+| PIPE-8 | A re-run uses the recorded commit, definition hash, library versions and image digests of the Flight it re-runs. | The re-run copies them from the earlier Flight. | Publish a new library tag, re-run, check that the old version ran. | Built for the commit, the definition and the images (`TestAFlightRunsAgainAtTheSameCommitInTheSameImages`); libraries are planned |
 | PIPE-9 | A pull-request Flight takes its definition from the target branch. A cache written by a Flight of a change is never restored into a Flight of the target branch. | The planner reads the target branch for pull-request events; caches carry a trust scope. | A pull request that edits its own definition runs the target's; a cache it saves is absent from the next main Flight. | Planned |
 | PIPE-10 | Each Flight start, Flight finish, Clearance decision, secret use, cancel and Launch is an entry in the Organization's [ledger](../ledger/index.md), written in the transaction of the change. | The module's records declaration and the kernel's check at commit. | A change whose entry cannot be written does not happen. | Planned |
 | PIPE-11 | Flights, steps, logs and files of one Organization cannot be read by another. | The [wall](../tenancy/wall.md) on every table; blob keys per Organization. | The wall suite over every pipeline table. | Planned |
@@ -151,7 +151,7 @@ stateDiagram-v2
 
 | Object | Statuses (planned) |
 |---|---|
-| Flight | `queued`, `running`, `succeeded`, `failed`, `canceled`. Shown beside the status: cancel requested and why, superseded by which Flight, lane state, queue hold, restriction, review of an emergency rollback. |
+| Flight | `queued`, `running`, `succeeded`, `failed`, `canceled`. Shown beside the status: cancel requested and why, replaced by which Flight, lane state, queue hold, restriction, review of an emergency rollback. |
 | Step attempt | `pending`, `queued`, `claimed`, `running`, `waiting`, `succeeded`, `failed`, `skipped`, `canceled`. |
 | Skip kind | `condition`, `upstream`, `not_needed`, `superseded`, `paths`, `restricted`. |
 | Failure cause | `exit`, `timeout`, `infrastructure`, with a structured cause shown to people (script exit, refused by the Station, Station lost, no Station, could not run, and the delivery causes on [Delivery](delivery.md)). |
@@ -182,11 +182,39 @@ Every way a Flight or a step can sit idle has a reason code and a sentence (PIPE
 |---|---|
 | Retry | `retry` gives extra attempts, with a pause, a backoff and the causes that retry (`exit`, `timeout`, `infrastructure`). Station loss has its own budget. An automatic memory size is doubled once after an out-of-memory kill. |
 | Step timeout | Per attempt; enforced by the Station, which stops the step and reports `timeout`. |
-| Flight timeout | Counts from creation; time spent waiting for a person, a lane or a hold is excluded. A visible installation ceiling applies. |
-| Cancel | Idempotent. Pending, queued and waiting steps are canceled at once; running steps are told on the Station's next renewal; open Launches with "abort on cancel" are aborted. |
+| Flight timeout | Counts from creation (the setting `flight_timeout_hours`). A Flight that is open at its deadline is canceled by the platform, in the way a person cancels one, with the cause `deadline`. Leaving out the time spent waiting for a person, a lane or a hold, and an installation ceiling, are planned. |
+| Cancel | Built; see [Canceling a Flight](#canceling-a-flight). Aborting open Launches with "abort on cancel" is planned. |
 | Resume | A failed or canceled Flight runs its failed, canceled and upstream-skipped steps again in the same workspace while it is kept; succeeded steps keep their results. |
-| Re-run | A new Flight with the same commit, definition, libraries and image digests (PIPE-8): from chosen steps, failed steps only, or as a plan only. Steps before the start reuse their outcome, outputs and Clearances; Clearances after it are asked again. |
-| Supersede | A new push or pull-request Flight cancels older ones of the same ref and pipeline, never one holding a Launch (PIPE-13). |
+| Re-run | Built; see [Running a Flight again](#running-a-flight-again). Reusing outputs and Clearances is planned with them. |
+| Supersede | Built for pushes; see [Replacing older Flights](#replacing-older-flights). Pull requests, and never canceling a Flight that holds a Launch (PIPE-13), are planned with them. |
+
+#### Canceling a Flight
+
+Anyone who may start Flights in the Organization (`pipelines.run`) may cancel one, with a reason of at most 200 characters or none. The Flight then says who canceled it, when, for what and why, and the ledger holds an entry of its own (`pipelines.flight_cancel_requested`) that says a reason was given and not what it says: the reason is a person's text and stays on the Flight.
+
+- What no Station works on ends at once: steps that wait, steps in the queue, and the reading of the definition.
+- A step that runs is stopped by its Station. The Station hears of it in the answer to its next renewal, asks the step to end (TERM), gives it 10 seconds, then ends it (KILL), and sends the log and the files there are. Until it has, the Flight is still `running` and has `stopping: true`, and so does the step.
+- A Station that says nothing for two minutes is not waited for: its step ends with the cause `station_silent`, and whatever it sends later is refused.
+- A step that ended before it could be stopped keeps its result. The Flight ends `canceled` when any step was; when none was, it ends as its steps did.
+- A second cancel changes nothing and answers with the first. A Flight that has ended is not canceled (409, with how it ended).
+
+How soon a running step hears of a cancel is how often its Station renews: every 10 seconds unless the operator sets `-station-renew-every`, between a second and a third of the lease. Each running step costs one renewal in that time, a short write: 10,000 running steps make 1,000 of them a second at 10 seconds, and 333 at 30.
+
+#### Running a Flight again
+
+A Flight that ended can be run again by anyone who may start one. The repeat is a new Flight, with the next number, started by the person who asked, that names the first (`rerun_of`), as the first names its repeats. It has the first one's ref, commit, definition and event, so a condition on the event answers as before, and each step runs in the image it ran in, by its digest.
+
+- **What runs.** All of it; `failed: true` for the steps that failed or were canceled; or `steps` by name. Every step that needs one of those runs too. The rest is taken over: the repeat shows how those steps ended, their log and their files, and the Flight they ran in. Only a step that succeeded or was skipped, and whose files are still there, can be taken over; otherwise the answer names the step to add.
+- **What would run.** `pipelinesPlanRerun` answers that for the same choice, and starts nothing.
+- **Files.** What is taken over is stored once and goes when it would have gone anyway: each artifact says when (`expires_at`).
+- **Secrets.** The grants are those of now, wider or narrower than at the first run. The commit must also be in the history of its branch or tag now. If it was taken off, the repeat runs without secrets and says so (`secrets_withheld: commit_not_on_ref`), so that a commit removed from a protected branch does not get that branch's secrets by being run again. If the Git server does not answer, nothing is started.
+- **What cannot be repeated.** A Flight that is open, one its definition did not want (`not_triggered`), and one that ended before its commit was known: start a new Flight on the ref. One that ended before its definition was read, at a commit that is known, has it read again at that commit.
+
+A repeat counts as an open Flight of its pipeline.
+
+#### Replacing older Flights
+
+With `supersede: true` in the pipeline file, the Flight of a newer push to a branch cancels the Flights that older pushes to that branch started and that are still open, once its own definition was read and wanted the push. They end with the cause `replaced` and name the Flight that took their place. The default branch is left alone unless the file says `supersede: { default_branch: true }`, and tags always are. It is off unless the file says it, because a Flight that is stopped halfway may have been deploying. Flights that a person started or ran again are never replaced. Which push is newer is decided by the order in which the pushes were recorded, so a start that had to wait and comes after a newer one is replaced at once.
 
 ### Lanes and queues
 
