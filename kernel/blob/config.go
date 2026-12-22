@@ -315,10 +315,15 @@ func (c *Config) validate() error {
 	case c.SweepInterval < time.Minute || c.SweepInterval > MaxSweepInterval:
 		return fmt.Errorf("%w: the sweep interval %v is outside 1 minute .. %v (bytes are gone within the undo window and a day only if the sweep is that frequent)", ErrInvalid, c.SweepInterval, MaxSweepInterval)
 	}
+	return cmp.Or(c.validateDefaultStore(), c.validateErasure(), c.validateLimits(), c.Grow.validate(c))
+}
+
+// validateDefaultStore refuses a default store nobody registered.
+func (c *Config) validateDefaultStore() error {
 	if _, ok := c.Stores.get(c.DefaultStore); c.DefaultStore != "" && !ok {
 		return fmt.Errorf("%w: the default store %q is not registered", ErrInvalid, c.DefaultStore)
 	}
-	return cmp.Or(c.validateErasure(), c.validateLimits(), c.Grow.validate(c))
+	return nil
 }
 
 // validateErasure checks what the deletion of an Organization needs: the cell lists this part's participant, and the key

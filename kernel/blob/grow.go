@@ -181,15 +181,9 @@ func growable(pn plan) error {
 }
 
 func (s *Service) createGrowingIn(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx, scope tenancy.Scope, p *SessionParams, id uuid.UUID, family crypt.ObjectKeyFamily, first plan) (Lease, error) {
-	if err := s.settlePlacement(ctx, q, tx, scope, p.Kind); err != nil {
-		return Lease{}, err
-	}
-	pn, err := s.makePlan(ctx, q, scope, p)
+	pn, err := s.planWrite(ctx, q, tx, scope, p, first)
 	if err != nil {
 		return Lease{}, err
-	}
-	if pn.pl.Generation != first.pl.Generation || pn.spec.ID != first.spec.ID || pn.seal != first.seal {
-		return Lease{}, fmt.Errorf("%w: the placement of %q changed while the object was started", ErrBusy, p.Kind)
 	}
 	if err = s.ensureQuota(ctx, q, tx, scope); err != nil {
 		return Lease{}, err

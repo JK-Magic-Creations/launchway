@@ -2,6 +2,7 @@ package blob
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/internal/blobdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -33,4 +34,21 @@ func (s *Service) settlePlacement(ctx context.Context, q *blobdb.Queries, tx ten
 		return err
 	}
 	return s.record(ctx, tx, scope, event{kind: KindPlacementSet, blobKind: kind, store: p.Store, seal: p.SealMode, generation: p.Generation})
+}
+
+// planWrite plans a write again in its own transaction, after placing the kind on the default store if nothing has placed it. It is
+// ErrBusy when the placement is not the one the look before the write planned by.
+func (s *Service) planWrite(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx, scope tenancy.Scope, p *SessionParams, first plan) (plan, error) {
+	if err := s.settlePlacement(ctx, q, tx, scope, p.Kind); err != nil {
+		return plan{}, err
+	}
+	pn, err := s.makePlan(ctx, q, scope, p)
+	if err != nil {
+		return plan{}, err
+	}
+	// a placement set between the look and the write may have the default's generation and another store
+	if pn.pl.Generation != first.pl.Generation || pn.spec.ID != first.spec.ID || pn.seal != first.seal {
+		return plan{}, fmt.Errorf("%w: the placement of %q changed while the write was started", ErrBusy, p.Kind)
+	}
+	return pn, nil
 }
