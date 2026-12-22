@@ -150,7 +150,7 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	forwarded := &queueLate{}
-	blobs, err := blob.New(&blob.Config{Stores: stores, DefaultStore: "disk", Cell: cell, Keys: keys, Recorder: rec, Clock: clk, Queue: forwarded,
+	blobs, err := blob.New(&blob.Config{Stores: stores, DefaultStore: "disk", Cell: cell, Keys: keys, Recorder: rec, Clock: clk, ErasureClock: clk, Queue: forwarded,
 		Kinds: append(blob.DefaultKinds(), set.BlobKinds()...)})
 	if err != nil {
 		t.Fatal(err)
