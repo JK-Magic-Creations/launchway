@@ -217,14 +217,9 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	if serr := e.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil); serr != nil {
 		return out, serr
 	}
-	// A Cancel that came while the container was being started may have found it not yet running: it is killed, as nothing of it has run long.
-	killed := e.cancelled(st) != ""
-	if killed {
-		if kerr := e.kill(ctx, id); kerr != nil {
-			return out, kerr
-		}
-	}
-	if out, err = e.outcome(ctx, rctx, id, st, killed); err != nil {
+	// A step stopped while it was being started is stopped as a running one is (outcome): asked to end, then killed after the grace. Its
+	// output is attached, so it may have run, and said so, before the start was answered.
+	if out, err = e.outcome(ctx, rctx, id, st); err != nil {
 		return out, err
 	}
 	drained, drainCancel := context.WithTimeout(ctx, drainWait)
@@ -254,10 +249,10 @@ func endOutput(ctx context.Context, output *spawn.Task, stop context.CancelFunc)
 	return nil
 }
 
-// outcome waits for the step to end, or ends it when its own context rctx does, and says how it ended. killed is set when it was killed as it
-// was started. A step that ended by itself before it was asked to has its own result, whatever was asked for meanwhile; one that was killed
+// outcome waits for the step to end, or ends it when its own context rctx does, and says how it ended. A step that ended by itself before it
+// was asked to has its own result, whatever was asked for meanwhile; one that was killed
 // while its Cancel was under way (ForceCleanup) was stopped.
-func (e *Executor) outcome(ctx, rctx context.Context, id string, st *stepRun, killed bool) (agent.Outcome, error) {
+func (e *Executor) outcome(ctx, rctx context.Context, id string, st *stepRun) (agent.Outcome, error) {
 	code, err := e.waitForExit(rctx, id)
 	stopped := false
 	if err != nil {
@@ -266,7 +261,7 @@ func (e *Executor) outcome(ctx, rctx context.Context, id string, st *stepRun, ki
 		}
 	}
 	cancelled := e.cancelled(st) != ""
-	stopped = stopped || killed || cancelled && code == oomStatus
+	stopped = stopped || cancelled && code == oomStatus
 	return agent.Outcome{Exit: code, Canceled: stopped && cancelled, TimedOut: stopped && !cancelled, OOM: code == oomStatus && !stopped}, nil
 }
 

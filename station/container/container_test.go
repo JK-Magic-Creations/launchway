@@ -41,6 +41,8 @@ type fakeEngine struct {
 	creates    []map[string]any
 	deletes    []url.Values
 	kills      int
+	// starting, when set, is called before a start is answered: the container runs already.
+	starting func()
 	waitCalls  int
 	containers map[string]*fakeContainer
 	digests    []string
@@ -273,6 +275,9 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 	switch {
 	case r.Method == http.MethodPost && action == "start":
 		close(c.running)
+		if f.starting != nil {
+			f.starting()
+		}
 		w.WriteHeader(http.StatusNoContent)
 		f.started <- struct{}{}
 	case r.Method == http.MethodPost && (action == "exec" || action == "kill"):
@@ -689,6 +694,25 @@ func TestCancelKillsARunningStep(t *testing.T) {
 	case <-t.Context().Done():
 		t.Fatal("Run did not return after Cancel")
 	}
+}
+
+// A step stopped before its start was answered has its output attached and may be running: it is asked to end, as a running one is,
+// and keeps what it ended with. It is not killed with its clean-up undone.
+func TestAStopDuringTheStartLetsTheStepCleanUp(t *testing.T) {
+	f := newFakeEngine(t)
+	cleaned := 0
+	f.hang, f.termExit = true, &cleaned
+	e := executor(t, f)
+	f.starting = func() { e.Cancel("stopped while it starts") }
+	out, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, step(t, 0))
+	if err != nil || out != (agent.Outcome{Canceled: true}) {
+		t.Errorf("outcome = %+v, %v, want canceled with exit 0", out, err)
+	}
+	f.locked(func() {
+		if f.terms != 1 || f.kills != 0 {
+			t.Errorf("%d TERMs and %d kills, want 1 and 0", f.terms, f.kills)
+		}
+	})
 }
 
 // TestAStopEndsItsStepAlone checks that a step whose Stop closes is asked to end and is canceled, while another one of the same executor goes on.
