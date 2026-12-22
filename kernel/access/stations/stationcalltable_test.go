@@ -6,6 +6,7 @@ package stations_test
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -446,26 +447,35 @@ func runListPoolsMadeBy(ctx context.Context, qr *stationdb.Queries, v call.Value
 	a1 := stationdb.ListPoolsMadeByParams{OrgID: v.OrgID(), CreatedBy: v.ID(), RowLimit: 100}
 	call.Tune(tune, "ListPoolsMadeBy", &a1)
 	rows, err := qr.ListPoolsMadeBy(ctx, a1)
-	return listed(rows, err, func(r stationdb.ListPoolsMadeByRow) (uuid.UUID, string) { return r.ID, r.Name }, a1.OrgID, a1.CreatedBy)
+	return listed(rows, err, a1.OrgID, a1.CreatedBy)
 }
 
 func runVoidJoinCodesMadeBy(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	a1 := stationdb.VoidJoinCodesMadeByParams{OrgID: v.OrgID(), CreatedBy: v.ID()}
 	call.Tune(tune, "VoidJoinCodesMadeBy", &a1)
 	rows, err := qr.VoidJoinCodesMadeBy(ctx, a1)
-	return listed(rows, err, func(id uuid.UUID) (uuid.UUID, string) { return id, "" }, a1.OrgID, a1.CreatedBy)
+	out := listed([]madeRow{}, err, a1.OrgID, a1.CreatedBy)
+	call.Each(&out.Returned, rows, call.ID)
+	return out
 }
 
-// listed is the outcome of a query that lists rows of an id and a name, for the ids it was given.
-func listed[R any](rows []R, err error, of func(R) (uuid.UUID, string), given ...uuid.UUID) call.Outcome {
+// madeRow is what each query of who made a thing answers about it.
+type madeRow = struct {
+	ID        uuid.UUID
+	Name      string
+	CreatedAt time.Time
+}
+
+// listed is the outcome of a query of what a member made, for the ids it was given.
+func listed[R ~madeRow](rows []R, err error, given ...uuid.UUID) call.Outcome {
 	out := call.Outcome{Err: err}
 	for _, id := range given {
 		call.ID(&out.Given, id)
 	}
 	call.Each(&out.Returned, rows, func(dst *[]string, r R) {
-		id, name := of(r)
-		call.ID(dst, id)
-		call.Text(dst, name)
+		made := madeRow(r)
+		call.ID(dst, made.ID)
+		call.Text(dst, made.Name)
 	})
 	return out
 }
