@@ -17,17 +17,21 @@ import (
 )
 
 // Commit reads one commit: its message, parents, whether it is signed, and the files it changed (against its first parent, or against
-// nothing for a first commit), up to the bound of the read.
-func (s *Server) Commit(ctx context.Context, c gitview.Caller, rev string) (gitview.Commit, error) {
+// nothing for a first commit), up to the bound of the read. With a path it gives, besides, the patch of that one file, cut at its bound.
+func (s *Server) Commit(ctx context.Context, c gitview.Caller, rev, p string) (gitview.Commit, error) {
+	p, err := gitview.CleanPath(p)
+	if err != nil {
+		return gitview.Commit{}, err
+	}
 	var out gitview.Commit
-	err := s.read(ctx, c, func(ctx context.Context, r reader) (err error) {
-		out, err = r.commitDetail(ctx, rev)
+	err = s.read(ctx, c, func(ctx context.Context, r reader) (err error) {
+		out, err = r.commitDetail(ctx, rev, p)
 		return err
 	})
 	return out, err
 }
 
-func (r reader) commitDetail(ctx context.Context, rev string) (gitview.Commit, error) {
+func (r reader) commitDetail(ctx context.Context, rev, p string) (gitview.Commit, error) {
 	id, err := r.commit(ctx, rev)
 	if err != nil {
 		return gitview.Commit{}, err
@@ -54,6 +58,9 @@ func (r reader) commitDetail(ctx context.Context, rev string) (gitview.Commit, e
 	for _, fc := range out.Files {
 		out.Additions += fc.Additions
 		out.Deletions += fc.Deletions
+	}
+	if err == nil && p != "" {
+		out.Patch, err = r.patch(ctx, base, id, p, out.Files)
 	}
 	if err == nil {
 		err = fits(out, r.lim.MaxAnswer)
@@ -542,6 +549,39 @@ func (s *Server) Blob(ctx context.Context, c gitview.Caller, rev, p string) (git
 			return err
 		}
 		return fits(out, r.lim.MaxAnswer)
+	})
+	return out, err
+}
+
+// Raw reads the bytes of one file as the repository holds them, up to the bound of a download. A symbolic link's bytes are the path
+// it names.
+func (s *Server) Raw(ctx context.Context, c gitview.Caller, rev, p string) ([]byte, error) {
+	p, err := gitview.CleanPath(p)
+	if err != nil || p == "" {
+		return nil, gitview.Invalid("a file is read by the path of the file")
+	}
+	var out []byte
+	err = s.read(ctx, c, func(ctx context.Context, r reader) error {
+		commit, cerr := r.commit(ctx, rev)
+		if cerr != nil {
+			return cerr
+		}
+		_, kind, id, size, cerr := r.entryOf(ctx, commit, p)
+		if cerr != nil {
+			return cerr
+		}
+		if kind != "blob" {
+			return gitview.Invalid("%q is not a file", p)
+		}
+		if size > r.lim.MaxRaw {
+			return gitview.ErrTooLarge
+		}
+		var cut bool
+		out, cut, err = r.runCut(ctx, r.lim.MaxRaw, "", "cat-file", "blob", "--end-of-options", id)
+		if err == nil && cut {
+			err = gitview.ErrTooLarge
+		}
+		return err
 	})
 	return out, err
 }

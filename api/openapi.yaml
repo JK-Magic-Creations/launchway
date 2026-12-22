@@ -8712,7 +8712,7 @@ paths:
         - git
       operationId: gitGetCommit
       summary: Read a commit
-      description: 'Returns one commit: its whole message, parents, whether it carries a signature (the signature is not checked) and the files it changed with their line counts, against its first parent, or against nothing for a first commit. The file list is cut at a bound (300 files unless the installation sets another) and says so.'
+      description: 'Returns one commit: its whole message, parents, whether it carries a signature (the signature is not checked) and the files it changed with their line counts, against its first parent, or against nothing for a first commit. The file list is cut at a bound (300 files unless the installation sets another) and says so. With path the patch of that one file is given too, against the same, cut at a bound.'
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/GitRepositoryName'
@@ -8724,6 +8724,13 @@ paths:
             type: string
             maxLength: 200
             pattern: ^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$
+        - description: A file whose patch is wanted.
+          name: path
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 4096
       responses:
         "200":
           description: The answer.
@@ -9229,6 +9236,60 @@ paths:
         - git.push_mirror_no_pool
         - access.station_item.queued
       x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/raw:
+    get:
+      tags:
+        - git
+      operationId: gitGetRawFile
+      summary: Download a file of a repository
+      description: 'Gives the bytes of one file at a ref as the repository holds them, saved as its name and never shown (an attachment, of the type application/octet-stream, which a browser is told not to guess). A file larger than a bound (16 MiB unless the installation sets another) is refused: clone the repository for it.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - description: A branch, a tag or a commit id. The default branch when left out.
+          name: ref
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 200
+        - description: The file.
+          name: path
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 4096
+            minLength: 1
+      responses:
+        "200":
+          description: The file.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "503":
+          $ref: '#/components/responses/Unavailable'
+      x-launchway-answer: bytes
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: bytes
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+        - unavailable
+      x-launchway-idempotency: none
+      x-launchway-permission: git.read
+      x-launchway-safety: read
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories/{repository}/ref-protection:
     get:
@@ -21419,6 +21480,8 @@ components:
           type: array
           items:
             type: string
+        patch:
+          $ref: '#/components/schemas/GitPatch'
         signature:
           $ref: '#/components/schemas/GitSignature'
         subject:

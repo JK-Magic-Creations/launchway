@@ -24,6 +24,8 @@ type BrowseLimits struct {
 	QueueWait time.Duration
 	// MaxBlob is the most of a file a read returns, in bytes. Default 512 KiB. MaxPatch is the most of one file's patch. Default 256 KiB.
 	MaxBlob, MaxPatch int64
+	// MaxRaw is the largest file that is downloaded as it is. Default 16 MiB.
+	MaxRaw int64
 	// MaxFiles is the most changed files a commit or a comparison lists. Default 300. MaxCompareCommits is the most commits a comparison
 	// lists. Default 250. MaxTreeEntries is the most entries a directory lists. Default 5000.
 	MaxFiles, MaxCompareCommits, MaxTreeEntries int
@@ -50,6 +52,7 @@ func (b BrowseLimits) withDefaults(maxConcurrent int) BrowseLimits {
 	b.LastBudget = orDuration(b.LastBudget, 6*time.Second)
 	b.MaxOutput = orBytes(b.MaxOutput, 8<<20)
 	b.MaxBlob = orBytes(b.MaxBlob, 512<<10)
+	b.MaxRaw = orBytes(b.MaxRaw, 16<<20)
 	b.MaxPatch = orBytes(b.MaxPatch, 256<<10)
 	b.MaxBlameBytes = orBytes(b.MaxBlameBytes, 1<<20)
 	b.MaxAnswer = orBytes(b.MaxAnswer, 4<<20)

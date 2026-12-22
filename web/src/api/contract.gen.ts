@@ -1148,6 +1148,7 @@ export interface Schemas {
     readonly message: string;
     /** The ids of the parents. */
     readonly parents: readonly string[];
+    readonly patch?: Schemas["GitPatch"];
     readonly signature: Schemas["GitSignature"];
     /** The first line of the message. */
     readonly subject: string;
@@ -5755,7 +5756,10 @@ export interface Operations {
       /** A commit id, or a branch or tag name. */
       readonly commit: string;
     };
-    readonly query: Record<string, never>;
+    readonly query: {
+      /** A file whose patch is wanted. */
+      readonly path?: string;
+    };
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["GitCommit"];
@@ -5890,6 +5894,24 @@ export interface Operations {
     };
     readonly body: Record<string, never>;
     readonly result: Schemas["GitMirror"];
+  };
+  /** Download a file of a repository */
+  readonly gitGetRawFile: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: {
+      /** A branch, a tag or a commit id. The default branch when left out. */
+      readonly ref?: string;
+      /** The file. */
+      readonly path: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Uint8Array;
   };
   /** Say what applies to a ref */
   readonly gitGetRefProtection: {
@@ -9902,7 +9924,7 @@ export const operations = {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/commits/{commit}",
     pathParams: ["organization", "repository", "commit"],
-    queryParams: [],
+    queryParams: ["path"],
     headerParams: [],
     answer: "json",
     status: 200,
@@ -9985,6 +10007,17 @@ export const operations = {
     status: 200,
     idempotency: "optional",
     timeoutMs: 15000,
+  },
+  gitGetRawFile: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/raw",
+    pathParams: ["organization", "repository"],
+    queryParams: ["ref", "path"],
+    headerParams: [],
+    answer: "bytes",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 120000,
   },
   gitGetRefProtection: {
     method: "GET",

@@ -486,13 +486,13 @@ describe("the commits", () => {
     expect(await screen.findByText("Because the retry was wrong.", { exact: false })).toBeTruthy();
     expect(screen.getByText(/Carries a signature, which is not checked here/)).toBeTruthy();
     expect(screen.getByText("3 lines added, 1 removed")).toBeTruthy();
-    expect(screen.getByText("+2 −1")).toBeTruthy();
-    expect(screen.getByText("Binary file")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "src/a.go" }).getAttribute("href")).toBe(
+    expect(await screen.findByText("Changed · +2 −1")).toBeTruthy();
+    expect(screen.getByText("Added · Binary file")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "View file src/a.go" }).getAttribute("href")).toBe(
       `/repositories/payments?ref=${sha(5)}&file=src%2Fa.go`,
     );
-    expect(screen.queryByRole("link", { name: "old.go" })).toBeNull();
-    expect(screen.getByText(/more files than are listed: the server lists the first 3/)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "View file old.go" })).toBeNull();
+    expect(screen.getByText(/More files changed than are listed: the server lists the first 3/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Back to the commits" })).toBeTruthy();
   });
 
@@ -597,21 +597,21 @@ describe("what a file can be", () => {
     expect(await screen.findByText(/binary file of 8.0 MiB. It is not shown, and it is larger/)).toBeTruthy();
   });
 
-  it("says an empty file is empty, and draws a file of ten thousand lines five thousand at a time, in the wider gutter", async () => {
+  it("says an empty file is empty, and draws a long one's page in the wider gutter", async () => {
     await at("e", { size: 0, content: "" });
     expect(await screen.findByText("This file is empty.")).toBeTruthy();
     cleanup();
     await at("z", { size: 0, content: undefined });
     expect(await screen.findByText("This file is empty.")).toBeTruthy();
     cleanup();
-    await at("long", { content: `${"x\r\n".repeat(10000)}` });
+    cleanup();
+    // The lines of the last page only are drawn: what is read here is the gutter and the ends of lines, not five thousand lines.
+    await open("/repositories/payments?file=long#L10001", {
+      [`GET ${base}/blob?path=long`]: { status: 200, body: blob("long", { content: "x\r\n".repeat(10003) }) },
+    });
     const code = await screen.findByLabelText("Contents of long");
-    expect(code.querySelectorAll("li")).toHaveLength(5000);
-    expect(code.querySelector("ol")?.className).not.toContain("wide");
-    fireEvent.click(within(code).getByText("Show more lines"));
-    expect(code.querySelectorAll("li")).toHaveLength(10000);
+    expect(code.querySelectorAll("li")).toHaveLength(3);
     expect(code.querySelector("ol")?.className).toContain("wide");
-    expect(within(code).queryByText("Show more lines")).toBeNull();
     expect(code.textContent?.includes("\r")).toBe(false);
   });
 });
@@ -776,16 +776,13 @@ describe("names that are not what they look like", () => {
 });
 
 describe("a long file", () => {
-  it("draws five thousand lines of six hundred thousand, and says so, and adds five thousand a press", async () => {
-    await open("/repositories/payments?file=nl", {
-      [`GET ${base}/blob?path=nl`]: { status: 200, body: blob("nl", { content: "\n".repeat(600000), size: 600000 }) },
+  it("of six hundred thousand lines draws only the page its address points into", async () => {
+    await open("/repositories/payments?file=nl#L600001", {
+      [`GET ${base}/blob?path=nl`]: { status: 200, body: blob("nl", { content: "\n".repeat(600001), size: 600001 }) },
     });
     const code = await screen.findByLabelText("Contents of nl");
-    expect(code.querySelectorAll("li")).toHaveLength(5000);
-    expect(within(code).getByText("The first 5,000 of 600,000 lines are shown.")).toBeTruthy();
-    fireEvent.click(within(code).getByText("Show more lines"));
-    expect(code.querySelectorAll("li")).toHaveLength(10000);
-    expect(within(code).getByText("The first 10,000 of 600,000 lines are shown.")).toBeTruthy();
+    expect(code.querySelectorAll("li")).toHaveLength(1);
+    expect(within(code).getByText("Lines 600,001 to 600,001 of 600,001 are shown.")).toBeTruthy();
   });
 });
 

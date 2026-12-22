@@ -157,6 +157,8 @@ type Commit struct {
 	FilesTruncated bool         `json:"files_truncated"`
 	Additions      int          `json:"additions"`
 	Deletions      int          `json:"deletions"`
+	// Patch is the change to the one file asked for, against the first parent, or against nothing for a first commit.
+	Patch *Patch `json:"patch,omitempty"`
 }
 
 // TreeEntry is an entry of a directory.
