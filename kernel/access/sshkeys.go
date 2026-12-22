@@ -133,6 +133,17 @@ func (s *Service) MemberSSHKeys(ctx context.Context, m Member) ([]SSHKeyInfo, er
 	return out, err
 }
 
+// sshKeyName is the name of a key: the one given, or else its comment.
+func sshKeyName(name, comment string) (string, error) {
+	if name = strings.TrimSpace(name); name == "" {
+		name = strings.TrimSpace(comment)
+	}
+	if n := len([]rune(name)); n == 0 || n > SSHKeyName {
+		return "", invalidKey("give the key a name of 1 to %d characters, such as the computer it is on", SSHKeyName)
+	}
+	return name, nil
+}
+
 // AddMemberSSHKey registers a public key as the caller's person's, under a name (when the name is empty, the comment of the key),
 // and records it in the ledger of the caller's Organization. The fingerprint is unique among all keys of the installation: a key that
 // is registered, by anyone, is ErrSSHKeyRegistered. Additions by one person run one after the other, so the bound on their number
@@ -145,12 +156,8 @@ func (s *Service) AddMemberSSHKey(ctx context.Context, m Member, name, text stri
 	if err != nil {
 		return SSHKeyInfo{}, err
 	}
-	name = strings.TrimSpace(name)
-	if name == "" {
-		name = strings.TrimSpace(comment)
-	}
-	if n := len([]rune(name)); n == 0 || n > SSHKeyName {
-		return SSHKeyInfo{}, invalidKey("give the key a name of 1 to %d characters, such as the computer it is on", SSHKeyName)
+	if name, err = sshKeyName(name, comment); err != nil {
+		return SSHKeyInfo{}, err
 	}
 	id, err := uuid.NewV7()
 	if err != nil {

@@ -406,7 +406,7 @@ type Member struct {
 	AuthTime                               time.Time
 }
 
-// ErrPasskeyProof: the change asks for the proof of a passkey, and the caller's last proof was a provider's word.
+// ErrPasskeyProof says that the change asks for the proof of a passkey, and the caller's last proof was a provider's word.
 var ErrPasskeyProof = errors.New("access: the change needs the proof of a passkey")
 
 // provedByPasskey refuses (ErrPasskeyProof) a caller whose last proof was a provider's word. A person is one in every Organization, and

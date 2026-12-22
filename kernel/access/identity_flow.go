@@ -273,13 +273,13 @@ func (s *Service) SignInProviders(ctx context.Context, slug string) ([]SignInPro
 		return nil, err
 	}
 	err = s.door.Org(ctx, org, true, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
-		rows, err := s.ListIdentityConnections(ctx, tx, org)
+		rows, lerr := s.ListIdentityConnections(ctx, tx, org)
 		for _, r := range rows {
 			if r.On {
 				out = append(out, SignInProvider{Connection: r.ID, Name: r.Name})
 			}
 		}
-		return err
+		return lerr
 	})
 	if err = gone(err); isRefusal(err) {
 		return []SignInProvider{}, nil
@@ -416,7 +416,7 @@ func (s *Service) finishTrip(ctx context.Context, cookie string, back ProviderRe
 	return done, nil
 }
 
-// ErrNotFresh: the provider did not show that the person proved who they are during the trip, which a link and a step-up ask for.
+// ErrNotFresh says that the provider did not show that the person proved who they are during the trip, which a link and a step-up ask for.
 var ErrNotFresh = errors.New("access: the provider did not say that the person has just signed in")
 
 // proveFresh refuses (ErrNotFresh) a proof that is older than the trip, or that says nothing of its age.

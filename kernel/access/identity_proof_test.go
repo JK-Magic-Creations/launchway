@@ -133,6 +133,21 @@ func (s *server) tokenStatus(text string) int {
 	return s.do(newBrowser("192.0.2.62"), "GET", connections, nil, "Authorization", "Bearer "+text).status
 }
 
+// onlyPasskeyTokensLive wants the tokens made through a provider refused and the ones made after a passkey taken.
+func (s *server) onlyPasskeyTokensLive(through, kept []string) {
+	s.t.Helper()
+	for i, text := range through {
+		if got := s.tokenStatus(text); got != 401 {
+			s.t.Errorf("token %d made through the provider: %d", i, got)
+		}
+	}
+	for i, text := range kept {
+		if s.tokenStatus(text) == 401 {
+			s.t.Errorf("token %d made after a passkey ended", i)
+		}
+	}
+}
+
 // Nothing made through a provider outlives its connection: the tokens made on its word, the member's own and a service account's, end
 // with the link, with turning the connection off and with removing it, on every server; one made after a passkey stays.
 func TestNothingMadeThroughAProviderOutlivesItsConnection(t *testing.T) {
@@ -182,14 +197,7 @@ func TestNothingMadeThroughAProviderOutlivesItsConnection(t *testing.T) {
 			w.tick(s, second)
 			w.tick(s, second)
 			for _, on := range []*server{s, second} {
-				for i, text := range through {
-					if got := on.tokenStatus(text); got != 401 {
-						t.Errorf("token %d made through the provider: %d", i, got)
-					}
-				}
-				if on.tokenStatus(kept) == 401 || on.tokenStatus(keptToo) == 401 {
-					t.Error("a token made after a passkey ended")
-				}
+				on.onlyPasskeyTokensLive(through, []string{kept, keptToo})
 				if status, _ := on.memberMe(b); status != 401 {
 					t.Errorf("the session that began there: %d", status)
 				}

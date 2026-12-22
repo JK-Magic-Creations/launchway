@@ -411,7 +411,7 @@ func (c *Client) discover(ctx context.Context, r reach) (document, error) {
 	return doc, err
 }
 
-func (c *Client) document(ctx context.Context, r reach) (document, error) {
+func (*Client) document(ctx context.Context, r reach) (document, error) {
 	if err := CheckIssuer(r.issuer); err != nil {
 		return document{}, err
 	}

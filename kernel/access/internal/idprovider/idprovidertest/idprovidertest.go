@@ -386,14 +386,23 @@ func (p *Provider) claims(fault Fault, g grant) map[string]any {
 		c["azp"] = "another-client"
 	case WrongIssuer:
 		c["iss"] = "https://impostor.example.com/"
-	case Expired:
-		c["exp"] = now.Add(-2 * time.Minute).Unix()
-	case JustExpired:
-		c["exp"] = now.Add(-30 * time.Second).Unix()
 	case NoSubject:
 		c["sub"] = ""
 	case LongSubject:
 		c["sub"] = strings.Repeat("s", 256)
+	default:
+		misdate(c, fault, now)
+	}
+	return c
+}
+
+// misdate gives the claims the wrong time the fault asks for.
+func misdate(c map[string]any, fault Fault, now time.Time) {
+	switch fault {
+	case Expired:
+		c["exp"] = now.Add(-2 * time.Minute).Unix()
+	case JustExpired:
+		c["exp"] = now.Add(-30 * time.Second).Unix()
 	case NoIssueTime:
 		delete(c, "iat")
 	case OldIssueTime:
@@ -407,7 +416,6 @@ func (p *Provider) claims(fault Fault, g grant) map[string]any {
 	case FutureAuthTime:
 		c["auth_time"] = now.Add(time.Hour).Unix()
 	}
-	return c
 }
 
 func (p *Provider) sign(fault Fault, useEC bool, claims map[string]any) (string, error) {

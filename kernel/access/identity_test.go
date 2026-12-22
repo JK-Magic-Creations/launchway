@@ -633,7 +633,7 @@ func TestOnlyAnOwnersSessionManagesConnections(t *testing.T) {
 		s.do(program, "POST", connections, w.newConnection("Mine"), "Authorization", bearer), s.do(program, "DELETE", at, nil, "Authorization", bearer),
 		s.do(program, "PUT", at+"/turn-off", map[string]any{}, "Authorization", bearer),
 	} {
-		if r.status != 401 {
+		if r.status != 403 || r.code(t) != "sign_in_required" {
 			t.Errorf("a program: %d %s", r.status, r.body)
 		}
 	}

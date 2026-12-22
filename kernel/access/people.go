@@ -486,9 +486,9 @@ func (s *Service) StartMemberSignIn(ctx context.Context, slug string) (Started, 
 	}
 	var out Started
 	err = s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
-		id, challenge, cookie, err := s.newPersonCeremony(ctx, tx, personCeremony{kind: personSignIn, org: org})
-		if err != nil {
-			return err
+		id, challenge, cookie, cerr := s.newPersonCeremony(ctx, tx, personCeremony{kind: personSignIn, org: org})
+		if cerr != nil {
+			return cerr
 		}
 		o := s.requestOptions(challenge, nil)
 		out = Started{Ceremony: id, Cookie: cookie, Request: &o}
