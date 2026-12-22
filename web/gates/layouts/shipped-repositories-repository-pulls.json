@@ -27,7 +27,7 @@
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [284, 84, 1120, 612],
+        "box": [284, 84, 1120, 604],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -49,7 +49,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 212, 1120, 484],
+        "box": [284, 212, 1120, 476],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -71,18 +71,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 296, 1120, 400],
-        "cols": "1-12",
-        "weight": "",
-        "level": 0,
-        "size": "",
-        "ink": "",
-        "contrast": 0
-      },
-      {
-        "id": "toolbar",
-        "kind": "toolbar",
-        "box": [284, 296, 1120, 68],
+        "box": [284, 296, 1120, 392],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -93,7 +82,7 @@
       {
         "id": "nav:Which pull requests",
         "kind": "nav",
-        "box": [284, 296, 252, 44],
+        "box": [284, 296, 1120, 44],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -102,13 +91,24 @@
         "contrast": 16.1
       },
       {
-        "id": "card:Open pull requests",
-        "kind": "card",
-        "box": [284, 380, 1120, 316],
+        "id": "focal:Open pull requests",
+        "kind": "focal",
+        "box": [284, 380, 1120, 308],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "26px",
+        "size": "19px",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "card:Open pull requests",
+        "kind": "card",
+        "box": [284, 380, 1120, 308],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
         "ink": "ink on sheet",
         "contrast": 17.6
       }
@@ -142,7 +142,7 @@
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [16, 76, 360, 668],
+        "box": [16, 76, 360, 624],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -164,7 +164,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 204, 360, 540],
+        "box": [16, 204, 360, 496],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -186,18 +186,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 288, 360, 456],
-        "cols": "1-12",
-        "weight": "",
-        "level": 0,
-        "size": "",
-        "ink": "",
-        "contrast": 0
-      },
-      {
-        "id": "toolbar",
-        "kind": "toolbar",
-        "box": [16, 288, 360, 104],
+        "box": [16, 288, 360, 412],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -208,7 +197,7 @@
       {
         "id": "nav:Which pull requests",
         "kind": "nav",
-        "box": [16, 288, 252, 44],
+        "box": [16, 288, 360, 44],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -217,13 +206,24 @@
         "contrast": 16.1
       },
       {
-        "id": "card:Open pull requests",
-        "kind": "card",
-        "box": [16, 408, 360, 336],
+        "id": "focal:Open pull requests",
+        "kind": "focal",
+        "box": [16, 372, 360, 328],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "26px",
+        "size": "19px",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "card:Open pull requests",
+        "kind": "card",
+        "box": [16, 372, 360, 328],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
         "ink": "ink on sheet",
         "contrast": 17.6
       }
@@ -257,7 +257,7 @@
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [284, 84, 1120, 612],
+        "box": [284, 84, 1120, 604],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -279,7 +279,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 212, 1120, 484],
+        "box": [284, 212, 1120, 476],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -301,18 +301,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 296, 1120, 400],
-        "cols": "1-12",
-        "weight": "",
-        "level": 0,
-        "size": "",
-        "ink": "",
-        "contrast": 0
-      },
-      {
-        "id": "toolbar",
-        "kind": "toolbar",
-        "box": [284, 296, 1120, 68],
+        "box": [284, 296, 1120, 392],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -323,7 +312,7 @@
       {
         "id": "nav:Which pull requests",
         "kind": "nav",
-        "box": [284, 296, 252, 44],
+        "box": [284, 296, 1120, 44],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -332,13 +321,24 @@
         "contrast": 16.1
       },
       {
-        "id": "card:Open pull requests",
-        "kind": "card",
-        "box": [284, 380, 1120, 316],
+        "id": "focal:Open pull requests",
+        "kind": "focal",
+        "box": [284, 380, 1120, 308],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "26px",
+        "size": "19px",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "card:Open pull requests",
+        "kind": "card",
+        "box": [284, 380, 1120, 308],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
         "ink": "ink on sheet",
         "contrast": 14.7
       }
@@ -372,7 +372,7 @@
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [16, 76, 360, 668],
+        "box": [16, 76, 360, 624],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -394,7 +394,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 204, 360, 540],
+        "box": [16, 204, 360, 496],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -416,18 +416,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 288, 360, 456],
-        "cols": "1-12",
-        "weight": "",
-        "level": 0,
-        "size": "",
-        "ink": "",
-        "contrast": 0
-      },
-      {
-        "id": "toolbar",
-        "kind": "toolbar",
-        "box": [16, 288, 360, 104],
+        "box": [16, 288, 360, 412],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -438,7 +427,7 @@
       {
         "id": "nav:Which pull requests",
         "kind": "nav",
-        "box": [16, 288, 252, 44],
+        "box": [16, 288, 360, 44],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -447,13 +436,24 @@
         "contrast": 16.1
       },
       {
-        "id": "card:Open pull requests",
-        "kind": "card",
-        "box": [16, 408, 360, 336],
+        "id": "focal:Open pull requests",
+        "kind": "focal",
+        "box": [16, 372, 360, 328],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "26px",
+        "size": "19px",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "card:Open pull requests",
+        "kind": "card",
+        "box": [16, 372, 360, 328],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
         "ink": "ink on sheet",
         "contrast": 14.7
       }
