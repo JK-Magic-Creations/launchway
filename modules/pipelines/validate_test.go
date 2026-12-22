@@ -58,7 +58,8 @@ func TestTheValuesOfAPipelineAreChecked(t *testing.T) {
 func TestABranchNoFlightCanRunAtIsRefusedByTheCharacterInTheWay(t *testing.T) {
 	for name, c := range map[string]string{"a;b": ";", "fix#12": "#", "größe": "ö", "x/日本": "日", "a,b": ","} {
 		for what, err := range map[string]error{"the default branch": validBranch(name), "a ref": validRef(name)} {
-			if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), fmt.Sprintf("holds %q", c)) || !strings.Contains(err.Error(), what) {
+			var refusal *Refusal
+			if !errors.As(err, &refusal) || !errors.Is(err, ErrInvalid) || !strings.Contains(refusal.Detail, fmt.Sprintf("holds %q", c)) || !strings.Contains(refusal.Detail, what) {
 				t.Errorf("%s %q: %v", what, name, err)
 			}
 		}

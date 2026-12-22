@@ -429,14 +429,17 @@ func TestTheTableRefusesWhatTheModuleRefuses(t *testing.T) {
 // and may be sent its own name back; a start says which character is in the way.
 func TestAPipelineSavedWithABranchNoFlightRunsAtOpensAndCanBeChanged(t *testing.T) {
 	w := newFlightWorld(t)
-	p := w.pipeline(t, w.a, "payments")
-	saved, other, main, path := "fix#12", "a;b", "main", ".launchway/other.yaml"
+	var p pipelines.Pipeline
+	saved, other, main, path, id := "fix#12", "a;b", "main", ".launchway/other.yaml", uuid.New()
 	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
-		_, err := u.Tx().Exec(ctx, "UPDATE pipelines.pipelines SET default_branch = $1 WHERE org_id = $2 AND id = $3", saved, u.Organization(), p.ID)
+		_, err := pipelinesdb.New(u.Tx()).CreatePipeline(ctx, pipelinesdb.CreatePipelineParams{
+			OrgID: u.Organization(), ID: id, Name: "payments", NameKey: []byte("payments"), RepositoryUrl: "https://git.example.com/acme/payments.git",
+			DefaultBranch: saved, DefinitionPath: ".launchway/pipeline.yaml", Settings: []byte("{}"), PoolID: &w.pool,
+		})
 		if err != nil {
 			return err
 		}
-		return u.Record(ctx, entry.Entry{Kind: pipelines.KindChanged, Target: entry.Ref{Kind: pipelines.TargetPipeline, ID: p.ID}, Facts: map[string]any{"field": "default_branch"}})
+		return u.Record(ctx, entry.Entry{Kind: pipelines.KindChanged, Target: entry.Ref{Kind: pipelines.TargetPipeline, ID: id}, Facts: map[string]any{"field": "default_branch"}})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -457,7 +460,8 @@ func TestAPipelineSavedWithABranchNoFlightRunsAtOpensAndCanBeChanged(t *testing.
 		_, serr := w.flights.Start(ctx, u, "payments", "")
 		return serr
 	})
-	if !errors.Is(err, pipelines.ErrInvalid) || !strings.Contains(err.Error(), `holds "#"`) {
+	var refusal *pipelines.Refusal
+	if !errors.As(err, &refusal) || !errors.Is(err, pipelines.ErrInvalid) || !strings.Contains(refusal.Detail, `holds "#"`) {
 		t.Errorf("a start at the saved branch: %v", err)
 	}
 	if err := change(pipelines.Change{DefaultBranch: &other}); !errors.Is(err, pipelines.ErrInvalid) {
