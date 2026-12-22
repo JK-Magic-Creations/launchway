@@ -49,7 +49,11 @@ Terms used exactly. A **person** has passkeys and SSH keys. A **member** is a pe
 
 The feed of the identity part tells the other servers, as for a change of role (IAM-29).
 
-**A running transfer.** The Git role asks every 500 milliseconds whether the caller may still do what the transfer does, and ends the transfer when they may not. An answer that does not come for 10 questions in a row ends it too. A read of a public repository uses no right and is not watched.
+**A running transfer.** The Git role asks every 500 milliseconds whether the caller may still do what the transfer does, and ends the transfer when they may not. A read of a public repository uses no right and is not watched.
+
+When the question cannot be answered, because the database is out of reach or too busy, the transfer goes on for 10 questions in a row and is then ended, as if the answer were no. That is 5 seconds when each question fails at once, and at most 15 when each takes its full second. A server that has lost the database trusts its memory for 2 seconds before that. So on a server that cannot read the database, a transfer of a person removed at that moment can go on for up to 17 seconds, not 2.
+
+The answer comes from memory for a member's session or SSH key, and for a token this server read less than 30 seconds ago. For an older token, and for a deploy key, each question is one read of the database, so 300 long clones with tokens make about 600 small reads a second.
 
 **What stays.** Service accounts, deploy keys and Station pools belong to the Organization and go on working. The question before a removal lists the ones the member made (`listMadeByMember`), because the person may know their secrets. A service account or a pool made before the maker was recorded has none: the list then says so and points to the audit trail. It never guesses.
 
@@ -89,10 +93,11 @@ Changing members needs a person who has just used a passkey. An API token cannot
 
 ## Verification
 
-Integration tests against PostgreSQL: `kernel/access/invitations_test.go`, `kernel/access/removal_test.go`, `kernel/access/host_member_test.go`. On the composed server, with the real Git and OpenSSH clients: `cmd/server/member_removal_test.go`. Pages: `web/src/pages/organization/removal.test.tsx`.
+Integration tests against PostgreSQL: `kernel/access/invitations_test.go`, `kernel/access/removal_test.go`. On the composed server, with the real Git and OpenSSH clients: `cmd/server/member_removal_test.go`, `cmd/server/host_owner_test.go`. Pages: `web/src/pages/organization/removal.test.tsx`.
 
 ## Known limits
 
 - A member the host's command made cannot be removed; a command of the host for it is not built.
+- A person who removes only one of their SSH keys, and stays a member, does not stop a transfer that key had already started: the question asks for the member, not the key.
 - A viewer cannot leave by themselves: they ask an Owner.
 - What a removed person copied, a clone or the secret of a deploy key, they still have. Replace the secrets they knew.
