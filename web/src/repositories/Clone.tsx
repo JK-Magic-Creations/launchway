@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button } from "../kit/Button.tsx";
 import { Card } from "../kit/Card.tsx";
+import { Link } from "../kit/Link.tsx";
 
 /** CopyText is a button that copies a text to the clipboard and says whether it did. */
 export function CopyText({ label, text }: { readonly label: string; readonly text: string }) {
@@ -45,6 +46,11 @@ export function CloneCard({ https, ssh }: CloneAddresses) {
     <Card title="Clone this repository">
       {https === undefined ? null : <Address label="HTTPS" text={https} />}
       {ssh === undefined ? null : <Address label="SSH" text={ssh} />}
+      {https === undefined ? null : (
+        <p className="hint">
+          Over HTTPS, the password is an <Link to="/account/tokens">access token</Link>.
+        </p>
+      )}
       {https === undefined && ssh === undefined ? (
         <p>This installation has not been told the address of its Git. Ask its operator to set it.</p>
       ) : null}

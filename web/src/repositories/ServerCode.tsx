@@ -273,7 +273,7 @@ function Empty({ repo, clone }: { readonly repo: Repo; readonly clone: CloneAddr
           )}
           {clone.https === undefined ? null : (
             <Push way="HTTPS" url={clone.https} branch={branch}>
-              When Git asks, give any user name, and a personal access token as the password.
+              When Git asks, give any user name, and an <Link to="/account/tokens">access token</Link> as the password.
             </Push>
           )}
           <p className="muted">

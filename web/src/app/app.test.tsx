@@ -138,6 +138,7 @@ describe("the registry", () => {
       "/o/:slug/trail",
       "/stations",
       "/account/ssh-keys",
+      "/account/tokens",
       "/deploy-keys",
       "/account",
     ]);
@@ -161,6 +162,7 @@ describe("the registry", () => {
       "installation Installation trail",
       "organization Your account",
       "organization SSH keys",
+      "organization Access tokens",
       "installation Your operator account",
     ]);
     expect(pageAt("/sign-in")?.page.title).toBe("Sign in");
