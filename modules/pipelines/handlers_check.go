@@ -6,6 +6,9 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 )
 
+// checker reads a definition and says what is wrong with it, or what a Flight of it would run (Check).
+type checker func(ctx context.Context, definition, path, pipeline string) (Checked, error)
+
 // CheckBody is the body of pipelinesValidateDefinition: the text of a definition file, where it would live in its repository, and the
 // name of the pipeline it would be the definition of.
 type CheckBody struct {
@@ -42,7 +45,7 @@ type CheckedBody struct {
 	Graph    *GraphBody    `json:"graph,omitempty"`
 }
 
-func validateDefinition(ctx context.Context, call *api.OrgCall, in CheckBody) (CheckedBody, error) {
+func (h *handlers) validateDefinition(_ context.Context, call *api.OrgCall, in CheckBody) (CheckedBody, error) {
 	if _, has := call.Header("Idempotency-Key"); has {
 		return CheckedBody{}, api.NewError("unprocessable", "A check takes no Idempotency-Key: it changes nothing, and a stored answer would be replayed after the rules changed.")
 	}
@@ -56,7 +59,14 @@ func validateDefinition(ctx context.Context, call *api.OrgCall, in CheckBody) (C
 			return CheckedBody{}, problem(err)
 		}
 	}
-	checked, err := Check(ctx, in.Definition, in.Path, in.Pipeline)
+	// The definition is read after the unit of the request has ended: a check changes nothing, and reading a long file is no reason to
+	// hold a transaction and its connection open.
+	api.Later(call.Call, func(ctx context.Context) (any, error) { return checkedBody(ctx, h.check, in) })
+	return CheckedBody{}, nil
+}
+
+func checkedBody(ctx context.Context, check checker, in CheckBody) (CheckedBody, error) {
+	checked, err := check(ctx, in.Definition, in.Path, in.Pipeline)
 	if err != nil {
 		return CheckedBody{}, err
 	}

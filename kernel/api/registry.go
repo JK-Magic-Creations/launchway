@@ -87,6 +87,8 @@ type invoker func(ctx context.Context, call *OrgCall, body []byte, hasBody bool)
 type binding struct {
 	// raw says the handler takes the body as Bytes (HandlePartBytes), and file that it answers with a File (HandleOrgFile).
 	raw, file bool
+	// asks are the operations the handler asks whether the caller could call (AlsoAsks).
+	asks      []string
 	module    string
 	scope     string
 	run       invoker

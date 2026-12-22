@@ -18,6 +18,7 @@ import (
 type handlers struct {
 	*Records
 	*Flights
+	check checker
 }
 
 // PipelineBody is a pipeline as the API shows it. The credential is a reference, present only when one is set.
@@ -120,19 +121,17 @@ func bodyOf(p Pipeline) PipelineBody {
 	return out
 }
 
+// operationStartFlight is the operation that does what can.run speaks of. The operations that answer a pipeline declare that they ask
+// about it (api.AlsoAsks, in Start), so the server asks before their unit opens.
+const operationStartFlight = "pipelinesStartFlight"
+
 // pipelineBody is a live pipeline as the caller is shown it: with what the caller may do with it.
-func (h *handlers) pipelineBody(ctx context.Context, call *api.OrgCall, p Pipeline) (PipelineBody, error) {
-	may, err := h.mayRun(ctx, call)
-	if err != nil {
-		return PipelineBody{}, err
-	}
-	return withCan(bodyOf(p), p, may), nil
+func (h *handlers) pipelineBody(call *api.OrgCall, p Pipeline) PipelineBody {
+	return withCan(bodyOf(p), p, mayRun(call))
 }
 
-// mayRun says whether the caller holds the permission to start a Flight, asked of the Authorizer as the start is.
-func (h *handlers) mayRun(ctx context.Context, call *api.OrgCall) (bool, error) {
-	return h.authorized(ctx, call.Unit, PermissionRun)
-}
+// mayRun says whether the caller could start a Flight, decided as the start would be.
+func mayRun(call *api.OrgCall) bool { return api.May(call.Call, operationStartFlight) }
 
 func withCan(b PipelineBody, p Pipeline, mayRun bool) PipelineBody {
 	b.Can = &CanBody{Run: mayRun && !p.Archived}
@@ -195,10 +194,7 @@ func (h *handlers) listPipelines(ctx context.Context, call *api.OrgCall, _ api.N
 		return PipelinePage{}, problem(err)
 	}
 	rows, next, err := api.Paginate(page, rows, func(p Pipeline) []string { return []string{strings.ToLower(p.Name)} })
-	may, merr := h.mayRun(ctx, call)
-	if merr != nil {
-		return PipelinePage{}, merr
-	}
+	may := mayRun(call)
 	out := PipelinePage{Items: make([]PipelineBody, 0, len(rows)), NextCursor: next}
 	for _, p := range rows {
 		out.Items = append(out.Items, withCan(bodyOf(p), p, may))
@@ -225,7 +221,7 @@ func (h *handlers) createPipeline(ctx context.Context, call *api.OrgCall, in New
 	call.SetStatus(201)
 	call.SetETag(etagOf(p))
 	call.SetLocation("/v1/organizations/" + call.Unit.Slug() + "/pipelines/" + p.Name)
-	return h.pipelineBody(ctx, call, p)
+	return h.pipelineBody(call, p), nil
 }
 
 // parsePool reads the pool a body names: the nil id for none, and a refusal for text that is not an id.
@@ -275,7 +271,7 @@ func (h *handlers) getPipeline(ctx context.Context, call *api.OrgCall, _ api.Non
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))
-	return h.pipelineBody(ctx, call, p)
+	return h.pipelineBody(call, p), nil
 }
 
 func (h *handlers) updatePipeline(ctx context.Context, call *api.OrgCall, in ChangeBody) (PipelineBody, error) {
@@ -303,7 +299,7 @@ func (h *handlers) updatePipeline(ctx context.Context, call *api.OrgCall, in Cha
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))
-	return h.pipelineBody(ctx, call, p)
+	return h.pipelineBody(call, p), nil
 }
 
 // setArchived is the change of the archive mark of the pipeline of the route.
@@ -317,7 +313,7 @@ func (h *handlers) setArchived(ctx context.Context, call *api.OrgCall, archived 
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))
-	return h.pipelineBody(ctx, call, p)
+	return h.pipelineBody(call, p), nil
 }
 
 func (h *handlers) archivePipeline(ctx context.Context, call *api.OrgCall, _ api.None) (PipelineBody, error) {
@@ -373,7 +369,7 @@ func (h *handlers) restorePipeline(ctx context.Context, call *api.OrgCall, _ Res
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))
-	return h.pipelineBody(ctx, call, p)
+	return h.pipelineBody(call, p), nil
 }
 
 func (h *handlers) purgePipeline(ctx context.Context, call *api.OrgCall, in PurgeBody) (api.None, error) {
@@ -447,5 +443,5 @@ func (h *handlers) changeSensitive(ctx context.Context, call *api.OrgCall, c Cha
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))
-	return h.pipelineBody(ctx, call, p)
+	return h.pipelineBody(call, p), nil
 }
