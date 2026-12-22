@@ -249,6 +249,19 @@ type planNode struct {
 	Plans        []planNode `json:"Plans"`
 }
 
+// joinsOf counts the joins of a plan from the node down.
+func joinsOf(n planNode) int {
+	joins := 0
+	switch n.NodeType {
+	case "Nested Loop", "Hash Join", "Merge Join":
+		joins = 1
+	}
+	for _, c := range n.Plans {
+		joins += joinsOf(c)
+	}
+	return joins
+}
+
 // isScan says whether a node of a plan reads a table or an index.
 func isScan(nodeType string) bool {
 	switch nodeType {
@@ -314,9 +327,6 @@ func readPlan(t testing.TB, doc []byte) Plan {
 		if isScan(n.NodeType) {
 			p.Read += int64((n.ActualRows + n.RemovedByFlt + n.RemovedByRe) * max(n.Loops, 1))
 		}
-		if n.NodeType == "Nested Loop" || n.NodeType == "Hash Join" || n.NodeType == "Merge Join" {
-			p.Joins++
-		}
 		if n.NodeType == "Sort" {
 			for _, c := range n.Plans {
 				p.Sorted = max(p.Sorted, int64(c.ActualRows*max(c.Loops, 1)))
@@ -327,5 +337,6 @@ func readPlan(t testing.TB, doc []byte) Plan {
 		}
 	}
 	walk(top[0].Plan)
+	p.Joins = joinsOf(top[0].Plan)
 	return p
 }
