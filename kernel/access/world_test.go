@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -127,6 +128,15 @@ type world struct {
 	// refuseAgents puts the rule that refuses an agent every decision around the server's Authorizer, as the server of the product has
 	// it; a test that wants the identity part's own answers leaves it off.
 	refuseAgents bool
+	// orgGone, when set, is what finding an Organization by its id answers: one removed between two reads of the same request.
+	orgGone atomic.Pointer[error]
+}
+
+func (w *world) organizationByID(ctx context.Context, id uuid.UUID) (tenancy.Organization, error) {
+	if err := w.orgGone.Load(); err != nil {
+		return tenancy.Organization{}, *err
+	}
+	return w.cell.GetByID(ctx, id)
 }
 
 func newWorld(t testing.TB) *world {
@@ -201,7 +211,7 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 	svc, err := access.New(access.Config{
 		Queue: queue, Objects: objects, Waiters: waiters, RoleEntries: true, Repositories: w.repos,
 		Door: w.door, Keys: keys, Origin: origin, Cell: "wall", Clock: w.clk, Pacer: pacer, Logger: log, FallbackWait: time.Millisecond,
-		Polled: func(err error) { polls <- err }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: rec, Organizations: w.orgs, OrganizationByID: w.cell.GetByID, Permissions: permissions(w.t),
+		Polled: func(err error) { polls <- err }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: rec, Organizations: w.orgs, OrganizationByID: w.organizationByID, Permissions: permissions(w.t),
 	})
 	if err != nil {
 		w.t.Fatal(err)

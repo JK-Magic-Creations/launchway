@@ -195,7 +195,7 @@ func (s *Service) memberMe(ctx context.Context, call *api.Call, _ api.None) (Mem
 	}
 	org, err := s.orgByID(ctx, m.Org)
 	if err != nil {
-		return MemberMe{}, answer(err)
+		return MemberMe{}, answer(gone(err))
 	}
 	return MemberMe{Member: m.Member, Organization: MemberOrganization{ID: m.Org, Slug: org.Slug()}, Role: info.Role, Session: m.Session, AuthenticatedAt: m.AuthTime.UTC(), Passkeys: len(keys)}, nil
 }

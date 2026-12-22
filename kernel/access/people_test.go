@@ -341,6 +341,20 @@ func TestEachRouteReadsOnlyTheCookieOfItsKind(t *testing.T) {
 	}
 }
 
+// An Organization removed while a member's who-am-I is being answered ends that answer as a sign-in that no longer holds: 401,
+// which the page takes as signed out, and never a fault of the server.
+func TestAMemberOfAnOrganizationThatJustWentAwayIsToldToSignInAgain(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	_, person, _ := s.owner("acme", webauthntest.New(origin, "launchway.test"))
+	for _, gone := range []error{tenancy.ErrNotFound, tenancy.ErrGone} {
+		w.orgGone.Store(&gone)
+		if status, _ := s.memberMe(person); status != 401 {
+			t.Errorf("%v: %d", gone, status)
+		}
+	}
+}
+
 // A member signs in to their Organization only: a passkey that does not exist, a person who is no member and an Organization that
 // does not exist are refused the same way, after the same steps.
 func TestAMemberSignsInToTheirOrganizationOnly(t *testing.T) {
