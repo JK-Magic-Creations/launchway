@@ -290,19 +290,24 @@ func TestAModuleAsksForTheActorOfAUnitThatIsOver(t *testing.T) {
 	if len(asked) != 2 {
 		t.Fatalf("%d questions, want 2", len(asked))
 	}
-	of, by := asked[0], asked[1]
-	if by.Within != nil {
-		t.Error("the question of values carries a unit")
-	}
-	if by.Principal.ID != of.Principal.ID || by.Principal.Kind != of.Principal.Kind || by.Principal.Organization != of.Principal.Organization || by.Organization.ID() != of.Organization.ID() || by.Permission != of.Permission {
-		t.Errorf("the unit asked %+v and the values %+v", of, by)
-	}
+	wantTheSameQuestion(t, asked[0], asked[1])
 	answer = api.ErrDenied
 	if held, err := kit.AuthorizeFor(t.Context(), who, org, "things.write"); err != nil || held {
 		t.Errorf("a permission that is refused: %v %v", held, err)
 	}
 	if held, err := kit.AuthorizeFor(t.Context(), entry.Actor{Kind: entry.ActorSystem}, org, "things.write"); held || !errors.Is(err, module.ErrAuthorize) {
 		t.Errorf("the system: %v %v", held, err)
+	}
+}
+
+// wantTheSameQuestion fails the test unless the values a unit had were asked about as the unit was, without carrying it.
+func wantTheSameQuestion(t *testing.T, of, by api.AuthzRequest) {
+	t.Helper()
+	if by.Within != nil {
+		t.Error("the question of values carries a unit")
+	}
+	if by.Principal.ID != of.Principal.ID || by.Principal.Kind != of.Principal.Kind || by.Principal.Organization != of.Principal.Organization || by.Organization.ID() != of.Organization.ID() || by.Permission != of.Permission {
+		t.Errorf("the unit asked %+v and the values %+v", of, by)
 	}
 }
 
