@@ -17,7 +17,7 @@ import (
 // A step must not get what the machine it runs on may do in its cloud: the instance metadata service gives the machine's role to whoever
 // asks from the machine's network, a container's included. A hop limit on the service does not help where the runtime sends from the
 // host's own network stack, as rootless Podman does. So the step joins the network of a holder container that has made the metadata
-// addresses unreachable first: the holder runs the Station's own program, which adds the routes, gives up the one capability it had and
+// addresses unreachable first: the holder runs the Station's own program, which adds the routes, gives up every capability it had (it leaves user 0, which needs the two to change user) and
 // waits. The step has no capability, so it cannot take a route away. A step whose holder does not say the routes are there does not run.
 
 const (
@@ -52,7 +52,7 @@ func (e *Executor) guard(ctx context.Context, s agent.Step) (string, error) {
 			"Memory":         int64(guardMemory),
 			"PidsLimit":      int64(guardPids),
 			"CapDrop":        []string{"ALL"},
-			"CapAdd":         []string{"NET_ADMIN"},
+			"CapAdd":         []string{"NET_ADMIN", "SETUID", "SETGID"},
 			"SecurityOpt":    []string{"no-new-privileges", "label=disable"},
 			"ReadonlyRootfs": true,
 			"NetworkMode":    "bridge",

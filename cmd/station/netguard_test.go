@@ -16,12 +16,12 @@ func TestAnyAnswerCountsAsAMetadataService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if yes, why := answersAt(t.Context(), client, server.URL); !yes {
-		t.Errorf("a 401 does not count: %s", why)
+	if found := answersAt(t.Context(), client, server.URL); !found.answers {
+		t.Errorf("a 401 does not count: %s %v", found.why, found.cause)
 	}
 	server.Close()
-	if yes, why := answersAt(t.Context(), client, server.URL); yes {
-		t.Errorf("nobody listening counts: %s", why)
+	if found := answersAt(t.Context(), client, server.URL); found.answers {
+		t.Errorf("nobody listening counts: %s %v", found.why, found.cause)
 	}
 }
 

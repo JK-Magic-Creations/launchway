@@ -1,5 +1,5 @@
-// Package awsenv is the one place the server reads its environment, and it reads only what AWS hands a pod or a machine its identity
-// with. It is a package of its own so that the rule against reading the environment can name it and nothing else of the server.
+// Package awsenv is the one place the server reads its environment from, and it reads only what AWS hands a pod or a machine its identity
+// with. It is a package of its own so that the rule against reading the environment can name it and nothing else.
 package awsenv
 
 import (

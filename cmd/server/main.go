@@ -52,7 +52,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/jk-magic-creations/launchway-kernel/cmd/server/awsenv"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/awsauth/awsenv"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 )
 

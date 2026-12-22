@@ -40,7 +40,7 @@ func TestAStepJoinsTheNetworkOfItsHolder(t *testing.T) {
 	if holder["Env"] != nil || len(host(holder)["Binds"].([]any)) != 1 || host(holder)["Binds"].([]any)[0] != "/usr/local/bin/station:/launchway-guard:ro" {
 		t.Errorf("the holder has more than the program: %v", holder)
 	}
-	if got := host(holder)["CapAdd"].([]any); len(got) != 1 || got[0] != "NET_ADMIN" {
+	if got := host(holder)["CapAdd"].([]any); len(got) != 3 || got[0] != "NET_ADMIN" {
 		t.Errorf("the holder's capabilities: %v", got)
 	}
 	if host(of)["NetworkMode"] != "container:c1" || host(of)["CapAdd"] != nil {

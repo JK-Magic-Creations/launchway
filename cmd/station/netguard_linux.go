@@ -9,7 +9,8 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"unsafe"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/jk-magic-creations/launchway-kernel/station/container"
 )
@@ -37,7 +38,7 @@ func block(addresses []netip.Addr) error {
 	for _, a := range addresses {
 		added := addUnreachable(a)
 		if err := unreachable(a); err != nil {
-			return fmt.Errorf("%s can still be reached (%w), adding its route: %v", a, err, added)
+			return fmt.Errorf("%s can still be reached: %w", a, errors.Join(err, added))
 		}
 	}
 	return nil
@@ -46,23 +47,23 @@ func block(addresses []netip.Addr) error {
 // unreachable is nil when the network has no way to the address.
 func unreachable(a netip.Addr) (err error) {
 	var family int
-	var to syscall.Sockaddr
+	var to unix.Sockaddr
 	if a.Is6() {
-		family, to = syscall.AF_INET6, &syscall.SockaddrInet6{Port: 80, Addr: a.As16()}
+		family, to = unix.AF_INET6, &unix.SockaddrInet6{Port: 80, Addr: a.As16()}
 	} else {
-		family, to = syscall.AF_INET, &syscall.SockaddrInet4{Port: 80, Addr: a.As4()}
+		family, to = unix.AF_INET, &unix.SockaddrInet4{Port: 80, Addr: a.As4()}
 	}
-	fd, err := syscall.Socket(family, syscall.SOCK_DGRAM, 0)
-	if errors.Is(err, syscall.EAFNOSUPPORT) {
+	fd, err := unix.Socket(family, unix.SOCK_DGRAM, 0)
+	if errors.Is(err, unix.EAFNOSUPPORT) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, syscall.Close(fd)) }()
+	defer func() { err = errors.Join(err, unix.Close(fd)) }()
 	// Connecting a datagram socket sends nothing: it looks the route up.
-	cerr := syscall.Connect(fd, to)
-	for _, no := range []error{syscall.ENETUNREACH, syscall.EHOSTUNREACH, syscall.EADDRNOTAVAIL} {
+	cerr := unix.Connect(fd, to)
+	for _, no := range []error{unix.ENETUNREACH, unix.EHOSTUNREACH, unix.EADDRNOTAVAIL} {
 		if errors.Is(cerr, no) {
 			return nil
 		}
@@ -76,55 +77,51 @@ func unreachable(a netip.Addr) (err error) {
 // addUnreachable is "ip route add unreachable ADDRESS", over the kernel's routing socket.
 func addUnreachable(a netip.Addr) (err error) {
 	raw := a.AsSlice()
-	family := byte(syscall.AF_INET)
+	family := byte(unix.AF_INET)
 	if a.Is6() {
-		family = syscall.AF_INET6
+		family = unix.AF_INET6
 	}
-	const header, route, attribute = syscall.SizeofNlMsghdr, syscall.SizeofRtMsg, syscall.SizeofRtAttr
+	const header, route, attribute = unix.SizeofNlMsghdr, unix.SizeofRtMsg, unix.SizeofRtAttr
 	msg := make([]byte, header+route+attribute+len(raw))
 	o := binary.NativeEndian
 	o.PutUint32(msg[0:], uint32(len(msg)))
-	o.PutUint16(msg[4:], syscall.RTM_NEWROUTE)
-	o.PutUint16(msg[6:], syscall.NLM_F_REQUEST|syscall.NLM_F_CREATE|syscall.NLM_F_EXCL|syscall.NLM_F_ACK)
+	o.PutUint16(msg[4:], unix.RTM_NEWROUTE)
+	o.PutUint16(msg[6:], unix.NLM_F_REQUEST|unix.NLM_F_CREATE|unix.NLM_F_EXCL|unix.NLM_F_ACK)
 	o.PutUint32(msg[8:], 1)
 	r := msg[header:]
-	r[0], r[1], r[4], r[5], r[6], r[7] = family, byte(8*len(raw)), syscall.RT_TABLE_MAIN, syscall.RTPROT_STATIC, syscall.RT_SCOPE_UNIVERSE, syscall.RTN_UNREACHABLE
+	r[0], r[1], r[4], r[5], r[6], r[7] = family, byte(8*len(raw)), unix.RT_TABLE_MAIN, unix.RTPROT_STATIC, unix.RT_SCOPE_UNIVERSE, unix.RTN_UNREACHABLE
 	at := r[route:]
 	o.PutUint16(at[0:], uint16(attribute+len(raw)))
-	o.PutUint16(at[2:], syscall.RTA_DST)
+	o.PutUint16(at[2:], unix.RTA_DST)
 	copy(at[attribute:], raw)
-	fd, err := syscall.Socket(syscall.AF_NETLINK, syscall.SOCK_RAW, syscall.NETLINK_ROUTE)
+	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW, unix.NETLINK_ROUTE)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, syscall.Close(fd)) }()
-	if err := syscall.Sendto(fd, msg, 0, &syscall.SockaddrNetlink{Family: syscall.AF_NETLINK}); err != nil {
+	defer func() { err = errors.Join(err, unix.Close(fd)) }()
+	if err := unix.Sendto(fd, msg, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
 		return err
 	}
 	answer := make([]byte, 4096)
-	n, _, err := syscall.Recvfrom(fd, answer, 0)
+	n, _, err := unix.Recvfrom(fd, answer, 0)
 	if err != nil {
 		return err
 	}
-	if n < header+4 || o.Uint16(answer[4:]) != syscall.NLMSG_ERROR {
+	if n < header+4 || o.Uint16(answer[4:]) != unix.NLMSG_ERROR {
 		return errors.New("the kernel did not answer the route")
 	}
 	if code := int32(o.Uint32(answer[header:])); code != 0 {
-		return syscall.Errno(-code)
+		return unix.Errno(-code)
 	}
 	return nil
 }
 
-// dropCapabilities leaves the process with none, on every thread. It needs a static program, as the Station's releases are.
+// dropCapabilities leaves the process with no capability, on every thread: a process that leaves user 0 for another loses them all,
+// and the Go runtime makes these calls on every thread. It needs the two capabilities to change user, which go with the rest.
 func dropCapabilities() error {
-	header := struct {
-		version uint32
-		pid     int32
-	}{version: 0x20080522}
-	var none [2]struct{ effective, permitted, inheritable uint32 }
-	_, _, errno := syscall.AllThreadsSyscall(syscall.SYS_CAPSET, uintptr(unsafe.Pointer(&header)), uintptr(unsafe.Pointer(&none[0])), 0)
-	if errno != 0 {
-		return errno
+	const nobody = 65534
+	if err := unix.Setresgid(nobody, nobody, nobody); err != nil {
+		return err
 	}
-	return nil
+	return unix.Setresuid(nobody, nobody, nobody)
 }
