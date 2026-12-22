@@ -1,9 +1,70 @@
 package main
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 )
+
+// aProvider is an OpenID Connect provider as far as turning a connection on reads it, its document and its keys, and the options of a
+// client that reaches it on this machine.
+func aProvider(t *testing.T) (issuer string, reach []httpclient.Option) {
+	t.Helper()
+	public, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var srv *httptest.Server
+	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		answers := map[string]any{
+			"/.well-known/openid-configuration": map[string]any{
+				"issuer": srv.URL, "authorization_endpoint": srv.URL + "/authorize", "token_endpoint": srv.URL + "/token", "jwks_uri": srv.URL + "/keys",
+				"id_token_signing_alg_values_supported": []string{"EdDSA"},
+			},
+			"/keys": map[string]any{"keys": []any{map[string]string{"kty": "OKP", "crv": "Ed25519", "use": "sig", "kid": "k1", "x": base64.RawURLEncoding.EncodeToString(public)}}},
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if eerr := json.NewEncoder(w).Encode(answers[r.URL.Path]); eerr != nil {
+			t.Error(eerr)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL, []httpclient.Option{
+		httpclient.WithExtraRoots(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})),
+		httpclient.WithAllowedRange(httpclient.Range{Name: "loopback", Prefix: netip.MustParsePrefix("127.0.0.0/8")}),
+	}
+}
+
+// The server gives the identity part what it needs to turn a provider on: on a database with every migration the Owner of an
+// Organization connects one and turns it on. A server that does not tell that part which migrations have run refuses it for ever.
+func TestTheServerTurnsAProviderOnOnceTheMigrationsHaveRun(t *testing.T) {
+	issuer, reach := aProvider(t)
+	s := newSetup(t)
+	r := startOn(t, s, wiring{providerOptions: reach})
+	operator := map[string]string{}
+	r.registerWith(operator, hostCodeOf(t, s))
+	owner := aNamedOrganizationWithItsOwner(t, r, operator, "acme")
+	const connections = "/v1/organizations/acme/identity-connections"
+	status, body := r.browse(owner.cookies, "POST", connections, map[string]string{"name": "Example ID", "issuer": issuer, "client_id": "launchway", "client_secret": "example-client-secret"})
+	var c access.IdentityConnectionJSON
+	if err := json.Unmarshal(body, &c); status != 201 || err != nil || c.State != "off" {
+		t.Fatalf("connect: %d %s", status, body)
+	}
+	status, body = r.browse(owner.cookies, "PUT", connections+"/"+c.ID.String()+"/turn-on", map[string]any{})
+	if err := json.Unmarshal(body, &c); status != 200 || err != nil || c.State != "on" {
+		t.Errorf("turn on: %d %s", status, body)
+	}
+}
 
 func TestTheNetworksOfProvidersAreNamedAndNarrow(t *testing.T) {
 	const one, two = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91", "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a92"
