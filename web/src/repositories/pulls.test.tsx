@@ -278,7 +278,7 @@ describe("one pull request", () => {
       }),
     });
     expect(await screen.findByText(/larger than the server sends/)).toBeTruthy();
-    expect(screen.getByText("1 files, 2 lines added and 1 removed.")).toBeTruthy();
+    expect(screen.getByText("1 file, 2 lines added and 1 removed.")).toBeTruthy();
     expect(screen.getByRole("region", { name: "Owners of what changed" }).textContent).toContain("team");
   });
 
@@ -296,7 +296,7 @@ describe("one pull request", () => {
     };
     await open("/repositories/payments?tab=pulls&pull=4&show=files", { [files]: ok(changes({ owners })) });
     expect(await screen.findByText(/not complete. Too many./)).toBeTruthy();
-    expect(screen.getByText("OWNERS has 1 problems.")).toBeTruthy();
+    expect(screen.getByText("OWNERS, line 1: bad")).toBeTruthy();
   });
 
   it("shows the runs of its newest commit and no other", async () => {

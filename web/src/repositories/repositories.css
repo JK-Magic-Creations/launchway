@@ -300,9 +300,19 @@
   position: relative;
 }
 
-.menu-panel {
+/* The menu is as wide as its choices. Where the header is one column the button stands at the left, so the menu opens to the right. */
+.clone-panel.menu-panel {
+  width: max-content;
+  min-width: 12rem;
   margin: 0;
   list-style: none;
+}
+
+@media (max-width: 48rem) {
+  .clone-panel.menu-panel {
+    right: auto;
+    left: 0;
+  }
 }
 
 .menu-panel a {

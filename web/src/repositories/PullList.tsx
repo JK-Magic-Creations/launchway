@@ -130,7 +130,9 @@ export function PullList({
           tabs={(Object.keys(words) as Which[]).map((w) => ({ id: w, label: words[w], to: to(w) }))}
         />
         {mayOpen ? (
-          <Link to={viewAddress(pulls.repository, { tab: "pulls", act: "new" })}>New pull request</Link>
+          <Link className="button secondary" to={viewAddress(pulls.repository, { tab: "pulls", act: "new" })}>
+            New pull request
+          </Link>
         ) : null}
       </Toolbar>
       <Card title={`${words[which]} pull requests`} focal={true}>

@@ -24,6 +24,8 @@ import type { CodeSource } from "./source.ts";
 // The view of a change is loaded when the files are first looked at.
 const Changes = lazy(() => import("./Changes.tsx").then((m) => ({ default: m.Changes })));
 
+const count = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
+
 type Part = "overview" | "commits" | "files" | "runs";
 const parts: Readonly<Record<Part, string>> = {
   overview: "Overview",
@@ -89,7 +91,7 @@ function Files({
   return (
     <Card title="Files changed" focal={true}>
       <p>
-        {changes.files.length} files, {changes.additions} lines added and {changes.deletions} removed.
+        {count(changes.files.length, "file")}, {count(changes.additions, "line")} added and {changes.deletions} removed.
       </p>
       <Owners owners={changes.owners} />
       <Suspense fallback={<Loading what="the files" />}>
@@ -146,11 +148,12 @@ function Owners({ owners }: { readonly owners: PullChanges["owners"] }) {
         </p>
       )}
       {owners.complete ? null : <p role="note">This list is not complete. {owners.reason}</p>}
-      {owners.problems.length === 0 ? null : (
-        <p role="note">
-          {owners.file} has {owners.problems.length} problems.
+      {owners.problems.map((p) => (
+        <p role="note" key={`${p.line} ${p.message}`}>
+          {owners.file}
+          {p.line === 0 ? "" : `, line ${p.line}`}: {p.message}
         </p>
-      )}
+      ))}
     </section>
   );
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Failure } from "../access/Failure.tsx";
+import { Failure, type Wording } from "../access/Failure.tsx";
 import type { Schemas } from "../api/contract.gen.ts";
 import { useAction } from "../app/useAction.ts";
 import { useRead } from "../app/useRead.ts";
@@ -18,6 +18,11 @@ import { RefPicker } from "./RefPicker.tsx";
 import type { CodeSource } from "./source.ts";
 
 type Compared = Schemas["GitCompare"];
+
+// A refusal to open one is not a change of something read, which is what a conflict usually means.
+const refusedWording: Wording = {
+  conflict: { title: "The pull request was not opened", advice: "What you wrote is kept here. The server says why:" },
+};
 
 const leave = "This pull request is not opened yet. Leave and lose what you wrote?";
 
@@ -73,7 +78,7 @@ function Form({
   return (
     <Stack>
       <p className="muted">
-        {compared.ahead} commits and {compared.files.length} changed files would be proposed.
+        Commits to propose: {compared.ahead}. Changed files: {compared.files.length}.
       </p>
       <TextField label="Title" value={title} onChange={setTitle} maxLength={256} />
       <TextAreaField label="Description" hint="Markdown." value={body} onChange={setBody} rows={8} />
@@ -86,7 +91,7 @@ function Form({
           { value: "draft", label: "Draft" },
         ]}
       />
-      {action.error === null ? null : <Failure error={action.error} />}
+      {action.error === null ? null : <Failure error={action.error} wording={refusedWording} />}
       <div className="actions">
         <Button kind="primary" onClick={() => void open()} busy={action.busy} disabled={wanted.title === ""}>
           Open pull request
