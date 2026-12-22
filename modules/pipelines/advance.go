@@ -27,15 +27,13 @@ const (
 	skipUpstream  = "upstream"
 )
 
-// eventManual is the event of a Flight started by a person or a program, as a condition reads it.
-const eventManual = "manual"
-
 // shortCommit is how many characters of the commit a condition reads as short_commit.
 const shortCommit = 7
 
-// flightFacts are the values a step condition reads from flight: all text, and empty for what does not apply.
-func flightFacts(ref, refKind, commit string) map[string]string {
-	facts := map[string]string{"event": eventManual, "ref": ref, "commit": commit, "branch": "", "tag": "", "short_commit": commit}
+// flightFacts are the values a step condition reads from flight: all text, and empty for what does not apply. event is what started the
+// Flight, the same word its steps are told (eventOf).
+func flightFacts(event, ref, refKind, commit string) map[string]string {
+	facts := map[string]string{"event": event, "ref": ref, "commit": commit, "branch": "", "tag": "", "short_commit": commit}
 	if len(commit) > shortCommit {
 		facts["short_commit"] = commit[:shortCommit]
 	}
@@ -109,7 +107,7 @@ func (f *Flights) advance(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipe
 	}
 	g := newGraph(def, rows)
 	todo := g.start(from)
-	facts := flightFacts(fl.Ref, deref(fl.RefKind), deref(fl.Revision))
+	facts := flightFacts(eventOf(fl), fl.Ref, deref(fl.RefKind), deref(fl.Revision))
 	for len(todo) > 0 {
 		name := todo[0]
 		todo = todo[1:]
@@ -159,10 +157,17 @@ func newGraph(def *definition.Definition, rows []pipelinesdb.PipelinesStepAttemp
 	return g
 }
 
-// start is where the look begins: the steps that need nothing, or the steps that need the one that ended.
+// start is where the look begins: the steps that need the one that ended, or, for a Flight that was just planned, the steps that need
+// nothing and those that need a step which was taken over from another Flight and so has ended already.
 func (g *graph) start(from string) []string {
 	if from == "" {
-		return slices.Clone(g.roots)
+		todo := slices.Clone(g.roots)
+		for name, s := range g.status {
+			if s.Final() {
+				todo = append(todo, g.dependents[name]...)
+			}
+		}
+		return todo
 	}
 	return slices.Clone(g.dependents[from])
 }
@@ -227,9 +232,10 @@ func skip(ctx context.Context, db *pipelinesdb.Queries, u *work.Unit, fl pipelin
 	return recordStep(ctx, u, fl, r, flight.StepSkipped, kind)
 }
 
-// finishWhenDone ends the Flight when every step has ended: failed if one failed, else canceled if one was, else succeeded.
+// finishWhenDone ends the Flight when every step has ended: canceled if a cancel ended one of them, else failed if one failed, else
+// succeeded. A cancel that found every step at its end changes nothing of how the Flight ends.
 func finishWhenDone(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, rows []pipelinesdb.PipelinesStepAttempt, status map[string]flight.StepStatus) error {
-	failed, canceled := false, false
+	failed, canceled := false, len(rows) == 0 // one with no steps ends here only when it was canceled before it had any
 	for _, r := range rows {
 		s := status[r.Step]
 		if !s.Final() {
@@ -239,10 +245,10 @@ func finishWhenDone(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesF
 		canceled = canceled || s == flight.StepCanceled
 	}
 	switch {
+	case canceled:
+		return endFlight(ctx, u, fl, flight.Canceled, deref(fl.CancelCause), nil, "", "")
 	case failed:
 		return endFlight(ctx, u, fl, flight.Failed, CauseStepFailed, nil, "", "")
-	case canceled:
-		return endFlight(ctx, u, fl, flight.Canceled, "", nil, "", "")
 	}
 	return endFlight(ctx, u, fl, flight.Succeeded, "", nil, "", "")
 }

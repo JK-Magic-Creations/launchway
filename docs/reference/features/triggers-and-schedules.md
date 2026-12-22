@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in triggers and schedule
 
 # Feature ledger: Triggers and schedules
 
-**In short.** 13 capabilities in this area. Every row is planned: a Flight is started by hand today, and the planner does not yet read triggers. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 15 capabilities in this area. Every row is planned: a Flight is started by hand today, and the planner does not yet read triggers. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -37,4 +37,6 @@ question: "Which capabilities does the platform specify in triggers and schedule
 |---|---|---|---|
 | Lanes: a newer push supersedes the waiting and running Flights of the same lane | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Planned |
 | A concurrency group queues Flights fairly, by Organization and then by Project | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Planned |
-| Re-run a whole Flight, or only its failed steps, against the same commit | - | [Pipelines: Pipelines](../../architecture/pipelines/index.md) | Planned |
+| Re-run a whole Flight, only its failed steps, or steps by name, against the same commit; a plan says first what would run | A Flight of its own; the rest is taken over with its logs and files; secrets only while the commit is on its ref | [Pipelines: Running a Flight again](../../architecture/pipelines/index.md#running-a-flight-again) | Built |
+| Cancel a Flight with a reason, and see who canceled it and why | The Station stops what runs within its renewal time and sends the log there is | [Pipelines: Canceling a Flight](../../architecture/pipelines/index.md#canceling-a-flight) | Built |
+| A newer push to a branch replaces the Flights of older pushes, when the file says `supersede` | Off by default; the default branch only when named; Flights a person started are left alone | [Pipelines: Replacing older Flights](../../architecture/pipelines/index.md#replacing-older-flights) | Built |

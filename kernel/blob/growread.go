@@ -111,7 +111,7 @@ func (s *Service) stateIn(ctx context.Context, q *blobdb.Queries, org, id uuid.U
 	if err != nil {
 		return Growing{}, err
 	}
-	return Growing{ID: id, Kind: o.KindName, State: GrowingComposed, Size: o.PlainSize, Final: true}, nil
+	return Growing{ID: id, Kind: o.KindName, State: GrowingComposed, Size: o.PlainSize, Final: true, ExpiresAt: o.ExpiresAt}, nil
 }
 
 // Wait waits until a growing object holds more than after bytes, or grows no more (it was committed, made an ordinary object or

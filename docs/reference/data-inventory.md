@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-132 tables and 1288 columns.
+132 tables and 1303 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 17 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1238 |
+| operational | 1253 |
 | public | 6 |
 
 ## Tables
@@ -1216,6 +1216,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_items` | `finished_at` | operational | clear | - | - | - |
 | `kernel.station_items` | `lost_notified_at` | operational | clear | - | - | - |
 | `kernel.station_items` | `begun_at` | operational | clear | - | - | - |
+| `kernel.station_items` | `stopped_at` | operational | clear | - | - | when the Station that works on the item was asked to stop it |
 | `kernel.station_join_codes` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `id` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `pool_id` | operational | clear | - | - | - |
@@ -1347,6 +1348,17 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | `trigger_changed` | operational | clear | - | - | the paths the push changed, in order, or null when the server could not list them |
 | `pipelines.flights` | `trigger_push` | operational | clear | - | - | the id of the push that started the Flight, the same for every ref of one push |
 | `pipelines.flights` | `trigger_push_order` | operational | clear | - | - | the number the push was given in its Organization, which orders it against another push to the same ref |
+| `pipelines.flights` | `plan_item_id` | operational | clear | - | - | the queue item that reads the definition of the Flight, empty for one an earlier build started |
+| `pipelines.flights` | `cancel_requested_at` | operational | clear | - | - | when the cancel was asked for, the first time |
+| `pipelines.flights` | `cancel_requested_by_kind` | operational | clear | - | - | the kind of the principal that asked for the cancel, system for a deadline |
+| `pipelines.flights` | `cancel_requested_by` | operational | clear | - | - | the id of the principal that asked for the cancel |
+| `pipelines.flights` | `cancel_cause` | operational | clear | - | - | a code for what the cancel is for, such as canceled or deadline, which the Flight ends with once its steps have stopped |
+| `pipelines.flights` | `event` | operational | clear | - | - | push or manual, what started the Flight that this one repeats, empty when this one repeats none |
+| `pipelines.flights` | `rerun_of` | operational | clear | - | - | the id of the Flight this one repeats, none for one that repeats none |
+| `pipelines.flights` | `rerun_of_number` | operational | clear | - | - | the number of the Flight this one repeats |
+| `pipelines.flights` | `secrets_withheld` | operational | clear | - | - | a code for why no step of the Flight is given a secret, decided when it was started |
+| `pipelines.flights` | `replaced_by` | operational | clear | - | - | the id of the Flight of a newer push for which this one was canceled, none for any other |
+| `pipelines.flights` | `replaced_by_number` | operational | clear | - | - | the number of the Flight for which this one was canceled |
 | `pipelines.grant_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `held` | operational | clear | - | - | the grants held |
@@ -1411,6 +1423,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_attempts` | `finished_at` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `log_bytes` | operational | clear | - | - | how many bytes the log of the attempt holds, set when its result is accepted |
 | `pipelines.step_attempts` | `artifact_count` | operational | clear | - | - | how many named artifacts the attempt kept |
+| `pipelines.step_attempts` | `taken_from` | operational | clear | - | - | the id of the Flight the step ran in, none for a step of this Flight itself |
+| `pipelines.step_attempts` | `taken_from_number` | operational | clear | - | - | the number of the Flight the step ran in |
+| `pipelines.step_attempts` | `image_pin` | operational | clear | - | - | the digest of the image the step ran in before, which this attempt runs in too |
 | `toggles.quota_locks` | `org_id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `kind` | operational | clear | - | - | - |

@@ -2,6 +2,7 @@ package pipelines_test
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 
@@ -20,12 +21,18 @@ func (gitStub) Manifest() module.Manifest {
 		Name: "git", Explain: "Stands for the Git module in the tests of the pipelines module.",
 		Contract: []byte("tags:\n  - name: gitstub\n    description: Stands for the Git module in the tests of the pipelines module.\n"),
 		Signals:  []module.SignalKind{{Kind: pipelines.SignalRefUpdated, Explain: "A push moved a ref."}, {Kind: pipelines.SignalRemoved, Explain: "A repository was removed."}},
-		Lookups:  []module.LookupKind{{Kind: pipelines.LookupRepository, Explain: "Whether an id names a repository."}},
+		Lookups: []module.LookupKind{
+			{Kind: pipelines.LookupRepository, Explain: "Whether an id names a repository."},
+			{Kind: pipelines.LookupCommitOnRef, Explain: "Whether a ref holds a commit."},
+		},
 	}
 }
 
 func (gitStub) Start(_ context.Context, kit *module.Kit) error {
-	return kit.Lookup(pipelines.LookupRepository, func(context.Context, *work.Unit, uuid.UUID) (module.Found, bool, error) {
+	none := func(context.Context, *work.Unit, uuid.UUID) (module.Found, bool, error) {
 		return module.Found{}, false, nil
-	})
+	}
+	return errors.Join(kit.Lookup(pipelines.LookupRepository, none), kit.Lookup(pipelines.LookupCommitOnRef, none), kit.LookupByKey(pipelines.LookupCommitOnRef, func(context.Context, *work.Unit, string) (module.Found, bool, error) {
+		return module.Found{}, false, nil
+	}))
 }

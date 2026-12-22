@@ -62,6 +62,13 @@ func readyHTTPObject() object {
 	}}
 }
 
+func supersedeObject() object {
+	return object{id: "supersede", title: "supersede", keys: []keySpec{
+		{name: "default_branch", doc: "true: a newer push replaces older ones on the default branch of the repository too.",
+			shape: func(Limits) map[string]any { return map[string]any{"type": "boolean"} }, example: "true"},
+	}}
+}
+
 func workspaceObject() object {
 	return object{id: "workspace", title: "workspace", keys: []keySpec{
 		{name: "exclude", doc: "Paths left out of the workspace that is carried from step to step, relative to the repository's root. A step's own files there stay in that step.",

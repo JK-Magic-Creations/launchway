@@ -3657,6 +3657,8 @@ type KernelStationItem struct {
 	LostNotifiedAt pgtype.Timestamptz
 	// class=operational
 	BegunAt pgtype.Timestamptz
+	// class=operational; note=when the Station that works on the item was asked to stop it
+	StoppedAt pgtype.Timestamptz
 }
 
 // class=secret; about=the one-time codes a Station joins a pool with
