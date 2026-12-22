@@ -2,11 +2,12 @@ package rules
 
 import (
 	"errors"
-	"path"
 	"regexp"
 	"slices"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/pattern"
 )
 
 // Any is the one list entry that stands for every value: every Project, every ref that is a branch or a tag, every event. A list that is
@@ -129,8 +130,7 @@ func (b Binding) refAllowed(r Request) bool {
 		if p == Any {
 			return true
 		}
-		ok, err := path.Match(p, r.Ref)
-		return err == nil && ok
+		return pattern.Scope(p, r.Ref)
 	})
 }
 
@@ -141,7 +141,7 @@ func validRefPattern(p string) bool {
 	if p == Any {
 		return true
 	}
-	if _, err := path.Match(p, ""); err != nil {
+	if err := pattern.CheckScope(p); err != nil {
 		return false
 	}
 	for _, prefix := range []string{"refs/heads/", "refs/tags/"} {

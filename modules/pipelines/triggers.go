@@ -12,6 +12,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/pattern"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -142,7 +143,7 @@ func secretsWithheldFor(pr pipelinesdb.PipelinesPipeline, fl pipelinesdb.Pipelin
 		return *fl.SecretsWithheld // decided when the Flight was started as a repeat of another
 	case pr.RepositoryID == nil || gitDefault == "":
 		return WithheldUnlinked
-	case full == "" || refKindOf(fl) == RefCommit || !anyMatch(secretRefPatterns(pr, gitDefault), full):
+	case full == "" || refKindOf(fl) == RefCommit || !inScope(secretRefPatterns(pr, gitDefault), full):
 		return WithheldRef
 	}
 	return ""
@@ -511,7 +512,7 @@ func truncate(s string, n int) string {
 // decidePush says whether the on.push of a definition wants a push, and why in words. A push of a branch is wanted when the file lists no
 // branch and no tag (any branch), or lists a pattern the branch matches; a push of a tag, when a listed tag pattern matches it. On a branch
 // the paths narrow it: with paths, one changed path must match one of them; with paths_ignore, not every changed path may match one of
-// them. A push whose changed paths are unknown matches every paths filter, and says so. The patterns are those of definition.MatchPattern.
+// them. A push whose changed paths are unknown matches every paths filter, and says so. The patterns are those of pattern.Path.
 func decidePush(t *definition.PushTrigger, kind, name string, changed []string, known bool) (bool, string) {
 	if t == nil {
 		return false, "the definition has no on.push"
@@ -553,9 +554,15 @@ func decidePush(t *definition.PushTrigger, kind, name string, changed []string, 
 
 func anyMatch(patterns []string, s string) bool {
 	for _, p := range patterns {
-		if definition.MatchPattern(p, s) {
+		if pattern.Path(p, s) {
 			return true
 		}
 	}
 	return false
+}
+
+// inScope says whether one of the patterns of a grant covers the whole of the full ref: a star never crosses a slash, as on the
+// Station (pattern.Scope).
+func inScope(patterns []string, ref string) bool {
+	return slices.ContainsFunc(patterns, func(p string) bool { return pattern.Scope(p, ref) })
 }

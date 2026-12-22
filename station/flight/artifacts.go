@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/pattern"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 )
 
@@ -169,7 +170,7 @@ func matches(patterns []string, rel string) bool {
 	for _, p := range patterns {
 		p = strings.TrimSuffix(p, "/")
 		for at := rel; at != "." && at != ""; at = path.Dir(at) {
-			if ok, err := path.Match(p, at); err == nil && ok {
+			if pattern.Scope(p, at) {
 				return true
 			}
 		}

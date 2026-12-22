@@ -2,11 +2,11 @@ package secrets
 
 import (
 	"context"
-	"path"
 	"slices"
 	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/pattern"
 )
 
 // Use says what a secret is for, which decides where it may go.
@@ -89,7 +89,7 @@ func ruleHolds(r Rule) bool {
 		return false
 	}
 	for _, g := range slices.Concat(r.Stores, r.Keys) {
-		if _, err := path.Match(g, ""); err != nil {
+		if err := pattern.CheckScope(g); err != nil {
 			return false
 		}
 	}
@@ -117,7 +117,7 @@ func limitsHold(r Rule) bool {
 		if g == "" {
 			return false
 		}
-		if _, err := path.Match(g, ""); err != nil {
+		if err := pattern.CheckScope(g); err != nil {
 			return false
 		}
 	}
@@ -164,8 +164,7 @@ func (c Ceiling) allows(req Request) (prefix string, ok bool) {
 // matchesAny reports whether name matches one of the globs. A glob that does not parse matches nothing.
 func matchesAny(globs []string, name string) bool {
 	return slices.ContainsFunc(globs, func(g string) bool {
-		m, err := path.Match(g, name)
-		return err == nil && m
+		return pattern.Scope(g, name)
 	})
 }
 

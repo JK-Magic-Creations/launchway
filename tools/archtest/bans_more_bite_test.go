@@ -152,6 +152,7 @@ var exitFixtures = []banFixture{
 	{"goexit", code, body("runtime.Goexit()", "runtime"), "goexit"},
 	{"goexit in a test", test, body("runtime.Goexit()", "runtime"), "goexit"},
 	{"recover", code, head + "func f() { _ = recover() }\n", "recover"},
+	{"a matcher of one's own", code, imp("path") + "func f() { _, _ = path.Match(\"a\", \"b\") }\n", "one-matcher"},
 	{"recover in a deferred closure", code, head + "func f() { defer func() { _ = recover() }() }\n", "recover"},
 	{"recover in a test", test, head + "func f() { defer func() { _ = recover() }() }\n", "recover"},
 	{"recover in spawn", "kernel/spawn/s.go", head + "func f() { _ = recover() }\n", ""},

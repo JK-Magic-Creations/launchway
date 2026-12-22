@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/pattern"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -610,13 +610,13 @@ const (
 )
 
 // validSecretRefs holds the patterns a secret may be used on to what can be matched: each names a full ref (refs/heads/... or
-// refs/tags/...), is a pattern path.Match reads, and there are few of them.
+// refs/tags/...), is a pattern pattern.Scope reads, and there are few of them.
 func validSecretRefs(refs []string) error {
 	if len(refs) > maxSecretRefs {
 		return refuse(ErrInvalid, fmt.Sprintf("at most %d refs may be named for secrets", maxSecretRefs))
 	}
 	for _, p := range refs {
-		_, err := path.Match(p, "")
+		err := pattern.CheckScope(p)
 		heads := strings.HasPrefix(p, "refs/heads/") && len(p) > len("refs/heads/")
 		tags := strings.HasPrefix(p, "refs/tags/") && len(p) > len("refs/tags/")
 		if err != nil || len(p) > secretRefBound || !heads && !tags {
