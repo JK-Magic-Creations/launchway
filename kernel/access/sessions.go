@@ -121,7 +121,7 @@ func (s *Service) endAll(ctx context.Context, tx tenancy.Tx, operator, keep uuid
 
 // SignOut ends the caller's session.
 func (s *Service) SignOut(ctx context.Context, operator, session uuid.UUID) error {
-	return s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+	return s.byOperator(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
 		if err := s.endOne(ctx, tx, operator, session, endSignedOut); err != nil {
 			return nil, err
 		}
@@ -132,7 +132,7 @@ func (s *Service) SignOut(ctx context.Context, operator, session uuid.UUID) erro
 // Revoke ends a session of the caller, which may be the one it calls from. A session of another operator is ErrNotFound, the
 // same as one that does not exist.
 func (s *Service) Revoke(ctx context.Context, operator, session uuid.UUID) error {
-	return s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+	return s.byOperator(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
 		if err := s.endOne(ctx, tx, operator, session, endRevoked); err != nil {
 			return nil, err
 		}

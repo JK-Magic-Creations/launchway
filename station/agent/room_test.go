@@ -145,6 +145,20 @@ func TestACancelledItemStopsWaitingForRoomAtOnce(t *testing.T) {
 	}
 }
 
+func TestAStoppedItemStopsWaitingForRoomAtOnce(t *testing.T) {
+	r := newRoomRig(t, 100, errFull)
+	w, stopped := r.work(), make(chan struct{})
+	w.Stopped = stopped
+	r.h.Wait = func(ctx context.Context, _ string, _ time.Duration) error {
+		close(stopped)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	if res, err := r.h.Handle(t.Context(), w); err != nil || res.Code != CodeCanceled || r.runs != 1 {
+		t.Errorf("the step ended with %+v, %v after %d tries", res, err, r.runs)
+	}
+}
+
 func TestAStationThatStopsEndsTheWaitForRoomAtOnce(t *testing.T) {
 	r := newRoomRig(t, 1000, errFull)
 	// the real wait, which only the stop can end before its five seconds are over

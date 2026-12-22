@@ -68,6 +68,7 @@ func runningPlaces(key string) map[string]placement {
 		"push":         {before: placedHead + "on:\n  push:\n", base: [][2]string{{"branches", "[main]"}}, indent: "    ", after: placedSteps},
 		"pull_request": {before: placedHead + "on:\n  pull_request:\n", indent: "    ", after: placedSteps},
 		"checkout":     {before: placedHead + "checkout:\n", indent: "  ", after: placedSteps},
+		"supersede":    {before: placedHead + "supersede:\n", indent: "  ", after: placedSteps},
 		"defaults":     {before: placedHead + "defaults:\n", indent: "  ", after: placedSteps},
 		"step":         {before: step, base: [][2]string{{"image", okImage}, {"run", "x"}}, indent: "    ", after: placedOther},
 		"when":         {before: placedInStep + "    when:\n", indent: "      ", after: placedOther},
@@ -135,7 +136,7 @@ func keyPath(object, key string) string { return keyPrefixes()[object] + key }
 
 func keyPrefixes() map[string]string {
 	return map[string]string{
-		"pipeline": "", "on": "on.", "push": "on.push.", "pull_request": "on.pull_request.", "checkout": "checkout.", "defaults": "defaults.",
+		"pipeline": "", "on": "on.", "push": "on.push.", "pull_request": "on.pull_request.", "checkout": "checkout.", "supersede": "supersede.", "defaults": "defaults.",
 		"step": "steps.s.", "when": "steps.s.when.", "secret": "steps.s.secrets.T.", "artifact": "steps.s.artifacts[0].",
 		"service": "services.db.", "ready": "services.db.ready.", "ready_http": "services.db.ready.http.", "workspace": "workspace.",
 		"station": "station.", "cache": "steps.s.cache[0].", "cache_key": "steps.s.cache[0].key.",

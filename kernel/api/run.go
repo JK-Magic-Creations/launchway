@@ -180,9 +180,15 @@ func (p *pipe) stepUp(_ context.Context) *Error {
 	return nil
 }
 
+// classEnding is the class of the routes that end a session, which have a limit of their own.
+const classEnding = "ending"
+
 func (p *pipe) limitCaller(ctx context.Context) *Error {
 	if p.principal.IsZero() {
 		return nil
+	}
+	if p.rt.op.Class == classEnding {
+		return p.limit(ctx, RateKey{Caller: p.principal.ID.String(), Ending: true})
 	}
 	if p.principal.Via == entry.ViaToken && p.principal.TokenRef != uuid.Nil && !p.mcp {
 		// A token has a limit of its own, asked first: a request it refuses spends nothing of its holder's, so one program that loops
@@ -387,12 +393,53 @@ func (p *pipe) deniedIn(org tenancy.Organization) *Error {
 }
 
 // stillAllowed asks the Authorizer again once the body has been read: whoever sends it decides how long that takes, and a caller who was
-// removed or lost the right meanwhile is refused as they would be at the start.
+// removed or lost the right meanwhile, whose session ended or whose proof has become too old, is refused as they would be at the start.
 func (p *pipe) stillAllowed(ctx context.Context) *Error {
 	if !p.hasBody {
 		return nil
 	}
-	return p.authorize(ctx, p.org, p.rt.op.Scope == "organization")
+	if e := p.credentialStands(ctx); e != nil {
+		return e
+	}
+	if e := p.authorize(ctx, p.org, p.rt.op.Scope == "organization"); e != nil {
+		return e
+	}
+	return p.stepUp(ctx)
+}
+
+// credentialStands asks the Authenticator whether the credential of the caller still holds (CredentialRechecker).
+func (p *pipe) credentialStands(ctx context.Context) *Error {
+	rc, ok := p.s.cfg.Authenticator.(CredentialRechecker)
+	if !ok || p.principal.IsZero() {
+		return nil
+	}
+	err := rc.RecheckCredential(ctx, p.principal)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, ErrUnauthenticated):
+		return NewError("unauthenticated", "A valid credential is required.")
+	}
+	return NewError("unavailable", "The caller could not be identified. Try again.").WithCause(err).WithRetryAfter(1)
+}
+
+type provedKey struct{}
+
+// withProof gives the handler what StillProved asks.
+func (p *pipe) withProof(ctx context.Context) context.Context {
+	return context.WithValue(ctx, provedKey{}, p)
+}
+
+// StillProved says, in the transaction of a change and after whatever it waited for, whether the caller's last proof of who they are is
+// recent enough for the operation the context is of (x-launchway-step-up); the error is the answer to the caller. It is nil outside a
+// request. Whoever holds the caller's session in a transaction asks it (access.HoldCaller and its like).
+func StillProved(ctx context.Context) error {
+	if p, ok := ctx.Value(provedKey{}).(*pipe); ok {
+		if e := p.stepUp(ctx); e != nil {
+			return e
+		}
+	}
+	return nil
 }
 
 // holdCaller asks the Authorizer once more in the transaction of a change (CallerHolder), which holds the answer until the end of it.

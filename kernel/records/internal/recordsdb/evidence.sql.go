@@ -451,7 +451,7 @@ type OpenScopeParams struct {
 	AboutID       uuid.UUID
 }
 
-// The statements of the evidence of the software graph (see 0088). Every one names the Organization, takes a batch as arrays where it
+// The statements of the evidence of the software graph (see 0089). Every one names the Organization, takes a batch as arrays where it
 // writes, and finds each row by a key.
 // Makes the row of a scope when it has none; a second writer of the same new scope waits for the first here.
 func (q *Queries) OpenScope(ctx context.Context, arg OpenScopeParams) (int64, error) {

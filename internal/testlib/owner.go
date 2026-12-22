@@ -64,17 +64,46 @@ func HasSettingsTrigger(t testing.TB, appURL string) bool {
 // its extension, such as contract_module_settings_recorded).
 func DatabaseURLBeforeKernel(t testing.TB, name string, sources ...data.Source) string {
 	t.Helper()
-	files, err := data.Load(data.KernelSource())
+	return DatabaseURLBeforeNamed(t, data.KernelName, name, sources...)
+}
+
+// DatabaseURLBeforeNamed is DatabaseURLBefore for the removing migration of source named name (the name without its number and its extension).
+func DatabaseURLBeforeNamed(t testing.TB, source, name string, sources ...data.Source) string {
+	t.Helper()
+	files, err := data.Load(append([]data.Source{data.KernelSource()}, sources...)...)
 	if err != nil {
-		t.Fatalf("load the kernel's migrations: %v", err)
+		t.Fatalf("load the migrations: %v", err)
 	}
 	for _, m := range files {
-		if m.Name == name {
+		if m.Source == source && m.Name == name {
 			return DatabaseURLBefore(t, m.Source, m.Version, sources...)
 		}
 	}
-	t.Fatalf("the kernel has no migration %s", name)
+	t.Fatalf("%s has no migration %s", source, name)
 	return ""
+}
+
+// DatabaseURLBetweenBuilds is a database as the run before a rollout leaves it, for every source at once: it lacks the removing migrations at
+// the end of each source, and has every other one.
+func DatabaseURLBetweenBuilds(t testing.TB, sources ...data.Source) string {
+	t.Helper()
+	files, err := data.Load(append([]data.Source{data.KernelSource()}, sources...)...)
+	if err != nil {
+		t.Fatalf("load the migrations: %v", err)
+	}
+	expanded := map[string]int32{}
+	for _, m := range files {
+		if !m.Removing() {
+			expanded[m.Source] = m.Version
+		}
+	}
+	files = slices.DeleteFunc(files, func(m data.Migration) bool { return m.Version > expanded[m.Source] })
+	admin := NeedPostgres(t)
+	tmpl, err := ensureFilesTemplate(t.Context(), admin, files, false)
+	if err != nil {
+		t.Fatalf("template database: %v", err)
+	}
+	return cloneTemplate(t, admin, tmpl, AppLogin)
 }
 
 // DatabaseURLAwaitingKernel is a database whose ledger lacks the kernel's removing migration named name and every removing one of the

@@ -94,7 +94,7 @@ func hostCodeOf(t *testing.T, s setup) string {
 }
 
 // registerWith registers the first operator's passkey with a host code, in the browser whose cookies are given.
-func (r *running) registerWith(cookies map[string]string, code string) {
+func (r *running) registerWith(cookies map[string]string, code string) (*webauthntest.Authenticator, *webauthntest.Passkey) {
 	r.t.Helper()
 	status, body := r.browse(cookies, "POST", "/v1/access/setup/start", map[string]string{"code": code})
 	var o access.CreationOptions
@@ -105,12 +105,31 @@ func (r *running) registerWith(cookies map[string]string, code string) {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	_, reg, err := webauthntest.New(publicOrigin, "launchway.test").Register(o.Challenge, handle)
+	auth := webauthntest.New(publicOrigin, "launchway.test")
+	passkey, reg, err := auth.Register(o.Challenge, handle)
 	if err != nil {
 		r.t.Fatal(err)
 	}
 	if status, body = r.browse(cookies, "POST", "/v1/access/setup/finish", map[string]any{"credential": reg}); status != 204 {
 		r.t.Fatalf("finish: %d %s", status, body)
+	}
+	return auth, passkey
+}
+
+// operatorSignsIn signs the operator in to the browser of the cookies.
+func (r *running) operatorSignsIn(cookies map[string]string, auth *webauthntest.Authenticator, passkey *webauthntest.Passkey) {
+	r.t.Helper()
+	status, body := r.browse(cookies, "POST", "/v1/access/sign-in/start", map[string]any{})
+	var o access.RequestOptions
+	if err := json.Unmarshal(body, &o); status != 200 || err != nil {
+		r.t.Fatalf("start the sign-in: %d %s", status, body)
+	}
+	as, err := auth.Assert(o.Challenge, passkey)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if status, body = r.browse(cookies, "POST", "/v1/access/sign-in/finish", map[string]any{"credential": as}); status != 204 {
+		r.t.Fatalf("finish the sign-in: %d %s", status, body)
 	}
 }
 

@@ -95,14 +95,14 @@ func (o object) supported() []string {
 
 // grammar is every kind of mapping of the file.
 type grammar struct {
-	top, on, push, pullRequest, checkout, defaults, step, when, secret, artifact                         object
+	top, on, push, pullRequest, checkout, supersede, defaults, step, when, secret, artifact              object
 	service, ready, readyHTTP, workspace, retry, resources, station                                      object
 	cache, cacheKey, cacheVersion, reports, reportsTests, reportsCoverage, reportsFailUnder, reportsHTML object
 	kinds                                                                                                []object // the objects of the kinds of step other than a script, and the objects their keys hold
 }
 
 func (g grammar) objects() []object {
-	return append([]object{g.top, g.on, g.push, g.pullRequest, g.checkout, g.defaults, g.step, g.when, g.secret, g.artifact,
+	return append([]object{g.top, g.on, g.push, g.pullRequest, g.checkout, g.supersede, g.defaults, g.step, g.when, g.secret, g.artifact,
 		g.service, g.ready, g.readyHTTP, g.workspace, g.retry, g.resources, g.station,
 		g.cache, g.cacheKey, g.cacheVersion, g.reports, g.reportsTests, g.reportsCoverage, g.reportsFailUnder, g.reportsHTML}, g.kinds...)
 }
@@ -123,7 +123,7 @@ var theGrammar = sync.OnceValue(func() grammar { return buildGrammar() })
 
 func buildGrammar() grammar {
 	return grammar{
-		top: topObject(), on: onObject(), push: pushObject(), pullRequest: pullRequestObject(), checkout: checkoutObject(),
+		top: topObject(), on: onObject(), push: pushObject(), pullRequest: pullRequestObject(), checkout: checkoutObject(), supersede: supersedeObject(),
 		defaults: defaultsObject(), step: stepObject(), when: whenObject(), secret: secretObject(), artifact: artifactObject(),
 		service: ahead(serviceObject()), ready: ahead(readyObject()), readyHTTP: ahead(readyHTTPObject()), workspace: ahead(workspaceObject()),
 		retry: ahead(retryObject()), resources: ahead(resourcesObject()), station: ahead(stationObject()),
@@ -195,9 +195,10 @@ func topObject() object {
 						"propertyNames": map[string]any{"pattern": stepNamePattern}, "additionalProperties": stepShape(l)},
 					ref("step_list")(l)}}
 			}, example: "[{ name: build, image: \"registry.example/tool:1\", run: make }]"},
-		held("canceling older Flights of the same ref is not supported yet",
-			keySpec{name: "supersede", doc: "true: a new Flight started by a push or a pull request cancels the older Flights of the same ref that are still going. Without it a push does not and a pull request does.",
-				shape: func(Limits) map[string]any { return map[string]any{"type": "boolean"} }, example: "true"}),
+		{name: "supersede", doc: "true: the Flight of a newer push to a branch cancels the Flights that older pushes to the branch started and that have not ended. The default branch is left alone unless { default_branch: true } says so too, and tags always are. Without it nothing is canceled.",
+			shape: func(l Limits) map[string]any {
+				return map[string]any{"oneOf": []any{map[string]any{"type": "boolean"}, ref("supersede")(l)}}
+			}, example: "true"},
 		held("choosing what travels between steps is not supported yet",
 			keySpec{name: "workspace", doc: "What travels between steps: exclude lists paths left out of the workspace that is carried from step to step.",
 				shape: ref("workspace"), example: "{ exclude: [node_modules] }"}),

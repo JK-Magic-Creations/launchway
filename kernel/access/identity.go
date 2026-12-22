@@ -410,10 +410,7 @@ func (s *Service) MemberIdentities(ctx context.Context, m Member) ([]LinkedIdent
 func (s *Service) UnlinkIdentity(ctx context.Context, m Member, id uuid.UUID) error {
 	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
 		q := memberdb.New(tx)
-		if err := holdSelf(ctx, tx, m, true); err != nil {
-			return ctx, nil, err
-		}
-		if _, err := accessdb.New(tx).LockPerson(ctx, m.Person); err != nil {
+		if err := s.holdSelf(ctx, tx, m, true); err != nil {
 			return ctx, nil, err
 		}
 		connection, err := q.DeleteMemberIdentity(ctx, memberdb.DeleteMemberIdentityParams{OrgID: m.Org, ID: id, MemberID: m.Member})

@@ -49,10 +49,22 @@ func (d *Door) Read(ctx context.Context, fn func(ctx context.Context, tx core.Tx
 // on the Organization's members and invitations; the global tables of people are reached in the same transaction, and fn records
 // what it changes in the Organization's ledger with the Scope it is given. A read (readOnly) or a write is served while the
 // Organization is active or suspended, and refused once its deletion has begun (tenancy.ErrGone). An architecture rule
-// (directory-org in quality/rules.json) keeps its callers to the identity part.
-func (d *Door) Org(ctx context.Context, org uuid.UUID, readOnly bool, fn func(ctx context.Context, tx core.Tx, scope core.Scope) error) error {
-	return d.cell.DirectoryOrg(ctx, org, readOnly, fn)
+// (directory-org in quality/rules.json) keeps its callers to the identity part. After a deadlock fn is run again only when the caller says
+// that it is safe to (RunAgain).
+func (d *Door) Org(ctx context.Context, org uuid.UUID, readOnly bool, fn func(ctx context.Context, tx core.Tx, scope core.Scope) error, how ...OrgOption) error {
+	again := 0
+	for _, o := range how {
+		again = o.again
+	}
+	return d.cell.DirectoryOrg(ctx, org, readOnly, again, fn)
 }
+
+// OrgOption is how Org runs what it is given.
+type OrgOption struct{ again int }
+
+// RunAgain states that the function is safe to run again, whole and in a new transaction: it holds no state outside the transaction but what
+// each run sets anew. The database may then end it for a deadlock up to n times before the caller is told.
+func RunAgain(n int) OrgOption { return OrgOption{again: n} }
 
 // ErrNoEntry is what Write returns when fn would record nothing: no entry, or one of no kind. Nothing is changed.
 const ErrNoEntry = core.ErrNoReason

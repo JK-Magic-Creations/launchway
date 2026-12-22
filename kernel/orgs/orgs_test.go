@@ -49,14 +49,15 @@ func (*refuser) Erase(context.Context, *tenancy.Erasure) (bool, error) { return 
 // it is given and records them in the ledgers when told to deliver, refuses a notice or a deletion's warning while it is told to
 // (as a failure inside the transaction of the change), and counts the Organizations it was told are being deleted.
 type people struct {
-	recorder *records.Recorder
-	cell     *admin.Cell
-	member   atomic.Bool
-	refuse   atomic.Bool
-	issued   atomic.Int32
-	gone     atomic.Int32
-	mu       sync.Mutex
-	queued   []access.Notice
+	signedOut atomic.Bool
+	recorder  *records.Recorder
+	cell      *admin.Cell
+	member    atomic.Bool
+	refuse    atomic.Bool
+	issued    atomic.Int32
+	gone      atomic.Int32
+	mu        sync.Mutex
+	queued    []access.Notice
 }
 
 var errRefusedHere = errors.New("refused by the test")
@@ -96,6 +97,14 @@ func (p *people) OrganizationGoneIn(context.Context, tenancy.Tx, uuid.UUID) erro
 		return errRefusedHere
 	}
 	p.gone.Add(1)
+	return nil
+}
+
+// HoldOperator refuses once the operator has signed out.
+func (p *people) HoldOperator(context.Context, tenancy.Tx) error {
+	if p.signedOut.Load() {
+		return api.ErrUnauthenticated
+	}
 	return nil
 }
 
@@ -227,6 +236,41 @@ func TestAnOperatorCreatesAnOrganizationOnceWithItsInvitation(t *testing.T) {
 	}
 	if n := len(w.trailKinds(first.Organization.ID())); n == 0 {
 		t.Error("the trail does not name the operator's creation")
+	}
+}
+
+// An operator who has signed out while a request of theirs was under way changes nothing: each step asks in the transaction of the change,
+// and so does a create that is tried again and finds the row it made.
+func TestAnOperatorWhoSignedOutChangesNothing(t *testing.T) {
+	w := newWorld(t)
+	by := uuid.New()
+	made, err := w.svc.Create(w.ctx, by, "acme", "Acme", "create-acme-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := made.Organization.ID()
+	steps := map[string]func() error{
+		"create":           func() error { _, serr := w.svc.Create(w.ctx, by, "beta", "Beta", "create-beta-1"); return serr },
+		"create, repeated": func() error { _, serr := w.svc.Create(w.ctx, by, "acme", "Other", "create-acme-1"); return serr },
+		"suspend":          func() error { _, serr := w.svc.Suspend(w.ctx, id, "billing"); return serr },
+		"delete":           func() error { _, serr := w.svc.BeginDeletion(w.ctx, id); return serr },
+	}
+	w.ids.signedOut.Store(true)
+	for name, step := range steps {
+		if serr := step(); !errors.Is(serr, api.ErrUnauthenticated) {
+			t.Errorf("%s: %v", name, serr)
+		}
+	}
+	if o, gerr := w.svc.Get(w.ctx, id); gerr != nil || o.State() != tenancy.Active {
+		t.Errorf("the Organization is %v, %v", o.State(), gerr)
+	}
+	w.ids.signedOut.Store(false)
+	if _, err = w.svc.Suspend(w.ctx, id, "billing"); err != nil {
+		t.Fatal(err)
+	}
+	w.ids.signedOut.Store(true)
+	if _, err = w.svc.Resume(w.ctx, id, "resolved"); !errors.Is(err, api.ErrUnauthenticated) {
+		t.Errorf("resume: %v", err)
 	}
 }
 

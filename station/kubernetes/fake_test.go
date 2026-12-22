@@ -46,6 +46,8 @@ type fakeHost struct {
 	signals chan string
 	script  func(ctx context.Context, stdout, stderr io.Writer) (int, error)
 	pod     func(name string) (*corev1.Pod, error)
+	// signalStatus is what the command that sends a signal ends with; a signal whose command fails is not delivered.
+	signalStatus int
 
 	mu    sync.Mutex
 	cmds  [][]string
@@ -126,13 +128,22 @@ func (h *fakeHost) exec(ctx context.Context, pod string, container string, cmd [
 			return err
 		}
 		return archive(dir, stdout)
-	case len(cmd) == 3 && cmd[0] == "sh" && strings.Contains(cmd[2], "exec sh -e"):
+	case len(cmd) == 3 && cmd[0] == "sh" && strings.Contains(cmd[2], "{ sh -e "):
 		return h.runScript(ctx, stdout, stderr)
 	case len(cmd) == 3 && cmd[0] == "sh" && strings.Contains(cmd[2], "kill -"):
-		h.signal(strings.Contains(cmd[2], "kill -KILL"))
-		return nil
+		return h.signalled(strings.Contains(cmd[2], "kill -KILL"), stderr)
 	}
 	return fmt.Errorf("fake: no such command %v", cmd)
+}
+
+// signalled is the command that sends a signal, with the status the test gives it.
+func (h *fakeHost) signalled(kill bool, stderr io.Writer) error {
+	if h.signalStatus == 0 {
+		h.signal(kill)
+		return nil
+	}
+	_, err := io.WriteString(stderr, "kill: a refusal")
+	return errors.Join(utilexec.CodeExitError{Err: fmt.Errorf("exit %d", h.signalStatus), Code: h.signalStatus}, err)
 }
 
 // runScript runs the step's script as the test gives it, and returns an exit error for a status other than zero.

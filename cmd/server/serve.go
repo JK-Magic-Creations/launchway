@@ -19,6 +19,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/mcp"
@@ -527,7 +528,7 @@ func compose(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a ser
 	if err != nil {
 		return nil, fmt.Errorf("the blob part: %w", err)
 	}
-	sp, err := newStationParts(pool, clk, log, rec, svc, set, keys)
+	sp, err := newStationParts(pool, clk, log, rec, svc, set, keys, stations.Limits{RenewEvery: a.more.renewEvery})
 	if err != nil {
 		return nil, err
 	}

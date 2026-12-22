@@ -76,8 +76,11 @@ const (
 	EventManual = "manual"
 )
 
-// eventOf is what started a Flight.
+// eventOf is what started a Flight, or the first one when it is a repeat: a repeat decides its conditions as the first did.
 func eventOf(fl pipelinesdb.PipelinesFlight) string {
+	if fl.Event != nil {
+		return *fl.Event // of the Flight this one repeats
+	}
 	if fl.TriggerEvent != nil {
 		return EventPush
 	}
@@ -135,6 +138,8 @@ func secretRefPatterns(pr pipelinesdb.PipelinesPipeline, gitDefault string) []st
 func secretsWithheldFor(pr pipelinesdb.PipelinesPipeline, fl pipelinesdb.PipelinesFlight, gitDefault string) string {
 	full := fullRefOf(fl)
 	switch {
+	case fl.SecretsWithheld != nil:
+		return *fl.SecretsWithheld // decided when the Flight was started as a repeat of another
 	case pr.RepositoryID == nil || gitDefault == "":
 		return WithheldUnlinked
 	case full == "" || refKindOf(fl) == RefCommit || !anyMatch(secretRefPatterns(pr, gitDefault), full):

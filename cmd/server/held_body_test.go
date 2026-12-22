@@ -12,12 +12,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 )
 
 // heldRequest is a request whose headers the server has read and whose body it is waiting for: it said "100 Continue", which it does
@@ -43,10 +45,19 @@ func writingOperations(t *testing.T) []contract.Operation {
 			out = append(out, op)
 		}
 	}
+	signOutLast(out)
 	if len(out) < 50 {
 		t.Fatalf("only %d operations write with a body: the table is not made from the contract", len(out))
 	}
 	return out
+}
+
+// signOutLast puts what ends the caller's own session after everything else, which would be refused for it.
+func signOutLast(ops []contract.Operation) {
+	slices.SortStableFunc(ops, func(a, b contract.Operation) int {
+		ends := func(op contract.Operation) int { return strings.Count(op.ID, "signOut") }
+		return ends(a) - ends(b)
+	})
 }
 
 // sampleOf is a value a parameter takes.
@@ -159,7 +170,8 @@ func (h *heldRequest) answer(t *testing.T) (int, string) {
 // lost the right, does nothing once its body comes: for every operation of the contract that writes, so for the next one too.
 func TestABodyThatComesAfterTheCallerLostTheRightChangesNothing(t *testing.T) {
 	s := newSetup(t)
-	r := startOn(t, s, wiring{})
+	clk := clock.NewFake(time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC))
+	r := startOn(t, s, wiring{clock: clk})
 	operator := map[string]string{}
 	r.registerWith(operator, hostCodeOf(t, s))
 	owner := aNamedOrganizationWithItsOwner(t, r, operator, "acme")
@@ -171,23 +183,40 @@ func TestABodyThatComesAfterTheCallerLostTheRightChangesNothing(t *testing.T) {
 		p, ok := doc.Permission(op.Permission)
 		return ok && slices.Contains(p.Roles, access.RoleViewer)
 	}
+	always := func(contract.Operation) int { return http.StatusUnauthorized }
 	for name, c := range map[string]struct {
-		lose    func(member string) (int, []byte)
+		lose    func(o *ownerSession, member string) (int, []byte)
 		refused func(op contract.Operation) int
 	}{
 		"removed": {
-			lose: func(member string) (int, []byte) {
+			lose: func(_ *ownerSession, member string) (int, []byte) {
 				return r.browse(owner.cookies, "DELETE", "/v1/organizations/acme/members/"+member, nil)
 			},
-			refused: func(op contract.Operation) int {
-				if op.Scope != "organization" {
-					return http.StatusUnauthorized
-				}
-				return http.StatusNotFound
+			refused: always,
+		},
+		"signed out": {
+			lose: func(o *ownerSession, _ string) (int, []byte) {
+				return r.browse(maps.Clone(o.cookies), "POST", "/v1/access/member/sign-out", map[string]any{})
 			},
+			refused: always,
+		},
+		"ended from another device": {
+			lose: func(o *ownerSession, _ string) (int, []byte) {
+				phone := &ownerSession{cookies: map[string]string{}, auth: o.auth, passkey: o.passkey}
+				r.signIn(t, phone, "acme")
+				return r.endsTheOtherSession(t, phone.cookies, "/v1/access/member/sessions")
+			},
+			refused: always,
+		},
+		"the proof became too old": {
+			lose: func(*ownerSession, string) (int, []byte) {
+				clk.Advance(301 * time.Second)
+				return http.StatusOK, nil
+			},
+			refused: needsProof,
 		},
 		"made a viewer": {
-			lose: func(member string) (int, []byte) {
+			lose: func(_ *ownerSession, member string) (int, []byte) {
 				return r.browse(owner.cookies, "PUT", "/v1/organizations/acme/members/"+member+"/role", map[string]string{"role": access.RoleViewer})
 			},
 			refused: func(op contract.Operation) int {
@@ -200,23 +229,104 @@ func TestABodyThatComesAfterTheCallerLostTheRightChangesNothing(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			for ops := range slices.Chunk(writingOperations(t), 20) {
+				clk.Advance(10 * time.Second) // the limits of requests fill up again
+				owner.stepUp(t, r)
 				o, me := r.invited(t, owner.cookies, "acme", "Sam Example", access.RoleOwner)
-				held := make([]*heldRequest, 0, len(ops))
-				for _, op := range ops {
-					if h := r.hold(t, o.cookies, op); h != nil {
-						held = append(held, h)
-					}
-				}
-				if status, body := c.lose(me.Member.String()); status != 204 && status != 200 {
-					t.Fatalf("take the right: %d %s", status, body)
-				}
-				for _, h := range held {
-					status, body := h.answer(t)
-					if want := c.refused(h.op); want != 0 && status != want {
-						t.Errorf("%s (%s %s, %s) answers %d %s", h.op.ID, h.op.Method, h.op.Path, h.op.Permission, status, body)
-					}
-				}
+				r.losesWhileHeld(t, o.cookies, ops, func() (int, []byte) { return c.lose(o, me.Member.String()) }, c.refused)
 			}
+		})
+	}
+	r.stop()
+	<-r.done
+}
+
+// losesWhileHeld sends the operations without the end of their bodies, takes from the caller what lose takes, sends the rest, and checks each
+// answer against refused (0: any).
+func (r *running) losesWhileHeld(t *testing.T, cookies map[string]string, ops []contract.Operation, lose func() (int, []byte), refused func(op contract.Operation) int) {
+	t.Helper()
+	held := make([]*heldRequest, 0, len(ops))
+	for _, op := range ops {
+		if h := r.hold(t, cookies, op); h != nil {
+			held = append(held, h)
+		}
+	}
+	if status, body := lose(); status != 204 && status != 200 {
+		t.Fatalf("take the right: %d %s", status, body)
+	}
+	for _, h := range held {
+		status, body := h.answer(t)
+		if want := refused(h.op); want != 0 && status != want {
+			t.Errorf("%s (%s %s, %s) answers %d %s", h.op.ID, h.op.Method, h.op.Path, h.op.Permission, status, body)
+		}
+	}
+}
+
+// endsTheOtherSession ends every session but the one of the cookies, from the list of whose they are, and returns the last answer.
+func (r *running) endsTheOtherSession(t *testing.T, cookies map[string]string, path string) (status int, body []byte) {
+	t.Helper()
+	_, list := r.browse(cookies, "GET", path, nil)
+	var got access.SessionList
+	if err := json.Unmarshal(list, &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range got.Sessions {
+		if !s.Current {
+			status, body = r.browse(cookies, "DELETE", path+"/"+s.ID.String(), nil)
+		}
+	}
+	return status, body
+}
+
+// needsProof is the refusal of an operation that asks for a recent proof, to someone whose proof has become too old.
+func needsProof(op contract.Operation) int {
+	if op.StepUp == 0 {
+		return 0
+	}
+	return http.StatusUnauthorized
+}
+
+// The same for an operator, over every operation of the installation: signed out, ended from another device, a proof that became too old.
+func TestABodyThatComesAfterTheOperatorsSessionEndedChangesNothing(t *testing.T) {
+	doc, err := contract.Parse(builtContract(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ops []contract.Operation
+	for _, op := range doc.Operations() {
+		if op.Method != http.MethodGet && op.Body != nil && op.Auth == "required" && op.Credential == contract.CredentialOperator {
+			ops = append(ops, op)
+		}
+	}
+	signOutLast(ops)
+	if len(ops) < 15 {
+		t.Fatalf("only %d operations of an operator write with a body", len(ops))
+	}
+	s := newSetup(t)
+	clk := clock.NewFake(time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC))
+	r := startOn(t, s, wiring{clock: clk})
+	laptop, phone := map[string]string{}, map[string]string{}
+	auth, passkey := r.registerWith(laptop, hostCodeOf(t, s))
+	always := func(contract.Operation) int { return http.StatusUnauthorized }
+	for name, c := range map[string]struct {
+		lose    func() (int, []byte)
+		refused func(op contract.Operation) int
+	}{
+		"signed out": {func() (int, []byte) {
+			return r.browse(maps.Clone(laptop), "POST", "/v1/access/sign-out", map[string]any{})
+		}, always},
+		"ended from another device": {func() (int, []byte) {
+			r.operatorSignsIn(phone, auth, passkey)
+			return r.endsTheOtherSession(t, phone, "/v1/access/sessions")
+		}, always},
+		"the proof became too old": {func() (int, []byte) {
+			clk.Advance(301 * time.Second)
+			return http.StatusOK, nil
+		}, needsProof},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clk.Advance(10 * time.Second)
+			r.operatorSignsIn(laptop, auth, passkey)
+			r.losesWhileHeld(t, laptop, ops, c.lose, c.refused)
 		})
 	}
 	r.stop()
@@ -234,22 +344,49 @@ var ownChanges = map[string]string{
 	"removeMemberPasskey":  "holds the member (byMember)",
 	"removeMemberSSHKey":   "holds the member (byMember)",
 	"renameMember":         "holds the member (byMember)",
-	"revokeMemberSession":  "only ends a session",
-	"signOutMember":        "only ends a session",
-	"startIdentityLink":    "gives nothing: the end of the trip reads the session again (liveMember)",
-	"startMemberPasskey":   "gives nothing: its finish holds the member",
-	"startMemberStepUp":    "gives nothing: its finish holds the member",
-	"startProviderStepUp":  "gives nothing: the end of the trip reads the session again (liveMember)",
+	"revokeMemberSession":  "holds the member (byMember)",
+	"signOutMember":        "holds the member (byMember)",
+	"startIdentityLink":    "holds the session (startTrip), and the end of the trip does again",
+	"startMemberPasskey":   "the session",
+	"startMemberStepUp":    "the session",
+	"startProviderStepUp":  "holds the session (startTrip), and the end of the trip does again",
 }
 
-// An operation a member calls that changes something either runs through the door that holds its caller, or is listed above with what does
-// it instead: a new one fails here until somebody has thought about it.
+// operatorChanges are the changes an operator makes, all of them outside an Organization, and what holds the operator and their session in
+// the transaction of each.
+var operatorChanges = map[string]string{
+	"beginOrganizationDeletion":             "orgs: in the transaction of the step",
+	"confirmInstallationRoleReplica":        "inRole",
+	"createInstallationRoleServer":          "inRole",
+	"createOrganization":                    "orgs: in the transactions of the row and of the name, and at the invitation",
+	"finishOperatorPasskey":                 "byOperator",
+	"finishOperatorStepUp":                  "byOperator",
+	"issueInstallationRoleJoinCode":         "inRole",
+	"listOrganizationOwners":                "byOperator",
+	"rejectInstallationRoleReplica":         "inRole",
+	"rejectPendingInstallationRoleReplicas": "inRole",
+	"reissueOwnerInvitation":                "at the invitation (IssueFirstOwnerInvitation)",
+	"removeOperatorPasskey":                 "byOperator",
+	"resumeOrganization":                    "orgs: in the transaction of the step",
+	"revokeInstallationRoleReplica":         "inRole",
+	"revokeInstallationRoleServer":          "inRole",
+	"revokeOperatorSession":                 "byOperator",
+	"signOutOperator":                       "byOperator",
+	"startOperatorPasskey":                  "holds the operator",
+	"startOperatorStepUp":                   "holds the operator",
+	"suspendOrganization":                   "orgs: in the transaction of the step",
+	"voidInstallationRoleJoinCode":          "inRole",
+}
+
+// An operation a member or an operator calls that changes something either runs through the door that holds its caller, or is listed above
+// with what does it instead: a new one fails here until somebody has thought about it.
 func TestEveryChangeAMemberMakesHoldsItsCaller(t *testing.T) {
 	doc, err := contract.Parse(builtContract(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	listed := maps.Clone(ownChanges)
+	maps.Copy(listed, operatorChanges)
 	for _, op := range doc.Operations() {
 		switch {
 		case op.Safety == contract.SafetyRead || op.Auth != "required":
@@ -260,6 +397,11 @@ func TestEveryChangeAMemberMakesHoldsItsCaller(t *testing.T) {
 		case op.Credential == contract.CredentialPerson:
 			if listed[op.ID] == "" {
 				t.Errorf("%s changes something of a person and nothing says how its caller is held: make it with byMember, and list it", op.ID)
+			}
+			delete(listed, op.ID)
+		case op.Credential == contract.CredentialOperator:
+			if listed[op.ID] == "" {
+				t.Errorf("%s changes something of the installation and nothing says how the operator's session is held: hold it (byOperator, HoldOperator), and list it", op.ID)
 			}
 			delete(listed, op.ID)
 		}

@@ -143,13 +143,14 @@ func (s *Service) endSessionByID(ctx context.Context, scope tenancy.Scope, id uu
 }
 
 // purgeSession deletes the rows of a session that has ended.
-func (s *Service) purgeSession(ctx context.Context, scope tenancy.Scope, id uuid.UUID) error {
+func (s *Service) purgeSession(ctx context.Context, scope tenancy.Scope, sess blobdb.KernelBlobSession) error {
+	id := sess.ID
 	return s.tx(ctx, scope, false, func(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx) error {
 		org := scope.Organization().ID()
-		if _, err := q.DeleteSessionParts(ctx, blobdb.DeleteSessionPartsParams{OrgID: org, SessionID: id}); err != nil {
+		if _, err := q.DeleteSessionParts(ctx, blobdb.DeleteSessionPartsParams{OrgID: org, SessionID: id, StoreKey: sess.StoreKey}); err != nil {
 			return err
 		}
-		n, err := q.DeleteSession(ctx, blobdb.DeleteSessionParams{OrgID: org, ID: id})
+		n, err := q.DeleteSession(ctx, blobdb.DeleteSessionParams{OrgID: org, ID: id, StoreKey: sess.StoreKey})
 		if err != nil || n == 0 {
 			return err
 		}

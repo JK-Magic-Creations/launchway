@@ -238,7 +238,7 @@ Not built. Each delivery module carries its wall suite and integration tests for
 
 ## Known limits
 
-- A push is weighed against `on.push` only after a Station has read the definition, so a push the file does not want still costs a Flight number and a read of the file; the Flight ends canceled with the cause `not_triggered`. Nothing yet supersedes a Flight a newer push on the same ref makes obsolete (the cancel of Flights belongs to the next slice), and a pipeline is linked to a hosted repository by its id with no check that the repository exists: a link to none never matches a push.
+- A push is weighed against `on.push` only after a Station has read the definition, so a push the file does not want still costs a Flight number and a read of the file; the Flight ends canceled with the cause `not_triggered`. A pipeline is linked to a hosted repository by its id with no check that the repository exists: a link to none never matches a push.
 - The changed paths of a push are read at receive time and kept on the Flight; a push that made its ref has none, and the event is signaled as unknown rather than read against the empty tree.
 
 Package stores for every protocol, the platform's own container registry, and intake of upstream images are specified on [Shared library](../library/index.md#native-library) and the [roadmap](../../roadmap.md), not here.

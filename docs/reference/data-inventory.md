@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-135 tables and 1324 columns.
+136 tables and 1352 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 17 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1274 |
+| operational | 1302 |
 | public | 6 |
 
 ## Tables
@@ -43,6 +43,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `devices.profiles` | operational | the configuration profiles of an Organization, each a name for a series of immutable versions |
 | `devices.targets` | operational | the targets of an Organization: names for the devices a rule over facts picks |
 | `git.aliases` | operational | the old names that still lead to a renamed repository |
+| `git.commit_intents` | operational | the commits made through the API that Git was asked for and that are not recorded yet, removed within minutes |
 | `git.pull_counters` | operational | the next pull request number of each repository |
 | `git.pull_requests` | secret | the pull requests of a repository: a proposed change from one branch to another, and where it stands |
 | `git.pull_revisions` | operational | the head and base of a pull request at each push, kept when a branch is force pushed |
@@ -303,6 +304,19 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.aliases` | `repository_id` | operational | clear | - | - | - |
 | `git.aliases` | `name_key` | operational | clear | - | - | an old name of the repository in lower case, as bytes |
 | `git.aliases` | `created_at` | operational | clear | - | - | - |
+| `git.commit_intents` | `org_id` | operational | clear | - | - | - |
+| `git.commit_intents` | `id` | operational | clear | - | - | the id of the push the commit is recorded as |
+| `git.commit_intents` | `repository_id` | operational | clear | - | - | - |
+| `git.commit_intents` | `branch` | operational | clear | - | - | the branch the commit goes to, without refs/heads/ |
+| `git.commit_intents` | `old_commit` | operational | clear | - | - | where the branch was, zeros for a new branch |
+| `git.commit_intents` | `new_commit` | operational | clear | - | - | - |
+| `git.commit_intents` | `way` | operational | clear | - | - | how the request came in: session, token or mcp |
+| `git.commit_intents` | `actor_kind` | operational | clear | - | - | - |
+| `git.commit_intents` | `actor` | operational | clear | - | - | the id of the principal that made the commit, never a name |
+| `git.commit_intents` | `bypassed` | operational | clear | - | - | the rules of the refs the principal bypassed, by id, kind, pattern and the reason they may |
+| `git.commit_intents` | `is_pull_asked` | operational | clear | - | - | a pull request was asked for with the commit |
+| `git.commit_intents` | `created_at` | operational | clear | - | - | - |
+| `git.commit_intents` | `recorded_at` | operational | clear | - | - | when the commit was recorded, empty until then |
 | `git.pull_counters` | `org_id` | operational | clear | - | - | - |
 | `git.pull_counters` | `id` | operational | clear | - | - | - |
 | `git.pull_counters` | `repository_id` | operational | clear | - | - | - |
@@ -1255,6 +1269,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_items` | `finished_at` | operational | clear | - | - | - |
 | `kernel.station_items` | `lost_notified_at` | operational | clear | - | - | - |
 | `kernel.station_items` | `begun_at` | operational | clear | - | - | - |
+| `kernel.station_items` | `stopped_at` | operational | clear | - | - | when the Station that works on the item was asked to stop it |
 | `kernel.station_join_codes` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `id` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `pool_id` | operational | clear | - | - | - |
@@ -1386,6 +1401,17 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | `trigger_changed` | operational | clear | - | - | the paths the push changed, in order, or null when the server could not list them |
 | `pipelines.flights` | `trigger_push` | operational | clear | - | - | the id of the push that started the Flight, the same for every ref of one push |
 | `pipelines.flights` | `trigger_push_order` | operational | clear | - | - | the number the push was given in its Organization, which orders it against another push to the same ref |
+| `pipelines.flights` | `plan_item_id` | operational | clear | - | - | the queue item that reads the definition of the Flight, empty for one an earlier build started |
+| `pipelines.flights` | `cancel_requested_at` | operational | clear | - | - | when the cancel was asked for, the first time |
+| `pipelines.flights` | `cancel_requested_by_kind` | operational | clear | - | - | the kind of the principal that asked for the cancel, system for a deadline |
+| `pipelines.flights` | `cancel_requested_by` | operational | clear | - | - | the id of the principal that asked for the cancel |
+| `pipelines.flights` | `cancel_cause` | operational | clear | - | - | a code for what the cancel is for, such as canceled or deadline, which the Flight ends with once its steps have stopped |
+| `pipelines.flights` | `event` | operational | clear | - | - | push or manual, what started the Flight that this one repeats, empty when this one repeats none |
+| `pipelines.flights` | `rerun_of` | operational | clear | - | - | the id of the Flight this one repeats, none for one that repeats none |
+| `pipelines.flights` | `rerun_of_number` | operational | clear | - | - | the number of the Flight this one repeats |
+| `pipelines.flights` | `secrets_withheld` | operational | clear | - | - | a code for why no step of the Flight is given a secret, decided when it was started |
+| `pipelines.flights` | `replaced_by` | operational | clear | - | - | the id of the Flight of a newer push for which this one was canceled, none for any other |
+| `pipelines.flights` | `replaced_by_number` | operational | clear | - | - | the number of the Flight for which this one was canceled |
 | `pipelines.grant_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `held` | operational | clear | - | - | the grants held |
@@ -1450,6 +1476,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_attempts` | `finished_at` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `log_bytes` | operational | clear | - | - | how many bytes the log of the attempt holds, set when its result is accepted |
 | `pipelines.step_attempts` | `artifact_count` | operational | clear | - | - | how many named artifacts the attempt kept |
+| `pipelines.step_attempts` | `taken_from` | operational | clear | - | - | the id of the Flight the step ran in, none for a step of this Flight itself |
+| `pipelines.step_attempts` | `taken_from_number` | operational | clear | - | - | the number of the Flight the step ran in |
+| `pipelines.step_attempts` | `image_pin` | operational | clear | - | - | the digest of the image the step ran in before, which this attempt runs in too |
 | `toggles.quota_locks` | `org_id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `kind` | operational | clear | - | - | - |

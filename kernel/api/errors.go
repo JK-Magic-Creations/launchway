@@ -35,6 +35,9 @@ func (e *Error) WithCause(cause error) *Error {
 	return &out
 }
 
+// Violation is a place in a request that did not fit, and why. A module names it here, as it does not import the contract part.
+type Violation = contract.Violation
+
 // WithViolations adds the places where a request did not fit.
 func (e *Error) WithViolations(v []contract.Violation) *Error {
 	out := *e

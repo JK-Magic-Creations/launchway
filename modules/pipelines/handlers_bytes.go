@@ -21,6 +21,8 @@ type KeptArtifactBody struct {
 	Manifest []ManifestEntry `json:"manifest"`
 	// Expired says the stored tar file is gone (its lifetime ended): the listing keeps saying so, and no link to it works.
 	Expired bool `json:"expired"`
+	// ExpiresAt is when it will be; absent when it is gone and while it is not known.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	// Quarantined says the stored tar file was set apart because its content was not what was declared: it is listed and cannot be downloaded.
 	Quarantined bool      `json:"quarantined"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -53,7 +55,7 @@ func keptArtifactBodyOf(a Artifact) KeptArtifactBody {
 	if m == nil {
 		m = []ManifestEntry{}
 	}
-	return KeptArtifactBody{ID: a.ID.String(), Step: a.Step, Attempt: a.Attempt, Name: a.Name, Files: a.Files, Bytes: a.Bytes, Manifest: m, Expired: a.Expired, Quarantined: a.Quarantined, CreatedAt: a.CreatedAt.UTC()}
+	return KeptArtifactBody{ID: a.ID.String(), Step: a.Step, Attempt: a.Attempt, Name: a.Name, Files: a.Files, Bytes: a.Bytes, Manifest: m, Expired: a.Expired, ExpiresAt: utc(a.ExpiresAt), Quarantined: a.Quarantined, CreatedAt: a.CreatedAt.UTC()}
 }
 
 // logAsked reads what a read of a log asks for from the query: the attempt, where to start, how much, the last bytes, and how long to wait.
