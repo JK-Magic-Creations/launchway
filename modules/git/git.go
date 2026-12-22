@@ -50,6 +50,7 @@ const (
 	KindServerRegistered     entry.Kind = "git.server_registered"
 	KindPushRefUpdated       entry.Kind = "git.push_ref_updated"
 	KindDiskRefused          entry.Kind = "git.disk_removal_refused"
+	KindStorageAsked         entry.Kind = "git.repository_storage_asked"
 	KindDiskGaveUp           entry.Kind = "git.disk_job_gave_up"
 	KindDiskReconciled       entry.Kind = "git.disk_reconciled"
 	KindImported             entry.Kind = "git.repository_imported"
@@ -118,6 +119,7 @@ func kinds() []entry.Spec {
 		{Kind: KindMirrorFailed, Explain: "The push of a mirror failed, or was lost; it is tried again after the backoff.",
 			Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}, {Name: "result_code", Type: entry.FieldString, Max: 64}, {Name: "attempts", Type: entry.FieldInt}, {Name: "next_due_at", Type: entry.FieldTime}}},
 		{Kind: KindDiskRefused, Explain: "A job asked to remove a repository from disk and its record exists, so nothing was removed."},
+		{Kind: KindStorageAsked, Explain: "A person asked the Git server again for a repository it had not made."},
 		{Kind: KindDiskGaveUp, Explain: "A disk job failed its last attempt and gave up; the repository on disk is as it was, and the reconciler or an operator makes it right.",
 			Fields: []entry.Field{{Name: "wanted", Type: entry.FieldString, Max: 16}, {Name: "attempts", Type: entry.FieldInt}}},
 		{Kind: KindDiskReconciled, Explain: "A pass of the disk reconciler found repositories missing on disk (it queued their making) or directories with no record (it removed nothing); orphan_ids holds the first of them.",
@@ -137,6 +139,9 @@ type Module struct {
 	// Elsewhere says, on a server with no Disk, whether repositories of the platform's Git server are kept on the disk of another server: the
 	// deletion of an Organization then waits for that server, which alone can remove them. Nil says there is no such server.
 	Elsewhere func(ctx context.Context) (bool, error)
+	// Peer is given to a server with no Disk that can ask the server that has it (peer.Client): the module then reads and commits
+	// through it, and makes a repository by the same job, which the server with the disk runs.
+	Peer Browser
 }
 
 // Manifest says what the module brings: its tables, its part of the contract, its kinds of entry and its part in the deletion
@@ -174,7 +179,7 @@ func (m Module) Manifest() module.Manifest {
 		},
 		Items: []module.ItemKind{{Kind: KindMirrorPush, OnLost: KindMirrorLost,
 			Explain: "A push of one repository to a mirror: the Station reads the repository from this server with a credential for that repository and that item, resolves the mirror's credential in its own stores, pushes, and reports a result code."}},
-		Bookkeeping: []work.Bookkeeping{{Table: "git.commit_intents", Reason: "a note, kept for minutes, of a commit that is about to be recorded: the record of the push is its entry"}},
+		Bookkeeping: []work.Bookkeeping{{Table: "git.commit_intents", Reason: "a note, kept for minutes, of a commit that is about to be recorded: the record of the push is its entry"}, {Table: "git.repository_storage", Reason: "where the disk job stands with a repository, kept while it is not made: the making of the repository is its entry"}},
 		Participant: m.participant(),
 	}
 }
@@ -224,6 +229,13 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		}
 		h.disk, h.jobs, h.log = m.Disk, kit.Jobs(), kit.Logger()
 	}
+	if m.Disk == nil && m.Peer != nil {
+		if kit.Jobs() == nil {
+			return errors.New("git: the module asks another server for repositories and the server gave it no job queue")
+		}
+		h.browse, h.jobs, h.log = m.Peer, kit.Jobs(), kit.Logger()
+		h.heldByPeer = true
+	}
 	h.takeFromKit(kit)
 	h.askThrough(kit)
 	if kj := kit.Jobs(); kj != nil && h.jobs == nil {
@@ -250,6 +262,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		kit.JobLong(KindDiskSync, h.diskSync, jobs.KindOptions{Needs: NeedsRepositories}),
 		kit.JobLong(KindReconcile, h.reconcile, jobs.KindOptions{Needs: NeedsRepositories}),
 		api.HandleOrg(r, "gitReconcileDisk", h.reconcileDisk),
+		api.HandleOrg(r, "gitPrepareRepository", h.prepareRepository),
 		api.HandleOrg(r, "gitListRefs", h.listRefs),
 		api.HandleOrg(r, "gitListCommits", h.listCommits),
 		api.HandleOrg(r, "gitGetCommit", h.getCommit),

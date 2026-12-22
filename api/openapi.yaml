@@ -8813,7 +8813,7 @@ paths:
         - git
       operationId: gitCreateRepository
       summary: Make a repository
-      description: Makes an empty repository in the Organization, held by the Git server named or by the Organization's default one. The name is the last segment of its clone address and is unique among the Organization's live repositories in any case; a name that is still an old name of another repository is refused until it is released. It is made private, and with no default branch it is main; its visibility is set afterward by gitSetRepositoryVisibility. Send an Idempotency-Key to make a retry safe.
+      description: Makes an empty repository in the Organization, held by the Git server named or by the Organization's default one. The name is the last segment of its clone address and is unique among the Organization's live repositories in any case; a name that is still an old name of another repository is refused until it is released. It is made private, and with no default branch it is main; its visibility is set afterward by gitSetRepositoryVisibility. The Git server makes it just after the answer, whose storage is preparing; read the repository (the answer's Location) until it is ready. Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -8843,6 +8843,8 @@ paths:
                 default_branch: main
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                storage: preparing
+                storage_detail: The Git server is making it. Read the repository again in a moment.
                 updated_at: "2026-01-02T03:04:05Z"
                 visibility: private
         "403":
@@ -8869,6 +8871,9 @@ paths:
         - git.repository_created
       x-launchway-safety: decision
       x-launchway-scope: organization
+      x-launchway-wait:
+        field: storage
+        while: preparing
   /v1/organizations/{organization}/git/repositories/{repository}:
     delete:
       tags:
@@ -9880,6 +9885,65 @@ paths:
         - git.push_mirror_queued
         - git.push_mirror_no_pool
         - access.station_item.queued
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/prepare:
+    post:
+      tags:
+        - git
+      operationId: gitPrepareRepository
+      summary: Make a repository that was not made
+      description: Asks the Git server again for a repository whose storage is preparing or failed. One that is ready is left as it is. The answer is the repository; read it again until its storage is ready. Send an Idempotency-Key to make a retry safe.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+            example: {}
+      responses:
+        "200":
+          description: The repository, with its storage preparing, or ready when there was nothing to make.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitRepository'
+              example:
+                name: payments
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                default_branch: main
+                git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                storage: preparing
+                storage_detail: The Git server is making it. Read the repository again in a moment.
+                updated_at: "2026-01-02T03:04:05Z"
+                visibility: private
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: git.create
+      x-launchway-records:
+        - git.repository_storage_asked
       x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories/{repository}/pulls:
@@ -14370,6 +14434,7 @@ paths:
         - organization_suspended
         - idempotency_key_reuse
         - not_found
+        - forbidden
       x-launchway-idempotency: optional
       x-launchway-permission: pipelines.create
       x-launchway-records:
@@ -24967,6 +25032,16 @@ components:
           description: The id of the repository; it never changes.
           type: string
           format: uuid
+        storage:
+          description: Whether the Git server has made the repository. It is made just after it is asked for, so a new one is preparing for a moment, when a clone, a push or a read of its files answers 503; read the repository again until it is ready. A failed one says why in storage_detail and is asked for again with gitPrepareRepository.
+          type: string
+          enum:
+            - ready
+            - preparing
+            - failed
+        storage_detail:
+          description: In words, why the repository is not ready. Left out when it is.
+          type: string
         updated_at:
           description: When the repository was last changed.
           type: string

@@ -56,6 +56,12 @@ Every invariant is planned. The slice column names the slice of the [build order
 | ROLE-17 | Single-process mode has no shortcut. A role in the control plane's process reaches the control plane through the same authentication, binding, routes, grants and outbox, over an in-process transport. | The transport is the only thing that differs; the same suite runs both ways. | A role in the same process with a revoked key is refused exactly as a remote one is. | R3 |
 | ROLE-18 | Moving an object from one holder to another is staged: the new holder is prepared and verified, then one transaction switches the holder and raises its generation, and every later write must carry the generation. The old holder's writes are refused from the switch on. | A holder generation in the module's record, checked by the unit of every write. The generation is fixed at its first value until moves exist, and a grant then verifies the current generation. | Interrupt a move before and after the switch: the old holder serves before it, the new one after it, and the old one cannot write after it. | Later |
 
+### Cell peers are not role servers
+
+ROLE-1 is about role servers, and it stands. Something else exists today and must not be mistaken for it: **cell peers**, servers of one cell that are the same program with the same database and keyring in the same trust zone, where one of them holds a disk the others do not. They ask it. A server with no repositories asks the Git role to read them and to commit to them, on a listener of the Git role that only the cell's servers reach (`-git-peer-listen`, `-git-role-address`; the chart sets both). Both ends prove the cell's peer key, derived from a key of the installation that the key provider keeps wrapped, over TLS 1.3. The Git role decides nothing about people on that listener: the server that asks has made every check, and says who it asks for so the Git role can log it.
+
+This is never used for a role server that joined with a code, whether on a customer's side or anywhere without the database: it has no database and no keyring, so it has no peer key, and the control plane asks it nothing. It dials out, as every role server does. The asking side accepts only the address the operator set and a server that proves the cell's key (`kernel/cellpeer`, whose tests refuse a stranger on either side).
+
 ## Components
 
 | Component | Planned path | Responsibility |

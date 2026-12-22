@@ -2,6 +2,8 @@ package crypt
 
 import (
 	"context"
+	"crypto/hkdf"
+	"crypto/sha256"
 	"strings"
 
 	"github.com/google/uuid"
@@ -42,6 +44,15 @@ type GlobalDoor func(ctx context.Context, fn func(ctx context.Context, tx tenanc
 // ProvisionDirectory makes the directory's data key, if it has none. It is safe to call again and from many servers at once. It
 // reads in one transaction (read), wraps the new key with no transaction open, and stores it in a second (write).
 func (s *Service) ProvisionDirectory(ctx context.Context, read, write GlobalDoor) error {
+	return s.provisionDirectory(ctx, PurposeData, read, write)
+}
+
+// ProvisionPeerKey is ProvisionDirectory for the installation's peer key (PurposePeer).
+func (s *Service) ProvisionPeerKey(ctx context.Context, read, write GlobalDoor) error {
+	return s.provisionDirectory(ctx, PurposePeer, read, write)
+}
+
+func (s *Service) provisionDirectory(ctx context.Context, p Purpose, read, write GlobalDoor) error {
 	if s.dir == nil {
 		return ErrNotConfigured
 	}
@@ -53,11 +64,11 @@ func (s *Service) ProvisionDirectory(ctx context.Context, read, write GlobalDoor
 		return err
 	}
 	for _, r := range recs {
-		if r.Purpose == PurposeData {
+		if r.Purpose == p {
 			return nil
 		}
 	}
-	pk, err := s.prepare(ctx, DirectoryID(), PurposeData, 1)
+	pk, err := s.prepare(ctx, DirectoryID(), p, 1)
 	if err != nil {
 		return err
 	}
@@ -67,6 +78,47 @@ func (s *Service) ProvisionDirectory(ctx context.Context, read, write GlobalDoor
 	})
 	s.cache.expire(DirectoryID())
 	return err
+}
+
+// Derived is a secret made from one version of the installation's peer key (DirectoryDerived).
+type Derived struct {
+	Version uint32
+	Secret  [32]byte
+}
+
+// DirectoryDerived gives one secret for label from each of the two newest versions of the installation's peer key, newest first:
+// the current one, which a caller uses, and the one before it, which it still accepts while the servers change over. The key itself
+// is never given out, and no other purpose's key can be asked for: a secret made from the key that seals values would be a second
+// use of it.
+func (s *Service) DirectoryDerived(ctx context.Context, tx tenancy.Tx, label string) ([]Derived, error) {
+	if s.dir == nil {
+		return nil, ErrNotConfigured
+	}
+	if label == "" {
+		return nil, ErrInvalid
+	}
+	e, err := s.entry(ctx, tx, DirectoryID())
+	if err != nil {
+		return nil, err
+	}
+	var out []Derived
+	for v := e.active[PurposePeer]; v >= 1 && len(out) < 2; v-- {
+		key, kerr := s.keyOfVersion(ctx, tx, DirectoryID(), PurposePeer, v)
+		if kerr != nil {
+			return nil, kerr
+		}
+		derived, derr := hkdf.Key(sha256.New, key[:], nil, "launchway/crypt/v1/derived\x00"+label, len(Derived{}.Secret))
+		clear(key[:])
+		if derr != nil {
+			return nil, derr
+		}
+		out = append(out, Derived{Version: v, Secret: [32]byte(derived)})
+		clear(derived)
+	}
+	if len(out) == 0 {
+		return nil, ErrNoKey
+	}
+	return out, nil
 }
 
 // SealDirectory seals plaintext for one column of one row of a table of the directory, under the directory's active data key. tx

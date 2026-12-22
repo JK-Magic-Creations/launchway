@@ -46,7 +46,7 @@ type reconcileTask struct {
 // reconcileDisk starts the reconciler for the Organization of the call, and answers that it is queued. A disk the server does not
 // keep refuses it.
 func (h *Hosting) reconcileDisk(ctx context.Context, call *api.OrgCall, _ ReconcileBody) (ReconcileQueued, error) {
-	if h.disk == nil {
+	if h.disk == nil && !h.heldByPeer {
 		return ReconcileQueued{}, problem(refuse(ErrInvalid, "this server keeps no repositories on disk"))
 	}
 	if _, err := h.jobs.EnqueueFor(ctx, call.Unit, KindReconcile, reconcileTask{}); err != nil {

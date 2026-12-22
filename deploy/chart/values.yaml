@@ -208,6 +208,9 @@ git:
   publicURL: ""
   # Only 1 is accepted.
   replicas: 1
+  # Where the Git role answers the other server pods (-git-peer-listen), which read repositories and commit to them through it. Its
+  # Service is for those pods alone: the network policy admits no one else, and the port takes only a caller that proves the cell's key.
+  peerPort: 8443
   # The absolute path of the Git program in images.git.
   binary: /usr/bin/git
   persistence:

@@ -72,6 +72,8 @@ type settings struct {
 	hosts     []string
 	roots     *x509.CertPool
 	socket    string
+	peer      *tls.Config
+	dial      time.Duration
 }
 
 // WithAllowedRange lets connections to addresses inside the range, which are refused by default.
@@ -120,6 +122,21 @@ func WithExtraRoots(pemText []byte) Option {
 			return fmt.Errorf("%w: the text holds no certificate", ErrBadOption)
 		}
 		s.roots = pool
+		return nil
+	}
+}
+
+// WithPeer makes a client for another server of the same installation, at an address the operator set: it trusts roots and nothing
+// else (not the system's), shows the server the first of certs that it accepts, asks for a certificate made for name whatever address it dials, speaks TLS 1.3
+// only and gives up on a connection that does not open within dial. It goes together with WithAllowedRange, since such a server is
+// at a private address.
+func WithPeer(roots *x509.CertPool, certs []tls.Certificate, name string, dial time.Duration) Option {
+	return func(s *settings) error {
+		if roots == nil || len(certs) == 0 || name == "" || dial <= 0 {
+			return fmt.Errorf("%w: a peer needs its roots, a certificate, a name and a time to connect", ErrBadOption)
+		}
+		s.peer = &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, Certificates: certs, ServerName: name}
+		s.dial = dial
 		return nil
 	}
 }
@@ -227,8 +244,12 @@ func New(timeout time.Duration, opts ...Option) (*Client, error) {
 		}
 	}
 	stage := min(timeout, 10*time.Second)
+	dial := stage
+	if s.dial > 0 {
+		dial = min(s.dial, stage)
+	}
 	transport := &http.Transport{
-		DialContext:           (&net.Dialer{Timeout: stage, KeepAlive: 30 * time.Second, Control: s.control}).DialContext,
+		DialContext:           (&net.Dialer{Timeout: dial, KeepAlive: 30 * time.Second, Control: s.control}).DialContext,
 		TLSHandshakeTimeout:   stage,
 		ResponseHeaderTimeout: timeout,
 		IdleConnTimeout:       90 * time.Second,
@@ -237,6 +258,12 @@ func New(timeout time.Duration, opts ...Option) (*Client, error) {
 	}
 	if s.roots != nil {
 		transport.TLSClientConfig = &tls.Config{RootCAs: s.roots}
+	}
+	if s.peer != nil {
+		if s.roots != nil || s.socket != "" {
+			return nil, fmt.Errorf("%w: a peer has its own roots and no socket", ErrBadOption)
+		}
+		transport.TLSClientConfig = s.peer
 	}
 	if s.socket != "" {
 		if s.roots != nil {

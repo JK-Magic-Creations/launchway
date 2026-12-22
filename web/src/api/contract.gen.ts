@@ -1862,6 +1862,10 @@ export interface Schemas {
     readonly git_server: string;
     /** The id of the repository; it never changes. */
     readonly id: string;
+    /** Whether the Git server has made the repository. It is made just after it is asked for, so a new one is preparing for a moment, when a clone, a push or a read of its files answers 503; read the repository again until it is ready. A failed one says why in storage_detail and is asked for again with gitPrepareRepository. */
+    readonly storage?: "ready" | "preparing" | "failed";
+    /** In words, why the repository is not ready. Left out when it is. */
+    readonly storage_detail?: string;
     /** When the repository was last changed. */
     readonly updated_at: string;
     /** Who may read the repository. Kept as set; until permissions are held per repository, every member who may see the Organization's repositories sees all of them. */
@@ -6523,6 +6527,24 @@ export interface Operations {
     readonly body: Record<string, never>;
     readonly result: Schemas["GitMirror"];
   };
+  /** Make a repository that was not made */
+  readonly gitPrepareRepository: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Record<string, never>;
+    readonly result: Schemas["GitRepository"];
+  };
   /** List pull requests */
   readonly gitListPullRequests: {
     readonly path: {
@@ -10593,6 +10615,14 @@ export const operations = {
   gitSyncMirror: {
     method: "POST",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}/sync",
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitPrepareRepository: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/prepare",
     answer: "json",
     status: 200,
     idempotency: "optional",

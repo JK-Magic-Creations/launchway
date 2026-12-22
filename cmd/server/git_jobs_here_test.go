@@ -28,7 +28,7 @@ import (
 
 // ordinaryServer starts a second server on the world's database: the same program with no Git transport, as an installation runs it beside
 // the Git role. The two share one queue.
-func (w *gitTokenWorld) ordinaryServer(t *testing.T, wr wiring, logs io.Writer) *running {
+func (w *gitTokenWorld) ordinaryServer(t *testing.T, wr wiring, logs io.Writer, extra ...string) *running {
 	t.Helper()
 	s := w.r.setup
 	var args []string
@@ -37,7 +37,7 @@ func (w *gitTokenWorld) ordinaryServer(t *testing.T, wr wiring, logs io.Writer) 
 			args = append(args, s.args[i], s.args[i+1])
 		}
 	}
-	s.args = args
+	s.args = append(args, extra...)
 	if wr.clock == nil {
 		wr.clock = gitDoorClock{}
 	}

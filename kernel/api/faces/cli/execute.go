@@ -70,6 +70,9 @@ func (r *runner) exchange(ctx context.Context, s *session, cmd faces.Command, re
 	if res.status < 200 || res.status > 299 {
 		return r.refusal(res)
 	}
+	if !g.noWait {
+		res = r.await(ctx, s, cmd, res)
+	}
 	if format == "jsonl" {
 		return r.lines(res.body)
 	}

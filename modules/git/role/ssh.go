@@ -179,8 +179,8 @@ func (s *Server) sshEndedEarly(c *call, say func(string, ...any)) bool {
 // sshUnservable answers a repository that cannot be served, as unservable does.
 func (s *Server) sshUnservable(c *call, say func(string, ...any), err error) {
 	if errors.Is(err, ErrNotFound) {
-		c.outcome = OutcomeNotFound
-		say("%s", msgNotFound)
+		c.outcome = OutcomeBusy
+		say("%s", msgNotMade)
 		return
 	}
 	s.log.Error("opening a repository", "organization", c.req.org, "repository", c.req.repo, "error", err)

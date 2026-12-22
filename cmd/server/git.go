@@ -19,6 +19,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
+	gitpeer "github.com/jk-magic-creations/launchway-kernel/modules/git/peer"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 )
 
@@ -35,6 +36,10 @@ const _ = uint(data.DefaultMaxConns - 2*role.WritesAtOnce - 1)
 // gitArgs say where the Git transport listens, where its repositories are kept and which Git program runs.
 type gitArgs struct {
 	listen, root, binary string
+	// peerListen is where the server with the repositories answers the cell's other servers, and roleAddress where a server without
+	// them finds it (see git_peer.go). peer is the client made from roleAddress.
+	peerListen, roleAddress string
+	peer                    *gitpeer.Client
 	// disk is the link the Git module keeps its repositories on disk through; serve makes it when the transport is on, and the
 	// transport gives it its storage.
 	disk *gitmodule.DiskLink
@@ -122,6 +127,8 @@ func bindDisk(log *slog.Logger, storage *role.Storage, disk *gitmodule.DiskLink,
 
 func (g *gitArgs) register(fs *flag.FlagSet) {
 	fs.StringVar(&g.listen, "git-listen", "", "the address of the Git transport (clone and fetch of public repositories); empty leaves it off")
+	fs.StringVar(&g.peerListen, "git-peer-listen", "", "the address this server, which keeps the repositories, answers the cell's other servers on; with -git-listen only, and never to be reachable by anyone else")
+	fs.StringVar(&g.roleAddress, "git-role-address", "", "the host and port of the server that keeps the repositories (its -git-peer-listen), for a server that keeps none")
 	fs.StringVar(&g.root, "git-root", "", "the absolute directory the Git repositories are kept in; required with -git-listen")
 	fs.StringVar(&g.binary, "git-binary", "/usr/bin/git", "the absolute path of the git program; it must be 2.55.1 or newer")
 	fs.StringVar(&g.trustClock, "git-removed-trust-clock", "", "YYYY-MM-DD (UTC, today): the clock is right, so removed repositories are erased by it even when it is more than a day ahead of the last time the storage trusted it, or the mark is lost; on any other day it is ignored")
@@ -138,6 +145,9 @@ func (g *gitArgs) register(fs *flag.FlagSet) {
 func (g gitArgs) validate() error {
 	if g.listen != "" && g.root == "" {
 		return errGitRoot
+	}
+	if err := g.checkPeer(); err != nil {
+		return err
 	}
 	if err := g.ssh.validate(g); err != nil {
 		return err

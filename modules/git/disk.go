@@ -184,7 +184,7 @@ func (h *Hosting) wantDisk(ctx context.Context, u *work.Unit, server Server, rep
 		// Any server records a removal; the job waits for the one that has the disk.
 		return h.enqueueDisk(ctx, u, diskTask{Repository: repo.String(), Wanted: wanted})
 	}
-	if h.disk == nil {
+	if h.disk == nil && !h.heldByPeer {
 		if h.recordsOnly {
 			return nil
 		}
@@ -193,7 +193,10 @@ func (h *Hosting) wantDisk(ctx context.Context, u *work.Unit, server Server, rep
 	if link, ok := h.disk.(*DiskLink); ok && !link.Ready() {
 		return ErrStorageNotVerified
 	}
-	return h.enqueueDisk(ctx, u, diskTask{Repository: repo.String(), Wanted: wanted, Branch: branch})
+	if err := h.enqueueDisk(ctx, u, diskTask{Repository: repo.String(), Wanted: wanted, Branch: branch}); err != nil {
+		return err
+	}
+	return gitdb.New(u.Tx()).StorageWanted(ctx, gitdb.StorageWantedParams{OrgID: u.Organization(), RepositoryID: repo, At: u.Now()})
 }
 
 func (h *Hosting) enqueueDisk(ctx context.Context, u *work.Unit, t diskTask) error {
@@ -274,6 +277,9 @@ func (h *Hosting) giveUp(ctx context.Context, u *work.Unit, repo uuid.UUID, want
 	if wanted != wantPresent {
 		return nil
 	}
+	if err := gitdb.New(u.Tx()).StorageFailed(ctx, gitdb.StorageFailedParams{OrgID: u.Organization(), RepositoryID: repo, Reason: storageReason(cause), At: u.Now()}); err != nil {
+		return err
+	}
 	// A repository that could not be made is looked for again, later, by the reconciler: one job at a time per Organization, however
 	// many repositories gave up, and it makes what is still missing. It is the way back for a disk that was full or gone for a while.
 	_, err := h.jobs.EnqueueFor(ctx, u, KindReconcile, reconcileTask{}, jobs.Delay(reconcileRetry), jobs.DedupKey(reconcileRetryKey))
@@ -293,8 +299,12 @@ func (h *Hosting) tidy() {
 // which is the authority, has moved on. That job reads the record again before it removes anything.
 func (h *Hosting) settle(ctx context.Context, u *work.Unit, repo uuid.UUID) error {
 	_, err := gitdb.New(u.Tx()).RepositoryExists(ctx, gitdb.RepositoryExistsParams{OrgID: u.Organization(), ID: repo})
+	if err == nil {
+		// The record is there, and the repository on disk is what it should be: it is no longer being made.
+		return gitdb.New(u.Tx()).StorageMade(ctx, gitdb.StorageMadeParams{OrgID: u.Organization(), RepositoryID: repo})
+	}
 	if !tenancy.IsNoRows(err) {
-		return err // nil: the record is there, and the repository on disk is what it should be
+		return err
 	}
 	return h.enqueueDisk(ctx, u, diskTask{Repository: repo.String(), Wanted: wantAbsent})
 }

@@ -688,6 +688,9 @@ func configuredModules(values map[string]string, g gitArgs, extra []module.Modul
 	for i := range mods {
 		if hosting, ok := mods[i].(git.Module); ok {
 			hosting.Elsewhere = g.roots.inUse
+			if g.peer != nil {
+				hosting.Peer = g.peer
+			}
 			mods[i] = hosting
 		}
 	}
@@ -724,6 +727,10 @@ func loadInputs(a serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *s
 
 func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, out io.Writer) error {
 	a.more.git.makeLinks()
+	var err error
+	if a.more.git.peer, err = a.more.git.newPeer(log); err != nil {
+		return err
+	}
 	clk := w.clock
 	if clk == nil {
 		clk = clock.Real()
@@ -751,6 +758,9 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 		return err
 	}
 	p.pool = pool
+	if err = connectPeer(ctx, p.access, a.more.git.peer); err != nil {
+		return err
+	}
 	if w.composed != nil {
 		w.composed(p)
 	}
@@ -812,6 +822,14 @@ func startAuxiliary(ctx, base context.Context, log *slog.Logger, clk clock.Clock
 	if err != nil {
 		return auxiliary{}, err
 	}
+	stopPeers, err := startPeerListener(ctx, base, log, a.more.git.peerListen, p.access, a.more.git.disk)
+	if err != nil {
+		grace, cancel := context.WithTimeout(base, shutdownGrace)
+		defer cancel()
+		return auxiliary{}, errors.Join(err, stopGit(grace))
+	}
+	stopTransport := stopGit
+	stopGit = func(ctx context.Context) error { return errors.Join(stopPeers(ctx), stopTransport(ctx)) }
 	stopProbe, err := startProbe(ctx, log, a.more.probeListen, probePort{checks: ready, bundles: a.more.git.bundles.link, schema: schema, rec: p.rec, watch: watch, log: log}, w.probe)
 	if err != nil {
 		grace, cancel := context.WithTimeout(base, shutdownGrace)
@@ -845,6 +863,9 @@ func gitDrain(base context.Context, stopGit func(context.Context) error) (begin 
 // reportCheck answers -check: it reports what the server would need to start, the listen addresses included, and opens nothing.
 func reportCheck(ctx context.Context, out io.Writer, a serveArgs, w wiring, state data.SchemaState, p *parts, ready []api.ReadyCheck) error {
 	checks := []api.ReadyCheck{{Name: "listen", Check: canListen(a.listen)}}
+	if a.more.git.peerListen != "" {
+		checks = append(checks, api.ReadyCheck{Name: "git-peer-listen", Check: canListen(a.more.git.peerListen)})
+	}
 	if a.more.probeListen != "" {
 		checks = append(checks, api.ReadyCheck{Name: "probe-listen", Check: canListen(a.more.probeListen)})
 	}

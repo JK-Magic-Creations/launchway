@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -188,6 +189,8 @@ type diskOptions struct {
 	diskBatch int
 	page      int32 // the records one reconcile job compares
 	hold      bool  // leave the queue stopped until start is called
+	// served runs the queue as a server does: its own look at the queue and its own pace, not a test's quick ones.
+	served bool
 }
 
 func newDiskWorld(t *testing.T, o diskOptions) *diskWorld {
@@ -231,14 +234,14 @@ func newDiskWorld(t *testing.T, o diskOptions) *diskWorld {
 	}
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	w := &diskWorld{rec: rec, cell: cell, url: url, a: a, b: b, link: link, ts: ts, started: started, runs: make(chan operate.Outcome, 256), root: privateRoot(t)}
+	w := &diskWorld{rec: rec, cell: cell, url: url, a: a, b: b, link: link, ts: ts, started: started, runs: make(chan operate.Outcome, 1024), root: privateRoot(t)}
 	w.openStorage(t)
 	retry := o.retry
 	if retry == 0 {
 		retry = time.Millisecond
 	}
 	w.queue, err = operate.NewQueue(operate.Config{Cell: cell, Registry: reg, Crypt: keys, Recorder: rec, Units: units, Clock: gitDoorClock{},
-		Observer: outcomes{runs: w.runs}, Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond, Retry: operate.Retry{Base: retry, Limit: retry}})
+		Observer: outcomes{runs: w.runs}, Poll: o.pace(), Tick: o.pace(), Retry: operate.Retry{Base: retry, Limit: retry}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,6 +255,14 @@ func newDiskWorld(t *testing.T, o diskOptions) *diskWorld {
 		w.start(t)
 	}
 	return w
+}
+
+// pace is the queue's Poll and Tick: a few milliseconds, or zero (the queue's own) for a world that is served.
+func (o diskOptions) pace() time.Duration {
+	if o.served {
+		return 0
+	}
+	return 5 * time.Millisecond
 }
 
 // openStorage makes the real storage under the world's private root and wraps it so faults can be put in.
@@ -903,3 +914,46 @@ func (diskStationPermission) Contract() contract.Fragment {
 	return contract.Fragment{Name: "access", Data: []byte("x-launchway-permissions:\n  stations.work:\n    description: \"Lets a Station work its pool.\"\n    held: station\n")}
 }
 func (diskStationPermission) Register(*api.Registry) error { return nil }
+
+// How long a new repository waits for the disk, with the queue as a server runs it, when it has nothing to do and when a hundred other
+// jobs of the Organization wait ahead. This is how long a repository says it is preparing.
+//
+// Measured on 2026-12-22 (a workstation, capped at four cores): idle MEASURED; a hundred waiting MEASURED.
+func TestHowLongANewRepositoryWaitsForItsDiskJob(t *testing.T) {
+	const samples, others = 10, 100
+	w := newDiskWorld(t, diskOptions{served: true})
+	wait := func(name string) time.Duration {
+		began := gitDoorClock{}.Now()
+		id := w.create(t, "acme", name)
+		dir := filepath.Join(w.root, "repositories", w.a.Organization().ID().String(), id.String()[len(id.String())-2:], id.String()+".git")
+		if _, err := untilThere(t.Context(), dir); err != nil {
+			t.Fatal(err)
+		}
+		return gitDoorClock{}.Now().Sub(began)
+	}
+	var idle, busy []time.Duration
+	for i := range samples {
+		idle = append(idle, wait(fmt.Sprintf("idle-%d", i)))
+	}
+	first := w.create(t, "acme", "first")
+	for i := range 3 {
+		err := wall.InOrg(t.Context(), w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+			payloads := make([]any, others)
+			for j := range payloads {
+				payloads[j] = map[string]string{"repository": first.String(), "wanted": "present"}
+			}
+			_, err := w.queue.EnqueueMany(ctx, tx, w.a, gitmodule.KindDiskSync, payloads)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		busy = append(busy, wait(fmt.Sprintf("busy-%d", i)))
+	}
+	slices.Sort(idle)
+	slices.Sort(busy)
+	t.Logf("idle: half within %s, all within %s; %d jobs waiting: half within %s, all within %s", idle[samples/2], idle[samples-1], others, busy[len(busy)/2], busy[len(busy)-1])
+	if idle[samples-1] > 1500*time.Millisecond {
+		t.Errorf("a new repository waited %s for the disk on an idle queue", idle[samples-1])
+	}
+}
