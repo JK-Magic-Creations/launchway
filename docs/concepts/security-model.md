@@ -45,11 +45,12 @@ flowchart TB
 | An expression exhausts time or memory. | Every evaluation is bounded by declared limits, checked when saved and when run. | None. See [expression language](expressions.md). |
 | A paused worker writes after another has taken its job. | Every write of a running job matches its fence. | See [job queue](job-queue.md). |
 | Credential guessing and request floods. | Per-address, per-caller and per-Organization limits, caps on requests in flight, and a count of refused credentials. | API, in development. Counts are per server. See [API](api.md). |
-| A request from a caller no one has identified. | Every request that needs a credential is refused unless a passkey, a password, an identity provider's sign-in, a token, a key or a Station's signature says who it is, and the caller's role allows it. | Where no authenticator or authorizer is wired, nothing is allowed. See [access](../architecture/access/index.md). |
+| A request from a caller no one has identified. | Every request that needs a credential is refused unless a passkey, an identity provider's sign-in, a token, a key or a Station's signature says who it is, and the caller's role allows it. | Where no authenticator or authorizer is wired, nothing is allowed. See [access](../architecture/access/index.md). |
 
 ## What it does not do
 
-- It does not restrict the network of a pipeline step, and it does not encrypt Git repositories on disk.
+- The Station does not restrict a step's network. On Kubernetes the chart's network policy does by default, where the cluster enforces it; for container steps it is the deployment's to limit.
+- It does not encrypt Git repositories on disk.
 - It encrypts only what [the architecture page](../architecture/security.md) names; the rest rests on the disks and the database of the deployment.
 - It does not cover the customer's own systems, which a [Station](next/stations.md) reaches. A secret a step uses is resolved by the Station from the customer's own stores and is not sent to the server.
 - It makes no statement on a deployment's network, TLS termination or host hardening.
