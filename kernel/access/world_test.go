@@ -227,7 +227,7 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 		PrivateProviders: w.idpHosts, ProviderOptions: trust,
 		Queue: queue, Objects: objects, Waiters: waiters, RoleEntries: true, Repositories: w.repos,
 		Door: w.door, Keys: keys, Origin: origin, Cell: "wall", Clock: w.clk, Pacer: pacer, Logger: log, FallbackWait: time.Millisecond,
-		Polled: func(err error) { polls <- err }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: rec, Organizations: w.orgs, OrganizationByID: w.organizationByID, Permissions: permissions(w.t, w.modules...),
+		Polled: func(err error) { polls <- err }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: rec, Organizations: w.orgs, OrganizationByID: w.organizationByID, Migrated: w.cell.Migrated, Permissions: permissions(w.t, w.modules...),
 	})
 	if err != nil {
 		w.t.Fatal(err)

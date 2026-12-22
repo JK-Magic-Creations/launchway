@@ -109,6 +109,9 @@ type Config struct {
 	// replica, and for its slug, which a member's who-am-I names. Without it no replica joins a server of an Organization and no
 	// member is told who they are.
 	OrganizationByID func(ctx context.Context, id uuid.UUID) (tenancy.Organization, error)
+	// Migrated says whether the kernel's migration of the name has been applied (admin.Cell.Migrated). Without it no identity provider is
+	// turned on: see TurnOnIdentityConnection.
+	Migrated func(ctx context.Context, name string) (bool, error)
 	// Permissions is the contract's catalogue: the roles that hold each permission.
 	Permissions []contract.Permission
 	// Stations are the settings of the Stations' identity; Queue, when set, is the queue of station items: its items a revoked
@@ -188,6 +191,7 @@ type Service struct {
 	rec         Recorder
 	orgs        Organizations
 	orgByID     func(ctx context.Context, id uuid.UUID) (tenancy.Organization, error)
+	migrated    func(ctx context.Context, name string) (bool, error)
 	// holds says, for each role, the permissions it holds in an Organization.
 	holds map[string]map[string]bool
 	// noticeKinds are the kinds of the notices this part delivers.
@@ -302,7 +306,7 @@ func New(cfg Config) (*Service, error) {
 	s := &Service{
 		door: cfg.Door, keys: cfg.Keys, rp: rp, cell: cfg.Cell, clock: cfg.Clock, pacer: cfg.Pacer, log: cfg.Logger, cols: cols,
 		polled: cfg.Polled, backlog: cfg.Backlog, cache: newCache(cfg.Clock), fallback: newFallback(fallbackPlaces, waitFor), tokenFallback: newFallback(fallbackPlaces, waitFor), dummy: dummyKey(), codeTries: newAddressTries(),
-		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)), inviteTries: newAddressTries(), signInTries: newAddressTries(), rec: cfg.Recorder, orgs: cfg.Organizations, orgByID: cfg.OrganizationByID,
+		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)), inviteTries: newAddressTries(), signInTries: newAddressTries(), rec: cfg.Recorder, orgs: cfg.Organizations, orgByID: cfg.OrganizationByID, migrated: cfg.Migrated,
 		uses: newTokenUses(), holds: map[string]map[string]bool{}, noticeKinds: append(noticeSpecs(), cfg.NoticeKinds...),
 	}
 	s.stationLimits = cfg.Stations.withDefaults()

@@ -228,8 +228,8 @@ function AfterLeaving() {
         off here: it ends every session and token made through it, for all members. You can turn it on again.
       </p>
       <p>
-        A passkey they added still signs them in, and a member cannot be removed yet. Change their role to viewer: they
-        can then only read, and their own API tokens end.
+        A passkey or an SSH key they added still lets them in, and a member cannot be removed yet. Change their role to
+        viewer: they can then only read, and their own API tokens end.
       </p>
     </section>
   );

@@ -215,8 +215,11 @@ func (s *Service) lockConnection(ctx context.Context, tx tenancy.Tx, org, id uui
 }
 
 // TurnOnIdentityConnection asks the provider for its document and keys, in no transaction, and turns the connection on if they are as
-// they must be; otherwise it is a *ConnectionError that says what is wrong.
+// they must be; otherwise it is a *ConnectionError that says what is wrong. Before the upgrade is finished it is refused (olderBuildsGone).
 func (s *Service) TurnOnIdentityConnection(ctx context.Context, org uuid.UUID, c IdentityConnection) (IdentityConnection, error) {
+	if err := s.olderBuildsGone(ctx); err != nil {
+		return IdentityConnection{}, err
+	}
 	if err := s.providers.Check(ctx, idprovider.Party{Organization: org, Connection: c.ID, Issuer: c.Issuer}); err != nil {
 		return IdentityConnection{}, connectionProblem(err)
 	}
@@ -232,6 +235,23 @@ func (s *Service) TurnOnIdentityConnection(ctx context.Context, org uuid.UUID, c
 		return ctx, []entry.Entry{connectionEntry(KindConnectionOn, c.ID, map[string]any{"issuer": out.Issuer})}, err
 	})
 	return out, err
+}
+
+// providersReady is the last removing migration of signing in through a provider.
+const providersReady = "contract_validate_session_proof"
+
+// olderBuildsGone refuses (*ConnectionError) until the removing migrations of signing in through a provider are recorded, which run once
+// the servers of the older build have stopped. Such a server takes a provider's word for a passkey: a token made at it names no
+// connection, and would outlive turning the connection off. A migration that is recorded stays so, so it is asked in no transaction.
+func (s *Service) olderBuildsGone(ctx context.Context) error {
+	gone, err := false, error(nil)
+	if s.migrated != nil {
+		gone, err = s.migrated(ctx, providersReady)
+	}
+	if err == nil && !gone {
+		return badConnection("the upgrade of this installation is not finished: wait until every server of the older release has stopped and the operator has run the removing migrations, then turn it on again")
+	}
+	return err
 }
 
 // TurnOffIdentityConnection turns a connection off: nobody signs in through it, and every session that came through it and every token

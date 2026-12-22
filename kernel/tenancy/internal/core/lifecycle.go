@@ -229,6 +229,12 @@ func (c *Cell) ensureReserved(ctx context.Context) error {
 	return err
 }
 
+// Migrated says whether the cell's database has had the kernel's migration of the name, for a part whose work waits for a removing one
+// (data.Pool.Migrated).
+func (c *Cell) Migrated(ctx context.Context, name string) (bool, error) {
+	return c.pool.Migrated(ctx, data.KernelName, name)
+}
+
 // GetByID looks an Organization up by its id. Errors: ErrNotFound, ErrNotHere.
 func (c *Cell) GetByID(ctx context.Context, id uuid.UUID) (Organization, error) {
 	return c.get(ctx, func(ctx context.Context, q *tenancydb.Queries) (tenancydb.KernelOrganization, error) {
