@@ -153,14 +153,14 @@ export function SaveBar({
         </strong>
         <span className="savebar-summary">{summary}</span>
         <span className="savebar-end">
-          <Button onClick={() => setSeeing(!seeing)} expanded={seeing}>
+          <Button kind="quiet" onClick={() => setSeeing(!seeing)} expanded={seeing}>
             See the change
           </Button>
           <Button kind="quiet" onClick={onDiscard}>
             Discard
           </Button>
           {save === undefined ? null : (
-            <Button onClick={() => setCommitting(true)} disabled={refused}>
+            <Button kind="primary" onClick={() => setCommitting(true)} disabled={refused}>
               Save…
             </Button>
           )}
