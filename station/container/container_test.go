@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"log/slog"
 	"math"
 	"net"
 	"net/http"
@@ -59,9 +61,13 @@ type fakeEngine struct {
 	stdout, stderr string
 	hang, later    bool
 	killExit       int
-	// termExit, when set, is the status a container ends with on a TERM; without it a TERM is ignored. terms counts the TERMs asked for.
-	termExit *int
-	terms    int
+	// termExit, when set, is the status a container ends with on a TERM; without it a TERM is ignored. terms counts the TERMs asked for, and
+	// termStatus is what the command that sends one ends with.
+	termExit   *int
+	terms      int
+	termStatus int
+	// endsUnasked, when set, is the status a container ends with by itself at the moment it is looked at before a TERM.
+	endsUnasked *int
 }
 
 // frameOut is one frame of a container's output.
@@ -137,7 +143,7 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && p == "/containers/json":
 		f.list(w, r)
 	case strings.HasPrefix(p, "/exec/term-"):
-		f.term(strings.TrimSuffix(strings.TrimPrefix(p, "/exec/term-"), "/start"))
+		f.request(w, strings.TrimPrefix(p, "/exec/term-"))
 	case strings.HasPrefix(p, "/containers/"):
 		id, action, _ := strings.Cut(strings.TrimPrefix(p, "/containers/"), "/")
 		f.container(w, r, id, action)
@@ -146,12 +152,36 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// term is the command that sends a TERM to the step in a container, started.
-func (f *fakeEngine) term(id string) {
+// request starts the command that sends a TERM to the step in a container, or tells how it ended.
+func (f *fakeEngine) request(w http.ResponseWriter, path string) {
+	id, action, _ := strings.Cut(path, "/")
+	if action == "json" {
+		writeJSON(f.t, w, map[string]any{"ExitCode": f.termStatus, "Running": false})
+		return
+	}
 	f.terms++
 	if c := f.containers[id]; c != nil && f.termExit != nil {
 		finish(c, *f.termExit)
 	}
+	if f.termStatus != 0 {
+		if _, err := io.WriteString(w, "kill: a refusal"); err != nil {
+			f.t.Error(err)
+		}
+	}
+}
+
+// inspect tells whether a container has ended.
+func (f *fakeEngine) inspect(w http.ResponseWriter, c *fakeContainer) {
+	if f.endsUnasked != nil {
+		finish(c, *f.endsUnasked)
+	}
+	state := map[string]any{"Status": "running", "ExitCode": 0}
+	select {
+	case <-c.done:
+		state = map[string]any{"Status": "exited", "ExitCode": c.code}
+	default:
+	}
+	writeJSON(f.t, w, map[string]any{"State": state})
 }
 
 func (f *fakeEngine) pull(w http.ResponseWriter, r *http.Request) {
@@ -242,6 +272,8 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 		f.signal(w, c, action)
 	case r.Method == http.MethodPost && action == "wait":
 		f.wait(w, r, c)
+	case r.Method == http.MethodGet && action == "json":
+		f.inspect(w, c)
 	case r.Method == http.MethodGet && action == "logs":
 		f.logs(w, r, c)
 	case r.Method == http.MethodDelete && action == "":
@@ -475,7 +507,7 @@ func checkSandbox(t *testing.T, s agent.Step, body map[string]any) {
 // checkEntrypoint checks that the container starts the shell that keeps the step's own shell as its child, which is what a TERM is sent to.
 func checkEntrypoint(t *testing.T, got []string) {
 	t.Helper()
-	if len(got) != 3 || got[0] != "/bin/sh" || got[1] != "-c" || !strings.HasPrefix(got[2], `/bin/sh -e -c "$0";`) {
+	if len(got) != 3 || got[0] != "/bin/sh" || got[1] != "-c" || !strings.Contains(got[2], `{ /bin/sh -e -c "$0"; LAUNCHWAY_EXIT=$?; }`) {
 		t.Fatalf("entrypoint = %v", got)
 	}
 }
@@ -664,6 +696,66 @@ func TestACancelledStepThatExitsZeroIsNotASuccess(t *testing.T) {
 		}
 	case <-t.Context().Done():
 		t.Fatal("Run did not return after Cancel")
+	}
+}
+
+// stopsWith runs a step of the engine, asks for it to be stopped once its end is waited for, and gives how it ended.
+func stopsWith(t *testing.T, f *fakeEngine, e *container.Executor) agent.Outcome {
+	t.Helper()
+	stop := make(chan struct{})
+	s := step(t, 0)
+	s.Stop = stop
+	go func() {
+		<-f.waits
+		close(stop)
+	}()
+	out, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// A step that had ended by itself when it was to be asked to end keeps its own result, whatever it is: it is not canceled. One that ended
+// after it was asked is canceled, with the status it ended with, also when that is zero.
+func TestAStepIsCanceledOnlyWhenItEndedAfterItWasAsked(t *testing.T) {
+	zero, two := 0, 2
+	for name, c := range map[string]struct {
+		unasked, onTerm *int
+		status          int
+		want            agent.Outcome
+	}{
+		"ended with 0 before":            {&zero, nil, 0, agent.Outcome{}},
+		"ended with 2 before":            {&two, nil, 0, agent.Outcome{Exit: 2}},
+		"ended as it was to be asked":    {nil, &zero, 3, agent.Outcome{}},
+		"ended with 0 after it was told": {nil, &zero, 0, agent.Outcome{Canceled: true}},
+		"ended with 2 after it was told": {nil, &two, 0, agent.Outcome{Exit: 2, Canceled: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeEngine(t)
+			f.hang, f.endsUnasked, f.termExit, f.termStatus = true, c.unasked, c.onTerm, c.status
+			if out := stopsWith(t, f, executor(t, f)); out != c.want {
+				t.Errorf("outcome = %+v, want %+v", out, c.want)
+			}
+		})
+	}
+}
+
+// A request to end that fails in the container is told in the Station's log, with what it said, and the step is killed after its time.
+func TestAStepThatCouldNotBeAskedToEndIsToldInTheLog(t *testing.T) {
+	f := newFakeEngine(t)
+	f.hang, f.termStatus = true, 2
+	var said bytes.Buffer
+	e, err := container.New(container.Config{Runtime: "podman", Socket: f.socket, MemoryBytes: 64 << 20, CPUs: 1, MaxTimeout: time.Minute,
+		StopGrace: 50 * time.Millisecond, Log: slog.New(slog.NewTextHandler(&said, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := stopsWith(t, f, e); !out.Canceled || out.Exit != oomStatus {
+		t.Errorf("outcome = %+v, want canceled with exit 137", out)
+	}
+	if got := said.String(); !strings.Contains(got, "could not be asked to end") || !strings.Contains(got, "status 2") || !strings.Contains(got, "kill: a refusal") {
+		t.Errorf("the Station's log: %q", got)
 	}
 }
 
