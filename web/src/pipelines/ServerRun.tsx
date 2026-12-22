@@ -237,6 +237,12 @@ function About({
   );
 }
 
+const Notices = lazy(() => import("./RunNotices.tsx").then((m) => ({ default: m.RunNotices })));
+
+/** Whether a Station of a step has stopped answering, or may still run one that was ended without it. */
+const unheard = (steps: readonly FlightStep[]) =>
+  steps.some((s) => s.station_silent_since !== undefined || s.may_run_until !== undefined);
+
 /** tryWords says which try of a step kept something, when it was not the first. */
 const tryWords = (attempt: number) => (attempt > 1 ? `, try ${attempt}` : "");
 
@@ -498,7 +504,9 @@ function Body({
   pipeline,
   run,
   onFrom,
+  mayStop,
 }: {
+  readonly mayStop: boolean;
   readonly source: PipelineSource;
   readonly slug: string;
   readonly pipeline: string;
@@ -536,6 +544,11 @@ function Body({
         )}
       </Verdict>
       {hasHidden(...latest.map((s) => s.step)) ? <HiddenNote what="name" /> : null}
+      {unheard(latest) ? (
+        <Suspense>
+          <Notices source={source} flight={flight} steps={latest} mayStop={mayStop} onForced={run.refresh} />
+        </Suspense>
+      ) : null}
       <Notes held={held} trouble={trouble} />
       <Split ratio="2:1">
         <Stack>
@@ -728,7 +741,8 @@ function Followed({
   // The server repeats a run that ended at a commit it knows, and that its definition wanted.
   const repeats = run.held.mayRun && ended && flight.commit !== undefined && flight.cause !== "not_triggered";
   // A Viewer stops nothing; of an archived pipeline the server is left to decide.
-  const cancels = useMayChange() && run.held.stops && !ended && !flight.cancel_requested;
+  const mayStop = useMayChange() && run.held.stops;
+  const cancels = mayStop && !ended && !flight.cancel_requested;
   const [asked, setAsked] = useState<Asked>(null);
   const [said, setSaid] = useState<string | null>(null);
   const actions = (
@@ -766,6 +780,7 @@ function Followed({
         slug={slug}
         pipeline={name}
         run={run}
+        mayStop={mayStop}
         onFrom={repeats ? (from) => setAsked({ what: "repeat", from }) : undefined}
       />
       {asked === null ? null : (
