@@ -54,3 +54,18 @@ func TestDatabaseURLBeforeHoldsBackTheRemovingMigration(t *testing.T) {
 		t.Fatalf("a name the kernel has no migration of was accepted (failed=%q)", r.failed)
 	}
 }
+
+// DatabaseURLAwaitingKernel holds back removing migrations only: what a later build only added is on the database.
+func TestDatabaseURLAwaitingKernelHoldsBackTheRemovingMigrationsAndNoOthers(t *testing.T) {
+	url := DatabaseURLAwaitingKernel(t, "contract_module_settings_recorded")
+	if HasSettingsTrigger(t, url) {
+		t.Error("the trigger of the removing migration is on the database that awaits it")
+	}
+	r := &recorder{TB: t}
+	for _, name := range []string{"no_such_migration", "station_objects"} {
+		if !catch(func() { DatabaseURLAwaitingKernel(r, name) }) || r.failed == "" {
+			t.Fatalf("%s is no removing migration of the kernel and was accepted", name)
+		}
+		r.failed = ""
+	}
+}

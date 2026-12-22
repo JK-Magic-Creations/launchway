@@ -115,6 +115,23 @@ func (q *Queries) CountSSHKeys(ctx context.Context, personID uuid.UUID) (int64, 
 	return count, err
 }
 
+const deleteMembership = `-- name: DeleteMembership :one
+DELETE FROM kernel.memberships WHERE organization_id = $1 AND member_id = $2 RETURNING person_id
+`
+
+type DeleteMembershipParams struct {
+	OrganizationID uuid.UUID
+	MemberID       uuid.UUID
+}
+
+// Unties a person from the member they are in an Organization, and says who they are.
+func (q *Queries) DeleteMembership(ctx context.Context, arg DeleteMembershipParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, deleteMembership, arg.OrganizationID, arg.MemberID)
+	var person_id uuid.UUID
+	err := row.Scan(&person_id)
+	return person_id, err
+}
+
 const deleteOrganizationMemberships = `-- name: DeleteOrganizationMemberships :many
 DELETE FROM kernel.memberships
 WHERE (person_id, organization_id) IN (SELECT m.person_id, m.organization_id FROM kernel.memberships m WHERE m.organization_id = $1 LIMIT $2)
@@ -269,6 +286,26 @@ func (q *Queries) DeleteSSHKey(ctx context.Context, arg DeleteSSHKeyParams) (str
 	var key_sha256 string
 	err := row.Scan(&key_sha256)
 	return key_sha256, err
+}
+
+const endMemberSessions = `-- name: EndMemberSessions :execrows
+UPDATE kernel.person_sessions SET ended_at = $1::timestamptz, end_reason = 'revoked'
+WHERE person_id = $2 AND organization_id = $3 AND ended_at IS NULL
+`
+
+type EndMemberSessionsParams struct {
+	Now            time.Time
+	PersonID       uuid.UUID
+	OrganizationID uuid.UUID
+}
+
+// Ends every session of a person that is bound to one Organization: they are removed from it.
+func (q *Queries) EndMemberSessions(ctx context.Context, arg EndMemberSessionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endMemberSessions, arg.Now, arg.PersonID, arg.OrganizationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const endOrganizationSessions = `-- name: EndOrganizationSessions :execrows

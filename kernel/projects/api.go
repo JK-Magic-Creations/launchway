@@ -11,6 +11,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 )
 
 //go:embed contract.yaml
@@ -34,6 +35,9 @@ func (s *Service) Register(r *api.Registry) error {
 		api.HandlePart(r, "updateProject", s.updateProject),
 		api.HandlePart(r, "deleteProject", s.deleteProject),
 		api.HandlePart(r, "resolveProjectPath", s.resolveProjectPath),
+		api.HandlePart(r, "listProjectResources", s.listProjectResources),
+		api.AlsoHolds(r, "listProjectResources", "project.manage"),
+		api.HandlePart(r, "moveProjectResource", s.moveProjectResource),
 		api.HandlePart(r, "getProjectSettings", s.getSettings),
 		api.HandlePart(r, "updateProjectSettings", s.updateSettings),
 	)
@@ -292,4 +296,101 @@ func (s *Service) updateSettings(ctx context.Context, call *api.PartCall, in Set
 	}
 	call.SetETag(settingsETag(st))
 	return s.settingsJSON(st), nil
+}
+
+// ResourceJSON is a resource of a Project in an answer.
+type ResourceJSON struct {
+	Kind     string    `json:"kind"`
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name,omitempty"`
+	PlacedAt time.Time `json:"placed_at"`
+}
+
+// ResourcePage is a page of the resources of a Project.
+type ResourcePage struct {
+	Items      []ResourceJSON `json:"items"`
+	NextCursor *string        `json:"next_cursor,omitempty"`
+}
+
+// ResourceMove is the body of a move of a resource.
+type ResourceMove struct {
+	To uuid.UUID `json:"to"`
+}
+
+// resourcesJSON are the resources as an answer says them, each with the name its module gave it in the graph when there is one, the
+// names read together.
+func (s *Service) resourcesJSON(ctx context.Context, call *api.PartCall, rs []Resource) ([]ResourceJSON, error) {
+	names, err := s.namesOf(ctx, call.Tx, call.Scope, rs)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ResourceJSON, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, ResourceJSON{Kind: r.Kind, ID: r.ID, Name: names[r.ID], PlacedAt: r.UpdatedAt})
+	}
+	return out, nil
+}
+
+func (s *Service) listProjectResources(ctx context.Context, call *api.PartCall, _ api.None) (ResourcePage, error) {
+	project, err := projectOf(call)
+	if err != nil {
+		return ResourcePage{}, err
+	}
+	page, err := call.Page()
+	if err != nil {
+		return ResourcePage{}, err
+	}
+	if _, err = s.Get(ctx, call.Tx, call.Scope, project); err != nil {
+		return ResourcePage{}, answer(err)
+	}
+	kind, _ := call.Query("kind")
+	afterKind, after := "", uuid.Nil
+	if len(page.After) == 2 {
+		afterKind = page.After[0]
+		if after, err = uuid.Parse(page.After[1]); err != nil {
+			return ResourcePage{}, api.ErrCursor
+		}
+	}
+	// A private resource is the business of those who manage Projects: the others are not shown it, nameless or counted. Per-resource
+	// grants will refine this; until they exist the permission to manage the Organization's Projects is the line.
+	manage := api.Holds(call.Call, "project.manage")
+	rows, err := s.Held(ctx, call.Tx, call.Scope, project, kind, afterKind, after, int(page.Fetch()), manage)
+	if err != nil {
+		return ResourcePage{}, answer(err)
+	}
+	items, next, err := api.Paginate(page, rows, func(r Resource) []string { return []string{r.Kind, r.ID.String()} })
+	if err != nil {
+		return ResourcePage{}, err
+	}
+	shown, err := s.resourcesJSON(ctx, call, items)
+	if err != nil {
+		return ResourcePage{}, err
+	}
+	out := ResourcePage{Items: shown, NextCursor: next}
+	return out, nil
+}
+
+func (s *Service) moveProjectResource(ctx context.Context, call *api.PartCall, in ResourceMove) (ResourceJSON, error) {
+	from, err := projectOf(call)
+	if err != nil {
+		return ResourceJSON{}, err
+	}
+	id, err := uuid.Parse(call.Path("resource"))
+	if err != nil {
+		return ResourceJSON{}, answer(ErrNotFound)
+	}
+	r, err := s.MoveResourceOf(ctx, call.Tx, call.Scope, from, id, in.To)
+	switch {
+	case errors.Is(err, graph.ErrNoNode):
+		return ResourceJSON{}, api.NewError("unprocessable", "The resource has no node in the software graph, so it cannot be moved: its module has not written it.").WithCause(err)
+	case errors.Is(err, graph.ErrTooManySpans):
+		return ResourceJSON{}, api.NewError("conflict", "The resource has been moved between these Projects too many times to move again. Nothing changed.").WithCause(err)
+	case err != nil:
+		return ResourceJSON{}, answer(err)
+	}
+	shown, err := s.resourcesJSON(ctx, call, []Resource{r})
+	if err != nil {
+		return ResourceJSON{}, err
+	}
+	return shown[0], nil
 }

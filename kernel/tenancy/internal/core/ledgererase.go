@@ -31,7 +31,7 @@ func newLedgerEraser(cfg Config) (ledgerEraser, error) {
 // erase deletes the Organization's rows from the ledger's tables, in batches, until a pass removes nothing. With no pool it
 // deletes nothing and asks whether there is anything to delete: when there is, it returns ErrNoErasePool, so the deletion is
 // not finished with ledger rows left behind. stop is true when the call has used its batches.
-func (e ledgerEraser) erase(ctx context.Context, c *Cell, id uuid.UUID, tables []Table, batch int32, maxBatches int, res *SweepResult) (stop bool, err error) {
+func (e ledgerEraser) erase(ctx context.Context, c *Cell, id uuid.UUID, steps []sweepStep, batch int32, maxBatches int, res *SweepResult) (stop bool, err error) {
 	if e.pool == nil {
 		var holds bool
 		err = c.inOrgOn(ctx, c.pool, id, Options{ReadOnly: true}, modeSweep, func(ctx context.Context, tx Tx) (err error) {
@@ -43,5 +43,5 @@ func (e ledgerEraser) erase(ctx context.Context, c *Cell, id uuid.UUID, tables [
 		}
 		return false, err
 	}
-	return c.sweepPasses(ctx, e.pool, id, tables, batch, maxBatches, res)
+	return c.sweepPasses(ctx, e.pool, id, steps, batch, maxBatches, res)
 }

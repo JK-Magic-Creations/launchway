@@ -134,8 +134,8 @@ func (s *Service) startTrip(ctx context.Context, t trip) (ProviderTrip, error) {
 }
 
 // fresh says the person must prove who they are at the provider during the trip: a session someone left open there is no proof for a step-up,
-// and would link the account of whoever used the browser last.
-func (t trip) fresh() bool { return t.kind == tripStepUp || t.kind == tripLink }
+// and would link the account of whoever used the browser last, or make them the member an invitation was for.
+func (t trip) fresh() bool { return t.kind != tripSignIn }
 
 // exchangeSecrets makes the nonce and the PKCE verifier of a trip: 256 random bits each, as 43 characters.
 func exchangeSecrets() (nonce, pkce string, err error) {
@@ -267,12 +267,17 @@ type SignInProvider struct {
 // SignInProviders lists the providers that are on of the Organization with the slug. One that does not exist has none, like one that
 // connected none.
 func (s *Service) SignInProviders(ctx context.Context, slug string) ([]SignInProvider, error) {
-	out := []SignInProvider{}
 	org, err := s.orgOrNone(ctx, slug)
 	if err != nil {
 		return nil, err
 	}
-	err = s.door.Org(ctx, org, true, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
+	return s.providersOn(ctx, org)
+}
+
+// providersOn lists the providers of the Organization that are on: none for one that is not there.
+func (s *Service) providersOn(ctx context.Context, org uuid.UUID) ([]SignInProvider, error) {
+	out := []SignInProvider{}
+	err := s.door.Org(ctx, org, true, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
 		rows, lerr := s.ListIdentityConnections(ctx, tx, org)
 		for _, r := range rows {
 			if r.On {
@@ -341,18 +346,10 @@ func (s *Service) StartProviderStepUp(ctx context.Context, m Member, connection 
 }
 
 // StartProviderAcceptance checks an invitation's text, as StartAcceptance does, and starts its acceptance with an account at a
-// provider in place of a passkey. No operation of the API calls it yet: an Organization has a connection only once it has a member, and
-// the only invitation there is today is for one that has none.
+// provider in place of a passkey.
 func (s *Service) StartProviderAcceptance(ctx context.Context, address, invitation string, connection uuid.UUID, returnTo string) (ProviderTrip, error) {
-	if !s.inviteTries.take(address, s.clock.Now()) {
-		s.refuse(ctx, "provider_invitation_start")
-		return ProviderTrip{}, errRefused
-	}
-	inv, err := s.checkInvitation(ctx, invitation)
+	inv, err := s.triedInvitation(ctx, address, invitation, "provider_invitation_start")
 	if err != nil {
-		if isRefusal(err) {
-			s.refuse(ctx, "provider_invitation_start")
-		}
 		return ProviderTrip{}, err
 	}
 	return s.startAudited(ctx, "provider_invitation_start", trip{kind: tripAccept, org: inv.org, connection: connection, invitation: inv.id, returnTo: returnTo})
@@ -647,6 +644,9 @@ func (s *Service) stepUpByProvider(ctx context.Context, tx tenancy.Tx, scope ten
 // acceptByProvider uses the invitation and makes the person, the member with the invitation's role, the link of their account and their
 // session, in one transaction. The person has no passkey yet.
 func (s *Service) acceptByProvider(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, e tripEnd) (tripResult, error) {
+	if err := e.proveFresh(); err != nil {
+		return tripResult{}, err
+	}
 	person, err := uuid.NewRandom()
 	if err != nil {
 		return tripResult{}, err
@@ -655,8 +655,7 @@ func (s *Service) acceptByProvider(ctx context.Context, tx tenancy.Tx, scope ten
 	if err != nil {
 		return tripResult{}, err
 	}
-	mq, q := memberdb.New(tx), accessdb.New(tx)
-	inv, err := s.useInvitation(ctx, mq, personCeremonyRow{org: e.org, invitation: e.invitation}, member)
+	adm, err := s.useInvitation(ctx, tx, scope, e.invitation, member)
 	if err != nil {
 		return tripResult{}, err
 	}
@@ -668,13 +667,11 @@ func (s *Service) acceptByProvider(ctx context.Context, tx tenancy.Tx, scope ten
 	if err != nil {
 		return tripResult{}, err
 	}
-	if err = q.InsertPerson(ctx, accessdb.InsertPersonParams{ID: person, HandleSealed: sealed}); err != nil {
+	if err = accessdb.New(tx).InsertPerson(ctx, accessdb.InsertPersonParams{ID: person, HandleSealed: sealed}); err != nil {
 		return tripResult{}, err
 	}
-	if err = mq.InsertMember(ctx, memberdb.InsertMemberParams{OrgID: e.org, ID: member, Role: inv.Role, Origin: inv.Purpose}); err != nil {
-		return tripResult{}, err
-	}
-	if err = q.InsertMembership(ctx, accessdb.InsertMembershipParams{PersonID: person, OrganizationID: e.org, MemberID: member}); err != nil {
+	entries, err := s.admit(ctx, tx, scope, adm, person, member, e.invitation, uuid.Nil)
+	if err != nil {
 		return tripResult{}, err
 	}
 	linked, err := s.linkIn(ctx, tx, scope, e, member)
@@ -685,9 +682,6 @@ func (s *Service) acceptByProvider(ctx context.Context, tx tenancy.Tx, scope ten
 	if err != nil {
 		return tripResult{}, err
 	}
-	out.entries = append([]entry.Entry{
-		{Kind: KindInvitationAccepted, Target: entry.Ref{Kind: "invitation", ID: e.invitation}, Facts: map[string]any{"invitation": e.invitation}},
-		{Kind: KindMemberCreated, Target: memberRef(member), Facts: map[string]any{"role": inv.Role, "origin": inv.Purpose}}, linked,
-	}, out.entries...)
+	out.entries = append(append(entries, linked), out.entries...)
 	return out, nil
 }

@@ -73,6 +73,9 @@ type EdgeSpan struct {
 type Neighbor struct {
 	Edge EdgeSpan
 	Node Ref
+	// NodeEnded says the edge holds but the node at its other end does not: its owner removed it and the edge is another owner's,
+	// left behind. The edge is as stale as the node; a reader that follows it should treat the node as gone.
+	NodeEnded bool
 }
 
 // NeighborQuery asks for the edges of one kind out of or into a node, now (At nil) or at a time, a page at a time.
@@ -130,6 +133,9 @@ type Reached struct {
 	ID    uuid.UUID
 	Depth int
 	Via   EdgeSpan
+	// NodeEnded says the node holds no span now though the edge that led to it does (see Neighbor.NodeEnded); the walk does not go on
+	// through such a node.
+	NodeEnded bool
 }
 
 // Walk is what a walk reached, in the order reached (breadth first), and whether it was cut.
@@ -212,13 +218,116 @@ func (g *Graph) Node(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v 
 	if err != nil {
 		return NodeSpan{}, err
 	}
-	id := NodeID(scope.Organization().ID(), ref.Kind, ref.Key)
+	return g.node(ctx, q, id0(scope), ref, at)
+}
+
+// NodesNow returns the properties of the nodes among refs that hold now, by their refs: a node that holds none is not in the answer.
+// It is for a kernel part that is in the middle of a change of its own, on the transaction of the change: the hold on the planner is
+// made inside a savepoint that is rolled back when the read is done, so the part's own statements that follow are not held, and an
+// error of the read (a timeout, a refusal) does not end the transaction. At most MaxPage refs are asked for at once, and the cost is
+// one probe of the key of the nodes for each, in one statement.
+func (g *Graph) NodesNow(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v Viewer, refs []Ref) (out map[Ref]json.RawMessage, err error) {
+	if tx == nil {
+		return nil, ErrNoTransaction
+	}
+	if len(refs) > g.set.MaxPage {
+		return nil, fmt.Errorf("%w: %d nodes asked for at once, at most %d", ErrTooLarge, len(refs), g.set.MaxPage)
+	}
+	if err = tenancy.BoundTo(ctx, tx, scope); err != nil {
+		return nil, err
+	}
+	if err = g.allowed(ctx, v, scope); err != nil {
+		return nil, err
+	}
+	out = make(map[Ref]json.RawMessage, len(refs))
+	if len(refs) == 0 {
+		return out, nil
+	}
+	org := id0(scope)
+	byID := make(map[uuid.UUID]Ref, len(refs))
+	ids := make([]uuid.UUID, 0, len(refs))
+	for _, ref := range refs {
+		if _, err = g.own(ref.Kind, "", false); err != nil {
+			return nil, err
+		}
+		id := NodeID(org, ref.Kind, ref.Key)
+		byID[id] = ref
+		ids = append(ids, id)
+	}
+	_, release, err := tenancy.HoldToIndexesBriefly(ctx, tx, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		rctx, stop := tenancy.Cleanup(ctx)
+		defer stop()
+		err = errors.Join(err, release(rctx))
+	}()
+	rows, err := recordsdb.New(tx).GraphNodesHolding(ctx, recordsdb.GraphNodesHoldingParams{OrgID: org, NodeIds: ids})
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		out[byID[r.NodeID]] = json.RawMessage(r.Props)
+	}
+	return out, nil
+}
+
+// Holding is a node that holds now: its id, which orders a listing, and its key.
+type Holding struct {
+	ID  uuid.UUID
+	Key string
+}
+
+// HoldingProjects lists the nodes of Projects (kind projects.project) that hold now, after an id (the zero id is from the start),
+// in the order of ids, at most limit and at most the setting MaxPage. The Projects part uses it to find the nodes it should have
+// ended.
+func (g *Graph) HoldingProjects(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v Viewer, after uuid.UUID, limit int) (out []Holding, err error) {
+	if tx == nil {
+		return nil, ErrNoTransaction
+	}
+	most, err := int32Of(min(max(limit, 1), g.set.MaxPage))
+	if err != nil {
+		return nil, err
+	}
+	if err = tenancy.BoundTo(ctx, tx, scope); err != nil {
+		return nil, err
+	}
+	if err = g.allowed(ctx, v, scope); err != nil {
+		return nil, err
+	}
+	if _, err = g.own("projects.project", "", false); err != nil {
+		return nil, err
+	}
+	_, release, err := tenancy.HoldToIndexesBriefly(ctx, tx, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		rctx, stop := tenancy.Cleanup(ctx)
+		defer stop()
+		err = errors.Join(err, release(rctx))
+	}()
+	rows, err := recordsdb.New(tx).GraphProjectsHolding(ctx, recordsdb.GraphProjectsHoldingParams{OrgID: id0(scope), AfterID: after, PageSize: most})
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		out = append(out, Holding{ID: r.NodeID, Key: r.Key})
+	}
+	return out, nil
+}
+
+// node is Node on a reader that is open: the Organization's id and the statements of its transaction.
+func (*Graph) node(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, ref Ref, at *time.Time) (NodeSpan, error) {
+	id := NodeID(org, ref.Kind, ref.Key)
 	var rows []recordsdb.GraphNodeHoldingRow
+	var err error
 	if at == nil {
-		rows, err = q.GraphNodeHolding(ctx, recordsdb.GraphNodeHoldingParams{OrgID: id0(scope), NodeID: id})
+		rows, err = q.GraphNodeHolding(ctx, recordsdb.GraphNodeHoldingParams{OrgID: org, NodeID: id})
 	} else {
 		var got []recordsdb.GraphNodeAtRow
-		got, err = q.GraphNodeAt(ctx, recordsdb.GraphNodeAtParams{OrgID: id0(scope), NodeID: id, At: *at})
+		got, err = q.GraphNodeAt(ctx, recordsdb.GraphNodeAtParams{OrgID: org, NodeID: id, At: *at})
 		for _, r := range got {
 			if !r.BegunAt.After(*at) {
 				rows = append(rows, recordsdb.GraphNodeHoldingRow(r))
@@ -258,7 +367,8 @@ type edgeRow = recordsdb.GraphFrontierOutRow
 
 func neighbor(r edgeRow) Neighbor {
 	return Neighbor{Edge: EdgeSpan{ID: r.ID, Kind: r.KindName, From: r.FromID, To: r.ToID, Props: json.RawMessage(r.Props), How: How(r.How), Writer: r.Writer,
-		Operation: r.Operation, Request: r.Request, EndedBy: deref(r.EndedRequest), Begun: r.BegunAt, Ended: ended(r.EndsAt)}, Node: Ref{Kind: r.EndKind, Key: r.EndKey}}
+		Operation: r.Operation, Request: r.Request, EndedBy: deref(r.EndedRequest), Begun: r.BegunAt, Ended: ended(r.EndsAt)}, Node: Ref{Kind: r.EndKind, Key: r.EndKey},
+		NodeEnded: r.EndGone && ended(r.EndsAt) == nil}
 }
 
 // The cursors of the reads are opaque text: base64 of the phase and the position after which the next page starts.
@@ -317,15 +427,21 @@ func (g *Graph) Neighbors(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 	if err := g.checkNeighbor(nq); err != nil {
 		return NeighborPage{}, err
 	}
-	phase, afterAt, afterID, err := neighborCursor(nq.After)
-	if err != nil {
-		return NeighborPage{}, err
-	}
 	q, settled, err := g.open(ctx, tx, scope, v)
 	if err != nil {
 		return NeighborPage{}, err
 	}
-	org, node, limit := id0(scope), NodeID(id0(scope), nq.Of.Kind, nq.Of.Key), g.limit(nq.Limit)
+	return g.neighbors(ctx, q, id0(scope), settled, nq, nil)
+}
+
+// neighbors is Neighbors on a reader that is open. allowed, when it is not empty, is the kinds of node at the other end the read may
+// return: the statement leaves out the others before it takes its page, so the size of a page does not say how many were left out.
+func (g *Graph) neighbors(ctx context.Context, q *recordsdb.Queries, orgID uuid.UUID, settled time.Time, nq NeighborQuery, allowed []string) (NeighborPage, error) {
+	phase, afterAt, afterID, err := neighborCursor(nq.After)
+	if err != nil {
+		return NeighborPage{}, err
+	}
+	org, node, limit := orgID, NodeID(orgID, nq.Of.Kind, nq.Of.Key), g.limit(nq.Limit)
 	page := NeighborPage{SettledBefore: settled}
 	// held says whether an edge a statement read held at the time of the read; a read now keeps every edge, since every one read
 	// holds now. A page reads at most Limit rows and returns those that held: a page of a read at a time may be short, and Next
@@ -333,7 +449,7 @@ func (g *Graph) Neighbors(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 	held := func(r edgeRow) bool { return nq.At == nil || !r.BegunAt.After(*nq.At) }
 	examined := 0
 	if phase == "h" {
-		rows, herr := g.holding(ctx, q, nq.Direction, org, node, nq.Kind, afterID, limit+1)
+		rows, herr := g.holding(ctx, q, edgeAt{nq.Direction, org, node, nq.Kind, allowed}, afterID, limit+1)
 		if herr != nil {
 			return NeighborPage{}, herr
 		}
@@ -355,7 +471,7 @@ func (g *Graph) Neighbors(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 		page.Next = encodeCursor("e", micros(*nq.At), uuid.Nil.String())
 		return page, nil
 	}
-	rows, err := g.endedAfter(ctx, q, nq.Direction, org, node, nq.Kind, *nq.At, afterAt, afterID, room+1)
+	rows, err := g.endedAfter(ctx, q, edgeAt{nq.Direction, org, node, nq.Kind, allowed}, *nq.At, afterAt, afterID, room+1)
 	if err != nil {
 		return NeighborPage{}, err
 	}
@@ -388,29 +504,38 @@ func neighborCursor(c string) (phase string, afterAt time.Time, afterID uuid.UUI
 	return parts[0], afterAt, afterID, nil
 }
 
-func (*Graph) holding(ctx context.Context, q *recordsdb.Queries, d Direction, org, node uuid.UUID, kind string, after uuid.UUID, n int) ([]edgeRow, error) {
+// edgeAt is the node and kind of edge a page of neighbors reads, the way, and the kinds of node at the other end it may return.
+type edgeAt struct {
+	dir     Direction
+	org     uuid.UUID
+	node    uuid.UUID
+	kind    string
+	allowed []string
+}
+
+func (*Graph) holding(ctx context.Context, q *recordsdb.Queries, e edgeAt, after uuid.UUID, n int) ([]edgeRow, error) {
 	size, serr := int32Of(n)
 	if serr != nil {
 		return nil, serr
 	}
-	if d == In {
-		rows, err := q.GraphInHolding(ctx, recordsdb.GraphInHoldingParams{OrgID: org, NodeID: node, Kind: kind, AfterID: after, PageSize: size})
+	if e.dir == In {
+		rows, err := q.GraphInHolding(ctx, recordsdb.GraphInHoldingParams{OrgID: e.org, NodeID: e.node, Kind: e.kind, AfterID: after, Allowed: e.allowed, PageSize: size})
 		return convert(rows, func(r recordsdb.GraphInHoldingRow) edgeRow { return edgeRow(r) }), err
 	}
-	rows, err := q.GraphOutHolding(ctx, recordsdb.GraphOutHoldingParams{OrgID: org, NodeID: node, Kind: kind, AfterID: after, PageSize: size})
+	rows, err := q.GraphOutHolding(ctx, recordsdb.GraphOutHoldingParams{OrgID: e.org, NodeID: e.node, Kind: e.kind, AfterID: after, Allowed: e.allowed, PageSize: size})
 	return convert(rows, func(r recordsdb.GraphOutHoldingRow) edgeRow { return edgeRow(r) }), err
 }
 
-func (*Graph) endedAfter(ctx context.Context, q *recordsdb.Queries, d Direction, org, node uuid.UUID, kind string, at, afterAt time.Time, after uuid.UUID, n int) ([]edgeRow, error) {
+func (*Graph) endedAfter(ctx context.Context, q *recordsdb.Queries, e edgeAt, at, afterAt time.Time, after uuid.UUID, n int) ([]edgeRow, error) {
 	size, serr := int32Of(n)
 	if serr != nil {
 		return nil, serr
 	}
-	if d == In {
-		rows, err := q.GraphInEndedAfter(ctx, recordsdb.GraphInEndedAfterParams{OrgID: org, NodeID: node, Kind: kind, At: at, AfterAt: afterAt, AfterID: after, PageSize: size})
+	if e.dir == In {
+		rows, err := q.GraphInEndedAfter(ctx, recordsdb.GraphInEndedAfterParams{OrgID: e.org, NodeID: e.node, Kind: e.kind, At: at, AfterAt: afterAt, AfterID: after, Allowed: e.allowed, PageSize: size})
 		return convert(rows, func(r recordsdb.GraphInEndedAfterRow) edgeRow { return edgeRow(r) }), err
 	}
-	rows, err := q.GraphOutEndedAfter(ctx, recordsdb.GraphOutEndedAfterParams{OrgID: org, NodeID: node, Kind: kind, At: at, AfterAt: afterAt, AfterID: after, PageSize: size})
+	rows, err := q.GraphOutEndedAfter(ctx, recordsdb.GraphOutEndedAfterParams{OrgID: e.org, NodeID: e.node, Kind: e.kind, At: at, AfterAt: afterAt, AfterID: after, Allowed: e.allowed, PageSize: size})
 	return convert(rows, func(r recordsdb.GraphOutEndedAfterRow) edgeRow { return edgeRow(r) }), err
 }
 
@@ -456,10 +581,23 @@ func (g *Graph) Walk(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v 
 	if err != nil {
 		return Walk{}, err
 	}
+	return g.walk(ctx, q, id0(scope), settled, wq, nil, false)
+}
+
+// walk is Walk on a reader that is open. A node of a kind that is not among allowed is not reached, and the walk does not go on
+// through it: the statement leaves such an edge out before it counts the rows, so it takes none of the walk's budget; no kinds
+// allowed refuses nothing. A held walk (in a unit) takes its time from the statement timeout the caller set, and not from the
+// context, whose end would abort the unit's transaction.
+func (g *Graph) walk(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, settled time.Time, wq WalkQuery, allowed []string, held bool) (Walk, error) {
+	var err error
 	b := g.budget(wq.Budget)
-	wctx, cancel := context.WithTimeout(ctx, b.Time)
-	defer cancel()
-	w := &walker{g: g, q: q, ctx: ctx, wctx: wctx, org: id0(scope), wq: wq, at: farAhead(), seen: map[uuid.UUID]bool{}}
+	wctx := ctx
+	if !held {
+		var cancel context.CancelFunc
+		wctx, cancel = context.WithTimeout(ctx, b.Time)
+		defer cancel()
+	}
+	w := &walker{g: g, q: q, ctx: ctx, wctx: wctx, held: held, org: org, allowed: allowed, wq: wq, at: farAhead(), seen: map[uuid.UUID]bool{}}
 	if wq.At != nil {
 		w.at = *wq.At
 	}
@@ -518,6 +656,8 @@ type walker struct {
 	q         *recordsdb.Queries
 	ctx, wctx context.Context
 	org       uuid.UUID
+	allowed   []string // the kinds of node the walk may reach; none is all
+	held      bool
 	wq        WalkQuery
 	at        time.Time
 	seen      map[uuid.UUID]bool
@@ -530,14 +670,17 @@ func (w *walker) step(ids []uuid.UUID, most int) ([]edgeRow, error) {
 		return nil, serr
 	}
 	if w.wq.Direction == In {
-		rows, err := w.q.GraphFrontierIn(w.wctx, recordsdb.GraphFrontierInParams{OrgID: w.org, NodeIds: ids, Kinds: w.wq.Kinds, At: w.at, Most: size})
+		rows, err := w.q.GraphFrontierIn(w.wctx, recordsdb.GraphFrontierInParams{OrgID: w.org, NodeIds: ids, Kinds: w.wq.Kinds, Allowed: w.allowed, At: w.at, Most: size})
 		return convert(rows, func(r recordsdb.GraphFrontierInRow) edgeRow { return edgeRow(r) }), err
 	}
-	return w.q.GraphFrontierOut(w.wctx, recordsdb.GraphFrontierOutParams{OrgID: w.org, NodeIds: ids, Kinds: w.wq.Kinds, At: w.at, Most: size})
+	return w.q.GraphFrontierOut(w.wctx, recordsdb.GraphFrontierOutParams{OrgID: w.org, NodeIds: ids, Kinds: w.wq.Kinds, Allowed: w.allowed, At: w.at, Most: size})
 }
 
 // timedOut says whether a statement failed because the walk's time ran out, not its caller's.
 func (w *walker) timedOut(err error) bool {
+	if w.held {
+		return err != nil && tenancy.StatementTimedOut(err)
+	}
 	return err != nil && w.wctx.Err() != nil && w.ctx.Err() == nil
 }
 
@@ -557,8 +700,10 @@ func (w *walker) reach(rows []edgeRow, depth int) ([]uuid.UUID, []Reached) {
 		id := w.g.end(r, w.wq.Direction)
 		w.seen[id] = true
 		n := neighbor(r)
-		reached = append(reached, Reached{Node: n.Node, ID: id, Depth: depth, Via: n.Edge})
-		next = append(next, id)
+		reached = append(reached, Reached{Node: n.Node, ID: id, Depth: depth, Via: n.Edge, NodeEnded: n.NodeEnded})
+		if !n.NodeEnded {
+			next = append(next, id)
+		}
 	}
 	return next, reached
 }

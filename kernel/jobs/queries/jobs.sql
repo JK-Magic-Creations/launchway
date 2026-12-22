@@ -318,6 +318,12 @@ UPDATE kernel.jobs SET state = 'pending', attempts = 0, last_error_sealed = NULL
     run_at = coalesce(sqlc.narg('now')::timestamptz, now()), updated_at = coalesce(sqlc.narg('now')::timestamptz, now())
 WHERE kernel.jobs.org_id = @org_id AND kernel.jobs.id = @id AND kernel.jobs.state IN ('failed', 'parked');
 
+-- name: ListParkedOfKinds :many
+-- The jobs of the Organization of one of the kinds given that were parked for a reason that starts with the words given, oldest first.
+SELECT id FROM kernel.jobs
+WHERE org_id = @org_id AND state = 'parked' AND topic = ANY(@topics::text[]) AND starts_with(park_reason, @reason::text)
+ORDER BY id LIMIT @row_limit;
+
 -- name: CancelJob :execrows
 -- A job that has not started is removed; one that has is left to finish.
 DELETE FROM kernel.jobs WHERE org_id = @org_id AND id = @id AND state IN ('scheduled', 'pending');

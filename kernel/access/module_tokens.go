@@ -75,6 +75,7 @@ type ServiceAccountJSON struct {
 	State      string     `json:"state"`
 	CreatedAt  time.Time  `json:"created_at"`
 	DisabledAt *time.Time `json:"disabled_at,omitempty"`
+	CreatedBy  *uuid.UUID `json:"created_by,omitempty"`
 }
 
 // ServiceAccountPage is a page of service accounts.
@@ -247,7 +248,7 @@ func utcOf(t *time.Time) *time.Time {
 }
 
 func accountJSON(a ServiceAccount) ServiceAccountJSON {
-	j := ServiceAccountJSON{ID: a.ID, Name: a.Name, Kind: a.Kind, Role: a.Role, State: a.State, CreatedAt: a.CreatedAt.UTC()}
+	j := ServiceAccountJSON{ID: a.ID, Name: a.Name, Kind: a.Kind, Role: a.Role, State: a.State, CreatedAt: a.CreatedAt.UTC(), CreatedBy: a.CreatedBy}
 	j.DisabledAt = utcOf(a.DisabledAt)
 	return j
 }

@@ -28,10 +28,6 @@ const (
 	PersonCookie = "__Host-lw_session"
 	// InvitationLife is how long an invitation can be accepted.
 	InvitationLife = 72 * time.Hour
-	// InvitationTries is how many wrong tries an invitation takes in all, from any address: past them it is refused uncompared,
-	// even with its secret, and the operator issues a new one. With a 256-bit secret no guess comes near; the cap bounds the work
-	// one link costs.
-	InvitationTries = 50
 )
 
 // The built-in roles a member can hold today. The contract names the others (BuiltInRoles); they are held by nobody until the
@@ -121,7 +117,7 @@ func noticeSpecs() []entry.Spec {
 
 // DeclareKinds declares the kinds the identity part writes in an Organization's ledger.
 func DeclareKinds(reg *entry.Registry) error {
-	return reg.Declare("access", append(append(append(append(append(append(append(LedgerKinds(), stationSpecs()...), tokenSpecs()...), roleSpecs()...), serviceAccountSpecs()...), deployKeySpecs()...), identitySpecs()...), stations.LedgerKinds()...)...)
+	return reg.Declare("access", append(append(append(append(append(append(append(append(append(LedgerKinds(), invitationSpecs()...), removalSpecs()...), stationSpecs()...), tokenSpecs()...), roleSpecs()...), serviceAccountSpecs()...), deployKeySpecs()...), identitySpecs()...), stations.LedgerKinds()...)...)
 }
 
 // Errors of the people's part.
@@ -274,10 +270,11 @@ func (s *Service) issueIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 	}}}, nil
 }
 
-// checkedInvitation is an invitation whose secret matched: its id, its Organization and the role it gives.
+// checkedInvitation is an invitation whose secret matched: its id, its Organization, the role and the name it gives, and its end.
 type checkedInvitation struct {
-	org, id uuid.UUID
-	role    string
+	org, id    uuid.UUID
+	role, name string
+	expiresAt  time.Time
 }
 
 // checkInvitation reads the invitation the text names and compares its secret in constant time. Whatever is wrong (the text, the
@@ -317,8 +314,7 @@ func (s *Service) checkIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 	q := memberdb.New(tx)
 	row, err := q.ReadInvitation(ctx, memberdb.ReadInvitationParams{OrgID: org, ID: id})
 	if tenancy.IsNoRows(err) {
-		sameVerifier(verifier(purposeInvitation, secret), s.dummyVerifier)
-		return checkedInvitation{}, errRefused, nil
+		return s.checkMemberIn(ctx, tx, scope, id, secret)
 	}
 	if err != nil {
 		return checkedInvitation{}, nil, err
@@ -328,12 +324,7 @@ func (s *Service) checkIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 		return checkedInvitation{}, nil, err
 	}
 	right := sameVerifier(verifier(purposeInvitation, secret), plain)
-	if !right && row.Live.Valid && row.Attempts < InvitationTries {
-		if err = q.CountInvitationAttempt(ctx, memberdb.CountInvitationAttemptParams{OrgID: org, ID: row.ID}); err != nil {
-			return checkedInvitation{}, nil, err
-		}
-	}
-	if !right || !row.Live.Valid || row.Attempts >= InvitationTries || !s.clock.Now().Before(row.ExpiresAt) {
+	if !right || !row.Live.Valid || !s.clock.Now().Before(row.ExpiresAt) {
 		return checkedInvitation{}, errRefused, nil
 	}
 	if row.Purpose == purposeFirstOwner {
@@ -341,21 +332,38 @@ func (s *Service) checkIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 			return checkedInvitation{}, errors.Join(errRefused, cerr), nil
 		}
 	}
-	return checkedInvitation{org: org, id: row.ID, role: row.Role}, nil, nil
+	return checkedInvitation{org: org, id: row.ID, role: row.Role, expiresAt: row.ExpiresAt}, nil, nil
+}
+
+// checkMemberIn is checkIn for an invitation a member made.
+func (s *Service) checkMemberIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID, secret []byte) (out checkedInvitation, refused, err error) {
+	org := scope.Organization().ID()
+	q := memberdb.New(tx)
+	row, err := q.ReadMemberInvitation(ctx, memberdb.ReadMemberInvitationParams{OrgID: org, ID: id})
+	if tenancy.IsNoRows(err) {
+		sameVerifier(verifier(purposeInvitation, secret), s.dummyVerifier)
+		return checkedInvitation{}, errRefused, nil
+	}
+	if err != nil {
+		return checkedInvitation{}, nil, err
+	}
+	plain, err := s.keys.Open(ctx, tx, scope, s.cols.memberInvitation, row.ID, row.VerifierSealed)
+	if err != nil {
+		return checkedInvitation{}, nil, err
+	}
+	right := sameVerifier(verifier(purposeInvitation, secret), plain)
+	if !right || !s.clock.Now().Before(row.ExpiresAt) {
+		return checkedInvitation{}, errRefused, nil
+	}
+	name, err := s.openName(ctx, tx, scope, s.cols.memberInvitationName, row.ID, row.NameSealed)
+	return checkedInvitation{org: org, id: row.ID, role: row.Role, name: name, expiresAt: row.ExpiresAt}, nil, err
 }
 
 // StartAcceptance checks an invitation's text, sent once by the page that opened its link, and starts the registration of the
 // passkey of the person who accepts it, bound to the browser. A try counts against its address; a wrong invitation never voids it.
 func (s *Service) StartAcceptance(ctx context.Context, address, text string) (Started, error) {
-	if !s.inviteTries.take(address, s.clock.Now()) {
-		s.refuse(ctx, "invitation_start")
-		return Started{}, errRefused
-	}
-	inv, err := s.checkInvitation(ctx, text)
+	inv, err := s.triedInvitation(ctx, address, text, "invitation_start")
 	if err != nil {
-		if isRefusal(err) {
-			s.refuse(ctx, "invitation_start")
-		}
 		return Started{}, err
 	}
 	handle, err := newSecret(handleBytes)
@@ -408,9 +416,9 @@ func (s *Service) accept(ctx context.Context, c personCeremonyRow, reg Registrat
 		return "", err
 	}
 	var token string
-	err = s.inOrg(ctx, c.org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+	err = s.inOrg(ctx, c.org, false, func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (context.Context, []entry.Entry, error) {
 		var st personStarted
-		entries, aerr := s.acceptIn(ctx, tx, c, cred, person, member, old, operator, &st)
+		entries, aerr := s.acceptIn(ctx, tx, scope, c, cred, person, member, old, operator, &st)
 		token = st.token
 		return asMember(ctx, member, st.session), entries, aerr
 	})
@@ -419,9 +427,8 @@ func (s *Service) accept(ctx context.Context, c personCeremonyRow, reg Registrat
 
 // acceptIn uses the invitation and makes the person, the passkey, the member, the membership and the session, in the transaction
 // of the Organization.
-func (s *Service) acceptIn(ctx context.Context, tx tenancy.Tx, c personCeremonyRow, cred webauthn.Credential, person, member uuid.UUID, old string, operator uuid.UUID, st *personStarted) ([]entry.Entry, error) {
-	mq, q := memberdb.New(tx), accessdb.New(tx)
-	row, err := s.useInvitation(ctx, mq, c, member)
+func (s *Service) acceptIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, c personCeremonyRow, cred webauthn.Credential, person, member uuid.UUID, old string, operator uuid.UUID, st *personStarted) ([]entry.Entry, error) {
+	adm, err := s.useInvitation(ctx, tx, scope, c.invitation, member)
 	if err != nil {
 		return nil, err
 	}
@@ -429,48 +436,37 @@ func (s *Service) acceptIn(ctx context.Context, tx tenancy.Tx, c personCeremonyR
 	if err != nil {
 		return nil, err
 	}
-	if err = q.InsertPerson(ctx, accessdb.InsertPersonParams{ID: person, HandleSealed: handle}); err != nil {
+	if err = accessdb.New(tx).InsertPerson(ctx, accessdb.InsertPersonParams{ID: person, HandleSealed: handle}); err != nil {
 		return nil, err
 	}
-	added, err := addPersonPasskey(ctx, tx, person, cred)
+	// The Organization is not told that the passkey is new: an acceptance with one the person had, who is somebody in another Organization
+	// then, leaves the same entries.
+	if _, err = addPersonPasskey(ctx, tx, person, cred); err != nil {
+		return nil, err
+	}
+	entries, err := s.admit(ctx, tx, scope, adm, person, member, c.invitation, operator)
 	if err != nil {
-		return nil, err
-	}
-	if err = mq.InsertMember(ctx, memberdb.InsertMemberParams{OrgID: c.org, ID: member, Role: row.Role, Origin: row.Purpose}); err != nil {
-		return nil, err
-	}
-	if err = q.InsertMembership(ctx, accessdb.InsertMembershipParams{PersonID: person, OrganizationID: c.org, MemberID: member}); err != nil {
 		return nil, err
 	}
 	if *st, err = s.startPersonSession(ctx, tx, person, c.org, member, s.clock.Now(), old); err != nil {
 		return nil, err
 	}
-	accepted := map[string]any{"invitation": c.invitation}
-	if operator != uuid.Nil {
-		accepted["operator"] = operator
-	}
-	return append([]entry.Entry{
-		{Kind: KindInvitationAccepted, Target: entry.Ref{Kind: "invitation", ID: c.invitation}, Facts: accepted},
-		{Kind: KindMemberCreated, Target: memberRef(member), Facts: map[string]any{"role": row.Role, "origin": row.Purpose}},
-		withTarget(added, memberRef(member)),
-	}, st.entries...), nil
+	return append(entries, st.entries...), nil
 }
 
-// useInvitation uses the ceremony's invitation, once, for the member: a first Owner's only while the Organization has no member.
-func (s *Service) useInvitation(ctx context.Context, mq *memberdb.Queries, c personCeremonyRow, member uuid.UUID) (memberdb.GetInvitationRow, error) {
-	row, err := mq.GetInvitation(ctx, memberdb.GetInvitationParams{OrgID: c.org, ID: c.invitation})
+// useFirstInvitation uses a first Owner's invitation, once, for the member, while the Organization has no member.
+func (s *Service) useFirstInvitation(ctx context.Context, mq *memberdb.Queries, org, id, member uuid.UUID) (admission, error) {
+	row, err := mq.GetInvitation(ctx, memberdb.GetInvitationParams{OrgID: org, ID: id})
 	if err != nil {
-		return row, errors.Join(errRefused, err)
+		return admission{}, errors.Join(errRefused, err)
 	}
-	if n, uerr := mq.UseInvitation(ctx, memberdb.UseInvitationParams{OrgID: c.org, ID: c.invitation, MemberID: &member, Now: s.clock.Now()}); uerr != nil || n != 1 {
-		return row, errors.Join(errRefused, uerr)
+	if n, uerr := mq.UseInvitation(ctx, memberdb.UseInvitationParams{OrgID: org, ID: id, MemberID: &member, Now: s.clock.Now()}); uerr != nil || n != 1 {
+		return admission{}, errors.Join(errRefused, uerr)
 	}
-	if row.Purpose == purposeFirstOwner {
-		if n, cerr := mq.CountMembers(ctx, c.org); cerr != nil || n != 0 {
-			return row, errors.Join(errRefused, cerr)
-		}
+	if n, cerr := mq.CountMembers(ctx, org); cerr != nil || n != 0 {
+		return admission{}, errors.Join(errRefused, cerr)
 	}
-	return row, nil
+	return admission{role: row.Role, origin: row.Purpose}, nil
 }
 
 func memberRef(member uuid.UUID) entry.Ref { return entry.Ref{Kind: "member", ID: member} }

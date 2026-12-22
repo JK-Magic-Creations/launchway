@@ -226,24 +226,18 @@ describe("the page that creates an Organization", () => {
     expect(screen.getByLabelText("Slug").hasAttribute("aria-invalid")).toBe(false);
   });
 
-  it("offers the link first, and becoming its Owner only behind a question that says what it costs", async () => {
+  it("offers the link first, and accepting it here until the link was shown", async () => {
     open("/operator/organizations/new", { "POST /v1/operator/organizations": created(true) });
     await screen.findByRole("heading", { level: 1, name: "Create an Organization" });
     fill("Acme");
     const show = await screen.findByRole("button", { name: "Show the link" });
-    const yourself = screen.getByRole("button", { name: "Become its Owner yourself" });
+    const now = screen.getByRole("button", { name: "Accept it now" });
     expect(show.className).toContain("primary");
-    expect(yourself.className).not.toContain("primary");
-    expect(show.compareDocumentPosition(yourself) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(yourself);
-    const question = screen.getByRole("group", { name: "Become its Owner yourself?" });
-    expect(document.activeElement).toBe(question);
-    expect(question.textContent).toContain("The invitation is used: the link stops working, for anyone you gave it to");
-    expect(question.textContent).toContain("Nobody else can join it");
-    fireEvent.click(within(question).getByRole("button", { name: "Keep it for someone else" }));
-    expect(screen.queryByRole("group", { name: "Become its Owner yourself?" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Show the link" }));
-    expect(screen.queryByRole("button", { name: "Become its Owner yourself" })).toBeNull();
+    expect(now.className).not.toContain("primary");
+    expect(show.compareDocumentPosition(now) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(now.closest(".choice")?.textContent).toContain("The link is used up, and you invite the others");
+    fireEvent.click(show);
+    expect(screen.queryByRole("button", { name: "Accept it now" })).toBeNull();
   });
 
   it("shows the link only on request, once, and copies it", async () => {
@@ -276,14 +270,13 @@ describe("the page that creates an Organization", () => {
       ...accept,
       "GET /v1/access/member/me": [problem(401, "unauthenticated"), { status: 200, body: memberMe }],
       "GET /v1/organizations/acme/members?limit=50": list([]),
+      "GET /v1/organizations/acme/invitations": { status: 200, body: { invitations: [] } },
     });
     await screen.findByRole("heading", { level: 1, name: "Create an Organization" });
     fill("Acme");
-    fireEvent.click(await screen.findByRole("button", { name: "Become its Owner yourself" }));
-    expect(screen.getByRole("group", { name: "Become its Owner yourself?" }).textContent).not.toContain(
-      "that session ends",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Use the invitation myself" }));
+    const now = await screen.findByRole("button", { name: "Accept it now" });
+    expect(now.closest(".choice")?.textContent).not.toContain("that session ends");
+    fireEvent.click(now);
     await waitFor(() => expect(window.location.pathname).toBe("/o/acme/members"));
     expect(window.localStorage.getItem("launchway.last-organization")).toBe("acme");
     expect(sent.find((s) => s.route === "POST /v1/access/invitations/start")?.body).toEqual({
@@ -302,10 +295,9 @@ describe("the page that creates an Organization", () => {
     });
     await screen.findByRole("heading", { level: 1, name: "Create an Organization" });
     fill("Acme");
-    fireEvent.click(await screen.findByRole("button", { name: "Become its Owner yourself" }));
-    fireEvent.click(screen.getByRole("button", { name: "Use the invitation myself" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Accept it now" }));
     expect((await screen.findByRole("alert")).textContent).toContain("This invitation cannot be used");
-    fireEvent.click(screen.getByRole("button", { name: "Use the invitation myself" }));
+    fireEvent.click(screen.getByRole("button", { name: "Accept it now" }));
     expect(await screen.findByRole("heading", { name: "This browser did not keep the session" })).toBeTruthy();
   });
 });

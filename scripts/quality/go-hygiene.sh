@@ -24,6 +24,7 @@ fmt)
 	;;
 vet)
 	go vet ./...
+	go vet -tags scale ./kernel/records/graph/
 	;;
 tidy)
 	go mod tidy -diff

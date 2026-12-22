@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"fmt"
+	"math"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -43,6 +45,9 @@ type SweepResult struct {
 // will schedule: it can be stopped (by MaxBatches or by the context) and called again, any number of times, from any process,
 // and picks up where the rows are.
 //
+// A schema it could not empty (ErrNoIDColumn, ErrCannotSweep) is refused first, with nothing destroyed, and BeginDeletion refuses
+// it before the deletion begins.
+//
 // Before it deletes a row it asks every participant of the cell, in order, to erase what it keeps of the Organization (see
 // Participant), on every call: while one has more to do the call ends there, having deleted nothing, and says who it waits
 // for (SweepResult.Waiting). The rows are what a participant reads to know what it keeps, so they are the last to go. When
@@ -61,10 +66,26 @@ type SweepResult struct {
 // may delete from it. Only then does the Organization's own row move to deleted: it is the last thing to change, and the
 // installation's trail records it, which is what is left to show the Organization was erased.
 //
+// Calls for one Organization may run at the same time: one that fails because another has finished the deletion meanwhile says Done.
+//
 // Errors: ErrNotFound, ErrNotHere, ErrInvalidState (the Organization is not being deleted), ErrNoIDColumn, ErrCannotSweep (a
 // table of Organizations the application may not delete from that is not on the list), ErrNoErasePool (ledger rows to delete
 // and no erase pool), ErrParticipantMissing, and what a participant failed with.
 func (c *Cell) Sweep(ctx context.Context, id uuid.UUID, opts SweepOptions) (SweepResult, error) {
+	res, err := c.sweep(ctx, id, opts)
+	if err == nil || res.Done {
+		return res, err
+	}
+	// Another sweep may have ended the deletion under this one, whose doors then found the Organization deleted.
+	if org, gerr := c.GetByID(ctx, id); gerr != nil || org.State() != Deleted {
+		return res, err
+	}
+	res.Done, res.Waiting = true, ""
+	return res, c.finished(ctx, id)
+}
+
+// sweep is one call of Sweep, as if no other ran beside it.
+func (c *Cell) sweep(ctx context.Context, id uuid.UUID, opts SweepOptions) (SweepResult, error) {
 	batch := opts.BatchSize
 	if batch <= 0 {
 		batch = int32(data.BulkChunk)
@@ -86,20 +107,21 @@ func (c *Cell) Sweep(ctx context.Context, id uuid.UUID, opts SweepOptions) (Swee
 	default:
 		return SweepResult{}, fmt.Errorf("%w: the Organization is %s: begin its deletion first", ErrInvalidState, org.state)
 	}
-	waiting, err := c.erased(ctx, id, row.Erasers)
-	if err != nil || waiting != "" {
-		return SweepResult{Waiting: waiting}, err
-	}
+	// The plan is made before anything is destroyed: a schema the sweep cannot empty leaves the keys and the blobs where they are.
 	plan, err := c.sweptTables(ctx)
 	if err != nil {
 		return SweepResult{}, err
 	}
+	waiting, err := c.erased(ctx, id, row.Erasers)
+	if err != nil || waiting != "" {
+		return SweepResult{Waiting: waiting}, err
+	}
 	var res SweepResult
-	if stop, perr := c.sweepPasses(ctx, c.pool, id, plan.app, batch, opts.MaxBatches, &res); perr != nil || stop {
+	if stop, perr := c.sweepPasses(ctx, c.pool, id, plan.appSteps, batch, opts.MaxBatches, &res); perr != nil || stop {
 		return res, perr
 	}
 	// The ledger goes last, on the erase login: it says what the Organization did up to its deletion, so it outlives the rest.
-	if stop, lerr := c.ledger.erase(ctx, c, id, plan.ledger, batch, opts.MaxBatches, &res); lerr != nil || stop {
+	if stop, lerr := c.ledger.erase(ctx, c, id, plan.ledgerSteps, batch, opts.MaxBatches, &res); lerr != nil || stop {
 		return res, lerr
 	}
 	// The participants were asked once, at the start of this call, and are not asked again before the step: every row they
@@ -113,11 +135,15 @@ func (c *Cell) Sweep(ctx context.Context, id uuid.UUID, opts SweepOptions) (Swee
 
 // sweepPlan is what the sweep deletes from: app, the tables the application login deletes from; ledger, the tables that only
 // grow and are erased with the Organization, which only the erase login may delete from.
-type sweepPlan struct{ app, ledger []Table }
+type sweepPlan struct {
+	app, ledger           []Table
+	appSteps, ledgerSteps []sweepStep
+}
 
 // sweptTables are the tables with rows of Organizations, from the catalogue, split by the login that deletes from them. A table
 // with rows of Organizations that the application login may not delete from and that is not on the pinned list of the tables
-// that only grow is ErrCannotSweep, and so is one on that list that is kept for good: the sweep could never empty either.
+// that only grow is ErrCannotSweep, and so is one on that list that is kept for good: the sweep could never empty either. The steps
+// are ordered by the foreign keys of the catalogue, rows that refer before the rows they refer to (sweepOrder).
 func (c *Cell) sweptTables(ctx context.Context) (sweepPlan, error) {
 	all, err := c.Tables(ctx)
 	if err != nil {
@@ -127,6 +153,28 @@ func (c *Cell) sweptTables(ctx context.Context) (sweepPlan, error) {
 	for _, t := range data.AppendOnly() {
 		growing[t.Name] = t.Erased
 	}
+	plan, err := splitByLogin(all, growing)
+	if err != nil {
+		return sweepPlan{}, err
+	}
+	keys, err := c.foreignKeys(ctx)
+	if err != nil {
+		return sweepPlan{}, err
+	}
+	if plan.appSteps, err = sweepOrder(plan.app, keys); err != nil {
+		return sweepPlan{}, err
+	}
+	if plan.ledgerSteps, err = sweepOrder(plan.ledger, keys); err != nil {
+		return sweepPlan{}, err
+	}
+	if err = refuseKeysFromTheLedger(plan.app, keys, growing); err != nil {
+		return sweepPlan{}, err
+	}
+	return plan, nil
+}
+
+// splitByLogin splits the tables with rows of Organizations into those the application empties and those of the ledger.
+func splitByLogin(all []Table, growing map[string]bool) (sweepPlan, error) {
 	var plan sweepPlan
 	for _, tb := range all {
 		name := tb.Schema + "." + tb.Name
@@ -146,13 +194,25 @@ func (c *Cell) sweptTables(ctx context.Context) (sweepPlan, error) {
 	return plan, nil
 }
 
-// sweepPasses goes over the tables, on the pool given, until a whole pass removes nothing, so rows another sweeper was deleting at
-// the same moment cannot be missed. stop is true when the call has used its batches.
-func (c *Cell) sweepPasses(ctx context.Context, pool *data.Pool, id uuid.UUID, tables []Table, batch int32, maxBatches int, res *SweepResult) (stop bool, err error) {
+// refuseKeysFromTheLedger refuses a key from the ledger to a table emptied before it: the ledger goes last, so a row of it may not
+// hold a row of another table in place.
+func refuseKeysFromTheLedger(app []Table, keys []foreignKey, growing map[string]bool) error {
+	for _, k := range keys {
+		_, child := growing[k.child]
+		if !k.cascades && !k.deferred && child && slices.ContainsFunc(app, func(tb Table) bool { return tb.Schema+"."+tb.Name == k.parent }) {
+			return fmt.Errorf("%w: %s of %s, which is emptied last, refers to %s", ErrCannotSweep, k.name, k.child, k.parent)
+		}
+	}
+	return nil
+}
+
+// sweepPasses goes over the steps in their order, on the pool given, until a whole pass removes nothing, so rows another sweeper was
+// deleting at the same moment cannot be missed. stop is true when the call has used its batches.
+func (c *Cell) sweepPasses(ctx context.Context, pool *data.Pool, id uuid.UUID, steps []sweepStep, batch int32, maxBatches int, res *SweepResult) (stop bool, err error) {
 	for {
 		before := res.Removed
-		for _, tb := range tables {
-			if stop, err = c.sweepTable(ctx, pool, id, tb, batch, maxBatches, res); err != nil || stop {
+		for _, step := range steps {
+			if stop, err = c.sweepStep(ctx, pool, id, step, batch, maxBatches, res); err != nil || stop {
 				return stop, err
 			}
 		}
@@ -162,17 +222,28 @@ func (c *Cell) sweepPasses(ctx context.Context, pool *data.Pool, id uuid.UUID, t
 	}
 }
 
-// sweepTable deletes batches from one table, on the pool given, until one comes back short or the call has used its batches. stop is true when
-// the call has used them.
-func (c *Cell) sweepTable(ctx context.Context, pool *data.Pool, id uuid.UUID, tb Table, batch int32, maxBatches int, res *SweepResult) (stop bool, err error) {
+// sweepStep empties the tables of one step, on the pool given: one batch after another until one comes back short, or all of a whole
+// step's rows in one transaction. stop is true when the call has used its batches.
+func (c *Cell) sweepStep(ctx context.Context, pool *data.Pool, id uuid.UUID, step sweepStep, batch int32, maxBatches int, res *SweepResult) (stop bool, err error) {
+	if step.whole {
+		batch = math.MaxInt32
+	}
 	for {
 		if maxBatches > 0 && res.Batches >= maxBatches {
 			return true, nil
 		}
 		var removed int64
-		err = c.inOrgOn(ctx, pool, id, Options{}, modeSweep, func(ctx context.Context, tx Tx) (err error) {
-			removed, err = tenancydb.New(tx).SweepBatch(ctx, tenancydb.SweepBatchParams{SchemaName: tb.Schema, TableName: tb.Name, BatchSize: batch})
-			return err
+		err = c.inOrgOn(ctx, pool, id, Options{}, modeSweep, func(ctx context.Context, tx Tx) error {
+			removed = 0
+			q := tenancydb.New(tx)
+			for _, tb := range step.tables {
+				n, serr := q.SweepBatch(ctx, tenancydb.SweepBatchParams{SchemaName: tb.Schema, TableName: tb.Name, BatchSize: batch})
+				if serr != nil {
+					return fmt.Errorf("sweeping %s.%s: %w", tb.Schema, tb.Name, serr)
+				}
+				removed += n
+			}
+			return nil
 		})
 		if err != nil {
 			return false, err
@@ -181,7 +252,7 @@ func (c *Cell) sweepTable(ctx context.Context, pool *data.Pool, id uuid.UUID, tb
 		if removed > 0 {
 			res.Batches++
 		}
-		if removed < int64(batch) {
+		if step.whole || removed < int64(batch) {
 			return false, nil
 		}
 	}

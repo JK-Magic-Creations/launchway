@@ -8,6 +8,7 @@ import { Identities } from "../account/Identities.tsx";
 import { memberAccount } from "../account/ops.ts";
 import { Passkeys } from "../account/Passkeys.tsx";
 import { Sessions } from "../account/Sessions.tsx";
+import { MyName } from "./MyName.tsx";
 import { roleWords } from "./words.ts";
 
 function Details({ me }: { readonly me: Schemas["MemberMe"] }) {
@@ -78,6 +79,7 @@ export function Account() {
       </Focal>
       <Identities />
       <Sessions ops={memberAccount} />
+      <MyName name={me.name ?? ""} slug={me.organization.slug} />
       <Details me={me} />
       <Recovery member={me.member} slug={me.organization.slug} />
     </Page>

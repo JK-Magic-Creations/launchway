@@ -225,6 +225,11 @@ SELECT (f.scheduled + u.scheduled)::bigint AS scheduled, (f.pending + u.pending)
        coalesce((extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - f.oldest)) * 1000)::bigint, 0)::bigint AS oldest_ready_ms
 FROM folded f, unfolded u;
 
+-- name: OrganizationsWithParked :many
+-- The Organizations whose folded counts say they have a parked job, after an Organization, in the order of their ids. The counts of the
+-- cell are walked once by the pages of one run together.
+SELECT organization_id FROM kernel.job_counts WHERE organization_id > @after::uuid AND parked > 0 ORDER BY organization_id LIMIT @row_limit;
+
 -- name: ChangedOrganizations :many
 -- The next changes of the counts of one bucket (the last hex digit of the Organization's id) after the given Organization, in the order
 -- of the ids, read from the index of the bucket: at most 512 rows are read and no row of another bucket. An Organization with many

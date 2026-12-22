@@ -28,6 +28,26 @@ func AlsoAsks(r *Registry, operationID string, asked ...string) error {
 	return nil
 }
 
+// AlsoHolds has the server answer, for every request of the operation bound as operationID, whether its caller holds each of the
+// permissions in the Organization of the call: for a kernel part whose answer shows more to a caller who holds more than the
+// operation's own permission. It is asked before the unit opens, as AlsoAsks is, and read with Holds. It is called after the handler
+// is bound; the server refuses, when it is made, a permission that is not in the contract's catalogue. It is a function of the
+// kernel, not a method of Registry.
+func AlsoHolds(r *Registry, operationID string, permissions ...string) error {
+	b, ok := r.bindings[operationID]
+	if !ok || b.module != r.module || b.scope != "organization" || b.stream || len(permissions) == 0 {
+		return fmt.Errorf("%w: operation %s cannot ask about permissions: bind its handler first, inside an Organization", ErrRegistry, operationID)
+	}
+	b.holds = append(b.holds, permissions...)
+	return nil
+}
+
+// Holds says whether the caller of the call holds the permission in the Organization of the call, as the server answered it before
+// the unit of the call opened: the Authorizer is asked for the operation that is served, with this permission in place of its own. It
+// is false for a permission the call's operation did not declare with AlsoHolds. It is a function, not a method of the call, so a
+// module handed a call does not reach it.
+func Holds(c *Call, permission string) bool { return c.holds[permission] }
+
 // May says whether the caller of the call could call the operation, as the server answered it before the unit of the call opened. It is
 // false for an operation the call's own operation did not declare with AlsoAsks.
 func May(c *Call, operationID string) bool { return c.may[operationID] }
@@ -46,6 +66,16 @@ func (p *pipe) asked(ctx context.Context) *Error {
 			p.may = map[string]bool{}
 		}
 		p.may[op.ID] = may
+	}
+	for _, permission := range p.rt.holds {
+		err := p.s.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: p.principal, OperationID: p.rt.op.ID, Method: p.rt.op.Method, Permission: permission, Safety: p.rt.op.Safety, Organization: p.org, MCP: p.mcp})
+		if err != nil && !errors.Is(err, ErrDenied) {
+			return NewError("unavailable", "The request could not be authorised. Try again.").WithCause(err).WithRetryAfter(1)
+		}
+		if p.holds == nil {
+			p.holds = map[string]bool{}
+		}
+		p.holds[permission] = err == nil
 	}
 	return nil
 }

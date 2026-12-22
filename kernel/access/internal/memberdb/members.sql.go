@@ -15,19 +15,16 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
-const countInvitationAttempt = `-- name: CountInvitationAttempt :exec
-UPDATE kernel.invitations SET attempts = attempts + 1 WHERE org_id = $1 AND id = $2 AND live = 1
+const countMemberInvitations = `-- name: CountMemberInvitations :one
+SELECT count(*) FROM kernel.member_invitations WHERE org_id = $1
 `
 
-type CountInvitationAttemptParams struct {
-	OrgID uuid.UUID
-	ID    uuid.UUID
-}
-
-// A wrong try of an invitation's link, from any address. Wrong tries never void it: past a cap they are refused uncompared.
-func (q *Queries) CountInvitationAttempt(ctx context.Context, arg CountInvitationAttemptParams) error {
-	_, err := q.db.Exec(ctx, countInvitationAttempt, arg.OrgID, arg.ID)
-	return err
+// How many invitations the Organization holds.
+func (q *Queries) CountMemberInvitations(ctx context.Context, orgID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countMemberInvitations, orgID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const countMembers = `-- name: CountMembers :one
@@ -40,6 +37,90 @@ func (q *Queries) CountMembers(ctx context.Context, orgID uuid.UUID) (int64, err
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const deleteMember = `-- name: DeleteMember :execrows
+DELETE FROM kernel.members WHERE org_id = $1 AND id = $2
+`
+
+type DeleteMemberParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// Removes a member of the Organization. RemoveMember is the one place that does, after it has read under the lock that an Owner is left.
+func (q *Queries) DeleteMember(ctx context.Context, arg DeleteMemberParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteMember, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteMemberInvitation = `-- name: DeleteMemberInvitation :execrows
+DELETE FROM kernel.member_invitations WHERE org_id = $1 AND id = $2
+`
+
+type DeleteMemberInvitationParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// Removes an invitation.
+func (q *Queries) DeleteMemberInvitation(ctx context.Context, arg DeleteMemberInvitationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteMemberInvitation, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteMemberInvitationsBy = `-- name: DeleteMemberInvitationsBy :many
+DELETE FROM kernel.member_invitations WHERE org_id = $1 AND invited_by = $2 RETURNING id
+`
+
+type DeleteMemberInvitationsByParams struct {
+	OrgID     uuid.UUID
+	InvitedBy uuid.UUID
+}
+
+// Removes the invitations a member made, and returns their ids.
+func (q *Queries) DeleteMemberInvitationsBy(ctx context.Context, arg DeleteMemberInvitationsByParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, deleteMemberInvitationsBy, arg.OrgID, arg.InvitedBy)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const forgetFormerName = `-- name: ForgetFormerName :execrows
+DELETE FROM kernel.member_names WHERE org_id = $1 AND id = $2 AND left_at IS NOT NULL
+`
+
+type ForgetFormerNameParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// Removes the name of a member who left; the name of one who is still a member is not found.
+func (q *Queries) ForgetFormerName(ctx context.Context, arg ForgetFormerNameParams) (int64, error) {
+	result, err := q.db.Exec(ctx, forgetFormerName, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getInvitation = `-- name: GetInvitation :one
@@ -98,6 +179,46 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 	return i, err
 }
 
+const getMemberName = `-- name: GetMemberName :one
+SELECT name_sealed FROM kernel.member_names WHERE org_id = $1 AND id = $2
+`
+
+type GetMemberNameParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// The name a member of the Organization goes by.
+func (q *Queries) GetMemberName(ctx context.Context, arg GetMemberNameParams) (crypt.Sealed, error) {
+	row := q.db.QueryRow(ctx, getMemberName, arg.OrgID, arg.ID)
+	var name_sealed crypt.Sealed
+	err := row.Scan(&name_sealed)
+	return name_sealed, err
+}
+
+const holdMember = `-- name: HoldMember :one
+SELECT role, state FROM kernel.members WHERE org_id = $1 AND id = $2 FOR KEY SHARE
+`
+
+type HoldMemberParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type HoldMemberRow struct {
+	Role  string
+	State string
+}
+
+// The caller of a change, held against a removal and a loss of rights until the end of the transaction (FOR KEY SHARE, which both of them,
+// taking the row FOR UPDATE, wait for, and which other changes of the same member do not).
+func (q *Queries) HoldMember(ctx context.Context, arg HoldMemberParams) (HoldMemberRow, error) {
+	row := q.db.QueryRow(ctx, holdMember, arg.OrgID, arg.ID)
+	var i HoldMemberRow
+	err := row.Scan(&i.Role, &i.State)
+	return i, err
+}
+
 const insertInvitation = `-- name: InsertInvitation :exec
 INSERT INTO kernel.invitations (org_id, id, purpose, role, verifier_sealed, live, expires_at)
 VALUES ($1, $2, $3, $4, $5, 1, $6)
@@ -147,8 +268,121 @@ func (q *Queries) InsertMember(ctx context.Context, arg InsertMemberParams) erro
 	return err
 }
 
+const insertMemberInvitation = `-- name: InsertMemberInvitation :exec
+INSERT INTO kernel.member_invitations (org_id, id, role, name_sealed, verifier_sealed, invited_by, created_at, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+`
+
+type InsertMemberInvitationParams struct {
+	OrgID          uuid.UUID
+	ID             uuid.UUID
+	Role           string
+	NameSealed     crypt.Sealed
+	VerifierSealed crypt.Sealed
+	InvitedBy      uuid.UUID
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+}
+
+// An invitation a member made.
+func (q *Queries) InsertMemberInvitation(ctx context.Context, arg InsertMemberInvitationParams) error {
+	_, err := q.db.Exec(ctx, insertMemberInvitation,
+		arg.OrgID,
+		arg.ID,
+		arg.Role,
+		arg.NameSealed,
+		arg.VerifierSealed,
+		arg.InvitedBy,
+		arg.CreatedAt,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
+const listFormerNames = `-- name: ListFormerNames :many
+SELECT id, name_sealed, left_at FROM kernel.member_names
+WHERE org_id = $1 AND left_at IS NOT NULL AND id > $2 ORDER BY id LIMIT $3
+`
+
+type ListFormerNamesParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	RowLimit int32
+}
+
+type ListFormerNamesRow struct {
+	ID         uuid.UUID
+	NameSealed crypt.Sealed
+	LeftAt     *time.Time
+}
+
+// The members who left and whose name is still kept, after a member id, in id order: at most row_limit.
+func (q *Queries) ListFormerNames(ctx context.Context, arg ListFormerNamesParams) ([]ListFormerNamesRow, error) {
+	rows, err := q.db.Query(ctx, listFormerNames, arg.OrgID, arg.After, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFormerNamesRow{}
+	for rows.Next() {
+		var i ListFormerNamesRow
+		if err := rows.Scan(&i.ID, &i.NameSealed, &i.LeftAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMemberInvitations = `-- name: ListMemberInvitations :many
+SELECT id, role, name_sealed, invited_by, created_at, expires_at FROM kernel.member_invitations
+WHERE org_id = $1 ORDER BY created_at, id LIMIT 100
+`
+
+type ListMemberInvitationsRow struct {
+	ID         uuid.UUID
+	Role       string
+	NameSealed crypt.Sealed
+	InvitedBy  uuid.UUID
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+}
+
+// The invitations of the Organization that are open or ran out not long ago, oldest first. An Organization holds at most a hundred.
+func (q *Queries) ListMemberInvitations(ctx context.Context, orgID uuid.UUID) ([]ListMemberInvitationsRow, error) {
+	rows, err := q.db.Query(ctx, listMemberInvitations, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMemberInvitationsRow{}
+	for rows.Next() {
+		var i ListMemberInvitationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Role,
+			&i.NameSealed,
+			&i.InvitedBy,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMembers = `-- name: ListMembers :many
-SELECT id, role, state, origin, joined_at FROM kernel.members WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3
+SELECT m.id, m.role, m.state, m.origin, m.joined_at, n.name_sealed FROM kernel.members m
+LEFT JOIN kernel.member_names n ON n.org_id = m.org_id AND n.id = m.id
+WHERE m.org_id = $1 AND m.id > $2 ORDER BY m.id LIMIT $3
 `
 
 type ListMembersParams struct {
@@ -158,14 +392,15 @@ type ListMembersParams struct {
 }
 
 type ListMembersRow struct {
-	ID       uuid.UUID
-	Role     string
-	State    string
-	Origin   string
-	JoinedAt time.Time
+	ID         uuid.UUID
+	Role       string
+	State      string
+	Origin     string
+	JoinedAt   time.Time
+	NameSealed crypt.Sealed
 }
 
-// The members of the Organization after a member id, in id order: at most row_limit.
+// The members of the Organization after a member id, in id order: at most row_limit, each with the name they go by if they have one.
 func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]ListMembersRow, error) {
 	rows, err := q.db.Query(ctx, listMembers, arg.OrgID, arg.After, arg.RowLimit)
 	if err != nil {
@@ -181,6 +416,7 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 			&i.State,
 			&i.Origin,
 			&i.JoinedAt,
+			&i.NameSealed,
 		); err != nil {
 			return nil, err
 		}
@@ -215,6 +451,30 @@ func (q *Queries) ListOwners(ctx context.Context, orgID uuid.UUID) ([]uuid.UUID,
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockLeavingMember = `-- name: LockLeavingMember :one
+SELECT id, role, origin FROM kernel.members WHERE org_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockLeavingMemberParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type LockLeavingMemberRow struct {
+	ID     uuid.UUID
+	Role   string
+	Origin string
+}
+
+// The member who is to be removed or given another role, and how they came, locked against any other lock on the row (FOR UPDATE): a token
+// or an invitation being made for them is waited for, and then ended. Taken after the Owners (LockOwners).
+func (q *Queries) LockLeavingMember(ctx context.Context, arg LockLeavingMemberParams) (LockLeavingMemberRow, error) {
+	row := q.db.QueryRow(ctx, lockLeavingMember, arg.OrgID, arg.ID)
+	var i LockLeavingMemberRow
+	err := row.Scan(&i.ID, &i.Role, &i.Origin)
+	return i, err
 }
 
 const lockMember = `-- name: LockMember :one
@@ -268,6 +528,45 @@ func (q *Queries) LockMemberExclusive(ctx context.Context, arg LockMemberExclusi
 	return i, err
 }
 
+const lockMemberInvitation = `-- name: LockMemberInvitation :one
+SELECT id, role, name_sealed, invited_by FROM kernel.member_invitations WHERE org_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockMemberInvitationParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type LockMemberInvitationRow struct {
+	ID         uuid.UUID
+	Role       string
+	NameSealed crypt.Sealed
+	InvitedBy  uuid.UUID
+}
+
+// An invitation, locked for the rest of the transaction, to be withdrawn or given a new link.
+func (q *Queries) LockMemberInvitation(ctx context.Context, arg LockMemberInvitationParams) (LockMemberInvitationRow, error) {
+	row := q.db.QueryRow(ctx, lockMemberInvitation, arg.OrgID, arg.ID)
+	var i LockMemberInvitationRow
+	err := row.Scan(
+		&i.ID,
+		&i.Role,
+		&i.NameSealed,
+		&i.InvitedBy,
+	)
+	return i, err
+}
+
+const lockMemberInvitationCount = `-- name: LockMemberInvitationCount :exec
+SELECT pg_advisory_xact_lock(hashtextextended('launchway.member-invitations:' || $1::uuid::text, 0))
+`
+
+// Makes the additions of invitations in one Organization run one after the other, so that the count is exact.
+func (q *Queries) LockMemberInvitationCount(ctx context.Context, orgID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockMemberInvitationCount, orgID)
+	return err
+}
+
 const lockOwners = `-- name: LockOwners :many
 SELECT id FROM kernel.members WHERE org_id = $1 AND role = 'owner' ORDER BY id FOR UPDATE
 `
@@ -294,8 +593,24 @@ func (q *Queries) LockOwners(ctx context.Context, orgID uuid.UUID) ([]uuid.UUID,
 	return items, nil
 }
 
+const markFormerName = `-- name: MarkFormerName :exec
+UPDATE kernel.member_names SET left_at = $1::timestamptz WHERE org_id = $2 AND id = $3
+`
+
+type MarkFormerNameParams struct {
+	LeftAt time.Time
+	OrgID  uuid.UUID
+	ID     uuid.UUID
+}
+
+// The member has left: the name they went by is kept until it is swept or an Owner asks for it to go.
+func (q *Queries) MarkFormerName(ctx context.Context, arg MarkFormerNameParams) error {
+	_, err := q.db.Exec(ctx, markFormerName, arg.LeftAt, arg.OrgID, arg.ID)
+	return err
+}
+
 const readInvitation = `-- name: ReadInvitation :one
-SELECT id, purpose, role, verifier_sealed, live, expires_at, attempts FROM kernel.invitations WHERE org_id = $1 AND id = $2
+SELECT id, purpose, role, verifier_sealed, live, expires_at FROM kernel.invitations WHERE org_id = $1 AND id = $2
 `
 
 type ReadInvitationParams struct {
@@ -310,7 +625,6 @@ type ReadInvitationRow struct {
 	VerifierSealed crypt.Sealed
 	Live           pgtype.Int2
 	ExpiresAt      time.Time
-	Attempts       int32
 }
 
 // An invitation of the Organization, for the check of its link before the acceptance starts.
@@ -324,9 +638,58 @@ func (q *Queries) ReadInvitation(ctx context.Context, arg ReadInvitationParams) 
 		&i.VerifierSealed,
 		&i.Live,
 		&i.ExpiresAt,
-		&i.Attempts,
 	)
 	return i, err
+}
+
+const readMemberInvitation = `-- name: ReadMemberInvitation :one
+SELECT id, role, name_sealed, verifier_sealed, invited_by, expires_at FROM kernel.member_invitations WHERE org_id = $1 AND id = $2
+`
+
+type ReadMemberInvitationParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type ReadMemberInvitationRow struct {
+	ID             uuid.UUID
+	Role           string
+	NameSealed     crypt.Sealed
+	VerifierSealed crypt.Sealed
+	InvitedBy      uuid.UUID
+	ExpiresAt      time.Time
+}
+
+// An invitation, for the check of its link before the acceptance starts.
+func (q *Queries) ReadMemberInvitation(ctx context.Context, arg ReadMemberInvitationParams) (ReadMemberInvitationRow, error) {
+	row := q.db.QueryRow(ctx, readMemberInvitation, arg.OrgID, arg.ID)
+	var i ReadMemberInvitationRow
+	err := row.Scan(
+		&i.ID,
+		&i.Role,
+		&i.NameSealed,
+		&i.VerifierSealed,
+		&i.InvitedBy,
+		&i.ExpiresAt,
+	)
+	return i, err
+}
+
+const setMemberName = `-- name: SetMemberName :exec
+INSERT INTO kernel.member_names (org_id, id, name_sealed) VALUES ($1, $2, $3)
+ON CONFLICT (org_id, id) DO UPDATE SET name_sealed = excluded.name_sealed
+`
+
+type SetMemberNameParams struct {
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+	NameSealed crypt.Sealed
+}
+
+// Gives a member of the Organization a name, in the place of the one they had.
+func (q *Queries) SetMemberName(ctx context.Context, arg SetMemberNameParams) error {
+	_, err := q.db.Exec(ctx, setMemberName, arg.OrgID, arg.ID, arg.NameSealed)
+	return err
 }
 
 const setMemberRole = `-- name: SetMemberRole :execrows
@@ -342,6 +705,46 @@ type SetMemberRoleParams struct {
 // Gives a member of the Organization another role.
 func (q *Queries) SetMemberRole(ctx context.Context, arg SetMemberRoleParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setMemberRole, arg.Role, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const sweepFormerNames = `-- name: SweepFormerNames :execrows
+DELETE FROM kernel.member_names
+WHERE (org_id, id) IN (SELECT n.org_id, n.id FROM kernel.member_names n WHERE n.org_id = $1 AND n.left_at < $2::timestamptz ORDER BY n.left_at LIMIT $3 FOR UPDATE SKIP LOCKED)
+`
+
+type SweepFormerNamesParams struct {
+	OrgID    uuid.UUID
+	Before   time.Time
+	RowLimit int32
+}
+
+// Removes the names of members who left before a time: at most row_limit, skipping one another transaction holds.
+func (q *Queries) SweepFormerNames(ctx context.Context, arg SweepFormerNamesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, sweepFormerNames, arg.OrgID, arg.Before, arg.RowLimit)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const sweepMemberInvitations = `-- name: SweepMemberInvitations :execrows
+DELETE FROM kernel.member_invitations
+WHERE (org_id, id) IN (SELECT i.org_id, i.id FROM kernel.member_invitations i WHERE i.org_id = $1 AND i.expires_at < $2 ORDER BY i.expires_at LIMIT $3 FOR UPDATE SKIP LOCKED)
+`
+
+type SweepMemberInvitationsParams struct {
+	OrgID    uuid.UUID
+	Before   time.Time
+	RowLimit int32
+}
+
+// Removes invitations that ran out before a time: at most row_limit, skipping one another transaction holds.
+func (q *Queries) SweepMemberInvitations(ctx context.Context, arg SweepMemberInvitationsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, sweepMemberInvitations, arg.OrgID, arg.Before, arg.RowLimit)
 	if err != nil {
 		return 0, err
 	}
@@ -372,6 +775,31 @@ func (q *Queries) UseInvitation(ctx context.Context, arg UseInvitationParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const useMemberInvitation = `-- name: UseMemberInvitation :one
+DELETE FROM kernel.member_invitations WHERE org_id = $1 AND id = $2 AND expires_at > $3::timestamptz
+RETURNING role, name_sealed, invited_by
+`
+
+type UseMemberInvitationParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+	Now   time.Time
+}
+
+type UseMemberInvitationRow struct {
+	Role       string
+	NameSealed crypt.Sealed
+	InvitedBy  uuid.UUID
+}
+
+// Uses an invitation that has not run out: its row goes, so it is used once. Two acceptances at once are taken one after the other.
+func (q *Queries) UseMemberInvitation(ctx context.Context, arg UseMemberInvitationParams) (UseMemberInvitationRow, error) {
+	row := q.db.QueryRow(ctx, useMemberInvitation, arg.OrgID, arg.ID, arg.Now)
+	var i UseMemberInvitationRow
+	err := row.Scan(&i.Role, &i.NameSealed, &i.InvitedBy)
+	return i, err
 }
 
 const voidLiveInvitations = `-- name: VoidLiveInvitations :many

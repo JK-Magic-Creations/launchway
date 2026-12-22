@@ -178,6 +178,7 @@ type call struct {
 	// denyForce is the judge's plan for the push of this request: Git runs with the refusal of non-fast-forward updates.
 	denyForce bool
 	startBy   time.Time
+	still     func(context.Context) error
 	version   int64
 	// access is the request as it was first put to the Authorizer, before a decision replaced its provisional ids. A stale
 	// decision is put again with it before Git starts.
@@ -372,8 +373,9 @@ func (s *Server) refuseTransfer(w http.ResponseWriter, c *call, outcome Outcome,
 // The answers that must not differ. An anonymous caller is given the first for a private repository and for one that does not
 // exist, and for a write to a public one; a signed-in caller is given the second for a repository that is not theirs to see.
 const (
-	msgSignIn   = "Authentication is required to use this repository. Sign in, and check the repository address."
-	msgNotFound = "Repository not found. Check the address, and that your account may read the repository."
+	msgSignIn      = "Authentication is required to use this repository. Sign in, and check the repository address."
+	msgNotFound    = "Repository not found. Check the address, and that your account may read the repository."
+	msgAccessEnded = "Your access to this repository has ended, so the transfer was stopped."
 )
 
 // serve is the life of one request: it is screened, counted, authorized, opened, given a slot and served, and each step that
@@ -684,7 +686,7 @@ func (s *Server) applyDecision(c *call, decision Decision) Decision {
 	if decision.Organization != uuid.Nil && decision.Repository != uuid.Nil {
 		c.req.org, c.req.repo = decision.Organization, decision.Repository
 	}
-	c.caller, c.verdict, c.notify, c.judge, c.startBy, c.version = decision.Caller, decision.Verdict, decision.Notify, decision.Judge, decision.StartBy, decision.RepositoryVersion
+	c.caller, c.verdict, c.notify, c.judge, c.startBy, c.still, c.version = decision.Caller, decision.Verdict, decision.Notify, decision.Judge, decision.StartBy, decision.Still, decision.RepositoryVersion
 	return decision
 }
 

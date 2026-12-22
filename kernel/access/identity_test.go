@@ -31,7 +31,7 @@ func newProviderWorld(t *testing.T) (*world, *server) {
 	return newProviderWorldOn(t, "")
 }
 
-// newProviderWorldOn is newProviderWorld on the database given (testlib.DatabaseURLBeforeKernel); "" makes a fully migrated one.
+// newProviderWorldOn is newProviderWorld on the database given (testlib.DatabaseURLAwaitingKernel); "" makes a fully migrated one.
 func newProviderWorldOn(t *testing.T, database string) (*world, *server) {
 	t.Helper()
 	w := newWorldWith(t, wall.Pool{Database: database})
@@ -393,7 +393,7 @@ func (w *world) acceptByProvider(s *server, subject string) (tenancy.Scope, *bro
 		return err
 	})
 	if err == nil {
-		c, err = s.svc.TurnOnIdentityConnection(ctx, scope.Organization().ID(), c)
+		c, err = s.svc.TurnOnIdentityConnection(ctx, scope.Organization().ID(), c, func(context.Context, tenancy.Tx) error { return nil })
 	}
 	if err != nil {
 		w.t.Fatal(err)

@@ -862,3 +862,42 @@ func (q *Queries) VoidRoleJoinCode(ctx context.Context, arg VoidRoleJoinCodePara
 	}
 	return result.RowsAffected(), nil
 }
+
+const voidRoleJoinCodesMadeBy = `-- name: VoidRoleJoinCodesMadeBy :many
+UPDATE kernel.role_join_codes SET voided_at = $1::timestamptz
+WHERE server_id IN (SELECT s.id FROM kernel.role_servers s WHERE s.owner_org_id = $2::uuid) AND issued_by_kind = 'person' AND issued_by = $3
+    AND voided_at IS NULL AND uses_left > 0 AND expires_at > $1::timestamptz
+RETURNING id, server_id
+`
+
+type VoidRoleJoinCodesMadeByParams struct {
+	Now      time.Time
+	OfOrg    uuid.UUID
+	IssuedBy uuid.UUID
+}
+
+type VoidRoleJoinCodesMadeByRow struct {
+	ID       uuid.UUID
+	ServerID uuid.UUID
+}
+
+// Voids every join code a member issued for the servers of their Organization that a replica could still join with, and names them.
+func (q *Queries) VoidRoleJoinCodesMadeBy(ctx context.Context, arg VoidRoleJoinCodesMadeByParams) ([]VoidRoleJoinCodesMadeByRow, error) {
+	rows, err := q.db.Query(ctx, voidRoleJoinCodesMadeBy, arg.Now, arg.OfOrg, arg.IssuedBy)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []VoidRoleJoinCodesMadeByRow{}
+	for rows.Next() {
+		var i VoidRoleJoinCodesMadeByRow
+		if err := rows.Scan(&i.ID, &i.ServerID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

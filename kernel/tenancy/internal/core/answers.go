@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
@@ -58,6 +59,10 @@ func IsBusy(err error) bool {
 func IsTimeout(err error) bool {
 	return errors.Is(err, data.ErrStatementTimeout) || errors.Is(err, data.ErrDeadline)
 }
+
+// RunAgain is what a kernel part returns when it finds that the unit of work has to run again, having been passed by a
+// concurrent one: the same conflict the database reports, which IsConflicting matches. why says what was found.
+func RunAgain(why string) error { return fmt.Errorf("%w: %s", data.ErrConflict, why) }
 
 // IsConflicting reports whether the transaction kept failing against concurrent ones until its retries were used up.
 func IsConflicting(err error) bool { return errors.Is(err, data.ErrConflict) }

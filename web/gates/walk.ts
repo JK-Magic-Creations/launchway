@@ -18,6 +18,7 @@ import {
   layouts,
   requestsSeen,
   shippedTargets,
+  startedTarget,
   signedOutTargets,
   type Target,
   targets,
@@ -79,6 +80,8 @@ export async function walkPages(browser: Browser, mode: Mode): Promise<string[]>
   const shipped = await serve(built.dist, { getOperatorMe: "unauthenticated" });
   try {
     found.push(...(await checkPages(browser, shipped.url, shippedTargets, mode)).map((f) => `shipped build: ${f}`));
+    shipped.answer({ getOperatorMe: "unauthenticated", listMembers: { example: "invited" } });
+    found.push(...(await checkPages(browser, shipped.url, [startedTarget], mode)).map((f) => `shipped build: ${f}`));
   } finally {
     await shipped.close();
   }
