@@ -544,16 +544,11 @@ func (w reportWriter) Write(p []byte) (int, error) {
 func (s *Server) refusedWrite(ctx context.Context, path string, p gitview.Prepared, rep *report) error {
 	branch := strings.TrimPrefix(p.Ref, headBranch)
 	var out bytes.Buffer
-	err := s.storage.run(ctx, gitCommand{repo: path, gitDir: path, args: []string{"for-each-ref", "--format=%(objectname) %(refname)", "--", p.Ref}}, &out, &bytes.Buffer{})
+	err := s.storage.run(ctx, gitCommand{repo: path, gitDir: path, args: readTip(p.Ref)}, &out, &bytes.Buffer{})
 	if err != nil {
 		return err
 	}
-	tip := ""
-	for _, line := range strings.Split(out.String(), "\n") {
-		if id, name, ok := strings.Cut(line, " "); ok && name == p.Ref {
-			tip = id
-		}
-	}
+	tip := tipIn(out.String(), p.Ref)
 	if tip != p.Old && (tip != "" || !isZeroID(p.Old)) {
 		return &gitview.Conflict{Branch: branch, Tip: tip, Detail: branch + " moved while the commit was made. Nothing was written; send it again"}
 	}
@@ -564,6 +559,21 @@ func (s *Server) refusedWrite(ctx context.Context, path string, p gitview.Prepar
 	return gitview.Invalid("Git refused the commit, and nothing was written: %s", why)
 }
 
+// readTip are the arguments of Git that say where a ref is, and tipIn is what they answered: nothing when there is no such ref. Git reads the
+// ref alone and does not open the object it names.
+func readTip(ref string) []string {
+	return []string{"for-each-ref", "--format=%(objectname) %(refname)", "--", ref}
+}
+
+func tipIn(out, ref string) string {
+	for _, line := range strings.Split(out, "\n") {
+		if id, name, ok := strings.Cut(line, " "); ok && name == ref {
+			return id
+		}
+	}
+	return ""
+}
+
 // saysAbsent says whether a quiet rev-parse ended as it does for an object that is not there: with its own status and no word. Any other
 // failure (Git could not be started, was killed, or could not read the repository) says nothing of the object.
 func saysAbsent(err error) bool {
@@ -572,14 +582,23 @@ func saysAbsent(err error) bool {
 	return errors.As(err, &failed) && failed.Stderr == "" && errors.As(failed.Cause, &status) && status.ExitCode() == 1
 }
 
-// Holds says whether a branch holds a commit: it is at it, or at one that follows it.
+// Holds says whether a branch holds a commit: it is at it, or at one that follows it. Where the branch is, is asked first and answers for its tip
+// without the object: a commit whose file was lost was made all the same.
 func (s *Server) Holds(ctx context.Context, c gitview.Caller, branch, commit string) (bool, error) {
 	if err := errors.Join(gitview.CheckRev(headBranch+branch), gitview.CheckCommitID(commit)); err != nil {
 		return false, err
 	}
 	held := false
 	err := s.read(ctx, c, func(ctx context.Context, r reader) error {
-		_, err := r.run(ctx, "", "rev-parse", "--verify", "--quiet", "--end-of-options", commit+"^{commit}")
+		at, err := r.run(ctx, "", readTip(headBranch+branch)...)
+		if err != nil {
+			return err
+		}
+		tip := tipIn(string(at), headBranch+branch)
+		if held = tip == commit; held || tip == "" {
+			return nil
+		}
+		_, err = r.run(ctx, "", "rev-parse", "--verify", "--quiet", "--end-of-options", commit+"^{commit}")
 		if saysAbsent(err) {
 			return nil
 		}

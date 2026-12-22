@@ -701,7 +701,7 @@ type MarkCommitRecordedParams struct {
 	ID         uuid.UUID
 }
 
-// The intent whose move is recorded stays until its job has looked, so that another request for the same move finds that it is.
+// An intent that is recorded stays until its job has looked, so that who only finds the commit on the branch finds that it is recorded.
 func (q *Queries) MarkCommitRecorded(ctx context.Context, arg MarkCommitRecordedParams) error {
 	_, err := q.db.Exec(ctx, markCommitRecorded, arg.RecordedAt, arg.OrgID, arg.ID)
 	return err

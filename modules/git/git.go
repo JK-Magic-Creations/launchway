@@ -198,7 +198,7 @@ func (h *Hosting) askThrough(kit *module.Kit) {
 		h.maintainer = func(ctx context.Context, u *work.Unit) (bool, error) { return kit.Authorize(ctx, u, PermissionAdmin) }
 	}
 	if h.holds == nil {
-		h.holds = kit.Authorize
+		h.holds = kit.AuthorizeFor
 	}
 }
 

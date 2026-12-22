@@ -133,8 +133,7 @@ func (h *Hosting) commitFiles(ctx context.Context, call *api.OrgCall, in CommitF
 	if err != nil {
 		return CommitMadeBody{}, commitProblem(err, in)
 	}
-	m := &madeCommit{h: h, b: b, c: c, repo: repo, prepared: p, pull: want.pull, branch: want.branch}
-	m.holds = func(ctx context.Context, permission string) (bool, error) { return h.holds(ctx, call.Unit, permission) }
+	m := &madeCommit{h: h, b: b, c: c, repo: repo, prepared: p, pull: want.pull, branch: want.branch, who: call.Unit.Actor(), org: call.Unit.Slug()}
 	if p.Repeated {
 		return m.again(ctx, call)
 	}
@@ -283,9 +282,9 @@ type madeCommit struct {
 	compared bool
 	// beside says that another request made the commit at the same time.
 	beside bool
-	// holds asks what the caller of the request holds now. It is asked once the unit of the request is over, whose actor and Organization are
-	// all it reads (Kit.Authorize).
-	holds func(ctx context.Context, permission string) (bool, error)
+	// who and org are the caller of the request and the slug of its Organization, to ask what they hold once the unit of the request is over.
+	who entry.Actor
+	org string
 	// held is what the caller holds of what a push asks after, and heldUnknown says that it could not be read.
 	held        []string
 	heldUnknown bool
@@ -353,7 +352,7 @@ func refusedCommit(ctx context.Context, call *api.OrgCall, refused *api.RefusedP
 	if err := call.Unit.Record(ctx, *refused.Record); err != nil {
 		return err
 	}
-	api.Later(call.Call, func(context.Context) (any, error) { return nil, answer })
+	api.KeepAndRefuse(call, answer)
 	return nil
 }
 
@@ -390,7 +389,7 @@ func (m *madeCommit) ask(ctx context.Context) error {
 		needs = append(needs, permissionOpenPull)
 	}
 	for _, permission := range needs {
-		ok, err := m.holds(ctx, permission)
+		ok, err := m.h.holds(ctx, m.who, m.org, permission)
 		switch {
 		case err != nil:
 			return api.NewError("unavailable", "The request could not be authorised. Nothing was written. Try again.").WithCause(err).WithRetryAfter(1)
@@ -401,7 +400,7 @@ func (m *madeCommit) ask(ctx context.Context) error {
 		}
 	}
 	m.held = []string{}
-	ok, err := m.holds(ctx, permissionRunPipelines)
+	ok, err := m.h.holds(ctx, m.who, m.org, permissionRunPipelines)
 	if m.heldUnknown = err != nil; ok && err == nil {
 		m.held = []string{permissionRunPipelines}
 	}
@@ -474,7 +473,7 @@ func (m *madeCommit) record(ctx context.Context, call *api.OrgCall) (any, error)
 		if err := m.h.dropIntent(ctx, u, m.id); err != nil {
 			return nil, err
 		}
-		api.Later(call.Call, func(context.Context) (any, error) { return nil, m.refused })
+		api.KeepAndRefuse(call, m.refused)
 		return CommitMadeBody{}, nil
 	}
 	ready, err := m.readyPull(ctx, u)
@@ -510,14 +509,17 @@ func (m *madeCommit) settle(ctx context.Context, u *work.Unit) error {
 	if m.beside {
 		return m.h.dropIntent(ctx, u, m.id)
 	}
-	return m.h.endIntent(ctx, u, m.id, moved{Published: m.published, held: m.held, heldUnknown: m.heldUnknown})
+	return m.h.endIntent(ctx, u, m.id, moved{Published: m.published, held: m.held, heldUnknown: m.heldUnknown, own: !m.prepared.Repeated})
 }
 
 // again answers a request whose commit an earlier one like it made: it records it if that is still to be done, and opens the pull request if
 // there is none.
 func (m *madeCommit) again(ctx context.Context, call *api.OrgCall) (CommitMadeBody, error) {
 	u := call.Unit
-	var err error
+	err := m.stillThere(ctx, u)
+	if err != nil {
+		return CommitMadeBody{}, err
+	}
 	if m.floor, err = pushFloor(ctx, u); err != nil {
 		return CommitMadeBody{}, err
 	}
@@ -631,38 +633,48 @@ func upperFirst(s string) string {
 }
 
 // moved is what is known of a commit when it is recorded: what it changed, and what the one who made it held. Settled says the job records
-// it, whose unit is the system's: the entry then names who pushed, and that a pull request that was asked for was not opened.
+// it, whose unit is the system's: the entry then names who pushed, and that a pull request that was asked for was not opened. Own says that Git
+// told this very request that it moved the branch.
 type moved struct {
 	gitview.Published
 	held        []string
 	heldUnknown bool
 	settled     bool
+	own         bool
 }
 
-// endIntent records the commit of an intent, unless its move is recorded: by the job, by the request, or by another request that made the same
-// commit. The other intents of the move go with it, and its own stays, marked, until its job has looked.
+// endIntent records the commit of an intent and marks it, unless it is marked: whoever of its request and its job is second finds it so. The row
+// stays until its job has looked.
+//
+// Several intents can be for one move: a branch that goes from one commit to another. A request whom Git told that it moved the branch
+// answers for its own intent alone, whatever the others say: a branch that was put back takes the same commit once more, and both are
+// pushes. Who only finds the commit on the branch (the job, or a request that is sent again) cannot say which of the intents moved it: it
+// records none when one of them is recorded, and else one for all of them.
 func (h *Hosting) endIntent(ctx context.Context, u *work.Unit, id uuid.UUID, done moved) error {
 	q, org := gitdb.New(u.Tx()), u.Organization()
 	rows, err := q.LockCommitMove(ctx, gitdb.LockCommitMoveParams{OrgID: org, ID: id})
 	if err != nil {
 		return err
 	}
-	recorded := slices.ContainsFunc(rows, func(in gitdb.GitCommitIntent) bool { return in.RecordedAt != nil })
+	own := slices.IndexFunc(rows, func(in gitdb.GitCommitIntent) bool { return in.ID == id })
+	if own < 0 || rows[own].RecordedAt != nil {
+		return nil
+	}
+	recorded := false
 	for _, in := range rows {
 		switch {
 		case in.RecordedAt != nil:
-		case in.ID != id:
-			err = q.DeleteCommitIntent(ctx, gitdb.DeleteCommitIntentParams{OrgID: org, ID: in.ID})
-		case recorded:
-			err = h.dropIntent(ctx, u, id)
-		default:
-			err = errors.Join(q.MarkCommitRecorded(ctx, gitdb.MarkCommitRecordedParams{OrgID: org, ID: id, RecordedAt: u.Now()}), h.recordIntent(ctx, u, in, done))
-		}
-		if err != nil {
-			return err
+			recorded = recorded || !done.own
+		case in.ID == id || !done.own:
+			if err = q.MarkCommitRecorded(ctx, gitdb.MarkCommitRecordedParams{OrgID: org, ID: in.ID, RecordedAt: u.Now()}); err != nil {
+				return err
+			}
 		}
 	}
-	return nil
+	if recorded {
+		return nil
+	}
+	return h.recordIntent(ctx, u, rows[own], done)
 }
 
 // dropIntent lets an intent go whose commit is not to be recorded.
@@ -755,8 +767,8 @@ func (h *Hosting) settleCommitFor(ctx context.Context, org uuid.UUID, raw []byte
 	}, nil
 }
 
-// settled ends the job of a commit that is recorded, or whose intent is gone, and says whether it did. A recorded intent is removed, once no
-// other of the same move waits for its own job, which must find it.
+// settled ends the job of a commit that is recorded, or whose intent is gone, and says whether it did. A recorded intent is removed once none of
+// the same move is left to record, whose job must find it.
 func (h *Hosting) settled(ctx context.Context, u *work.Unit, id uuid.UUID, t commitTask) (bool, error) {
 	rows, err := gitdb.New(u.Tx()).LockCommitMove(ctx, gitdb.LockCommitMoveParams{OrgID: u.Organization(), ID: id})
 	if err != nil {
@@ -768,7 +780,7 @@ func (h *Hosting) settled(ctx context.Context, u *work.Unit, id uuid.UUID, t com
 		return true, nil
 	case rows[own].RecordedAt == nil:
 		return false, nil
-	case len(rows) == 1:
+	case !slices.ContainsFunc(rows, func(in gitdb.GitCommitIntent) bool { return in.RecordedAt == nil }):
 		return true, h.dropIntent(ctx, u, id)
 	}
 	t.Retries++

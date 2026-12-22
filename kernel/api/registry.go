@@ -193,6 +193,10 @@ func HandlePartBytes[Out any](r *Registry, operationID string, fn func(ctx conte
 // module does not reach it.
 func Later(c *Call, fn func(ctx context.Context) (any, error)) { c.later = fn }
 
+// KeepAndRefuse has the server answer with the error once the unit of the call has committed. An error a handler returns undoes what the unit
+// wrote; this one keeps it, such as the entry of a refusal. The handler then returns no error.
+func KeepAndRefuse(c *OrgCall, err error) { c.refusal = err }
+
 // LaterUnitTime is how long the second unit of a call may take (LaterUnit).
 const LaterUnitTime = 10 * time.Second
 
@@ -216,9 +220,8 @@ const LaterUnitTime = 10 * time.Second
 // the same work done sooner. The first of the two to run ends the other's.
 //
 // The operation changes something, belongs to an Organization and declares x-launchway-idempotency: none, as the answer is not known in the
-// unit that would keep it: the server refuses to answer any other. Neither step may leave more work for later. record may end with Later
-// for its answer alone: an error record returns undoes what it wrote, and one that Later returns does not, so that is how it takes back what
-// the first unit left and still answers why.
+// unit that would keep it: the server refuses to answer any other. Neither step may leave more work for later. record can take back what the
+// first unit left and still answer why (KeepAndRefuse).
 func LaterUnit(c *OrgCall, away func(ctx context.Context) error, record func(ctx context.Context, call *OrgCall) (any, error)) {
 	c.away, c.record = away, record
 }

@@ -175,7 +175,7 @@ ORDER BY i.id
 FOR UPDATE OF i;
 
 -- name: MarkCommitRecorded :exec
--- The intent whose move is recorded stays until its job has looked, so that another request for the same move finds that it is.
+-- An intent that is recorded stays until its job has looked, so that who only finds the commit on the branch finds that it is recorded.
 UPDATE git.commit_intents SET recorded_at = @recorded_at::timestamptz WHERE org_id = @org_id AND id = @id;
 
 -- name: DeleteCommitIntent :exec

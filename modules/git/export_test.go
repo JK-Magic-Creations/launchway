@@ -256,7 +256,7 @@ func (h *Hosting) SettleCommit(ctx context.Context, org uuid.UUID, payload []byt
 func (h *Hosting) SignatureOf(a entry.Actor) (gitview.Person, *gitview.Person) { return h.signature(a) }
 
 // SetHoldsForTest sets the answer to "does the one who commits hold this permission now".
-func (h *Hosting) SetHoldsForTest(f func(ctx context.Context, u *work.Unit, permission string) (bool, error)) {
+func (h *Hosting) SetHoldsForTest(f func(ctx context.Context, who entry.Actor, organization, permission string) (bool, error)) {
 	h.holds = f
 }
 
