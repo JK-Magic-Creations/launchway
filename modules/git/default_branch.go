@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -36,8 +37,9 @@ const (
 	DefaultPushOpen DefaultPush = "open"
 )
 
-func defaultPushOf(open bool) DefaultPush {
-	if open {
+// defaultPushOf reads the column, which is not set in a repository nobody opened: a server of the release before writes none.
+func defaultPushOf(opened *time.Time) DefaultPush {
+	if opened != nil {
 		return DefaultPushOpen
 	}
 	return DefaultPushRestricted
@@ -61,7 +63,7 @@ func heldDefault(ctx context.Context, u *work.Unit, repo uuid.UUID) (string, err
 	if tenancy.IsNoRows(err) {
 		return "", ErrNotFound
 	}
-	if err != nil || row.IsDefaultPushOpen {
+	if err != nil || defaultPushOf(row.DefaultPushOpenedAt) == DefaultPushOpen {
 		return "", err
 	}
 	return branchRefPrefix + row.DefaultBranch, nil
@@ -100,11 +102,16 @@ func (*Hosting) SetDefaultPush(ctx context.Context, u *work.Unit, id uuid.UUID, 
 	if err != nil {
 		return Repository{}, err
 	}
-	was := defaultPushOf(row.IsDefaultPushOpen)
+	was := defaultPushOf(row.DefaultPushOpenedAt)
 	if p == was {
 		return fromRow(row), nil
 	}
-	updated, err := q.SetDefaultPush(ctx, gitdb.SetDefaultPushParams{OrgID: org, ID: id, Version: version, IsDefaultPushOpen: p == DefaultPushOpen})
+	var opened *time.Time
+	if p == DefaultPushOpen {
+		now := u.Now()
+		opened = &now
+	}
+	updated, err := q.SetDefaultPush(ctx, gitdb.SetDefaultPushParams{OrgID: org, ID: id, Version: version, DefaultPushOpenedAt: opened})
 	if err != nil {
 		return Repository{}, err
 	}

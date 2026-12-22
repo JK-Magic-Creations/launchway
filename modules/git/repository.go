@@ -73,7 +73,7 @@ type Repository struct {
 func fromRow(r gitdb.GitRepository) Repository {
 	return Repository{
 		ID: r.ID, Name: r.Name, Visibility: Visibility(r.Visibility), DefaultBranch: r.DefaultBranch, Archived: r.IsArchived,
-		DefaultPush: defaultPushOf(r.IsDefaultPushOpen),
+		DefaultPush: defaultPushOf(r.DefaultPushOpenedAt),
 		GitServer:   r.GitServerID, Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, TrashedAt: r.TrashedAt,
 	}
 }

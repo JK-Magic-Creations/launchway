@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const addAlias = `-- name: AddAlias :exec
@@ -1034,7 +1035,7 @@ RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, g
 `
 
 type SetDefaultPushParams struct {
-	IsDefaultPushOpen bool
+	IsDefaultPushOpen pgtype.Bool
 	OrgID             uuid.UUID
 	ID                uuid.UUID
 	Version           int64

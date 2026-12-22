@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
@@ -302,8 +303,8 @@ type GitRepository struct {
 	UpdatedAt time.Time
 	// class=operational; note=when the purge of a repository of the trash began, which is erased a batch at a time and removed after the last
 	PurgingAt *time.Time
-	// class=operational; note=an Owner let everyone who may push move the default branch
-	IsDefaultPushOpen bool
+	// class=operational; note=an Owner let everyone who may push move the default branch, not set is no
+	IsDefaultPushOpen pgtype.Bool
 }
 
 // class=operational; about=the Git servers that hold the data of the repositories of an Organization

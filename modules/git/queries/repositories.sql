@@ -194,6 +194,6 @@ DELETE FROM git.commit_intents WHERE org_id = @org_id::uuid;
 
 -- name: SetDefaultPush :one
 -- Who may push to the default branch of a live repository, at the version that was read; no row when the version moved.
-UPDATE git.repositories SET is_default_push_open = @is_default_push_open, version = version + 1, updated_at = now()
+UPDATE git.repositories SET default_push_opened_at = @default_push_opened_at, version = version + 1, updated_at = now()
 WHERE org_id = @org_id AND id = @id AND state = 'live' AND version = @version
 RETURNING *;
