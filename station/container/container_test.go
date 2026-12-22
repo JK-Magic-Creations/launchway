@@ -68,6 +68,9 @@ type fakeEngine struct {
 	termStatus int
 	// endsUnasked, when set, is the status a container ends with by itself at the moment it is looked at before a TERM.
 	endsUnasked *int
+	// out, when set, is the output of the next container, and follows how many lines of it a followed read gives (fakeContainer).
+	out     []frameOut
+	follows int
 }
 
 // frameOut is one frame of a container's output.
@@ -84,6 +87,9 @@ type fakeContainer struct {
 	hang    bool
 	later   bool
 	out     []frameOut
+	// follows, when more than zero, is how many lines a followed read gives before it ends, whatever the container has written: what a
+	// runtime does that ends its stream early.
+	follows int
 	done    chan struct{}
 	code    int
 	deleted bool
@@ -214,6 +220,9 @@ func (f *fakeEngine) create(w http.ResponseWriter, r *http.Request) {
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	c := &fakeContainer{id: id, labels: labels, exit: f.exit, hang: f.hang, later: f.later, done: make(chan struct{})}
 	c.out = []frameOut{{stream: 1, at: base, text: f.stdout}, {stream: 2, at: base.Add(time.Millisecond), text: f.stderr}}
+	if f.out != nil {
+		c.out, c.follows = f.out, f.follows
+	}
 	f.containers[id] = c
 	w.WriteHeader(http.StatusCreated)
 	writeJSON(f.t, w, map[string]any{"Id": id})
@@ -357,9 +366,13 @@ func (f *fakeEngine) logs(w http.ResponseWriter, r *http.Request, c *fakeContain
 		}
 		since = time.Unix(n, ns)
 	}
+	follow := r.URL.Query().Get("follow") == "1"
 	var buf bytes.Buffer
-	for _, o := range c.out {
-		if o.at.After(since) {
+	for i, o := range c.out {
+		if follow && c.follows > 0 && i >= c.follows {
+			break
+		}
+		if !o.at.Before(since) {
 			frame(f.t, &buf, o.stream, o.at.Format(time.RFC3339Nano)+" "+o.text)
 		}
 	}
@@ -368,6 +381,9 @@ func (f *fakeEngine) logs(w http.ResponseWriter, r *http.Request, c *fakeContain
 	}
 	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()
+	}
+	if !follow || c.follows > 0 {
+		return
 	}
 	f.mu.Unlock()
 	select {
@@ -458,6 +474,29 @@ func TestRunStreamsOutputAndGivesTheExitStatus(t *testing.T) {
 	}
 }
 
+// A runtime may end a followed read before the last lines, and may give many lines the same time. Every line reaches the step's
+// writers, once.
+func TestNoLineIsLostWhenTheFollowedReadEndsEarly(t *testing.T) {
+	early := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	late := early.Add(time.Second)
+	out := []frameOut{
+		{stream: 1, at: early, text: "one\n"}, {stream: 1, at: early, text: "two\n"}, {stream: 2, at: early, text: "warn\n"},
+		{stream: 1, at: early, text: "three\n"}, {stream: 1, at: late, text: "four\n"}, {stream: 1, at: late, text: "step a ended\n"},
+	}
+	// Where the followed read stops: nowhere, after the first line, inside the lines of one time, and between two times.
+	for _, follows := range []int{0, 1, 2, 4, 5} {
+		f := newFakeEngine(t)
+		f.out, f.follows = out, follows
+		var stdout, stderr bytes.Buffer
+		if _, err := executor(t, f).Run(t.Context(), &stdout, &stderr, step(t, 0)); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := stdout.String(), "one\ntwo\nthree\nfour\nstep a ended\n"; got != want || stderr.String() != "warn\n" {
+			t.Errorf("followed read ended after %d lines: stdout %q, stderr %q", follows, got, stderr.String())
+		}
+	}
+}
+
 // TestTheSandboxIsInTheCreateRequest checks what the container is made with: no privileges, no capabilities, no new privileges, a
 // read-only root, the workspace as the only bind mount, the limits, the default bridge, and the step's environment and no more.
 func TestTheSandboxIsInTheCreateRequest(t *testing.T) {
@@ -500,6 +539,10 @@ func checkSandbox(t *testing.T, s agent.Step, body map[string]any) {
 	}
 	if !slices.Equal(anyStrings(body["Env"]), []string{"STEP=one"}) {
 		t.Fatalf("env = %v, want the step's own", body["Env"])
+	}
+	// The output is kept in a file that goes with the container, never in the machine's journal, which would hold it unmasked.
+	if logs, isObject := host["LogConfig"].(map[string]any); !isObject || logs["Type"] != "json-file" {
+		t.Fatalf("log config = %v, want json-file", host["LogConfig"])
 	}
 	checkEntrypoint(t, anyStrings(body["Entrypoint"]))
 }
